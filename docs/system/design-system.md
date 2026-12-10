@@ -81,7 +81,7 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
 - `ResizeHandle`: the dragged edge of a sidebar, with keyboard steps and a double-click reset.
 - `popoverCardClass({ radius, edge })`, `popoverArrowClass(side, { edge })`, `popoverArrowStyle(side, offset, edge)`
   and `placePopover(...)`: a floating card that points at something (`edge: "selected"` is the 2px selected edge). The coach mark (`showCoachMark()`) is built on them.
-- `Modal`, `makeNoticeDialog()`, `showCoachMark()`, `hoverTooltipAttrs` (`{ wrap: "nowrap" }` keeps it on one line; `tooltipClass(wrap)` is its skin, for a still copy that places itself, and `TOOLTIP_CLASS` the wrapping one), and `icon(name, { size })`, whose size is typed to the
+- `Modal`, `makeNoticeDialog()`, `showCoachMark()` (`isCoachMarkUp()` says whether one is up, for a mark nobody asked for that should not take another's place), `hoverTooltipAttrs` (`{ wrap: "nowrap" }` keeps it on one line; `tooltipClass(wrap)` is its skin, for a still copy that places itself, and `TOOLTIP_CLASS` the wrapping one), and `icon(name, { size })`, whose size is typed to the
   icon scale.
 
 If something is repeated across apps and isn't here, add it to the library rather than to one app.

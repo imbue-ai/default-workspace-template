@@ -39,7 +39,9 @@ format. In brief:
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
-  when it has none) or `new` mode (always open one).
+  when it has none) or `new` mode (always open one). The shortcut of an app
+  that is internal at the moment (a UI sketch's app while its frame is up) is
+  not drawn, and is drawn again once the app is an ordinary one.
 - Titles come from the pages, icons and launch paths from the manifests, and
   liveness from supervisord. The shell stores no status and no recency of its
   own.
@@ -216,55 +218,38 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   desktop layout, not a pulled-out window). As the last card shows, and when
   Exit is pressed on a card before it, the page writes the record and
   then relays `onboarding:show-checklist` to whichever app registered it, so
-  the checklist reads its tour item done. A window the relay opens goes at
-  the bottom-left of the desktop, 260 pixels wide and 220 high, 16 pixels in
-  from the left and bottom edges, in front, with no other window moved, and
-  so does one it raised or navigated that this client holds no placement for
-  (another client opened it); one this client has placed stays where it was
-  (`frontend/src/store/tourActions.ts`, and the store's
-  `showRegisteredPageAt`). The `[window]` table cannot yet declare where an
-  app's windows open, and the store's `launchByHand` stands in for that
-  setting for this one page (marked `CLEANUP:` there): a launcher row or a
-  shortcut whose launch path opens the page the message's `show` handler
-  names puts its window at the same place, on the desktop layout, and
-  focuses one this client has placed where it is. The app's other launch
-  paths, and every other way of opening the page (an agent's
-  `workspace-layout open`, a `&launch=` deep link, a page's `shell:open`),
-  put the window at the cascade frame, as any window, and its page then
-  fits its height. The last card and the exit
-  badge stand up and to the right of the launcher field, with no arrow,
-  clear of that window and of the taskbar's entries, on a desktop wide
-  enough for them (`frontend/src/model/tourPlacement.ts`). The
-  shell holds the message's type, never an app's name, nothing happens when
-  no app registered it, and a relay that fails is logged to the console with
-  no notice.
-- A window's height fitted to its page
+  the checklist reads its tour item done. The page places nothing itself: the
+  shell puts the window the relay shows on screen as it does any it opens or
+  raises for this client, a new one in front where the checklist's manifest
+  says its windows first open (the desktop's bottom-left corner), and one
+  already open raised where this client has it
+  (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
+  The last card and the exit badge stand up and to the right of the launcher
+  field, with no arrow, clear of that window and of the taskbar's entries, on a
+  desktop wide enough for them (`frontend/src/model/tourPlacement.ts`). The
+  shell holds the message's type, never an app's name, nothing happens when no
+  app registered it, and a relay that fails is logged to the console with no
+  notice.
+- A window's height drawn to its page's
   (`shell:content-height {height, width}`, the page's content height in CSS
-  pixels and the width it measured it at): the shell resizes a window whose
-  app declares `fits_content_height = true` that is normal and shown on the
-  active desktop, in the desktop layout, so its content area is that tall,
-  keeping its bottom edge and clamped between the minimum height its title bar
-  allows and the desktop's. A page says a height once, so the store keeps the
-  page's own height until the window closes (`noteContentHeight`) and fits the
-  window to it again, with the chrome as drawn then, when the desktop changes
-  size, when the shell takes a theme's metrics (which set the title bar's
-  height), when a move of that window or a resize of its width alone ends, when
-  it is brought back from being pulled out (`reattachWindow`), when the shell
-  places the window, and when a layout read from the shell throws away a fit
-  not yet saved (an agent's op landing first, a save refused as stale). A
-  resize that changes the window's height, or a size picked from the size menu
-  that does (`setWindowFrame`), is the person's own height, which the fit leaves
-  as it is until the page says a new height at the width it said the last one at
-  (its content changed; a new height at a new width is the same content
-  rewrapped) or the shell places the window (`heightsSetByHand`, in memory, so a
-  reload fits the window again). A height that cannot be applied at
-  once (a gesture under way, the overview up, the window minimized or not yet
-  drawn) is applied when it can be: the page layer asks after each redraw
-  (`fitDueWindows`). One window is fitted at most once in 200 ms
-  (`FIT_MIN_INTERVAL_MS`), and a fit never pushes back a layout save that is
-  waiting, so a page that keeps saying new heights neither shakes its window
-  every frame nor holds the save off. A page in any other window, or a message
-  whose height or width is not a positive number, changes nothing.
+  pixels and the width it measured it at, which a page sends with the
+  contract's `reportContentHeight`): a window whose app declares
+  `fits_content_height = true` is drawn, while normal, so its content area is
+  that tall, keeping its bottom edge and clamped between the minimum height its
+  title bar allows and the desktop's (`renderedRect`, which every view draws a
+  window by). Nothing is saved: the store keeps each page's last size until its
+  window closes (`noteContentHeight`) and the chrome height the page layer
+  measures after each redraw (`noteWindowChromeHeight`), and leaves the stored
+  frame as the person or an op left it, so each window of a client, and a
+  viewer, draws the page at its own size. A resize that changes the window's
+  height or un-snaps it (from the height it was drawn at), or a size picked
+  from the size menu (`setWindowFrame`), is the person's own height, drawn as
+  the frame has it, until the page says a new height at the width it said the
+  last one at (its content changed; a new height at a new width is the same
+  content rewrapped). The store holds that height in memory
+  (`heightsSetByHand`), so a reload draws the window at its page's height
+  again. A page in any other window, or a message whose height or width is not
+  a positive number, changes nothing.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue
@@ -353,9 +338,9 @@ shell only writes them; what reads them is each reader's own business.
 - **The pure editor** (`shell/desktop_document.py`): every verb (open, close,
   focus, minimize, restore, maximize, snap, place, detach, reattach, the
   shortcut edits) and
-  every geometry rule (cascade, fit, snap zones, un-snap, the grid, nearest
-  free cell, reading order, shortcut placement) as pure functions over the
-  records. The rules the frontend also applies pass the shared vectors in
+  every geometry rule (cascade, open frame, fit, snap zones, un-snap, the grid,
+  nearest free cell, reading order, shortcut placement) as pure functions over
+  the records. The rules the frontend also applies pass the shared vectors in
   `docs/system/blueprint/desktop-interface/geometry_vectors.json`. Whose a
   desktop is, and the reorder that moves only the requester's own, are the
   pure functions of `shell/ownership.py`, which the editor stays apart from.
@@ -659,15 +644,19 @@ panel's bar, its icon and title at the left, then the window controls, no window
 menu or Refresh, and under the standard theme no rule under the bar, and lets
 the window shrink below the usual minimum size; `can_maximize = false` leaves
 out the maximize control, and any way to maximize, snap, or go fullscreen;
-`fits_content_height = true` lets the page set the window's height. The
-onboarding checklist declares all three. The taskbar shows the launcher field,
-the overview button, one entry per window of the active desktop, and the tray. A
-pinned window's entry is a plain entry like any other window's, except that its
-Close closes the window for this client alone (minimized, and the entry out of
-this client's bar until something shows the window again); the entry's context
-menu moves the app's creature -- the workspace's avatar, docked in the tray by
-default -- between the tray and a spot floating above the windows, and opens the
-avatar chooser. Shortcuts are added, moved, and removed on the backdrop.
+`fits_content_height = true` lets the page set the window's height; and
+`opens_at`, `open_width` and `open_height` say where (along the cascade, or in
+the backdrop's bottom-left corner) and at what size in pixels a window first
+opens for a client that has not placed it (`open_frame` in
+`shell/desktop_document.py`). The onboarding checklist declares them all.
+The taskbar shows the launcher field, the overview button, one entry per window
+of the active desktop, and the tray. A pinned window's entry is a plain entry
+like any other window's, except that its Close closes the window for this client
+alone (minimized, and the entry out of this client's bar until something shows
+the window again); the entry's context menu moves the app's creature -- the
+workspace's avatar, docked in the tray by default -- between the tray and a spot
+floating above the windows, and opens the avatar chooser. Shortcuts are added,
+moved, and removed on the backdrop.
 
 **Desktops** (the multiplayer spec, section 8; `frontend/src/views/Overview.ts`,
 `model/Ownership.ts`). The overview button (four squares, "Manage Desktops")
@@ -852,8 +841,8 @@ fresh install lands on its `Home` desktop with the welcome chat in the chat's
 pinned window, which a client that has never placed it first sees centred over
 most of the backdrop, and no larger than 1400 by 1000 pixels on a large one
 (`pinned_window_frame` in `shell/desktop_document.py`, from the backdrop size
-the client last reported). Getting Started opens at the cascade, as any app's
-window does.
+the client last reported). Getting Started opens at the cascade, as the window
+of any app that declares no open frame does.
 
 A refused operation (an open, a close, a shortcut move) says so in a toast at
 the foot of the screen (the shared toasts of `system/libs/workspace_ui`) rather
@@ -873,6 +862,14 @@ first desktop, placed minimized for itself alone, and it follows the `show`,
 `open`, and `focus` ops an agent aims at it. Only the shown window's page and
 the pinned chat window's are mounted (`pages/livePages.ts`, the `shown` mount
 policy).
+
+One phone-sized viewport keeps the desktop: on a touchscreen, a desktop-sized
+page that became phone-sized by getting shorter at the same width is a page
+whose soft keyboard came up (a browser that resizes the layout viewport for it,
+as on an unfolded foldable in desktop-site mode), and switching layouts there
+would unmount the page being typed into. A turn, a change of width, and any
+change of a mouse-driven window are judged by size alone (`followRenderModes`
+in `frontend/src/theme/metrics.ts`).
 
 ## Running and developing
 

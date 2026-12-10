@@ -58,6 +58,8 @@ export const SHELL_THEME = "shell:theme";
 export const SHELL_KEYBINDINGS_CHANGED = "shell:keybindings-changed";
 /** Shell to app: the window's path changed elsewhere; the page should show that path in place. */
 export const SHELL_NAVIGATE = "shell:navigate";
+/** Shell to app: the shell raised this page's window and asks it to take the keyboard (posted by `terminalFocus.ts`). */
+export const FRAME_FOCUS_REQUEST = "ttyd-focus";
 /** App to shell: what this page can do, sent once on connect. */
 export const SHELL_CAPABILITIES = "shell:capabilities";
 /** App to shell: the page received focus; the shell raises its window. */
@@ -103,10 +105,10 @@ export const SHELL_FIRST_CONVERSATION_STEP = "shell:first-conversation-step";
 export const SHELL_START_TOUR = "shell:start-tour";
 
 /** App to shell: the height in CSS pixels the page's content needs and the width it measured that height at
- *  (``{height, width}``), sent once greeted and when either changes. The shell fits the window to the height when
- *  the app's manifest declares ``fits_content_height``, keeping the window's bottom edge where it is; it ignores the
- *  report for any other window. The width tells the shell the content changed (a new height at the same width) from
- *  the same content rewrapped (a new height at a new width): only the first undoes a height a person set. */
+ *  (``{height, width}``), sent by ``reportContentHeight`` once greeted and whenever either changes. The shell draws
+ *  the window that tall, its chrome added, when the app's manifest declares ``fits_content_height``, and ignores the
+ *  report for any other window. The width tells the content changing (a new height at the same width) from the same
+ *  content rewrapped (a new height at a new width): only the first undoes a height a person set. */
 export const SHELL_CONTENT_HEIGHT = "shell:content-height";
 
 /** App to shell: show a one-button card with the page's words in one place (``ShellCoachCardPlace``): under a
@@ -270,6 +272,9 @@ export interface ShellConnectionHandlers {
   onTheme?: (theme: string, revision: string, isPreview: boolean, workspaceColor: string | null) => void;
   /** Somebody changed a keybinding; re-fetch the resolved chords from this app's own backend. */
   onKeybindingsChanged?: () => void;
+  /** The shell raised this page's window and asks it to take the keyboard (``terminalFocus.ts``'s request, posted
+   *  again a beat later in case the page was still loading); put it where typing belongs. */
+  onFocusRequest?: () => void;
   capabilities?: ShellCapabilities;
 }
 
@@ -300,9 +305,11 @@ export interface ShellConnection {
   firstConversationStep(isPending: boolean, isTourAsked: boolean): void;
   /** Ask the shell to run its show-around tour from the first card. */
   startTour(): void;
-  /** Say how tall the page's content is at ``width``, the width it was measured at, so a window whose app declares
-   *  ``fits_content_height`` fits it. */
-  contentHeight(height: number, width: number): void;
+  /** Keep the shell told how tall ``content`` is (``SHELL_CONTENT_HEIGHT``) until the page disconnects, so a window
+   *  whose app declares ``fits_content_height`` is drawn as tall as its page's content. ``content`` holds all of the
+   *  page's content at its own height: never an element sized to the window, whose height would follow the
+   *  window's. A later call watches its own element instead. */
+  reportContentHeight(content: Element): void;
   /** Send the shell a message for the apps registered for ``type``, with ``fields`` as its own fields. */
   sendMessage(type: string, fields: Readonly<Record<string, unknown>>): void;
   /** Ask the shell to open a local URL (as the window of the app on its ``<label>.localhost`` host or at its port, else
@@ -531,6 +538,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         const handshake = readHandshake(message);
         if (handshake === null) return;
         hasShell = true;
+        sendContentSize();
         handlers.onHandshake?.(handshake);
         return;
       }
@@ -550,6 +558,9 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
       }
       case SHELL_KEYBINDINGS_CHANGED:
         handlers.onKeybindingsChanged?.();
+        return;
+      case FRAME_FOCUS_REQUEST:
+        handlers.onFocusRequest?.();
         return;
       case SHELL_NAVIGATE: {
         const path = message.path;
@@ -575,6 +586,26 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     lastInputReportAt = now;
     send(SHELL_INPUT, {});
   };
+
+  // What ``reportContentHeight`` watches, and the size it last measured, which every handshake is answered with:
+  // a shell that greets the page again may have come since the size last changed.
+  let contentObserver: ResizeObserver | null = null;
+  let contentSize: { height: number; width: number } | null = null;
+  function sendContentSize(): void {
+    if (hasShell && contentSize !== null) send(SHELL_CONTENT_HEIGHT, contentSize);
+  }
+  function reportContentHeight(content: Element): void {
+    if (!isFramed) return;
+    contentObserver?.disconnect();
+    contentObserver = new ResizeObserver(() => {
+      const { height, width } = content.getBoundingClientRect();
+      if (height <= 0 || width <= 0) return;
+      contentSize = { height, width };
+      sendContentSize();
+    });
+    // The border box, which getBoundingClientRect measures: a padding or border that changes alone changes it.
+    contentObserver.observe(content, { box: "border-box" });
+  }
 
   // On the window, the last stop of a click's bubbling, so the page's own handlers see it first.
   const onLinkClick = (event: MouseEvent): void => {
@@ -614,7 +645,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     firstConversationStep: (isPending: boolean, isTourAsked: boolean) =>
       send(SHELL_FIRST_CONVERSATION_STEP, { isPending, isTourAsked }),
     startTour: () => send(SHELL_START_TOUR, {}),
-    contentHeight: (height: number, width: number) => send(SHELL_CONTENT_HEIGHT, { height, width }),
+    reportContentHeight,
     sendMessage: (type: string, fields: Readonly<Record<string, unknown>>) =>
       send(SHELL_MESSAGE, { message: { ...fields, type } }),
     openLink: (url: string) => send(SHELL_OPEN_LINK, { url }),
@@ -626,6 +657,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         boundWindow.removeEventListener(type, onInput, { capture: true });
       }
       if (boundWindow.open === routedOpen) boundWindow.open = nativeOpen;
+      contentObserver?.disconnect();
     },
   };
 }

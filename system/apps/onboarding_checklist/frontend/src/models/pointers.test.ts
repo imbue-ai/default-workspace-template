@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILD_APP_COACH_TEXT, CONNECT_DATA_COACH_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
+import { BUILD_APP_COACH_TEXT, CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 import { SHOW_NEW_CHAT_POINTER_MESSAGE, isPointerAvailable, showPointer } from "./pointers";
 import type { PointerChannels } from "./pointers";
 
@@ -12,6 +12,7 @@ function recordingChannels(): { channels: PointerChannels; sent: unknown[] } {
       sendMessage: (type, fields) => sent.push({ channel: "message", type, fields }),
       showCoachCard: (text, place) => sent.push({ channel: "coach-card", text, place }),
       openShareSettings: (coachMark) => sent.push({ channel: "share-settings", coachMark }),
+      startWithText: (text) => sent.push({ channel: "start-with-text", text }),
       startTour: () => sent.push({ channel: "start-tour" }),
     },
   };
@@ -54,17 +55,13 @@ describe("what a click on a checklist entry asks for", () => {
     );
   });
 
-  it("is a shell card under the chrome's permissions button, for connecting data", () => {
+  it("is the agent's request for help, which the shell takes to the main chat, for connecting data", () => {
     const { channels, sent } = recordingChannels();
 
     showPointer("connect_data", channels);
 
-    expect(sent).toEqual([
-      { channel: "coach-card", text: CONNECT_DATA_COACH_TEXT, place: { chromeAnchor: "permissions" } },
-    ]);
-    expect(CONNECT_DATA_COACH_TEXT).toBe(
-      "**Just ask your agent to connect anything!**\n\nYou can always see your connections here as well.",
-    );
+    expect(sent).toEqual([{ channel: "start-with-text", text: CONNECT_DATA_REQUEST_TEXT }]);
+    expect(CONNECT_DATA_REQUEST_TEXT).toBe("Can you help me connect my data?");
   });
 
   it("is nothing for an item this page does not know", () => {
@@ -76,13 +73,13 @@ describe("what a click on a checklist entry asks for", () => {
   });
 });
 
-describe("whether an entry's pointer can be shown", () => {
-  it("needs a chrome that draws coach marks for phone access and connecting data, and nothing for the others", () => {
+describe("whether an entry's click can do its thing", () => {
+  it("needs a chrome that draws coach marks for phone access, and nothing for the others", () => {
     const ids = ["tour", "build_app", "connect_data", "phone_access", "new_chat"];
     const withoutChrome = ids.map((id) => isPointerAvailable(id, false));
     const withChrome = ids.map((id) => isPointerAvailable(id, true));
 
-    expect(withoutChrome).toEqual([true, true, false, false, true]);
+    expect(withoutChrome).toEqual([true, true, true, false, true]);
     expect(withChrome).toEqual([true, true, true, true, true]);
     expect(isPointerAvailable("learn_to_juggle", true)).toBe(false);
   });

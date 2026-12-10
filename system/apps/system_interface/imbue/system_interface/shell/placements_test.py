@@ -3,6 +3,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from app_manifest.manifest import WindowSettings
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import WindowId
 
@@ -75,13 +76,29 @@ def test_a_browser_save_is_refused_when_stale_and_skipped_when_unchanged(tmp_pat
 def test_the_shells_own_edit_writes_only_a_change_and_a_close_drops_the_window_everywhere(tmp_path: Path) -> None:
     store = PlacementStore(state_directory=tmp_path)
     opened = store.edit_layout(
-        "home", "c1", _LIVE, lambda layout: with_window_placed_on_open(layout, _WIN_1, False), TEST_NOW
+        "home",
+        "c1",
+        _LIVE,
+        lambda layout: with_window_placed_on_open(layout, _WIN_1, False, WindowSettings(), None),
+        TEST_NOW,
     )
     assert opened.is_written is True and [placement.window_id for placement in opened.layout.placements] == [_WIN_1]
     unchanged = store.edit_layout("home", "c1", _LIVE, lambda layout: layout, TEST_NOW + timedelta(seconds=1))
     assert unchanged.is_written is False and unchanged.layout.updated_at == TEST_NOW
-    store.edit_layout("home", "c2", _LIVE, lambda layout: with_window_placed_on_open(layout, _WIN_2, False), TEST_NOW)
-    store.edit_layout("home", "c2", _LIVE, lambda layout: with_window_placed_on_open(layout, _WIN_1, False), TEST_NOW)
+    store.edit_layout(
+        "home",
+        "c2",
+        _LIVE,
+        lambda layout: with_window_placed_on_open(layout, _WIN_2, False, WindowSettings(), None),
+        TEST_NOW,
+    )
+    store.edit_layout(
+        "home",
+        "c2",
+        _LIVE,
+        lambda layout: with_window_placed_on_open(layout, _WIN_1, False, WindowSettings(), None),
+        TEST_NOW,
+    )
 
     rewritten = store.drop_window_everywhere("home", _WIN_1, TEST_NOW + timedelta(seconds=5))
     assert sorted(str(stored.client_id) for stored in rewritten) == ["c1", "c2"]
@@ -98,7 +115,7 @@ def test_layouts_are_deleted_per_desktop_and_per_client(tmp_path: Path) -> None:
                 desktop_id,
                 client_id,
                 _LIVE,
-                lambda layout: with_window_placed_on_open(layout, _WIN_1, False),
+                lambda layout: with_window_placed_on_open(layout, _WIN_1, False, WindowSettings(), None),
                 TEST_NOW,
             )
     assert [str(stored.client_id) for stored in store.layouts_of_desktop("home")] == ["c1", "c2"]
@@ -114,7 +131,11 @@ def test_a_clients_layouts_move_to_another_client_on_every_desktop(tmp_path: Pat
     store = PlacementStore(state_directory=tmp_path)
     for desktop_id, client_id in (("home", "c1"), ("alpha", "c1"), ("alpha", "c2")):
         store.edit_layout(
-            desktop_id, client_id, _LIVE, lambda layout: with_window_placed_on_open(layout, _WIN_1, False), TEST_NOW
+            desktop_id,
+            client_id,
+            _LIVE,
+            lambda layout: with_window_placed_on_open(layout, _WIN_1, False, WindowSettings(), None),
+            TEST_NOW,
         )
     written = store.read_layout("home", "c1", _LIVE)
 

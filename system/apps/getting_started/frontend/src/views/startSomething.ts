@@ -39,13 +39,11 @@ export const START_OPTIONS: readonly StartOption[] = [
     key: "build-app",
     hue: "#cecd0c", // energy
     title: "Build a new app",
-    description: "Work through it together, one stage at a time, with the choices laid out for you.",
+    description: "Work through it together, with the choices laid out for you.",
     glyphPaths:
       '<rect width="7" height="7" x="14" y="3" rx="1"/>' +
       '<path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/>',
-    prompt:
-      "I want to build a new app. Help me work out what it should do, show me a quick mock of the look " +
-      "and feel first, and then build it for me one stage at a time.",
+    prompt: "I want to build a new app. Help me work out what it should do and then build it for me.",
   },
   {
     key: "template",

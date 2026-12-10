@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from flask import Flask
@@ -33,6 +34,8 @@ from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
 from imbue.system_interface.shell.app_theming import AppThemingStore
 from imbue.system_interface.shell.clients import client_id_of_browser
+from imbue.system_interface.shell.desktop_document import BackdropSize
+from imbue.system_interface.shell.desktop_document import open_frame
 from imbue.system_interface.shell.desktops import DESKTOPS_FILENAME
 from imbue.system_interface.shell.desktops import DESKTOP_GLYPH_COLORS
 from imbue.system_interface.shell.errors import LaunchUnavailableError
@@ -1042,6 +1045,39 @@ def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_back
     assert answer.status_code == 200
     (written,) = client.get("/api/placements/home?client=c1").get_json()["placements"]
     assert (written["frame"], written["is_minimized"]) == (centred, False)
+
+
+_CORNER_PANEL = WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT, open_width=260, open_height=220)
+
+
+def test_a_window_whose_app_declares_its_open_frame_opens_and_first_shows_there_for_each_clients_backdrop(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """Desktop contracts.md sections 4.2 and 5: an open places the window at its app's open frame for the opening
+    client's backdrop; a client that never placed it reads it there for its own backdrop, minimized, and an agent's
+    restore writes that frame; a client that reported no backdrop reads no placement for it."""
+    registry_path = write_two_app_registry(
+        tmp_path, registry_row_toml("panel", "http://localhost:7003", window=_CORNER_PANEL)
+    )
+    app = shell_application(tmp_path, build_inventory(registry_path, broadcaster), broadcaster)
+    client = app.test_client()
+    for client_id in ("c1", "c2", "c3"):
+        _register_client(app, client_id, "home")
+    assert client.post("/api/clients/c1/viewport", json={"width": 1000, "height": 800}).status_code == 200
+    assert client.post("/api/clients/c2/viewport", json={"width": 1280, "height": 672}).status_code == 200
+
+    window_id = _open_window(client, "panel", "/").get_json()["window"]["id"]
+
+    c1_corner = open_frame(_CORNER_PANEL, BackdropSize(width=1000, height=800), 0).model_dump(mode="json")
+    c2_corner = open_frame(_CORNER_PANEL, BackdropSize(width=1280, height=672), 0).model_dump(mode="json")
+    (opened,) = _placements(client, "c1")
+    assert (opened["window_id"], opened["frame"], opened["is_minimized"]) == (window_id, c1_corner, False)
+    (first_read,) = _placements(client, "c2")
+    assert (first_read["frame"], first_read["is_minimized"]) == (c2_corner, True)
+    assert _op(client, "restore", {"window": window_id, "client": "c2"}, None).status_code == 200
+    (written,) = _placements(client, "c2")
+    assert (written["frame"], written["is_minimized"]) == (c2_corner, False)
+    assert _placements(client, "c3") == []
 
 
 def test_an_independent_window_keeps_a_path_per_client_and_its_shared_path_stays_the_home_path(
@@ -3759,10 +3795,17 @@ def test_a_workspace_colour_studio_announces_is_kept_served_and_broadcast(client
     write_standard_theme(shell.repo_root)
     write_test_theme(shell.repo_root / BUILTIN_THEMES_DIRECTORY, "paper", "")
 
+    changed: list[dict[str, Any]] = []
+
+    def has_heard_the_colour() -> bool:
+        changed.extend(message for message in drain_messages(client_queue) if message["type"] == "themes_changed")
+        return bool(changed) and changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
+
     before = client.get("/api/themes").get_json()
     answered = client.post("/api/workspace-color/refresh", json={"hex": "#0B292B"})
     try:
-        wait_for(lambda: shell.workspace_color.read().hex == "#0b292b", timeout=5.0)
+        # The colour is kept before it is broadcast, so the kept colour alone does not say the broadcast was sent.
+        wait_for(has_heard_the_colour, timeout=5.0, error_message="no window heard of the workspace colour")
     finally:
         # No label will come to say the colour here; end the rereads that wait for it.
         shell.workspace_color.stop()
@@ -3770,8 +3813,8 @@ def test_a_workspace_colour_studio_announces_is_kept_served_and_broadcast(client
     assert before["workspace_color"] == "3-default"
     assert {theme["id"]: theme["workspace_color"] for theme in before["themes"]} == {"standard": True, "paper": True}
     assert answered.status_code == 200 and answered.get_json() == {"is_started": True}
-    changed = [message for message in drain_messages(client_queue) if message["type"] == "themes_changed"]
     assert changed and changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
+    assert shell.workspace_color.read().hex == "#0b292b"
     sheet = client.get("/_static/workspace_color.css?v=1-0b292b")
     assert sheet.status_code == 200 and "  --color-key-primary: #0b292b;\n" in sheet.get_data(as_text=True)
 

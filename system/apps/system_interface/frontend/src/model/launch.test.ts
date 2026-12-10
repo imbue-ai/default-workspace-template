@@ -8,7 +8,6 @@ import {
   fillParamOf,
   freeTextParams,
   freeTextRowsOf,
-  isLaunchOfPageShownFor,
   launchPathOf,
   launchRowKindOf,
   mentionParams,
@@ -87,30 +86,6 @@ describe("launch paths of an app", () => {
   it("finds a launch path by id", () => {
     expect(launchPathOf(docs, "new")?.label).toBe("New docs");
     expect(launchPathOf(docs, "other")).toBeNull();
-  });
-
-  it("tells the launch that opens the page an app shows for a message from its other launches and from a route handler", () => {
-    const app = appRecord("panel", {
-      launch_paths: [
-        launchPathRecord({ id: "open", path: "/" }),
-        launchPathRecord({ id: "history", path: "/history" }),
-        launchPathRecord({ id: "filtered", path: "/", presets: { only: "open" } }),
-        launchPathRecord({ id: "post", path: "/", method: "POST" }),
-      ],
-      message_handlers: [
-        { type: "panel:show", path: null, show: "/" },
-        { type: "panel:took", path: "/history", show: null },
-      ],
-    });
-
-    expect(isLaunchOfPageShownFor(app, "open", "panel:show")).toBe(true);
-    expect(isLaunchOfPageShownFor(app, "history", "panel:show")).toBe(false);
-    expect(isLaunchOfPageShownFor(app, "filtered", "panel:show")).toBe(false);
-    expect(isLaunchOfPageShownFor(app, "post", "panel:show")).toBe(false);
-    expect(isLaunchOfPageShownFor(app, "missing", "panel:show")).toBe(false);
-    // A message the app takes at a route shows no page, whatever launch path shares the route's path.
-    expect(isLaunchOfPageShownFor(app, "history", "panel:took")).toBe(false);
-    expect(isLaunchOfPageShownFor(app, "open", "panel:other")).toBe(false);
   });
 
   it("gives an app its desktop shortcuts by the shell's seeding rule, preferring a launch path taking no text", () => {

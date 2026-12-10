@@ -1,9 +1,10 @@
 /**
  * The Onboarding checklist page's root: it connects to the shell that frames it (reporting ``/`` and its title
  * once greeted; it has one page, so it declares no navigation), keeps the items current (``models/ChecklistItems``),
- * mounts the page, and tells the shell how tall the list is once the items are read (``models/contentHeight``). A
- * click on an entry asks, through the shell or the Imbue Studio chrome above it, for that item's pointer, or the
- * tour (``models/pointers``); the page names no app.
+ * mounts the page, and keeps the shell told how tall the list is once the items are read (the contract's
+ * ``reportContentHeight``). A click on an entry asks, through the shell or the Imbue Studio chrome above it, for
+ * that item's pointer, the tour, or for connecting data a request for help the shell takes to the main chat
+ * (``models/pointers``); the page names no app.
  */
 
 import m from "mithril";
@@ -20,7 +21,6 @@ import {
 } from "@imbue/workspace-ui/src/embed";
 import { wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 import { ChecklistReader, ITEMS_READ_INTERVAL_MS, fetchChecklistItems } from "./models/ChecklistItems";
-import { ContentHeightReporter } from "./models/contentHeight";
 import { showPointer } from "./models/pointers";
 import type { PointerChannels } from "./models/pointers";
 import { CONTENT_ATTRIBUTE, ChecklistPage, PAGE_TITLE } from "./views/ChecklistPage";
@@ -34,8 +34,20 @@ function bootstrap(): void {
   // Whether the chrome said it draws coach marks on its own controls: read off the handshake by a page greeted
   // after the chrome spoke, and off the chrome's own word, which the shell passes on, by one already open.
   let showsCoachMarks = false;
-  const reader = new ChecklistReader({ fetchItems: fetchChecklistItems, redraw: () => m.redraw() });
-  const contentHeight = new ContentHeightReporter((height, width) => connection.contentHeight(height, width));
+  // Before the items are read the box holds only its padding, which is no height to draw a window at, so its
+  // height is reported from the first read that brings the list.
+  let isListHeightReported = false;
+  const reader = new ChecklistReader({
+    fetchItems: fetchChecklistItems,
+    redraw: () => {
+      m.redraw();
+      if (isListHeightReported || reader.getItems() === null) return;
+      const content = rootElement.querySelector(`[${CONTENT_ATTRIBUTE}]`);
+      if (content === null) return;
+      isListHeightReported = true;
+      connection.reportContentHeight(content);
+    },
+  });
   const connection = connectToShell({
     onTheme: (theme, revision, isPreview, workspaceColor) =>
       void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
@@ -43,7 +55,6 @@ function bootstrap(): void {
       handshake = received;
       showsCoachMarks = received.showsCoachMarks;
       connection.location(PAGE_PATH, PAGE_TITLE);
-      contentHeight.noteGreeted();
       m.redraw();
     },
     onShown: () => reader.noteShownByShell(true),
@@ -66,6 +77,7 @@ function bootstrap(): void {
     sendMessage: (type, fields) => connection.sendMessage(type, fields),
     showCoachCard: (text, place) => connection.showCoachCard(text, place),
     openShareSettings: (coachMark) => sendToEmbedder(OPEN_SHARE_SETTINGS, { coachMark }),
+    startWithText: (text) => connection.startWithText(text),
     startTour: () => connection.startTour(),
   };
   m.mount(rootElement, {
@@ -76,15 +88,6 @@ function bootstrap(): void {
         onPick: (itemId) => showPointer(itemId, channels),
       }),
   });
-  // Before the items are read the box holds only its padding, which is no height to fit a window to.
-  const content = rootElement.querySelector(`[${CONTENT_ATTRIBUTE}]`);
-  if (content !== null) {
-    new ResizeObserver(() => {
-      if (reader.getItems() === null) return;
-      const { height, width } = content.getBoundingClientRect();
-      contentHeight.noteSize(height, width);
-    }).observe(content);
-  }
   void reader.read();
 }
 

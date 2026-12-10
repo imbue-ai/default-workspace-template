@@ -26,11 +26,15 @@ launch = "open"
 mode = "focus"
 
 # A small panel beside the work rather than a window to work in: the compact title bar, never maximized, snapped,
-# or made fullscreen, and as tall as its list.
+# or made fullscreen, as tall as its list, and first shown in the desktop's bottom-left corner, 260 pixels wide
+# (220 high until its page says how tall its list is), however it is opened.
 [window]
 title_bar = "compact"
 can_maximize = false
 fits_content_height = true
+opens_at = "bottom_left"
+open_width = 260
+open_height = 220
 
 # The desktop opens the checklist as the agent first works and as the tour ends, by this message's type rather than
 # by the app's name. A checklist already open is reloaded as it is raised, so it shows the tour's item done at once.

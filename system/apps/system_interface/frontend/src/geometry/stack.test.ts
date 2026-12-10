@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_LAYOUT } from "../model/records";
-import type { Layout } from "../model/records";
+import { EMPTY_LAYOUT, STANDARD_WINDOW_SETTINGS } from "../model/records";
+import type { Layout, WindowSettings } from "../model/records";
 import { desktopRecord, layoutRecord, placementRecord, windowRecord } from "../testing/records";
-import { cascadeFrame } from "./frames";
+import { cascadeFrame, openFrame } from "./frames";
 import {
   dropStalePlacements,
   effectivePlacements,
   focusedWindowId,
   mostRecentlyFocusedWindowOfApp,
   placementOf,
+  withDeclaredWindowsPlaced,
   withWindowDetached,
   withWindowFrame,
-  withWindowFrameInPlace,
   withWindowMinimized,
   withWindowPlacedOnOpen,
   withWindowRaised,
@@ -53,6 +53,46 @@ describe("effectivePlacements", () => {
   it("drops a placement of a window the desktop no longer holds", () => {
     const placements = effectivePlacements(layoutOf("win-gone", "win-1"), desktop);
     expect(placements.map((placement) => placement.window_id)).toEqual(["win-2", "win-3", "win-1"]);
+  });
+});
+
+describe("withDeclaredWindowsPlaced", () => {
+  const backdrop = { width: 1280, height: 672 };
+  const corner: WindowSettings = { ...STANDARD_WINDOW_SETTINGS, opens_at: "bottom_left" };
+  const settingsOf = (app: string): WindowSettings | null =>
+    app === "notes" ? corner : app === "docs" ? STANDARD_WINDOW_SETTINGS : null;
+
+  it("places each never-placed window whose app declares where it first shows there, minimized below the stack", () => {
+    const placed = withDeclaredWindowsPlaced(layoutOf("win-1"), desktop, backdrop, settingsOf);
+    expect(placed.placements).toEqual([
+      {
+        window_id: "win-2",
+        frame: openFrame(corner, backdrop, 1),
+        state: "NORMAL",
+        is_minimized: true,
+        is_detached: false,
+      },
+      placementRecord("win-1"),
+    ]);
+    // An undeclared app's window (win-3) is left to the default, and an app the inventory lacks to nothing.
+    expect(withDeclaredWindowsPlaced(placed, desktop, backdrop, settingsOf)).toBe(placed);
+    expect(withDeclaredWindowsPlaced(layoutOf("win-1"), desktop, backdrop, () => null).placements).toHaveLength(1);
+  });
+
+  it("counts the placements of the desktop's windows alone, as the shell's read of the layout holds no other", () => {
+    const narrow: WindowSettings = { ...STANDARD_WINDOW_SETTINGS, open_width: 260 };
+    const placed = withDeclaredWindowsPlaced(layoutOf("win-gone", "win-1"), desktop, backdrop, (app) =>
+      app === "notes" ? narrow : null,
+    );
+    expect(placed.placements[0]).toMatchObject({ window_id: "win-2", frame: openFrame(narrow, backdrop, 1) });
+  });
+
+  it("leaves a pinned window to the shell, which reads it at the pinned frame", () => {
+    const withPinned = desktopRecord("home", {
+      windows: [windowRecord("win-p", "notes", "/", { is_pinned: true }), ...desktop.windows],
+    });
+    const placed = withDeclaredWindowsPlaced(layoutOf("win-1"), withPinned, backdrop, settingsOf);
+    expect(placed.placements.map((placement) => placement.window_id)).toEqual(["win-2", "win-1"]);
   });
 });
 
@@ -112,22 +152,6 @@ describe("the verbs", () => {
     expect(placed.placements[1]).toMatchObject({ window_id: "win-1", state: "NORMAL", frame });
   });
 
-  it("a fit sets the frame where the window stands, nothing else about it changed", () => {
-    const stacked = layoutRecord(
-      [
-        placementRecord("win-1"),
-        placementRecord("win-2", { state: "SNAPPED_LEFT", is_minimized: true }),
-        placementRecord("win-3"),
-      ],
-      "2026-09-19T00:00:00Z",
-    );
-    const frame = { x: 0.2, y: 0.3, width: 0.4, height: 0.5 };
-    const fitted = withWindowFrameInPlace(stacked, "win-2", frame);
-    expect(fitted.placements.map((placement) => placement.window_id)).toEqual(["win-1", "win-2", "win-3"]);
-    expect(fitted.placements[1]).toEqual({ ...stacked.placements[1], frame });
-    expect(withWindowFrameInPlace(fitted, "win-2", frame)).toBe(fitted);
-  });
-
   it("a verb that changes nothing answers the same layout", () => {
     expect(withWindowRaised(layout, "win-2")).toBe(layout);
     expect(withWindowState(layout, "win-2", "NORMAL")).toBe(layout);
@@ -151,7 +175,7 @@ describe("the verbs", () => {
   });
 
   it("an open lands on top at the next cascade frame", () => {
-    const opened = withWindowPlacedOnOpen(layout, "win-3");
+    const opened = withWindowPlacedOnOpen(layout, desktop, "win-3", STANDARD_WINDOW_SETTINGS, null);
     expect(opened.placements[2]).toEqual({
       window_id: "win-3",
       frame: cascadeFrame(2),
@@ -159,6 +183,30 @@ describe("the verbs", () => {
       is_minimized: false,
       is_detached: false,
     });
+  });
+
+  it("an open counts the placements of the desktop's other windows alone, as the shell's read holds no other", () => {
+    const opened = withWindowPlacedOnOpen(
+      layoutOf("win-gone", "win-1"),
+      desktop,
+      "win-3",
+      STANDARD_WINDOW_SETTINGS,
+      null,
+    );
+    expect(opened.placements[2]).toMatchObject({ window_id: "win-3", frame: cascadeFrame(1) });
+  });
+
+  it("an open of an app that declares where its windows first show lands there, counting no placement of its own", () => {
+    const backdrop = { width: 1280, height: 672 };
+    const narrow: WindowSettings = { ...STANDARD_WINDOW_SETTINGS, open_width: 260 };
+    expect(withWindowPlacedOnOpen(layout, desktop, "win-3", narrow, backdrop).placements[2].frame).toEqual(
+      openFrame(narrow, backdrop, 2),
+    );
+    // The placement the layout was read with for the new window does not count as one placed before it.
+    const readWithIt = layoutOf("win-3", "win-1");
+    const opened = withWindowPlacedOnOpen(readWithIt, desktop, "win-3", narrow, backdrop);
+    expect(opened.placements.map((placement) => placement.window_id)).toEqual(["win-1", "win-3"]);
+    expect(opened.placements[1].frame).toEqual(openFrame(narrow, backdrop, 1));
   });
 
   it("pulls a window out where it stands, with its frame kept, and every showing verb brings it back", () => {

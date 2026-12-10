@@ -117,8 +117,9 @@ class TourStore(MutableModel):
         return self.state_directory / TOUR_FILENAME
 
     def read(self) -> TourProgress:
-        """What the tour has done; when nothing usable is stored (logged), unseen with nothing to resume in a workspace
-        marked new, else seen."""
+        """What the tour has done, an older file's card position read as the card it held; when nothing usable is
+        stored (logged), unseen with nothing to resume and the checklist not put up in a workspace marked new, else
+        seen with the checklist put up."""
         with STATE_FILES_LOCK:
             raw = read_json_object(self._path())
         document = parse_versioned_document(raw, _TourDocument, TOUR_FILE_VERSION, self._path())

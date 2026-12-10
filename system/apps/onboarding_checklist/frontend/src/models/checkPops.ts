@@ -13,7 +13,8 @@ function loadAwaitingIds(): string[] {
   try {
     const parsed: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? "[]");
     return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
-  } catch {
+  } catch (error) {
+    console.warn("[onboarding-checklist] could not read the items awaiting their check's pop", error);
     return [];
   }
 }
@@ -21,8 +22,9 @@ function loadAwaitingIds(): string[] {
 function saveAwaitingIds(ids: ReadonlySet<string>): void {
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify([...ids]));
-  } catch {
+  } catch (error) {
     // A browser that refuses storage still pops a check within one load of the page.
+    console.warn("[onboarding-checklist] could not keep the items awaiting their check's pop", error);
   }
 }
 

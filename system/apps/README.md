@@ -30,11 +30,12 @@ Built-in apps:
   trying in a new workspace on one small page, the done ones checked and
   crossed off (read from the `onboarding_activity` library,
   `system/libs/onboarding_activity/`), each showing where it is when clicked,
-  or starting the desktop's tour. In the launcher, with no desktop shortcut
-  (`seeds_shortcuts = false`); the shell opens it at the bottom-left of the
-  desktop on the agent's first work and as the tour ends, by the message type
-  its manifest registers. Served on port 8070 by the `onboarding-checklist`
-  package; it stores nothing.
+  or for connecting data asking the agent for help, or starting the desktop's
+  tour. In the launcher, with no desktop shortcut (`seeds_shortcuts = false`);
+  the shell opens it on the agent's first work and as the tour ends, by the
+  message type its manifest registers, and its window first shows at the
+  bottom-left of the desktop, where its manifest's `[window]` table says.
+  Served on port 8070 by the `onboarding-checklist` package; it stores nothing.
 - `terminal/` - The terminal (ttyd over the web), including its named
   persistent sessions; a Python package with two entry points: `terminal-app`
   serves the wrapper pages (each frames one session's ttyd page) over the
@@ -62,9 +63,10 @@ Built-in apps:
   `system/libs/workspace_ui` in its variants, drawn by the library itself.
   Served on port 8060 by the `style-guide-app` package; it stores nothing.
 - `system_monitor/` - System Monitor: how much CPU, memory and disk the
-  workspace is using, on an overview and a view per resource: which chats,
-  code checkers, and apps use them, the busy stretches, which programs the
-  memory guard stopped in the last 24 hours, and the state of the backups.
+  workspace is using, on an overview and a view per resource: which chats
+  (with their code helpers and tests) and apps use them, the busy stretches,
+  which programs the memory guard stopped in the last 24 hours, and the state
+  of the backups.
   Served on port 8040 by the `system-monitor` package; it keeps nothing on
   disk (its graphs come from the `resource_sampler` program beside the memory
   guard, `system/services/oom_priority/`).

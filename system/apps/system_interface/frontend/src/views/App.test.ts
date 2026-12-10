@@ -5,6 +5,7 @@
  */
 import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
+import { tap } from "@imbue/workspace-ui/src/testing/tap";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
@@ -72,6 +73,12 @@ function backdropMenuRow(key: string): HTMLElement | null {
   );
   m.redraw.sync();
   return document.querySelector(`.backdrop-menu [data-menu-row="${key}"]`);
+}
+
+/** Long enough for a rest on a hover trigger to have opened its menu. */
+async function waitOutTheRest(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  m.redraw.sync();
 }
 
 function menuRowKeys(): string[] {
@@ -1571,8 +1578,7 @@ describe("a tray entry's card", () => {
   it("opens as the desktop's menu while the pointer rests on the entry, and its rows act and close it", async () => {
     const entry = document.querySelector("[data-tray-agent]") as HTMLElement;
     entry.dispatchEvent(new MouseEvent("mouseenter"));
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    m.redraw.sync();
+    await waitOutTheRest();
     const card = document.querySelector('.tray-card-menu[data-menu-part="menu"]') as HTMLElement;
     expect(card).not.toBeNull();
     expect(card.querySelector("[data-tray-card-name]")).not.toBeNull();
@@ -1582,6 +1588,44 @@ describe("a tray entry's card", () => {
     m.redraw.sync();
     expect(document.querySelector(".tray-card-menu")).toBeNull();
     expect(document.querySelector("[data-avatar-chooser]") ?? document.querySelector(".modal-card")).not.toBeNull();
+  });
+});
+
+describe("a window's size menu", () => {
+  const SIZE_MENU = '.size-menu[data-menu-part="menu"]';
+
+  function control(name: string): HTMLElement {
+    return document.querySelector(`[data-window-id="win-1"] [data-window-control="${name}"]`) as HTMLElement;
+  }
+
+  beforeEach(() => {
+    store.setBackdropSize({ width: 1000, height: 800 });
+    m.redraw.sync();
+  });
+
+  it("opens while a mouse rests on the maximize control", async () => {
+    control("maximize").dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+    control("maximize").dispatchEvent(new MouseEvent("mouseenter"));
+    await waitOutTheRest();
+    expect(document.querySelector(`${SIZE_MENU} [data-window-zone]`)).not.toBeNull();
+  });
+
+  it("stays away from a tap on the maximize control, which maximizes and nothing more", async () => {
+    tap(control("maximize"));
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("MAXIMIZED");
+    await waitOutTheRest();
+    expect(document.querySelector(SIZE_MENU)).toBeNull();
+  });
+
+  it("stays away from a tap on the restore control, which restores and nothing more", async () => {
+    store.setWindowState("win-1", "MAXIMIZED");
+    m.redraw.sync();
+    tap(control("restore"));
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("NORMAL");
+    await waitOutTheRest();
+    expect(document.querySelector(SIZE_MENU)).toBeNull();
   });
 });
 

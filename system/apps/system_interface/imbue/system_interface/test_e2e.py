@@ -31,6 +31,7 @@ from typing import Generator
 import pytest
 from app_manifest.manifest import RESERVED_LAUNCH_PARAM_NAMES
 from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from flask import Flask
 from flask import Response
@@ -56,6 +57,7 @@ from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.config import Config
 from imbue.system_interface.profiles import DEFAULT_SHARE_ENV_PATH
 from imbue.system_interface.server import create_application
+from imbue.system_interface.shell.desktop_document import OPEN_CORNER_INSET_PIXELS
 from imbue.system_interface.shell.share_grants import DEFAULT_SHARE_GRANTS_PATH
 from imbue.system_interface.shell.testing import files_registry_row
 from imbue.system_interface.shell.testing import identity_headers
@@ -148,6 +150,11 @@ _FIRST_CONTENT_HEIGHT = 180
 _GROWN_CONTENT_HEIGHT = 260
 # How much taller than its page's content a person drags a fitted window.
 _DRAGGED_EXTRA_HEIGHT = 60
+# The size, in pixels, of the window the corner-panel test's stub app declares it first opens at.
+_OPEN_WIDTH = 260
+_OPEN_HEIGHT = 220
+# The window settings of an app whose page sets its window's height: a small panel's, compact and never maximized.
+_FITTED_WINDOW = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
 # imbue/system_interface/test_e2e.py -> the template's root, whose built-in theme folders a themed shell copies.
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
 _BUILTIN_THEMES = ("standard", "mac-classic", "windows-2000")
@@ -367,7 +374,8 @@ def themed_e2e_server(tmp_path: Path, request: pytest.FixtureRequest) -> Generat
 # told, and each press and wheel it receives, and its body is taller than the frame so a wheel scrolls it. It
 # installs the served element context menu as a scaffolded app's page does, so a right-click in the frame drafts
 # through the shell. A terminal-like page nests a frame (``_PTY_PAGE``) and passes both its ``shell:shown`` and the
-# shell's ``ttyd-focus`` on to it.
+# shell's ``ttyd-focus`` on to it. ``__fitContentTo(height)`` makes a block at the top of the page that tall and has
+# the shell told its size (``reportContentHeight``), as a page whose window fits its content does.
 _STUB_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Stub</title></head><body>
 <div id="where"></div><input id="held" value="" /><div style="height: 4000px"></div>
 <script type="module">
@@ -423,7 +431,15 @@ window.__navigateTo = (path) => {
   connection.location(path, titleOf(path));
 };
 window.__openPath = (path, ifPresent) => connection.openPath(path, ifPresent);
-window.__contentHeight = (height) => connection.contentHeight(height, document.documentElement.clientWidth);
+let fittedContent = null;
+window.__fitContentTo = (height) => {
+  if (fittedContent === null) {
+    fittedContent = document.createElement("div");
+    document.body.prepend(fittedContent);
+    connection.reportContentHeight(fittedContent);
+  }
+  fittedContent.style.height = `${height}px`;
+};
 </script></body></html>"""
 
 # How long a terminal-like page's pty keeps the thread busy after it takes the focus, as a terminal client starting does.
@@ -561,6 +577,20 @@ def _wait_for_stored_placement(
 
     wait_for(_saved, timeout=15.0, poll_interval=0.1, error_message=f"autosave never wrote {what} for {window_id}")
     return _stored_placements(server.state_dir, client_id, desktop_id)[window_id]
+
+
+def _wait_for_reported_backdrop(server: E2EServer, client_id: str) -> None:
+    """Wait until the shell knows the backdrop size the client's page reports once it has arrived, which the shell
+    sizes a window's first frame by."""
+    wait_for(
+        lambda: any(
+            client["id"] == client_id and client["viewport"] is not None
+            for client in _get_json(f"{server.base_url}/api/clients")["clients"]
+        ),
+        timeout=15.0,
+        poll_interval=0.1,
+        error_message=f"the page of {client_id} never reported its backdrop size",
+    )
 
 
 def _assert_no_further_window(page: Page, server: E2EServer, expected_ids: list[str]) -> None:
@@ -801,12 +831,16 @@ def _assert_close(actual: float, expected: float, what: str) -> None:
     assert abs(actual - expected) <= _GEOMETRY_TOLERANCE_PX, f"{what}: {actual} is not within tolerance of {expected}"
 
 
-def _wait_for_box_height(locator: Locator, height: float, what: str) -> None:
+def _fit_page_content(shell_page: Page, window_id: str, height: int) -> None:
+    """Make the block the window's stub page reports ``height`` tall (``__fitContentTo``), and wait until the shell
+    draws the page that tall."""
+    _page_frame(shell_page, window_id).evaluate("(height) => window.__fitContentTo(height)", height)
+    content = shell_page.locator(f'iframe[data-live-page="{window_id}"]')
     wait_for(
-        lambda: abs(_box(locator)["height"] - height) <= _GEOMETRY_TOLERANCE_PX,
+        lambda: abs(_box(content)["height"] - height) <= _GEOMETRY_TOLERANCE_PX,
         timeout=15.0,
         poll_interval=0.1,
-        error_message=f"{what} never became {height}px tall",
+        error_message=f"the page of {window_id} was never drawn {height}px tall",
     )
 
 
@@ -1591,47 +1625,42 @@ def test_a_compact_window_that_cannot_maximize_moves_and_shrinks_but_is_never_ma
         )
 
 
-@pytest.mark.timeout(90, func_only=False)
-def test_a_window_whose_app_fits_its_height_takes_the_height_its_page_says_and_keeps_its_bottom_edge(
+@pytest.mark.timeout(120, func_only=False)
+def test_a_window_whose_app_fits_its_height_is_as_tall_as_its_page_says_in_every_window_of_the_client(
     tmp_path: Path, page: Page
 ) -> None:
-    """An app whose manifest declares ``fits_content_height`` has its window sized to the height its page says its
-    content needs (``shell:content-height``): the page gets exactly that height, the window's bottom edge stays
-    where it was, and the fitted frame is saved. When the page says a new height, the window follows it."""
-    fitted = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
-    with _running_e2e_server(tmp_path, stub_window=fitted) as server:
+    """An app whose manifest declares ``fits_content_height`` has its window drawn as tall as its page says its
+    content is (``reportContentHeight``): the page gets exactly that height and the window's bottom edge stays where
+    it was, in each of the client's shell windows whatever its height, and when the content grows the window follows
+    it. The fit is drawn, never saved: the window's stored frame is the one it opened at."""
+    with _running_e2e_server(tmp_path, stub_window=_FITTED_WINDOW) as server:
         _land(page, server)
         window_id = _open_via_shortcut(page, server)
         client_id = _client_id(page)
-        window = _window(page, window_id)
-        content = page.locator(f'iframe[data-live-page="{window_id}"]')
-        frame = _page_frame(page, window_id)
-        opened = _box(window)
-        bottom = opened["y"] + opened["height"]
-        assert opened["height"] > _GROWN_CONTENT_HEIGHT * 1.2, "the window opened too short to show a fit"
+        opened_frame = _wait_for_stored_placement(server, client_id, window_id, lambda _: True, "the opened frame")[
+            "frame"
+        ]
+        shorter = page.context.new_page()
+        shorter.set_viewport_size({"width": 1280, "height": 600})
+        _land(shorter, server)
+        expect(_window(shorter, window_id)).to_be_visible(timeout=15000)
+        bottoms = {}
+        for shell_page in (page, shorter):
+            opened = _box(_window(shell_page, window_id))
+            assert opened["height"] > _GROWN_CONTENT_HEIGHT * 1.2, "the window opened too short to show a fit"
+            bottoms[shell_page] = opened["y"] + opened["height"]
 
         for height in (_FIRST_CONTENT_HEIGHT, _GROWN_CONTENT_HEIGHT):
-            frame.evaluate("(height) => window.__contentHeight(height)", height)
-            _wait_for_box_height(content, height, "the fitted page")
-            fitted_box = _box(window)
-            _assert_close(fitted_box["y"] + fitted_box["height"], bottom, f"the bottom edge once fitted to {height}")
-
-        backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
-        grown = _box(window)
-        _wait_for_stored_placement(
-            server,
-            client_id,
-            window_id,
-            lambda placement: (
-                abs(placement["frame"]["height"] * backdrop["height"] - grown["height"]) <= _GEOMETRY_TOLERANCE_PX
-                and abs(
-                    (placement["frame"]["y"] + placement["frame"]["height"]) * backdrop["height"]
-                    - (bottom - backdrop["y"])
+            for shell_page in (page, shorter):
+                _fit_page_content(shell_page, window_id, height)
+                fitted_box = _box(_window(shell_page, window_id))
+                _assert_close(
+                    fitted_box["y"] + fitted_box["height"], bottoms[shell_page], f"the bottom edge fitted to {height}"
                 )
-                <= _GEOMETRY_TOLERANCE_PX
-            ),
-            "the fitted frame",
-        )
+
+        # A save of the fit would land within the autosave's debounce.
+        page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        assert _stored_placements(server.state_dir, client_id)[window_id]["frame"] == opened_frame
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -1639,31 +1668,101 @@ def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content
     tmp_path: Path, page: Page
 ) -> None:
     """A person may drag a fitted window taller than its page's content: the window keeps that height once the drag
-    ends, and fits its page again when the page says a new height at the width it measured the last one at, which
-    is its content changing."""
-    fitted = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
-    with _running_e2e_server(tmp_path, stub_window=fitted) as server:
+    ends, and fits its page again when the page's content changes (a new height at the width it measured the last
+    one at)."""
+    with _running_e2e_server(tmp_path, stub_window=_FITTED_WINDOW) as server:
         _land(page, server)
         window_id = _open_via_shortcut(page, server)
         window = _window(page, window_id)
-        content = page.locator(f'iframe[data-live-page="{window_id}"]')
-        frame = _page_frame(page, window_id)
-        frame.evaluate("(height) => window.__contentHeight(height)", _FIRST_CONTENT_HEIGHT)
-        _wait_for_box_height(content, _FIRST_CONTENT_HEIGHT, "the fitted page")
+        _fit_page_content(page, window_id, _FIRST_CONTENT_HEIGHT)
         fitted_box = _box(window)
 
         top = _edge_rim(_box(window.locator('[data-resize-edge="n"]')), "n")
         _drag(page, top, (top[0], top[1] - _DRAGGED_EXTRA_HEIGHT))
-        # The drag's end must set off no refit, and one would wait out the least time between two fits before it
-        # landed: the height is read only once that has passed.
+        # A refit the drag's end set off would be drawn on the next redraw: the height is read once one had time to.
         page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
 
         dragged = _box(window)
         _assert_close(dragged["height"], fitted_box["height"] + _DRAGGED_EXTRA_HEIGHT, "the dragged height")
-        frame.evaluate("(height) => window.__contentHeight(height)", _GROWN_CONTENT_HEIGHT)
-        _wait_for_box_height(content, _GROWN_CONTENT_HEIGHT, "the page fitted again once its content grew")
+        _fit_page_content(page, window_id, _GROWN_CONTENT_HEIGHT)
         refitted = _box(window)
         _assert_close(refitted["y"] + refitted["height"], dragged["y"] + dragged["height"], "the bottom edge")
+
+
+def _is_corner_panel_frame(frame: dict[str, float], backdrop: FloatRect) -> bool:
+    """Whether a stored frame is the corner panel's: ``_OPEN_WIDTH`` by ``_OPEN_HEIGHT`` pixels of ``backdrop``, in its
+    bottom-left corner, ``OPEN_CORNER_INSET_PIXELS`` in from its edges."""
+    pixels = (
+        frame["x"] * backdrop["width"],
+        (1 - frame["y"] - frame["height"]) * backdrop["height"],
+        frame["width"] * backdrop["width"],
+        frame["height"] * backdrop["height"],
+    )
+    expected = (OPEN_CORNER_INSET_PIXELS, OPEN_CORNER_INSET_PIXELS, _OPEN_WIDTH, _OPEN_HEIGHT)
+    return all(abs(actual - wanted) <= _GEOMETRY_TOLERANCE_PX for actual, wanted in zip(pixels, expected, strict=True))
+
+
+def _assert_shows_as_the_corner_panel(page: Page, window_id: str, what: str) -> FloatRect:
+    """The window is drawn as the corner panel on the page's backdrop; answers the backdrop's box."""
+    backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+    shown = _box(_window(page, window_id))
+    _assert_close(shown["x"] - backdrop["x"], OPEN_CORNER_INSET_PIXELS, f"{what}: left inset")
+    _assert_close(
+        backdrop["y"] + backdrop["height"] - (shown["y"] + shown["height"]),
+        OPEN_CORNER_INSET_PIXELS,
+        f"{what}: bottom inset",
+    )
+    _assert_close(shown["width"], _OPEN_WIDTH, f"{what}: width")
+    _assert_close(shown["height"], _OPEN_HEIGHT, f"{what}: height")
+    return backdrop
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_window_whose_app_declares_its_open_frame_opens_there_and_restores_there_for_another_client(
+    tmp_path: Path, page: Page
+) -> None:
+    """An app whose manifest declares where and at what size its windows first open (``opens_at``, ``open_width``,
+    ``open_height``: the onboarding checklist's corner panel) opens in the backdrop's bottom-left corner at that
+    size, inset from its edges, and the shell stores it there. Another client, which never placed the window,
+    restores it from its taskbar to the same corner of its own backdrop."""
+    corner_panel = WindowSettings(
+        title_bar=TitleBarStyle.COMPACT,
+        can_maximize=False,
+        opens_at=WindowOpensAt.BOTTOM_LEFT,
+        open_width=_OPEN_WIDTH,
+        open_height=_OPEN_HEIGHT,
+    )
+    with _running_e2e_server(tmp_path, stub_window=corner_panel) as server:
+        _land(page, server)
+        client_id = _client_id(page)
+        _wait_for_reported_backdrop(server, client_id)
+        window_id = _open_via_shortcut(page, server)
+        backdrop = _assert_shows_as_the_corner_panel(page, window_id, "the opening client's window")
+        # The frame the page drew at once is the one the shell stored, so reading the layout back moves nothing.
+        _wait_for_stored_placement(
+            server,
+            client_id,
+            window_id,
+            lambda placement: not placement["is_minimized"] and _is_corner_panel_frame(placement["frame"], backdrop),
+            "the corner panel's frame",
+        )
+        _assert_shows_as_the_corner_panel(page, window_id, "the opening client's window once stored")
+
+        with _second_client(page, server) as other_page:
+            other_client_id = _client_id(other_page)
+            _wait_for_reported_backdrop(server, other_client_id)
+            _taskbar_entry(other_page, window_id).click()
+            expect(_window(other_page, window_id)).to_be_visible(timeout=15000)
+            other_backdrop = _assert_shows_as_the_corner_panel(other_page, window_id, "the other client's window")
+            _wait_for_stored_placement(
+                server,
+                other_client_id,
+                window_id,
+                lambda placement: (
+                    not placement["is_minimized"] and _is_corner_panel_frame(placement["frame"], other_backdrop)
+                ),
+                "the other client's restored corner panel",
+            )
 
 
 # Each resize edge, and which sides of the window it moves: (left, top, right, bottom) as -1, 0, or +1 of the drag.
@@ -1993,6 +2092,57 @@ def test_on_a_touch_client_the_first_tap_on_an_unfocused_window_only_raises_it(
 
         touch_page.touchscreen.tap(*point)
         first_frame.wait_for_function("() => window.__presses === 1", timeout=15000)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leaving_closes_it(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """The mouse resting on a window's maximize control opens the window's size menu under it, the menu stays up
+    while the mouse crosses onto it and straight back onto the control, and the mouse leaving both takes it down."""
+    _land(page, e2e_server)
+    window = _window(page, _open_via_shortcut(page, e2e_server))
+    maximize = window.locator('[data-window-control="maximize"]')
+    size_menu = page.locator(".size-menu")
+    expect(size_menu).to_have_count(0)
+
+    maximize.hover()
+    zone = size_menu.locator("[data-window-zone]").first
+    expect(zone).to_be_visible(timeout=5000)
+
+    zone.hover()
+    maximize.hover()
+    page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+    expect(size_menu).to_have_count(1)
+
+    page.mouse.move(0, 0)
+    expect(size_menu).to_have_count(0, timeout=5000)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_on_a_touch_client_a_tap_on_the_maximize_or_restore_control_opens_no_size_menu(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A tap on a window's maximize control maximizes it and a tap on its restore control restores it, and neither
+    leaves the size menu open: a finger does not rest on a control, so a tap is only the press."""
+    with _second_client(page, e2e_server, has_touch=True) as touch_page:
+        expect(touch_page.locator("html")).to_have_attribute("data-touch", "")
+        window_id = _broadcast_op(
+            e2e_server.base_url, "open", {"app": _STUB_APP_NAME, "path": "/", "client": _client_id(touch_page)}
+        )["window_id"]
+        window = _window(touch_page, window_id)
+        expect(window).to_be_visible(timeout=15000)
+        size_menu = touch_page.locator(".size-menu")
+
+        window.locator('[data-window-control="maximize"]').tap()
+        expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+        touch_page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(size_menu).to_have_count(0)
+
+        window.locator('[data-window-control="restore"]').tap()
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        touch_page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(size_menu).to_have_count(0)
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -2968,16 +3118,7 @@ def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_scre
         pinned = _pinned_window(server.base_url)
         client_id = _client_id(page)
         backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
-        # The shell sizes the window by the backdrop the page reports once it has arrived.
-        wait_for(
-            lambda: any(
-                client["id"] == client_id and client["viewport"] is not None
-                for client in _get_json(f"{server.base_url}/api/clients")["clients"]
-            ),
-            timeout=15.0,
-            poll_interval=0.1,
-            error_message="the page never reported its backdrop size",
-        )
+        _wait_for_reported_backdrop(server, client_id)
 
         _broadcast_op(
             server.base_url, "show", {"app": _PINNED_APP_NAME, "path": "/?chat=welcome", "client": client_id}
@@ -3368,6 +3509,16 @@ def _shown_history(base_url: str, client_id: str) -> list[str]:
     return list(client["shown_history"])
 
 
+def _resize_and_settle(page: Page, width: int, height: int) -> None:
+    """Resize the page and wait until the shell has drawn for the new size. The size shows before the page's resize
+    event, so a check that nothing changed would otherwise pass on what the last size left."""
+    page.set_viewport_size({"width": width, "height": height})
+    page.wait_for_function(f"() => window.innerWidth === {width} && window.innerHeight === {height}")
+    # The next frame dispatches the resize and the media queries' changes ahead of its callbacks, and a redraw they
+    # asked for lands within two frames.
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer, page: Page) -> None:
     """Phones either way round get the phone layout; a tablet, the Studio's smallest window, and a desktop window
@@ -3391,6 +3542,41 @@ def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer
             expect(page.locator("html"), f"{width}x{height}").to_have_attribute("data-phone", "")
         else:
             expect(page.locator("html"), f"{width}x{height}").not_to_have_attribute("data-phone", "")
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_soft_keyboard_on_a_desktop_sized_touchscreen_keeps_the_desktop_and_its_pages(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """An unfolded foldable in desktop-site mode: a touchscreen just under the phone's long side wide, whose browser
+    shrinks the page for the soft keyboard to under the phone's short side tall. The keyboard keeps the desktop and
+    the open window's page (the phone layout would unmount it, dropping the focus that raised the keyboard), and so
+    does its going away; turning the page phone-sized still makes it the phone."""
+    with _second_client(page, e2e_server, viewport={"width": 980, "height": 816}, has_touch=True) as tablet:
+        expect(tablet.locator("html")).to_have_attribute("data-touch", "")
+        # A touchscreen opens a shortcut on one tap, so a double click would open two.
+        tablet.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]').tap()
+        expect(_shown_windows(tablet)).to_have_count(1, timeout=15000)
+        window_id = _shown_windows(tablet).get_attribute("data-window-id")
+        assert window_id is not None
+        live_page = tablet.locator(f'iframe[data-live-page="{window_id}"]')
+        expect(live_page).to_be_visible(timeout=15000)
+        live_page.evaluate("(frame) => { frame.dataset.keptAcrossKeyboard = 'yes'; }")
+        field = tablet.locator("[data-taskbar] [data-launcher-field] textarea")
+        field.tap()
+        expect(field).to_be_focused()
+
+        _resize_and_settle(tablet, 980, 440)
+        _resize_and_settle(tablet, 980, 816)
+        _resize_and_settle(tablet, 980, 400)
+        expect(tablet.locator("html")).not_to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_have_count(0)
+        expect(live_page).to_have_attribute("data-kept-across-keyboard", "yes")
+        expect(field).to_be_focused()
+
+        tablet.set_viewport_size({"width": 440, "height": 980})
+        expect(tablet.locator("html")).to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_be_visible(timeout=15000)
 
 
 @pytest.mark.timeout(120, func_only=False)
