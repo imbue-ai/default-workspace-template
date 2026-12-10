@@ -46,7 +46,8 @@ Each night I'll check that your apps are running, fix what breaks, and add autom
 I do my best work when nothing else is happening here, so if you often use this workspace during those hours, tell me some hours when you usually don't.
 ```
 
-Keep only the one bracketed line that applies, without its bracket.
+Of the two lines under "When I work" that open with a condition in brackets,
+keep only the one whose condition holds, without the condition.
 
 The message ends the turn. The check has already recorded that you introduced
 yourself and asked.
