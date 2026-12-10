@@ -26,6 +26,11 @@ shown only inside the mock frame, for the user to react to the look and feel.
   Every other control is shown but marked `data-not-built` and given no
   behaviour: the scaffolded page script makes using it say "Not built yet" in
   the frame.
+- **Readable on a phone, without a phone design.** The user may open the
+  sketch on a phone. Keep the layout fluid: no fixed page width, rows that
+  wrap, tables and wide content that scroll inside their own box. One
+  `@media (max-width: 500px)` rule for whatever still crowds is enough; do not
+  design a separate phone layout unless the user asks for one.
 - **Still mostly frontend in a further round.** A feature the user asked for
   is shown the way everything else is: how it would look and roughly work,
   with none of its backend.
