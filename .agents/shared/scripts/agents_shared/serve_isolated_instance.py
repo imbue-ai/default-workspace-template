@@ -2029,10 +2029,10 @@ def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
 def end_rebuilding(name: str, repo_root: Path) -> bool:
     """End a rebuild of the frame of instance ``name``, so its page loads the framed page again in place; whether
     one was in progress."""
-    marker = rebuilding_marker_path(repo_root, name)
-    if not marker.exists():
+    try:
+        rebuilding_marker_path(repo_root, name).unlink()
+    except FileNotFoundError:
         return False
-    marker.unlink(missing_ok=True)
     return True
 
 
