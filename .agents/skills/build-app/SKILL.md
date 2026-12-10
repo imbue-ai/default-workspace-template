@@ -33,10 +33,10 @@ existing app, use the `update-app` skill.
   shape, not the UI's, so step 4 still runs, rendering the sample.
 - **A mock is shown only inside the mock frame**, a window titled "UI
   Preview · <app>" that carries no text but the user's two answers as
-  buttons; what is not real yet is said in the chat (step 4). The app itself (`verify_app.py --open`, `workspace-layout open
-  <name>`) is opened only once it is real; between the confirmation and then,
-  nothing of it is on screen. To the user it is a UI sketch: never call it a
-  mock in chat.
+  buttons; what is not real yet is said in the chat (step 4). The app itself
+  (`verify_app.py --open`, `workspace-layout open <name>`) is opened only once
+  it is real; between the confirmation and then, nothing of it is on screen.
+  To the user it is a UI sketch: never call it a mock in chat.
 - **Check, then show.** A window is on the user's screen the moment `--open`
   or `workspace-layout open` returns. Do your own checks before that call, and
   never tell the user to open a window you opened.
