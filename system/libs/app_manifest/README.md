@@ -547,7 +547,10 @@ the root `README.md`, `AGENTS.md` and `CLAUDE.md`, and markdown under
 `.agents/`, `docs/` and `data/` outside a changelog, blueprint, specs or vendor
 directory) also runs the always-run set: the test files in `system/*.py`, the
 cross-cutting `system/scripts` guards, and the checks that read every skill's
-prose. A listed guard git does not track (an always-run one, or the OOM band
+prose. The one `system/*.py` left out is `system/test_studio_command_contract.py`,
+which runs only when a change touches a path in `STUDIO_COMMAND_CONTRACT_PATHS`
+(what Imbue Studio's workspace commands run or read) or a package one of those
+paths depends on. A listed guard git does not track (an always-run one, or the OOM band
 check a supervisord block selects) fails the selection rather than dropping out
 of it. A change made only of documentation selects nothing.
 
