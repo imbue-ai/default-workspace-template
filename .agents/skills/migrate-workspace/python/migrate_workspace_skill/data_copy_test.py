@@ -310,6 +310,7 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tasks/harden/update-instagram-dms/reports/consumed/done.md",
         ".tasks/critical-live/update-chat/.git",
         ".tasks/run-in-background/backup-this/output.log",
+        ".apps/chat/background_tasks/agent-d10a7b7a/run_in_background-backup-this.json",
         ".secrets/restic.env",
         ".secrets/restic.env.pending",
         ".secrets/share_tls/cert.pem",
