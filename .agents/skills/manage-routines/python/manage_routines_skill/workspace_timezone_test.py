@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 
 import pytest
-from latchkey_access.gateway import GatewayAccess
 
 from manage_routines_skill import workspace_timezone
 from manage_routines_skill.testing import (
@@ -18,7 +17,7 @@ from manage_routines_skill.testing import (
     FixedPrimaryAgentFinder,
     unreachable_gateway_environ,
 )
-from manage_routines_skill.workspace_timezone import TimezonePaths
+from manage_routines_skill.workspace_timezone import Gateway, TimezonePaths
 
 _PRIMARY_ID = "agent-primary-7d41c2"
 _PATCH_PATH = f"/minds-api-proxy/api/v1/workspaces/{_PRIMARY_ID}"
@@ -34,7 +33,7 @@ def _set(
     return workspace_timezone.set_timezone(
         zone,
         paths=paths,
-        gateway=GatewayAccess.from_environ(environ),
+        gateway=Gateway.from_environ(environ),
         primary_agent_finder=FixedPrimaryAgentFinder(primary_id),
         environ=environ,
     )
@@ -235,7 +234,7 @@ def test_show_reports_differing_zones_and_who_chose_the_recorded_one(
     gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": ZONE})
 
     facts = workspace_timezone.read_timezone_facts(
-        paths, GatewayAccess.from_environ(gateway.environ())
+        paths, Gateway.from_environ(gateway.environ())
     )
     text = workspace_timezone.describe_timezone_facts(facts)
 
@@ -255,7 +254,7 @@ def test_show_reports_the_same_zone_chosen_by_the_user(
     paths.user_timezone_source.write_text("user\n")
 
     facts = workspace_timezone.read_timezone_facts(
-        paths, GatewayAccess.from_environ(gateway.environ())
+        paths, Gateway.from_environ(gateway.environ())
     )
 
     assert facts.comparison == workspace_timezone.ZoneComparison.SAME
@@ -267,7 +266,7 @@ def test_show_reports_the_same_zone_chosen_by_the_user(
     [
         (200, {"timezone": ""}, "could not determine the computer's timezone"),
         (502, {"error": "Minds API proxy upstream error"}, "answered 502"),
-        (200, "<html></html>", "not JSON"),
+        (200, "<html></html>", "not a JSON object"),
     ],
 )
 def test_show_says_when_the_computers_zone_is_unknown(
@@ -280,7 +279,7 @@ def test_show_says_when_the_computers_zone_is_unknown(
     gateway.answer("GET", _TIMEZONE_PATH, status, body)
 
     facts = workspace_timezone.read_timezone_facts(
-        paths, GatewayAccess.from_environ(gateway.environ())
+        paths, Gateway.from_environ(gateway.environ())
     )
 
     assert facts.comparison == workspace_timezone.ZoneComparison.COMPUTER_UNKNOWN
@@ -291,9 +290,71 @@ def test_show_without_a_reachable_gateway_still_reports_the_workspace(
     paths: TimezonePaths,
 ) -> None:
     facts = workspace_timezone.read_timezone_facts(
-        paths, GatewayAccess.from_environ(unreachable_gateway_environ())
+        paths, Gateway.from_environ(unreachable_gateway_environ())
     )
 
     assert facts.container_timezone == OTHER_ZONE
     assert facts.comparison == workspace_timezone.ZoneComparison.COMPUTER_UNKNOWN
     assert "could not be reached" in facts.computer_timezone_error
+
+
+def test_the_override_jwt_is_forwarded_when_the_gateway_needs_one(
+    gateway: FakeGateway, paths: TimezonePaths
+) -> None:
+    gateway.answer("PATCH", _PATCH_PATH, 200, {"timezone": ZONE})
+
+    _set(
+        ZONE,
+        paths,
+        {**gateway.environ(), "LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE": "jwt-40517"},
+    )
+
+    (request,) = gateway.requests
+    assert request.headers["x-latchkey-gateway-permissions-override"] == "jwt-40517"
+
+
+def test_a_missing_grant_on_this_agents_own_id_says_no_primary_agent_was_listed(
+    gateway: FakeGateway, paths: TimezonePaths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own_id = "agent-self-2c77"
+    gateway.answer(
+        "PATCH",
+        f"/minds-api-proxy/api/v1/workspaces/{own_id}",
+        403,
+        {"error": "Request not permitted"},
+    )
+
+    exit_code = _set(
+        ZONE, paths, {**gateway.environ(), "MNGR_AGENT_ID": own_id}, primary_id=None
+    )
+
+    assert exit_code == workspace_timezone.EXIT_NEEDS_GRANT
+    assert (
+        f"on workspace {own_id} (this agent's own id: no primary agent was listed)"
+        in capsys.readouterr().out
+    )
+
+
+def test_show_notes_a_recorded_zone_the_container_has_not_switched_to_yet(
+    gateway: FakeGateway, paths: TimezonePaths
+) -> None:
+    gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": ZONE})
+    paths.user_timezone.write_text(ZONE + "\n")
+
+    text = workspace_timezone.describe_timezone_facts(
+        workspace_timezone.read_timezone_facts(
+            paths, Gateway.from_environ(gateway.environ())
+        )
+    )
+
+    assert "; the workspace switches to it at its next boot" in text
+
+
+def test_show_with_neither_zone_known_says_the_workspaces_is_unknown(
+    paths: TimezonePaths,
+) -> None:
+    paths.timezone_name.unlink()
+
+    facts = workspace_timezone.read_timezone_facts(paths, None)
+
+    assert facts.comparison == workspace_timezone.ZoneComparison.WORKSPACE_UNKNOWN

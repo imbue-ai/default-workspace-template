@@ -3,10 +3,7 @@ name = "manage-routines-skill"
 version = "0.1.0"
 description = "Shows the workspace's timezone beside the computer's, and sets it through Imbue Studio"
 requires-python = ">=3.12"
-dependencies = [
-    "httpx>=0.27",
-    "latchkey-access",
-]
+dependencies = []
 
 [build-system]
 requires = ["hatchling"]

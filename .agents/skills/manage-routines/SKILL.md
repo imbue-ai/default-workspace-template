@@ -50,8 +50,8 @@ uv run --no-sync .agents/skills/manage-routines/python/manage_routines_skill/wor
 ```
 
 It prints the workspace's zone, the zone on record and whether the user chose
-it, the computer's zone, and a verdict: same, differ, or the computer's zone
-unknown.
+it, the computer's zone, and a verdict: same, differ, or one of the two zones
+unknown. Routines run in the workspace's zone whatever the verdict.
 
 The workspace's timezone is the user's setting, so never change it on your own,
 even when it differs from the computer's. Write the schedule in the workspace's
@@ -70,12 +70,12 @@ choice, and applies the zone itself only when Studio cannot be reached or does
 not apply it. The exit code says what comes next:
 
 - `0`: set. Routines read the clock on every tick, so it applies to them at once.
-- `1`: Imbue Studio refused. Tell the user what it printed, and do not set the zone by hand.
+- `1`: refused. Tell the user what it printed, and do not set the zone by hand.
 - `2`: not a zone this workspace knows. Ask the user for an Area/City name, such as `America/Los_Angeles`.
 - `3`: it needs the `minds-workspaces-update` permission on the workspace id it
-  printed, the primary agent's (not yours if you are a chat). Ask for it as the
-  `imbue-studio` skill says, end your turn, and run `set` again once the user
-  approves.
+  printed. Ask for it as the `imbue-studio` skill says, end your turn, and run
+  `set` again once the user approves. If they deny it, tell them the zone was
+  not changed, and do not ask again unless they do.
 - `4`: applying it locally failed. Tell the user what it printed; the zone on
   record is unchanged.
 

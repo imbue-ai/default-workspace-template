@@ -31,7 +31,9 @@ Exit codes:
 
 Environment:
     LATCHKEY_GATEWAY, LATCHKEY_GATEWAY_PASSWORD, LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE
-        The gateway mngr injects into the agent's environment (``latchkey_access``).
+        The gateway mngr injects into the agent's environment, read and sent as
+        ``system/libs/latchkey_access`` spells them. The script uses the standard library rather
+        than that package, which loads pydantic, so a run does not pay for it at startup.
     MNGR_AGENT_ID
         This agent's id, the workspace id when no primary agent is listed.
 """
@@ -39,10 +41,14 @@ Environment:
 from __future__ import annotations
 
 import argparse
+import http.client
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -52,14 +58,18 @@ from pathlib import Path
 from typing import Final, assert_never
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-import httpx
-from latchkey_access.gateway import GatewayAccess
-
 # This module sits five directories below the repo root
 # (.agents/skills/manage-routines/python/manage_routines_skill/).
 _REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 
 ENV_AGENT_ID: Final[str] = "MNGR_AGENT_ID"
+ENV_GATEWAY: Final[str] = "LATCHKEY_GATEWAY"
+ENV_GATEWAY_PASSWORD: Final[str] = "LATCHKEY_GATEWAY_PASSWORD"
+ENV_GATEWAY_PERMISSIONS_OVERRIDE: Final[str] = "LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE"
+HEADER_GATEWAY_PASSWORD: Final[str] = "X-Latchkey-Gateway-Password"
+HEADER_GATEWAY_PERMISSIONS_OVERRIDE: Final[str] = (
+    "X-Latchkey-Gateway-Permissions-Override"
+)
 USER_TIMEZONE_SOURCE_CHOSEN_BY_USER: Final[str] = "user"
 UPDATE_PERMISSION: Final[str] = "minds-workspaces-update"
 
@@ -87,6 +97,82 @@ class WorkspaceTimezoneError(Exception):
 
 class TimezoneApplyError(WorkspaceTimezoneError, OSError):
     """Applying a zone to this container failed."""
+
+
+class GatewayUnreachableError(WorkspaceTimezoneError, OSError):
+    """The latchkey gateway did not answer, or answered with something that is not HTTP."""
+
+
+@dataclass(frozen=True)
+class HttpAnswer:
+    status: int
+    text: str
+
+    def json_object(self) -> dict[str, object]:
+        """The answer's JSON object; empty when it is not one."""
+        try:
+            body = json.loads(self.text)
+        except ValueError:
+            return {}
+        return body if isinstance(body, dict) else {}
+
+    def error_message(self) -> str:
+        error = self.json_object().get("error")
+        if isinstance(error, str) and error:
+            return error
+        return self.text.strip()[:200] or "(no message)"
+
+
+@dataclass(frozen=True)
+class Gateway:
+    """The latchkey gateway the environment names, and the headers every request to it carries."""
+
+    base_url: str
+    password: str
+    permissions_override: str
+
+    @classmethod
+    def from_environ(cls, environ: Mapping[str, str]) -> Gateway | None:
+        """The gateway ``environ`` names, or None when the address or the password is missing."""
+        base_url = environ.get(ENV_GATEWAY, "")
+        password = environ.get(ENV_GATEWAY_PASSWORD, "")
+        if not base_url or not password:
+            return None
+        return cls(
+            base_url=base_url.rstrip("/"),
+            password=password,
+            permissions_override=environ.get(ENV_GATEWAY_PERMISSIONS_OVERRIDE, ""),
+        )
+
+    def request(
+        self, method: str, path: str, body: dict[str, object] | None, timeout: float
+    ) -> HttpAnswer:
+        """Send one request; raises GatewayUnreachableError when no HTTP answer comes back."""
+        headers = {HEADER_GATEWAY_PASSWORD: self.password}
+        # A desktop-hosted gateway needs the override JWT; a VPS-hosted one never injects it.
+        if self.permissions_override:
+            headers[HEADER_GATEWAY_PERMISSIONS_OVERRIDE] = self.permissions_override
+        data = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(body).encode("utf-8")
+        request = urllib.request.Request(
+            f"{self.base_url}{path}", data=data, headers=headers, method=method
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return HttpAnswer(
+                    int(response.status), response.read().decode("utf-8", "replace")
+                )
+        except urllib.error.HTTPError as exc:
+            return HttpAnswer(int(exc.code), exc.read().decode("utf-8", "replace"))
+        except (
+            urllib.error.URLError,
+            OSError,
+            http.client.HTTPException,
+            ValueError,
+        ) as exc:
+            raise GatewayUnreachableError(f"{type(exc).__name__}: {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -177,44 +263,36 @@ class TimezoneFacts:
 
     @property
     def comparison(self) -> ZoneComparison:
-        if not self.computer_timezone:
-            return ZoneComparison.COMPUTER_UNKNOWN
         if not self.container_timezone:
             return ZoneComparison.WORKSPACE_UNKNOWN
+        if not self.computer_timezone:
+            return ZoneComparison.COMPUTER_UNKNOWN
         if self.container_timezone == self.computer_timezone:
             return ZoneComparison.SAME
         return ZoneComparison.DIFFERENT
 
 
-def read_computer_timezone(gateway: GatewayAccess | None) -> tuple[str, str]:
+def read_computer_timezone(gateway: Gateway | None) -> tuple[str, str]:
     """``(zone, "")`` for the computer running Imbue Studio, or ``("", reason)`` when it is unknown."""
     if gateway is None:
         return "", "the latchkey gateway environment is not set"
     try:
-        response = httpx.get(
-            gateway.url(_COMPUTER_TIMEZONE_PATH),
-            headers=gateway.headers(),
-            timeout=_COMPUTER_TIMEZONE_TIMEOUT_SECONDS,
+        answer = gateway.request(
+            "GET", _COMPUTER_TIMEZONE_PATH, None, _COMPUTER_TIMEZONE_TIMEOUT_SECONDS
         )
-    except httpx.HTTPError as exc:
+    except GatewayUnreachableError as exc:
         return "", f"Imbue Studio could not be reached: {exc}"
-    if response.status_code != 200:
-        return (
-            "",
-            f"Imbue Studio answered {response.status_code}: {response.text.strip()[:200]}",
-        )
-    try:
-        zone = response.json().get("timezone")
-    except (ValueError, AttributeError):
-        return "", "Imbue Studio's answer is not JSON"
+    if answer.status != 200:
+        return "", f"Imbue Studio answered {answer.status}: {answer.error_message()}"
+    if not answer.json_object():
+        return "", "Imbue Studio's answer is not a JSON object"
+    zone = answer.json_object().get("timezone")
     if not isinstance(zone, str) or not zone:
         return "", "Imbue Studio could not determine the computer's timezone"
     return zone, ""
 
 
-def read_timezone_facts(
-    paths: TimezonePaths, gateway: GatewayAccess | None
-) -> TimezoneFacts:
+def read_timezone_facts(paths: TimezonePaths, gateway: Gateway | None) -> TimezoneFacts:
     computer_timezone, computer_timezone_error = read_computer_timezone(gateway)
     return TimezoneFacts(
         container_timezone=_read_stripped_text(paths.timezone_name),
@@ -233,6 +311,12 @@ def describe_timezone_facts(facts: TimezoneFacts) -> str:
         recorded = f"{facts.recorded_timezone} (chosen by the user)"
     else:
         recorded = f"{facts.recorded_timezone} (from the computer that created the workspace, not chosen by the user)"
+    if (
+        facts.recorded_timezone
+        and facts.container_timezone
+        and facts.recorded_timezone != facts.container_timezone
+    ):
+        recorded += "; the workspace switches to it at its next boot"
     computer = facts.computer_timezone or f"unknown ({facts.computer_timezone_error})"
     match facts.comparison:
         case ZoneComparison.SAME:
@@ -270,7 +354,7 @@ class StudioAnswer:
 
 
 def ask_studio_to_set_timezone(
-    gateway: GatewayAccess | None, workspace_id: str, zone_name: str
+    gateway: Gateway | None, workspace_id: str, zone_name: str
 ) -> StudioAnswer:
     """Ask Imbue Studio to set the workspace's zone, and say what came of it."""
     if gateway is None:
@@ -278,17 +362,17 @@ def ask_studio_to_set_timezone(
             StudioOutcome.UNREACHABLE, "the latchkey gateway environment is not set"
         )
     try:
-        response = httpx.patch(
-            gateway.url(_WORKSPACE_PATH.format(workspace_id=workspace_id)),
-            json={"timezone": zone_name},
-            headers=gateway.headers(),
-            timeout=_SET_TIMEOUT_SECONDS,
+        answer = gateway.request(
+            "PATCH",
+            _WORKSPACE_PATH.format(workspace_id=workspace_id),
+            {"timezone": zone_name},
+            _SET_TIMEOUT_SECONDS,
         )
-    except httpx.HTTPError as exc:
-        return StudioAnswer(StudioOutcome.UNREACHABLE, f"{type(exc).__name__}: {exc}")
-    status = response.status_code
+    except GatewayUnreachableError as exc:
+        return StudioAnswer(StudioOutcome.UNREACHABLE, str(exc))
+    status = answer.status
     if 200 <= status < 300:
-        if "timezone" in _json_object(response):
+        if "timezone" in answer.json_object():
             return StudioAnswer(StudioOutcome.APPLIED, "")
         # CLEANUP: drop this branch once every supported Imbue Studio release handles the
         # ``timezone`` field of PATCH /api/v1/workspaces/<id>; an older one ignores it.
@@ -297,29 +381,14 @@ def ask_studio_to_set_timezone(
             "this version of Imbue Studio does not set timezones",
         )
     if status == 403:
-        return StudioAnswer(StudioOutcome.NEEDS_GRANT, _error_message(response))
+        return StudioAnswer(StudioOutcome.NEEDS_GRANT, answer.error_message())
     if status >= 500:
         # The gateway's proxy answers 502 or 503 when it cannot reach Studio; Studio answers 502
         # when it could not reach into the workspace. Either way the zone was not applied.
         return StudioAnswer(
-            StudioOutcome.UNREACHABLE, f"{status}: {_error_message(response)}"
+            StudioOutcome.UNREACHABLE, f"{status}: {answer.error_message()}"
         )
-    return StudioAnswer(StudioOutcome.REFUSED, f"{status}: {_error_message(response)}")
-
-
-def _json_object(response: httpx.Response) -> dict[str, object]:
-    try:
-        body = response.json()
-    except ValueError:
-        return {}
-    return body if isinstance(body, dict) else {}
-
-
-def _error_message(response: httpx.Response) -> str:
-    error = _json_object(response).get("error")
-    if isinstance(error, str) and error:
-        return error
-    return response.text.strip()[:200] or "(no message)"
+    return StudioAnswer(StudioOutcome.REFUSED, f"{status}: {answer.error_message()}")
 
 
 @contextmanager
@@ -377,7 +446,7 @@ def set_timezone(
     zone_name: str,
     *,
     paths: TimezonePaths,
-    gateway: GatewayAccess | None,
+    gateway: Gateway | None,
     primary_agent_finder: PrimaryAgentFinder,
     environ: Mapping[str, str],
 ) -> int:
@@ -387,9 +456,8 @@ def set_timezone(
             f"{zone_name!r} is not a timezone this workspace knows (expected an Area/City name)."
         )
         return EXIT_USAGE
-    workspace_id = primary_agent_finder.find_primary_agent_id() or environ.get(
-        ENV_AGENT_ID, ""
-    )
+    primary_agent_id = primary_agent_finder.find_primary_agent_id()
+    workspace_id = primary_agent_id or environ.get(ENV_AGENT_ID, "")
     if not workspace_id:
         print(
             f"Could not find this workspace's id: no primary agent is listed and {ENV_AGENT_ID} is not set."
@@ -401,9 +469,14 @@ def set_timezone(
             print(f"Set the workspace's timezone to {zone_name} by Imbue Studio.")
             return EXIT_OK
         case StudioOutcome.NEEDS_GRANT:
+            whose = (
+                "the primary agent's id"
+                if primary_agent_id
+                else "this agent's own id: no primary agent was listed"
+            )
             print(
-                f"Imbue Studio needs the {UPDATE_PERMISSION} permission on workspace {workspace_id} "
-                f"({answer.detail}). Ask the user for it, then run set again."
+                f"Imbue Studio needs the {UPDATE_PERMISSION} permission on workspace {workspace_id} ({whose}). "
+                f"It answered: {answer.detail}"
             )
             return EXIT_NEEDS_GRANT
         case StudioOutcome.REFUSED:
@@ -453,7 +526,7 @@ def main(
 
     resolved_paths = paths or TimezonePaths.of_workspace(_REPO_ROOT)
     resolved_environ = os.environ if environ is None else environ
-    gateway = GatewayAccess.from_environ(resolved_environ)
+    gateway = Gateway.from_environ(resolved_environ)
     if args.command == "show":
         print(describe_timezone_facts(read_timezone_facts(resolved_paths, gateway)))
         return EXIT_OK
