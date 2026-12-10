@@ -414,6 +414,18 @@ describe("a framed page's content height", () => {
     expect(StubResizeObserver.instances[1].disconnect).toHaveBeenCalled();
   });
 
+  it("answers a greeting with nothing while the element named last has no box, never with an earlier element's size", () => {
+    const parent = shellFramed();
+    connection?.reportContentHeight(sizedElement(280, 164).element);
+    StubResizeObserver.instances[0].fire();
+    connection?.reportContentHeight(sizedElement(0, 0).element);
+    StubResizeObserver.instances[1].fire();
+
+    deliver(HANDSHAKE, parent);
+
+    expect(contentHeights(parent)).toEqual([{ type: SHELL_CONTENT_HEIGHT, height: 164, width: 280 }]);
+  });
+
   it("watches nothing on a top-level page", () => {
     connection = connectToShell({});
     connection.reportContentHeight(sizedElement(280, 164).element);
