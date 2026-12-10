@@ -40,9 +40,9 @@ MUTATION_EVENT_CLASSES: tuple[type[FileSystemEvent], ...] = (
 class FileChangeHandler(FileSystemEventHandler):
     """Fires ``on_change`` on mutating events whose path is the watched file.
 
-    Subscribes to the mutation events rather than ``on_any_event``: watchdog's default inotify mask includes the
-    open and close-no-write events a read of the file raises, which would loop. An atomic replacement is a move
-    whose destination is the file, so moves count too, and so does a deletion.
+    Subscribes to the mutation events the watch is scheduled for (``MUTATION_EVENT_CLASSES``) rather than
+    ``on_any_event``: the open and close-no-write events a read of the file raises would loop. An atomic replacement
+    is a move whose destination is the file, so moves count too, and so does a deletion.
     """
 
     basename: str
