@@ -9745,6 +9745,95 @@ def test_a_process_that_dies_mid_turn_reads_interrupted_until_a_message_reaches_
     assert _shown_status(agent_manager) is ChatStatus.IDLE
 
 
+def _tracked_codex_agent(manager: AgentManager, tmp_path: Path) -> tuple[str, Path]:
+    """A tracked, live codex agent whose transcript nothing reads: no watcher feeds its tracker."""
+    return _tracked_compaction_agent(manager, tmp_path, harness=HarnessType.CODEX, state="WAITING")
+
+
+def test_a_codex_turn_started_with_nothing_reading_the_chat_reads_working_from_its_marker(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A codex turn started outside the chat app (``mngr message``, or one codex opens itself) on a chat nothing
+    has read reaches the chat only as mngr's ``active`` marker, which the poller sees appear and go."""
+    agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.IDLE
+
+    (state_dir / "active").write_text("turn-1\n")
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+    assert _activity_of(agent_manager, agent_id) == ActivityState.THINKING
+    assert agent_manager.restart_busy_reason_for_chat(ChatId(agent_id)) == "working"
+
+    (state_dir / "active").unlink()
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.IDLE
+
+
+def test_a_codex_marker_still_down_after_the_transcript_ended_its_turn_reads_idle(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """mngr removes the marker up to a second after the rollout ends the turn; a chat whose transcript is read
+    goes idle with the rollout, and reads working again when the marker names a turn the transcript has not shown."""
+    agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    (state_dir / "active").write_text("turn-1\n")
+    agent_manager.update_session_events(
+        agent_id,
+        [
+            {
+                "type": SPECIAL_EVENT_TYPE,
+                "kind": SpecialEventKind.TURN_STARTED.value,
+                "turn_id": "turn-1",
+                "timestamp": utc_iso_seconds_ago(5.0),
+            }
+        ],
+    )
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+
+    agent_manager.update_session_events(
+        agent_id,
+        [
+            {
+                "type": SPECIAL_EVENT_TYPE,
+                "kind": SpecialEventKind.TURN_COMPLETED.value,
+                "turn_id": "turn-1",
+                "timestamp": utc_iso_seconds_ago(1.0),
+            }
+        ],
+    )
+    snapshot = agent_manager.get_chat_snapshot(agent_id)
+    assert snapshot is not None
+    assert snapshot.status is ChatStatus.IDLE
+    assert not snapshot.active_agent.is_busy
+
+    (state_dir / "active").write_text("turn-2\n")
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+
+
+def test_a_codex_process_that_dies_in_a_turn_nothing_read_reads_interrupted(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """The marker outlives the process, so the turn it names was cut off; it does not read as still running."""
+    agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    (state_dir / "active").write_text("turn-1\n")
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+
+    _seed_agent(agent_manager, agent_id, harness=HarnessType.CODEX, state="DONE")
+    agent_manager._recompute_activity_state(agent_id, broadcast_on_change=False)
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.INTERRUPTED
+    assert _activity_of(agent_manager, agent_id) == ActivityState.IDLE
+
+
+def test_only_an_agent_whose_tracker_asks_has_its_active_marker_polled(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    codex_agent_id, codex_state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    _tracked_compaction_agent(agent_manager, tmp_path, harness=HarnessType.CLAUDE)
+    assert agent_manager._list_polled_active_marker_paths() == {codex_agent_id: codex_state_dir / "active"}
+
+
 def test_a_killed_process_whose_helper_outlives_it_in_the_pane_reads_interrupted(
     agent_manager: AgentManager, tmp_path: Path
 ) -> None:
