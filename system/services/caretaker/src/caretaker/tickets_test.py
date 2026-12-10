@@ -18,6 +18,8 @@ def test_open_tickets_left_alone_for_a_day_are_found_with_what_they_are_for(tmp_
     write_ticket(tickets, "wor-a2", "crystallize habit-tracker", "in_progress", _TWO_DAYS_AGO, "", "")
     write_ticket(tickets, "wor-a3", "update app:news", "in_progress", _TWO_DAYS_AGO, "", "Worker: update-news")
     write_ticket(tickets, "wor-a4", "updating workspace", "in_progress", _TWO_DAYS_AGO, "", "")
+    write_ticket(tickets, "wor-a4u", "update-self", "in_progress", _TWO_DAYS_AGO, "", "")
+    write_ticket(tickets, "wor-a4w", "migrate-workspace", "in_progress", _TWO_DAYS_AGO, "", "")
     write_ticket(tickets, "wor-a5", "pr-review tests fail", "open", _TWO_DAYS_AGO, "agent: chat-2\n", "Root cause...")
     # Left out: a step, a closed ticket, and one changed within the day.
     write_ticket(tickets, "wor-step-a6", "Read the logs", "open", _TWO_DAYS_AGO, "step: true\n", "")
@@ -31,9 +33,11 @@ def test_open_tickets_left_alone_for_a_day_are_found_with_what_they_are_for(tmp_
         ("wor-a2", TicketKind.PASS, "crystallize-habit-tracker"),
         ("wor-a3", TicketKind.PASS, "update-news"),
         ("wor-a4", TicketKind.PASS, None),
+        ("wor-a4u", TicketKind.PASS, "update-self"),
+        ("wor-a4w", TicketKind.PASS, "migrate-workspace"),
         ("wor-a5", TicketKind.OTHER, None),
     ]
-    assert (found[0].holder, found[4].creator) == ("chat-1", "chat-2")
+    assert (found[0].holder, found[6].creator) == ("chat-1", "chat-2")
     assert find_stale_tickets(tmp_path / "missing", _NOW) == ()
 
 

@@ -36,14 +36,14 @@ a turn: look again next night.
   <name>`): held for one turn and released at its end, so a holder that is not
   in a turn left it behind. Close it:
   `tk close <id> "Left behind by <holder>, which is no longer editing; closed by the Caretaker."`
-- **`PASS`** (`crystallize ...`, `update ...`, `heal ...`, `updating
-  workspace`, `migrate-workspace`): held across turns while its worker runs,
+- **`PASS`** (`crystallize ...`, `update ...`, `heal ...`, `update-self`,
+  `migrate-workspace`, `updating workspace`): held across turns while its worker runs,
   so an idle holder alone means nothing. When `worker_name` is listed, leave
   it. When the worker is gone and the holder is not in a turn, close it, naming
   the branch the work may still be on:
   `tk close <id> "Its worker <worker_name> is gone; any work it did is on branch mngr/<worker_name>. Closed by the Caretaker."`
-  With no `worker_name` (`updating workspace`, `migrate-workspace`), close it
-  only when its holder is gone.
+  With no `worker_name` (`updating workspace`), close it only when its holder
+  is gone.
 
 ## Every other ticket
 

@@ -36,7 +36,9 @@ _EDITING_LEASE_TITLE: Final[re.Pattern[str]] = re.compile(r"editing (service|cri
 # The tickets a harden, update or migration pass holds while its worker runs.
 _CRYSTALLIZE_TITLE: Final[re.Pattern[str]] = re.compile(r"crystallize (\S+)")
 _WORKER_LINE: Final[re.Pattern[str]] = re.compile(r"^Worker: (\S+)\s*$", re.MULTILINE)
-_PASS_TITLES_WITHOUT_A_WORKER_NAME: Final[frozenset[str]] = frozenset(("updating workspace", "migrate-workspace"))
+# update-self's and migrate-workspace's tickets carry their worker's name as their title.
+_PASS_TITLES_NAMING_THEIR_WORKER: Final[frozenset[str]] = frozenset(("update-self", "migrate-workspace"))
+_PASS_TITLES_WITHOUT_A_WORKER_NAME: Final[frozenset[str]] = frozenset(("updating workspace",))
 # A report written up for imbue and left in a flow's scratch folder; the harden passes' own reports and the
 # background-task logs are not.
 _REPORT_FILE_NAME: Final[re.Pattern[str]] = re.compile(r".*report.*\.(md|txt|json)", re.IGNORECASE)
@@ -87,6 +89,8 @@ def classify_ticket(ticket: TicketFile) -> tuple[TicketKind, str | None]:
     worker = _WORKER_LINE.search(ticket.body)
     if worker is not None:
         return TicketKind.PASS, worker.group(1)
+    if ticket.title in _PASS_TITLES_NAMING_THEIR_WORKER:
+        return TicketKind.PASS, ticket.title
     if ticket.title in _PASS_TITLES_WITHOUT_A_WORKER_NAME:
         return TicketKind.PASS, None
     return TicketKind.OTHER, None
