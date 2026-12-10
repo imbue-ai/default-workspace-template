@@ -114,6 +114,7 @@ from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
 from imbue.chat.harnesses.codex.model import read_codex_model_options
 from imbue.chat.harnesses.codex.session import CodexHarnessSession
+from imbue.chat.harnesses.codex.watcher import codex_sessions_dir
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
@@ -371,6 +372,47 @@ def test_the_agent_and_chat_listings_carry_each_chats_busy_verdict_and_pending_t
             "started_at": "2026-10-08T12:00:00+00:00",
         }
     ]
+
+
+def test_the_tracked_agent_listing_says_what_each_agent_is_and_when_its_chat_was_last_engaged_with(
+    config: Config, tmp_path: Path
+) -> None:
+    """What the workspace memory command reads instead of running ``mngr list`` itself: each agent's kind, its title,
+    whether it is the main chat's, and the engagement clock the chat's memory priority ages on."""
+    manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    state = build_test_state(config=config, agent_manager=manager)
+    manager.note_agent_list_known()
+    seed_agent_state(manager, "agent-main", name="main", state="WAITING", labels={"user_created": "true"})
+    seed_agent_state(
+        manager,
+        "agent-trip",
+        name="trip",
+        state="WAITING",
+        labels={"user_created": "true", "display_name": "Trip plan"},
+    )
+    seed_agent_state(manager, "agent-worker", name="fix-login", state="WAITING", labels={"agent_created": "true"})
+    seed_agent_state(manager, "agent-services", name="services", state="WAITING", labels={"is_primary": "true"})
+    seed_agent_state(manager, "agent-room", name="lounge", state="WAITING", harness=HarnessType.ROOM)
+    assert manager.make_main_chat(ChatId("agent-main"))
+    before = time.time()
+    manager.record_message_sent(ChatId("agent-trip"))
+    client = create_application(state).test_client()
+    try:
+        payload = client.get("/api/agents?tracked=true").get_json()
+    finally:
+        state.shutdown()
+
+    by_id = {agent["id"]: agent for agent in payload["agents"]}
+    assert {agent_id: (agent["kind"], agent["title"], agent["is_main_chat"]) for agent_id, agent in by_id.items()} == {
+        "agent-main": ("chat", "main", True),
+        "agent-trip": ("chat", "Trip plan", False),
+        "agent-worker": ("worker", "fix-login", False),
+        "agent-services": ("primary", "services", False),
+        "agent-room": ("room", "lounge", False),
+    }
+    # Only the messaged chat has an engagement stamp; none of them has a live process to floor the others.
+    assert by_id["agent-trip"]["last_engaged_at"] >= before
+    assert [agent_id for agent_id, agent in by_id.items() if agent["last_engaged_at"] is not None] == ["agent-trip"]
 
 
 def test_the_tracked_agent_listing_waits_for_the_agent_list(config: Config) -> None:
@@ -994,6 +1036,61 @@ def test_stop_and_remove_watcher_evicts_and_rebuilds_on_demand(tmp_path: Path) -
     assert rebuilt is not first
     assert [e["content"] for e in rebuilt.get_all_events()] == ["hello"]
     state.shutdown()
+
+
+def test_a_watcher_whose_build_raises_is_not_kept_and_the_next_read_builds_it_again(tmp_path: Path) -> None:
+    """Here the build fails on a rollout that vanishes as it is listed, stood in for by a dangling symlink."""
+    state = build_test_state()
+    agent_state_dir = tmp_path / "agent_state"
+    vanished_rollout = (
+        codex_sessions_dir(agent_state_dir) / "2026" / "08" / "02" / "rollout-2026-08-02T00-00-00-gone.jsonl"
+    )
+    vanished_rollout.parent.mkdir(parents=True)
+    vanished_rollout.symlink_to(tmp_path / "archived-rollout.jsonl")
+    agent_info = AgentInfo(
+        id="codex-agent",
+        name="codex-agent",
+        state="RUNNING",
+        agent_state_dir=agent_state_dir,
+        claude_config_dir=tmp_path / "unused",
+        harness=HarnessType.CODEX,
+    )
+    try:
+        with pytest.raises(OSError):
+            state.get_or_create_watcher(agent_info)
+        assert state.watchers == {}
+        assert "codex-agent" not in state.agent_manager._main_session_filter_by_agent
+        assert "codex-agent" not in state.agent_manager._queue_idle_handler_by_agent
+        assert "codex-agent" not in state.agent_manager._queue_busy_handler_by_agent
+
+        vanished_rollout.unlink()
+        write_codex_rollout(
+            agent_state_dir,
+            [
+                {
+                    "timestamp": "2026-08-03T00:00:01Z",
+                    "type": "event_msg",
+                    "payload": {"type": "user_message", "message": "hello"},
+                }
+            ],
+        )
+        rebuilt = state.get_or_create_watcher(agent_info)
+        assert state.watchers == {"codex-agent": rebuilt}
+        assert [event["content"] for event in rebuilt.get_all_events()] == ["hello"]
+    finally:
+        state.shutdown()
+
+
+def test_an_evicted_watcher_of_an_agent_still_tracked_is_released(tmp_path: Path) -> None:
+    state = build_test_state()
+    agent_info = _claude_agent_info_with_one_message(tmp_path, "stopped-agent", "RUNNING")
+    try:
+        evicted = weakref.ref(state.get_or_create_watcher(agent_info))
+        state.stop_and_remove_watcher("stopped-agent")
+        gc.collect()
+        assert evicted() is None
+    finally:
+        state.shutdown()
 
 
 def test_an_evicted_watcher_of_a_removed_agent_is_released(tmp_path: Path) -> None:
@@ -4978,7 +5075,7 @@ _ALL_NEW_CHAT_SUGGESTIONS = [
     {
         "suggestion_id": "connect_data",
         "label": "Connect some data",
-        "action": "connect_data_coach",
+        "action": "connect_data_request",
         "is_recommended": False,
     },
 ]

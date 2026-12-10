@@ -2,9 +2,14 @@
 
 Fetched from the connector's ``GET /shares/assignment`` (authenticated by the
 share's relay token) and re-polled every ``poll_seconds``, so server-side fleet
-changes converge without anyone touching the workspace. The last good answer
-is cached on disk under ``data/.state/share_gateway/`` so a container restart
+changes converge without anyone touching the workspace. The last answer is
+cached on disk under ``data/.state/share_gateway/`` so a container restart
 brings the tunnels up even while the connector is unreachable.
+
+Each relay comes with the certificate its frps serves, which that relay's frpc
+pins. A relay the connector has no certificate for is left out, and an answer
+that leaves every relay out is still the answer: the cache stands in only when
+no answer arrived, never for a certificate the connector withdrew.
 """
 
 import json
@@ -19,6 +24,8 @@ _ASSIGNMENT_TIMEOUT_SECONDS = 30.0
 
 # Fallback when the connector's answer omits or corrupts poll_seconds.
 DEFAULT_POLL_SECONDS = 60
+
+_PEM_CERTIFICATE_HEADER = "-----BEGIN CERTIFICATE-----"
 
 
 _MEDIA_PROTOCOLS = ("tcp", "udp")
@@ -44,19 +51,21 @@ class PublishedEndpoint:
 
 
 class RelayAssignment:
-    """One assignment answer: the relay endpoints to tunnel to, the re-poll interval, and the Screen's media
-    port and published endpoints when the connector knows them (specs/screen-studio-integration/spec.md
-    section 6.1)."""
+    """One assignment answer: the relay endpoints to tunnel to, each relay's pinned certificate, the re-poll
+    interval, and the Screen's media port and published endpoints when the connector knows them
+    (specs/screen-studio-integration/spec.md section 6.1)."""
 
     def __init__(
         self,
         endpoint_by_relay_id: dict[str, tuple[str, int]],
+        tls_cert_pem_by_relay_id: dict[str, str],
         poll_seconds: int,
         media_port: int | None,
         published_endpoints: list[PublishedEndpoint],
     ) -> None:
         # relay_id -> (host, port) of that relay's tunnel-control endpoint.
         self.endpoint_by_relay_id = endpoint_by_relay_id
+        self.tls_cert_pem_by_relay_id = tls_cert_pem_by_relay_id
         self.poll_seconds = poll_seconds
         # The relay port every frpc claims for the Screen's ``screen-media`` tcp proxy; None from a connector
         # or a share without one, in which case no such proxy is rendered.
@@ -101,30 +110,60 @@ def _parse_published_endpoints(raw_endpoints: object) -> list[PublishedEndpoint]
     return endpoints
 
 
+class _RelayEntries:
+    """The well-formed entries of an assignment's ``relay_endpoints``, split by whether they carry a certificate."""
+
+    def __init__(self, body: object) -> None:
+        self.endpoint_by_relay_id: dict[str, tuple[str, int]] = {}
+        self.tls_cert_pem_by_relay_id: dict[str, str] = {}
+        unpinned_relay_ids: list[str] = []
+        raw_endpoints = body.get("relay_endpoints") if is_json_object(body) else None
+        for entry in raw_endpoints if isinstance(raw_endpoints, list) else []:
+            if not is_json_object(entry):
+                continue
+            relay_id = entry.get("relay_id")
+            split = _split_endpoint(str(entry.get("endpoint", "")))
+            if not isinstance(relay_id, str) or not relay_id or split is None:
+                continue
+            tls_cert_pem = entry.get("tls_cert_pem")
+            if not isinstance(tls_cert_pem, str) or not tls_cert_pem.startswith(_PEM_CERTIFICATE_HEADER):
+                unpinned_relay_ids.append(relay_id)
+                continue
+            self.endpoint_by_relay_id[relay_id] = split
+            self.tls_cert_pem_by_relay_id[relay_id] = tls_cert_pem
+        self.unpinned_relay_ids = tuple(sorted(unpinned_relay_ids))
+
+
 def parse_assignment(body: object) -> RelayAssignment | None:
-    """Parse an assignment response body; None when it carries no usable relay endpoint."""
-    if not is_json_object(body):
+    """Parse an assignment response body; None when it is not one (no ``relay_endpoints`` list).
+
+    An assignment whose relays all lack a usable endpoint or certificate has no relay to tunnel to.
+    """
+    if not is_json_object(body) or not isinstance(body.get("relay_endpoints"), list):
         return None
-    raw_endpoints = body.get("relay_endpoints")
-    if not isinstance(raw_endpoints, list):
-        return None
-    endpoint_by_relay_id: dict[str, tuple[str, int]] = {}
-    for entry in raw_endpoints:
-        if not is_json_object(entry):
-            continue
-        relay_id = entry.get("relay_id")
-        split = _split_endpoint(str(entry.get("endpoint", "")))
-        if isinstance(relay_id, str) and relay_id and split is not None:
-            endpoint_by_relay_id[relay_id] = split
-    if not endpoint_by_relay_id:
-        return None
+    entries = _RelayEntries(body)
     raw_poll = body.get("poll_seconds")
     poll_seconds = raw_poll if isinstance(raw_poll, int) and raw_poll > 0 else DEFAULT_POLL_SECONDS
     return RelayAssignment(
-        endpoint_by_relay_id=endpoint_by_relay_id,
+        endpoint_by_relay_id=entries.endpoint_by_relay_id,
+        tls_cert_pem_by_relay_id=entries.tls_cert_pem_by_relay_id,
         poll_seconds=poll_seconds,
         media_port=_parse_port(body.get("media_port")),
         published_endpoints=_parse_published_endpoints(body.get("published_endpoints")),
+    )
+
+
+def changed_relay_ids(previous: RelayAssignment, current: RelayAssignment) -> list[str]:
+    """Relays in both assignments whose endpoint or certificate changed: their frpc must be restarted.
+
+    A reload cannot re-dial or re-verify, so a running frpc keeps its old
+    relay address and pinned certificate until it is restarted.
+    """
+    return sorted(
+        relay_id
+        for relay_id in set(previous.endpoint_by_relay_id) & set(current.endpoint_by_relay_id)
+        if previous.endpoint_by_relay_id[relay_id] != current.endpoint_by_relay_id[relay_id]
+        or previous.tls_cert_pem_by_relay_id[relay_id] != current.tls_cert_pem_by_relay_id[relay_id]
     )
 
 
@@ -148,8 +187,11 @@ def fetch_assignment(connector_url: str, relay_token: str) -> RelayAssignment | 
         _log("assignment fetch returned non-JSON")
         return None
     assignment = parse_assignment(body)
+    unpinned_relay_ids = _RelayEntries(body).unpinned_relay_ids
+    if unpinned_relay_ids:
+        _log(f"not tunneling to relays with no certificate to pin yet: {', '.join(unpinned_relay_ids)}")
     if assignment is None:
-        _log(f"assignment fetch returned no usable relay endpoints: {str(body)[:200]}")
+        _log(f"assignment fetch returned no relay assignment: {str(body)[:200]}")
     return assignment
 
 
@@ -168,7 +210,11 @@ def write_cached_assignment(cache_path: Path, assignment: RelayAssignment) -> No
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "relay_endpoints": [
-            {"relay_id": relay_id, "endpoint": f"{host}:{port}"}
+            {
+                "relay_id": relay_id,
+                "endpoint": f"{host}:{port}",
+                "tls_cert_pem": assignment.tls_cert_pem_by_relay_id[relay_id],
+            }
             for relay_id, (host, port) in sorted(assignment.endpoint_by_relay_id.items())
         ],
         "poll_seconds": assignment.poll_seconds,
@@ -179,12 +225,12 @@ def write_cached_assignment(cache_path: Path, assignment: RelayAssignment) -> No
 
 
 def load_assignment(connector_url: str, relay_token: str, cache_path: Path) -> RelayAssignment | None:
-    """Fetch the current assignment (caching a success); fall back to the cache when the connector is unreachable."""
+    """Fetch the current assignment (caching it); fall back to the cache only when no answer was fetched."""
     fetched = fetch_assignment(connector_url, relay_token)
     if fetched is not None:
         write_cached_assignment(cache_path, fetched)
         return fetched
     cached = read_cached_assignment(cache_path)
     if cached is not None:
-        _log("using the cached relay assignment (connector unreachable)")
+        _log("using the cached relay assignment")
     return cached

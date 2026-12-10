@@ -126,6 +126,7 @@ def app_view(entry: AppInventoryEntry, share_domain: str | None, theming_off: fr
         default_shortcuts=row.default_shortcuts,
         launcher_rank=row.launcher_rank,
         pin=row.pin,
+        window=row.window,
         message_handlers=row.message_handlers,
         is_running=entry.is_running,
         share_url=f"https://{row.label}.{share_domain}/" if share_domain is not None and row.label else None,
