@@ -27,6 +27,14 @@ class LineKind(StrEnum):
     SOFT = "soft"
 
 
+class ExpectedReason(StrEnum):
+    """Why a program's state, though not RUNNING, is normal for it."""
+
+    NEVER_STARTED = "never started"
+    STOPPED_ON_REQUEST = "stopped on request"
+    EXPECTED_EXIT = "exited with a status its conf expects"
+
+
 @dataclass(frozen=True)
 class ProgramProblem:
     """A supervised program that is not RUNNING."""
@@ -37,9 +45,8 @@ class ProgramProblem:
     # None when supervisord has no time for the state (a program that never started, or one stopping now).
     seconds_in_state: int | None
     spawn_error: str
-    # Why this state is normal for the program (it never started, was stopped on request, or exited as its conf
-    # expects); None when it is a finding.
-    expected_reason: str | None
+    # None when the state is a finding.
+    expected_reason: ExpectedReason | None
 
 
 @dataclass(frozen=True)

@@ -62,6 +62,7 @@ from oom_priority.supervisor_rpc import (
 )
 
 from check_app_errors_skill.data_types import (
+    ExpectedReason,
     LogSurvey,
     ProcessState,
     ProgramProblem,
@@ -151,18 +152,22 @@ def _expected_reason(
     info: Mapping[str, Any],
     state: ProcessState,
     expected_exit_codes: Mapping[str, frozenset[int]],
-) -> str | None:
+) -> ExpectedReason | None:
     match state:
         # Only a stop request leads to STOPPED: the shell parking an app with no window, the screen ending, or
         # supervisorctl stop.
         case ProcessState.STOPPED:
-            return "stopped on request" if info.get("start") else "never started"
+            return (
+                ExpectedReason.STOPPED_ON_REQUEST
+                if info.get("start")
+                else ExpectedReason.NEVER_STARTED
+            )
         case ProcessState.EXITED:
             codes = expected_exit_codes.get(
                 str(info.get("name", "")), _DEFAULT_EXIT_CODES
             )
             if info.get("exitstatus") in codes:
-                return "exited with a status its conf expects"
+                return ExpectedReason.EXPECTED_EXIT
             return None
         case _:
             return None

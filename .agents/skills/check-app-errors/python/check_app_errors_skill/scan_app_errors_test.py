@@ -8,6 +8,7 @@ from oom_priority.testing import fake_supervisord
 
 from check_app_errors_skill.data_types import (
     ErrorLineGroup,
+    ExpectedReason,
     LineKind,
     LogErrors,
     LogSurvey,
@@ -90,7 +91,7 @@ def test_programs_not_running_are_listed_and_only_unexpected_states_are_findings
             3,
             7200,
             "",
-            "exited with a status its conf expects",
+            ExpectedReason.EXPECTED_EXIT,
         ),
         ProgramProblem(
             "screen-stack:screen-xorg",
@@ -98,7 +99,7 @@ def test_programs_not_running_are_listed_and_only_unexpected_states_are_findings
             0,
             None,
             "",
-            "never started",
+            ExpectedReason.NEVER_STARTED,
         ),
         ProgramProblem(
             "budget", ProcessState.FATAL, 1, 300, "Exited too quickly", None
@@ -111,11 +112,16 @@ def test_programs_not_running_are_listed_and_only_unexpected_states_are_findings
             0,
             60,
             "",
-            "exited with a status its conf expects",
+            ExpectedReason.EXPECTED_EXIT,
         ),
         ProgramProblem("budget-sync", ProcessState.EXITED, 2, 60, "", None),
         ProgramProblem(
-            "budget-worker", ProcessState.STOPPED, 0, 400, "", "stopped on request"
+            "budget-worker",
+            ProcessState.STOPPED,
+            0,
+            400,
+            "",
+            ExpectedReason.STOPPED_ON_REQUEST,
         ),
         ProgramProblem("files", ProcessState.STOPPING, 0, None, "", None),
     )
