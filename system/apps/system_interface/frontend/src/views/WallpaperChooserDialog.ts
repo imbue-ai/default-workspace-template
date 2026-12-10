@@ -10,6 +10,7 @@ import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
+import { loadingState } from "@imbue/workspace-ui/src/components/page";
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
 
 export interface WallpaperChooserDialogAttrs {
@@ -93,7 +94,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
 
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
     if (attrs.wallpapers === null)
-      return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
+      return loadingState("", "Loading wallpapers…", { isNote: true });
     const selected = resolvedWallpaper(attrs.wallpapers);
     return m("div", { class: "flex flex-wrap gap-2" }, [
       wallpaperChoice("Default", null, null, selected),

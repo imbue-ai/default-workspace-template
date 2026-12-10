@@ -45,6 +45,7 @@ import { DesktopStore } from "./store/DesktopStore";
 import { runTourAction } from "./store/tourActions";
 import { ShellSocket } from "./store/socket";
 import { wearTheme, wearWorkspaceColor } from "@imbue/workspace-ui/src/themes/themeClient";
+import { loadingState } from "@imbue/workspace-ui/src/components/page";
 import { currentRenderModes, followRenderModes, readThemeMetrics, windowViewport } from "./theme/metrics";
 import { afterPageLoad } from "./theme/pageLoad";
 import { App, BACKDROP_AREA_ATTRIBUTE } from "./views/App";
@@ -271,14 +272,9 @@ function showShellUnanswered(): void {
   if (rootElement === null) return;
   m.render(
     rootElement,
-    m(
-      "div",
-      {
-        "data-boot-notice": "",
-        class: "flex h-svh items-center justify-center type-body text-content-subtlest",
-      },
-      "The workspace is not responding right now. Trying again…",
-    ),
+    loadingState("h-svh", "The workspace is not responding right now. Trying again…", {
+      attrs: { "data-boot-notice": "" },
+    }),
   );
 }
 

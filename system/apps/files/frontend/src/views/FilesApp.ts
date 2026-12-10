@@ -496,12 +496,10 @@ export function syncBanner(notice: SyncNotice): m.Vnode {
 }
 
 function message(title: string, detail: string, retry?: () => void): m.Vnode {
-  return emptyState(
-    "files-empty px-6 pt-20",
-    title,
+  return emptyState("files-empty px-6 pt-20", title, {
     detail,
-    retry === undefined ? null : { label: "Try again", onclick: retry },
-  );
+    action: retry === undefined ? null : { label: "Try again", onclick: retry },
+  });
 }
 
 // The uploads

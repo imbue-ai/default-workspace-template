@@ -71,19 +71,67 @@ export function statTile(value: string | number, label: string, isBad: boolean):
 export interface EmptyStateAction {
   label: string;
   onclick: () => void;
+  /** The way out is what the page is waiting on (start the agent, choose a provider): the primary button. */
+  primary?: boolean;
+  /** The button's own marker. */
+  extra?: string;
 }
 
-/** What a page or a list says when there is nothing in it, centred in the space it would fill: a line in body text,
- *  an optional caption under it, and an optional way out. `extra` places it and carries its marker. */
-export function emptyState(
-  extra: string,
-  title: string,
-  detail: string = "",
-  action: EmptyStateAction | null = null,
-): m.Vnode {
-  return m("div", { class: `flex flex-col items-center gap-1 text-center ${extra}` }, [
-    m("div", { class: "type-body text-content-subtle" }, title),
-    detail === "" ? null : m("div", { class: "max-w-[360px] type-caption text-content-subtlest" }, detail),
-    action === null ? null : m(Button, { sm: true, extra: "mt-3", onclick: action.onclick }, action.label),
+export interface EmptyStateOptions {
+  /** A caption under the title, the why or the what next. */
+  detail?: m.Children;
+  action?: EmptyStateAction | null;
+  /** The title says something failed: it reads in the danger text. */
+  isFailure?: boolean;
+  /** It sits on the scrim (the overview), not on a surface: the inverse text. */
+  isOnScrim?: boolean;
+  /** Attributes for the element itself: a data marker, a role. */
+  attrs?: m.Attributes;
+}
+
+function titleColor(options: EmptyStateOptions): string {
+  if (options.isFailure === true) return "text-content-danger";
+  return options.isOnScrim === true ? "text-content-inverse-subtle" : "text-content-subtle";
+}
+
+/** What a page or a list says when there is nothing in it, or when it could not be had, centred in the space it
+ *  would fill: a line in body text, an optional caption under it, and an optional way out. `extra` places it and
+ *  carries its marker. A section of a page with nothing in it says so in one line instead (`EMPTY_NOTE_CLASS`). */
+export function emptyState(extra: string, title: m.Children, options: EmptyStateOptions = {}): m.Vnode {
+  const { detail = null, action = null } = options;
+  const detailColor = options.isOnScrim === true ? "text-content-inverse-subtle" : "text-content-subtlest";
+  return m("div", { ...options.attrs, class: `flex flex-col items-center gap-1 text-center ${extra}` }, [
+    m("div", { class: `type-body ${titleColor(options)}` }, title),
+    detail === null || detail === "" ? null : m("div", { class: `max-w-[360px] type-caption ${detailColor}` }, detail),
+    action === null
+      ? null
+      : m(
+          Button,
+          {
+            sm: true,
+            variant: action.primary === true ? "primary" : "secondary",
+            extra: `mt-3 ${action.extra ?? ""}`,
+            onclick: action.onclick,
+          },
+          action.label,
+        ),
+  ]);
+}
+
+export interface LoadingStateOptions {
+  /** One line in a section or a form, at the start of its row, rather than centred in the space it will fill. */
+  isNote?: boolean;
+  /** Attributes for the element itself: a data marker. */
+  attrs?: m.Attributes;
+}
+
+/** What a page, a list or a section shows while what it shows is on its way: the turning ring and a line saying
+ *  what is coming ("Loading your routines…"), in the empty state's place and type. `extra` places it and carries its
+ *  marker. */
+export function loadingState(extra: string, label: string, options: LoadingStateOptions = {}): m.Vnode {
+  const layout = options.isNote === true ? "flex items-center gap-2" : "flex items-center justify-center gap-2";
+  return m("div", { role: "status", ...options.attrs, class: `${layout} type-body text-content-subtlest ${extra}` }, [
+    m("span", { class: "spinner spinner--sm", "aria-hidden": "true" }),
+    m("span", label),
   ]);
 }

@@ -141,7 +141,7 @@ function body(page: FilePageModel): m.Children {
     return m(
       "div.files-file-deleted",
       { class: centred },
-      emptyState("", `"${name}" was deleted`, "You can close this window."),
+      emptyState("", `"${name}" was deleted`, { detail: "You can close this window." }),
     );
   }
   switch (preview) {
@@ -166,9 +166,9 @@ function body(page: FilePageModel): m.Children {
     case "none":
       return m("div", { class: `${centred} flex-col gap-3` }, [
         m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 128 }),
-        emptyState("", "No preview available", "This file is too large to show, or isn't text.", {
-          label: "Download",
-          onclick: () => downloadFile(page, path),
+        emptyState("", "No preview available", {
+          detail: "This file is too large to show, or isn't text.",
+          action: { label: "Download", onclick: () => downloadFile(page, path) },
         }),
       ]);
   }
