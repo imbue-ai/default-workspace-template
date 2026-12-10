@@ -2674,7 +2674,7 @@ def test_the_busy_reader_asks_the_registered_chat_app_about_that_chat(
 
 
 def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     requested_paths: list[str] = []
     svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"/>'
