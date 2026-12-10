@@ -63,6 +63,12 @@ def test_derive_recreate_labels_carries_what_an_app_finds_its_chat_by_and_nothin
             "chat_seq": "2",
             "workspace": "agent-5a3a04b2",
             "routine": "daily-digest",
+            "automation": "daily-digest",
+            "auto_open": "true",
+            "assist": "true",
+            "update_dispatch_attempt": "a-7f3e",
+            "lead_agent": "agent-9c1d2e3f",
+            "runtime_dir": "data/.tasks/launch-task/digest",
         },
         "Assistant",
     ) == [
