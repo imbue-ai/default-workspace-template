@@ -1316,9 +1316,9 @@ export class LivePagesLayer implements PageDriver {
   }
 
   /** ``shell:content-height {height, width}`` from a page: how tall its content is, in pixels, at the width it
-   *  measured it at. A window whose app declares ``fits_content_height`` is drawn that tall
-   *  (``DesktopStore.noteContentHeight``); any other window keeps its size. The frame has to be one the shell
-   *  created; a report whose height or width is not a positive number is dropped. */
+   *  measured it at. A window whose app declares ``fits_content_height`` is drawn so its page is that tall, its
+   *  chrome added (``DesktopStore.noteContentHeight``); any other window keeps its size. The frame has to be one the
+   *  shell created; a report whose height or width is not a positive number is dropped. */
   private takeContentHeight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     const { height, width } = payload;
