@@ -1,6 +1,6 @@
 The show-around tour takes its new look and words.
 
-- Its cards are filled with the accent's solid colour, the green of the design's prototype, and drop the avatar's picture. Each card points an arrow at what it is about: a card the avatar says stands beside the avatar as a speech bubble. The footer holds Exit, Back, how far along the tour is ("3 of 10") and a white Next. A card slides from one place to the next unless the user asked for reduced motion, and a picture keeps its shape while it loads.
+- Its cards are filled with the workspace's accent colour (with the default workspace colour, the green of the design's prototype) and drop the avatar's picture. Each card points an arrow at what it is about: a card the avatar says stands beside the avatar as a speech bubble. The footer holds Exit, Back, how far along the tour is ("3 of 10") and a white Next. A card slides from one place to the next unless the user asked for reduced motion, and a picture keeps its shape while it loads.
 
 - The tour has ten cards. The opening card is folded into the agent's, the apps card is gone, and the card about switching models comes third, without its picture of the chat's provider menu. A tour paused before this release to resume at a card that is gone resumes at the card that now takes its place: the agent card, or the card about switching models.
 
