@@ -39,6 +39,14 @@ def _set(
     )
 
 
+def _show_facts(
+    paths: TimezonePaths, gateway: FakeGateway
+) -> workspace_timezone.TimezoneFacts:
+    return workspace_timezone.read_timezone_facts(
+        paths, Gateway.from_environ(gateway.environ())
+    )
+
+
 def _snapshot(paths: TimezonePaths) -> dict[str, str]:
     """Everything a set may change: the localtime link's target and each file's text."""
     snapshot = {"localtime": os.readlink(paths.localtime)}
@@ -233,9 +241,7 @@ def test_show_reports_differing_zones_and_who_chose_the_recorded_one(
 ) -> None:
     gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": ZONE})
 
-    facts = workspace_timezone.read_timezone_facts(
-        paths, Gateway.from_environ(gateway.environ())
-    )
+    facts = _show_facts(paths, gateway)
     text = workspace_timezone.describe_timezone_facts(facts)
 
     assert facts.comparison == workspace_timezone.ZoneComparison.DIFFERENT
@@ -253,9 +259,7 @@ def test_show_reports_the_same_zone_chosen_by_the_user(
     gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": OTHER_ZONE})
     paths.user_timezone_source.write_text("user\n")
 
-    facts = workspace_timezone.read_timezone_facts(
-        paths, Gateway.from_environ(gateway.environ())
-    )
+    facts = _show_facts(paths, gateway)
 
     assert facts.comparison == workspace_timezone.ZoneComparison.SAME
     assert facts.is_chosen_by_user
@@ -267,9 +271,7 @@ def test_show_reads_two_names_for_one_clock_as_the_same_zone(
     gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": "Asia/Kolkata"})
     paths.timezone_name.write_text("Asia/Calcutta\n")
 
-    facts = workspace_timezone.read_timezone_facts(
-        paths, Gateway.from_environ(gateway.environ())
-    )
+    facts = _show_facts(paths, gateway)
 
     assert facts.comparison == workspace_timezone.ZoneComparison.SAME
 
@@ -291,9 +293,7 @@ def test_show_says_when_the_computers_zone_is_unknown(
 ) -> None:
     gateway.answer("GET", _TIMEZONE_PATH, status, body)
 
-    facts = workspace_timezone.read_timezone_facts(
-        paths, Gateway.from_environ(gateway.environ())
-    )
+    facts = _show_facts(paths, gateway)
 
     assert facts.comparison == workspace_timezone.ZoneComparison.COMPUTER_UNKNOWN
     assert expected_reason in facts.computer_timezone_error
@@ -354,11 +354,7 @@ def test_show_notes_a_recorded_zone_the_container_has_not_switched_to_yet(
     gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": ZONE})
     paths.user_timezone.write_text(ZONE + "\n")
 
-    text = workspace_timezone.describe_timezone_facts(
-        workspace_timezone.read_timezone_facts(
-            paths, Gateway.from_environ(gateway.environ())
-        )
-    )
+    text = workspace_timezone.describe_timezone_facts(_show_facts(paths, gateway))
 
     assert "; the workspace switches to it at its next boot" in text
 
