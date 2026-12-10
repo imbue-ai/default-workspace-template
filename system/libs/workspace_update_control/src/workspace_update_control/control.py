@@ -91,6 +91,7 @@ from workspace_update_control.settings import (
 from workspace_update_control.settings import (
     is_backup_configured as is_backup_configured_here,
 )
+from workspace_update_control.tick_gate import NOTHING_TO_DO_EXIT_CODE
 
 # The workspace's agents as a caller reads them (``agents.read_observed_agents``, or the dispatcher's own
 # listing): asked only when an operation turns on them, and None when they cannot be read.
@@ -101,6 +102,9 @@ BackgroundRunner = Callable[[Callable[[], None]], None]
 # The entry cron runs the tick through, relative to the workspace root.
 # own-process: other-tier -- cron runs the tick with no venv, which a running update may have broken
 TICK_ENTRY_PATH: Final[str] = "system/scripts/update_dispatcher_tick.py"
+# The entry cron runs ahead of the tick, which skips the tick's start in a minute with nothing to do.
+# own-process: other-tier -- cron runs the gate with no venv, which a running update may have broken
+TICK_GATE_ENTRY_PATH: Final[str] = "system/scripts/update_dispatcher_tick_gate.py"
 _CRON_LOCK_PATH: Final[str] = "/run/update-self-dispatch.lock"
 _CRON_PATH_LINE: Final[str] = (
     "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -129,14 +133,22 @@ START_FAILURE_DISMISSED_KEY: Final[str] = "is_failure_dismissed"
 
 
 def cron_line(workspace_root: str) -> str:
-    """The drop-in cron runs the dispatcher from: its own PATH and working directory, one tick at a time."""
+    """The drop-in cron runs the dispatcher from: its own PATH and working directory, one tick at a time, each
+    unless the gate ahead of it answers that the minute has nothing to do (any other answer runs the tick)."""
+    gate = "cd %s && python3 %s >> %s 2>&1" % (
+        workspace_root,
+        TICK_GATE_ENTRY_PATH,
+        DISPATCHER_LOG_PATH,
+    )
     tick = "cd %s && python3 %s >> %s 2>&1" % (
         workspace_root,
         TICK_ENTRY_PATH,
         DISPATCHER_LOG_PATH,
     )
-    return "%s\n* * * * * root flock -n %s -c '%s'\n" % (
+    return "%s\n* * * * * root %s; [ $? -eq %d ] || flock -n %s -c '%s'\n" % (
         _CRON_PATH_LINE,
+        gate,
+        NOTHING_TO_DO_EXIT_CODE,
         _CRON_LOCK_PATH,
         tick,
     )

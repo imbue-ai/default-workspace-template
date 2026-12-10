@@ -81,6 +81,21 @@ where supervisord runs the shell and where the cron line changes to.
   channel's version cannot be read. A start, an arm or a refresh that reads the
   new channel's version before that minute cancels such a schedule before it
   reads.
+- `tick_gate` -- what cron's line runs ahead of the tick
+  (`system/scripts/update_dispatcher_tick_gate.py`, the standard library and
+  `protocol` alone), so that a minute with nothing to do starts no tick. Each tick
+  that finishes writes `data/.state/update-self-dispatch-gate`: when it
+  began, how `data/.state/update-apply/` and the agent-pid registry stood then,
+  and when its next minute is due. That is the next minute while a run has no
+  verdict, a schedule is armed, a dispatch is on its way, an arm was refused or
+  armed, the settings name no feed, or something in those directories changed
+  within seconds of the snapshot; otherwise the earliest of the next read of the
+  channel, the end of a client's ceiling and the next read of the checkout's
+  version, and an hour at the most. The gate runs the tick when there is no
+  stamp, when the due time falls in the coming minute, when the clock went
+  back, and when anything in those directories differs from the snapshot, the
+  tick's own writes and a client's request among them; any failure of the gate
+  runs the tick too.
 - `agents` -- the workspace's agents read from the events file `mngr observe`
   writes, for the routes, which run no `mngr`. Where the file cannot vouch for the
   agents the answer is "unknown", never "none". It also says when each agent's last
