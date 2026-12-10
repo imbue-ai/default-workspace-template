@@ -1,0 +1,1 @@
+Tests only: the onboarding browser tests walk the desktop's new tour, its ten cards and its new last words, check that its cards about the chat bring the chat's window to the front with a ring around it and move no window, and measure the tour's card only once it has stopped sliding.

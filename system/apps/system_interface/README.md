@@ -205,12 +205,16 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   checklist's "Take a quick tour"), run the tour from the first card any time
   on the desktop layout; a page's request is ignored in the phone layout and
   in a pulled-out window. A card about a control of the Imbue Studio chrome
-  asks the chrome to ring it (`minds:highlight-chrome`). The page records the
-  tour as finished as its last card shows and when Exit walkthrough is
-  pressed, and the owner's page does so for a record that reads seen with
-  nothing to resume, when it is a page the tour could begin on (the desktop
-  layout, not a pulled-out window). As the last card shows, and when Exit
-  walkthrough is pressed on a card before it, the page writes the record and
+  asks the chrome to ring it (`minds:highlight-chrome`). A card about a
+  control in the agent's chat, whose page the shell cannot reach into, points
+  at the chat's window instead: the shell puts the window the avatar stands
+  for on screen, in front, as the card shows, rings it while the card is up,
+  and sets the card beside it, or over its right edge when the window leaves
+  no room. The page records the tour as finished as its last card shows and
+  when Exit is pressed, and the owner's page does so for a record that reads
+  seen with nothing to resume, when it is a page the tour could begin on (the
+  desktop layout, not a pulled-out window). As the last card shows, and when
+  Exit is pressed on a card before it, the page writes the record and
   then relays `onboarding:show-checklist` to whichever app registered it, so
   the checklist reads its tour item done. A window the relay opens goes at
   the bottom-left of the desktop, 260 pixels wide and 220 high, 16 pixels in

@@ -1,0 +1,1 @@
+The design system's allowlist admits the colours of the tour's rainbow ring, every hue at one lightness and chroma, which the system's colour families cannot give. The desktop interface contracts name the tour card's Exit and Back, its count of the cards (`data-tour-count`), and the ring around the agent's chat window (`data-tour-ring`).
