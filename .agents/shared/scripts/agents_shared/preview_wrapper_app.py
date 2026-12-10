@@ -39,6 +39,7 @@ PAGE_KIT_DIRECTORY: Final[Path] = Path(
 PAGE_KIT_MIMETYPES: Final[dict[str, str]] = {
     "workspace_theme.css": "text/css",
     "workspace_theme.js": "text/javascript",
+    # Not part of the kit, but built beside it: the character the page draws during a rebuild.
     "workspace_character.js": "text/javascript",
 }
 AVATAR_MOODS: Final[frozenset[str]] = frozenset({"idle", "working"})
@@ -173,7 +174,7 @@ def create_app(
 
     @app.get("/_static/<filename>")
     def page_kit_file(filename: str) -> Response:
-        """The page kit's script or stylesheet, as the shell's build wrote it."""
+        """The page kit's script or stylesheet, or the character script, as the shell's build wrote it."""
         mimetype = PAGE_KIT_MIMETYPES.get(filename)
         path = PAGE_KIT_DIRECTORY / filename
         if mimetype is None or not path.is_file():
