@@ -557,7 +557,8 @@
 
   /* The in-page failure state the app contract's mountFailureState draws, as the library's FailureState: centred in
      the space it fills, its sentence over its "See details" and its buttons; class="failure-state--inline" is the
-     same inside a section or a dialog, left-aligned at caption size. */
+     same inside a section or a dialog, left-aligned at caption size, and class="failure-state--window" the same as
+     the whole page, centred in the window. */
   .failure-state {
     display: flex;
     flex-direction: column;
@@ -566,7 +567,16 @@
     text-align: center;
     color: var(--color-content-subtle);
   }
+  .failure-state--window {
+    box-sizing: border-box;
+    min-height: 100dvh;
+    justify-content: center;
+    padding: 24px;
+  }
+  /* A container, so a narrow one (a sidebar, a column) stacks the buttons full width and lets their words wrap. */
   .failure-state--inline {
+    container-type: inline-size;
+    width: 100%;
     align-items: flex-start;
     text-align: left;
   }
@@ -585,15 +595,48 @@
     justify-content: flex-start;
     margin-top: 4px;
   }
+  @container (max-width: 280px) {
+    .failure-state--inline .failure-state-actions {
+      width: 100%;
+      flex-direction: column;
+    }
+    .failure-state--inline .failure-state-actions > button {
+      height: auto;
+      min-height: var(--control-sm);
+      padding-block: 4px;
+      white-space: normal;
+    }
+  }
   .see-details {
     max-width: 100%;
     font-size: var(--text-caption);
     line-height: var(--text-caption--line-height);
   }
+  /* The trigger is inline, so it sits where its container aligns text and stays put when the details open; its
+     chevron is the library's (disclosureChevron), drawn in the trigger's colour, in place of the browser's marker. */
   .see-details > summary {
-    width: fit-content;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    list-style: none;
     cursor: pointer;
     color: var(--color-content-subtlest);
+  }
+  .see-details > summary::-webkit-details-marker {
+    display: none;
+  }
+  .see-details > summary::before {
+    content: "";
+    flex: none;
+    width: 12px;
+    height: 12px;
+    background-color: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    transition: transform var(--duration-base) var(--ease-out);
+  }
+  .see-details[open] > summary::before {
+    transform: rotate(90deg);
   }
   .see-details > summary:hover {
     color: var(--color-content-subtle);
