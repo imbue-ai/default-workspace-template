@@ -396,7 +396,8 @@
 
 .sync-log {
   width: min(880px, calc(100vw - 48px));
-  max-height: calc(100vh - 48px);
+  height: calc(100vh - 48px);
+  max-height: 760px;
   padding: 0;
   border: 1px solid var(--c-border);
   border-radius: var(--radius-md, 8px);
@@ -445,12 +446,14 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  flex: 1;
   min-height: 0;
   padding: 14px 18px;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .sync-log-stages {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -487,6 +490,7 @@
 }
 
 .sync-log-error {
+  flex: none;
   padding: 10px 12px;
   border: 1px solid var(--c-danger-border, var(--c-border-faint));
   border-radius: var(--radius-sm, 4px);
@@ -500,11 +504,9 @@
 }
 
 .sync-log-error pre {
-  max-height: 160px;
   margin: 0;
   padding: 0;
   background: none;
-  overflow: auto;
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--font-size-helper, 12px);
   white-space: pre-wrap;
@@ -512,8 +514,8 @@
 }
 
 .sync-log-lines {
-  min-height: 160px;
-  max-height: 50vh;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 8px 0;
   border: 1px solid var(--c-border-faint);

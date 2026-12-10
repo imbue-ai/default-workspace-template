@@ -389,7 +389,7 @@
     );
     const errors = log.stages
       .filter((stage) => stage.error)
-      .map((stage) => h("div", { class: "sync-log-error", role: "note" }, h("div", { class: "sync-log-error-title" }, `${stage.stage} failed`), h("pre", null, stage.error)));
+      .map((stage) => h("div", { class: "sync-log-error", role: "note" }, h("div", { class: "sync-log-error-title" }, `${stage.stage} failed`), h("pre", null, stage.error.split("\n\n")[0])));
     const lines = h(
       "div",
       { class: "sync-log-lines", tabindex: "0", "aria-label": "Log lines, oldest first" },
@@ -404,11 +404,14 @@
       ),
     );
     body.replaceChildren(stages, ...errors, log.lines.length ? lines : h("p", { class: "muted" }, "This sync wrote no log lines."));
-    const left = log.lines_left_out ? ` \u00b7 ${log.lines_left_out.toLocaleString()} more ${byId("sync-log-details").checked ? "earlier" : "detailed or earlier"}` : "";
-    byId("sync-log-count").textContent = `${log.lines.length.toLocaleString()} lines${left}`;
-    byId("sync-log-file").href = `file://${encodeURI(log.log_file)}`;
+    const withDebug = byId("sync-log-details").checked;
+    const notes = [`${log.lines.length.toLocaleString()} lines`];
+    if (!withDebug && log.debug_lines) notes.push(`${log.debug_lines.toLocaleString()} debug lines hidden`);
+    const earlier = log.lines_left_out - (withDebug ? 0 : log.debug_lines);
+    if (earlier > 0) notes.push(`${earlier.toLocaleString()} earlier lines in the download`);
+    byId("sync-log-count").textContent = notes.join(" \u00b7 ");
     byId("sync-log-debug").hidden = !(log.outcome === "failed" || log.stages.some((stage) => stage.state === "failed"));
-    lines.scrollTop = lines.scrollHeight;
+    requestAnimationFrame(() => (lines.scrollTop = lines.scrollHeight));
   }
 
   async function loadSyncLog() {
@@ -442,7 +445,20 @@
     if (event.target === event.currentTarget) event.currentTarget.close();
   });
   byId("sync-log-details").addEventListener("change", () => shownLog && loadSyncLog());
-  byId("sync-log-copy").addEventListener("click", async (event) => {
+  // Through a hidden frame, not a download link: the workspace's framing sends a link's download without the session
+  // cookie, and a frame's load carries it (the workspace's own startDownload does the same).
+  byId("sync-log-download").addEventListener("click", () => {
+    if (!shownLog) return;
+    const frame = h("iframe", { hidden: true, src: `/api/syncs/${encodeURIComponent(shownLog.sync.request_id)}/log.txt` });
+    frame.addEventListener("load", () => {
+      if (frame.contentDocument?.URL === "about:blank") return;
+      frame.remove();
+      byId("sync-log-count").textContent = "Couldn't download this log just now.";
+    });
+    document.body.append(frame);
+  });
+
+    byId("sync-log-copy").addEventListener("click", async (event) => {
     if (!shownLog?.log) return;
     await navigator.clipboard.writeText(logAsText(shownLog.log));
     event.currentTarget.textContent = "Copied";

@@ -644,10 +644,13 @@ class SyncLogResponse(FrozenModel):
     lines_left_out: int = Field(
         description="Lines not sent: earlier lines past the limit, and detailed lines when not asked for"
     )
+    debug_lines: int = Field(default=0, description="How many of the sync's lines are debug lines")
     log_file: str = Field(description="The run log file every line comes from (absolute path)")
 
 
-def read_sync_log(request_id: str, with_details: bool, root: Path = LIBRARY_ROOT) -> SyncLogResponse:
+def read_sync_log(
+    request_id: str, with_details: bool, root: Path = LIBRARY_ROOT, line_limit: int = SYNC_LOG_LINE_LIMIT
+) -> SyncLogResponse:
     """The log of one sync: the engine runs that overlap it, narrowed to the stages of the source it synced."""
     _, requests = _read_loop_record(root)
     request = next((row for row in requests if row.get("id") == request_id), None)
@@ -660,6 +663,7 @@ def read_sync_log(request_id: str, with_details: bool, root: Path = LIBRARY_ROOT
     stages: list[StageOutcome] = []
     lines: list[LogLine] = []
     left_out = 0
+    debug_count = 0
     is_kept = False
     if database.is_file():
         try:
@@ -703,9 +707,13 @@ def read_sync_log(request_id: str, with_details: bool, root: Path = LIBRARY_ROOT
                     total = connection.execute(
                         f"SELECT count(*) FROM log WHERE run_id IN ({marks}) AND step LIKE ?", (*run_ids, pattern)
                     ).fetchone()[0]
+                    debug_count = connection.execute(
+                        f"SELECT count(*) FROM log WHERE run_id IN ({marks}) AND step LIKE ? AND level = 'debug'",
+                        (*run_ids, pattern),
+                    ).fetchone()[0]
                     rows = connection.execute(
                         f"SELECT ts_utc, level, step, msg FROM log WHERE {where} ORDER BY seq DESC LIMIT ?",
-                        (*run_ids, pattern, SYNC_LOG_LINE_LIMIT),
+                        (*run_ids, pattern, line_limit),
                     ).fetchall()
                     lines = [
                         LogLine(at=row["ts_utc"], level=row["level"], step=row["step"], message=row["msg"])
@@ -727,5 +735,27 @@ def read_sync_log(request_id: str, with_details: bool, root: Path = LIBRARY_ROOT
         stages=stages,
         lines=lines,
         lines_left_out=left_out,
+        debug_lines=int(debug_count),
         log_file=str(Path(_folder_as_shown(root)) / "system" / "runs" / "runs.sqlite"),
     )
+
+
+def sync_log_text(request_id: str, root: Path = LIBRARY_ROOT) -> str:
+    """One sync's whole log as plain text, detailed lines included, for downloading: a header naming the sync, each
+    failed stage's error, then every line oldest first."""
+    log = read_sync_log(request_id, with_details=True, root=root, line_limit=-1)
+    header = [
+        f"Sync {log.request_id} of {log.source_id}",
+        f"Asked for: {log.opened_at}",
+        f"Ended: {log.closed_at or 'still running'} ({log.outcome or 'running'})",
+        f"From: {log.log_file}",
+        "",
+    ]
+    if not log.is_log_kept:
+        header.append("No log was kept for this sync.")
+    for stage in log.stages:
+        header.append(f"{stage.step}: {stage.state}")
+        if stage.error:
+            header.extend(["", stage.error, ""])
+    lines = [f"{line.at} {line.level.upper():5} {line.step or '-'} {line.message}" for line in log.lines]
+    return "\n".join(header + [""] + lines) + "\n"

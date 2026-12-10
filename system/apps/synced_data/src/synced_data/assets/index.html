@@ -32,10 +32,10 @@
       </header>
       <div id="sync-log-body" class="sync-log-body"></div>
       <footer class="sync-log-foot">
-        <label class="small"><input type="checkbox" id="sync-log-details" /> Show detailed lines</label>
+        <label class="small" title="Debug lines are the sync engine's step-by-step notes, mostly useful when digging into a problem"><input type="checkbox" id="sync-log-details" /> Include debug lines</label>
         <span id="sync-log-count" class="muted small"></span>
-        <a id="sync-log-file" class="small" href="#" title="The sync engine's run log, where every line comes from">Run log file</a>
         <button type="button" id="sync-log-copy">Copy log</button>
+        <button type="button" id="sync-log-download" title="Download this sync's whole log, detailed lines included">Download</button>
         <button type="button" id="sync-log-debug" data-variant="primary" hidden>Debug in a chat</button>
       </footer>
     </dialog>

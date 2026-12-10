@@ -60,6 +60,7 @@ from synced_data.library import (
     UnknownSyncError,
     read_library,
     read_sync_log,
+    sync_log_text,
     start_sync,
 )
 
@@ -190,6 +191,9 @@ ROUTE_TABLE: RouteTable = {
     ("GET", "/health"): RouteModels(response_model=HealthResponse),
     ("GET", "/api/library"): RouteModels(response_model=LibraryResponse),
     ("GET", "/api/syncs/{request_id}/log"): RouteModels(response_model=SyncLogResponse),
+    ("GET", "/api/syncs/{request_id}/log.txt"): SchemalessRoute(
+        reason="one sync's whole log as a plain-text file to download"
+    ),
     ("POST", "/api/sync"): RouteModels(
         request_model=SyncRequest, response_model=SyncResponse, success_status=202
     ),
@@ -256,6 +260,18 @@ def sync_log(request_id: str) -> Response:
     except UnknownSyncError as error:
         return error_response(str(error), 404)
     return model_response(log)
+
+
+@app.route("/api/syncs/<request_id>/log.txt")
+def sync_log_download(request_id: str) -> Response:
+    """One sync's whole log, detailed lines included, as a plain-text file to download."""
+    try:
+        text = sync_log_text(request_id)
+    except UnknownSyncError as error:
+        return Response(str(error), status=404, mimetype="text/plain")
+    response = Response(text, mimetype="text/plain")
+    response.headers["Content-Disposition"] = f'attachment; filename="sync-{request_id}.log"'
+    return response
 
 
 @app.route("/api/sync", methods=["POST"])
