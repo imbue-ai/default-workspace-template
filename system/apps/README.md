@@ -29,7 +29,8 @@ Built-in apps:
 - `onboarding_checklist/` - The Onboarding checklist: the four things worth
   trying in a new workspace on one small page, the done ones checked (read
   from the `onboarding_activity` library, `system/libs/onboarding_activity/`),
-  each showing where it is when clicked. In the launcher, with no desktop
+  each showing where it is when clicked, or for connecting data asking the
+  agent for help. In the launcher, with no desktop
   shortcut (`seeds_shortcuts = false`); the desktop's tour opens it as it ends,
   by the message type its manifest registers. Served on port 8070 by the
   `onboarding-checklist` package; it stores nothing.
@@ -77,8 +78,9 @@ registered name, the display name users see, its icon, the launch paths the
 desktop opens windows at, whether a desktop is given its shortcuts by itself
 (`seeds_shortcuts`), its memory-shedding `priority`, whether it is `critical`, whether it
 stops once no window shows it (`stop_when_no_windows`), whether its pages
-listen to the microphone (`uses_microphone`), and the
-supervisord `program` that runs it (the schema is the `app_manifest` library
+listen to the microphone (`uses_microphone`), how its windows are drawn and
+arranged (`[window]`: a compact title bar, and whether they can be maximized),
+and the supervisord `program` that runs it (the schema is the `app_manifest` library
 in `system/libs/`). An app runs as a supervised program (a `[program:*]` entry
 in its own `system/supervisord.conf.d/<name>.conf`) that registers the manifest
 and the app's port via `system/scripts/forward_port.py --manifest`, from its

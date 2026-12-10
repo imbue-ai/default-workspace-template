@@ -26,7 +26,7 @@ import {
   setEmbedderMessageHandler,
 } from "@imbue/workspace-ui/src/embed";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellChromeAnchor, ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
+import type { ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import {
   currentPresenceState,
@@ -83,11 +83,6 @@ export function openShareSettingsWithCoachMark(coachMark: ShareSettingsCoachMark
   sendToEmbedder(OPEN_SHARE_SETTINGS, { coachMark });
 }
 
-/** Ask the shell to show ``text`` as a one-button card under ``chromeAnchor``, a control of the chrome. */
-export function showCoachCard(text: string, chromeAnchor: ShellChromeAnchor): void {
-  connection?.showCoachCard(text, { chromeAnchor });
-}
-
 // What this page last told the shell of its chat's agent. No to begin with, which is what a shell that has not heard
 // from a page takes it to say.
 let isAgentWorkingReported = false;
@@ -106,6 +101,11 @@ export function reportAgentWorking(isWorking: boolean): void {
 // Whether the shell says this page is on screen: true until told otherwise on a top-level
 // visit, and false from the moment a framed page connects, until the shell says shown.
 let isShown = true;
+
+/** Whether this page is on screen, as the shell or the chat root framing it last said. */
+export function isPageShown(): boolean {
+  return isShown;
+}
 
 /**
  * Whether the frame's document is laid out at all: what the transcript's scroll management

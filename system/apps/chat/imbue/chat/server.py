@@ -1456,16 +1456,17 @@ def _get_harnesses_endpoint() -> Response:
 
 
 def _agent_switch_options(agent_manager: "AgentManager", agent_info: AgentInfo) -> tuple[ModelOption, ...]:
-    """The option set the switch endpoint validates against: per-agent for codex and grok, static otherwise.
+    """The option set the switch endpoint validates against: per-agent for codex, antigravity and grok, static otherwise.
 
     Codex has no static catalog, so its valid model/effort/fast set is per-agent -- the ONE reconciled
     set (:meth:`AgentManager.get_codex_model_options`) that the picker offered and the chip matches
     against, seeded on connect and refreshed by each picker-open (D2), falling back to the persisted
     sidecar while that in-memory set is empty (post-restart). Empty (no set and no sidecar) only until
     first populated -- a switch then fails validation, which is correct: nothing to switch to until a
-    connect, a picker-open, or a persisted sidecar supplies the account's ``model/list``. Grok's set is
-    the model list its agent's grok caches, with its catalog standing in until there is one. Every other
-    harness validates against its static catalog options.
+    connect, a picker-open, or a persisted sidecar supplies the account's ``model/list``. Antigravity
+    validates against the last list its agent's account fetched from agy. Grok's set is the model list
+    its agent's grok caches, with its catalog standing in until there is one. Every other harness
+    validates against its static catalog options.
     """
     return agent_manager.get_or_create_session(agent_info).switch_options()
 
@@ -1519,10 +1520,12 @@ def _get_model_options_endpoint(chat_id: str) -> Response:
 
     Recomputed per request (the frontend calls it each time the picker opens). Two shapes:
 
-    * a DYNAMIC harness (codex, grok) returns the FULL per-agent :class:`ModelOption`s (``options``)
-      -- id, label, per-model efforts, fast support. Codex has no static catalog and fetches them
-      fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up live; grok
-      reads the model list its agent's grok caches, or its catalog until there is one.
+    * a DYNAMIC harness (codex, antigravity, grok) returns the FULL per-agent :class:`ModelOption`s
+      (``options``) -- id, label, per-model efforts, fast support. Codex has no static catalog and
+      fetches them fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up
+      live; antigravity answers the last listing its agent's account kept and refreshes it behind, so
+      the next open shows the change; grok reads the model list its agent's grok caches, or its
+      catalog until there is one.
     * a static/catalog-backed harness (claude, pi) returns ``models`` -- the ids to offer, matched
       back to the static catalog for labels/efforts (``null`` = offer the whole catalog). This
       reflects an account-gated set (pi's authenticated models) on a fresh login without a refetch.
