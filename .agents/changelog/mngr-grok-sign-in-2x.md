@@ -1,0 +1,1 @@
+The launch-custom-agent skill lists `grok` among its `--harness` values, and the use-ai-integration billing reference says a grok chat is bound to its account by `GROK_AUTH_PATH` naming the account's `auth.json`.

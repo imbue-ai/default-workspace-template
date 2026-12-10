@@ -21,13 +21,13 @@ from loguru import logger
 
 from imbue.chat.harnesses.antigravity.account_binding import get_agent_account_home
 from imbue.chat.harnesses.antigravity.account_binding import get_agent_agy_home
-from imbue.chat.harnesses.antigravity.model import derived_option
 from imbue.chat.harnesses.antigravity.model_list import AgyModelList
 from imbue.chat.harnesses.antigravity.model_list import get_agy_model_list
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
 from imbue.chat.harnesses.antigravity.turn_state import get_turn_state
 from imbue.chat.harnesses.model import ModelOption
+from imbue.chat.harnesses.model import derived_option
 from imbue.chat.harnesses.model import match_option
 from imbue.chat.harnesses.model import read_model_identity
 from imbue.chat.harnesses.session import FileHarnessSession

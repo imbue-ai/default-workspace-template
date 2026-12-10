@@ -21,7 +21,6 @@ from imbue.chat.harnesses.antigravity.account_binding import get_agent_account_h
 from imbue.chat.harnesses.antigravity.model_list import AgyModelList
 from imbue.chat.harnesses.antigravity.model_list import get_agy_model_list
 from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
-from imbue.chat.harnesses.model import EffortChoice
 from imbue.chat.harnesses.model import HarnessCatalog
 from imbue.chat.harnesses.model import HarnessModelResolver
 from imbue.chat.harnesses.model import ModelAxis
@@ -48,24 +47,6 @@ ANTIGRAVITY_CATALOG: Final[HarnessCatalog] = HarnessCatalog(
     # were holding, so the entries never blink out (contract E1). Codex's shape, not claude's.
     native_atomic_shoulder_tap_possible=True,
 )
-
-
-def derived_option(identity: ModelIdentity) -> ModelOption:
-    """An option for a model the agent reports that its last-fetched list does not name.
-
-    agy reports a display name, so it is the label as it stands. The model's reported effort is
-    its one declared effort, which matches the live read without offering an effort control that
-    could name a level the model does not have. Not offered in the picker: it keeps the chip
-    readable until a fetch lists the model, or for a session still on a model Google withdrew.
-    """
-    return ModelOption(
-        id=identity.model_id,
-        label=identity.model_id,
-        harness_reported_model_id=identity.model_id,
-        efforts=(EffortChoice(level=identity.effort),) if identity.effort is not None else (),
-        supports_fast=False,
-        in_picker=False,
-    )
 
 
 def model_command(identity: ModelIdentity) -> str:

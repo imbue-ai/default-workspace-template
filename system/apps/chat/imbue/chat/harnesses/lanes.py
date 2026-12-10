@@ -123,6 +123,9 @@ class PtyMethod(FrozenModel):
     # The CLI opens its sign-in page through `$BROWSER` and listens for the provider's loopback
     # callback itself, so the minds desktop app can open the page and relay the callback here.
     relays_browser_sign_in: bool = False
+    # Whether the page hands the user a code to paste back into the CLI. A CLI that asks its provider
+    # whether the page was approved takes none, and finishes on its own.
+    is_code_pasted_back: bool = True
 
 
 class PasteMethod(FrozenModel):
@@ -199,6 +202,7 @@ HARNESS_LABEL: Final[dict[HarnessType, str]] = {
     HarnessType.PI_CODING: "Pi",
     HarnessType.ANTIGRAVITY: "Antigravity CLI",
     HarnessType.OPENCODE: "OpenCode",
+    HarnessType.GROK: "Grok Build",
     HarnessType.SEED: "Imbue Studio",
     HarnessType.ROOM: "Chat room",
 }
@@ -370,6 +374,40 @@ LANE_GOOGLE = Lane(
     ),
 )
 
+# grok
+# `grok login` prints a page to open and then asks its sign-in server whether the page was approved,
+# so the page can be approved on any device and nothing comes back to the CLI. The binding pins
+# grok's sign-in menu off (``GrokAccountBinding.cli_env``), so the page is always Cursor's.
+
+_GROK_URL_CHARSET: Final = r"[A-Za-z0-9%&=?_.~/:+#-]"
+_GROK_URL_SCRAPE = Scrape(
+    trigger=r"https://cursor\.com/\S*",
+    strict=rf"https://cursor\.com/{_GROK_URL_CHARSET}*",
+    continuation=rf"^{_GROK_URL_CHARSET}+$",
+)
+_GROK_FAILURES: Final = ((r"Sign-in failed: ?([^\r\n]*)", "{1}"),)
+
+LANE_GROK = Lane(
+    id="grok",
+    provider_name="Grok",
+    subtitle="Signs in through Cursor. Free accounts have some limited usage.",
+    harness=HarnessType.GROK,
+    methods=(
+        PtyMethod(
+            id="cursor",
+            label="Continue with Cursor",
+            description="Approve the sign-in on Cursor's page, from any device.",
+            argv=("login",),
+            scrape=_GROK_URL_SCRAPE,
+            success=r"Signed in",
+            failures=_GROK_FAILURES,
+            # grok prints its page as plain lines, with no frames.
+            frame_marker=None,
+            is_code_pasted_back=False,
+        ),
+    ),
+)
+
 # pi
 # Both pi lanes are plain file writes. pi's auth.json is a map keyed by provider id, so
 # "one provider per account folder" is our rule, not pi's -- we simply never write two.
@@ -523,6 +561,7 @@ LANES: Final[tuple[Lane, ...]] = (
     LANE_ANTHROPIC,
     LANE_OPENAI,
     LANE_GOOGLE,
+    LANE_GROK,
     LANE_OPENCODE_GO,
     LANE_OPENROUTER,
     LANE_API_KEY,

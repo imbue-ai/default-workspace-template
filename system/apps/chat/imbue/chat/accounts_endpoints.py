@@ -64,7 +64,9 @@ class SignInMethodRow(FrozenModel):
     description: str = Field(description="What the method asks of the user, in a line")
     signup_url: str = Field(description="Where to get a key for a paste method; '' for the others")
     note: str = Field(description="A note shown beside an app-server method; '' for the others")
-    shape: FlowShape = Field(description="What the dialog renders for the flow: a link and a code, a code, or a paste")
+    shape: FlowShape = Field(
+        description="What the dialog renders for the flow: a link and a code, a link to approve, a code, or a paste"
+    )
     is_primary: bool = Field(description="Whether this is the lane's first, recommended method")
 
 
