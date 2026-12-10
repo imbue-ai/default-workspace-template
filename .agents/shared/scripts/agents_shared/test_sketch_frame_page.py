@@ -422,6 +422,8 @@ def test_a_rebuild_shows_the_working_character_in_place_and_the_next_round_loads
         expect(_sketch_heading(page)).to_have_text("Version 2")
         expect(page.locator("#rebuild-panel")).to_be_hidden()
         expect(page.locator("#rebuild-status")).to_be_hidden()
+        # Gone rather than hidden: a character left in the page animates every frame.
+        expect(page.locator("#rebuild-avatar > *")).to_have_count(0)
         expect(page.locator("#confirm")).to_be_visible()
         expect(page.locator("#confirm")).to_be_enabled()
         assert page.evaluate("window.sameFramePage") is True

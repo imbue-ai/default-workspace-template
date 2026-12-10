@@ -611,6 +611,9 @@ def build_wrapper_html(
     }}
     function reveal() {{
       isRevealPending = false;
+      // Removing the character stops its frame loop, which runs as long as it is in the page.
+      rebuildAvatar.replaceChildren();
+      drawnAvatar = null;
       rebuildPanel.hidden = true;
       rebuildStatus.hidden = true;
       if (answers !== null) answers.hidden = false;
