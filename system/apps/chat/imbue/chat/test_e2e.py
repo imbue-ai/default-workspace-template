@@ -1773,6 +1773,51 @@ def _min_message_index(messages: list[str]) -> int:
 
 
 @pytest.mark.timeout(120, func_only=False)
+def test_the_chat_window_brought_back_puts_the_keyboard_in_the_composer(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """Restoring the chat window from the taskbar, or raising it with the chat's desktop icon, leaves the keyboard
+    in the shown chat's composer, so typing goes straight into it."""
+    _open_fixture_chat(page, e2e_server)
+    chat_frame = _chat_frame(page)
+
+    def _is_typing_into_composer() -> bool:
+        # ``hasFocus``: the page holds the keyboard, which its own active element alone does not say.
+        return bool(
+            chat_frame.evaluate(
+                "() => document.hasFocus() && document.activeElement?.classList.contains('message-input-textbox')"
+            )
+        )
+
+    wait_for(
+        _is_typing_into_composer,
+        timeout=15.0,
+        poll_interval=0.1,
+        error_message="the opened chat never took the keyboard",
+    )
+    entry = _taskbar_entry(page, _the_chat_window(e2e_server)["id"])
+
+    for bring_back in (entry.click, page.locator(f'[data-shortcut="{CHAT_APP_NAME}:root"]').dblclick):
+        # A click on the focused window's taskbar entry minimizes it, which takes the keyboard out of the page.
+        entry.click()
+        expect(entry).to_have_attribute("data-minimized", "true")
+        assert not _is_typing_into_composer()
+
+        bring_back()
+        expect(entry).to_have_attribute("data-minimized", "false")
+        wait_for(
+            _is_typing_into_composer,
+            timeout=5.0,
+            poll_interval=0.1,
+            error_message="the chat window came back without the keyboard in its composer",
+        )
+        page.keyboard.type("x")
+        textbox = _chat(page).locator(".message-input-textbox")
+        expect(textbox).to_have_value("x")
+        textbox.fill("")
+
+
+@pytest.mark.timeout(120, func_only=False)
 def test_a_minimized_chat_preserves_its_scroll_window(tmp_path: Path, page: Page) -> None:
     """Minimizing a chat's window (and restoring it) must not move its loaded window.
 

@@ -645,6 +645,11 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       pool?.setRootShown(false);
       m.redraw();
     },
+    onFocusRequest: () => {
+      // The shell asks again whenever this window is raised, a press into it included, and again a beat later; once
+      // this window holds the keyboard, whoever put it there (the person, or the earlier answer) decides where it is.
+      if (!document.hasFocus()) pool?.focusShown();
+    },
     onNavigate: (path) => {
       const target = new URL(path, window.location.origin);
       const token = intakeTokenFromSearch(target.search);
