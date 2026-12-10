@@ -1,5 +1,6 @@
 import shutil
 import stat
+import threading
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from workspace_backup_setup.env_files import (
 )
 from workspace_backup_setup.program import (
     CREDENTIALS_CHECK_INTERVAL_SECONDS,
+    FULL_PASS_INTERVAL_SECONDS,
     BackupSetupProgram,
     _run_pass_and_log,
 )
@@ -29,6 +31,7 @@ from workspace_backup_setup.state import (
     read_backup_credentials,
     read_backup_state,
     read_setup_record,
+    setup_lock,
     write_setup_record,
 )
 from workspace_backup_setup.testing import (
@@ -954,6 +957,47 @@ def test_the_setup_waits_while_someone_else_holds_the_backup_lease(
     program.run_pass()
     assert workspace.state().setup.state is BackupSetupState.READY
     assert workspace.state().lease is None
+
+
+def test_a_pass_with_nothing_due_and_no_file_changed_reads_nothing_until_a_full_pass_is_due(
+    workspace: _Workspace, fake_restic_control: Path
+) -> None:
+    program = _set_up_imbue_cloud(workspace, "token-a")
+    # The pass after the setup reads the files the setup wrote, and finds nothing due.
+    program.run_pass()
+
+    with setup_lock(workspace.root):
+        quiet_pass = threading.Thread(target=program.run_pass)
+        quiet_pass.start()
+        quiet_pass.join(timeout=5.0)
+        assert not quiet_pass.is_alive()
+
+        workspace.clock.advance(FULL_PASS_INTERVAL_SECONDS)
+        full_pass = threading.Thread(target=program.run_pass)
+        full_pass.start()
+        full_pass.join(timeout=0.5)
+        assert full_pass.is_alive()
+    full_pass.join(timeout=5.0)
+    assert not full_pass.is_alive()
+    assert workspace.state().setup.state is BackupSetupState.READY
+
+
+def test_a_restic_env_rewritten_in_place_after_a_quiet_pass_is_taken_at_the_next_pass(
+    workspace: _Workspace, fake_restic_control: Path
+) -> None:
+    program = _set_up_imbue_cloud(workspace, "token-a")
+    program.run_pass()
+    program.run_pass()
+
+    workspace.restic_env.write_text(_DESKTOP_RESTIC_ENV)
+    program.run_pass()
+
+    record = read_setup_record(workspace.root)
+    assert (record.state, record.installed_digest) == (
+        BackupSetupState.READY,
+        env_digest(_DESKTOP_RESTIC_ENV),
+    )
+    assert record.request_id.startswith("taken-")
 
 
 def test_storage_kept_for_the_hourly_check_is_tried_as_soon_as_the_backup_lease_is_given_back(

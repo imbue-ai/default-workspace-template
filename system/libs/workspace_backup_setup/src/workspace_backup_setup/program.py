@@ -29,7 +29,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Final
 
-from host_backup.config import parse_restic_env_file
+from host_backup.config import RESTIC_ENV_PATH, parse_restic_env_file
 from host_backup.restic import init_repo, run_restic
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
@@ -60,6 +60,7 @@ from workspace_backup_setup.env_files import (
 )
 from workspace_backup_setup.state import (
     NO_STORAGE_DETAIL,
+    SETUP_STATE_RELATIVE_PATH,
     BackupSetupState,
     SetupRecord,
     backup_lease_path,
@@ -72,6 +73,9 @@ from workspace_backup_setup.state import (
 )
 
 POLL_SECONDS: Final[float] = 1.0
+# A pass that finds the files it reads unchanged since the last, with nothing due, reads nothing more; it still
+# reads them this often, for a change no stat could tell apart.
+FULL_PASS_INTERVAL_SECONDS: Final[float] = 60.0
 CREDENTIALS_CHECK_INTERVAL_SECONDS: Final[float] = 3600.0
 _PASSWORD_BYTES: Final[int] = 32
 _OPEN_CHECK_TIMEOUT_SECONDS: Final[float] = 120.0
@@ -114,6 +118,36 @@ class _ResticFailure(FrozenModel):
     is_storage_refusal: bool = Field(
         default=False,
         description="Whether the storage refused the credentials it was shown",
+    )
+
+
+# What ``os.stat`` says of a file a pass reads (inode, size, mtime and ctime in ns), or None when it is not there.
+_FileStamp = tuple[int, int, int, int] | None
+_InputStamps = tuple[_FileStamp, ...]
+
+
+def _file_stamp(path: Path) -> _FileStamp:
+    try:
+        stat_result = path.stat()
+    except OSError:
+        return None
+    return (
+        stat_result.st_ino,
+        stat_result.st_size,
+        stat_result.st_mtime_ns,
+        stat_result.st_ctime_ns,
+    )
+
+
+def _input_stamps(workspace_root: Path) -> _InputStamps:
+    """The stamps of every file whose change can give a pass something to do."""
+    return tuple(
+        _file_stamp(workspace_root / relative_path)
+        for relative_path in (
+            SETUP_STATE_RELATIVE_PATH,
+            RESTIC_ENV_PATH,
+            PENDING_ENV_RELATIVE_PATH,
+        )
     )
 
 
@@ -200,11 +234,19 @@ class BackupSetupProgram:
         self._is_started = False
         self._next_credentials_check_at = clock()
         self._awaited_holder = ""
+        self._quiet_stamps: _InputStamps | None = None
+        self._quiet_until = float("-inf")
 
     def run_pass(self) -> None:
         """Do whatever is due now: a setup asked for or due another try, a turn-off, or the check of the
         credentials in use."""
         now = self._clock()
+        stamps = _input_stamps(self._workspace_root)
+        if stamps == self._quiet_stamps and now < self._quiet_until:
+            return
+        self._quiet_stamps = stamps
+        # Left in the past by a pass that raises, so the next pass reads everything again.
+        self._quiet_until = float("-inf")
         is_first_pass = not self._is_started
         if is_first_pass:
             # No other program takes the lease under this name, so one still held is a previous run's.
@@ -215,6 +257,34 @@ class BackupSetupProgram:
                 self._workspace_root, now, self._workspace_id
             )
         env_text = read_restic_env_text(self._workspace_root)
+        self._do_what_is_due(record, env_text, now, is_first_pass)
+        # Whatever the pass wrote changes a stamp, so the pass after it reads everything again.
+        self._quiet_until = min(
+            self._next_due_at(record, env_text, now),
+            now + FULL_PASS_INTERVAL_SECONDS,
+        )
+
+    def _next_due_at(
+        self, record: SetupRecord, env_text: str | None, now: float
+    ) -> float:
+        """When a pass over the same files would next have something to do, as ``record`` stands."""
+        if record.destination is BackupDestinationKind.NONE:
+            return now if env_text is not None else float("inf")
+        if record.state is BackupSetupState.FAILED:
+            return record.retry_at if record.retry_at is not None else now
+        if record.state in (BackupSetupState.READY, BackupSetupState.AWAITING_STORAGE):
+            return self._next_credentials_check_at
+        if record.state is BackupSetupState.INITIALIZING:
+            return now
+        return float("inf")
+
+    def _do_what_is_due(
+        self,
+        record: SetupRecord,
+        env_text: str | None,
+        now: float,
+        is_first_pass: bool,
+    ) -> None:
         if record.destination is BackupDestinationKind.NONE:
             if env_text is not None:
                 self._turn_off(record)
