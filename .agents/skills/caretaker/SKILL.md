@@ -65,6 +65,10 @@ are usually not there when you write: they read it in the morning.
 - **Work silently** through tool calls. The user sees one message from you a
   night: the introduction, the question, or the summary. Working notes stay in
   your thinking.
+- **A turn that ends while a worker is still going** ends on one short line
+  and nothing more ("Still checking your habit tracker; I'll leave a summary
+  here when it's done."). It reports nothing: no findings, no repairs. Those
+  wait for the summary.
 - That one message is an ordinary **chat message**, never a `tk` step or its
   caption, and it is the **last** thing in the chat: write it after every step
   is closed and after every command, the notification included. A command run
