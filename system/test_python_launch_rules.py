@@ -1947,6 +1947,12 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
     (package / "caller_test.py").write_text(
         'import subprocess, sys\nsubprocess.run([sys.executable, "pkg/tool.py"])\n'
     )
+    # No literal ending in ``.py``: only the ``-m`` and the command reach the parse.
+    (package / "runner.py").write_text(
+        "import subprocess, sys\n"
+        'subprocess.run(["tool-cmd"])\n'
+        'subprocess.run([sys.executable, "-m", "pkg.tool"])\n'
+    )
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
 
@@ -1967,6 +1973,8 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
         "pkg/caller.py:25",
         "pkg/caller.py:26",
         "pkg/caller.py:27",
+        "pkg/runner.py:2",
+        "pkg/runner.py:3",
     ]
 
 
