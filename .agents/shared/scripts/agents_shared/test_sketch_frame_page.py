@@ -42,13 +42,17 @@ _SKETCH_PAGE: Final[str] = """<!doctype html>
 <html><body style="margin: 40px">
 <button id="archive" data-not-built>Archive</button>
 <button id="corner" data-not-built style="position: fixed; right: 0; bottom: 0">Corner</button>
+<button id="unleft" data-not-built data-leave-unreported>Unleft</button>
 <script>
 for (const control of document.querySelectorAll("[data-not-built]")) {
   control.addEventListener("pointerenter", () => {
     const box = control.getBoundingClientRect();
     parent.postMessage({ type: HOVER, box: { left: box.left, top: box.top, width: box.width } }, "*");
   });
-  control.addEventListener("pointerleave", () => parent.postMessage({ type: HOVER, box: null }, "*"));
+  // A control marked data-leave-unreported stands in for a pointer that left the page without its leave events.
+  if (!control.hasAttribute("data-leave-unreported")) {
+    control.addEventListener("pointerleave", () => parent.postMessage({ type: HOVER, box: null }, "*"));
+  }
   control.addEventListener("click", (event) => {
     parent.postMessage({ type: USED, x: event.clientX, y: event.clientY }, "*");
   });
@@ -136,6 +140,19 @@ def test_a_control_that_is_not_built_is_labelled_above_it_while_the_pointer_rest
         )
 
         page.mouse.move(5, 5)
+        expect(page.locator("#not-built-tip")).to_be_hidden()
+
+
+def test_the_label_goes_once_the_pointer_is_on_the_frame_even_if_the_sketch_never_says_it_left(
+    desktop_context: BrowserContext, tmp_path: Path
+) -> None:
+    """A pointer that leaves the stage in one move can skip the sketch page's leave events."""
+    with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
+        page.frame_locator("#preview-frame").locator("#unleft").hover()
+        expect(page.locator("#not-built-tip")).to_be_visible()
+
+        page.mouse.move(5, 5)
+
         expect(page.locator("#not-built-tip")).to_be_hidden()
 
 

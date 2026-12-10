@@ -33,7 +33,10 @@ PAGE_KIT_MIMETYPES: Final[dict[str, str]] = {
     "workspace_theme.css": "text/css",
     "workspace_theme.js": "text/javascript",
 }
+HTTP_FORBIDDEN: Final[int] = 403
 HTTP_NOT_FOUND: Final[int] = 404
+HTTP_BAD_GATEWAY: Final[int] = 502
+HTTP_SERVICE_UNAVAILABLE: Final[int] = 503
 
 
 def create_app(
@@ -62,7 +65,7 @@ def create_app(
     def refuse(message: str) -> Response:
         # The detached server's stderr is its log file, where a broken frame is investigated.
         sys.stderr.write(message)
-        return Response(message, status=503, mimetype="text/plain")
+        return Response(message, status=HTTP_SERVICE_UNAVAILABLE, mimetype="text/plain")
 
     @app.get("/")
     def page() -> Response:
@@ -89,11 +92,13 @@ def create_app(
     def confirm() -> tuple[dict[str, str], int]:
         """The frame's confirming answer, sent to the chat that put the frame up."""
         if chat_id is None:
-            return {"detail": "This frame takes no answer here."}, 404
+            return {"detail": "This frame takes no answer here."}, HTTP_NOT_FOUND
         # The frame page's own button is the only caller; a page of any other site, or an
         # agent's request with no browser behind it, must not answer for the user.
         if request.headers.get("Sec-Fetch-Site") != "same-origin":
-            return {"detail": "Only the frame's own page can answer it."}, 403
+            return {
+                "detail": "Only the frame's own page can answer it."
+            }, HTTP_FORBIDDEN
         result = sender(
             chat_id, confirm_message, request.headers.get(message_chat.IDENTITY_HEADER)
         )
@@ -101,7 +106,7 @@ def create_app(
             sys.stderr.write(
                 f"confirm: chat {chat_id} did not take the message: {result.detail}\n"
             )
-            return {"detail": result.detail or "the chat refused it"}, 502
+            return {"detail": result.detail or "the chat refused it"}, HTTP_BAD_GATEWAY
         return {"detail": "sent"}, 200
 
     @app.get("/_static/<filename>")
