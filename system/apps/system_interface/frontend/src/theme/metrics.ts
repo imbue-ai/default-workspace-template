@@ -81,7 +81,7 @@ export function readThemeMetrics(style: Pick<CSSStyleDeclaration, "getPropertyVa
   return Object.freeze(metrics as Required<typeof metrics>) as ThemeMetrics;
 }
 
-/** The two render policies, as the media queries answer them right now. */
+/** The two render policies, as ``followRenderModes`` last decided them from the media queries. */
 export interface RenderModes {
   /** The phone layout (a bar, a home grid, and one window at a time) instead of the desktop. */
   readonly isPhone: boolean;
