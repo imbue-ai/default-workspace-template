@@ -1,0 +1,1 @@
+The chat server's idle loop wakes every five seconds instead of every half second. The interval only bounds how long `shutdown()` waits, which nothing calls on the live server: a stop signal ends the process.
