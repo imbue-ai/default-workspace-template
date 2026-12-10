@@ -25,6 +25,7 @@ import {
   SHELL_CONTENT_HEIGHT,
   SHELL_KEYBINDINGS_CHANGED,
   SHELL_THEME,
+  FRAME_FOCUS_REQUEST,
   ShellContractError,
   coachCardPlaceOf,
   connectToShell,
@@ -107,6 +108,17 @@ describe("connectToShell", () => {
     expect(handlers.onShown).toHaveBeenCalledTimes(1);
     expect(handlers.onHidden).toHaveBeenCalledTimes(1);
     expect(handlers.onCloseRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("delivers the shell's focus request from the parent only", () => {
+    const parent = framed();
+    const onFocusRequest = vi.fn();
+    connection = connectToShell({ onFocusRequest });
+
+    deliver({ type: FRAME_FOCUS_REQUEST }, parent);
+    deliver({ type: FRAME_FOCUS_REQUEST }, {});
+
+    expect(onFocusRequest).toHaveBeenCalledTimes(1);
   });
 
   it("drops a handshake without a client id", () => {

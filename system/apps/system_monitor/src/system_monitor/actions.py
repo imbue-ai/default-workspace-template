@@ -1,7 +1,7 @@
 """What the Stop buttons do (``docs/system/specs/system-monitor.md`` section 4.6): stop a chat's agent through
 the chat app (the reversible ``mngr stop`` its own Stop runs; the next message brings the chat back), stop the
-code checkers a chat started (the chat's agent starts them again when it needs them), or quit one of the apps
-the user built through supervisord (the shell starts it again when a window opens it).
+code helpers (language servers) a chat started (the chat's agent starts them again when it needs them), or quit
+one of the apps the user built through supervisord (the shell starts it again when a window opens it).
 
 The workspace's own programs cannot be stopped from here: the breakdown gives them no target.
 """
@@ -14,9 +14,16 @@ from typing import Final
 from urllib.parse import quote
 
 import httpx
+from oom_priority.processes import (
+    Process,
+    ProcessRole,
+    read_processes,
+    role_pids_of_agent,
+)
+from oom_priority.registry import agent_ids_by_pid
 from oom_priority.supervisor_rpc import SUPERVISOR_SOCKET, stop_program
 
-from system_monitor import programs, usage
+from system_monitor import programs
 
 CHAT_PROGRAM: Final[str] = "chat"
 # The chat app stops an agent with mngr, which can take a few seconds.
@@ -70,20 +77,21 @@ def _detail_of(response: httpx.Response) -> str:
     return str(body.get("detail", "")) if isinstance(body, dict) else ""
 
 
-def stop_checkers(
+def stop_code_helpers(
     agent_id: str,
-    procs: Mapping[int, programs.Process] | None = None,
+    procs: Mapping[int, Process] | None = None,
     agents: Mapping[int, str] | None = None,
 ) -> int:
-    """Stop the code checkers a chat's agent started; how many were told to stop.
+    """Stop every process of the code helpers (language servers) a chat's agent started; how many were told
+    to stop.
 
     Raises StopRefusedError when the chat has none running, or one is not ours to stop.
     """
-    live = procs if procs is not None else programs.read_processes()
-    registered = agents if agents is not None else programs.agents_by_pid()
-    pids = usage.checker_pids_of_chat(live, registered, agent_id)
+    live = procs if procs is not None else read_processes()
+    registered = agents if agents is not None else agent_ids_by_pid()
+    pids = role_pids_of_agent(live, registered, agent_id, ProcessRole.LANGUAGE_SERVER)
     if not pids:
-        raise StopRefusedError(404, "That chat has no code checkers running")
+        raise StopRefusedError(404, "That chat has no code helpers running")
     for pid in pids:
         try:
             os.kill(pid, signal.SIGTERM)
@@ -112,8 +120,8 @@ def stop(kind: str, target_id: str) -> None:
     match kind:
         case "chat":
             stop_chat(target_id)
-        case "checkers":
-            stop_checkers(target_id)
+        case "code-helpers":
+            stop_code_helpers(target_id)
         case "app":
             stop_app(target_id)
         case _:

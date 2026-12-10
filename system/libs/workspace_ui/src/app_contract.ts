@@ -58,6 +58,8 @@ export const SHELL_THEME = "shell:theme";
 export const SHELL_KEYBINDINGS_CHANGED = "shell:keybindings-changed";
 /** Shell to app: the window's path changed elsewhere; the page should show that path in place. */
 export const SHELL_NAVIGATE = "shell:navigate";
+/** Shell to app: the shell raised this page's window and asks it to take the keyboard (posted by `terminalFocus.ts`). */
+export const FRAME_FOCUS_REQUEST = "ttyd-focus";
 /** App to shell: what this page can do, sent once on connect. */
 export const SHELL_CAPABILITIES = "shell:capabilities";
 /** App to shell: the page received focus; the shell raises its window. */
@@ -263,6 +265,9 @@ export interface ShellConnectionHandlers {
   onTheme?: (theme: string, revision: string, isPreview: boolean, workspaceColor: string | null) => void;
   /** Somebody changed a keybinding; re-fetch the resolved chords from this app's own backend. */
   onKeybindingsChanged?: () => void;
+  /** The shell raised this page's window and asks it to take the keyboard (``terminalFocus.ts``'s request, posted
+   *  again a beat later in case the page was still loading); put it where typing belongs. */
+  onFocusRequest?: () => void;
   capabilities?: ShellCapabilities;
 }
 
@@ -540,6 +545,9 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
       }
       case SHELL_KEYBINDINGS_CHANGED:
         handlers.onKeybindingsChanged?.();
+        return;
+      case FRAME_FOCUS_REQUEST:
+        handlers.onFocusRequest?.();
         return;
       case SHELL_NAVIGATE: {
         const path = message.path;

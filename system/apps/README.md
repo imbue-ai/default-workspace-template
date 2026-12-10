@@ -29,7 +29,8 @@ Built-in apps:
 - `onboarding_checklist/` - The Onboarding checklist: the four things worth
   trying in a new workspace on one small page, the done ones checked (read
   from the `onboarding_activity` library, `system/libs/onboarding_activity/`),
-  each showing where it is when clicked. In the launcher, with no desktop
+  each showing where it is when clicked, or for connecting data asking the
+  agent for help. In the launcher, with no desktop
   shortcut (`seeds_shortcuts = false`); the desktop's tour opens it as it ends,
   by the message type its manifest registers. Served on port 8070 by the
   `onboarding-checklist` package; it stores nothing.
@@ -60,9 +61,10 @@ Built-in apps:
   `system/libs/workspace_ui` in its variants, drawn by the library itself.
   Served on port 8060 by the `style-guide-app` package; it stores nothing.
 - `system_monitor/` - System Monitor: how much CPU, memory and disk the
-  workspace is using, on an overview and a view per resource: which chats,
-  code checkers, and apps use them, the busy stretches, which programs the
-  memory guard stopped in the last 24 hours, and the state of the backups.
+  workspace is using, on an overview and a view per resource: which chats
+  (with their code helpers and tests) and apps use them, the busy stretches,
+  which programs the memory guard stopped in the last 24 hours, and the state
+  of the backups.
   Served on port 8040 by the `system-monitor` package; it keeps nothing on
   disk (its graphs come from the `resource_sampler` program beside the memory
   guard, `system/services/oom_priority/`).
