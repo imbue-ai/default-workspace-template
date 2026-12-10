@@ -91,7 +91,11 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   details", the surface's own way out (`action`: "Try again", "Start",
   "Reload") and `FailureRemedies`. Page-sized it is `emptyState`'s sibling,
   centred in the space it fills; `inline: true` is the same inside a section,
-  a sidebar, a column or a dialog body, left-aligned at caption size:
+  a sidebar, a column or a dialog body, left-aligned at caption size.
+  `onInverse: true` draws it on the inverse surface (a dark cover): the
+  sentence in `content-inverse`, See details in the inverse colours, and the
+  remedies as `ghost-inverse` buttons, the surface's own way out staying the
+  secondary button that leads (`mountFailureState` takes the same options):
 
   ```ts
   m(FailureState, {
@@ -140,8 +144,9 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   (`/_static/workspace_theme.css`) styles, in a `<script type="module">` (a
   dynamic `import()` works too: the shell greets a page again when it
   connects, even after its frame's `load`). A page built with this library
-  that draws plain DOM (the Screen's overlay) renders `FailureState` with
-  `m.render` instead.
+  that draws plain DOM (the Screen's overlay) mounts `FailureState` with
+  `m.mount` instead, never `m.render`: its ask button clears "Asking an
+  agent…" with `m.redraw()`, which reaches only roots set up with `m.mount`.
 
   ```js
   import { connectToShell, mountFailureState } from "/_static/app_contract.js";
@@ -197,6 +202,14 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   on the `shell:keybindings-changed` message of `src/app_contract.ts`; its
   contract test holds the named-key vocabulary to the desktop's (the vendored
   `workspace_profile_contract.json`).
+- `src/character/`: the imbue character, the workspace's default avatar, which
+  is a rig running in the page rather than a picture (`docs/system/avatar-designs.md`):
+  the spring rig and its blob path (`rig.ts`, `spring.ts`, `blobPath.ts`), the
+  poses that drive it (`poses.ts`), the frame loop that paints it
+  (`characterView.ts`), and `ImbueCharacter.ts`, the Mithril component the shell
+  draws as the avatar. Its fill is a plain value in `appearance.ts`, which
+  imports nothing, so the shell's build-time generator of the still reads it
+  without the component.
 - `src/onboarding_pointers.ts`: the words of the two onboarding pointers more
   than one app shows (building an app, connecting some data), which the chat's
   new-chat suggestions and the onboarding checklist both send, so they are

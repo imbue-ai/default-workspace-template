@@ -23,7 +23,7 @@ judgment of what this pass needs, with no confirmation and no preflight script, 
   stays stopped, and its next message starts it. The main chat is the exception: the chat app starts it
   again as soon as it stops, so `stop-chats --agent` refuses it, and Step 5b only interrupts it;
 - stop the browser and the user apps no window is showing, and on a **scheduled** pass any user
-  app at all, windows or not (the candidates command below lists them; a browser stops through
+  app at all, windows or not (the command below lists them; a browser stops through
   the browser service, an app through `run-status stop-apps`, which records it so `resume-apps`
   starts it again);
 - prune the worktrees of workers that are gone (`git worktree list`, then `git worktree remove`
@@ -36,45 +36,54 @@ judgment of what this pass needs, with no confirmation and no preflight script, 
 Do what the pass needs and no more, and name every one of these actions in the results message
 with its undo (`references/results-message.md`, "What the pass did on the user's behalf").
 
-This licence is this pass's alone. Every other skill offers the candidates to the user and stops
-only what they approve
-(`data/.tasks/update-self/skill-at-target/.agents/shared/references/freeing-memory.md`; before Step 3 nothing is
-staged yet, so there read the workspace's own copy, the same path without the
-`data/.tasks/update-self/skill-at-target/` prefix).
+This licence is this pass's alone. Every other flow offers the candidates to the user and stops
+only what they approve (the `free-workspace-memory` skill).
 
 ## Read the memory the guard acts on, not the container's
 
 ```bash
-python3 system/services/oom_priority/bin/memory_candidates.py
+python3 system/services/oom_priority/bin/workspace_memory.py list --stoppable
 ```
 
-Its first line is the free memory **earlyoom decides on**: the headroom file the workspace
-publishes for `--host-meminfo` while it is fresh, else `/proc/meminfo`, and it names which it read.
-Under a memory cap those two disagree, and the container's own `/proc/meminfo` is the optimistic
-one -- it has read three times the real headroom on a capped workspace. `free -m` reads that
-optimistic file, so do not decide anything from it, and never tell the worker to rerun on a figure
-that came from it: the gate will be shed again and the round is wasted.
+If the workspace has no `system/services/oom_priority/bin/workspace_memory.py`, list what can be
+stopped as `older-workspaces.md` ("A workspace without `workspace_memory.py`") says instead.
+
+This is the workspace's own memory tool, never the target release's: the tool reads what the
+running workspace wrote. Its first line is the free memory **earlyoom decides on**: the headroom
+file the workspace publishes for `--host-meminfo` while it is fresh, else `/proc/meminfo`, and it
+names which it read. Under a memory cap those two disagree, and the container's own
+`/proc/meminfo` is the optimistic one -- it has read three times the real headroom on a capped
+workspace. `free -m` reads that optimistic file, so do not decide anything from it, and never tell
+the worker to rerun on a figure that came from it: the gate will be shed again and the round is
+wasted.
 
 The same line says how much of that free memory is left before the guard starts stopping
 processes, which it does at a share of the total, not at zero: 1 GiB free on a 6.4 GiB
 workspace is about 400 MiB of room. That room is what a heavy step can use, so judge by it.
 
-The command lists the idle chats and workers, the apps the workspace may stop with how many windows
-show each, and the browsers no window shows, each with its memory: the anonymous memory of its
-processes, roughly what stopping it frees. Read the free memory again after each round.
+Below that are two groups, each largest first: what can be stopped with nothing leaving the
+screen (chats and background agents with nothing in progress, a chat's code helpers, apps and
+browsers no window shows), then the apps and browsers a window shows. What is in use is left out,
+since stopping it interrupts work in progress. A row has its KIND, its NAME, and its memory:
+roughly what stopping it frees. A line starting `unknown:`
+means rows of that kind may be missing, and a `note:` line says why. Unknown is not "nothing
+there", but stop only what is listed. Read the free memory again after each round.
 
 ## How far a scheduled pass may go
 
 **Every pass** may stop what the licence names: chats and background agents, the browser, and the
-user apps no window is showing. The main chat is not among them, and the candidates command leaves
-it out with a note saying so.
+user apps no window is showing. The main chat is not among them: the chat app starts it again as
+soon as it stops, so it is never listed. A busy chat or background agent, which the listing leaves
+out, stops only through `run-status stop-chats`, which starts it again with a note at the end of
+the pass. Nothing else in use is yours to stop on any pass: what is in use is someone's work in
+progress.
 
-**A scheduled pass** may stop **any** app the candidates command's apps section lists, windows open
-or not. That section is the boundary, and it is drawn so that everything in it can be brought back:
+**A scheduled pass** may stop **any** `app` row of the listing, in either group. The listing is the
+boundary, and it is drawn so that every app in it can be brought back:
 it holds no critical app (the shell, the chat and the terminal are what the workspace is reached and
-talked to through), nothing sharing a critical app's program, nothing internal, and nothing without
-a supervisord program to start again.
-Nothing outside it is yours to stop -- not a service, not the shell, not the user's data.
+talked to through), nothing sharing a critical app's program, nothing internal, not the Screen, and
+nothing without a supervisord program to start again.
+Nothing outside the listing is yours to stop -- not a service, not the shell, not the user's data.
 
 Tell the two apart by who started the pass (before the Step 2a handoff, run the workspace's own
 `.agents/skills/update-self/scripts/update_self.py` instead of the staged copy):
@@ -91,10 +100,10 @@ surprise, so a windowed app is still theirs to approve.
 Stop as little as the pass needs. Take the candidates largest first, re-read the free memory, and
 stop when there is room -- a scheduled licence is not a reason to clear the workspace.
 
-An app whose `AUTO-STOP` column reads `no` (`stop_when_no_windows: false` in `--json`) may be one
-that does work between requests (a poller, a scheduled refresh, a job that outlives its window; the
-`build-app` skill sets the field that way on purpose). It is still yours to stop, but prefer the
-others first, and say in the results message that it was down for the update.
+An app whose row reads `keeps running when none does` may be one that does work between requests
+(a poller, a scheduled refresh, a job that outlives its window; the `build-app` skill sets the field
+that way on purpose). It is still yours to stop, but prefer the others first, and say in the
+results message that it was down for the update.
 
 ## Stop the program, never the windows
 
@@ -103,8 +112,8 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
     run-status stop-apps <program> <program> ...
 ```
 
-The programs are the `PROGRAM` column of the candidates listing. Do **not** quit an app through the
-shell, which closes its windows.
+The programs are the NAME of the listing's `app` rows. Do **not** quit an app through the shell,
+which closes its windows.
 
 A stopped program leaves its windows where they are. The shell parks the app's port and answers that
 window "Starting <app>" if its page reloads -- and that connection wakes the app again

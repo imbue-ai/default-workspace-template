@@ -259,4 +259,26 @@ describe("FailureState", () => {
     expect(Array.from(root.querySelectorAll("button")).map((button) => button.textContent)).toEqual(["Try again"]);
     expect(root.querySelector(".see-details")).toBeNull();
   });
+
+  it("reads on the inverse surface with onInverse: the sentence, the details and the remedies take its colours", () => {
+    const { live } = greetedPage();
+    const view = (onInverse: boolean): m.Children =>
+      m(FailureState, {
+        connection: live,
+        failure: FAILED,
+        action: { label: "Try again", onclick: () => undefined },
+        onInverse,
+      });
+    m.render(root, view(true));
+    expect(root.querySelector(".failure-state-message")?.className).toContain("text-content-inverse");
+    expect(root.querySelector(".see-details-toggle")?.className).toContain("text-content-inverse-subtle");
+    expect(root.querySelector(".see-details-text")?.className).not.toContain("bg-surface-sunken");
+    expect(root.querySelector(".ask-agent-to-fix")?.className).toContain("btn--ghost-inverse");
+    expect(root.querySelector(".failure-state-action")?.className).toContain("btn--secondary");
+
+    m.render(root, view(false));
+    expect(root.querySelector(".failure-state-message")?.className).toContain("text-content-subtle");
+    expect(root.querySelector(".see-details-text")?.className).toContain("bg-surface-sunken");
+    expect(root.querySelector(".ask-agent-to-fix")?.className).toContain("btn--secondary");
+  });
 });

@@ -52,8 +52,8 @@ class SuggestionAction(LowerCaseStrEnum):
     PHONE_ACCESS = auto()
     # Point at the composer.
     BUILD_APP_COACH = auto()
-    # Point at the Imbue Studio chrome's permissions control.
-    CONNECT_DATA_COACH = auto()
+    # Send the chat's agent a request for help connecting the user's data.
+    CONNECT_DATA_REQUEST = auto()
 
 
 class SuggestionSource(LowerCaseStrEnum):
@@ -76,7 +76,8 @@ class SuggestionsStatus(LowerCaseStrEnum):
 
 class Suggestion(FrozenModel):
     """One clickable entry. Clicking a reply suggestion sends its label as the user's message, so what the pill
-    says and what the transcript shows never differ; clicking an action suggestion sends nothing."""
+    says and what the transcript shows never differ; clicking an action suggestion does what its action says, and
+    never sends the label."""
 
     suggestion_id: str = Field(min_length=1, description="The suggestion's id, unique within its set")
     label: str = Field(

@@ -1,14 +1,14 @@
 /**
  * What a click on a checklist entry does: it shows the item's pointer, which whichever layer owns the thing
- * pointed at draws. The chat app draws the one at its New chat button, asked through the shell by a message whose
- * type the chat app registers; the Imbue Studio chrome draws the one in its share panel; the shell draws the two
- * cards, one popping out of the agent's avatar and one under the chrome's permissions button. The page names no
- * app.
+ * pointed at draws, or for connecting data sends the agent a request for help. The chat app draws the pointer at
+ * its New chat button, asked through the shell by a message whose type the chat app registers; the Imbue Studio
+ * chrome draws the one in its share panel; the shell draws the card popping out of the agent's avatar, and takes the
+ * request to the main chat. The page names no app.
  */
 
 import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
-import { BUILD_APP_COACH_TEXT, CONNECT_DATA_COACH_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
+import { BUILD_APP_COACH_TEXT, CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 
 /** The message, sent through the shell, that asks for the pointer at the chat list's New chat button. */
 export const SHOW_NEW_CHAT_POINTER_MESSAGE = "onboarding:show-new-chat-pointer";
@@ -21,24 +21,27 @@ export interface PointerChannels {
   readonly showCoachCard: (text: string, place: ShellCoachCardPlace) => void;
   /** The chrome's share panel, opened with a bubble at one of its controls (``minds:open-share-settings``). */
   readonly openShareSettings: (coachMark: ShareSettingsCoachMark) => void;
+  /** A text the shell runs its launcher's first free-text row with, which sends it to the main chat and shows that
+   *  chat (``shell:start-with-text``). */
+  readonly startWithText: (text: string) => void;
 }
 
-/** Whether a click on the item's entry can show its pointer here: two of them need a chrome that draws coach
- *  marks, and an item this page does not know has none. */
+/** Whether a click on the item's entry can do its thing here: one of them needs a chrome that draws coach marks,
+ *  and an item this page does not know has nothing to do. */
 export function isPointerAvailable(itemId: string, showsCoachMarks: boolean): boolean {
   switch (itemId) {
     case "new_chat":
     case "build_app":
+    case "connect_data":
       return true;
     case "phone_access":
-    case "connect_data":
       return showsCoachMarks;
     default:
       return false;
   }
 }
 
-/** Show the item's pointer. */
+/** Show the item's pointer, or for connecting data send the agent the request. */
 export function showPointer(itemId: string, channels: PointerChannels): void {
   switch (itemId) {
     case "new_chat":
@@ -51,7 +54,7 @@ export function showPointer(itemId: string, channels: PointerChannels): void {
       channels.showCoachCard(BUILD_APP_COACH_TEXT, { target: "avatar" });
       return;
     case "connect_data":
-      channels.showCoachCard(CONNECT_DATA_COACH_TEXT, { chromeAnchor: "permissions" });
+      channels.startWithText(CONNECT_DATA_REQUEST_TEXT);
       return;
     default:
       return;

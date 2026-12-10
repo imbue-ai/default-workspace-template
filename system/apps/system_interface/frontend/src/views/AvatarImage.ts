@@ -12,7 +12,7 @@
  */
 
 import m from "mithril";
-import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
+import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { avatarImageUrl } from "../model/api";
 import type { AvatarMood, AvatarStatus } from "../model/records";
 import type { AvatarState, TaskbarEntry } from "../reducers/desktopState";

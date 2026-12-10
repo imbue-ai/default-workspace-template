@@ -24,6 +24,7 @@ from app_manifest.manifest import LaunchPathMethod
 from app_manifest.manifest import MessageHandler
 from app_manifest.manifest import Pin
 from app_manifest.manifest import ThemingMode
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import as_default_shortcut_list
 from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppDescription
@@ -111,8 +112,9 @@ class RegistryLaunchPath(FrozenModel):
 class RegistryRow(FrozenModel):
     """One ``[[apps]]`` row of data/.state/apps.toml, with the defaults absent keys read as (contracts.md section 3).
 
-    Unknown keys are ignored rather than rejected: the registry outlives any one release of the
-    reader, and a key a newer registration script added must not hide an app from an older shell.
+    Unknown keys, on the row and in its ``window`` table, are ignored rather than rejected: the registry
+    outlives any one release of the reader, and a key a newer registration script added must not hide an
+    app from an older shell.
     """
 
     model_config = ConfigDict(frozen=True, extra="ignore", arbitrary_types_allowed=False)
@@ -177,6 +179,11 @@ class RegistryRow(FrozenModel):
         default=None,
         description="The app's pinned taskbar entry, when its manifest declares one",
     )
+    window: WindowSettings = Field(
+        default_factory=WindowSettings,
+        description="How the shell draws the app's windows and what a person may do with them; an absent table, or "
+        "an absent key in it, reads as the standard window's",
+    )
     window_closed_path: LaunchPathValue | None = Field(
         default=None,
         description="Where the shell posts a closed window of the app; absent means no post",
@@ -214,6 +221,13 @@ class RegistryRow(FrozenModel):
     @classmethod
     def _read_one_default_shortcut_as_a_list(cls, value: object) -> object:
         return as_default_shortcut_list(value)
+
+    @field_validator("window", mode="before")
+    @classmethod
+    def _drop_unknown_window_keys(cls, value: object) -> object:
+        if not isinstance(value, dict):
+            return value
+        return {key: setting for key, setting in value.items() if key in WindowSettings.model_fields}
 
 
 def read_registry(path: Path) -> list[RegistryRow]:
