@@ -122,7 +122,7 @@ STUDIO_COMMAND_CONTRACT_PATHS: Final[tuple[str, ...]] = (
     "system/services/host_backup",
     # background_tasks.py puts it on sys.path rather than depending on it.
     "system/libs/chat_background_tasks",
-    "system/libs/entry_points_testing",
+    "system/entry_points_testing.py",
     "pyproject.toml",
     "uv.lock",
 )
