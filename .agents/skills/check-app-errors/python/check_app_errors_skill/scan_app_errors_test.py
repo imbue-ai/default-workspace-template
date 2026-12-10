@@ -196,6 +196,22 @@ def test_a_program_file_it_cannot_understand_is_reported_and_the_programs_still_
     )
 
 
+def test_a_missing_program_file_directory_is_reported_not_read_as_no_exitcodes(
+    log_dir: Path, tmp_path: Path
+) -> None:
+    missing_conf_dir = tmp_path / "missing" / SUPERVISOR_CONF_DIR
+    programs = [process_info("chat", "RUNNING", start=1)]
+
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
+        survey = _survey_with_no_routines(sock, missing_conf_dir, log_dir)
+
+    assert exit_code_of(survey) == EXIT_INCOMPLETE
+    assert survey.failures == (
+        f"services: cannot read the program files: {missing_conf_dir} is not a directory",
+    )
+    assert survey.programs is not None
+
+
 def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses(
     log_dir: Path,
 ) -> None:

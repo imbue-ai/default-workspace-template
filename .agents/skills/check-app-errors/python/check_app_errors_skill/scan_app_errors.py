@@ -123,7 +123,11 @@ def _program_name(info: Mapping[str, Any]) -> str:
 
 def read_expected_exit_codes(conf_dir: Path) -> dict[str, frozenset[int]]:
     """The ``exitcodes`` of each ``[program:<name>]`` section that names them; raises SurveyPartError when a
-    program file cannot be read or parsed, or names exit codes that are not integers."""
+    program file cannot be read or parsed, names exit codes that are not integers, or the directory is missing."""
+    if not conf_dir.is_dir():
+        raise SurveyPartError(
+            f"cannot read the program files: {conf_dir} is not a directory"
+        )
     codes_by_program: dict[str, frozenset[int]] = {}
     for path in sorted(conf_dir.glob("*.conf")):
         # The inline comments supervisord's own parser strips (supervisor.options.UnhosedConfigParser).
