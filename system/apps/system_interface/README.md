@@ -235,9 +235,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   already open raised where this client has it
   (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
   The last card and the exit badge stand above the launcher field, their
-  arrow at it, which puts them over the checklist window's lower rows while
-  they are up. The
-  shell holds the message's type, never an app's name, nothing happens when no
+  arrow at it, which puts them over the checklist window while they are up.
+  The shell holds the message's type, never an app's name, nothing happens when no
   app registered it, and a relay that fails is logged to the console with no
   notice.
 - A window's height drawn to its page's
