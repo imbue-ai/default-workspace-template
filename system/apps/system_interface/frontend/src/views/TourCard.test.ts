@@ -138,16 +138,19 @@ describe("TourCard", () => {
     tour.next();
     mountCard(tour);
     const box = card();
-    // jsdom lays nothing out: here the box is as tall as its words are long.
-    Object.defineProperty(box, "offsetHeight", { get: () => box?.textContent?.length ?? 0 });
+    // jsdom lays nothing out: here the box is 50px tall for each paragraph and bullet it shows, so the last card (a
+    // paragraph and two bullets) is taller than the one before it (a paragraph).
+    Object.defineProperty(box, "offsetHeight", { get: () => 50 * (box?.querySelectorAll("p, li").length ?? 0) });
     m.redraw.sync();
 
-    press("data-tour-next");
+    // Not through ``press``: the controller's own draw is the only one, with no second draw to correct a place
+    // worked out from the height of the card before.
+    document.querySelector<HTMLElement>("[data-tour-next]")?.click();
 
     // The last card points at the launcher, which is not drawn here, so it pops out of the avatar's place: its
     // bottom at the viewport's bottom edge, less the margin.
     expect(card()?.getAttribute("data-tour-card")).toBe("c");
-    expect(box?.style.top).toBe(`${800 - 12 - (box?.textContent?.length ?? 0)}px`);
+    expect(box?.style.top).toBe(`${800 - 12 - 3 * 50}px`);
   });
 
   it("rings the avatar's window beside a card about it, and nothing beside any other card", () => {
