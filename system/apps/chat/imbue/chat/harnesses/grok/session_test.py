@@ -144,7 +144,6 @@ def test_a_send_mngr_refuses_fails_with_mngrs_reason_and_kind(tmp_path: Path) ->
 def test_a_send_to_a_grok_neither_free_nor_in_a_turn_goes_to_mngr_which_starts_it(
     tmp_path: Path, lifecycle_state: str | None
 ) -> None:
-    """After a workspace restart the chat reads a young chat's stopped grok as UNKNOWN."""
     agent = _agent(tmp_path, lifecycle_state)
 
     assert agent.session().send("wake up", "m1") is SendOutcome.OK
