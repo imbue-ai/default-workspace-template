@@ -1701,8 +1701,8 @@ def _names_own_program(
         return _names_own_script(
             node.args[0].value, programs.scripts, is_path_part=True
         )
-    # A list or tuple holding another, or a function or class (``("browser", _browser_get)``), is
-    # a record (a route table's row), not a command line.
+    # A list or tuple holding another, or a function or class, is a record (a route or method
+    # table's row), not a command line.
     if isinstance(node, (ast.List, ast.Tuple)) and not any(
         isinstance(element, (ast.List, ast.Tuple, ast.Lambda))
         or (isinstance(element, ast.Name) and element.id in callables)
