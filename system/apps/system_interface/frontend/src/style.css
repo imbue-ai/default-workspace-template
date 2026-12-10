@@ -207,11 +207,18 @@
 /* The tour's card (views/TourCard.ts) is filled with the accent's solid, on which the buttons it borrows would read as
    a grey word and a grey box: its quiet buttons (Exit, Back) take the card's own words' colour, with a wash of it on
    hover, and its main one (Next, Done, Got it) is a pill of that colour with the card's fill for its words. Its link
-   out to Discord wears Discord's own colour. */
+   out to Discord wears Discord's own colour. The primary's focus ring reads on neither fill, so the quiet buttons and
+   the link ring in the card's words' colour; Next's ring stays the primary, dark against its pill. */
 .tour-card [data-tour-exit],
 .tour-card [data-tour-back],
 .tour-card [data-tour-count] {
   color: var(--color-content-inverse);
+}
+
+.tour-card [data-tour-exit],
+.tour-card [data-tour-back],
+.tour-card [data-tour-link] {
+  --focus-color: var(--color-content-inverse);
 }
 
 .tour-card [data-tour-count] {
