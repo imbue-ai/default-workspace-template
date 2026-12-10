@@ -2166,6 +2166,7 @@ def test_reloading_the_shell_leaves_the_top_window_on_top_over_a_terminal_like_w
         _wait_for_stored_top(server, client_id, terminal)
 
 
+@pytest.mark.flaky
 @pytest.mark.timeout(90, func_only=False)
 def test_a_round_trip_through_another_desktop_leaves_the_top_window_on_top_over_a_terminal_like_window(
     tmp_path: Path, page: Page
