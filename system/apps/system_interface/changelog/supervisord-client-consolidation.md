@@ -1,0 +1,1 @@
+The shell's app liveness probes and its starting and stopping of an app's program go through the `supervisord_client` library instead of their own copy of the socket transport. Timeouts and the faults tolerated are unchanged; an unreadable HTTP answer from supervisord now counts as unreachable rather than raising.
