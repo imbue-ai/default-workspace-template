@@ -40,8 +40,8 @@ def get_ticket_script(context):
     return str(Path(context.project_dir) / 'ticket')
 
 
-def create_ticket(context, ticket_id, title, priority=2, parent=None, step=False):
-    """Helper to create a ticket file."""
+def create_ticket(context, ticket_id, title, priority=2, parent=None, step=False, agent=None):
+    """Helper to create a ticket file. `agent` is the creator tk stamps."""
     tickets_dir = Path(context.test_dir) / '.tickets'
     tickets_dir.mkdir(parents=True, exist_ok=True)
 
@@ -55,6 +55,8 @@ created: 2024-01-01T00:00:00Z
 type: task
 priority: {priority}
 '''
+    if agent:
+        content += f'agent: {agent}\n'
     if step:
         content += 'step: true\n'
     if parent:
@@ -105,6 +107,18 @@ def step_ticket_exists_with_priority(context, ticket_id, title, priority):
 def step_ticket_exists_with_parent(context, ticket_id, title, parent_id):
     """Create a ticket with given ID, title, and parent."""
     create_ticket(context, ticket_id, title, parent=parent_id)
+
+
+@given(r'a step record exists with ID "(?P<ticket_id>[^"]+)" and title "(?P<title>[^"]+)" created by "(?P<agent>[^"]+)"')
+def step_record_exists_created_by(context, ticket_id, title, agent):
+    """Create a step record stamped with the creator that made it."""
+    create_ticket(context, ticket_id, title, step=True, agent=agent)
+
+
+@given(r'a ticket exists with ID "(?P<ticket_id>[^"]+)" and title "(?P<title>[^"]+)" created by "(?P<agent>[^"]+)"')
+def step_ticket_exists_created_by(context, ticket_id, title, agent):
+    """Create a regular ticket stamped with the creator that made it."""
+    create_ticket(context, ticket_id, title, agent=agent)
 
 
 @given(r'a step record exists with ID "(?P<ticket_id>[^"]+)" and title "(?P<title>[^"]+)"')
@@ -277,16 +291,23 @@ def step_run_command_no_stdin(context, command):
     context.returncode = result.returncode
 
 
-@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)"')
-def step_run_command_as_agent(context, command, agent_name):
-    """Run a command with MNGR_AGENT_NAME set so create/start exercise
-    the agent-aware code paths (stamping `agent:`, auto-self-assign on
-    start, etc)."""
+def run_with_identity(context, command, identity, is_shell_command=False):
+    """Run a command as exactly the creator identity given (MINDS_CHAT_ID /
+    MNGR_AGENT_NAME), never one inherited from the shell running the suite.
+
+    A shell command runs as written, with the ticket script on PATH as
+    `ticket`, so `ticket` inside `$(...)` resolves too; any other command has
+    its leading `ticket` replaced with the script's path."""
     command = command.replace('\\"', '"')
-    ticket_script = get_ticket_script(context)
-    cmd = command.replace('ticket ', f'{ticket_script} ', 1)
     env = os.environ.copy()
-    env['MNGR_AGENT_NAME'] = agent_name
+    for name in ('MINDS_CHAT_ID', 'MNGR_AGENT_NAME'):
+        env.pop(name, None)
+    env.update(identity)
+    if is_shell_command:
+        cmd = command
+        env['PATH'] = str(context.project_dir) + ':' + env.get('PATH', '')
+    else:
+        cmd = command.replace('ticket ', f'{get_ticket_script(context)} ', 1)
     cwd = getattr(context, 'working_dir', context.test_dir)
     result = subprocess.run(
         cmd,
@@ -302,10 +323,36 @@ def step_run_command_as_agent(context, command, agent_name):
     context.stderr = result.stderr.strip()
     context.returncode = result.returncode
     context.last_command = command
-    # Mirror step_run_command: track the created ticket id so subsequent
-    # "the created ticket should ..." assertions can find the file.
     if 'ticket create' in command and result.returncode == 0:
         context.last_created_id = created_id_from_output(result.stdout)
+
+
+@when(r'I run the shell command "(?P<command>(?:[^"\\]|\\.)+)" as chat "(?P<chat_id>[^"]+)" on agent "(?P<agent_name>[^"]+)"')
+def step_run_shell_command_as_chat(context, command, chat_id, agent_name):
+    """Run a whole shell command line, as an agent running a chat."""
+    run_with_identity(
+        context, command, {'MINDS_CHAT_ID': chat_id, 'MNGR_AGENT_NAME': agent_name}, is_shell_command=True
+    )
+
+
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as chat "(?P<chat_id>[^"]+)" on agent "(?P<agent_name>[^"]+)"')
+def step_run_command_as_chat(context, command, chat_id, agent_name):
+    """Run a command as an agent the chat app created, which carries the chat's id."""
+    run_with_identity(context, command, {'MINDS_CHAT_ID': chat_id, 'MNGR_AGENT_NAME': agent_name})
+
+
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" outside an agent')
+def step_run_command_outside_agent(context, command):
+    """Run a command with no creator identity at all, as a person at a terminal."""
+    run_with_identity(context, command, {})
+
+
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)"')
+def step_run_command_as_agent(context, command, agent_name):
+    """Run a command with MNGR_AGENT_NAME set so create/start exercise
+    the agent-aware code paths (stamping `agent:`, auto-self-assign on
+    start, etc)."""
+    run_with_identity(context, command, {'MNGR_AGENT_NAME': agent_name})
 
 
 @when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" with TICKETS_DIR set to "(?P<tickets_dir>[^"]+)"')

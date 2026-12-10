@@ -161,3 +161,21 @@ Feature: Ticket Listing
     When I run "ticket closed"
     Then the command should succeed
     And the output should not contain "done-0001"
+
+  Scenario Outline: A listing command refuses an argument it does not know
+    # A listing used to skip what it did not recognize, so `tk ls --status open`
+    # (a space, not `=`) listed every ticket in every status.
+    Given a ticket exists with ID "list-0001" and title "Open ticket"
+    When I run "ticket <command> <arguments>"
+    Then the command should fail
+    And the output should contain "unknown argument '<rejected>'"
+    And the output should not contain "list-0001"
+
+    Examples:
+      | command | arguments     | rejected      |
+      | ls      | --status open | --status      |
+      | list    | --format id   | --format      |
+      | ready   | --status=open | --status=open |
+      | blocked | --bogus       | --bogus       |
+      | closed  | open          | open          |
+      | steps   | --status open | --status      |
