@@ -553,13 +553,63 @@ def test_download_loads_in_a_frame_and_saves_a_folder_as_a_zip_and_a_file_under_
     assert [request.all_headers()["sec-fetch-dest"] for request in download_requests] == ["iframe", "iframe", "iframe"]
 
 
-def test_a_download_the_server_refuses_says_why_in_a_toast(open_files_page: OpenFilesPage, files_root: Path) -> None:
+def test_a_download_of_a_file_that_is_gone_says_so_in_a_toast_and_drops_it_from_the_listing(
+    open_files_page: OpenFilesPage, files_root: Path
+) -> None:
     page = open_files_page("/")
     expect(_entry(page, "/notes.txt")).to_be_visible()
     (files_root / "notes.txt").unlink()
     _entry(page, "/notes.txt").click(button="right")
     page.locator('[data-menu-row="download"]').click()
-    expect(page.locator("[data-toast]")).to_have_text("Couldn't download \"notes.txt\". There's nothing at /notes.txt.")
+    expect(page.locator("[data-toast] .toast-message")).to_have_text(
+        '"notes.txt" isn\'t there anymore. It may have been moved or deleted.'
+    )
+    expect(_entry(page, "/notes.txt")).to_have_count(0)
+
+
+def test_a_download_the_server_refuses_stays_as_a_toast_with_what_was_tried(
+    open_files_page: OpenFilesPage, unreadable_paths: set[str]
+) -> None:
+    unreadable_paths.add("/notes.txt")
+    page = open_files_page("/")
+    _entry(page, "/notes.txt").click(button="right")
+    page.locator('[data-menu-row="download"]').click()
+
+    # The frame reads only the refusal's words; the page asks again for it in full, which owes help.
+    toast = page.locator(".toast--lasting")
+    expect(toast.locator(".toast-message")).to_have_text(
+        "Couldn't download \"notes.txt\". You don't have permission to open this."
+    )
+    toast.get_by_text("See details").click()
+    expect(toast.locator(".see-details pre")).to_contain_text("Tried to download /notes.txt\nHTTP 403")
+
+
+# The page kit and app contract the shell's build writes, which a workspace serves from its own files at this path.
+_SHELL_STATIC = Path(__file__).resolve().parents[1] / "system_interface/imbue/system_interface/static/_static"
+_SHELL_STATIC_IN_WORKSPACE = "home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static"
+
+
+def test_a_window_on_a_folder_it_cannot_read_is_a_failure_page_that_fills_the_window(
+    open_files_page: OpenFilesPage, files_root: Path, unreadable_paths: set[str]
+) -> None:
+    if not (_SHELL_STATIC / "app_contract.js").is_file():
+        pytest.fail("The shell is not built: run `npm run build` at system/ first")
+    (files_root / _SHELL_STATIC_IN_WORKSPACE).parent.mkdir(parents=True)
+    (files_root / _SHELL_STATIC_IN_WORKSPACE).symlink_to(_SHELL_STATIC)
+    (files_root / "private").mkdir()
+    unreadable_paths.add("/private/")
+
+    page = open_files_page("/private/", height=760)
+
+    expect(page.locator(".failure-state-message")).to_have_text(
+        "Couldn't open this folder. You don't have permission to open this."
+    )
+    expect(page.get_by_role("button", name="Try again")).to_be_visible()
+    # The state is the whole page: centred in the window, with nothing to scroll.
+    state = page.locator(".failure-state").bounding_box()
+    assert state is not None
+    assert abs(state["y"] + state["height"] / 2 - 380) < 2
+    assert page.evaluate("document.scrollingElement.scrollHeight <= window.innerHeight")
 
 
 def test_add_makes_a_new_folder_and_names_it(open_files_page: OpenFilesPage, files_root: Path) -> None:
@@ -573,6 +623,27 @@ def test_add_makes_a_new_folder_and_names_it(open_files_page: OpenFilesPage, fil
     expect(_entry(page, "/Drafts/")).to_be_visible()
     assert (files_root / "Drafts").is_dir()
     assert not (files_root / "untitled folder").exists()
+
+
+def test_a_new_folder_in_a_folder_that_cannot_be_written_says_what_failed_and_why(
+    open_files_page: OpenFilesPage, files_root: Path, unwritable_folders: set[str]
+) -> None:
+    unwritable_folders.add("/photos/")
+    page = open_files_page("/photos/")
+    expect(_entry(page, "/photos/sunset.png")).to_be_visible()
+    page.locator('[data-action="add"]').click()
+    page.locator('[data-menu-row="new-folder"]').click()
+
+    toast = page.locator("[data-toast]")
+    expect(
+        toast.get_by_text(
+            "Couldn't create \"untitled folder\". You don't have permission to change things in this folder.",
+            exact=True,
+        )
+    ).to_be_visible()
+    toast.get_by_text("See details").click()
+    expect(toast.locator(".see-details pre")).to_contain_text("HTTP 403")
+    assert not (files_root / "photos" / "untitled folder").exists()
 
 
 def test_uploads_land_in_the_folder_and_a_taken_name_can_keep_both(

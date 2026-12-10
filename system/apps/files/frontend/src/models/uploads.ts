@@ -3,6 +3,9 @@
  * they land in, and the queue that sends them a few at a time with progress.
  */
 
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+
+import { filesFailureKindOf, toldFailure, type FilesFailure, type FilesFailureKind } from "./failures";
 import { uploadFile, type Upload } from "./server";
 
 /** A file to send and where it goes below the target folder: `a.png`, or `photos/2024/a.png` from a folder. */
@@ -22,7 +25,38 @@ export interface UploadItem {
   file: File;
   loaded: number;
   status: UploadStatus;
-  error: string | null;
+  /** Why a failed upload failed; null for any other. */
+  failure: UploadFailure | null;
+}
+
+/** A failed upload as its row tells it: a short line, and the failure in full behind it. */
+export interface UploadFailure {
+  readonly line: string;
+  readonly failure: FilesFailure;
+}
+
+/** The row's short line for a refusal whose kind says why the file could not go up. */
+const UPLOAD_LINE_BY_KIND: Readonly<Partial<Record<FilesFailureKind, string>>> = {
+  permission_denied: "Failed — no permission",
+  read_only: "Failed — read-only folder",
+  shared_read_only: "Failed — shared to read only",
+  out_of_space: "Failed — out of disk space",
+};
+
+/** What a failed upload's row says: a dropped connection was interrupted, a refusal whose kind says why says so in
+ *  short, and any other names no cause of its own. The failure keeps the sentence, and what was uploaded into which
+ *  folder with what the server said. */
+export function uploadFailureOf(error: unknown, item: Pick<UploadItem, "name" | "folder">): UploadFailure {
+  const { status, kind } = describeRequestFailure(error, "change");
+  const failure = toldFailure(error, {
+    whatFailed: `"${item.name}" couldn't be uploaded`,
+    operation: "into-folder",
+    tried: `upload ${item.name} into ${item.folder}`,
+    item: null,
+  });
+  const known = filesFailureKindOf(kind);
+  const line = status === 0 ? "Interrupted" : ((known === null ? undefined : UPLOAD_LINE_BY_KIND[known]) ?? "Failed");
+  return { line, failure };
 }
 
 export interface UploadQueueHost {
@@ -56,7 +90,7 @@ export class UploadQueue {
         file: source.file,
         loaded: 0,
         status: "queued",
-        error: null,
+        failure: null,
       });
     }
     this.pump();
@@ -119,9 +153,9 @@ export class UploadQueue {
         this.host.onUploaded(item.folder);
       })
       .catch((error: unknown) => {
-        const aborted = item.status === "uploading" && error instanceof Error && error.message === "Canceled";
+        const aborted = item.status === "uploading" && error instanceof DOMException && error.name === "AbortError";
         item.status = aborted ? "canceled" : "failed";
-        item.error = aborted ? null : error instanceof Error ? error.message : String(error);
+        item.failure = aborted ? null : uploadFailureOf(error, item);
       })
       .finally(() => {
         this.running.delete(item.id);

@@ -10,12 +10,15 @@ import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu, type Menu } from "@imbue/workspace-ui/src/components/menu";
-import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { Toasts, askAgentFromToasts } from "@imbue/workspace-ui/src/components/toasts";
 import { ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
 import { startDownload } from "@imbue/workspace-ui/src/download";
 
 import { isLiveShared } from "../models/connections";
 import * as server from "../models/server";
+import { reportBugAction, toastFailures, toldFailure, type FailureHost, type FilesFailure } from "../models/failures";
+import { downloadFailure, nameTakenAt, renameOnServer } from "../models/FilesModel";
 import { isTextLike, previewKindOf } from "../models/fileKinds";
 import { formatSize } from "../models/format";
 import { matchesKeybinding } from "../models/keybindings";
@@ -37,7 +40,21 @@ export interface FilePageOptions {
   size: number | null;
 }
 
-type TextState = { status: "loading" } | { status: "ready"; saved: string } | { status: "error"; error: string };
+type TextState =
+  { status: "loading" } | { status: "ready"; saved: string } | { status: "error"; failure: FilesFailure };
+
+/** Why the text of the file at `path` could not be loaded: gone since the page was asked for, or anything else in
+ *  words. */
+function loadFailureOf(error: unknown, path: string): FilesFailure {
+  const told = toldFailure(error, {
+    whatFailed: "This file couldn't be opened",
+    operation: "open",
+    tried: `open the file ${path}`,
+    item: nameOf(path),
+  });
+  // The page shows this one file, so it needs no name.
+  return told.isGone ? { ...told, message: "This file is no longer there. It may have been moved or deleted." } : told;
+}
 
 export class FilePageModel {
   text: TextState = { status: "loading" };
@@ -48,7 +65,11 @@ export class FilePageModel {
   size: number | null;
   readonly dialogs = new Dialogs();
 
-  constructor(readonly options: FilePageOptions) {
+  constructor(
+    readonly options: FilePageOptions,
+    /** The shell connection a failure's buttons go through. */
+    readonly reporter: FailureHost,
+  ) {
     this.size = options.size;
   }
 
@@ -63,12 +84,18 @@ export class FilePageModel {
 
   async load(): Promise<void> {
     if (!this.showsText) return;
+    await this.loadText();
+  }
+
+  /** Read the file's text into the editor; what went wrong takes its place when it cannot be read. */
+  async loadText(): Promise<void> {
+    this.text = { status: "loading" };
     try {
       const text = await server.readText(this.options.path);
       this.text = { status: "ready", saved: text };
       this.draft = text;
     } catch (error) {
-      this.text = { status: "error", error: error instanceof Error ? error.message : String(error) };
+      this.text = { status: "error", failure: loadFailureOf(error, this.options.path) };
     }
     m.redraw();
   }
@@ -83,7 +110,15 @@ export class FilePageModel {
       this.text = { status: "ready", saved: content };
       this.size = new Blob([content]).size;
     } catch (error) {
-      this.toasts.show(error instanceof Error ? error.message : String(error));
+      const path = this.options.path;
+      const name = nameOf(path);
+      const failure = toldFailure(error, {
+        whatFailed: `Couldn't save "${name}"`,
+        operation: "in-place",
+        tried: `save ${path}`,
+        item: name,
+      });
+      toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
     }
     this.isSaving = false;
     m.redraw();
@@ -91,19 +126,28 @@ export class FilePageModel {
 
   async rename(): Promise<void> {
     const path = this.options.path;
-    const name = await this.dialogs.askName(nameOf(path));
     const parent = parentOf(path);
-    if (name === null || parent === null) return;
+    if (parent === null) return;
+    const name = await this.dialogs.askName(nameOf(path), (candidate) =>
+      nameTakenAt(childPath(parent, candidate, false), candidate),
+    );
+    if (name === null) return;
     const target = childPath(parent, name, false);
-    try {
-      if (await server.exists(target)) throw new Error(`"${name}" is already taken.`);
-      await server.movePath(path, target);
-    } catch (error) {
-      this.toasts.show(error instanceof Error ? error.message : String(error));
+    const failure = await renameOnServer(path, target, name);
+    if (failure !== null) {
+      toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
       m.redraw();
       return;
     }
     window.location.replace(server.pageUrlOf(target, this.options.page));
+  }
+
+  /** Say that a download of the file did not start: in `note`, its own words, unless the server, asked again, says
+   *  why in full (a failure that owes help stays with its remedies). */
+  async tellDownloadFailure(note: string): Promise<void> {
+    const failure = await downloadFailure(this.options.path, false);
+    if (failure === null) this.toasts.show(note);
+    else toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
   }
 
   async copyPath(): Promise<void> {
@@ -121,9 +165,18 @@ export class FilePageModel {
     try {
       await server.deletePath(path);
     } catch (error) {
-      this.toasts.show(error instanceof Error ? error.message : String(error));
-      m.redraw();
-      return;
+      const failure = toldFailure(error, {
+        whatFailed: `Couldn't delete "${nameOf(path)}"`,
+        operation: "in-place",
+        tried: `delete ${path}`,
+        item: nameOf(path),
+      });
+      // Already gone is what was asked for.
+      if (!failure.isGone) {
+        toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
+        m.redraw();
+        return;
+      }
     }
     // The window shows this one file, so with it gone there is nothing left to show here but the fact.
     this.isDeleted = true;
@@ -178,7 +231,19 @@ function body(page: FilePageModel): m.Children {
 function textBody(page: FilePageModel, centred: string, ready: (saved: string) => m.Children): m.Children {
   const text = page.text;
   if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
-  if (text.status === "error") return m("div", { class: `${centred} type-body text-content-danger` }, text.error);
+  if (text.status === "error") {
+    return m(
+      "div",
+      { class: centred },
+      m(FailureState, {
+        connection: page.reporter,
+        failure: text.failure,
+        // A file that is gone would only be found gone again.
+        action: text.failure.isGone ? null : { label: "Try again", onclick: () => void page.loadText() },
+        extra: "files-load-failure",
+      }),
+    );
+  }
   return ready(text.saved);
 }
 
@@ -200,7 +265,12 @@ function textEditor(page: FilePageModel): m.Children {
 }
 
 function downloadFile(page: FilePageModel, path: string): void {
-  startDownload(document, server.downloadUrlOf(path, false), nameOf(path), (note) => page.toasts.show(note));
+  startDownload(
+    document,
+    server.downloadUrlOf(path, false),
+    nameOf(path),
+    (note) => void page.tellDownloadFailure(note),
+  );
 }
 
 export function FilePage(): m.Component<{ page: FilePageModel }> {
@@ -325,6 +395,9 @@ export function FilePage(): m.Component<{ page: FilePageModel }> {
           placementClass: "fixed bottom-6",
           onDismiss: (id: number) => page.toasts.dismiss(id),
           closesPlainToasts: true,
+          onReportBug: reportBugAction(page.reporter),
+          onAskAgent: askAgentFromToasts(page.reporter),
+          onHold: (id: number) => page.toasts.hold(id),
         }),
         page.dialogs.view(),
       ]);

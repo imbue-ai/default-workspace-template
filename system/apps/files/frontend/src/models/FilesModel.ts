@@ -32,6 +32,7 @@ import {
 } from "./preferences";
 import { UploadQueue, type UploadSource } from "./uploads";
 import { fetchConnections, isLiveShared, targetOf, type Connections } from "./connections";
+import { plainFailure, toastFailures, toldFailure, type FailureHost, type FilesFailure } from "./failures";
 
 export const WORKSPACE = "/home/user/workspace/";
 
@@ -52,7 +53,8 @@ export interface FolderState {
   /** False for a folder that is not there. */
   exists: boolean;
   entries: Entry[];
-  error: string | null;
+  /** Why the last listing failed; null when it did not. */
+  error: FilesFailure | null;
 }
 
 export interface RenameState {
@@ -67,7 +69,7 @@ export type ConflictChoice = "replace" | "keep-both" | "cancel";
 
 export type HistoryMode = "push" | "replace";
 
-export interface FilesHost {
+export interface FilesHost extends FailureHost {
   redraw(): void;
   /** Draw before returning, for a change the next keystroke must already find on the page. */
   redrawNow(): void;
@@ -78,9 +80,13 @@ export interface FilesHost {
   openFile(path: string): void;
   confirmDelete(entries: readonly Entry[]): Promise<boolean>;
   confirmReplace(names: readonly string[]): Promise<ConflictChoice>;
-  /** Ask what to call a new folder or file, `suggested` filled in; null when the user backs out. */
-  askNewName(suggested: string, isFolder: boolean): Promise<string | null>;
+  /** Ask what to call a new folder or file, `suggested` filled in, held to `check`; null when the user backs out. */
+  askNewName(suggested: string, isFolder: boolean, check: NameCheck): Promise<string | null>;
 }
+
+/** Why a name typed into a name field cannot be used, asked once it is submitted: its sentence under the field, or
+ *  null when it can be. */
+export type NameCheck = (name: string) => Promise<string | null>;
 
 /** How a click changes the selection: to just this, this added or taken away, or the run from the last click. */
 export type SelectHow = "only" | "toggle" | "extend";
@@ -113,12 +119,46 @@ export function compareEntries(a: Entry, b: Entry, sort: SortOrder): number {
   return sort.descending ? -order : order;
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/** What a name field says of a name already in use where it would go. */
+export function takenSentence(name: string): string {
+  return `"${name}" is already taken.`;
 }
 
-function isAbort(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError";
+/** Whether something is already at `target`, as a name field checks before its change is sent: its sentence, or null
+ *  when the name is free or the server could not be asked, in which case the change goes ahead and tells its own
+ *  failure. */
+export async function nameTakenAt(target: string, name: string): Promise<string | null> {
+  try {
+    return (await server.exists(target)) ? takenSentence(name) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Rename `path` to `target` (named `name`), as a folder's name field and a file's page both do once the name is
+ *  checked; what went wrong, or null once it is done. */
+export async function renameOnServer(path: string, target: string, name: string): Promise<FilesFailure | null> {
+  try {
+    await server.movePath(path, target);
+    return null;
+  } catch (error) {
+    const whatFailed = `Couldn't rename "${nameOf(path)}" to "${name}"`;
+    const tried = `rename ${path} to ${target}`;
+    return toldFailure(error, { whatFailed, operation: "in-place", tried, item: nameOf(path) });
+  }
+}
+
+/** Why a download of `path` did not start, as the page tells it; null when the server now answers with it. */
+export async function downloadFailure(path: string, isFolder: boolean): Promise<FilesFailure | null> {
+  const refusal = await server.downloadRefusal(path, isFolder);
+  if (refusal === null) return null;
+  const name = nameOf(path);
+  return toldFailure(refusal, {
+    whatFailed: `Couldn't download "${name}"`,
+    operation: "open",
+    tried: `download ${path}`,
+    item: name,
+  });
 }
 
 export class FilesModel {
@@ -140,7 +180,7 @@ export class FilesModel {
   shortcuts: Shortcut[] = [];
   /** What the user has shared from their computers; null until it has been read. */
   connections: Connections | null = null;
-  connectionsError: string | null = null;
+  connectionsError: FilesFailure | null = null;
   private connectionsLoad: Promise<void> | null = null;
   historyIndex = 0;
   historyLength = 1;
@@ -416,7 +456,7 @@ export class FilesModel {
       return;
     }
     const target = childPath(parent, name, entry.isFolder);
-    const problem = invalidNameReason(name) ?? (this.isNameTaken(parent, name) ? `"${name}" is already taken.` : null);
+    const problem = invalidNameReason(name) ?? (this.isNameTaken(parent, name) ? takenSentence(name) : null);
     if (problem !== null) {
       this.rename = { ...rename, error: problem };
       this.host.redraw();
@@ -424,12 +464,21 @@ export class FilesModel {
     }
     this.rename = { ...rename, isSaving: true };
     this.host.redraw();
-    try {
-      if (await server.exists(target)) throw new Error(`"${name}" is already taken.`);
-      await server.movePath(rename.path, target);
-    } catch (error) {
-      this.rename = { ...rename, isSaving: false, error: messageOf(error) };
+    // A name taken since the folder was listed is still the field's to say, and the listing was out of date.
+    const taken = await nameTakenAt(target, name);
+    if (taken !== null) {
+      this.rename = { ...rename, isSaving: false, error: taken };
       this.host.redraw();
+      await this.load(parent);
+      return;
+    }
+    const failure = await renameOnServer(rename.path, target, name);
+    if (failure !== null) {
+      // A refused rename is a failed action: the field closes and a toast says why, with its remedies.
+      this.rename = null;
+      toastFailures(this.toasts, [failure], this.host, () => this.host.redraw());
+      this.host.redraw();
+      await this.load(parent);
       return;
     }
     this.rename = null;
@@ -445,14 +494,19 @@ export class FilesModel {
   async deleteEntries(paths: readonly string[]): Promise<void> {
     const entries = paths.map((path) => this.entryFor(path)).filter((entry): entry is Entry => entry !== undefined);
     if (entries.length === 0 || !(await this.host.confirmDelete(entries))) return;
-    const failures: string[] = [];
+    const failures: FilesFailure[] = [];
     const deleted = new Set<string>();
     for (const entry of entries) {
       try {
         await server.deletePath(entry.path);
         deleted.add(entry.path);
       } catch (error) {
-        failures.push(messageOf(error));
+        const whatFailed = `Couldn't delete "${entry.name}"`;
+        const tried = `delete ${entry.path}`;
+        const failure = toldFailure(error, { whatFailed, operation: "in-place", tried, item: entry.name });
+        // Already gone is what was asked for.
+        if (failure.isGone) deleted.add(entry.path);
+        else failures.push(failure);
       }
     }
     this.selection = this.selection.filter((path) => !deleted.has(path));
@@ -461,7 +515,7 @@ export class FilesModel {
       this.navigate(parentOf(enclosing) ?? ROOT, { history: "replace" });
     }
     await Promise.all([...new Set(entries.map((entry) => parentOf(entry.path) ?? ROOT))].map((f) => this.load(f)));
-    if (failures.length > 0) this.toasts.show(failures.join("\n"));
+    toastFailures(this.toasts, failures, this.host, () => this.host.redraw());
   }
 
   /** Make an "untitled folder" in the folder on show and start naming it. */
@@ -480,17 +534,18 @@ export class FilesModel {
     const folder = this.folder;
     const suggested = uniqueName(baseName, (candidate) => this.isNameTaken(folder, candidate));
     const isLive = isLiveShared(folder);
-    const name = isLive ? await this.host.askNewName(suggested, isFolder) : suggested;
+    const name = isLive
+      ? await this.host.askNewName(suggested, isFolder, (candidate) =>
+          this.isNameTaken(folder, candidate)
+            ? Promise.resolve(takenSentence(candidate))
+            : nameTakenAt(childPath(folder, candidate, isFolder), candidate),
+        )
+      : suggested;
     if (name === null) return;
     const path = childPath(folder, name, isFolder);
-    try {
-      if (this.isNameTaken(folder, name) || (isLive && (await server.exists(path)))) {
-        throw new Error(`"${name}" is already taken.`);
-      }
-      if (isFolder) await server.createFolder(path);
-      else await server.writeFile(path, "");
-    } catch (error) {
-      this.toasts.show(messageOf(error));
+    const failure = await this.createOnServer(path, name, isFolder);
+    if (failure !== null) {
+      toastFailures(this.toasts, [failure], this.host, () => this.host.redraw());
       return;
     }
     await this.load(folder);
@@ -503,29 +558,69 @@ export class FilesModel {
     }
   }
 
+  /** Make the folder or empty file at `path`; what went wrong, or null once it is there. */
+  private async createOnServer(path: string, name: string, isFolder: boolean): Promise<FilesFailure | null> {
+    try {
+      if (isFolder) await server.createFolder(path);
+      else await server.writeFile(path, "");
+      return null;
+    } catch (error) {
+      return toldFailure(error, {
+        whatFailed: `Couldn't create "${name}"`,
+        operation: "into-folder",
+        tried: `create the ${isFolder ? "folder" : "file"} ${path}`,
+        item: null,
+      });
+    }
+  }
+
   /** Move entries into a folder, as a drag onto it asks. One that would land on a name already there stays put, and
    *  nothing moves to or from a computer's live share, whose file server cannot move. */
   async moveInto(paths: readonly string[], folder: string): Promise<void> {
     const moving = paths.filter((path) => parentOf(path) !== folder && !isWithin(folder, path));
     if (moving.length === 0) return;
-    const failures: string[] = [];
+    const failures: FilesFailure[] = [];
     const moved = new Set<string>();
     for (const path of moving) {
-      const target = childPath(folder, nameOf(path), isFolderPath(path));
-      try {
-        if (isLiveShared(path) || isLiveShared(folder)) throw new Error(LIVE_MOVE_REFUSAL);
-        if (await server.exists(target))
-          throw new Error(`${nameOf(folder)} already has an item named "${nameOf(path)}".`);
-        await server.movePath(path, target);
-        moved.add(path);
-      } catch (error) {
-        failures.push(messageOf(error));
-      }
+      const failure = await this.moveOnServer(path, folder);
+      if (failure === null) moved.add(path);
+      else failures.push(failure);
     }
     this.selection = this.selection.filter((path) => !moved.has(path));
     const touched = new Set([folder, ...moving.map((path) => parentOf(path) ?? ROOT)]);
     await Promise.all([...touched].filter((f) => this.folders.has(f)).map((f) => this.load(f)));
-    if (failures.length > 0) this.toasts.show([...new Set(failures)].join("\n"));
+    toastFailures(this.toasts, failures, this.host, () => this.host.redraw());
+  }
+
+  /** Move `path` into `folder`; what went wrong, or null once it is there. */
+  private async moveOnServer(path: string, folder: string): Promise<FilesFailure | null> {
+    const tried = `move ${path} into ${folder}`;
+    if (isLiveShared(path) || isLiveShared(folder)) return plainFailure(LIVE_MOVE_REFUSAL, tried);
+    const target = childPath(folder, nameOf(path), isFolderPath(path));
+    try {
+      if (await server.exists(target)) {
+        return plainFailure(`${nameOf(folder)} already has an item named "${nameOf(path)}".`, tried);
+      }
+      await server.movePath(path, target);
+      return null;
+    } catch (error) {
+      const whatFailed = `Couldn't move "${nameOf(path)}" into "${nameOf(folder) || folder}"`;
+      return toldFailure(error, { whatFailed, operation: "move", tried, item: nameOf(path) });
+    }
+  }
+
+  /** Say that a download of `path` did not start. The download's own words for it (`note`) cannot say whether it
+   *  owes help or is gone, so the server is asked again: a failure that owes help stays with its remedies, and an item
+   *  that is gone is told as that and its folder read again. */
+  async tellDownloadFailure(path: string, isFolder: boolean, note: string): Promise<void> {
+    const failure = await downloadFailure(path, isFolder);
+    if (failure === null) {
+      this.toasts.show(note);
+      return;
+    }
+    toastFailures(this.toasts, [failure], this.host, () => this.host.redraw());
+    const folder = parentOf(path) ?? ROOT;
+    if (failure.isGone && this.folders.has(folder)) await this.load(folder);
   }
 
   /** Send files into a folder, asking first about names that are already taken there. */
@@ -580,12 +675,18 @@ export class FilesModel {
       this.listedStamps.set(folder, listing.stamp ?? null);
       this.folders.set(folder, { status: "ready", exists: listing.exists, entries: listing.entries, error: null });
     } catch (error) {
-      if (isAbort(error)) return;
+      // A newer load of this folder took over; its abort reaches here as a request nothing answered.
+      if (request.signal.aborted) return;
       this.folders.set(folder, {
         status: "error",
         exists: previous?.exists ?? true,
         entries: previous?.entries ?? [],
-        error: messageOf(error),
+        error: toldFailure(error, {
+          whatFailed: "Couldn't open this folder",
+          operation: "open",
+          tried: `open the folder ${folder}`,
+          item: null,
+        }),
       });
     } finally {
       if (this.loads.get(folder) === request) this.loads.delete(folder);
@@ -670,7 +771,12 @@ export class FilesModel {
       this.connections = await fetchConnections();
       this.connectionsError = null;
     } catch (error) {
-      this.connectionsError = messageOf(error);
+      this.connectionsError = toldFailure(error, {
+        whatFailed: "Couldn't read what your computers share",
+        operation: "open",
+        tried: null,
+        item: null,
+      });
     }
     this.host.redraw();
   }

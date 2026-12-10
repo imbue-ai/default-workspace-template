@@ -9,12 +9,14 @@ import m from "mithril";
 
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { FailureRemedies, FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { alertDotIcon, icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu, type Menu, type MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
+import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
-import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
+import { Toasts, askAgentFromToasts } from "@imbue/workspace-ui/src/components/toasts";
 
 import { formatItemCount, formatSize } from "../models/format";
 import { DEFAULT_PREFERENCES, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "../models/preferences";
@@ -36,7 +38,8 @@ import {
 } from "../models/connections";
 import type { SortKey, ViewMode } from "../models/preferences";
 import { folderPathOf, isWithin, segmentsOf } from "../models/paths";
-import { isFileDrag, sourcesFromDrop } from "../models/uploads";
+import { groupAsk } from "../models/failures";
+import { isFileDrag, sourcesFromDrop, type UploadItem } from "../models/uploads";
 import { DROP_FOLDER_ATTR, ENTRY_DRAG_TYPE, FOLDER_SURFACE_ATTR } from "./entries";
 import { menuRowsOf, type FilesController } from "./FilesController";
 import { cornerBadge, fileIconSvg } from "./FileIcon";
@@ -220,13 +223,20 @@ function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
         connectedBody = shareRows.map((row) => sidebarRow(app, row, row.key === current));
       } else {
         // With the manage entry below, an empty list needs no word on how to share.
-        const empty =
-          model.connectionsError ??
-          (connections === null ? "Looking…" : app.opensLocalFiles ? null : NOTHING_CONNECTED);
+        const failure = model.connectionsError;
+        const empty = connections === null ? "Looking…" : app.opensLocalFiles ? null : NOTHING_CONNECTED;
         connectedBody =
-          empty === null
-            ? null
-            : m("div.files-connected-empty", { class: "px-2 py-1 type-caption text-content-subtlest" }, empty);
+          failure !== null
+            ? m(FailureState, {
+                connection: app.failureHost,
+                failure,
+                action: { label: "Try again", onclick: () => void model.loadConnections() },
+                inline: true,
+                extra: "files-connected-failure px-2 py-1",
+              })
+            : empty === null
+              ? null
+              : m("div.files-connected-empty", { class: "px-2 py-1 type-caption text-content-subtlest" }, empty);
       }
       return m(
         "nav.files-sidebar",
@@ -457,8 +467,13 @@ function FolderBody(): m.Component<{ app: FilesController }> {
       let empty: m.Children = null;
       if (state === undefined || (state.status === "loading" && entries.length === 0)) {
         empty = m("div", { class: "flex justify-center pt-16" }, m("div.spinner"));
-      } else if (state.status === "error" && entries.length === 0) {
-        empty = message("Couldn't open this folder", state.error ?? "", () => void model.load(model.folder));
+      } else if (state.status === "error" && state.error !== null && entries.length === 0) {
+        empty = m(FailureState, {
+          connection: app.failureHost,
+          failure: state.error,
+          action: { label: "Try again", onclick: () => void model.load(model.folder) },
+          extra: "files-listing-failed px-6 pt-20",
+        });
       } else if (!state.exists) {
         empty = message("This folder doesn't exist", "It may have been moved or deleted.");
       } else if (notice !== null && entries.length === 0) {
@@ -495,13 +510,8 @@ export function syncBanner(notice: SyncNotice): m.Vnode {
   );
 }
 
-function message(title: string, detail: string, retry?: () => void): m.Vnode {
-  return emptyState(
-    "files-empty px-6 pt-20",
-    title,
-    detail,
-    retry === undefined ? null : { label: "Try again", onclick: retry },
-  );
+function message(title: string, detail: string): m.Vnode {
+  return emptyState("files-empty px-6 pt-20", title, detail);
 }
 
 // The uploads
@@ -522,6 +532,8 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
         : failed > 0
           ? `${failed} upload${failed === 1 ? "" : "s"} failed`
           : `Uploaded ${formatItemCount(done)}`;
+      const failures = uploads.items.flatMap((item) => (item.failure === null ? [] : [item.failure.failure]));
+      const help = busy ? null : groupAsk(summary, failures, app.failureHost);
       return m(
         "section.files-uploads",
         {
@@ -561,39 +573,59 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
           m(
             "ul",
             { class: "m-0 max-h-45 list-none overflow-y-auto border-t border-border-subtle p-0 py-1" },
-            uploads.items.map((item) =>
-              m(
-                "li.files-upload",
-                { key: item.id, "data-status": item.status, class: "flex items-center gap-2 px-3 py-1 type-caption" },
-                [
-                  m(
-                    "span",
-                    { class: "min-w-0 flex-1 truncate text-content", title: item.error ?? item.name },
-                    item.name,
-                  ),
-                  m(
-                    "span",
-                    {
-                      class: `shrink-0 ${item.status === "failed" ? "text-content-danger" : "text-content-subtlest"}`,
-                    },
-                    item.status === "uploading"
-                      ? `${Math.round((item.loaded / Math.max(item.file.size, 1)) * 100)}%`
-                      : item.status === "done"
-                        ? m.trust(icon("check", { size: 16, className: "text-content-success" }))
-                        : item.status === "failed"
-                          ? "Failed"
-                          : item.status === "canceled"
-                            ? "Canceled"
-                            : "Waiting",
-                  ),
-                ],
-              ),
-            ),
+            uploads.items.map((item) => uploadRow(item)),
           ),
+          help === null
+            ? null
+            : m(
+                "div.files-uploads-help",
+                { class: "flex justify-end border-t border-border-subtle px-3 py-2 empty:hidden" },
+                m(FailureRemedies, {
+                  connection: help.host,
+                  failure: help.failure,
+                  request: help.request,
+                  askLabel: help.askLabel,
+                  sm: true,
+                }),
+              ),
         ],
       );
     },
   };
+}
+
+/** One file of the panel: its name and how it is going, and for one that failed the sentence and what the server said
+ *  behind "See details", which a keyboard reaches as well as a pointer. */
+function uploadRow(item: UploadItem): m.Vnode {
+  const failure = item.failure;
+  const status =
+    item.status === "uploading"
+      ? `${Math.round((item.loaded / Math.max(item.file.size, 1)) * 100)}%`
+      : item.status === "done"
+        ? m.trust(icon("check", { size: 16, className: "text-content-success" }))
+        : failure !== null
+          ? failure.line
+          : item.status === "canceled"
+            ? "Canceled"
+            : "Waiting";
+  return m("li.files-upload", { key: item.id, "data-status": item.status, class: "px-3 py-1 type-caption" }, [
+    m("div", { class: "flex items-center gap-2" }, [
+      m("span", { class: "min-w-0 flex-1 truncate text-content", title: item.name }, item.name),
+      m(
+        "span",
+        {
+          class: `shrink-0 ${item.status === "failed" ? "text-content-danger" : "text-content-subtlest"}`,
+          title: failure?.failure.message,
+        },
+        status,
+      ),
+    ]),
+    failure === null
+      ? null
+      : m(SeeDetails, {
+          details: [failure.failure.message, failure.failure.details].filter((part) => part !== null).join("\n\n"),
+        }),
+  ]);
 }
 
 // Dragging in
@@ -717,6 +749,9 @@ export function FilesApp(): m.Component<{ app: FilesController }> {
           placementClass: "fixed bottom-10",
           onDismiss: (id: number) => app.model.toasts.dismiss(id),
           closesPlainToasts: true,
+          onReportBug: app.reportBugAction(),
+          onAskAgent: askAgentFromToasts(app.failureHost),
+          onHold: (id: number) => app.model.toasts.hold(id),
         }),
         app.dialogs.view(),
       ]);
