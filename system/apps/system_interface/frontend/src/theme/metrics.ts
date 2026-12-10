@@ -128,7 +128,7 @@ const SAME_WIDTH_TOLERANCE_PX = 2;
 
 /**
  * Whether going from ``before`` to ``after`` is a soft keyboard taking the bottom of the page: the page got
- * shorter and no narrower. A turn swaps both dimensions, a split screen or a resized window changes the width;
+ * shorter at the same width. A turn swaps both dimensions, a split screen or a resized window changes the width;
  * only a keyboard (or a browser bar) moves the height alone.
  */
 export function isHeightOnlyShrink(before: ViewportSize, after: ViewportSize): boolean {
@@ -151,12 +151,12 @@ export const windowViewport: ViewportWatch = {
  * that stops following.
  *
  * One change is not followed: on a touchscreen, a desktop-sized page that the phone query starts matching
- * because it got shorter and no narrower is a page whose soft keyboard came up (a browser that resizes the
+ * because it got shorter at the same width is a page whose soft keyboard came up (a browser that resizes the
  * layout viewport for it, such as Samsung Internet or Chrome's desktop-site mode on an unfolded foldable,
  * reports a page under ``PHONE_MAX_SHORT_SIDE_PX`` tall), not a phone. Switching to the phone layout there
  * would unmount every app page, which drops the focus that raised the keyboard, which closes it and switches
- * the layout straight back: nothing can be typed. The desktop stays, and the query matching again once the
- * keyboard is gone changes nothing either. A mouse-driven window that is shrunk to phone size still becomes one.
+ * the layout straight back: nothing can be typed. The desktop stays, and the query no longer matching once
+ * the keyboard is gone changes nothing either. A mouse-driven window that is shrunk to phone size still becomes one.
  * The shrink is measured from the page's size the last time the phone query did not match, kept up to date on
  * every resize (a turn of a foldable that stays desktop-sized moves it), and a resize while the keyboard is up
  * is judged again (a turn to a phone-sized page becomes the phone). Telling the two apart takes ``viewport``

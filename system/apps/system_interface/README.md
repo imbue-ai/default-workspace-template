@@ -807,12 +807,12 @@ the pinned chat window's are mounted (`pages/livePages.ts`, the `shown` mount
 policy).
 
 One phone-sized viewport keeps the desktop: on a touchscreen, a desktop-sized
-page that became phone-sized by getting shorter and no narrower is a page whose
-soft keyboard came up (a browser that resizes the layout viewport for it, as on
-an unfolded foldable in desktop-site mode), and switching layouts there would
-unmount the page being typed into. A turn, a narrower page, and any change of a
-mouse-driven window are judged by size alone (`followRenderModes` in
-`frontend/src/theme/metrics.ts`).
+page that became phone-sized by getting shorter at the same width is a page
+whose soft keyboard came up (a browser that resizes the layout viewport for it,
+as on an unfolded foldable in desktop-site mode), and switching layouts there
+would unmount the page being typed into. A turn, a change of width, and any
+change of a mouse-driven window are judged by size alone (`followRenderModes`
+in `frontend/src/theme/metrics.ts`).
 
 ## Running and developing
 
