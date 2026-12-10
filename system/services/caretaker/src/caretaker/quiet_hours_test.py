@@ -58,7 +58,7 @@ def test_hours_that_cross_midnight_hold_both_sides_of_it(
     assert is_inside(quiet_hours, datetime(2026, 12, 10, hour, 15, tzinfo=timezone.utc)) is is_expected_inside
 
 
-def test_setting_the_workspaces_own_hours_leaves_every_other_setting_alone(caretaker_workspace: Path) -> None:
+def test_setting_the_workspaces_own_hours_leaves_the_accounts_settings_alone(caretaker_workspace: Path) -> None:
     take_update_settings(
         update_settings_document(window_start_hour=1, window_end_hour=4, is_auto_update_enabled=False)
     )
@@ -70,9 +70,24 @@ def test_setting_the_workspaces_own_hours_leaves_every_other_setting_alone(caret
     after = read_update_settings()
     assert after is not None
     assert (in_force.start_hour, in_force.end_hour, in_force.is_own) == (20, 23, True)
+    # A workspace that does not update itself keeps having no answer of its own on that.
     assert after == before._replace(window_start_hour_here=20, window_end_hour_here=23)
     # A client that writes the account's settings afterwards does not wipe them.
     take_update_settings(the_accounts_settings(window_start_hour=6, window_end_hour=7))
+    assert read_quiet_hours().start_hour == 20
+
+
+def test_a_workspace_that_updates_itself_gets_its_own_answer_with_its_own_hours(caretaker_workspace: Path) -> None:
+    # Imbue Studio shows a workspace's own hours only beside its own answer on updating itself.
+    take_update_settings(update_settings_document(is_auto_update_enabled=True))
+
+    set_own_hours(20, 23)
+
+    after = read_update_settings()
+    assert after is not None
+    assert (after.is_auto_update_enabled_here, after.window_hours) == (True, (20, 23))
+    # The account turning its updates off later no longer speaks for this workspace's hours or its answer.
+    take_update_settings(the_accounts_settings(is_auto_update_enabled=False))
     assert read_quiet_hours().start_hour == 20
 
 

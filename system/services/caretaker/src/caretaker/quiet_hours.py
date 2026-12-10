@@ -70,10 +70,14 @@ def is_inside(quiet_hours: QuietHours, now: datetime) -> bool:
 
 
 def set_own_hours(start_hour: int, end_hour: int) -> QuietHours:
-    """Give this workspace hours of its own, leaving every other setting as it is; answers the hours now in force.
+    """Give this workspace hours of its own, leaving the account's settings as they are; answers the hours now
+    in force.
 
-    The workspace's updates follow them too. Raises QuietHoursError when the hours cannot be a range of the
-    day, or when no client has written the workspace's settings yet, since there is then nothing to keep.
+    The workspace's updates follow them too. A workspace that updates itself is also given its own answer
+    saying so, which is what Imbue Studio stores for "Custom quiet hours": Studio shows a workspace's own hours
+    only beside its own answer, and without one would show the account's hours over a workspace running on
+    these. Raises QuietHoursError when the hours cannot be a range of the day, or when no client has written
+    the workspace's settings yet, since there is then nothing to keep.
     """
     stored = read_update_settings()
     if stored is None:
@@ -83,7 +87,14 @@ def set_own_hours(start_hour: int, end_hour: int) -> QuietHours:
         )
     try:
         take_update_settings(
-            {**stored.document(), "window_start_hour_here": start_hour, "window_end_hour_here": end_hour}
+            {
+                **stored.document(),
+                "is_auto_update_enabled_here": True
+                if stored.is_arming_enabled
+                else stored.is_auto_update_enabled_here,
+                "window_start_hour_here": start_hour,
+                "window_end_hour_here": end_hour,
+            }
         )
     except InvalidUpdateSettingsError as e:
         raise QuietHoursError(str(e)) from e
