@@ -60,6 +60,8 @@ SHELL_STATIC_MODULES_DIR: Final[Path] = Path("system/apps/system_interface/imbue
 PAGE_KIT_FILES: Final[dict[str, str]] = {
     "workspace_theme.js": "text/javascript",
     "workspace_theme.css": "text/css",
+    # The app contract module, whose mountFailureState the sample draws the failure state with.
+    "app_contract.js": "text/javascript",
 }
 
 HTTP_NOT_FOUND: Final[int] = 404
