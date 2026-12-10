@@ -29,7 +29,8 @@ export interface TourPlacement {
   readonly left: number;
   readonly top: number;
   /** The side of its target the card sits on, and where along the card's facing edge the arrow's centre is; null
-   *  for a card popped out of the avatar. */
+   *  for a card drawn with none: popped out of the avatar, up and to the right of its target, or standing over a
+   *  window. */
   readonly arrow: { readonly side: PopoverSide; readonly offset: number } | null;
 }
 
