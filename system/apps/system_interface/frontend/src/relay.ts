@@ -127,7 +127,7 @@ export function sendToChildFrame(frame: HTMLIFrameElement, type: string, payload
 }
 
 /** Give a frame what the chrome last said it can do, unchanged; nothing while the chrome has not said. For a frame
- *  created since, which the shell tells in no handshake. */
+ *  the shell tells in no handshake, whose page may load after the chrome said. */
 export function repeatEmbedderCapabilitiesTo(frame: HTMLIFrameElement): void {
   if (embedderCapabilities !== null) frame.contentWindow?.postMessage(embedderCapabilities, "*");
 }
