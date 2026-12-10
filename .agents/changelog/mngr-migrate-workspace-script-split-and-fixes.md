@@ -8,7 +8,7 @@
 
 - The lead's inventory runs the new `state-entries` command, which sorts the old workspace's `data/.state/` entries into brought over, left behind (the ones known to be that machine's own), and ones nobody has classified yet. The lead asks the user about each of the last before the copy, and the worker copies the ones they chose. The summary names the left-behind state as excluded by design.
 
-- The data copy also leaves behind the old workspace's background-worker and harden-pass task files (`data/.tasks/launch-task/`, `data/.tasks/harden/`) and the worktrees of its careful app edits (`data/.tasks/critical-live/`).
+- The data copy also leaves behind the old workspace's background-worker and harden-pass task files (`data/.tasks/launch-task/`, `data/.tasks/harden/`), the worktrees of its careful app edits (`data/.tasks/critical-live/`), and the chat app's files that point at chats by id (`main_chat.json`, `auto_opened_chats.json`, `last_messaged.json`, `last_replied.json`), which name none of the recreated chats.
 
 - The oldest deleted chats' archives, which hold a transcript but no manifest or `data.json`, are read from their `<name>--<agent id>` folder name, so the inventory counts and lists them with the others instead of marking them unreadable.
 
