@@ -243,7 +243,7 @@ Paths are in dwt unless marked (mngr).
 - **Medium skills.** `manage-desktop`, `caretaker`, `file-sharing`, `github-sync`, `data-pipeline-builder`, `datalib`, and `use-browser`'s own restructure.
 - **`imbue-studio`.** Restructured at its source in mngr.
 - **Remaining scripts.** Each scripted procedure, here and in the template family, is its own PR.
-  - `check-app-errors`' scan becomes `scan_app_errors.py`: the programs not running, the error lines of every log grouped with their counts and line numbers, the recent tails and the routines needing attention, in one call. Its SKILL.md keeps only the judgement. The Caretaker's check keeps its own grep for now.
+  - `check-app-errors`' scan becomes `scan_app_errors.py`: the programs not running, the error lines of every log grouped with their counts and line numbers, the recent tails and the routines needing attention, in one call. Its SKILL.md keeps only the judgement.
   - `manage-routines`' timezone repair becomes a script, in a PR of its own.
   - `submit-upstream-changes`' cherry-pick flow is deferred, tracked as MIND-944.
 - **Round trips.** A pass over the skills a user waits on, starting with `build-app` and `update-app`'s live loop. It folds every turn that carries no decision into a script, as `verify_app.py` did for verifying an app, and keeps one turn for each step the user sees. It starts from the baseline the verification below records. A rule in the guide, and any check, wait for that measurement.
