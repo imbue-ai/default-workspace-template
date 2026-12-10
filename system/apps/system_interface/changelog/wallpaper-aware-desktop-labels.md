@@ -3,3 +3,6 @@ The names under desktop icons are set in the same type as a window's title.
 Desktop icons cast no shadow of their own by default; a theme can still give them one.
 The wallpaper chooser has nothing to save: the wallpaper pressed is the desktop's from that press on, and the dialog only closes (Close, Escape, or a press outside it). Its tiles are 4:3 images with no caption, the name on hover, three across with three and a half rows on show before the list scrolls.
 The wallpaper chooser ends in an "Add wallpaper" tile, which closes it and drafts a request into the chat for a picture to be attached to; it is left out on a desktop with no window that takes a draft.
+A wallpaper tile and an avatar cell grow by 4% under the pointer, down from 8%, and the wallpaper list leaves room for the chosen tile's ring when it grows.
+The avatar chooser matches the wallpaper chooser: its cells are spaced the same, "Design your own..." is the grid's last cell (a dashed tile, as in the theme and wallpaper choosers) in place of a button and a note under the grid, and its one button is Close.
+The theme chooser no longer carries a "Theme of <desktop>" heading over its tiles; the tiles are still named that for a screen reader.

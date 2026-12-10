@@ -10,7 +10,6 @@
 import { LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
 import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
-import { FIELD_HELP_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
@@ -20,7 +19,7 @@ import { avatarImageUrl, avatarSourceUrl } from "../model/api";
 import type { AvatarDesign } from "../model/records";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
 
-/** The disabled "Design your own..." button's tooltip. */
+/** The disabled "Design your own..." tile's tooltip. */
 export const NO_DRAFT_TARGET_REASON = "No pinned window on this desktop takes a draft";
 
 /** The prompt "Design your own..." drafts, unsent, into the pinned window's chat. */
@@ -93,35 +92,34 @@ function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
   }
   if (attrs.designs === null)
     return m("p", { class: "type-caption text-content-subtlest", role: "status" }, "Loading designs…");
-  return m(
-    "div",
-    { class: "grid grid-cols-4 gap-1" },
-    attrs.designs.map((design) => designCell(design, attrs)),
-  );
+  return m("div", { class: "grid grid-cols-4 gap-2" }, [
+    ...attrs.designs.map((design) => designCell(design, attrs)),
+    designOwnTile(attrs),
+  ]);
 }
 
-function designOwnRow(attrs: AvatarChooserDialogAttrs): m.Children {
+/** "Design your own...": the grid's last cell, which drafts the design prompt into the chat. */
+function designOwnTile(attrs: AvatarChooserDialogAttrs): m.Vnode {
   const isDisabled = attrs.onDesignOwn === null;
-  return m("div", { class: "mt-4 border-t border-border pt-3" }, [
-    m(
-      "span",
-      { class: "inline-block", ...hoverTooltipAttrs(isDisabled ? NO_DRAFT_TARGET_REASON : null) },
-      m(
-        Button,
-        {
-          extra: "avatar-design-own",
-          disabled: isDisabled,
-          onclick: () => attrs.onDesignOwn?.(),
-        },
-        "Design your own...",
-      ),
-    ),
-    m(
-      "p",
-      { class: FIELD_HELP_CLASS },
-      "Puts a request to draw your avatar into your chat, for you to edit and send.",
-    ),
-  ]);
+  return m(
+    "button",
+    {
+      key: "design-own",
+      type: "button",
+      "aria-disabled": isDisabled ? "true" : undefined,
+      ...hoverTooltipAttrs(isDisabled ? NO_DRAFT_TARGET_REASON : null),
+      class: tileClass({
+        dashed: true,
+        disabled: isDisabled,
+        extra: "avatar-design-own flex min-w-0 flex-col items-center justify-center gap-1 p-2",
+      }),
+      onclick: () => attrs.onDesignOwn?.(),
+    },
+    [
+      m("span", { "aria-hidden": "true", class: "type-display text-content-subtle" }, "+"),
+      m("span", { class: "type-caption text-center text-content" }, "Design your own..."),
+    ],
+  );
 }
 
 export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
@@ -139,13 +137,12 @@ export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
         actions: m(
           Button,
           {
-            variant: "primary",
-            extra: "avatar-chooser-done",
+            extra: "avatar-chooser-close",
             onclick: attrs.onClose,
             // The menu row that opened the dialog is gone on the same redraw, so focus starts in the dialog.
             oncreate: (created) => (created.dom as HTMLButtonElement).focus(),
           },
-          "Done",
+          "Close",
         ),
       },
       [
@@ -167,7 +164,6 @@ export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
               },
               "Original SVG",
             ),
-        designOwnRow(attrs),
       ],
     );
   },

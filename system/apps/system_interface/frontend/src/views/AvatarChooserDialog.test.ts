@@ -73,21 +73,22 @@ describe("AvatarChooserDialog", () => {
   it("starts the design chat, or says why it cannot", () => {
     const onDesignOwn = vi.fn();
     const button = render({ onDesignOwn }).querySelector(".avatar-design-own") as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    expect(button.parentElement?.lastElementChild).toBe(button);
     button.click();
     expect(onDesignOwn).toHaveBeenCalledTimes(1);
     const disabled = render({ onDesignOwn: null }).querySelector(".avatar-design-own") as HTMLButtonElement;
-    expect(disabled.disabled).toBe(true);
-    expect(disabled.parentElement?.getAttribute("data-hover-tooltip")).toBe(NO_DRAFT_TARGET_REASON);
+    expect(disabled.getAttribute("aria-disabled")).toBe("true");
+    expect(disabled.getAttribute("data-hover-tooltip")).toBe(NO_DRAFT_TARGET_REASON);
   });
 
-  it("shows the loading and error states, and closes on Done, which holds the focus when it opens", () => {
+  it("shows the loading and error states, and closes on Close, which holds the focus when it opens", () => {
     const loading = render({ designs: null });
     expect(loading.querySelector("[role='status']")?.textContent).toBe("Loading designs…");
     expect(loading.querySelector("[data-avatar-source]")).toBeNull();
     expect(render({ designs: null, loadError: "down" }).querySelector("[role='alert']")?.textContent).toBe("down");
     const onClose = vi.fn();
-    const done = render({ onClose }).querySelector(".avatar-chooser-done") as HTMLElement;
+    const done = render({ onClose }).querySelector(".avatar-chooser-close") as HTMLElement;
     expect(document.activeElement).toBe(done);
     done.click();
     expect(onClose).toHaveBeenCalledTimes(1);

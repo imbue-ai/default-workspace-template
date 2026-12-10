@@ -11,7 +11,7 @@ import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
-import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
+import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 import type { AppRecord, Desktop } from "../model/records";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
@@ -210,7 +210,10 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
       ),
     );
     return [
-      m("div", { class: "mb-2 flex flex-wrap gap-2" }, [...tiles, makeThemeTile(attrs)]),
+      m("div", { class: "mb-2 flex flex-wrap gap-2", role: "group", "aria-label": `Theme of ${attrs.desktop.name}` }, [
+        ...tiles,
+        makeThemeTile(attrs),
+      ]),
       attrs.onMakeTheme === null
         ? m(
             "p",
@@ -272,11 +275,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
             ),
           ],
         },
-        [
-          m("label", { class: MODAL_LABEL_CLASS }, `Theme of ${attrs.desktop.name}`),
-          themeRow(attrs),
-          error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
-        ],
+        [themeRow(attrs), error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null],
       );
     },
   };

@@ -20,7 +20,7 @@
 }
 
 .modal-card button[aria-pressed]:hover {
-  transform: scale(1.08);
+  transform: scale(1.04);
 }
 
 /* Pressed: the tile settles back to its resting size under the press. */
