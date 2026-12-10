@@ -22,8 +22,10 @@ import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows"
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { ONLY_DESKTOP_REASON } from "../model/failures";
-import type { FailureNotice } from "../model/failures";
 import { appShortcutsOf, draftRowsOf, launchPathOf } from "../model/launch";
 import { SHELL_APP_NAME } from "../model/UpdateNotice";
 import {
@@ -210,7 +212,7 @@ interface OverviewTiling {
 interface AvatarChooserState {
   /** The designs the chooser lists; null until the catalog answers. */
   readonly designs: readonly AvatarDesign[] | null;
-  readonly loadError: FailureNotice | null;
+  readonly loadError: ShownFailure | null;
 }
 
 /** What failed when the avatar chooser could not read its designs, which it says in place of them. */
@@ -1158,7 +1160,8 @@ export function App(): m.Component<AppAttrs> {
       .catch((error: unknown) => {
         console.warn("[si] could not list the avatar designs", error);
         if (avatarChooser === opened) {
-          avatarChooser = { designs: null, loadError: current.failureNotice(DESIGNS_NOT_LOADED, error) };
+          const loadError = failureSentence(describeRequestFailure(error, "read"), DESIGNS_NOT_LOADED);
+          avatarChooser = { designs: null, loadError };
         }
       })
       .finally(() => m.redraw());
@@ -1170,7 +1173,7 @@ export function App(): m.Component<AppAttrs> {
     return m(AvatarChooserDialog, {
       designs: chooser.designs,
       loadError: chooser.loadError,
-      onReportBug: current.reportBugAction(),
+      failureConnection: current.failureConnection,
       onRetry: () => openAvatarChooser(current),
       selected: state.avatar.design,
       onSelect: (design) => void current.selectAvatar(design),
@@ -1253,9 +1256,7 @@ export function App(): m.Component<AppAttrs> {
 
   function keyboardShortcutsDialogView(current: DesktopStore): m.Children {
     return m(KeyboardShortcutsDialog, {
-      wordFailure: (whatFailed, error, retry) =>
-        current.failureNotice(whatFailed, error, [{ label: "Try again", run: retry }]),
-      onReportBug: current.reportBugAction(),
+      failureConnection: current.failureConnection,
       onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onClose: () => {
         isKeyboardShortcutsDialogOpen = false;

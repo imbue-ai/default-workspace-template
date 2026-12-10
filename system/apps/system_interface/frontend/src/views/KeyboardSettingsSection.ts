@@ -10,9 +10,13 @@
 import m from "mithril";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { FIELD_ERROR_CLASS, FIELD_HELP_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { chordFromKeydown } from "@imbue/workspace-ui/src/keybindings";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import {
   type KeybindingActionView,
   type KeybindingAppView,
@@ -24,16 +28,12 @@ import {
   resetKeybinding,
   saveKeybinding,
 } from "../model/api";
-import type { FailureNotice } from "../model/failures";
-import { FailureLine } from "./FailureLine";
-import type { ReportBug } from "./FailureLine";
+import type { FailureConnection } from "../store/DesktopStore";
 
 export interface KeyboardSettingsSectionAttrs {
-  /** A failed read as the section's line says it, from what failed (a sentence stem) and the error, with ``retry``
-   *  where the failure is one to try again. */
-  readonly wordFailure: (whatFailed: string, error: unknown, retry: () => void) => FailureNotice;
-  /** Report a bug about a failed read where it offers one; null where no bug report can be opened. */
-  readonly onReportBug: ReportBug;
+  /** What the failure state of a catalog that could not load asks its remedies through (the store's
+   *  ``failureConnection``). */
+  readonly failureConnection: FailureConnection;
   /** Tell a change that failed (a save, reset, discard or delivery), named by what failed (a sentence stem): the
    *  shell toasts it. */
   readonly onFailure: (whatFailed: string, error: unknown) => void;
@@ -60,15 +60,6 @@ const SHORTCUT_NOT_RESET = "This shortcut couldn't be reset";
 const UNSENT_NOT_DISCARDED = "This change couldn't be discarded";
 const UNSENT_NOT_DELIVERED = "Your shortcuts couldn't be saved to your account";
 
-function failureLine(attrs: KeyboardSettingsSectionAttrs, notice: FailureNotice): m.Children {
-  return m(FailureLine, {
-    notice,
-    onReportBug: attrs.onReportBug,
-    marker: "keyboard-settings-failure",
-    messageClass: "type-caption text-content-danger",
-  });
-}
-
 const SOURCE_BADGES: Record<string, string> = {
   workspace: "this workspace",
   unsent: "waiting to reach your account",
@@ -77,7 +68,7 @@ const SOURCE_BADGES: Record<string, string> = {
 
 export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAttrs> {
   let catalog: KeybindingsCatalog | null = null;
-  let loadError: FailureNotice | null = null;
+  let loadError: ShownFailure | null = null;
   // The one action being re-bound, and the chord its recorder captured so far.
   let recording: { app: string; action: string } | null = null;
   let recordedChord: string | null = null;
@@ -86,12 +77,12 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
   let notice: string | null = null;
   let isBusy = false;
 
-  async function load(attrs: KeyboardSettingsSectionAttrs): Promise<void> {
+  async function load(): Promise<void> {
     try {
       catalog = await fetchKeybindingsCatalog();
       loadError = null;
     } catch (error) {
-      loadError = attrs.wordFailure(SHORTCUTS_NOT_LOADED, error, () => void load(attrs));
+      loadError = failureSentence(describeRequestFailure(error, "read"), SHORTCUTS_NOT_LOADED);
     }
     m.redraw();
   }
@@ -137,7 +128,7 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
       const saved = await saveKeybinding(app, action, [recordedChord], scope);
       notice = noticeOfDelivery(saved.delivery);
       stopRecording();
-      await load(attrs);
+      await load();
     } catch (error) {
       attrs.onFailure(SHORTCUT_NOT_SAVED, error);
     }
@@ -154,7 +145,7 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
     isBusy = true;
     try {
       await run();
-      await load(attrs);
+      await load();
     } catch (error) {
       attrs.onFailure(whatFailed, error);
     }
@@ -296,12 +287,20 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
   }
 
   return {
-    oninit(vnode) {
-      void load(vnode.attrs);
+    oninit() {
+      void load();
     },
     view(vnode) {
       const attrs = vnode.attrs;
-      if (loadError !== null) return failureLine(attrs, loadError);
+      if (loadError !== null) {
+        return m(FailureState, {
+          connection: attrs.failureConnection,
+          failure: loadError,
+          action: { label: "Try again", onclick: () => void load() },
+          inline: true,
+          extra: "keyboard-settings-failure",
+        });
+      }
       if (catalog === null) return m("p", { class: "type-caption text-content-subtle" }, "Loading the shortcuts...");
       const loaded = catalog;
       return m("div", { class: "mb-3", "data-keyboard-settings": true }, [

@@ -1793,19 +1793,21 @@ describe("an agent by default", () => {
     ]);
   });
 
-  it("says a window's app couldn't be found, with its close and an agent asked in the main chat", async () => {
+  it("asks a gone app's window's agent in the main chat, and toasts a refused ask with Draft it in a chat", async () => {
     const store = await startedStore();
-    const onClose = vi.fn();
-    const gone = store.goneAppNotice("buildlog", onClose);
-    expect(gone.message).toBe("This app couldn't be found in this workspace.");
-    expect(gone.actions.map((action) => action.label)).toEqual(["Close window", "Ask an agent to fix this"]);
-    gone.actions[0].run();
-    expect(onClose).toHaveBeenCalledTimes(1);
-    gone.actions[1].run();
+    const gone = store.goneAppFailure("buildlog");
+    expect(gone).toMatchObject({ message: "This app couldn't be found in this workspace.", isHelpOwed: true });
+    expect(store.failureConnection.hasShell()).toBe(true);
+    await store.failureConnection.askAgent(`${gone.message}\n${gone.details}`);
     await settle();
     expect(lastAsk().launch).toBe("chat:new:new");
-    expect(lastAsk().message).toContain("This app couldn't be found in this workspace.");
     expect(lastAsk().message).toContain('the app registered as "buildlog"');
+    api.nextRefusal = refusedWith(500, null, "boom");
+    const outcome = await store.failureConnection.askAgent("Fix this.");
+    expect(outcome.isOpened).toBe(false);
+    const [toast] = store.toasts.current();
+    expect(toast.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
+    expect(toast.details).toContain("What the agent was asked:\nFix this.");
   });
 
   it("moves a window whose desktop another window deleted off it, says where it is now, and tries again there", async () => {

@@ -37,7 +37,8 @@ import {
   assistRequest,
 } from "@imbue/workspace-ui/src/app_contract";
 import type { AskDelivery, AskOrigin } from "@imbue/workspace-ui/src/app_contract";
-import type { ReportedFailure, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+import type { ReportedFailure, ShownFailure, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+import type { FailureStateAttrs } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import {
   FREE_SPACE_INSTRUCTION,
@@ -345,6 +346,9 @@ const OPEN_MESSAGE_PREFIX = "open:";
 
 /** Where a failure of a start a page asked for goes: to the page's answer, rather than to a toast. */
 export type FailureReport = (notice: FailureNotice) => void;
+
+/** What the shared in-page failure state asks its remedies through. */
+export type FailureConnection = NonNullable<FailureStateAttrs["connection"]>;
 
 /** Where "Ask an agent to fix this" on a failure asks: the chat about the app the failure is about (laid out beside
  *  its window when it is shown in one), the main chat for a failure of the shell's own, or nowhere where the ask would
@@ -939,21 +943,6 @@ export class DesktopStore {
     });
   }
 
-  /** ``error`` in ``failureSentence``'s words for ``whatFailed`` (a sentence stem naming what failed), as a surface
-   *  shows it, with ``actions``: a failure of the shell's own, whose agent is asked in the main chat. ``isStuck``
-   *  says a refusal with a reason leaves the person unable to do what they meant to, so it owes an agent too. */
-  failureNotice(
-    whatFailed: string,
-    error: unknown,
-    actions: readonly ToastAction[] = [],
-    isStuck = false,
-  ): FailureNotice {
-    return this.noticeOf(failureSentence(describeRequestFailure(error), whatFailed), actions, {
-      agent: "shell",
-      isStuck,
-    });
-  }
-
   /** Toast a failed start of a page that does not show the outcome itself: lasting when there is more to it than the
    *  sentence (a launch's reason, help it owes), a plain note otherwise (no app takes text, a refusal). */
   showStartFailure(failure: FailureMessage): void {
@@ -1522,19 +1511,28 @@ export class DesktopStore {
 
   /** What a window of ``appName``, an app the app list no longer has, says in place of its page: that the app
    *  couldn't be found (the list drops an app taken out and one whose record could not be read alike, so no removal
-   *  is claimed), with "Close window" (``onClose``) and an agent, asked in the main chat, since nothing is left to
-   *  ask about. */
-  goneAppNotice(appName: string, onClose: () => void): FailureNotice {
-    return this.noticeOf(
-      {
-        message: appNotFoundSentence("This app", null),
-        details: `The window shows the app registered as "${appName}", which the workspace's app list does not have.`,
-        isHelpOwed: false,
-      },
-      [{ label: "Close window", run: onClose }],
-      { agent: "shell", isStuck: true },
-    );
+   *  is claimed). It owes help, the window being stuck: an agent, through ``failureConnection``. */
+  goneAppFailure(appName: string): ShownFailure {
+    return {
+      message: appNotFoundSentence("This app", null),
+      details: `The window shows the app registered as "${appName}", which the workspace's app list does not have.`,
+      isHelpOwed: true,
+    };
   }
+
+  /** What the shared in-page failure state asks through where the shell draws one in its own page (a window whose app
+   *  is gone, a dialog's list that could not load): an agent is asked as an ask with no window is, in the main chat,
+   *  wherever any app takes one, and a refused ask is toasted; a bug report opens wherever the embedder opens one. */
+  readonly failureConnection: FailureConnection = {
+    hasShell: () => freeTextRowsOf(openableApps(this.state)).length > 0,
+    askAgent: async (text, delivery) => {
+      const outcome = await this.askAgent(text, null, delivery);
+      if (!outcome.isOpened) this.showAskFailure(outcome.failure, text, null);
+      return outcome;
+    },
+    canReportBug: () => this.canReportBug,
+    reportBug: (failure) => this.reportBug(failure),
+  };
 
   /** Whether ``app`` is the one an ask about it would be sent through (the app of the launch ``askAgent`` runs for
    *  it, Chat on a stock workspace), or there is none, so no agent can be asked about it. */

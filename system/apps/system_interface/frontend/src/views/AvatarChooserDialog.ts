@@ -17,10 +17,10 @@ import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { startDownload } from "@imbue/workspace-ui/src/download";
 import { TILE_PART, partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { avatarImageUrl, avatarSourceUrl } from "../model/api";
-import type { FailureNotice } from "../model/failures";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import type { AvatarDesign } from "../model/records";
-import { FailureLine } from "./FailureLine";
-import type { ReportBug } from "./FailureLine";
+import type { FailureConnection } from "../store/DesktopStore";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
 
 /** The disabled "Design your own..." button's tooltip: the request goes into the pinned window of the app that takes
@@ -43,9 +43,9 @@ export interface AvatarChooserDialogAttrs {
   /** The designs on offer; null while they load. */
   readonly designs: readonly AvatarDesign[] | null;
   /** Why the designs could not be read, in place of the grid; null while they load or once they have. */
-  readonly loadError: FailureNotice | null;
-  /** Report a bug about that failure where it offers one; null where no bug report can be opened. */
-  readonly onReportBug: ReportBug;
+  readonly loadError: ShownFailure | null;
+  /** What that failure's remedies ask through (the store's ``failureConnection``). */
+  readonly failureConnection: FailureConnection;
   /** Read the designs again. */
   readonly onRetry: () => void;
   /** The workspace's current design. */
@@ -102,12 +102,12 @@ function designCell(design: AvatarDesign, attrs: AvatarChooserDialogAttrs): m.Vn
 
 function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
   if (attrs.loadError !== null) {
-    const retry = { label: "Try again", run: attrs.onRetry };
-    return m(FailureLine, {
-      notice: { ...attrs.loadError, actions: [retry, ...attrs.loadError.actions] },
-      onReportBug: attrs.onReportBug,
-      marker: "avatar-designs-failure",
-      messageClass: "type-caption text-content-danger",
+    return m(FailureState, {
+      connection: attrs.failureConnection,
+      failure: attrs.loadError,
+      action: { label: "Try again", onclick: attrs.onRetry },
+      inline: true,
+      extra: "avatar-designs-failure",
     });
   }
   if (attrs.designs === null)

@@ -3,7 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { wordFailureAsTheStoreDoes } from "../testing/failures";
+import { recordingFailureConnection } from "../testing/failures";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
 
 afterEach(unmountViews);
@@ -18,8 +18,7 @@ describe("KeyboardShortcutsDialog", () => {
     mountView(() =>
       m(KeyboardShortcutsDialog, {
         onClose,
-        wordFailure: wordFailureAsTheStoreDoes,
-        onReportBug: null,
+        failureConnection: recordingFailureConnection(),
         onFailure: vi.fn(),
       }),
     );

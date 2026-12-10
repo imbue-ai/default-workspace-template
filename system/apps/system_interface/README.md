@@ -840,8 +840,8 @@ agents are asked through, Chat on a stock workspace), or no app that takes one
 is known (the workspace has none, or the app list has not loaded). It is
 offered whenever the Imbue Studio chrome says it opens one, decided as the
 toast draws, and the report it opens carries the toast's sentence and details
-(`minds:open-help {errorDetails}`); a failure told in place (the backdrop, a
-gone app's window) does the same, and so does a
+(`minds:open-help {errorDetails}`); a failure told in place (the backdrop, the
+shared failure state below) does the same, and so does a
 page's `shell:report-bug` with the failure the page sent. Only built-in apps
 (`system = true` in `app.toml`) get it: a user's own app's page is told
 `canReportBug: false` and its `shell:report-bug` is dropped, and a note about a
@@ -855,6 +855,16 @@ takes no second press until the agent's chat is on the desktop. An ask that
 fails is told in a toast of its own, which offers no second ask: where the
 failure owes help it offers "Draft it in a chat", which leaves the same request
 unsent in a chat's message box for the person to send, beside "Report a bug".
+
+A failed action (a dialog's Save, a change to the keyboard shortcuts, a press
+on the update notice, a launch) is that toast, made to stay, with its details
+and remedies; one raised while its dialog is still open offers no Try again,
+the dialog's own button being right there. A value out of range stays under
+its field. A render that failed shows `workspace_ui`'s shared failure state in
+its place instead: a window whose app couldn't be found (with Close window),
+the keyboard shortcuts or the avatar designs that couldn't be read, and the
+theme gallery page (each with Try again). Its remedies ask through the store's
+`failureConnection`, in the main chat, a refused ask toasted as a page's is.
 
 ### The phone layout
 

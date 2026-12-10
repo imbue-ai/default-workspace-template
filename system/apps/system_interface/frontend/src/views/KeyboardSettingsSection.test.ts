@@ -5,7 +5,7 @@ import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KeybindingAppView, KeybindingsCatalog, KeybindingsDeliveryOutcome } from "../model/api";
 import type { HttpError } from "@imbue/workspace-ui/src/models/http";
-import { wordFailureAsTheStoreDoes } from "../testing/failures";
+import { recordingFailureConnection } from "../testing/failures";
 import { settle } from "../testing/fakeShell";
 import { KeyboardSettingsSection, chordsLabel, conflictingAction } from "./KeyboardSettingsSection";
 
@@ -67,10 +67,11 @@ function stubFetch(delivery: KeybindingsDeliveryOutcome): void {
 }
 
 /** Mount the section and let its catalog read land. */
-async function mountSection(onFailure: (whatFailed: string, error: unknown) => void = vi.fn()): Promise<HTMLElement> {
-  const root = mountView(() =>
-    m(KeyboardSettingsSection, { wordFailure: wordFailureAsTheStoreDoes, onReportBug: null, onFailure }),
-  );
+async function mountSection(
+  onFailure: (whatFailed: string, error: unknown) => void = vi.fn(),
+  failureConnection = recordingFailureConnection(),
+): Promise<HTMLElement> {
+  const root = mountView(() => m(KeyboardSettingsSection, { failureConnection, onFailure }));
   await settle();
   m.redraw.sync();
   return root;
@@ -128,19 +129,26 @@ describe("the section's failures", () => {
     vi.unstubAllGlobals();
   });
 
-  it("says the shortcuts couldn't be loaded, with the shell's reason behind See details, and reads them again on Try again", async () => {
+  it("shows the shared failure state for a catalog that couldn't load, with the agent, and reads it again on Try again", async () => {
     stubFetchAnswers([
       { status: 500, body: { detail: "the registry could not be read" } },
       { status: 200, body: CATALOG_WITH_UNSENT },
     ]);
-    const root = await mountSection();
+    const failureConnection = recordingFailureConnection();
+    const root = await mountSection(vi.fn(), failureConnection);
 
-    expect(root.querySelector(".keyboard-settings-failure-message")?.textContent).toBe(
+    const state = root.querySelector(".keyboard-settings-failure.failure-state") as HTMLElement;
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
       "Your keyboard shortcuts couldn't be loaded. Try again.",
     );
-    expect(root.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nthe registry could not be read");
+    expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nthe registry could not be read");
+    const buttons = [...state.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Ask an agent to fix this"]);
+    buttons[1].click();
+    await settle();
+    expect(failureConnection.asks[0]).toContain("Your keyboard shortcuts couldn't be loaded.");
 
-    (root.querySelector(".keyboard-settings-failure-action") as HTMLButtonElement).click();
+    (state.querySelector(".failure-state-action") as HTMLButtonElement).click();
     await settle();
     m.redraw.sync();
 

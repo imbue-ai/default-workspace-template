@@ -273,8 +273,14 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                     { class: "absolute inset-0" },
                     windowPlaceholder(
                       "gone-app",
-                      store.goneAppNotice(shownWindow.app, () => void store.closeOrMinimizeWindow(shownWindow.id)),
-                      store.reportBugAction(),
+                      {
+                        failure: store.goneAppFailure(shownWindow.app),
+                        action: {
+                          label: "Close window",
+                          onclick: () => void store.closeOrMinimizeWindow(shownWindow.id),
+                        },
+                      },
+                      store.failureConnection,
                     ),
                   )
                 : null,

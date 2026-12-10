@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ThemeChrome } from "../model/themes";
 import { refusedWith } from "../testing/failures";
 import { appRecord, themeCatalog, themeRecord } from "../testing/records";
-import { ThemeGallery, galleryFailureNotice, galleryStateOf } from "./ThemeGallery";
+import { ThemeGallery, galleryFailure, galleryStateOf } from "./ThemeGallery";
 
 beforeEach(() => {
   // jsdom has no matchMedia, which the workspace character asks about reduced motion.
@@ -128,21 +128,13 @@ describe("ThemeGallery", () => {
   });
 });
 
-describe("galleryFailureNotice", () => {
-  it("names what failed, keeps the reason behind See details, and offers Try again", () => {
-    const reload = vi.fn();
-    const failed = galleryFailureNotice(refusedWith(500, { detail: "themes directory unreadable" }), reload);
-    expect(failed).toMatchObject({
+describe("galleryFailure", () => {
+  it("names what failed, and keeps the reason, or a fetch's own words, behind See details", () => {
+    expect(galleryFailure(refusedWith(500, { detail: "themes directory unreadable" }))).toEqual({
       message: "The theme gallery couldn't load. Try again.",
       details: "HTTP 500\nthemes directory unreadable",
       isHelpOwed: true,
     });
-    expect(failed.actions.map((action) => action.label)).toEqual(["Try again"]);
-    failed.actions[0].run();
-    expect(reload).toHaveBeenCalledTimes(1);
-
-    const unanswered = galleryFailureNotice(new TypeError("Failed to fetch"), reload);
-    expect(unanswered.message).not.toContain("Failed to fetch");
-    expect(unanswered.actions.map((action) => action.label)).toEqual(["Try again"]);
+    expect(galleryFailure(new TypeError("Failed to fetch")).message).not.toContain("Failed to fetch");
   });
 });

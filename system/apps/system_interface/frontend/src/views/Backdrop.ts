@@ -233,11 +233,8 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           sizeMenuTrigger: attrs.sizeMenuTrigger(window.id),
                           isShielded: attrs.isOverlayOpen || (state.modes.isTouch && window.id !== focusedWindowId),
                           isStopped: isAppShownStopped(state, app),
-                          onReportBug: store.reportBugAction(),
-                          gone:
-                            app === undefined && state.isAppsLoaded
-                              ? store.goneAppNotice(window.app, () => void store.closeOrMinimizeWindow(window.id))
-                              : null,
+                          failureConnection: store.failureConnection,
+                          gone: app === undefined && state.isAppsLoaded ? store.goneAppFailure(window.app) : null,
                           immersive: store.getCanImmerse()
                             ? {
                                 isOn: immersive !== null,
