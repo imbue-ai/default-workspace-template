@@ -206,9 +206,10 @@ def read_log_tail(path: Path, line_count: int) -> tuple[str, ...]:
     with path.open("rb") as log:
         size = log.seek(0, 2)
         start = max(0, size - _TAIL_READ_BYTES)
-        log.seek(start)
+        # From the byte before the window, so its first piece is the cut line, or empty when the window starts
+        # a line.
+        log.seek(max(0, start - 1))
         lines = log.read().decode("utf-8", "replace").splitlines()
-    # A read that starts mid-file starts mid-line.
     whole_lines = lines[1:] if start > 0 else lines
     return tuple(_shortened(line) for line in whole_lines[-line_count:])
 

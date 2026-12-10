@@ -8,6 +8,7 @@ import pytest
 from check_app_errors_skill.data_types import LineKind, LogSurvey
 from check_app_errors_skill.errors import SurveyPartError
 from check_app_errors_skill.log_scan import (
+    _TAIL_READ_BYTES,
     MAX_GROUPS_PER_KIND,
     MAX_LINE_CHARS,
     TAIL_LINE_COUNT,
@@ -132,19 +133,28 @@ def test_only_logs_changed_in_the_last_day_have_their_tails_read_newest_first(
     assert 2 * _HOUR - 5 <= survey.tails[1].seconds_since_change <= 2 * _HOUR + 5
 
 
+@pytest.mark.parametrize(
+    ("line_bytes", "whole_line_count"),
+    [
+        # The read from the end holds three and a half lines: it starts inside one, which is left out.
+        (_TAIL_READ_BYTES * 2 // 7, 3),
+        # The read holds exactly four lines: it starts where one starts, which is whole and shown.
+        (_TAIL_READ_BYTES // 4, 4),
+    ],
+)
 def test_a_log_of_huge_lines_tails_only_whole_lines_never_one_cut_by_the_read(
-    log_dir: Path,
+    log_dir: Path, line_bytes: int, whole_line_count: int
 ) -> None:
-    # Lines so long that the read from the end starts inside one and holds fewer than the tail's count.
-    lines = [f"entry {index:02d} {'x' * 20_000}" for index in range(20)]
+    # Each line is "entry NN " plus padding and its newline, line_bytes in all.
+    lines = [f"entry {index:02d} {'x' * (line_bytes - 10)}" for index in range(20)]
     write_log(log_dir, "importer-stdout.log", lines, age_seconds=60)
 
     survey = _survey_live_logs(log_dir)
 
     (tail,) = survey.tails
-    assert 0 < len(tail.lines) < TAIL_LINE_COUNT
+    assert whole_line_count < TAIL_LINE_COUNT
     assert tail.lines == tuple(
-        f"{line[:MAX_LINE_CHARS]}..." for line in lines[-len(tail.lines) :]
+        f"{line[:MAX_LINE_CHARS]}..." for line in lines[-whole_line_count:]
     )
 
 
