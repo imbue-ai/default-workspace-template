@@ -1,0 +1,1 @@
+Clicking an entry of a window in the background that brings another window forward (the onboarding checklist's "Build an app", which shows the chat) now leaves that other window in front. A quick click, made while the keyboard was in the other window's page, used to bring the clicked window back over it a moment later.

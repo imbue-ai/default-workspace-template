@@ -274,6 +274,10 @@ export class LivePagesLayer implements PageDriver {
    *  inside or ends (the pull-out-window spec). */
   private tornOutWindowId: string | null = null;
   private lastFocusedWindowId: string | null = null;
+  /** The windows the store has focused since the last reconcile, other than the one that reconcile focused. The
+   *  reconcile sees only where the focus ended up, and a window raised and covered again between two redraws (a
+   *  press into its page whose click has the shell raise another window) can still hold the document's focus. */
+  private readonly passedFocusWindowIds = new Set<string>();
   /** Drops the ``ttyd-focus`` posts still pending for the window last focused. */
   private cancelFrameFocus: () => void = () => undefined;
   /** Lets go of what ``start`` took hold of. */
@@ -353,9 +357,11 @@ export class LivePagesLayer implements PageDriver {
       this.raiseWindowOfActiveFrame(true);
       this.pageToHandBack = null;
     }, FOCUS_WATCH_INTERVAL_MS);
+    const stopNotingPassedFocus = this.store.subscribe(() => this.notePassedFocus());
     const stopWatching = (): void => {
       window.removeEventListener("blur", onWindowBlur);
       clearInterval(watchTimer);
+      stopNotingPassedFocus();
       this.cancelFrameFocus();
     };
     stopWatchingFrameFocus = stopWatching;
@@ -725,10 +731,20 @@ export class LivePagesLayer implements PageDriver {
     this.follow(windowsById);
   }
 
+  /** The store changed: keep the window it focuses now, when the last reconcile focused another. */
+  private notePassedFocus(): void {
+    if (!this.isOnDesktop() || this.overview !== null) return;
+    const focused = activeFocusedWindowId(this.store.getState());
+    if (focused !== null && focused !== this.lastFocusedWindowId) this.passedFocusWindowIds.add(focused);
+  }
+
   /** When the focused window changes, however it was raised, take the document's focus off every other window's
-   *  page and give the focused window's page the frame focus once. */
+   *  page and give the focused window's page the frame focus once. A focus that went to another window and came
+   *  back since the last reconcile is a change too. */
   private focusIfChanged(focused: string | null): void {
-    if (focused === this.lastFocusedWindowId) return;
+    const hasPassedThroughAnother = this.passedFocusWindowIds.size > 0;
+    this.passedFocusWindowIds.clear();
+    if (focused === this.lastFocusedWindowId && !hasPassedThroughAnother) return;
     this.lastFocusedWindowId = focused;
     this.cancelFrameFocus();
     this.takeFocusFromOtherPages(focused);
@@ -749,8 +765,12 @@ export class LivePagesLayer implements PageDriver {
   /** Whether ``windowId`` is the window the last reconcile focused and, on the desktop, still the one the store focuses. */
   private isFocusHolder(windowId: string): boolean {
     if (this.lastFocusedWindowId !== windowId) return false;
-    const isOnDesktop = this.store.getSoloWindowId() === null && this.mountPolicy.kind === "all";
-    return !isOnDesktop || activeFocusedWindowId(this.store.getState()) === windowId;
+    return !this.isOnDesktop() || activeFocusedWindowId(this.store.getState()) === windowId;
+  }
+
+  /** Whether the pages lie over the desktop's windows, where the window the store focuses is the one the layer does. */
+  private isOnDesktop(): boolean {
+    return this.store.getSoloWindowId() === null && this.mountPolicy.kind === "all";
   }
 
   /** The window lost focus to a frame: when the frame is a contract-less page's and the shell did not prompt the
@@ -764,6 +784,8 @@ export class LivePagesLayer implements PageDriver {
   private landedPage(): LivePage | undefined {
     const page = this.activePage();
     if (page === undefined || page.windowId === this.lastFocusedWindowId) return undefined;
+    // A window focused since the last reconcile may hold the focus from then, whatever the store focuses now.
+    if (this.passedFocusWindowIds.has(page.windowId)) return undefined;
     if (!this.isShown(page) || page.isCovered || this.isGestureActive) return undefined;
     const state = this.store.getState();
     if (this.overview !== null || state.modes.isTouch || this.store.viewedDesktop() !== null) return undefined;

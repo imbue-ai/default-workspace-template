@@ -625,7 +625,9 @@ stayed at or above 90% of the available cores for at least two minutes,
 crediting the CPU to the registered agents and supervised programs whose
 descendants used it (`resource_sampler.StretchTracker`). The supervised
 programs come from `supervisor_rpc`, the reader of supervisord's control
-socket (`supervised_pids`). The memory figure beside each reading is the
+socket (`supervised_pids`, read through `all_process_info`, every program's
+state as supervisord reports it, which raises `SupervisorUnreachableError`
+when the socket cannot be asked). The memory figure beside each reading is the
 guard's own (`meminfo`, the headroom file while it is fresh, else
 `/proc/meminfo`). The design is `docs/system/specs/system-monitor.md`.
 

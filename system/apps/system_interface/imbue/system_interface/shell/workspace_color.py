@@ -4,8 +4,10 @@ label of the workspace's primary agent, read by the shell and kept where every a
 The shell reads the label when it starts, and again whenever Imbue Studio says it changed (the
 ``minds:workspace-color`` embedder message), so a pick in Imbue Studio recolours every open window at once. The
 message names the colour, which the shell wears at once, since Studio announces a pick before its write of the label
-lands; it then rereads the label until the label says that colour, and keeps whatever the label says if it never
-does. A change is announced with ``themes_changed``, whose catalog carries the colour's revision.
+lands; it then rereads the label until the label says that colour or the wait runs out, and keeps what the label says
+then, over whatever a read made during the wait kept. What was read of the label before a pick was announced is
+dropped, and so is an earlier pick. A change is announced with ``themes_changed``, whose catalog carries the colour's
+revision.
 
 The label is read from mngr's agent records under the host directory, with plain JSON parsing and no mngr import or
 subprocess, as the workspace's name is (workspace_name.py): a read costs a few small file reads, not a run of mngr."""
@@ -92,7 +94,8 @@ class WorkspaceColorKeeper(MutableModel):
     )
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _stop: threading.Event = PrivateAttr(default_factory=threading.Event)
-    # Which pick the rereads serve: a newer pick ends an older one's wait, so only the newest is kept.
+    # How many picks have been announced: a newer pick ends an older one's wait, and nothing read or announced before
+    # it replaces it.
     _generation: int = PrivateAttr(default=0)
 
     def read(self) -> WorkspaceColorRecord:
@@ -101,9 +104,10 @@ class WorkspaceColorKeeper(MutableModel):
     def stop(self) -> None:
         self._stop.set()
 
-    def _keep(self, record: WorkspaceColorRecord) -> None:
+    def _keep(self, record: WorkspaceColorRecord, generation: int) -> None:
+        """Keep ``record`` and announce it, unless a pick has been announced since ``generation`` was read."""
         with self._lock:
-            if record == self.read():
+            if generation != self._generation or record == self.read():
                 return
             try:
                 write_workspace_color(self.state_path, record)
@@ -122,14 +126,17 @@ class WorkspaceColorKeeper(MutableModel):
         return WorkspaceColorRecord(hex=color_label_of(listing))
 
     def refresh(self) -> None:
-        """Read the label and keep it; a read that fails keeps the colour already kept."""
+        """Read the label and keep it; a read that fails keeps the colour already kept, and so does one a pick was
+        announced during, whose own rereads keep the label."""
+        generation = self._generation
         label = self._read_label()
         if label is not None:
-            self._keep(label)
+            self._keep(label, generation)
 
     def refresh_until(self, announced_hex: str | None) -> None:
-        """Wear the colour Imbue Studio announced at once, then reread the label until it says that colour. A label
-        that never comes to say it within the window is kept as it is: the label has the last word."""
+        """Wear the colour Imbue Studio announced at once, then reread the label until it says that colour, and keep
+        what it says then. A label that never comes to say it within the window is kept as it is: the label has the
+        last word."""
         announced = normalize_hex(announced_hex) if announced_hex is not None else None
         if announced is None:
             self.refresh()
@@ -137,7 +144,7 @@ class WorkspaceColorKeeper(MutableModel):
         with self._lock:
             self._generation += 1
             generation = self._generation
-        self._keep(WorkspaceColorRecord(hex=announced))
+        self._keep(WorkspaceColorRecord(hex=announced), generation)
         attempts = max(1, int(self.reread_window_seconds / self.reread_interval_seconds))
         label: WorkspaceColorRecord | None = None
         for _ in range(attempts):
@@ -145,11 +152,12 @@ class WorkspaceColorKeeper(MutableModel):
                 return
             label = self._read_label()
             if label is not None and label.hex == announced:
-                return
+                # Kept below all the same: a read of the label made while the pick waited may have replaced the pick.
+                break
             if self._stop.wait(self.reread_interval_seconds):
                 return
-        if label is not None and generation == self._generation:
-            self._keep(label)
+        if label is not None:
+            self._keep(label, generation)
 
     def refresh_in_background(self, announced_hex: str | None = None) -> None:
         """``refresh_until`` on a thread of its own, so a pick's rereads never hold the shell's start or a request."""
