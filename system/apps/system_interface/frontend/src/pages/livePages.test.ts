@@ -36,6 +36,8 @@ import {
   SHELL_START_WITH_TEXT_RESULT,
 } from "@imbue/workspace-ui/src/app_contract";
 import type { ReportedFailure } from "@imbue/workspace-ui/src/app_contract";
+import { readFailure } from "@imbue/workspace-ui/src/models/failure";
+import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
 import { BOTTOM_RIGHT_QUARTER_FRAME } from "../geometry/frames";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
@@ -1481,6 +1483,7 @@ describe("the contract", () => {
         launch_paths: [
           launchPathRecord({ id: "main", path: "/main", params: ["message"], text_param: "message" }),
           appChatLaunchPathRecord(),
+          launchPathRecord({ id: "draft", path: "/draft", params: ["message"], draft_param: "message" }),
         ],
       }),
       notes,
@@ -1514,7 +1517,7 @@ describe("the contract", () => {
     expect(launches()[2]).toMatch(/^launch:home:chat:app-chat:/);
   });
 
-  it("answers a refused ask with the failure, and toasts it only for a page that does not show the outcome", async () => {
+  it("answers a refused ask with the failure and toasts it, whatever the page asks", async () => {
     offerDocsAndAnAppThatTakesAsks();
     api.refusal = "chat refused the launch: no account is signed in";
     const failure = {
@@ -1523,23 +1526,50 @@ describe("the contract", () => {
       isHelpOwed: false,
     };
     const spy = spyOnFrame("win-1");
+    // An older page's "the page shows it" no longer keeps the toast away.
     messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-2", showsOutcome: true });
     await settle();
     expect(spy).toHaveBeenCalledWith(
       { type: SHELL_ASK_AGENT_RESULT, requestId: "req-2", isOpened: false, failure },
       "*",
     );
-    expect(store.toasts.current()).toEqual([]);
-
-    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-3" });
-    await settle();
-    expect(spy).toHaveBeenCalledWith(
-      { type: SHELL_ASK_AGENT_RESULT, requestId: "req-3", isOpened: false, failure },
-      "*",
-    );
     expect(store.toasts.current()).toMatchObject([
-      { message: failure.message, details: failure.details, isLasting: true },
+      { message: failure.message, details: failure.details, isLasting: true, actions: [] },
     ]);
+  });
+
+  it("toasts a refused ask that owes help with Draft it in a chat and Report a bug, filing what the agent was asked", async () => {
+    offerDocsAndAnAppThatTakesAsks();
+    api.refusal = new HttpError(
+      readFailure({
+        status: 502,
+        body: { detail: "chat answered the launch with 500 instead of a page path" },
+        rawText: null,
+        requestKind: "change",
+      }),
+    );
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-4" });
+    await settle();
+    const [toast] = store.toasts.current();
+    expect(toast).toMatchObject({
+      message: "Chat couldn't open that. Try again.",
+      details:
+        "HTTP 502\nchat answered the launch with 500 instead of a page path\n\nWhat the agent was asked:\nFix this.",
+      isLasting: true,
+      isAgentOffered: false,
+      isBugReportOffered: true,
+    });
+    expect(toast.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
+
+    // Draft it in a chat leaves the same ask unsent in a chat's message box.
+    api.refusal = null;
+    toast.actions[0].run();
+    await settle();
+    expect(api.calls.filter((call) => call.startsWith("launch")).pop()).toBe(
+      `launch:home:chat:draft:${JSON.stringify({
+        message: "/assist This is about the Docs app (`docs`, window `win-1`).\n\nFix this.",
+      })}:new`,
+    );
   });
 
   it("toasts a refused start itself when the page does not show the outcome, as for Routines' add field", async () => {
@@ -1596,7 +1626,7 @@ describe("the contract", () => {
       },
       "*",
     );
-    // Not shown by the page, so the shell's own toast carries it, owing help (with Report a bug where it can open).
+    // The shell's own toast carries it, owing help (with Report a bug where it can open).
     expect(store.toasts.current()).toMatchObject([
       {
         message: "The workspace couldn't do that. Try again.",

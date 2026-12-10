@@ -18,12 +18,10 @@
 
 import m from "mithril";
 
-import { askAgentToFix } from "../app_contract";
+import { ASK_AGENT_TO_FIX_LABEL, ASKING_AN_AGENT_LABEL, REPORT_A_BUG_LABEL, askAgentToFix } from "../app_contract";
 import type { AgentFixRequest, ReportedFailure, ShellConnection } from "../app_contract";
-import { REPORT_A_BUG_LABEL } from "../models/failure";
 import type { Toast, ToastAction } from "../models/toasts";
 import { Button } from "./Button";
-import { ASK_AGENT_TO_FIX_LABEL, ASKING_AN_AGENT_LABEL } from "./FailureButtons";
 import { SeeDetails } from "./SeeDetails";
 import { icon } from "./icons";
 import { bannerClass } from "./notice";

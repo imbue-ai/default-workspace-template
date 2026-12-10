@@ -17,6 +17,7 @@ import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { showCoachMark } from "@imbue/workspace-ui/src/components/CoachMark";
 import { DISCLOSURE_TRIGGER_CLASS, disclosureChevron } from "@imbue/workspace-ui/src/components/disclosure";
 import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { hoverTooltipAttrs, TOOLTIP_CLASS } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon, spinnerIcon } from "@imbue/workspace-ui/src/components/icons";
 import {
@@ -55,6 +56,7 @@ import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedCo
 import { Switch } from "@imbue/workspace-ui/src/components/Switch";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
+import type { ShellConnection, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 import { BADGE_PART, FIELD_PART, LIST_ROW_PART, TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 
 import { caption, code, demoRow, type CatalogGroup, type CatalogSection } from "./catalog";
@@ -1018,6 +1020,25 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
   };
 }
 
+/** A stand-in for a framed page's connection to the shell, so the failure state shows its remedies here: an ask
+ *  that takes a moment, and a bug report, each saying it ran. */
+function demoShell(
+  demos: ComponentDemos,
+): Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug"> {
+  return {
+    hasShell: () => true,
+    askAgent: () =>
+      new Promise<StartOutcome>((resolve) =>
+        setTimeout(() => {
+          demos.toasts.show("The ask went to an agent");
+          resolve({ isOpened: true });
+        }, 1000),
+      ),
+    canReportBug: () => true,
+    reportBug: () => void demos.toasts.show("Report a bug ran"),
+  };
+}
+
 function pagePatternsSection(demos: ComponentDemos): CatalogSection {
   const rows = ["Morning summary", "Weekly backup check", "Inbox triage"];
   return {
@@ -1031,8 +1052,12 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
       code("PAGE_COLUMN_CLASS"),
       ") and its ",
       code("pageHeader"),
-      ", a toolbar, a section heading, list rows, links in the text and in a breadcrumb, stat tiles, and what a page " +
-        "or a section says when it has nothing to show. This frame is one such page.",
+      ", a toolbar, a section heading, list rows, links in the text and in a breadcrumb, stat tiles, what a page " +
+        "or a section says when it has nothing to show, and what it shows when what it was to show could not load (",
+      code("FailureState"),
+      ": one sentence, See details, the way out, and the remedies; ",
+      code("inline"),
+      " inside a section). This frame is one such page.",
     ],
     body: () =>
       m("div", { id: "page-pattern-frame", class: "overflow-hidden rounded-xl border border-border bg-surface" }, [
@@ -1083,12 +1108,37 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
             m("h2", { class: SECTION_HEADING_CLASS }, "Paused"),
             m("p", { id: "pattern-empty-note", class: EMPTY_NOTE_CLASS }, "Nothing is paused."),
           ]),
+          m("section", { class: "flex flex-col gap-2" }, [
+            m("h2", { class: SECTION_HEADING_CLASS }, "Shared with you"),
+            m(FailureState, {
+              connection: demoShell(demos),
+              failure: {
+                message: "The shared routines couldn't load. Try again.",
+                details: "HTTP 500\nthe share list is unreadable",
+                isHelpOwed: true,
+              },
+              isAgentWithheld: true,
+              inline: true,
+              action: { label: "Try again", onclick: () => demos.toasts.show("The failure state's way out ran") },
+              extra: "pattern-failure-inline",
+            }),
+          ]),
           emptyState(
             "pattern-empty-state rounded-xl bg-surface-sunken py-10",
             "No runs yet",
             "A routine's runs show here once it has run.",
             { label: "Run it now", onclick: () => demos.toasts.show("An empty state's way out ran") },
           ),
+          m(FailureState, {
+            connection: demoShell(demos),
+            failure: {
+              message: "The runs couldn't load. Try again.",
+              details: "HTTP 500\nruns.json: unexpected end of input",
+              isHelpOwed: true,
+            },
+            action: { label: "Try again", onclick: () => demos.toasts.show("The failure state's way out ran") },
+            extra: "pattern-failure-state py-10",
+          }),
         ]),
       ]),
   };

@@ -64,7 +64,12 @@ import {
   coachCardPlaceOf,
   reportedFailureOf,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { AskDelivery, ShellCoachCardPlace, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+import type {
+  AskDelivery,
+  ShellCoachCardPlace,
+  ShownFailure,
+  StartOutcome,
+} from "@imbue/workspace-ui/src/app_contract";
 import { DEFAULT_WHAT_FAILED, fallbackSentence } from "@imbue/workspace-ui/src/models/failure";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { viewportRect } from "../geometry/frames";
@@ -1208,32 +1213,47 @@ export class LivePagesLayer implements PageDriver {
    *  active desktop (a page can only be pressed there), and the page is answered with
    *  ``shell:start-with-text-result``; the frame has to be one the shell created. */
   private takeStartWithText(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
-    this.startAndAnswer(frame, payload, SHELL_START_WITH_TEXT, SHELL_START_WITH_TEXT_RESULT, (text) =>
-      this.store.startWithText(text),
+    this.startAndAnswer(
+      frame,
+      payload,
+      SHELL_START_WITH_TEXT,
+      SHELL_START_WITH_TEXT_RESULT,
+      (text) => this.store.startWithText(text),
+      (failure) => this.store.showStartFailure(failure),
     );
   }
 
   /** ``shell:ask-agent {text, requestId, delivery?}`` from a page ("Ask an agent to fix this"): the text is sent to
    *  the chat about the app of the page's window, shown beside that window (or where ``delivery`` says), and the page
-   *  is answered with ``shell:ask-agent-result``. */
+   *  is answered with ``shell:ask-agent-result``. A refused ask is toasted with its own remedies
+   *  (``showAskFailure``); a draft that could not be made is told as it is. */
   private takeAskAgent(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const windowId = this.pageOfFrame(frame)?.windowId ?? null;
     const delivery: AskDelivery =
       payload.delivery === "main-chat" || payload.delivery === "draft" ? payload.delivery : "app-chat";
-    this.startAndAnswer(frame, payload, SHELL_ASK_AGENT, SHELL_ASK_AGENT_RESULT, (text) =>
-      this.store.askAgent(text, windowId, delivery),
+    this.startAndAnswer(
+      frame,
+      payload,
+      SHELL_ASK_AGENT,
+      SHELL_ASK_AGENT_RESULT,
+      (text) => this.store.askAgent(text, windowId, delivery),
+      (failure, text) =>
+        delivery === "draft"
+          ? this.store.showStartFailure(failure)
+          : this.store.showAskFailure(failure, text, windowId),
     );
   }
 
   /** Run ``start`` with a page's text and answer the page with ``resultType`` once the window opened or the start
    *  failed; a start that throws is answered with the fallback, so the page's button never stays pending. A failure
-   *  is toasted too unless the request says ``showsOutcome``: a page that drops the answer still has it told. */
+   *  is the shell's to tell (``tell``): no page draws it. */
   private startAndAnswer(
     frame: HTMLIFrameElement,
     payload: Record<string, unknown>,
     type: string,
     resultType: string,
     start: (text: string) => Promise<StartOutcome>,
+    tell: (failure: ShownFailure, text: string) => void,
   ): void {
     const text = this.textFromPage(frame, payload, type);
     if (text === null) return;
@@ -1256,7 +1276,7 @@ export class LivePagesLayer implements PageDriver {
       })
       .then((outcome) => {
         sendToChildFrame(frame, resultType, { requestId, ...outcome });
-        if (!outcome.isOpened && payload.showsOutcome !== true) this.store.showStartFailure(outcome.failure);
+        if (!outcome.isOpened) tell(outcome.failure, text);
       });
   }
 

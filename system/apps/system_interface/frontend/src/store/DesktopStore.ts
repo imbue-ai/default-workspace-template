@@ -28,7 +28,7 @@ import {
 } from "@imbue/workspace-ui/src/links";
 import { DEFAULT_WHAT_FAILED, failureSentence, fallbackSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { FailureMessage } from "@imbue/workspace-ui/src/models/failure";
-import { assistRequest } from "@imbue/workspace-ui/src/app_contract";
+import { DRAFT_ASK_LABEL, assistRequest } from "@imbue/workspace-ui/src/app_contract";
 import type { AskDelivery, AskOrigin } from "@imbue/workspace-ui/src/app_contract";
 import type { ReportedFailure, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
@@ -747,6 +747,25 @@ export class DesktopStore {
    *  sentence (a launch's reason, a bug report to ask for), a plain note otherwise (no app takes text, a refusal). */
   showStartFailure(failure: FailureMessage): void {
     this.showFailure(failure, { isLasting: failure.details !== null || failure.isHelpOwed });
+  }
+
+  /** Toast a page's ask that was refused. One that owes help stays, with "Draft it in a chat" (the same ask left
+   *  unsent in a chat's message box) and "Report a bug" (no agent is offered again), and keeps what the agent was
+   *  asked, the page's own failure in it, under its details, so a bug report files both. One that owes none (nothing
+   *  answered: asking again is its remedy) is told as any failed start is. */
+  showAskFailure(failure: FailureMessage, text: string, windowId: string | null): void {
+    if (!failure.isHelpOwed) {
+      this.showStartFailure(failure);
+      return;
+    }
+    const asked = `What the agent was asked:\n${text}`;
+    this.toasts.show(failure.message, {
+      isLasting: true,
+      details: failure.details === null || failure.details.trim() === "" ? asked : `${failure.details}\n\n${asked}`,
+      isHelpOwed: true,
+      isAgentWithheld: true,
+      actions: [{ label: DRAFT_ASK_LABEL, run: () => void this.askAgent(text, windowId, "draft") }],
+    });
   }
 
   /** ``toastFailure`` for a failure already worded. */

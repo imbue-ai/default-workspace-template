@@ -417,7 +417,7 @@ window.__navigateTo = (path) => {
   connection.location(path, titleOf(path));
 };
 window.__openPath = (path, ifPresent) => connection.openPath(path, ifPresent);
-window.__askAgent = (text) => connection.askAgent(text, { showsOutcome: true });
+window.__askAgent = (text) => connection.askAgent(text);
 </script></body></html>"""
 
 # How long a terminal-like page's pty keeps the thread busy after it takes the focus, as a terminal client starting does.

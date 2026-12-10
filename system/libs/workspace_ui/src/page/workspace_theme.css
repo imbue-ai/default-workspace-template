@@ -501,6 +501,60 @@
     box-shadow: var(--shadow-overlay);
   }
 
+  /* The in-page failure state the app contract's mountFailureState draws, as the library's FailureState: centred in
+     the space it fills, its sentence over its "See details" and its buttons; class="failure-state--inline" is the
+     same inside a section or a dialog, left-aligned at caption size. */
+  .failure-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
+    color: var(--color-content-subtle);
+  }
+  .failure-state--inline {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .failure-state-message {
+    margin: 0;
+    max-width: 480px;
+  }
+  .failure-state-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .failure-state--inline .failure-state-actions {
+    justify-content: flex-start;
+    margin-top: 4px;
+  }
+  .see-details {
+    max-width: 100%;
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+  }
+  .see-details > summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--color-content-subtlest);
+  }
+  .see-details > summary:hover {
+    color: var(--color-content-subtle);
+  }
+  .see-details-text {
+    max-height: 30vh;
+    margin: 4px 0 0;
+    padding: 8px;
+    font-family: var(--font-mono);
+    color: var(--color-content-subtle);
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   /* A dialog and a menu: the overlay surface, its edge, the xl radius and the overlay shadow. */
   [data-part="dialog"],
   dialog:not([data-part]) {
