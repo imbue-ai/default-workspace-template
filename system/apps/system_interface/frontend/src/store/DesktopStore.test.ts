@@ -2655,6 +2655,45 @@ describe("a window whose app fits it to its page's height", () => {
     expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
   });
 
+  it("fits nothing on another desktop, and fits the window once its desktop is shown again", async () => {
+    const store = await storeWithFittedWindow();
+    const bottom = fittedBottom(store);
+    await store.switchDesktop("work");
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    store.fitDueWindows();
+    expect(store.getState().layout.placements).toEqual([]);
+
+    await store.switchDesktop("home");
+    store.fitDueWindows();
+
+    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(fittedBottom(store)).toBeCloseTo(bottom);
+  });
+
+  it("fits nothing on somebody else's desktop it is viewing, which stays as its owner arranged it", async () => {
+    setOwnIdentityForTesting({
+      owner: true,
+      user_id: "user-josh-0001",
+      email: "josh@example.com",
+      participant: VIEWER,
+    });
+    const alices = desktopRecord("alice", {
+      owner: "user:user-alice-0001",
+      windows: [windowRecord("win-a", "notes", "/a")],
+    });
+    api.desktops = [...api.desktops, alices];
+    api.writeLayout("alice", api.ownerLayoutClientId, { updated_at: null, placements: [placementRecord("win-a")] });
+    const store = await storeWithFittedWindow();
+    await store.switchDesktop("alice");
+    expect(store.viewedDesktop()?.id).toBe("alice");
+    const viewed = placementOf(store.getState().layout, "win-a");
+
+    store.noteContentHeight("win-a", 250, CONTENT_WIDTH);
+    store.fitDueWindows();
+
+    expect(placementOf(store.getState().layout, "win-a")).toEqual(viewed);
+  });
+
   it("keeps a height it cannot apply while the window's chrome is not drawn, and applies it once it is", async () => {
     const store = await storeWithFittedWindow();
     const before = fittedRect(store);
