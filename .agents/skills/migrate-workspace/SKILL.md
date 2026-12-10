@@ -10,12 +10,11 @@ metadata:
 
 # Migrating another workspace into this one
 
-The workspace tree was restructured after `minds-v0.3.9` and the container image
-moved from Debian 12 to Debian 13, so an old workspace **cannot** update itself
-across that boundary -- `update-self` merges upstream into a live tree, which no
-base-image change survives. Migration replaces it: create a fresh workspace, then
-have its agent pull the old one in. **You are that agent, and this skill is that
-pull.**
+Some workspaces **cannot** be updated in place: `update-self` merges upstream
+into a live tree, which a change of container base image, for one, does not
+survive. Others are broken, or have been replaced. Migration covers all of
+them: create a fresh workspace, then have its agent pull the old one in. **You
+are that agent, and this skill is that pull.**
 
 One mechanism carries most of the flow: the **baseline diff**. The source repo
 always has a first-parent template-state marker (`bootstrap` writes `Initial
@@ -164,8 +163,7 @@ pick up at Step 6. A result message for a backup you have already collected
 needs nothing more.
 
 Confirm each `output.log` has `restic_backup_succeeded`. If the *source* reports
-`tick_skipped_due_to_missing_secrets` -- or times out having printed nothing,
-which on an old source means the same thing until you check the events log -- it
+`tick_skipped_due_to_missing_secrets`, it
 has no restore point: tell the user plainly and get their explicit go-ahead. This
 is a warning, not a gate -- the migration only ever reads the source.
 
@@ -230,7 +228,7 @@ migration regularly needs:
   live under their home, not under the repo, and the apps that serve from them
   break here without them. Inventory the top-level home directories, hidden
   ones included, with `du -sh <home>/*/ <home>/.[!.]*/ 2>/dev/null` over the SSH
-  session (`<home>` is the checkout's parent, `/home/user` on a current source).
+  session (`<home>` is the checkout's parent, `/home/user`).
   Set aside the ones the template or the harnesses own, which this workspace has
   its own of: compare with `ls -A <home>` here (the checkout itself, `.mngr`,
   `.minds`, `.cache`, `.claude`, `.local`, `.config` and the like). Bring the
@@ -564,7 +562,7 @@ effect on the next process start. Rebuild-only ones -- a `[create_templates.*]` 
 container cannot adopt -- are **reported as needing a workspace recreate**, never
 implied to be live.
 
-**Scheduled jobs.** `list-jobs` already rewrote each command's paths. Scheduled
+**Scheduled jobs.** `list-jobs` reports each line as the source wrote it. Scheduled
 work here is a routine (the `manage-routines` skill), never a cron entry: the
 source's lines name `system/libs/automations/run_job.sh` and
 `run_automation.sh`, which no longer exist, so a line installed live under
