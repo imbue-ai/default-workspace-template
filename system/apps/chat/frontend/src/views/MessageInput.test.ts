@@ -350,6 +350,9 @@ import {
   submitSuggestion,
   takeComposerDraft,
 } from "./MessageInput";
+import { ComposerAddMenu } from "./ComposerAddMenu";
+import type { ComposerAddMenuAttrs } from "./ComposerAddMenu";
+import { CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 
 type AnyVnode = { tag?: unknown; attrs?: Record<string, unknown>; children?: unknown; text?: unknown };
 
@@ -444,6 +447,26 @@ function findEscapeGuard(node: unknown): (() => void) | undefined {
     return findEscapeGuard(rendered);
   }
   return findEscapeGuard(vnode.children);
+}
+
+/** The attrs the composer hands its + menu. Walks the raw vnodes, since flatten() draws a closure component in its
+ *  place and drops the component's own vnode. */
+function composerAddMenuAttrs(node: unknown): ComposerAddMenuAttrs | undefined {
+  if (node === null || node === undefined || typeof node !== "object") {
+    return undefined;
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = composerAddMenuAttrs(child);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  const vnode = node as AnyVnode;
+  if (vnode.tag === ComposerAddMenu) {
+    return vnode.attrs as unknown as ComposerAddMenuAttrs;
+  }
+  return composerAddMenuAttrs(vnode.children);
 }
 
 /** Let queued promise callbacks run. The notice's buttons are `() => void action()`, which is
@@ -2608,6 +2631,45 @@ describe("submitSuggestion", () => {
   });
 });
 
+describe("the + menu's Connect your data", () => {
+  const CHAT = "agent-connecting";
+
+  beforeEach(() => {
+    mocks.sendMessage.mockClear();
+    mocks.agent.harness = "claude";
+    mocks.agent.activity_state = undefined;
+    mocks.getComposerAttachments.mockReturnValue([]);
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    mocks.isRoom = false;
+  });
+
+  const render = (component: m.Component<{ chatId: string | null }>) =>
+    component.view!({ attrs: { chatId: CHAT } } as never);
+
+  it("sends the chat's agent a request for help connecting the user's data, as a picked suggestion is sent", async () => {
+    const component = MessageInput();
+    const onConnectData = composerAddMenuAttrs(render(component))?.onConnectData;
+    expect(onConnectData).toEqual(expect.any(Function));
+
+    onConnectData!();
+    render(component);
+    await flushAsync();
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, CONNECT_DATA_REQUEST_TEXT, expect.stringMatching(/^m-/));
+    expect(CONNECT_DATA_REQUEST_TEXT).toBe("Can you help me connect my data?");
+  });
+
+  it("is left out of a room, where the untagged request would reach no agent", () => {
+    mocks.isRoom = true;
+
+    expect(composerAddMenuAttrs(render(MessageInput()))?.onConnectData).toBeNull();
+  });
+});
+
 describe("prependToComposer with an element reference", () => {
   const REFERENCE_ID = "REF-aaaaaaaaaaa";
   // The fields the chat reads off a reference; the rest of a real one locates nothing here.
@@ -2691,7 +2753,8 @@ describe("MessageInput on a chat awaiting its first send with nothing signed in"
 
     expect(renderedText(tree)).toContain("Connect an AI provider to start chatting.");
     expect(findByTag(tree, "textarea")?.attrs?.disabled).toBe(true);
-    // Send keeps its place opposite the disabled paperclip, greyed out.
+    // Send keeps its place opposite the disabled +, greyed out.
+    expect(findByAttr(tree, "aria-label", "Add")?.attrs?.disabled).toBe(true);
     expect(findByAttr(tree, "aria-label", "Send message")?.attrs?.disabled).toBe(true);
     const chooseButton = findButton(tree, "Choose a provider");
     expect(chooseButton).toBeDefined();
@@ -3504,7 +3567,7 @@ describe("MessageInput dictation", () => {
       expect(findByTag(tree, "textarea")?.attrs?.readonly).toBe(false);
       expect(findByClass(tree, "dictation-setup-badge")).toBeUndefined();
       // The buttons beside the box stay live, and nothing listens.
-      expect(findByAttr(tree, "aria-label", "Attach files")?.attrs?.disabled).toBe(false);
+      expect(findByAttr(tree, "aria-label", "Add")?.attrs?.disabled).toBe(false);
       expect(mic(tree).attrs!.disabled).toBe(false);
       expect(mocks.dictation).toBeNull();
     });

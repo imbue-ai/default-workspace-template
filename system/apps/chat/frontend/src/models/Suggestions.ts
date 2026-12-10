@@ -35,7 +35,7 @@ export interface Suggestion {
 }
 
 /** What clicking an action suggestion does (the backend's ``SuggestionAction``). */
-export type SuggestionAction = "new_chat_coach" | "phone_access" | "build_app_coach" | "connect_data_coach";
+export type SuggestionAction = "new_chat_coach" | "phone_access" | "build_app_coach" | "connect_data_request";
 
 /** A suggestion whose click does something other than send its label (``models/NewChatSuggestions.ts``). A
  *  next-step suggestion is never one. */
