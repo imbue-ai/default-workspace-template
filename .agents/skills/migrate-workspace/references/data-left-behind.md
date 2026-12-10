@@ -72,7 +72,8 @@ desktop itself, once the branch is merged.
   over.
 
 **The chat app's pointers at chats.** `data/.apps/chat/main_chat.json`,
-`auto_opened_chats.json`, `last_messaged.json` and `last_replied.json` name
-chats and their agents by id: the main chat, the chats the app opened on the
-user's screen, and when each was last messaged and replied to. Every recreated
-chat gets a new id, so the old files name nothing here.
+`auto_opened_chats.json`, `last_messaged.json`, `last_replied.json` and
+`mentions/` name chats and their agents by id: the main chat, the chats the
+app opened on the user's screen, when each was last messaged and replied to,
+and each person's unseen mentions in rooms. Every recreated chat gets a new
+id, so the old files name nothing here.

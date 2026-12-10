@@ -18,4 +18,4 @@
 
 - **A custom coding agent is recreated on the `custom` template** its launcher made it with, in place and with the setting that template's create needs, where it used to get the chat template, whose launch command names a file in this workspace's checkout that the agent's own folder does not have.
 
-- **The data copy also leaves behind the chat app's background-task markers** (`data/.apps/chat/background_tasks/`), filed by the old chats' ids and naming processes of the old machine, which no recreated chat reads.
+- **The data copy also leaves behind the chat app's background-task markers** (`data/.apps/chat/background_tasks/`), filed by the old chats' ids and naming processes of the old machine, which no recreated chat reads, and its unseen mentions in rooms (`data/.apps/chat/mentions/`), which name the old rooms by id.
