@@ -13,6 +13,7 @@ from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
 from contextlib import contextmanager
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -3522,6 +3523,7 @@ def _fake_queue_watcher(
         get_queued_block=_get_queued_block,
         get_in_flight_block=_get_in_flight_block,
         clear_queue=_clear,
+        holding_queue_for_restart=nullcontext,
         clear_calls=clear_calls,
         method_calls=method_calls,
     )
@@ -4375,6 +4377,7 @@ def _fake_claude_interrupt_watcher(
         get_latest_main_session_file=lambda: session_file,
         get_in_flight_block=lambda: in_flight_block,
         clear_queue=lambda: clear_calls.append(True),
+        holding_queue_for_restart=nullcontext,
         clear_calls=clear_calls,
     )
 
