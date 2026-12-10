@@ -4,6 +4,7 @@
     PUT  /session           install the session (the key, the browser state, the fingerprint settings)
     POST /sign-in           start a sign-in
     GET  /sign-in           how the sign-in stands
+    POST /sign-in/callback  hand latchkey the callback of a sign-in in the owner's own browser
     POST /sign-in/cancel    end a running sign-in
     GET  /result            the account a sign-in stored and the store that holds it
     GET  /browser-state     the browser state the sign-in left
@@ -12,6 +13,9 @@ Every route but the health one needs ``Authorization: Bearer <the control token>
 installs: the digest is read for each request, and a sandbox nobody has claimed admits no one. The service runs no
 command a caller names. It answers a browser's permission check for the web client's origin alone, sets no cookie,
 and logs no body, no token and no key.
+
+A sandbox that was created with a callback payload offers a sign-in in the owner's own browser beside the one in its
+own, and says so in its answer to the session.
 """
 
 import base64
@@ -34,6 +38,7 @@ from loguru import logger
 from pydantic import Field
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
+from auth_sandbox.callback import parse_callback_parameters
 from auth_sandbox.errors import (
     RequestBodyError,
     ServiceConfigurationError,
@@ -43,7 +48,7 @@ from auth_sandbox.errors import (
 from auth_sandbox.interfaces import ScreenProbeInterface
 from auth_sandbox.primitives import CHROME_ORIGIN_ENV_VAR, HEALTH_ROUTE
 from auth_sandbox.session import parse_session
-from auth_sandbox.sign_in import parse_sign_in_request
+from auth_sandbox.sign_in import offered_sign_in_browsers, parse_sign_in_request
 from auth_sandbox.sign_in_session import (
     SandboxSession,
     SessionRefusedError,
@@ -52,6 +57,7 @@ from auth_sandbox.sign_in_session import (
 
 SESSION_ROUTE: Final[str] = "/session"
 SIGN_IN_ROUTE: Final[str] = "/sign-in"
+SIGN_IN_CALLBACK_ROUTE: Final[str] = "/sign-in/callback"
 SIGN_IN_CANCEL_ROUTE: Final[str] = "/sign-in/cancel"
 RESULT_ROUTE: Final[str] = "/result"
 BROWSER_STATE_ROUTE: Final[str] = "/browser-state"
@@ -99,6 +105,13 @@ class ServiceSettings(FrozenModel):
     )
     chrome_origin: str = Field(
         description="The web client's origin, the one a browser's permission check is answered for"
+    )
+    callback_payload: str | None = Field(
+        default=None,
+        description=(
+            "What a sign-in in the owner's own browser hands latchkey for the authorization request's state; None"
+            " for a sandbox created with none, which offers no such sign-in"
+        ),
     )
 
 
@@ -179,6 +192,7 @@ def build_app(
 ) -> Flask:
     """The service over one sandbox's session."""
     app = Flask(__name__)
+    sign_in_browsers = offered_sign_in_browsers(settings.callback_payload)
 
     @app.before_request
     def admit() -> ResponseReturnValue | None:
@@ -285,12 +299,18 @@ def build_app(
     @app.put(SESSION_ROUTE)
     def put_session() -> ResponseReturnValue:
         session.install(parse_session(_read_json_object(SESSION_BODY_LIMIT_BYTES)))
-        return jsonify({})
+        # A sandbox from before it offered a second browser answers an empty object here, which a web client reads
+        # as the sandbox's browser alone.
+        return jsonify(
+            {"sign_in_browsers": [browser.value for browser in sign_in_browsers]}
+        )
 
     @app.post(SIGN_IN_ROUTE)
     def post_sign_in() -> ResponseReturnValue:
         session.start_sign_in(
-            parse_sign_in_request(_read_json_object(DEFAULT_BODY_LIMIT_BYTES))
+            parse_sign_in_request(
+                _read_json_object(DEFAULT_BODY_LIMIT_BYTES), sign_in_browsers
+            )
         )
         return jsonify({}), HTTPStatus.ACCEPTED.value
 
@@ -302,8 +322,17 @@ def build_app(
                 "state": status.state.value,
                 "account": status.account,
                 "detail": status.detail,
+                "browser": status.browser.value,
+                "authorization_url": status.authorization_url,
             }
         )
+
+    @app.post(SIGN_IN_CALLBACK_ROUTE)
+    def post_sign_in_callback() -> ResponseReturnValue:
+        session.deliver_callback(
+            parse_callback_parameters(_read_json_object(DEFAULT_BODY_LIMIT_BYTES))
+        )
+        return jsonify({})
 
     @app.post(SIGN_IN_CANCEL_ROUTE)
     def post_sign_in_cancel() -> ResponseReturnValue:

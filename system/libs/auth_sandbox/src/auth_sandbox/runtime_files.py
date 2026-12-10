@@ -14,6 +14,7 @@ from pydantic import Field, SecretStr
 
 from auth_sandbox.errors import MissingMaterialError
 from auth_sandbox.primitives import (
+    AUTHORIZATION_URL_FILENAME,
     CONTROL_TOKEN_SHA256_FILENAME,
     LATCHKEY_DIRNAME,
     LATCHKEY_KEY_FILENAME,
@@ -62,6 +63,12 @@ class SandboxPaths(FrozenModel):
     def sign_in_outcome_path(self) -> Path:
         """How the last sign-in ended, which the sign-in program writes and the service reads."""
         return self.runtime_dir / SIGN_IN_OUTCOME_FILENAME
+
+    @property
+    def authorization_url_path(self) -> Path:
+        """The address latchkey opened for a sign-in in the owner's own browser, which the stand-in for
+        ``xdg-open`` writes and the service reads."""
+        return self.runtime_dir / AUTHORIZATION_URL_FILENAME
 
     @property
     def latchkey_directory(self) -> Path:

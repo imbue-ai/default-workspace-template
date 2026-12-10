@@ -25,11 +25,13 @@ from auth_sandbox.primitives import (
     BOOT_SCRIPT_PATH,
     FORTRESS_LAUNCHER_PATH,
     INSTALL_DIR,
+    SHIMS_DIR,
     SIGN_IN_BROWSER_PATH,
     SUPERVISORD_CONF_PATH,
     TEMPLATE_CONFIG_PATH,
     VENV_DIRNAME,
     WORKSPACE_ROOT,
+    XDG_OPEN_SHIM_NAME,
 )
 from auth_sandbox.sign_in_session import SIGN_IN_COMMAND_NAME
 
@@ -44,13 +46,16 @@ SANDBOX_COMMANDS: Final[tuple[str, ...]] = (
     SIGN_IN_COMMAND_NAME,
     CLAIM_WATCHER_COMMAND,
 )
-# This library's project, and where it keeps the boot script, the sign-in browser script and the sandbox's
-# supervisord config, relative to the workspace root.
+# This library's project, and where it keeps the boot script, the sign-in browser script, the sandbox's supervisord
+# config and the stand-in for ``xdg-open``, relative to the workspace root.
 LIBRARY_SOURCE_DIR: Final[Path] = Path("system/libs/auth_sandbox")
 SANDBOX_SOURCE_DIR: Final[Path] = LIBRARY_SOURCE_DIR / "sandbox"
 BOOT_SCRIPT_SOURCE: Final[Path] = SANDBOX_SOURCE_DIR / "boot.sh"
 SUPERVISORD_CONF_SOURCE: Final[Path] = SANDBOX_SOURCE_DIR / "supervisord.conf"
 SIGN_IN_BROWSER_SOURCE: Final[Path] = SANDBOX_SOURCE_DIR / "sign-in-browser.sh"
+XDG_OPEN_SHIM_SOURCE: Final[Path] = (
+    SANDBOX_SOURCE_DIR / SHIMS_DIR.name / XDG_OPEN_SHIM_NAME
+)
 # The pin ``system/scripts/setup_system.sh`` installs, in the shape ``: "${LATCHKEY_VERSION:=3.27.0}"``.
 _LATCHKEY_VERSION_PIN_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"\$\{LATCHKEY_VERSION:=([0-9][0-9.]*)\}"
@@ -157,6 +162,8 @@ def build_steps(settings: ImageBuildSettings) -> tuple[BuildStep, ...]:
     supervisord_conf = shlex.quote(
         str(settings.install_dir / SUPERVISORD_CONF_PATH.name)
     )
+    shims_dir = settings.install_dir / SHIMS_DIR.name
+    xdg_open_shim = shlex.quote(str(shims_dir / XDG_OPEN_SHIM_NAME))
     config = shlex.quote(str(settings.install_dir / TEMPLATE_CONFIG_PATH.name))
     plugins = plugins_dir(settings.install_dir)
     command_checks = " && ".join(
@@ -225,16 +232,18 @@ def build_steps(settings: ImageBuildSettings) -> tuple[BuildStep, ...]:
         ),
         BuildStep(
             description=(
-                "install the boot script, the sign-in browser script and the sandbox's supervisord config, and"
-                " check the sandbox's commands are in the library's environment"
+                "install the boot script, the sign-in browser script, the sandbox's supervisord config and the"
+                " stand-in for xdg-open, and check the sandbox's commands are in the library's environment"
             ),
             command=(
-                f"install -d {install_dir}"
+                f"install -d {install_dir} {shlex.quote(str(shims_dir))}"
                 f" && install -m 0755 {root}/{BOOT_SCRIPT_SOURCE} {boot_script}"
                 f" && install -m 0755 {root}/{SIGN_IN_BROWSER_SOURCE} {sign_in_browser}"
                 f" && install -m 0644 {root}/{SUPERVISORD_CONF_SOURCE} {supervisord_conf}"
+                f" && install -m 0755 {root}/{XDG_OPEN_SHIM_SOURCE} {xdg_open_shim}"
                 f" && bash -n {boot_script}"
                 f" && bash -n {sign_in_browser}"
+                f" && bash -n {xdg_open_shim}"
                 f" && {command_checks}"
             ),
             timeout_seconds=_QUICK_STEP_TIMEOUT_SECONDS,

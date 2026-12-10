@@ -2,6 +2,7 @@ import json
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 from contextlib import ExitStack
@@ -23,26 +24,42 @@ from auth_sandbox.cli import (
 )
 from auth_sandbox.environment import sandbox_identity, sign_in_environment
 from auth_sandbox.mock_latchkey_test import FakeScreenProbe
-from auth_sandbox.primitives import CHROME_ORIGIN_ENV_VAR, LATCHKEY_BINARY_ENV_VAR
+from auth_sandbox.primitives import (
+    AUTHORIZATION_URL_FILE_ENV_VAR,
+    CALLBACK_PAYLOAD_ENV_VAR,
+    CHROME_ORIGIN_ENV_VAR,
+    LATCHKEY_BINARY_ENV_VAR,
+)
 from auth_sandbox.runtime_files import SandboxPaths
 from auth_sandbox.serving import serve_in_background
 from auth_sandbox.session import SessionSettings
 from auth_sandbox.sign_in import SignInOutcome, read_outcome
-from auth_sandbox.sign_in_program import EXIT_FAILED, EXIT_MISSING_MATERIAL
+from auth_sandbox.sign_in_program import (
+    EXIT_FAILED,
+    EXIT_MISSING_MATERIAL,
+    OWN_BROWSER_OPTION,
+    SHIMS_DIR_OPTION,
+)
 from auth_sandbox.sign_in_session import SandboxSession, SignInState
 from auth_sandbox.testing import (
+    CALLBACK_PAYLOAD,
     CHROME_ORIGIN,
     CONTROL_TOKEN,
     LATCHKEY_KEY,
     REAL_SIGN_IN_COMMAND,
+    SHIMS_SOURCE_DIR,
     SIGN_IN_WAIT_SECONDS,
     SLACK_LISTING,
     SLACK_SERVICE_INFO,
+    authorization_state,
+    authorization_url_for,
     bearer,
     build_service_app,
     claim,
     is_process_gone,
+    latchkey_loopback,
     put_session,
+    session_body,
     sign_in_body,
     wait_for_sign_in_to_end,
 )
@@ -53,6 +70,20 @@ _NO_SETTINGS = '{"fingerprint_seed": null, "timezone": null}'
 # by its digits and not by where the line ends.
 _SERVING_LINE = re.compile(r"Serving at 127\.0\.0\.1:(\d+)")
 _AWS_INFO = {"type": "built-in", "authOptions": ["set"], "credentials": {}}
+# A service whose sign-in is a plain OAuth redirect and cannot tell who logged in, so the picked account is named.
+_FASTMAIL_INFO = {
+    "type": "built-in",
+    "authOptions": ["browser", "set"],
+    "capabilities": {"detectsLoginAccount": False, "systemBrowserLogin": True},
+    "credentials": {},
+}
+_FASTMAIL_LISTING = json.dumps({"fastmail": {"work": {"credentialType": "oauth"}}})
+# What a sign-in in the owner's own browser adds to the program's process, named so the runner restores each.
+_OWN_BROWSER_VARIABLES: dict[str, str | None] = {
+    CALLBACK_PAYLOAD_ENV_VAR: CALLBACK_PAYLOAD,
+    AUTHORIZATION_URL_FILE_ENV_VAR: None,
+    "PATH": os.environ["PATH"],
+}
 _REAL_SERVICE_COMMAND = (
     sys.executable,
     "-c",
@@ -96,7 +127,10 @@ def _invocations(tmp_path: Path) -> list[str]:
 
 
 def _sign_in(
-    paths: SandboxPaths, latchkey: Path | str, *options: str
+    paths: SandboxPaths,
+    latchkey: Path | str,
+    *options: str,
+    environment: dict[str, str | None] | None = None,
 ) -> tuple[int, SignInOutcome | None, str]:
     # The program puts the sign-in environment into this process; naming those variables in `env` has the runner
     # restore each of them afterwards, set or not before.
@@ -117,7 +151,12 @@ def _sign_in(
             "--latchkey-binary",
             str(latchkey),
         ],
-        env={**dict.fromkeys(sign_in_variables), "LATCHKEY_GATEWAY": None},
+        env={
+            **dict.fromkeys(sign_in_variables),
+            "LATCHKEY_GATEWAY": None,
+            CALLBACK_PAYLOAD_ENV_VAR: None,
+            **(environment or {}),
+        },
     )
     return result.exit_code, read_outcome(paths.sign_in_outcome_path), result.stderr
 
@@ -208,6 +247,105 @@ def test_a_sign_in_by_githubs_app_method_hands_latchkey_the_app_for_that_one_sig
     assert sign_ins[0].startswith("auth browser github --strict --with-preparation {")
     assert "--system" not in sign_ins[0]
     assert [line.split(" [")[0] for line in sign_ins[1:]] == ["auth list --offline"]
+
+
+def test_a_sign_in_in_the_owners_own_browser_has_latchkey_leave_the_address_through_the_stand_in(
+    tmp_path: Path, sandbox_paths: SandboxPaths
+) -> None:
+    _installed_session(sandbox_paths)
+    address = authorization_url_for(45123)
+    # As latchkey opens the address of a sign-in it runs with --system: xdg-open, found on its PATH.
+    latchkey = _stub_latchkey(
+        tmp_path,
+        f"echo '{json.dumps(_FASTMAIL_INFO)}'",
+        auth_list=_FASTMAIL_LISTING,
+        auth_browser=f"xdg-open '{address}'",
+    )
+
+    exit_code, outcome, _ = _sign_in(
+        sandbox_paths,
+        latchkey,
+        "fastmail",
+        "--account",
+        "work",
+        OWN_BROWSER_OPTION,
+        SHIMS_DIR_OPTION,
+        str(SHIMS_SOURCE_DIR),
+        environment=_OWN_BROWSER_VARIABLES,
+    )
+
+    assert exit_code == 0
+    assert outcome == SignInOutcome(is_signed_in=True, account="work", detail=None)
+    # The real stand-in ran in xdg-open's place, and left the address whole and private.
+    assert sandbox_paths.authorization_url_path.read_text() == address
+    assert stat.S_IMODE(sandbox_paths.authorization_url_path.stat().st_mode) == 0o600
+    assert sorted(path.name for path in sandbox_paths.runtime_dir.iterdir()) == [
+        "authorization_url",
+        "latchkey",
+        "latchkey_key",
+        "session_settings.json",
+        "sign_in_outcome.json",
+    ]
+    (sign_in,) = [
+        line for line in _invocations(tmp_path) if line.startswith("auth browser")
+    ]
+    # One login in the system's browser, with the payload this sandbox was created with in its preparation.
+    assert sign_in.startswith("auth browser fastmail --strict ")
+    assert " --system" in sign_in
+    assert " --account work" in sign_in
+    assert " --with-preparation {" in sign_in
+    assert f'"statePayload": "{CALLBACK_PAYLOAD}"' in sign_in
+
+
+@pytest.mark.parametrize(
+    ("options", "environment", "reason"),
+    [
+        pytest.param(
+            (SHIMS_DIR_OPTION, str(SHIMS_SOURCE_DIR)),
+            {**_OWN_BROWSER_VARIABLES, CALLBACK_PAYLOAD_ENV_VAR: None},
+            "'browser' must be one of the sign-in browsers this sandbox offers",
+            id="a-sandbox-created-with-no-payload",
+        ),
+        pytest.param(
+            (SHIMS_DIR_OPTION, str(SHIMS_SOURCE_DIR)),
+            {**_OWN_BROWSER_VARIABLES, CALLBACK_PAYLOAD_ENV_VAR: "not.a.payload"},
+            f"{CALLBACK_PAYLOAD_ENV_VAR} must be",
+            id="a-payload-outside-its-alphabet",
+        ),
+        pytest.param(
+            (SHIMS_DIR_OPTION, "/nonexistent/shims"),
+            _OWN_BROWSER_VARIABLES,
+            "no stand-in for xdg-open in /nonexistent/shims",
+            id="an-image-without-the-stand-in",
+        ),
+    ],
+)
+def test_a_sign_in_in_the_owners_own_browser_that_the_sandbox_cannot_run_asks_latchkey_nothing(
+    tmp_path: Path,
+    sandbox_paths: SandboxPaths,
+    options: tuple[str, ...],
+    environment: dict[str, str | None],
+    reason: str,
+) -> None:
+    _installed_session(sandbox_paths)
+    latchkey = _stub_latchkey(tmp_path, f"echo '{json.dumps(_FASTMAIL_INFO)}'")
+
+    exit_code, outcome, _ = _sign_in(
+        sandbox_paths,
+        latchkey,
+        "fastmail",
+        OWN_BROWSER_OPTION,
+        *options,
+        environment=environment,
+    )
+
+    assert exit_code == EXIT_MISSING_MATERIAL
+    assert outcome is not None
+    assert outcome.is_signed_in is False
+    assert outcome.detail is not None
+    assert reason in outcome.detail
+    assert not (tmp_path / "argv.log").exists()
+    assert not sandbox_paths.authorization_url_path.exists()
 
 
 def test_a_fresh_sign_in_starts_without_the_machines_session(
@@ -381,6 +519,85 @@ def test_the_service_runs_the_real_sign_in_program_to_its_result(
         session.shut_down()
 
 
+def test_the_service_carries_a_callback_from_the_owners_own_browser_to_the_real_sign_in_programs_latchkey(
+    tmp_path: Path, sandbox_paths: SandboxPaths
+) -> None:
+    received: list[list[tuple[str, str]]] = []
+    released = tmp_path / "callback-arrived"
+    with latchkey_loopback(received) as port:
+        address = authorization_url_for(port)
+        # Latchkey opens the address and waits for the callback; this one waits for the test to say it came.
+        latchkey = _stub_latchkey(
+            tmp_path,
+            f"echo '{json.dumps(_FASTMAIL_INFO)}'",
+            auth_list=_FASTMAIL_LISTING,
+            auth_browser=(
+                f"xdg-open '{address}';"
+                f' while [ ! -e "{released}" ]; do sleep 0.05; done'
+            ),
+        )
+        session = SandboxSession(
+            paths=sandbox_paths,
+            sign_in_command=(
+                *REAL_SIGN_IN_COMMAND,
+                SHIMS_DIR_OPTION,
+                str(SHIMS_SOURCE_DIR),
+            ),
+            base_environment={
+                **os.environ,
+                LATCHKEY_BINARY_ENV_VAR: str(latchkey),
+                CALLBACK_PAYLOAD_ENV_VAR: CALLBACK_PAYLOAD,
+            },
+            stop_grace_seconds=1.0,
+        )
+        claim(sandbox_paths, CONTROL_TOKEN)
+        client = build_service_app(
+            session, sandbox_paths, FakeScreenProbe(), CALLBACK_PAYLOAD
+        ).test_client()
+        headers = bearer(CONTROL_TOKEN)
+        try:
+            installed = client.put("/session", json=session_body(), headers=headers)
+            assert installed.get_json() == {"sign_in_browsers": ["SANDBOX", "OWN"]}
+            started = client.post(
+                "/sign-in",
+                json=sign_in_body(service="fastmail", account="work", browser="OWN"),
+                headers=headers,
+            )
+            assert started.status_code == 202
+            wait_for(
+                lambda: client.get("/sign-in", headers=headers).get_json()[
+                    "authorization_url"
+                ]
+                is not None,
+                timeout=SIGN_IN_WAIT_SECONDS,
+                poll_interval=0.02,
+                error_message="the sign-in never answered its authorization address",
+            )
+            assert client.get("/sign-in", headers=headers).get_json() == {
+                "state": "RUNNING",
+                "account": None,
+                "detail": None,
+                "browser": "OWN",
+                "authorization_url": address,
+            }
+
+            delivered = client.post(
+                "/sign-in/callback",
+                json={"parameters": f"code=the-code&state={authorization_state(port)}"},
+                headers=headers,
+            )
+
+            assert delivered.status_code == 200
+            assert received == [
+                [("code", "the-code"), ("state", authorization_state(port))]
+            ]
+            released.write_text("")
+            assert wait_for_sign_in_to_end(session) == SignInState.SUCCEEDED
+            assert session.sign_in_status().account == "work"
+        finally:
+            session.shut_down()
+
+
 def test_cancelling_ends_the_real_sign_in_program_and_the_latchkey_it_runs(
     tmp_path: Path, sandbox_paths: SandboxPaths
 ) -> None:
@@ -468,6 +685,23 @@ def test_the_service_refuses_to_start_without_the_web_clients_origin(
     )
     assert result.exit_code == 1
     assert f"{CHROME_ORIGIN_ENV_VAR} must be a bare origin" in result.output
+
+
+def test_the_service_refuses_to_start_with_a_callback_payload_outside_its_alphabet(
+    sandbox_paths: SandboxPaths,
+) -> None:
+    result = CliRunner().invoke(
+        service_command,
+        ["--port", "0", "--runtime-dir", str(sandbox_paths.runtime_dir)],
+        env={
+            CHROME_ORIGIN_ENV_VAR: CHROME_ORIGIN,
+            CALLBACK_PAYLOAD_ENV_VAR: "aHR0cHM6Ly9l.c2ln",
+        },
+    )
+    assert result.exit_code == 1
+    assert (
+        f"{CALLBACK_PAYLOAD_ENV_VAR} must be at most 1024 characters" in result.output
+    )
 
 
 def test_the_service_answers_its_health_with_the_screens_and_stops_on_sigterm(

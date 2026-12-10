@@ -82,6 +82,10 @@ class FakeLatchkey(SignInLatchkeyInterface):
     method_calls: list[tuple[str, SignInMethod]] = Field(
         default_factory=list, description="(service, method) per sign-in by a method"
     )
+    own_browser_calls: list[tuple[str, str, str | None]] = Field(
+        default_factory=list,
+        description="(service, state payload, account) per sign-in in the owner's own browser",
+    )
 
     def initialize(self) -> None:
         self.initialized_count += 1
@@ -103,6 +107,14 @@ class FakeLatchkey(SignInLatchkeyInterface):
         self, service_name: str, method: SignInMethod
     ) -> tuple[bool, str]:
         self.method_calls.append((service_name, method))
+        if self.on_auth_browser is not None:
+            self.on_auth_browser()
+        return self.is_sign_in_stored, self.sign_in_detail
+
+    def auth_browser_in_own_browser(
+        self, service_name: str, state_payload: str, account: str | None
+    ) -> tuple[bool, str]:
+        self.own_browser_calls.append((service_name, state_payload, account))
         if self.on_auth_browser is not None:
             self.on_auth_browser()
         return self.is_sign_in_stored, self.sign_in_detail

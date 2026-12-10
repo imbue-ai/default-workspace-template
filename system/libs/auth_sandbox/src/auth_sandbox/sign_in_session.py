@@ -4,6 +4,10 @@ A sandbox serves one sign-in: a session is installed, a sign-in is started and f
 its result is read. The sign-in runs as a program of its own, in a process group of its own, so that it can be
 ended with the browser it launched while the service goes on answering. The service holds how the sign-in stands in
 memory and learns that the program ended when it is next asked, from the outcome file the program wrote.
+
+A sign-in in the owner's own browser launches no browser. Its latchkey hands the authorization address to a
+stand-in for ``xdg-open``, which leaves it in a file this module reads, and waits for the callback on loopback,
+where this module repeats the one the web client carries here.
 """
 
 import json
@@ -11,7 +15,7 @@ import os
 import signal
 import subprocess
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Final
 
 import psutil
@@ -21,6 +25,13 @@ from imbue.imbue_common.mutable_model import MutableModel
 from loguru import logger
 from pydantic import Field, PrivateAttr
 
+from auth_sandbox.callback import (
+    CALLBACK_DELIVERY_TIMEOUT_SECONDS,
+    carries_state,
+    deliver_to_loopback,
+    loopback_port_of_state,
+    state_of_authorization_url,
+)
 from auth_sandbox.errors import AuthSandboxError
 from auth_sandbox.runtime_files import SandboxPaths, write_private_file
 from auth_sandbox.session import (
@@ -28,12 +39,13 @@ from auth_sandbox.session import (
     install_session,
     is_session_installed,
 )
-from auth_sandbox.sign_in import SignInRequest, read_outcome
+from auth_sandbox.sign_in import SignInBrowser, SignInRequest, read_outcome
 from auth_sandbox.sign_in_program import (
     ACCOUNT_OPTION,
     FRESH_OPTION,
     METHOD_OPTION,
     OUTCOME_FILE_OPTION,
+    OWN_BROWSER_OPTION,
     REGISTRATION_FILE_OPTION,
     RUNTIME_DIR_OPTION,
 )
@@ -62,6 +74,7 @@ class SessionRefusalCode(UpperCaseStrEnum):
     SIGN_IN_RUNNING = "SIGN_IN_RUNNING"
     SIGNED_IN = "SIGNED_IN"
     NOT_SIGNED_IN = "NOT_SIGNED_IN"
+    CALLBACK_NOT_EXPECTED = "CALLBACK_NOT_EXPECTED"
 
 
 class SessionRefusedError(AuthSandboxError):
@@ -84,6 +97,15 @@ class SignInStatus(FrozenModel):
         description="The one account the sign-in stored, once it has succeeded"
     )
     detail: str | None = Field(description="Why the sign-in failed, when it did")
+    browser: SignInBrowser = Field(
+        description="The browser of the sign-in that was last started; the sandbox's before any was"
+    )
+    authorization_url: str | None = Field(
+        description=(
+            "The address the owner opens in their own browser, once latchkey has opened it; None for a sign-in in"
+            " the sandbox's browser"
+        )
+    )
 
 
 class SignInResult(FrozenModel):
@@ -131,6 +153,13 @@ def _signal_group(group_id: int, signal_number: signal.Signals) -> None:
         pass
 
 
+def _callback_not_expected() -> SessionRefusedError:
+    return SessionRefusedError(
+        SessionRefusalCode.CALLBACK_NOT_EXPECTED,
+        "No sign-in in the owner's own browser is waiting for this callback.",
+    )
+
+
 class SandboxSession(MutableModel):
     """The sandbox's session and its sign-in: what every route but the health one reads or changes."""
 
@@ -147,12 +176,18 @@ class SandboxSession(MutableModel):
         frozen=True,
         description="How long an ended sign-in gets to close its browser",
     )
+    callback_timeout_seconds: float = Field(
+        default=CALLBACK_DELIVERY_TIMEOUT_SECONDS,
+        frozen=True,
+        description="How long latchkey's loopback server gets to answer a callback",
+    )
 
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _state: SignInState = PrivateAttr(default=SignInState.IDLE)
     _account: str | None = PrivateAttr(default=None)
     _detail: str | None = PrivateAttr(default=None)
     _is_new_account: bool = PrivateAttr(default=False)
+    _browser: SignInBrowser = PrivateAttr(default=SignInBrowser.SANDBOX)
     _process: subprocess.Popen[bytes] | None = PrivateAttr(default=None)
 
     def install(self, material: SessionMaterial) -> None:
@@ -183,7 +218,10 @@ class SandboxSession(MutableModel):
             self._account = None
             self._detail = None
             self._is_new_account = request.is_new_account
+            self._browser = request.browser
             self.paths.sign_in_outcome_path.unlink(missing_ok=True)
+            # Before any sign-in, so a second attempt never answers the address of the first.
+            self.paths.authorization_url_path.unlink(missing_ok=True)
             try:
                 self._process = subprocess.Popen(
                     self._prepare_sign_in_locked(request),
@@ -202,8 +240,41 @@ class SandboxSession(MutableModel):
         with self._lock:
             self._refresh_locked()
             return SignInStatus(
-                state=self._state, account=self._account, detail=self._detail
+                state=self._state,
+                account=self._account,
+                detail=self._detail,
+                browser=self._browser,
+                authorization_url=self._authorization_url_locked(),
             )
+
+    def deliver_callback(self, parameters: Sequence[tuple[str, str]]) -> None:
+        """Hand latchkey the callback of the sign-in that runs in the owner's own browser.
+
+        The callback goes to the loopback port named by the ``state`` of the authorization address the sandbox
+        recorded, and only when it carries that ``state`` itself. How the sign-in then ended is read from its
+        status, as for any sign-in.
+
+        Raises:
+            SessionRefusedError: unless such a sign-in is running, has an authorization address, and its latchkey
+                answers; a second delivery of the same callback finds none of that.
+        """
+        with self._lock:
+            self._refresh_locked()
+            authorization_url = self._authorization_url_locked()
+            if self._state != SignInState.RUNNING or authorization_url is None:
+                raise _callback_not_expected()
+            expected_state = state_of_authorization_url(authorization_url)
+            if expected_state is None or not carries_state(parameters, expected_state):
+                raise _callback_not_expected()
+            port = loopback_port_of_state(expected_state)
+            if port is None:
+                logger.error(
+                    "The authorization address of the sign-in names no loopback port in its state"
+                )
+                raise _callback_not_expected()
+        # Outside the lock: latchkey may take a while to answer, and how the sign-in stands is asked meanwhile.
+        if not deliver_to_loopback(port, parameters, self.callback_timeout_seconds):
+            raise _callback_not_expected()
 
     def cancel_sign_in(self) -> None:
         """End a running sign-in with the browser it launched. Anything else is left as it stands, so cancelling
@@ -283,8 +354,30 @@ class SandboxSession(MutableModel):
             argv.append(FRESH_OPTION)
         if request.method is not None:
             argv.append(f"{METHOD_OPTION}={request.method.value}")
+        if request.browser == SignInBrowser.OWN:
+            argv.append(OWN_BROWSER_OPTION)
         argv.extend(["--", request.service])
         return argv
+
+    def _authorization_url_locked(self) -> str | None:
+        """The address latchkey opened for a sign-in in the owner's own browser, as the stand-in for ``xdg-open``
+        left it; None for a sign-in in the sandbox's browser, and until latchkey has opened one."""
+        if self._browser != SignInBrowser.OWN:
+            return None
+        try:
+            authorization_url = self.paths.authorization_url_path.read_text(
+                encoding="utf-8"
+            ).strip()
+        except FileNotFoundError:
+            return None
+        except (OSError, UnicodeDecodeError) as e:
+            logger.error(
+                "The sign-in's authorization address at {} cannot be read: {}",
+                self.paths.authorization_url_path,
+                type(e).__name__,
+            )
+            return None
+        return authorization_url or None
 
     def _refuse_while_running_or_signed_in_locked(self) -> None:
         if self._state == SignInState.RUNNING:

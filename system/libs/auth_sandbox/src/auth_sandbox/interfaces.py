@@ -38,6 +38,14 @@ class SignInLatchkeyInterface(MutableModel, ABC):
         """Sign in to the service by a method it has beside its own sign-in, as the desktop does, in the sandbox's
         browser; ``(is_stored, detail)``."""
 
+    @abstractmethod
+    def auth_browser_in_own_browser(
+        self, service_name: str, state_payload: str, account: str | None
+    ) -> tuple[bool, str]:
+        """Sign in to the service in the owner's own browser: latchkey hands the authorization address to
+        ``xdg-open``, carries ``state_payload`` in its ``state``, and waits for the callback on loopback;
+        ``(is_stored, detail)``."""
+
 
 class FinishedCommand(FrozenModel):
     """What a finished ``latchkey`` invocation left behind."""

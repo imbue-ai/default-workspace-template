@@ -8,8 +8,13 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Final
+from urllib.parse import parse_qsl
 
 import psutil
 from flask import Flask
@@ -19,7 +24,9 @@ from imbue.mngr.utils.polling import wait_for
 from imbue.mngr_latchkey.core import BROWSER_STATE_FILENAME
 from pydantic import Field, SecretStr
 
+from auth_sandbox.callback import OAUTH_CALLBACK_PATH
 from auth_sandbox.errors import LatchkeyCommandError
+from auth_sandbox.image_build import XDG_OPEN_SHIM_SOURCE
 from auth_sandbox.interfaces import ScreenProbeInterface
 from auth_sandbox.mock_sign_in_program_test import (
     FakeSignInPlan,
@@ -33,6 +40,16 @@ from auth_sandbox.sign_in_session import SandboxSession, SignInState
 CHROME_ORIGIN: Final[str] = "https://studio.example.com"
 CONTROL_TOKEN: Final[str] = "control-token-AbCdEf0123456789_-AbCdEf0123456789xyz"
 LATCHKEY_KEY: Final[str] = base64.b64encode(bytes(range(32))).decode("ascii")
+# What a tier's deploy computes for its sandboxes: here an address alone, as a tier with a fixed origin has.
+CALLBACK_PAYLOAD: Final[str] = (
+    base64.urlsafe_b64encode(f"{CHROME_ORIGIN}/web/sign-in-callback".encode("ascii"))
+    .decode("ascii")
+    .rstrip("=")
+)
+# The directory of the stand-in for ``xdg-open`` as this library ships it, which the image installs elsewhere.
+SHIMS_SOURCE_DIR: Final[Path] = (
+    Path(__file__).resolve().parents[5] / XDG_OPEN_SHIM_SOURCE
+).parent
 # The real sign-in program, as a session starts it.
 REAL_SIGN_IN_COMMAND: Final[tuple[str, ...]] = (
     sys.executable,
@@ -95,17 +112,69 @@ def claim(paths: SandboxPaths, control_token: str) -> None:
 
 
 def build_service_app(
-    session: SandboxSession, paths: SandboxPaths, screen_probe: ScreenProbeInterface
+    session: SandboxSession,
+    paths: SandboxPaths,
+    screen_probe: ScreenProbeInterface,
+    callback_payload: str | None = None,
 ) -> Flask:
-    """The sandbox's service over ``session``, admitting whoever ``claim`` installs."""
+    """The sandbox's service over ``session``, admitting whoever ``claim`` installs; with a ``callback_payload``,
+    the service of a sandbox that was created with one."""
     return build_app(
         session,
         ServiceSettings(
             control_token_sha256_path=paths.control_token_sha256_path,
             chrome_origin=CHROME_ORIGIN,
+            callback_payload=callback_payload,
         ),
         screen_probe,
     )
+
+
+def authorization_state(port: int | str) -> str:
+    """The ``state`` of an authorization request as latchkey builds one for a sign-in in the owner's own browser:
+    the port its loopback server waits on is the last part, after the payload."""
+    return f"7f3a9c1e-state.{CALLBACK_PAYLOAD}.{port}"
+
+
+def authorization_url_for(port: int | str) -> str:
+    """The address latchkey opens for such a sign-in, with ``authorization_state(port)`` as its ``state``."""
+    return (
+        "https://accounts.example.com/o/oauth2/auth?client_id=client&redirect_uri="
+        f"https%3A%2F%2Fimbue-ai.github.io%2Foauth-callback%2F&state={authorization_state(port)}"
+    )
+
+
+@contextmanager
+def latchkey_loopback(
+    received: list[list[tuple[str, str]]], status: int = 200
+) -> Generator[int, None, None]:
+    """What stands for latchkey's loopback server, at the port the block is given: it records each callback's
+    query, answers ``status``, and logs nothing, so that what a test finds in the logs is the service's own."""
+
+    class CallbackHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            path, _, query = self.path.partition("?")
+            is_callback = path == OAUTH_CALLBACK_PATH
+            if is_callback:
+                received.append(parse_qsl(query, keep_blank_values=True))
+            self.send_response(status if is_callback else 404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), CallbackHandler)
+    thread = threading.Thread(
+        target=server.serve_forever, name="fake-latchkey-loopback", daemon=True
+    )
+    thread.start()
+    try:
+        yield server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def bearer(token: str) -> dict[str, str]:

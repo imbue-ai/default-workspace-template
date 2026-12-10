@@ -19,6 +19,7 @@ from imbue.mngr_latchkey.service_plugins import (
 from loguru import logger
 
 from auth_sandbox.claim import CLAIM_POLL_INTERVAL_SECONDS, ClaimPaths, serve_claim
+from auth_sandbox.environment import callback_payload_from_environ
 from auth_sandbox.errors import MissingMaterialError, ServiceConfigurationError
 from auth_sandbox.image_plugins import build_install_plugins_command
 from auth_sandbox.latchkey_adapter import (
@@ -144,6 +145,7 @@ def service_command(
     paths = SandboxPaths(runtime_dir=runtime_dir)
     try:
         chrome_origin = chrome_origin_from_environ(os.environ)
+        callback_payload = callback_payload_from_environ(os.environ)
     except ServiceConfigurationError as e:
         raise click.ClickException(str(e)) from e
     session = SandboxSession(
@@ -156,6 +158,7 @@ def service_command(
         ServiceSettings(
             control_token_sha256_path=paths.control_token_sha256_path,
             chrome_origin=chrome_origin,
+            callback_payload=callback_payload,
         ),
         HttpScreenProbe(health_url=screen_health_url),
     )
