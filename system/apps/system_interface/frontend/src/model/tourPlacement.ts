@@ -6,7 +6,12 @@
  * when the card is about the chrome. Everything is clamped into the viewport.
  */
 
-import { placePopover, type PopoverSide } from "@imbue/workspace-ui/src/components/popover";
+import {
+  placePopover,
+  type PopoverPlacement,
+  type PopoverPlacementOptions,
+  type PopoverSide,
+} from "@imbue/workspace-ui/src/components/popover";
 
 export interface Box {
   readonly left: number;
@@ -33,6 +38,9 @@ export const TOUR_GAP = 12;
 export const TOUR_EDGE = 12;
 /** How far in from the left a card about a left-hand chrome control sits (under the workspace's name). */
 const CHROME_LEFT_INSET = 160;
+/** How a card beside its target is placed: the gap to the target, the viewport's edge, and how close to a corner of
+ *  the card its arrow may come. */
+const BESIDE_OPTIONS: PopoverPlacementOptions = { gap: TOUR_GAP, margin: TOUR_EDGE, arrowInset: 16 };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(value, max));
@@ -58,10 +66,14 @@ export function placeByAvatar(avatar: Box | null, card: Size, viewport: Size): T
   };
 }
 
+/** A card placed beside its target, with its arrow at the target. */
+function tourPlacementWithArrow(placed: PopoverPlacement): TourPlacement {
+  return { left: placed.left, top: placed.top, arrow: { side: placed.side, offset: placed.arrowOffset } };
+}
+
 /** Beside a target: below it, above it, to its right, or to its left, whichever has room first. */
 export function placeBeside(target: Box, card: Size, viewport: Size): TourPlacement {
-  const placed = placePopover(target, card, viewport, { gap: TOUR_GAP, margin: TOUR_EDGE, arrowInset: 16 });
-  return { left: placed.left, top: placed.top, arrow: { side: placed.side, offset: placed.arrowOffset } };
+  return tourPlacementWithArrow(placePopover(target, card, viewport, BESIDE_OPTIONS));
 }
 
 /** The sides a card about a window tries, in order: beside it before above or below it, since a window is wider than
@@ -81,15 +93,8 @@ function isOverlapping(target: Box, left: number, top: number, card: Size): bool
  *  room on none (a window filling most of the desktop, as the agent's chat opens): inside its right edge, centred on
  *  it, with no arrow, since the card stands on what it would point at. */
 export function placeBesideOrOver(target: Box, card: Size, viewport: Size): TourPlacement {
-  const placed = placePopover(target, card, viewport, {
-    gap: TOUR_GAP,
-    margin: TOUR_EDGE,
-    arrowInset: 16,
-    sides: WINDOW_SIDES,
-  });
-  if (!isOverlapping(target, placed.left, placed.top, card)) {
-    return { left: placed.left, top: placed.top, arrow: { side: placed.side, offset: placed.arrowOffset } };
-  }
+  const placed = placePopover(target, card, viewport, { ...BESIDE_OPTIONS, sides: WINDOW_SIDES });
+  if (!isOverlapping(target, placed.left, placed.top, card)) return tourPlacementWithArrow(placed);
   return {
     left: clampLeft(target.left + target.width - card.width - TOUR_GAP, card, viewport),
     top: clampTop(target.top + (target.height - card.height) / 2, card, viewport),
