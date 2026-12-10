@@ -129,6 +129,15 @@ const HISTORY_MISSING_NOTICE =
 const EMPTY_CONVERSATION_STATUS_CLASS =
   "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center type-body text-content-subtle";
 
+/** What the failed-create page says: a sign-in for a chat that names no account, else what failed, worded by the
+ *  failure's kind, and the page's ways out. Its "Report a bug" files this sentence with what mngr printed. */
+function failedCreateSentence(provisional: ProvisionalChat): string {
+  if (provisional.account_id === "") return "Sign in to a provider to start this chat.";
+  return provisional.failure_kind === "codex_plugin_install_refused"
+    ? "This chat's agent couldn't be set up. Try again, or switch to another provider."
+    : "This chat's agent couldn't be started. Try again, or switch to another provider.";
+}
+
 function getChatTerminalUrl(chatId: string): string {
   // The ttyd dispatch script is invoked as `bash -c "$SCRIPT" <args...>` where
   // the first trailing arg becomes $0 (not $1). ``buildAgentTerminalUrl``
@@ -634,9 +643,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         m(FailureState, {
           connection: chatToAskId === null ? getShellConnection() : askConnectionToChat(chatToAskId),
           failure: {
-            message: hasAccount
-              ? "This chat's agent couldn't be started. Try again, or switch to another provider."
-              : "Sign in to a provider to start this chat.",
+            message: failedCreateSentence(provisional),
             details: provisional.error,
             isHelpOwed: hasAccount,
           },

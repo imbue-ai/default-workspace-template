@@ -146,7 +146,7 @@ vi.mock("./OutgoingMessageView", async (importOriginal) => ({
 vi.mock("./fast-mode-limit", () => ({ maybeApplyFastModeLimit: () => undefined }));
 vi.mock("./FastModeNotice", () => ({ FastModeNotice: { view: () => null } }));
 
-import type { ChatSnapshot } from "../models/Chats";
+import type { ChatSnapshot, CreateFailureKind } from "../models/Chats";
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { ChatPanel } from "./ChatPanel";
@@ -158,6 +158,8 @@ import type { FailureRemediesAttrs } from "@imbue/workspace-ui/src/components/Fa
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { ChatSuggestions } from "./ChatSuggestions";
 import { MESSAGE_LIST_CLASS } from "./conversation-rows";
+import { framePageInShell, stubShellConnection } from "../shellConnectionFixture";
+import type { FramedPage } from "../shellConnectionFixture";
 import { SuggestionLayer } from "./SuggestionLayer";
 
 type AnyVnode = { tag?: unknown; key?: unknown; attrs?: Record<string, unknown>; children?: unknown };
@@ -246,14 +248,15 @@ function seeded(phase: "awaiting_first_send" | "creating" | "failed", error: str
   };
 }
 
-/** A chat whose create failed on `accountId`, with `error` as the reason. */
-function failed(accountId: string, error: string): void {
+/** A chat whose create failed on `accountId`, with `error` as the reason and `failureKind` as its known kind. */
+function failed(accountId: string, error: string, failureKind: CreateFailureKind | null = null): void {
   mocks.proto = {
     chat_id: AGENT_ID,
     name: "Chat 1",
     account_id: accountId,
     phase: "failed",
     error,
+    failure_kind: failureKind,
     is_seeded: false,
     held_sends: [],
   };
@@ -575,6 +578,7 @@ describe("ChatPanel over a provisional chat", () => {
       const tree = mountPanel()();
 
       expect(findButton(tree, "message-list-switch-provider")).toBeUndefined();
+      expect(mountAskButton(tree)).toBeNull();
       expect(pageRemedies(tree)).toBeUndefined();
     });
 
@@ -631,10 +635,14 @@ describe("ChatPanel over a provisional chat", () => {
 
       const tree = mountPanel()();
 
+      expect(mountAskButton(tree)).toBeNull();
       expect(pageRemedies(tree)).toMatchObject({
         isAgentWithheld: true,
-        failure: { isHelpOwed: true },
-        request: { whatFailed: 'The chat "Chat 1" couldn\'t be started' },
+        failure: {
+          message: "This chat's agent couldn't be started. Try again, or switch to another provider.",
+          details: "mngr create exited with code 1",
+          isHelpOwed: true,
+        },
       });
       expect(findButton(tree, "message-list-switch-provider")).toBeTruthy();
     });
@@ -692,6 +700,100 @@ describe("ChatPanel over a provisional chat", () => {
       expect(toast!.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
       chatToasts.dismiss(toast!.id);
     });
+  });
+});
+
+describe("ChatPanel over a failed create, told by its kind and reported as a bug", () => {
+  // What mngr printed when the Codex plugin installer refused: its wrap of the installer's stderr, with the marker the
+  // backend matched to set the kind.
+  const CODEX_REFUSAL =
+    "mngr create exited with code 1\nExtra provision command failed: bash system/scripts/codex_update_plugin.sh\n" +
+    "stderr: error: codex-plugin-install-refused: MNGR_AGENT_STATE_DIR is required; refusing a shared-home install";
+  let shell: FramedPage;
+
+  beforeEach(() => {
+    mocks.chat = undefined;
+    mocks.chats = [];
+    mocks.mainChatId = null;
+    mocks.sendMessage.mockReset();
+    mocks.openChatPage.mockClear();
+    shell = framePageInShell(true);
+  });
+
+  afterEach(() => {
+    unmountViews();
+    shell.release();
+    // The page's connection outlives a release: leave one that offers no report, as the other tests expect.
+    stubShellConnection(false);
+  });
+
+  function mountPage(): HTMLElement {
+    const render = mountPanel();
+    return mountView(() => render() as m.Children);
+  }
+
+  it.each([
+    {
+      case: "a Codex create the plugin installer refused",
+      kind: "codex_plugin_install_refused" as const,
+      error: CODEX_REFUSAL,
+      sentence: "This chat's agent couldn't be set up. Try again, or switch to another provider.",
+    },
+    {
+      case: "any other failed create",
+      kind: null,
+      error: "mngr create exited with code 3\nno space left on device",
+      sentence: "This chat's agent couldn't be started. Try again, or switch to another provider.",
+    },
+  ])(
+    "says what failed for $case, and with no agent to ask files it with what mngr printed from Report a bug",
+    (example) => {
+      failed("acct-1", example.error, example.kind);
+
+      const page = mountPage();
+
+      expect(page.querySelector(".message-list-create-failed .failure-state-message")?.textContent).toBe(
+        example.sentence,
+      );
+      page.querySelector<HTMLButtonElement>(".message-list-create-failed .report-bug")!.click();
+      expect(shell.posted("shell:report-bug")).toEqual([
+        { type: "shell:report-bug", message: example.sentence, details: example.error },
+      ]);
+    },
+  );
+
+  it("says a failed chat that names no account needs a sign-in, which is no bug to report", () => {
+    failed("", "No provider account is signed in for this workspace.");
+
+    const page = mountPage();
+
+    expect(page.querySelector(".message-list-create-failed .failure-state-message")?.textContent).toBe(
+      "Sign in to a provider to start this chat.",
+    );
+    expect(page.querySelector(".report-bug")).toBeNull();
+    expect(page.querySelector(".ask-agent-to-fix")).toBeNull();
+  });
+
+  it("offers the agent alone where another chat can be asked, and no Report a bug beside it", () => {
+    mocks.chats = [chatSnapshotFixture("chat-main")];
+    mocks.mainChatId = "chat-main";
+    failed("acct-1", "mngr create exited with code 3");
+
+    const page = mountPage();
+
+    expect(page.querySelector(".message-list-create-failed .ask-agent-to-fix")).not.toBeNull();
+    expect(page.querySelector(".message-list-create-failed .report-bug")).toBeNull();
+  });
+
+  it("offers no Report a bug where the shell said Imbue Studio cannot open one", () => {
+    shell.release();
+    shell = framePageInShell(false);
+    failed("acct-1", CODEX_REFUSAL, "codex_plugin_install_refused");
+
+    const page = mountPage();
+
+    expect(page.querySelector(".message-list-create-failed .failure-state-message")).not.toBeNull();
+    expect(page.querySelector(".report-bug")).toBeNull();
   });
 });
 
