@@ -95,12 +95,13 @@ export interface WindowAttrs {
   /** Whether the shield covers the content: every window while a menu or the launcher is open, and on a touch
    *  client every unfocused window. */
   readonly isShielded: boolean;
-  /** Whether the app behind the window is stopped and nothing brings it back on a request (a row the workspace
-   *  cannot start: no supervised program, critical, or inside a critical app's program): its page is replaced by
-   *  the stopped placeholder. A stoppable app's window keeps its page, which the shell's parker answers with a
-   *  loading page until the app is up. */
-  readonly isStopped: boolean;
-  /** What a failure state in the window asks its remedies through (the store's ``failureConnection``). */
+  /** What the window shows in place of its page while the app behind it is stopped and nothing brings it back on a
+   *  request (a row the workspace cannot start: no supervised program, critical, or inside a critical app's
+   *  program), with the next step the workspace has (the store's ``stoppedFailureState``); null otherwise. A
+   *  stoppable app's window keeps its page, which the shell's parker answers with a loading page until the app is
+   *  up. */
+  readonly stopped: PageFailureState | null;
+  /** What a failure state in the window asks its remedies through (the store's ``windowFailureConnection``). */
   readonly failureConnection: FailureConnection;
   /** What the window says in place of a page it can never show when its app couldn't be found (the app list has
    *  landed without it; the store's ``goneAppFailure``), with Close window; null otherwise. */
@@ -115,23 +116,8 @@ export interface WindowAttrs {
   readonly chrome: ThemeChrome;
 }
 
-/** What a window shows in place of its page while the app behind it is stopped and the workspace cannot bring
- *  it back on a request. */
-export function stoppedPlaceholder(app: AppRecord | undefined): m.Vnode {
-  const label = app?.display_name ?? "This app";
-  const detail = app !== undefined && app.program !== "" ? "stopped" : "not running (managed outside the workspace)";
-  return m(
-    "div",
-    { "data-stopped-app": "", class: "flex h-full w-full flex-col items-center justify-center gap-3 bg-surface" },
-    [
-      m("div", { class: "type-title text-content" }, label),
-      m("div", { class: "type-body text-content-subtlest" }, detail),
-    ],
-  );
-}
-
-/** What a window shows in place of a page it cannot show (its app couldn't be found): the shared failure state, with
- *  the window's way out and the remedies, marked ``data-<marker>``. */
+/** What a window shows in place of a page it cannot show (its app is stopped, or couldn't be found): the shared
+ *  failure state, with the window's way out and the remedies, marked ``data-<marker>``. */
 export function windowPlaceholder(marker: string, state: PageFailureState, connection: FailureConnection): m.Vnode {
   return m(
     "div",
@@ -203,7 +189,7 @@ export function Window(): m.Component<WindowAttrs> {
   return {
     view(vnode) {
       const attrs = vnode.attrs;
-      const { window, app, title, rect, state, stackIndex, isFocused, isTouch, isStopped, gone } = attrs;
+      const { window, app, title, rect, state, stackIndex, isFocused, isTouch, stopped, gone } = attrs;
       const isFullscreen = state === "FULLSCREEN";
       const isResizable = !isTouch && !isFullscreen;
       return m(
@@ -268,7 +254,7 @@ export function Window(): m.Component<WindowAttrs> {
                   class: "window-content relative min-h-0 flex-1 [&>*]:pointer-events-auto",
                 },
                 [
-                  isStopped ? stoppedPlaceholder(app) : null,
+                  stopped === null ? null : windowPlaceholder("stopped-app", stopped, attrs.failureConnection),
                   gone === null
                     ? null
                     : windowPlaceholder(

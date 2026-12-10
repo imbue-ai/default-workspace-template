@@ -27,7 +27,7 @@ function render(overrides: Partial<WindowAttrs> = {}): HTMLElement {
     hasShare: false,
     sizeMenuTrigger: {},
     isShielded: false,
-    isStopped: false,
+    stopped: null,
     failureConnection: recordingFailureConnection(),
     gone: null,
     immersive: null,
@@ -236,17 +236,52 @@ describe("Window", () => {
     expect(unlocked.querySelector("[data-fullscreen-hint]")?.textContent).toBe("Immersive, without the keyboard lock");
   });
 
-  it("shows a placeholder, and no page, for an app the caller says is stopped", () => {
-    const element = render({ app: appRecord("docs", { is_running: false, program: "" }), isStopped: true });
-    const placeholder = element.querySelector("[data-stopped-app]") as HTMLElement;
-    expect(placeholder.textContent).toContain("Docs");
-    expect(placeholder.textContent).toContain("not running (managed outside the workspace)");
-    expect(placeholder.querySelector("button")).toBeNull();
+  it("shows the shared failure state saying a stopped app isn't running, its remedy the agent asked to start it", async () => {
+    const failureConnection = recordingFailureConnection();
+    const element = render({
+      app: appRecord("docs", { is_running: false, program: "" }),
+      stopped: {
+        failure: { message: "Docs isn't running.", details: null, isHelpOwed: true },
+        request: { whatFailed: "Docs isn't running.", details: null, instruction: "Start it again." },
+        askLabel: "Ask an agent to start it",
+      },
+      failureConnection,
+    });
+    const state = element.querySelector("[data-stopped-app] .failure-state") as HTMLElement;
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("Docs isn't running.");
+    // The agent is the remedy: no Report a bug is drawn beside it.
+    const buttons = [...state.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Ask an agent to start it"]);
+    buttons[0].click();
+    await Promise.resolve();
+    expect(failureConnection.asks).toEqual([
+      "Imbue Studio showed the user this failure: Docs isn't running.\n\nStart it again.",
+    ]);
     unmountViews();
     // A stopped app the shell wakes on a request keeps its page: the parker answers it.
     expect(
-      render({ app: appRecord("docs", { is_running: false }), isStopped: false }).querySelector("[data-stopped-app]"),
+      render({ app: appRecord("docs", { is_running: false }), stopped: null }).querySelector("[data-stopped-app]"),
     ).toBeNull();
+  });
+
+  it("offers Report a bug about a stopped app no agent can be asked about, decided as it draws", () => {
+    const stopped = { failure: { message: "Chat is not running right now.", details: null, isHelpOwed: true } };
+    const reportBug = vi.fn();
+    let canReportBug = false;
+    const failureConnection = {
+      hasShell: () => false,
+      askAgent: vi.fn(),
+      canReportBug: () => canReportBug,
+      reportBug,
+    };
+    const element = render({ app: appRecord("chat", { is_running: false }), stopped, failureConnection });
+    expect(element.querySelector("[data-stopped-app] button")).toBeNull();
+    canReportBug = true;
+    m.redraw.sync();
+    const button = element.querySelector("[data-stopped-app] button") as HTMLButtonElement;
+    expect(button.textContent).toBe("Report a bug");
+    button.click();
+    expect(reportBug).toHaveBeenCalledWith({ message: stopped.failure.message, details: null });
   });
 
   it("shows the shared failure state in place of the page of an app that couldn't be found, and drops Refresh", async () => {

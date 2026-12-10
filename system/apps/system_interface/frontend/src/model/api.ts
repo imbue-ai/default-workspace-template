@@ -56,11 +56,12 @@ export class StalePlacementsSaveError extends Error {}
 export class LaunchNotTakenError extends HttpError {}
 
 // The shell's details for a launch that failed before its app took it (``shell/launches.py``, ``shell/state.py``):
-// the app was not listening, could not be woken, or answered 503, its "not ready yet". A timeout, a dropped
-// connection, and every other answer of the app's can follow the app acting on the launch, so none of them is here.
+// the app was not listening, was woken but is still starting, or answered 503, its "not ready yet". A wake that
+// failed is no such wait, and a timeout, a dropped connection, and every other answer of the app's can follow the
+// app acting on the launch, so none of them is here.
 const APP_NOT_READY_DETAILS: readonly RegExp[] = [
   /could not be reached for the launch: .*Connection refused/,
-  /could not be brought up for the launch/,
+  /was started for the launch but did not answer in time/,
   /answered the launch with 503\b/,
 ];
 
