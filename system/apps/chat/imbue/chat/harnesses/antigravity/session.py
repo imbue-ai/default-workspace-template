@@ -16,11 +16,11 @@ from datetime import timezone
 
 from loguru import logger
 
-from imbue.chat.harnesses.antigravity.model import derived_option
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
 from imbue.chat.harnesses.antigravity.turn_state import get_turn_state
 from imbue.chat.harnesses.model import ModelOption
+from imbue.chat.harnesses.model import derived_option
 from imbue.chat.harnesses.model import match_option
 from imbue.chat.harnesses.model import read_model_identity
 from imbue.chat.harnesses.session import FileHarnessSession

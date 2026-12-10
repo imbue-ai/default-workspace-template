@@ -3338,6 +3338,24 @@ def test_a_created_agent_the_observe_stream_never_reports_is_let_go(
     assert created_id not in agent_manager._list_model_state_paths()
 
 
+def test_an_agent_the_observe_stream_listed_before_its_create_returned_keeps_its_listed_state(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A first turn that ends inside the create (a credential refused at once) is listed before the create returns."""
+    created_id = MngrAgentId()
+    _seed_creating_chat(agent_manager, ChatId(str(created_id)), "Chat 1")
+    agent_manager._handle_observe_event(
+        make_agent_state_event(_agent_details("chat-1", agent_id=created_id, state=AgentLifecycleState.WAITING))
+    )
+
+    agent_manager._run_creation(
+        ChatId(str(created_id)), str(created_id), "chat-1", ["true"], tmp_path, {}, HarnessType.CLAUDE
+    )
+
+    agent = agent_manager.get_agent_by_id(str(created_id))
+    assert agent is not None and agent.state == "WAITING"
+
+
 def test_the_observe_stream_owns_a_created_agent_once_it_reports_it(
     agent_manager: AgentManager, tmp_path: Path
 ) -> None:
