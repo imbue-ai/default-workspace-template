@@ -1,4 +1,4 @@
-"""The programs supervisord runs right now, asked over its control socket.
+"""supervisord's programs and their states, asked over its control socket.
 
 Asked directly over XML-RPC as ``supervisorctl`` itself does: starting a
 ``supervisorctl`` process each time costs about 80 ms of CPU, most of a
