@@ -68,6 +68,7 @@ from imbue.system_interface.shell.testing import write_registry
 from imbue.system_interface.shell.testing import write_rollback_point
 from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
+from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
 from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import is_e2e_browser_installed
 from imbue.system_interface.testing import is_server_answering
@@ -147,6 +148,8 @@ _COMPACT_BAR_INSET_MAX_PX = 16
 # The heights in CSS pixels a fitted window's page says its content needs: first, then after its content grows.
 _FIRST_CONTENT_HEIGHT = 180
 _GROWN_CONTENT_HEIGHT = 260
+# How much taller than its page's content a person drags a fitted window.
+_DRAGGED_EXTRA_HEIGHT = 60
 # The size, in pixels, of the window the corner-panel test's stub app declares it first opens at.
 _OPEN_WIDTH = 260
 _OPEN_HEIGHT = 220
@@ -309,6 +312,7 @@ def _running_e2e_server(
                 shell_state_directory=state_dir,
                 repo_root=repo_root,
                 agent_events_path=agent_events_path,
+                wallpaper_files_directory=repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY,
             )
             app = create_application(state)
             # Started here, inside the stubs' contexts, so the shutdown below owns it whatever fails first.
@@ -424,7 +428,7 @@ window.__navigateTo = (path) => {
   connection.location(path, titleOf(path));
 };
 window.__openPath = (path, ifPresent) => connection.openPath(path, ifPresent);
-window.__contentHeight = (height) => connection.contentHeight(height);
+window.__contentHeight = (height) => connection.contentHeight(height, document.documentElement.clientWidth);
 </script></body></html>"""
 
 # How long a terminal-like page's pty keeps the thread busy after it takes the focus, as a terminal client starting does.
@@ -913,7 +917,7 @@ def _second_client(
 def test_fresh_browser_lands_on_home_with_the_seeded_shortcut_and_registers_as_a_client(
     e2e_server: E2EServer, page: Page
 ) -> None:
-    """A fresh browser lands on the home desktop over the bundled wallpaper: the seeded shortcut sits in the first
+    """A fresh browser lands on the home desktop over the default wallpaper: the seeded shortcut sits in the first
     cell, nothing is open, the taskbar carries the launcher field and the overview button, and the shell soon
     knows the client with home as its active desktop."""
     _land(page, e2e_server)
@@ -925,11 +929,11 @@ def test_fresh_browser_lands_on_home_with_the_seeded_shortcut_and_registers_as_a
     expect(page.locator("[data-taskbar] [data-launcher-field]")).to_be_visible()
     expect(page.locator('[data-taskbar] [data-tray-widget="overview"]')).to_be_visible()
     expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible()
-    # The wallpaper is the app layout's, so it spans the taskbar too; the backdrop is clear over it.
+    # The wallpaper is the desktop's, above the taskbar, so the default's wordmark sits on its bottom edge.
     assert (
-        page.locator(".app-layout")
+        page.locator(".backdrop-area")
         .evaluate("(el) => getComputedStyle(el).backgroundImage")
-        .endswith('/wallpapers/bundled/arcs")')
+        .endswith('/_static/desktop_wallpaper.svg")')
     )
     client_id = _client_id(page)
     wait_for(
@@ -969,13 +973,13 @@ def test_the_tray_stacks_four_people_and_opens_a_persons_card_on_hover(e2e_serve
     expect(entries.last).to_have_attribute("data-tray-self", "true")
     expect(page.locator("[data-tray-agent]")).to_be_visible()
     expect(page.locator("[data-tray-share]")).to_have_count(0)
-    expect(page.locator("[data-tray-card]")).to_have_count(0)
+    expect(page.locator(".tray-card-menu")).to_have_count(0)
 
     # The row spreads under the pointer, which slides the first entry out from under it (the row's right end stays
     # put); the second hover lands on the spread row.
     entries.first.hover()
     entries.first.hover()
-    card = page.locator("[data-tray-card]")
+    card = page.locator(".tray-card-menu")
     expect(card).to_be_visible(timeout=5000)
     expect(card.locator("[data-tray-card-name]")).to_have_text(entries.first.get_attribute("aria-label") or "")
     page.mouse.move(0, 0)
@@ -1647,6 +1651,35 @@ def test_a_window_whose_app_fits_its_height_takes_the_height_its_page_says_and_k
             ),
             "the fitted frame",
         )
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content_changes(
+    tmp_path: Path, page: Page
+) -> None:
+    """A person may drag a fitted window taller than its page's content: the window keeps that height once the drag
+    ends, and fits its page again when the page says a new height at the width it measured the last one at, which
+    is its content changing."""
+    fitted = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
+    with _running_e2e_server(tmp_path, stub_window=fitted) as server:
+        _land(page, server)
+        window_id = _open_via_shortcut(page, server)
+        window = _window(page, window_id)
+        content = page.locator(f'iframe[data-live-page="{window_id}"]')
+        frame = _page_frame(page, window_id)
+        frame.evaluate("(height) => window.__contentHeight(height)", _FIRST_CONTENT_HEIGHT)
+        _wait_for_box_height(content, _FIRST_CONTENT_HEIGHT, "the fitted page")
+        fitted_box = _box(window)
+
+        top = _edge_rim(_box(window.locator('[data-resize-edge="n"]')), "n")
+        _drag(page, top, (top[0], top[1] - _DRAGGED_EXTRA_HEIGHT))
+
+        dragged = _box(window)
+        _assert_close(dragged["height"], fitted_box["height"] + _DRAGGED_EXTRA_HEIGHT, "the dragged height")
+        frame.evaluate("(height) => window.__contentHeight(height)", _GROWN_CONTENT_HEIGHT)
+        _wait_for_box_height(content, _GROWN_CONTENT_HEIGHT, "the page fitted again once its content grew")
+        refitted = _box(window)
+        _assert_close(refitted["y"] + refitted["height"], dragged["y"] + dragged["height"], "the bottom edge")
 
 
 def _is_corner_panel_frame(frame: dict[str, float], backdrop: FloatRect) -> bool:
@@ -2595,15 +2628,18 @@ def test_the_overview_reorders_the_viewers_desktops_and_the_backdrop_menu_change
     page.keyboard.press("Escape")
     expect(overview).to_have_count(0)
 
+    wallpaper_files = e2e_server.repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY
+    wallpaper_files.mkdir(parents=True, exist_ok=True)
+    (wallpaper_files / "harbour.png").write_bytes(b"png")
     page.locator(".shortcut-grid").click(button="right", position={"x": 400, "y": 300})
     page.locator('[data-menu-row="change-wallpaper"]').click()
     chooser = page.locator(f'[data-wallpaper-chooser="{created["id"]}"]')
     expect(chooser).to_be_visible(timeout=5000)
-    chooser.locator('[data-wallpaper="bundled:arcs"]').click()
+    chooser.locator('[data-wallpaper="file:harbour"]').click()
     chooser.locator(".wallpaper-chooser-save").click()
     expect(chooser).to_be_hidden(timeout=5000)
     wait_for(
-        lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "bundled", "name": "arcs"},
+        lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "file", "name": "harbour"},
         timeout=10.0,
         poll_interval=0.1,
         error_message="the wallpaper never landed",
@@ -3840,10 +3876,10 @@ def test_a_persons_card_lists_their_desktops_and_a_click_views_one_with_the_chro
         entry = page.locator('[data-tray-person="user:user-alice"]')
         expect(entry).to_be_visible(timeout=15000)
         entry.hover()
-        card = page.locator("[data-tray-card]")
+        card = page.locator(".tray-card-menu")
         expect(card).to_be_visible(timeout=5000)
-        expect(card.locator("[data-tray-card-desktops]")).to_contain_text("desktops")
-        card.locator('[data-tray-card-desktop="alice"]').click()
+        expect(card.locator('[data-menu-part="section"]')).to_contain_text("desktops")
+        card.locator('[data-menu-row="desktop:alice"] button').click()
         _expect_on_desktop(page, "alice")
         expect(page.locator("[data-overview]")).to_have_count(0)
         expect(page.locator('[data-tray-widget="overview"]')).to_have_count(0)

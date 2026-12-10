@@ -32,10 +32,10 @@ export function lazyViewer<Attrs>(
         if (viewer !== null) return m(viewer, attrs as Attrs & m.CommonAttributes<Attrs, unknown>);
         return m(
           "div",
-          { class: "flex h-full items-center justify-center bg-page p-6 text-center" },
+          { class: "flex h-full items-center justify-center bg-surface p-6 text-center" },
           error === null
             ? m("div.spinner")
-            : m("div", { class: "type-body text-danger" }, `Couldn't load ${name}: ${error}`),
+            : m("div", { class: "type-body text-content-danger" }, `Couldn't load ${name}: ${error}`),
         );
       },
     };

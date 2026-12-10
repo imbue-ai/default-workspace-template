@@ -67,13 +67,22 @@ describe("ThemeChooserDialog", () => {
     expect(card().querySelector("[data-theme-preview-hint]")?.textContent).toBe(THEME_PREVIEW_ELSEWHERE_HINT);
   });
 
-  it("lists the workspace default by the theme it is, and a theme that fails its checks as unavailable", () => {
-    render({
+  it("lists the workspace default once, marked and picked for a desktop on it, and a broken theme as unavailable", async () => {
+    const attrs = render({
       themes: { ...themeCatalog(themeRecord("mac-classic", { name: "Classic Mac" })), default: "mac-classic" },
     });
-    const defaultTile = card().querySelector('[data-theme="workspace-default"]') as HTMLButtonElement;
-    expect(defaultTile.textContent).toContain("Workspace default (Classic Mac)");
+    const defaultTiles = card().querySelectorAll('[data-theme="mac-classic"]');
+    expect(defaultTiles).toHaveLength(1);
+    const defaultTile = defaultTiles[0] as HTMLButtonElement;
+    expect(defaultTile.hasAttribute("data-workspace-default-theme")).toBe(true);
+    expect(defaultTile.textContent).toBe("Classic MacDefault");
     expect(defaultTile.getAttribute("aria-pressed")).toBe("true");
+    expect(card().querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
+    defaultTile.click();
+    (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
+    await settled();
+    expect(attrs.onSave).toHaveBeenCalledWith({ theme: null, isWorkspaceDefault: false });
+    unmountViews();
     const brokenAttrs = render({
       themes: themeCatalog(themeRecord("broken", { available: false, problems: ["no icons"] })),
     });

@@ -243,9 +243,9 @@ describe("the tool chip row", () => {
     setBlockExpanded("chip:c1", false);
     setBlockExpanded("chip:c2", false);
     mount([chip(read), chip(exec)], [result({ tool_call_id: "c2", is_error: true })]);
-    expect(chipButtons()[0].className).toContain("text-faint");
-    expect(chipButtons()[1].className).toContain("text-faint");
-    expect(chipButtons()[1].className).not.toContain("text-danger");
+    expect(chipButtons()[0].className).toContain("text-content-subtlest");
+    expect(chipButtons()[1].className).toContain("text-content-subtlest");
+    expect(chipButtons()[1].className).not.toContain("text-content-danger");
   });
 });
 
@@ -661,6 +661,37 @@ describe("the input a panel shows", () => {
     // twice.
     expect(root.querySelector(".tool-call-input .tool-call-verb")).toBeNull();
     setBlockExpanded("chip:pv-2", false);
+  });
+
+  it("leads a call that was refused or failed with no output with no verb, since it may not have run", () => {
+    const sleep: ToolCall = {
+      tool_call_id: "pv-3",
+      tool_name: "Shell",
+      input_chars: 60,
+      action_verb: "ran",
+      action_target: "sleep 20",
+      action_note: "slow foreground sleep",
+    };
+    mockDetailState.mockReturnValue({
+      state: "loaded",
+      detail: {
+        inputs_by_tool_call_id: {
+          "pv-3": JSON.stringify({ command: "sleep 20", description: "slow foreground sleep" }),
+        },
+        output: "Blocked by a workspace guard: Do not wait with a foreground `sleep`.",
+        thinking: null,
+      },
+    });
+    const refused = result({ tool_call_id: "pv-3", is_error: true, output_chars: 69 });
+
+    setBlockExpanded("chip:pv-3", true);
+    mount([chip(sleep)], [refused]);
+    expect(root.querySelector(".tool-call-input")?.textContent).toBe("sleep 20");
+    expect(root.querySelector(".tool-call-input .tool-call-verb")).toBeNull();
+    // A call that failed with an error of its own ran, and still says so.
+    mount([chip(sleep)], [{ ...refused, error_snippet: "Exit code 1" }]);
+    expect(root.querySelector(".tool-call-input .tool-call-verb")?.textContent).toBe("ran");
+    setBlockExpanded("chip:pv-3", false);
   });
 
   it("renders nothing when the chip already said everything the input held", () => {

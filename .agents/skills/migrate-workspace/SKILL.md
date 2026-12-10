@@ -243,13 +243,17 @@ never lists, and a migration regularly needs:
   every one has to be decided (brought over, or named as left behind).
 - **Directories outside the checkout.** The user's own clones and worktrees
   live under their home, not under the repo, and the apps that serve from them
-  break here without them. Inventory the top-level home directories with
-  `du -sh <home>/*/ 2>/dev/null` over the SSH session (`<home>` is the
-  checkout's parent, `/home/user` on a current source), set aside the ones the
-  template owns (the checkout itself, `.mngr`, `.minds`, `.cache` and the like),
-  and bring the rest to the user as part of Step 5's inventory, with their
-  sizes, so they say which come over -- to the same paths here, which is where
-  anything that references them expects them.
+  break here without them. Inventory the top-level home directories, hidden
+  ones included, with `du -sh <home>/*/ <home>/.[!.]*/ 2>/dev/null` over the SSH
+  session (`<home>` is the checkout's parent, `/home/user` on a current source).
+  Set aside the ones the template or the harnesses own, which this workspace has
+  its own of: compare with `ls -A <home>` here (the checkout itself, `.mngr`,
+  `.minds`, `.cache`, `.claude`, `.local`, `.config` and the like). Bring the
+  rest to the user as part of Step 5's inventory, with their sizes, so they say
+  which come over -- to the same paths here, which is where anything that
+  references them expects them. A hidden directory is as likely to be the
+  user's as a visible one: a tool they set up keeps its sign-in and settings in
+  one.
 
 ## 5. Inventory and audit -- ask everything now
 
@@ -288,7 +292,9 @@ Then bring the whole picture to the user in one message:
   which account, which of them worked in a folder outside the checkout (they are
   recreated in that folder, so it has to come over first), and which agents are
   on a harness whose sessions the flow cannot enumerate, so they would come back
-  empty.
+  empty. Say how many deleted chats there are (`deleted_count`): they come over
+  as past conversations, not as chats, and any the user names comes back as a
+  chat.
 - **Billing-relevant AI decisions** (Step 8's review) and any scheduled job whose
   purpose is unclear.
 
@@ -337,6 +343,7 @@ source_repo_root: <repo_root>
 source_host_dir: <host_dir>
 source_layout: <layout>
 ssh_dest: <user>@<host>:<port>
+branch_point: $(git rev-parse HEAD)
 FRONTMATTER_EOF
 cat << 'BODY_EOF'
 ---
@@ -410,8 +417,15 @@ own update runs under `data/.state/update-apply/` (`run.json`, `schedule.json`,
 `watchdog.json`, `dispatch-attempt.json`): this workspace arms its own updates
 from those files, so a copied one would hold an update back, or start one here
 that the old workspace had scheduled. The update settings (`settings.json`) and
-the version the owner skipped (`skipped-target.json`) do come over. The script
-owns the list, so take the excludes from it:
+the version the owner skipped (`skipped-target.json`) do come over. Also left
+behind is what the old workspace's agents kept of their own runs: the scratch
+of the update and migration flows (`data/.tasks/update-self/`,
+`data/.tasks/migrate-workspace/`), whose single-flight checks would take it for
+a run in flight here, the records of the background commands its chats started
+(`data/.tasks/run-in-background/`), and every step record in `data/.tickets/`
+(`*-step-*`), the progress markers private to the chat turn that made them. The
+owner's regular tickets come over. The script owns the list, so take the
+excludes from it:
 
 ```bash
 rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
@@ -423,12 +437,34 @@ rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
 (`<data_root>` is `<repo_root>/data` on a current source and `<repo_root>/runtime`
 on a pre-declutter one.)
 
+A regular ticket still in progress may be a lease one of the old workspace's
+flows held (`updating workspace`, an `editing service ...`, a harden pass's
+`update ...` or `crystallize ...`). Its holder stayed behind, so close each one
+the copy brought: `tk close <id> "Carried over from <old name>; its holder
+stayed there."`. Leave the owner's own tickets as they are.
+
 **Accounts.** The chat app keeps one folder per signed-in provider account under
 `<home>/.minds/accounts/`; a chat's sign-in lives there, and so do a claude
 chat's transcripts, so the recreated chats need the same folders here. Bring
 them over before the agents, per "Accounts" in
-[references/agent-recreation.md](references/agent-recreation.md), and tell the
-user which account was the old workspace's default.
+[references/agent-recreation.md](references/agent-recreation.md), which also
+registers each folder with the chat app: one it has no row for is removed, chat
+history and all, the next time the chat app starts. Tell the user which account
+was the old workspace's default.
+
+**Deleted chats.** The old workspace's deleted chats are in
+`<host_dir>/preserved/` (`list-agents` counts them as `deleted_count`), each
+with its transcript. They come over whole, to the same place here, and are not
+recreated as chats: the `find-transcripts` skill reads them here as it did
+there. Never overwrite an archive already here:
+
+```bash
+rsync -a --ignore-existing -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
+    "<user>@<host>:<host_dir>/preserved/" "$MNGR_HOST_DIR/preserved/"
+```
+
+A deleted chat the user asks for by name is recreated like a live one: clear
+its `excluded_because` in the inventory you hand `recreate-agents`.
 
 **Creations.** Each app lands under `system/apps/<package>/` in the shape
 `build-app` writes today: a standalone uv project with its own lock and venv,
@@ -460,20 +496,23 @@ app, service or lib", covers an undeclared import it surfaces). The same goes fo
 user service or library the source workspace had under `system/`, which the same
 command converts.
 
-Then register each app with `app-install`, one at a time, by the case it is
-in ([references/registering-apps.md](references/registering-apps.md)): an app
-that came with a record is regenerated, an app with an `app.toml` and a
-hand-written program file is converted with `app-install migrate`, and any
-other app is registered with `app-install add`. Each command prints one JSON
-line whose `result` says what happened; quote it in your report.
+Each app gets its record, and is checked on this release, in the update's
+checks at the end of this step. An app that came with a record brings it over
+with its directory; leave what was generated for it behind (its old program
+files and the `.agents/skills/` links to its skills), since the checks
+regenerate them here. Two things about such an app go in your report:
 
-Finish with `uv run --no-sync app-install check`, which must answer
-`consistent`, and
-`supervisorctl reread && supervisorctl update`. An app that will not come up gets
-a **bounded** repair attempt (read its stderr log, fix the obvious break, retry
-once or twice); whatever is still broken becomes an explicit summary item naming
-what you tried. A background service with no app (one under
-`system/services/`) keeps its own hand-written program file, as before.
+- One whose record says it was installed from someone else's repository
+  (`origin = "installed"`) runs here as it did, but cannot be updated from its
+  publisher: the history that connects it to that repository did not come
+  over. Removing it (`uv run --no-sync app-install uninstall <name>`, which
+  keeps its data) and adding it again with the `install-app` skill restores
+  that.
+- The old workspace's repositories its record names (`dev_repo_url`,
+  `published_repo_url`) are still the user's, so leave them: the app's history
+  here starts here, so with GitHub sync on, the push to the old dev repository
+  is refused (`push_refused` in `github-sync status`) and nothing there is
+  overwritten. Which workspace keeps that repository is the user's call.
 
 **Skills.** Rewrite the mechanical references, then **read each rewritten skill
 end to end** to confirm it still means what it meant:
@@ -554,7 +593,32 @@ workspace's `docs/VERSION_HISTORY.md` -- append-only, existing lines copied
 through verbatim -- so published and adopted history survives. Do **not** carry
 the old `## Workspace` lines: those record where the *old* workspace came from.
 
-Commit on `mngr/migrate-workspace` and report `done`.
+**The update's checks.** Once everything above has come over and is
+committed, run an update's checks over the migrated creations, as an update
+runs them over a workspace's own: the impact analysis, every app converted to
+a record, the suites, the isolated boots, customization survival and the
+review gates. Write their inputs first:
+
+```bash
+CHECKS_DIR=data/.tasks/migrate-workspace/update-checks
+mkdir -p "$CHECKS_DIR"
+{
+    echo "TARGET_REF=$(git describe --tags --abbrev=0 --match 'minds-v*' HEAD)"
+    echo "SOURCE_REF=$(ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no <user>@<host> \
+        "git -C <repo_root> describe --tags --abbrev=0 --match 'minds-v*'")"
+    echo "BRANCH_POINT=<branch_point>"
+} > "$CHECKS_DIR/inputs.env"
+```
+
+(`<branch_point>` is the task file's: the commit this branch started from.)
+
+Then follow the `update-self` skill, which has a way in for checking a
+migration, with that `CHECKS_DIR`. What it hands back goes in your report:
+its findings in an update report's sections, each app it could not convert as
+a `question` (never a summary item), and its "what's new" digest.
+
+Commit on `mngr/migrate-workspace` and report `done`, with what the checks
+found.
 
 ## 8. Handle the report, then verify
 
@@ -567,11 +631,16 @@ report, re-arm. On `stuck` or a dead-worker timeout, follow
 `.agents/shared/references/lead-proxy/worker-failure.md` -- nothing has been
 applied here, and the source is untouched either way.
 
-On `done`, merge the branch, then work the checklist. Each item is a check, not
-an assumption:
+On `done`, merge the branch and have supervisord load the program files it
+brought (`supervisorctl reread && supervisorctl update`): the worker generated
+them in its worktree, where nothing runs. Then work the checklist. Each item is
+a check, not an assumption:
 
 - **Every migrated app opens and shows the user's own data** -- not an empty
-  state. Open it and look.
+  state. Open it and look. An app that will not come up gets a **bounded**
+  repair attempt (read its stderr log, fix the obvious break, retry once or
+  twice); whatever is still broken becomes an explicit summary item naming
+  what you tried.
 - **Every migrated skill is recorded against the skill checks, then loads**:
   `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py --stamp` adds an
   exemption to each skill that fails one and changes nothing else (commit the result;
@@ -580,6 +649,10 @@ an assumption:
   prints `ok` for each.
 - **The data is present** at its new locations, including the secrets file that
   was supposed to come over.
+- **Every user-created dependent of a global-dependency bump works live.** The
+  worker's impact analysis names each one it could not exercise in its
+  worktree (a toolchain the move to this release upgraded); run it here, and
+  fix what broke as an update's lead does after its apply.
 - **Every recreated tab renders its history**, on the account the chat ran on
   (the chat app shows it; a chat on the wrong account was recreated before its
   account folder arrived).
@@ -622,9 +695,13 @@ the user the same thing in plain language:
 mkdir -p data/documents && $EDITOR data/documents/migration-summary.md   # or just write the file
 ```
 
-It names three things: **what came over**, **what needs attention and why** (each
-unresolved app, each rebuild-only setting, each unmerged branch, and whether this
-workspace's backups are on), and **what was deliberately excluded by design** --
+It names four things: **what came over**, **what's new** to the user's work in
+the release it moved to (the update checks' "what's new" digest, and each app
+setting a conversion dropped, such as an app that was switched off and now runs
+while its window is open), **what needs attention and why** (each app the checks
+left a follow-up, each rebuild-only setting, each unmerged branch, and whether
+this workspace's backups are on), and **what was deliberately excluded by
+design** --
 the backup and tunnel secrets, the old workspace's published share and its
 grantees (this workspace is shared, and admits people, from its own Share
 panel), the old workspace's services agent, and the template machinery, each
