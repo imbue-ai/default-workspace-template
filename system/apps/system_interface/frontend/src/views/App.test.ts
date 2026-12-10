@@ -178,7 +178,7 @@ describe("the startup read", () => {
   it("shows a spinner in the backdrop until it answers", async () => {
     const answer = await mountBeforeTheRead(null);
     expect(document.querySelector("[data-boot-spinner]")).not.toBeNull();
-    expect(document.querySelector("[data-boot-failure]")).toBeNull();
+    expect(document.querySelector("[data-boot-notice]")).toBeNull();
     // The socket's desktops arriving first land nothing, so the spinner stays.
     socket.deliver().onDesktopsUpdated(api.desktops);
     m.redraw.sync();
@@ -190,23 +190,24 @@ describe("the startup read", () => {
     expect(store.getState().activeDesktopId).toBe("home");
   });
 
-  it("shows the spinner beside its line, with no button, while nothing answers it, and lands once a try does", async () => {
+  it("shows the spinner over the shared failure state, with no button, while nothing answers it, and lands once a try does", async () => {
     await mountBeforeTheRead(
       new HttpError(readFailure({ status: 504, body: null, rawText: "Gateway Timeout", requestKind: "read" })),
     );
-    const failure = document.querySelector("[data-boot-failure]") as HTMLElement;
-    expect(failure.querySelector("[data-boot-spinner]")).not.toBeNull();
-    expect(failure.querySelector(".boot-failure-line-message")?.textContent).toBe(
-      "The workspace didn't answer. Still trying\u2026",
+    const notice = document.querySelector("[data-boot-notice]") as HTMLElement;
+    expect(notice.querySelector("[data-boot-spinner]")).not.toBeNull();
+    expect(notice.querySelector(".failure-state-message")?.textContent).toBe(
+      "The workspace is not responding right now. Trying again\u2026",
     );
-    expect(failure.querySelectorAll(".boot-failure-line-action")).toHaveLength(0);
+    expect(notice.querySelector(".see-details pre")?.textContent).toBe("HTTP 504\nGateway Timeout");
+    expect(notice.querySelectorAll("button")).toHaveLength(0);
 
     // The socket connecting is the workspace answering again: the read is tried at once.
     api.refusal = null;
     socket.deliver().onConnected();
     await settle();
     m.redraw.sync();
-    expect(document.querySelector("[data-boot-failure]")).toBeNull();
+    expect(document.querySelector("[data-boot-notice]")).toBeNull();
     expect(store.getState().activeDesktopId).toBe("home");
   });
 });
@@ -1707,7 +1708,7 @@ describe("the switch to the phone layout", () => {
     mountView(() =>
       m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
-    expect(document.querySelector("[data-boot-failure]")).not.toBeNull();
+    expect(document.querySelector("[data-boot-notice]")).not.toBeNull();
     expect(document.querySelector("[data-phone-home-grid]")).toBeNull();
   });
 

@@ -354,15 +354,11 @@ describe("bootstrap", () => {
     const store = makeStore();
     await store.start(NO_LINK);
     const reads = (): number => api.calls.filter((call) => call === "fetchInventory").length;
-    // A spinner and "Still trying…", the reason behind See details, and no button: the retry is the timer's.
+    // "Trying again…", the reason behind See details, owing nothing yet: the retry is the timer's.
     expect(store.getBootFailure()).toEqual({
-      notice: {
-        message: "The workspace didn't answer. Still trying\u2026",
-        details: "HTTP 502\nBackend connection lost",
-        isHelpOwed: false,
-        isBugReportOffered: false,
-        actions: [],
-      },
+      message: "The workspace is not responding right now. Trying again\u2026",
+      details: "HTTP 502\nBackend connection lost",
+      isHelpOwed: false,
     });
     expect(reads()).toBe(1);
 
@@ -378,12 +374,11 @@ describe("bootstrap", () => {
       elapsed += wait;
     }
     expect(elapsed).toBeLessThan(BOOT_REPORT_AFTER_MS);
-    expect(store.getBootFailure()?.notice.isBugReportOffered).toBe(false);
-    // After about a minute of it, the line owes a way out, and nothing answers an ask either: Report a bug.
+    expect(store.getBootFailure()?.isHelpOwed).toBe(false);
+    // After about a minute of it, the notice owes a way out (Report a bug, no agent being reachable).
     vi.advanceTimersByTime(BOOT_REPORT_AFTER_MS - elapsed);
     await settle();
-    expect(store.getBootFailure()?.notice.isBugReportOffered).toBe(true);
-    expect(store.getBootFailure()?.notice.actions).toEqual([]);
+    expect(store.getBootFailure()?.isHelpOwed).toBe(true);
 
     api.refusal = null;
     vi.advanceTimersByTime(BOOT_RETRY_CAP_MS);

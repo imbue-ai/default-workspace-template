@@ -325,14 +325,15 @@ export const OTHER_WORKSPACE_LINK_NOTICE = "That link belongs to another workspa
 export const SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE =
   "It opened on your desktop. Reopen the main Imbue Studio window to see it.";
 
-/** What the startup read's line says while nothing has answered it and it is being tried again. */
-export const BOOT_STILL_TRYING_SENTENCE = "The workspace didn't answer. Still trying\u2026";
+/** What the page says while nothing has answered its startup reads (which client it is, then the desktops and apps)
+ *  and they are being tried again on a timer. */
+export const BOOT_NOT_RESPONDING_SENTENCE = "The workspace is not responding right now. Trying again\u2026";
 
 /** The first wait before the startup read is tried again after nothing answered it, and the longest it grows to. */
 export const BOOT_RETRY_FIRST_MS = 2_000;
 export const BOOT_RETRY_CAP_MS = 15_000;
 
-/** How long the startup read goes unanswered before its line offers "Report a bug": a wait with no end owes a way
+/** How long the startup read goes unanswered before its notice offers "Report a bug": a wait with no end owes a way
  *  out. */
 export const BOOT_REPORT_AFTER_MS = 60_000;
 
@@ -405,12 +406,6 @@ interface AskedFor {
   /** A refusal with its reason leaves the person unable to do what they meant to, so it owes an agent though the
    *  refusal does not say so. */
   readonly isStuck?: boolean;
-}
-
-/** Why the startup read has not answered, as the backdrop shows it beside its spinner: nothing answered it, and it is
- *  being tried again. */
-export interface BootFailure {
-  readonly notice: FailureNotice;
 }
 
 /** How a launch's failure is told: what failed, as a sentence stem for ``failureSentence`` (by default that the app
@@ -1191,22 +1186,14 @@ export class DesktopStore {
     return this.isBooted;
   }
 
-  /** Why the startup read of the desktops and apps has not answered, while no read has and nothing answered it (it is
-   *  being tried again: "Still trying…", and "Report a bug" once that has gone on for a while, a wait with no end
-   *  owing a way out); null before the first answer and once a read has answered. */
-  getBootFailure(): BootFailure | null {
+  /** Why the startup read of the desktops and apps has not answered, while no read has and nothing answered it: it
+   *  is being tried again, and owes help (a way out, "Report a bug") once that has gone on for a while; null before
+   *  the first answer and once a read has answered. */
+  getBootFailure(): ShownFailure | null {
     const failure = this.bootFailure;
     if (failure === null) return null;
     const isLong = this.bootUnansweredSince !== null && Date.now() - this.bootUnansweredSince >= BOOT_REPORT_AFTER_MS;
-    return {
-      notice: {
-        message: BOOT_STILL_TRYING_SENTENCE,
-        details: failure.details,
-        isHelpOwed: isLong,
-        isBugReportOffered: isLong,
-        actions: [],
-      },
-    };
+    return { message: BOOT_NOT_RESPONDING_SENTENCE, details: failure.details, isHelpOwed: isLong };
   }
 
   /** Whether this window is viewing somebody else's desktop, in which case the change named by ``action`` is

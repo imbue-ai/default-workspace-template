@@ -840,8 +840,8 @@ agents are asked through, Chat on a stock workspace), or no app that takes one
 is known (the workspace has none, or the app list has not loaded). It is
 offered whenever the Imbue Studio chrome says it opens one, decided as the
 toast draws, and the report it opens carries the toast's sentence and details
-(`minds:open-help {errorDetails}`); a failure told in place (the backdrop, the
-shared failure state below) does the same, and so does a
+(`minds:open-help {errorDetails}`); the shared failure state below does the
+same, and so does a
 page's `shell:report-bug` with the failure the page sent. Only built-in apps
 (`system = true` in `app.toml`) get it: a user's own app's page is told
 `canReportBug: false` and its `shell:report-bug` is dropped, and a note about a
@@ -865,6 +865,12 @@ its place instead: a window whose app couldn't be found (with Close window),
 the keyboard shortcuts or the avatar designs that couldn't be read, and the
 theme gallery page (each with Try again). Its remedies ask through the store's
 `failureConnection`, in the main chat, a refused ask toasted as a page's is.
+Until the page's startup reads answer (which client it is, then the desktops
+and apps) it shows a spinner, and once one went unanswered and is tried again
+on a timer, "The workspace is not responding right now. Trying again…" under
+it, in the same failure state, with "Report a bug" after a minute where the
+chrome opens one (`views/BootNotice.ts`); no agent is offered, the ask going
+through the workspace that is not answering.
 
 ### The phone layout
 

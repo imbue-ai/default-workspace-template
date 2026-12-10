@@ -29,7 +29,7 @@ import type { DesktopStore } from "../../store/DesktopStore";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { UpdateNoticeBanner } from "../UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "../UpdateStalenessBanner";
-import { BootFailureNotice, bootSpinner } from "../FailureLine";
+import { bootNotice, bootSpinner } from "../BootNotice";
 import { stoppedPlaceholder, windowPlaceholder } from "../Window";
 import { isAppShareable, MENU_MIN_WIDTH, openShareSettings, phoneWindowMenuRows } from "../WindowMenu";
 import { HomeGrid } from "./HomeGrid";
@@ -287,8 +287,8 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
               bootFailure !== null
                 ? m(
                     "div",
-                    { class: "absolute inset-0 flex items-center justify-center" },
-                    m(BootFailureNotice, { failure: bootFailure, onReportBug: store.reportBugAction() }),
+                    { class: "absolute inset-0 flex items-center justify-center bg-surface" },
+                    bootNotice(bootFailure, store.failureConnection),
                   )
                 : !store.hasBootAnswered()
                   ? m("div", { class: "absolute inset-0 flex items-center justify-center bg-surface" }, bootSpinner())

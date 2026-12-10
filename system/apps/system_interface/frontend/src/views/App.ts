@@ -92,7 +92,7 @@ import type { DesktopStore } from "../store/DesktopStore";
 import type { TourController } from "../model/tour";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog, designOwnDisabledReason } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
-import { BootFailureNotice, bootSpinner } from "./FailureLine";
+import { bootNotice, bootSpinner } from "./BootNotice";
 import type { BackdropLetterbox } from "./Backdrop";
 import { THEME_DESIGN_PROMPT, THEME_PREVIEW_APP, ThemeChooserDialog } from "./ThemeChooserDialog";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
@@ -1303,7 +1303,7 @@ export function App(): m.Component<AppAttrs> {
       "div",
       { class: "flex h-full items-center justify-center type-body text-content-subtlest" },
       bootFailure !== null
-        ? m(BootFailureNotice, { failure: bootFailure, onReportBug: current.reportBugAction() })
+        ? bootNotice(bootFailure, current.failureConnection)
         : current.hasBootAnswered()
           ? "No desktop yet."
           : bootSpinner(),
