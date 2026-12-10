@@ -16,6 +16,7 @@ from workspace_update_control.testing import (
     listed_agent,
     update_settings_document,
 )
+from workspace_update_control.tick_gate import TickGateStamp
 
 _LIBRARY_SOURCE = Path(__file__).resolve().parents[1]
 _ENTRY_FILE = (
@@ -206,8 +207,8 @@ def test_the_cron_line_skips_the_tick_the_gate_finds_nothing_for_and_runs_it_onc
     assert [revival[:2] for revival in _revivals(staged)] == [[lead_id, "-m"]]
 
 
-def _stamp_of_a_tick(staged: StagedUpdateWorkspace) -> tuple[float, float, str]:
-    """Run one tick in this process; ``(ticked_at, due_at, the snapshot's lines)`` of the stamp it leaves."""
+def _stamp_of_a_tick(staged: StagedUpdateWorkspace) -> TickGateStamp:
+    """Run one tick in this process; the stamp it leaves."""
     tick.main()
     stamp = staged.read_tick_gate_stamp()
     assert stamp is not None

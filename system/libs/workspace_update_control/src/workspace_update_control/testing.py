@@ -37,6 +37,7 @@ from workspace_update_control.stub_programs_testing import (
     STUB_TOOL_SOURCE,
 )
 from workspace_update_control.tick_gate import (
+    TickGateStamp,
     parse_stamp,
     render_stamp,
     snapshot_watched,
@@ -290,8 +291,8 @@ class StagedUpdateWorkspace(NamedTuple):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(render_stamp(ticked_at, due_at, snapshot_watched()))
 
-    def read_tick_gate_stamp(self) -> tuple[float, float, str] | None:
-        """``(ticked_at, due_at, the snapshot's lines)`` of the stamp; None when there is none."""
+    def read_tick_gate_stamp(self) -> TickGateStamp | None:
+        """The tick gate's stamp; None when there is none."""
         path = self.root / TICK_GATE_STAMP_PATH
         return parse_stamp(path.read_text()) if path.exists() else None
 

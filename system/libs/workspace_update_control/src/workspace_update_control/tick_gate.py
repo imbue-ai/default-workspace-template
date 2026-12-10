@@ -92,14 +92,26 @@ def render_stamp(ticked_at: float, due_at: float, snapshot: list[WatchedEntry]) 
     return "%r %r\n%s" % (ticked_at, due_at, _render_snapshot(snapshot))
 
 
-def parse_stamp(text: str) -> tuple[float, float, str] | None:
-    """``(ticked_at, due_at, the snapshot's lines)`` of a stamp's text; None for text that is not a stamp."""
+class TickGateStamp(NamedTuple):
+    """What a stamp says: when its tick began, when its next minute is due, and the snapshot's lines."""
+
+    ticked_at: float
+    due_at: float
+    snapshot_lines: str
+
+
+def parse_stamp(text: str) -> TickGateStamp | None:
+    """The stamp a stamp's text holds; None for text that is not a stamp."""
     head, _, snapshot_lines = text.partition("\n")
     times = head.split(" ")
     if len(times) != 2:
         return None
     try:
-        return float(times[0]), float(times[1]), snapshot_lines
+        return TickGateStamp(
+            ticked_at=float(times[0]),
+            due_at=float(times[1]),
+            snapshot_lines=snapshot_lines,
+        )
     except ValueError:
         return None
 
@@ -114,11 +126,10 @@ def is_tick_needed(now: float) -> bool:
         return True
     if stamp is None:
         return True
-    ticked_at, due_at, snapshot_lines = stamp
     # A clock that went back puts the stamp's own minute in the future, and the tick reads the files again.
-    if not ticked_at <= now < due_at - _CRON_PERIOD_SECONDS:
+    if not stamp.ticked_at <= now < stamp.due_at - _CRON_PERIOD_SECONDS:
         return True
-    return snapshot_lines != _render_snapshot(snapshot_watched())
+    return stamp.snapshot_lines != _render_snapshot(snapshot_watched())
 
 
 def main() -> int:
