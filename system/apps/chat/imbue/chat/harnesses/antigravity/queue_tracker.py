@@ -458,9 +458,8 @@ class AntigravityQueueTracker:
             return True
 
     def clear(self) -> None:
-        """Drop everything. Only for a session that no longer exists."""
+        """Drop every held entry. Only for a session that no longer exists; returned entries stay for a page."""
         with self._lock:
-            self._returned.clear()
             self._queued.clear()
             self._sending_ids.clear()
             self._pending_send.clear()
@@ -486,11 +485,9 @@ class AntigravityQueueTracker:
             return self._snapshot_locked()
 
     def concatenated_block(self) -> str:
-        """Every entry not delivered, returned ones first: what a restart hands back for the composer."""
+        """The held entries as one block, returned ones excluded: what a restart drain resends."""
         with self._lock:
-            return "\n".join(
-                part for part in (self._returned.concatenated_block(), self._queued.concatenated_block()) if part
-            )
+            return self._queued.concatenated_block()
 
     def take_returned(self) -> str:
         """Remove and return the returned entries as one block, for a page's composer ('' = none)."""

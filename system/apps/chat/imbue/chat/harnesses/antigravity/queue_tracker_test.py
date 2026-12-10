@@ -257,6 +257,21 @@ def test_stop_takes_the_returned_entries_back_first(tmp_path: Path) -> None:
     assert tracker.snapshot() == []
 
 
+def test_a_restart_drain_captures_and_clears_only_the_held_entries(tmp_path: Path) -> None:
+    """A restart drain resends the block it captures, so a message returned for an ended process stays for a page."""
+    tracker = _tracker(tmp_path, token="session-1")
+    tracker.enqueue("for the ended session", "t0")
+    tracker.set_session("session-2")
+    tracker.enqueue("for this session", "t1")
+
+    assert tracker.concatenated_block() == "for this session"
+    tracker.clear()
+
+    assert _contents(tracker) == []
+    assert _returned(tracker) == ["for the ended session"]
+    assert _returned(_tracker(tmp_path, token="session-3")) == ["for the ended session"]
+
+
 def test_set_session_to_the_same_token_is_a_no_op(tmp_path: Path) -> None:
     tracker = _tracker(tmp_path, token="session-1")
     tracker.enqueue("beep", "t0")
