@@ -40,8 +40,6 @@
  * shell.
  */
 
-import { FRAME_FOCUS_REQUEST } from "./terminalFocus";
-
 /** Shell to app: sent after every `load` of the frame; says which window, desktop, path, and client this page is in. */
 export const SHELL_HANDSHAKE = "shell:handshake";
 /** Shell to app: the window became visible in this client. */
@@ -60,6 +58,9 @@ export const SHELL_THEME = "shell:theme";
 export const SHELL_KEYBINDINGS_CHANGED = "shell:keybindings-changed";
 /** Shell to app: the window's path changed elsewhere; the page should show that path in place. */
 export const SHELL_NAVIGATE = "shell:navigate";
+/** Shell to app: the shell raised this page's window and asks it to take the keyboard (posted by `terminalFocus.ts`,
+ *  and a terminal's wrapper passes it on to its pty). */
+export const FRAME_FOCUS_REQUEST = "ttyd-focus";
 /** App to shell: what this page can do, sent once on connect. */
 export const SHELL_CAPABILITIES = "shell:capabilities";
 /** App to shell: the page received focus; the shell raises its window. */

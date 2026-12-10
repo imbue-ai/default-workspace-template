@@ -24,13 +24,13 @@ import {
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_KEYBINDINGS_CHANGED,
   SHELL_THEME,
+  FRAME_FOCUS_REQUEST,
   ShellContractError,
   coachCardPlaceOf,
   connectToShell,
   followShellTheme,
 } from "./app_contract";
 import type { ShellConnection } from "./app_contract";
-import { FRAME_FOCUS_REQUEST } from "./terminalFocus";
 
 const HANDSHAKE = {
   type: SHELL_HANDSHAKE,

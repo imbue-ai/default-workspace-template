@@ -1,1 +1,1 @@
-The shared app contract's `connectToShell` takes an `onFocusRequest` handler, called when the shell raises the page's window and asks it to take the keyboard (the request `terminalFocus.ts` posts, now exported as `FRAME_FOCUS_REQUEST`).
+The shared app contract's `connectToShell` takes an `onFocusRequest` handler, called when the shell raises the page's window and asks it to take the keyboard (the request `terminalFocus.ts` posts, now exported by the contract as `FRAME_FOCUS_REQUEST`).
