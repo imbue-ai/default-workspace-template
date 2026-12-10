@@ -553,8 +553,8 @@ export class DesktopStore {
    *  its chrome is drawn (``noteWindowChromeHeight``). */
   private readonly contentSizeByWindowId = new Map<string, PixelSize>();
   private readonly chromeHeightByWindowId = new Map<string, number>();
-  /** The fitted windows whose height a person set, by resizing them or picking a size from the size menu: drawn at
-   *  their frame's height until their page's content changes or the shell places them afresh. */
+  /** The fitted windows whose height a person set (``keepHeightSetByHand``): drawn at their frame's height until
+   *  their page's content changes or the shell places them afresh. */
   private readonly heightsSetByHand = new Set<string>();
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
@@ -2202,8 +2202,7 @@ export class DesktopStore {
     this.notifyListeners();
   }
 
-  /** A person set a window's height, by resizing it or picking a size from the size menu: a window whose app fits it
-   *  to its page is drawn at its frame's height from then on. */
+  /** A person chose a window's height: one whose app fits it to its page is drawn at its frame's height from now. */
   private keepHeightSetByHand(windowId: string): void {
     if (windowSettingsOf(this.state, windowId).fits_content_height) this.heightsSetByHand.add(windowId);
   }
