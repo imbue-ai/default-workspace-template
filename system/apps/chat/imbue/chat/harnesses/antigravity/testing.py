@@ -11,9 +11,20 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
+import threading
+from collections.abc import Sequence
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.harnesses.antigravity.account_binding import get_agent_account_home
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListError
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
+from imbue.chat.harnesses.antigravity.model_list import agy_model_list_path
+from imbue.imbue_common.model_update import to_update
+
+_CAPTURE_TIME = datetime(2026, 12, 8, tzinfo=timezone.utc)
 
 
 def encode_varint(value: int) -> bytes:
@@ -151,3 +162,70 @@ def build_agent_info(state_dir: Path) -> AgentInfo:
 def refuse_to_type(text: str) -> bool:
     """A send callback for a model switch, which must leave the typing to the flush worker."""
     raise AssertionError(f"the switch typed {text!r} itself instead of leaving it to the worker")
+
+
+def load_captured_model_list(name: str) -> AgyModelListSnapshot:
+    """REAL ``agy models`` and ``/effort`` output, captured from the account named by ``name``.
+
+    See ``fixtures/README.md``: the model set in it is one plan's on one day, so assert on how
+    the output is read, not on which models it names.
+    """
+    captured = json.loads((Path(__file__).parent / "fixtures" / "agy_model_lists.json").read_text())[name]
+    return AgyModelListSnapshot(
+        models_output=captured["models_output"],
+        effort_output_by_slug=captured["effort_output_by_slug"],
+        fetched_at=_CAPTURE_TIME,
+    )
+
+
+def load_just_fetched_model_list(name: str) -> AgyModelListSnapshot:
+    """The captured list named ``name`` as a fetch that finished a moment ago, which a picker open does not repeat."""
+    captured = load_captured_model_list(name)
+    return captured.model_copy_update(to_update(captured.field_ref().fetched_at, datetime.now(timezone.utc)))
+
+
+def agy_models_output(rows: Sequence[tuple[str, str]]) -> str:
+    """What ``agy --output-format json models`` prints for ``(id, label)`` rows, in its real shape."""
+    payload = {
+        "status": "SUCCESS",
+        "command": {"name": "models", "data": {"models": [{"id": slug, "label": label} for slug, label in rows]}},
+    }
+    return json.dumps(payload) + "\n"
+
+
+def write_agy_model_list(home_dir: Path, snapshot: AgyModelListSnapshot) -> None:
+    """Leave ``snapshot`` as the last fetch kept for ``home_dir``, as a finished fetch would."""
+    path = agy_model_list_path(home_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(snapshot.model_dump_json())
+
+
+def write_agent_model_list(agent_info: AgentInfo, snapshot: AgyModelListSnapshot) -> None:
+    """Leave ``snapshot`` as the last fetch kept for the account the agent runs as."""
+    write_agy_model_list(get_agent_account_home(agent_info.agent_state_dir), snapshot)
+
+
+class ScriptedAgyFetch:
+    """A fetch for ``AgyModelList.build`` that answers ``answers`` in turn, repeating the last one.
+
+    An answer that is an ``AgyModelListError`` is raised. ``homes`` records each home asked for and
+    ``called`` is set on each call. Built ``is_held``, each call waits for ``release`` before it
+    answers, so a test can act while a fetch is running.
+    """
+
+    def __init__(self, *answers: AgyModelListSnapshot | AgyModelListError, is_held: bool = False) -> None:
+        self.homes: list[Path] = []
+        self.called = threading.Event()
+        self.release = threading.Event()
+        if not is_held:
+            self.release.set()
+        self._answers = list(answers)
+
+    def __call__(self, home_dir: Path) -> AgyModelListSnapshot:
+        self.homes.append(home_dir)
+        self.called.set()
+        assert self.release.wait(timeout=10)
+        answer = self._answers.pop(0) if len(self._answers) > 1 else self._answers[0]
+        if isinstance(answer, AgyModelListError):
+            raise answer
+        return answer
