@@ -8,8 +8,8 @@ every old chat can be recreated faithfully and left **stopped** -- full history,
 running processes, no tab clutter.
 
 Bring **every** live agent over rather than curating a subset. Recreation is cheap and
-reversible; pruning is the user's call, and they make it *after* seeing the
-inventory (the skill's Step 8), not before.
+reversible; pruning is the user's call, and they make it once the chats are
+here, not before.
 
 ## Contents
 
@@ -18,6 +18,8 @@ inventory (the skill's Step 8), not before.
 - Accounts
 - 3. Stage the session files locally
 - 4. Recreate, dormant
+- Chats an app made
+- Chat rooms
 - 5. Why the primary agent is excluded
 
 ## 1. Enumerate the agents
@@ -33,9 +35,9 @@ does this in one batched remote read. What it reads, and why:
   destroyed. mngr preserves their session transcripts and history file on destroy
   precisely so they stay recoverable, and names the agent in the archive's
   `manifest.json` (an archive from before the manifest has a `data.json`). They
-  are listed with `is_preserved` and an `excluded_because`: the skill copies the
-  archives whole rather than recreating them, and recreates one only when the
-  user asks for it by name.
+  are listed with `is_preserved` and an `excluded_because`: the deleted-chats
+  step copies the archives whole rather than recreating them, and one is
+  recreated only when the user asks for it by name.
 - **`<host_dir>/{agents,preserved}/*/claude_session_id_history`** -- the
   append-only `"<session_id> <source>"` log a SessionStart hook writes, oldest
   first, for a claude agent.
@@ -145,8 +147,9 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 
 It keeps each account's provider and the name the user gave it, and moves
 neither this workspace's default nor the account new chats start on. Its
-`source_default` is the old workspace's default: tell the user, who picks the
-default from the app's own account list.
+`source_default` is the old workspace's default: name it in your report, so
+the lead can tell the user, who picks the default from the app's own account
+list.
 
 ## 3. Stage the session files locally
 
@@ -167,9 +170,12 @@ rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
 The tree is kept deliberately: `recreate-agents` finds each remote path's
 basename anywhere under the staging dir (session ids are UUIDs, so basenames
 cannot collide), and codex's adopt copies the `sessions/` tree above a rollout,
-which a flattened copy would not have. Repeat the first command for
-`<host_dir>/preserved/` if any destroyed agent is being brought over; a re-run
-re-syncs what is already there without harm.
+which a flattened copy would not have. A room's transcript is named
+`events.jsonl` like every other agent's event logs, so it is found at its place
+in the tree instead: `<host_dir>/agents/<id>/...` on the source is
+`sessions/agents/<id>/...` here. Repeat the first command for
+`<host_dir>/preserved/`, into `sessions/preserved/`, if any destroyed agent is
+being brought over; a re-run re-syncs what is already there without harm.
 
 ## 4. Recreate, dormant
 
@@ -183,10 +189,10 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 Per agent it runs, then immediately `mngr stop <name>`:
 
 ```bash
-mngr create <name> --type <harness> --template chat --no-connect \
-    [--from :<work_dir>] \
+mngr create <name> --id <fresh id> --type <harness> --template chat [--template <extra> ...] \
+    --env MINDS_CHAT_ID=<fresh id> --no-connect --from :<work_dir> \
     --adopt <session-1.jsonl> [--adopt <session-2.jsonl> ...] \
-    --label user_created=true [--label project=<project>] \
+    --label user_created=true [--label <source label> ...] [--label display_name=<title>] \
     [<account binding> --label account=<account_id>]
 ```
 
@@ -198,18 +204,35 @@ Each flag is doing a specific job:
 - **`--template chat`** is how the chat app creates a chat agent, so the
   recreated agent gets a tab and the user-facing output style. The template
   also runs it in place (`transfer = none`) rather than cutting a worktree,
-  which would isolate it from the migrated tree.
-- **`--from :<work_dir>`** appears only for an agent that worked outside the
-  checkout -- a project-folder agent, working in one of the user's own clones
-  or worktrees. It is recreated in that folder, which the data step has to have
-  brought over at the same path first (`recreate-agents` skips it and says so
-  otherwise), and stays the project-folder agent it was rather than becoming a
-  chat in the workspace checkout.
+  which would isolate it from the migrated tree. The agent's
+  `extra_templates` are stacked after it (see "Chats an app made").
+- **`--from :<work_dir>`** names the folder the chat runs in, and is always
+  passed. An agent that worked in the source's checkout gets this workspace's
+  checkout (`--local-repo-root`, default `/home/user/workspace`). Without the
+  flag, mngr would run the chat in the git root of wherever `recreate-agents`
+  was run, and you run it from your own worktree, so every chat would land in
+  your worktree and file its transcripts in the same folder as your own
+  session's. A project-folder agent, one that worked in the user's own clones
+  or worktrees, gets that folder. The data step has to have brought it over at
+  the same path first (`recreate-agents` skips it and says so otherwise), and
+  it stays the project-folder agent it was rather than becoming a chat in the
+  workspace checkout.
 - **`--adopt`** is repeatable; see the ordering note above.
-- **`--label`** carries the source agent's own creation label (`user_created` or
-  `agent_created`), because that distinction drives the OOM shedding bands -- a
-  recreated worker chat should still be shed before a user chat. An agent that had
-  neither label defaults to `user_created=true` rather than being left unbanded.
+- **`--label`** carries the source agent's labels, except the ones recreation
+  sets itself (`display_name`, `account`, and `remote`, which mngr derives from
+  this checkout's git remote), the ones that tie it to the old
+  workspace (`chat_id` and `chat_seq`, its chat's membership by old ids;
+  `is_primary`; `workspace`; `routine` and `automation`, whose runner makes its
+  own agent here; `update_dispatch_attempt`; a background worker's `lead_agent`
+  and `runtime_dir`; `archived_at`, which mngr set when a stop or handoff there
+  retired the agent and cannot take off again), and `auto_open` and `assist`,
+  which would have the chat app open the recreated chat on the user's screen.
+  The creation label (`user_created` or `agent_created`) drives the OOM shedding
+  bands -- a recreated worker chat should still be shed before a user chat -- and
+  an agent that had neither defaults to `user_created=true` rather than being
+  left unbanded. The others are what an app finds its chats by.
+  `display_name` is the title the chat app shows the chat under. A chat renamed
+  on a collision is titled to match its new name: `Main-2` is "Main 2".
 - **The account binding** is the one the chat app gives a chat it creates
   (`system/apps/chat/imbue/chat/harnesses/account_binding.py`), and it has to
   ride the create, since mngr starts the agent before returning. Claude is bound
@@ -227,29 +250,77 @@ Each flag is doing a specific job:
   account=<account_id>` is what the chat app reads to show which account the
   chat is on. An agent with no account label gets no binding and runs on this
   workspace's default account; the account folder has to be here first (the
-  skill's accounts step), or the agent is skipped with the reason.
-- **No `--id`.** A fresh agent id is minted deliberately: the source's id may still
-  be live on the old host, and two agents sharing an id is not a state mngr
-  expects.
+  accounts step), or the agent is skipped with the reason.
+- **`--id <fresh id>`.** `recreate-agents` mints a new id, never the source's: the
+  source's may still be live on the old host, and two agents sharing an id is
+  not a state mngr expects. It mints it itself, as the chat app does, so the
+  chat's records are in place before the agent exists, and `MINDS_CHAT_ID`
+  names the agent's chat in its environment, as the chat app's creates do.
 
 **Stopping each one immediately is the point**, not an optimization. The tab
 renders from the adopted JSONL whether or not a process is running, so a stopped
 agent shows its full history and costs nothing; recreating a dozen old chats
 *running* would flood the workspace with live Claude processes and OOM pressure.
-The user revives any of them by sending a message.
+The user revives any of them by sending a message. A room is the exception (see
+"Chat rooms").
+
+**The chat's records come with it.** The chat app keeps each chat's records (who
+wrote each message, its naming, its autocompact and fast-mode settings) in
+`data/.apps/chat/chats/<chat id>/`, and a chat's id is its first member's: for a
+chat that only ever ran on one agent, that agent's id. The data step brought the
+old folders over under the old ids, so before each create `recreate-agents`
+copies the source agent's folder to the new agent's id, and removes the copy if
+the create fails. A chat with a `record.json` (one that was handed off, a seeded
+chat, whose first member is its seed, or one whose account switch had not
+finished) names its agents there by their old ids, so its folder is left in
+place for every one of its agents, and the ledger says so.
 
 Every create is recorded in `data/.tasks/migrate-workspace/recreated-agents.jsonl`,
 keyed by the **source** agent id, and a re-run skips what is already there. That is
 what makes an interrupted pass -- or a deliberate second incremental pass -- safe to
 repeat.
 
+### Chats an app made
+
+mngr records the labels an agent was created with but not its create
+templates. A chat the chat app made needs only `chat`; one an app of the
+user's made (an assistant app's own chat, say) was usually created with a
+template of its own too, which gives it its role and system prompt, and the app
+finds it again by a label of its own. `list-agents` reports each agent's
+`role_labels`: the labels it carries that no chat create of this workspace sets.
+For each agent you recreate (no `excluded_because`) with any, find what
+creates it in the apps and skills you ported, from the label's key (`git grep
+--untracked -n '<key>=' -- system/ .agents/skills/`: you commit them only in
+`worker.md` Step 12) to the `mngr create` beside it, and write the templates
+that create passes, other than `chat`, into the agent's `extra_templates` in
+`agents.json` before running `recreate-agents`.
+Such a template is the user's, defined in `.mngr/settings.toml`, so port it in
+the settings step first; a create naming a template that is not here fails,
+and the result says so. When nothing in the ported code creates it, leave
+`extra_templates` empty and say so in your report: the chat comes back with its
+labels on the chat template alone.
+
+### Chat rooms
+
+A room (harness `room`) has no session to adopt and runs on no account. Its whole
+history is one file, `events/room/common_transcript/events.jsonl` under its state
+dir, which `list-agents` reports as its one session file. `recreate-agents`
+creates it the way the chat app creates a room
+(`system/apps/chat/imbue/chat/agent_manager.py`): `--type room --transfer none
+--start-on-boot` with no role template, with the workspace's create defaults
+(the default account's label and environment) cleared, and the environment that
+lets a create run with no account. A provision command copies the staged
+transcript into the new room's state dir before its reader starts. The room is
+left running: a message does not revive a stopped room, and its process only
+reads its pane.
+
 ### Name collisions
 
 An agent-name collision is cosmetic: an agent carries no wiring another agent
 could conflict with. So `plan_agent_names` auto-suffixes (`<name>-2`, `<name>-3`)
 and the rename is **reported**, not asked about. Apps, skills, and ports are the
-opposite -- their wiring collides for real -- and the skill stops and asks for
-those. The plan is keyed by source agent id, so two source agents that legitimately
+opposite -- their wiring collides for real -- and the lead settled those with
+the user before it dispatched you. The plan is keyed by source agent id, so two source agents that legitimately
 share a name (a preserved agent whose name a later one reused) both get a distinct
 name here rather than collapsing into one.
 
