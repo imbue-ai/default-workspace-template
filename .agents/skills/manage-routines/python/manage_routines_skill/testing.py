@@ -20,6 +20,12 @@ from manage_routines_skill.workspace_timezone import (
 GATEWAY_PASSWORD = "pw-gateway-58213"
 ZONE = "America/Los_Angeles"
 OTHER_ZONE = "Europe/Berlin"
+COMPUTER_TIMEZONE_PATH = "/minds-api-proxy/api/v1/timezone"
+
+
+def workspace_path(agent_id: str) -> str:
+    """The path Imbue Studio's workspace record for ``agent_id`` is patched at, through the gateway."""
+    return f"/minds-api-proxy/api/v1/workspaces/{agent_id}"
 
 
 @dataclass(frozen=True)

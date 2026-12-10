@@ -10,6 +10,7 @@ import pytest
 
 from manage_routines_skill import workspace_timezone
 from manage_routines_skill.testing import (
+    COMPUTER_TIMEZONE_PATH,
     GATEWAY_PASSWORD,
     OTHER_ZONE,
     ZONE,
@@ -17,6 +18,7 @@ from manage_routines_skill.testing import (
     FixedPrimaryAgentFinder,
     install_fake_mngr,
     unreachable_gateway_environ,
+    workspace_path,
 )
 from manage_routines_skill.workspace_timezone import (
     Gateway,
@@ -25,8 +27,7 @@ from manage_routines_skill.workspace_timezone import (
 )
 
 _PRIMARY_ID = "agent-primary-7d41c2"
-_PATCH_PATH = f"/minds-api-proxy/api/v1/workspaces/{_PRIMARY_ID}"
-_TIMEZONE_PATH = "/minds-api-proxy/api/v1/timezone"
+_PATCH_PATH = workspace_path(_PRIMARY_ID)
 
 
 def _set(
@@ -225,18 +226,14 @@ def test_without_a_listed_primary_agent_the_workspace_is_this_agent(
     gateway: FakeGateway, paths: TimezonePaths
 ) -> None:
     own_id = "agent-self-90b3"
-    gateway.answer(
-        "PATCH", f"/minds-api-proxy/api/v1/workspaces/{own_id}", 200, {"timezone": ZONE}
-    )
+    gateway.answer("PATCH", workspace_path(own_id), 200, {"timezone": ZONE})
 
     exit_code = _set(
         ZONE, paths, {**gateway.environ(), "MNGR_AGENT_ID": own_id}, primary_id=None
     )
 
     assert exit_code == workspace_timezone.EXIT_OK
-    assert [request.path for request in gateway.requests] == [
-        f"/minds-api-proxy/api/v1/workspaces/{own_id}"
-    ]
+    assert [request.path for request in gateway.requests] == [workspace_path(own_id)]
 
 
 def test_a_failed_container_write_leaves_the_recorded_zone_as_it_was(
@@ -296,7 +293,7 @@ def test_a_local_apply_replaces_a_localtime_that_is_a_plain_file(
 def test_show_reports_differing_zones_and_who_chose_the_recorded_one(
     gateway: FakeGateway, paths: TimezonePaths
 ) -> None:
-    gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": ZONE})
+    gateway.answer("GET", COMPUTER_TIMEZONE_PATH, 200, {"timezone": ZONE})
 
     facts = _show_facts(paths, gateway)
     text = workspace_timezone.describe_timezone_facts(facts)
@@ -313,7 +310,7 @@ def test_show_reports_differing_zones_and_who_chose_the_recorded_one(
 def test_show_reports_the_same_zone_chosen_by_the_user(
     gateway: FakeGateway, paths: TimezonePaths
 ) -> None:
-    gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": OTHER_ZONE})
+    gateway.answer("GET", COMPUTER_TIMEZONE_PATH, 200, {"timezone": OTHER_ZONE})
     paths.user_timezone_source.write_text("user\n")
 
     facts = _show_facts(paths, gateway)
@@ -325,7 +322,7 @@ def test_show_reports_the_same_zone_chosen_by_the_user(
 def test_show_reads_two_names_for_one_clock_as_the_same_zone(
     gateway: FakeGateway, paths: TimezonePaths
 ) -> None:
-    gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": "Asia/Kolkata"})
+    gateway.answer("GET", COMPUTER_TIMEZONE_PATH, 200, {"timezone": "Asia/Kolkata"})
     paths.timezone_name.write_text("Asia/Calcutta\n")
 
     facts = _show_facts(paths, gateway)
@@ -348,7 +345,7 @@ def test_show_says_when_the_computers_zone_is_unknown(
     gateway: FakeGateway,
     paths: TimezonePaths,
 ) -> None:
-    gateway.answer("GET", _TIMEZONE_PATH, status, body)
+    gateway.answer("GET", COMPUTER_TIMEZONE_PATH, status, body)
 
     facts = _show_facts(paths, gateway)
 
@@ -389,7 +386,7 @@ def test_a_missing_grant_on_this_agents_own_id_says_no_primary_agent_was_listed(
     own_id = "agent-self-2c77"
     gateway.answer(
         "PATCH",
-        f"/minds-api-proxy/api/v1/workspaces/{own_id}",
+        workspace_path(own_id),
         403,
         {"error": "Request not permitted"},
     )
@@ -408,7 +405,7 @@ def test_a_missing_grant_on_this_agents_own_id_says_no_primary_agent_was_listed(
 def test_show_notes_a_recorded_zone_the_container_has_not_switched_to_yet(
     gateway: FakeGateway, paths: TimezonePaths
 ) -> None:
-    gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": ZONE})
+    gateway.answer("GET", COMPUTER_TIMEZONE_PATH, 200, {"timezone": ZONE})
     paths.user_timezone.write_text(ZONE + "\n")
 
     text = workspace_timezone.describe_timezone_facts(_show_facts(paths, gateway))

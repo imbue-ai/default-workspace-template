@@ -8,10 +8,12 @@ import pytest
 
 from manage_routines_skill import workspace_timezone
 from manage_routines_skill.testing import (
+    COMPUTER_TIMEZONE_PATH,
     OTHER_ZONE,
     ZONE,
     FakeGateway,
     FixedPrimaryAgentFinder,
+    workspace_path,
 )
 from manage_routines_skill.workspace_timezone import TimezonePaths
 
@@ -21,10 +23,10 @@ _PRIMARY_ID = "agent-primary-31e8f0"
 def test_show_set_locally_then_show_again(
     gateway: FakeGateway, paths: TimezonePaths, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    gateway.answer("GET", "/minds-api-proxy/api/v1/timezone", 200, {"timezone": ZONE})
+    gateway.answer("GET", COMPUTER_TIMEZONE_PATH, 200, {"timezone": ZONE})
     gateway.answer(
         "PATCH",
-        f"/minds-api-proxy/api/v1/workspaces/{_PRIMARY_ID}",
+        workspace_path(_PRIMARY_ID),
         200,
         {"agent_id": _PRIMARY_ID},
     )
