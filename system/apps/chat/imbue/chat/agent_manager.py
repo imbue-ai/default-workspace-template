@@ -1642,7 +1642,8 @@ class AgentManager:
     # The poller over the account index, whichever process writes it: every page is told the account list changed, so
     # a chat whose account was removed elsewhere shows it at once rather than on its next send.
     _accounts_index_poller: AgentFilePoller
-    # The thread the four pollers above run their passes on, one after another.
+    # The thread the model-state, compacting-marker, background-task and account-index pollers run their passes on,
+    # one after another.
     _file_pollers: AgentFilePollerGroup
     # Reads each chat's background-task markers; None (tests that need none) reads no tasks.
     _background_tasks: BackgroundTaskReader | None
