@@ -430,7 +430,10 @@ careful app edits (`data/.tasks/critical-live/`), the records of the background
 commands its chats started (`data/.tasks/run-in-background/`), and every step
 record in `data/.tickets/`
 (`*-step-*`), the progress markers private to the chat turn that made them. The
-owner's regular tickets come over. The script owns the list and makes the copy,
+owner's regular tickets come over. So are the chat app's files that point at
+chats by id (`data/.apps/chat/main_chat.json`, `auto_opened_chats.json`,
+`last_messaged.json`, `last_replied.json`): every recreated chat gets a new id,
+so the old ones name nothing here. The script owns the list and makes the copy,
 into this workspace's checkout:
 
 ```bash
