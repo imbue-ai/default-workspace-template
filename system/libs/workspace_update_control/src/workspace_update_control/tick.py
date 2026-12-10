@@ -23,6 +23,7 @@ from workspace_update_control.dispatcher import (
     AgentEnvironment,
     run_tick,
     write_file_if_changed,
+    write_log_line,
 )
 from workspace_update_control.protocol import (
     AGENT_PIDS_DIR,
@@ -48,7 +49,12 @@ def main() -> None:
     except FileNotFoundError:
         pass
     # Before anything is read, so that whatever is written while this minute works reads as changed.
-    watched = snapshot_watched()
+    try:
+        watched = snapshot_watched()
+    except OSError as exc:
+        # Left with no stamp, the gate runs every minute, and this minute's work goes on.
+        write_log_line("could not read what the tick gate watches: %s" % exc)
+        watched = None
     agent_environment = AgentEnvironment()
     # Before the dispatcher's minute, which starts whatever schedule stands inside its window.
     cancel_schedule_armed_for_a_channel_left(now)
@@ -65,6 +71,8 @@ def main() -> None:
         agent_environment=agent_environment,
         fetch_channel_file=fetch_channel_file,
     )
+    if watched is None:
+        return
     if is_next_minute_needed or not is_settled(watched, now):
         due_at = now
     else:

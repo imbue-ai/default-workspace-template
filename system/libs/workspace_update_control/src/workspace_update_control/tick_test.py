@@ -248,6 +248,23 @@ def test_a_tick_that_finds_update_state_written_moments_before_stamps_the_next_m
     assert due_at == ticked_at
 
 
+def test_a_tick_that_cannot_read_what_the_gate_watches_still_works_and_leaves_no_stamp(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    lead_id = _stage_a_run_whose_lead_stopped(staged)
+    staged.agent_pids_dir.parent.mkdir(parents=True, exist_ok=True)
+    staged.agent_pids_dir.write_text("not a directory")
+
+    tick.main()
+
+    assert [revival[:2] for revival in _revivals(staged)] == [[lead_id, "-m"]]
+    assert staged.read_tick_gate_stamp() is None
+    assert any(
+        "could not read what the tick gate watches" in line
+        for line in staged.dispatcher_log_lines()
+    )
+
+
 def test_the_boots_entry_file_writes_the_one_cron_line_the_update_routes_write(
     staged: StagedUpdateWorkspace,
 ) -> None:
