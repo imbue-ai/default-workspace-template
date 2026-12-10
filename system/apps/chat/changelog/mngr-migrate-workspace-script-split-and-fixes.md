@@ -1,0 +1,1 @@
+A first-run chat whose owner sends a slash command before anything else (`/migrate-workspace`, say) still carries its welcome conversation on their next words, but no longer the instruction to start onboarding: by then those words answer the work the command began.
