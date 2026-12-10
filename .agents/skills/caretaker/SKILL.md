@@ -67,7 +67,9 @@ are usually not there when you write: they read it in the morning.
   your thinking.
 - That one message is an ordinary **chat message**, never a `tk` step or its
   caption, and it is the **last** thing in the chat: write it after every step
-  is closed.
+  is closed and after every command, the notification included. A command run
+  after it would make you write a second, closing message, which the user
+  would read as noise under the first.
 
 ## Steps
 
@@ -148,9 +150,9 @@ pass follow this one.
 
 ## Step 7: Send the summary and a notification
 
-Once nothing more will start tonight, write the night's summary as your final
-message: short, friendly, plain. Say what you found and what you did about it,
-in the user's terms:
+Once nothing more will start tonight, send the notification, then write the
+night's summary as your final message. The summary is short, friendly and
+plain. It says what you found and what you did about it, in the user's terms:
 
 - each repair, and each thing you could not put right, said once;
 - each creation that is now checked automatically, with what the user will
@@ -162,11 +164,12 @@ in the user's terms:
 - the weekly note, when the briefing carried one;
 - anything you need them to decide.
 
-Then send one notification, a single plain sentence of the same news:
+The notification goes first, since the summary has to be the last thing you
+write. It is a single plain sentence of the same news:
 
 ```bash
 python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py "<what you did overnight, or what you need from them>"
 ```
 
 If it fails, leave it: do not retry and do not mention it. A night that ended
-at Step 2 sends the same notification for its question.
+at Step 2 sends its notification the same way, before its question.

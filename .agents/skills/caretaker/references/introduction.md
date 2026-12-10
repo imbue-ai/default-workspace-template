@@ -3,6 +3,15 @@
 Before the user has said yes or no, a run sends one message and changes
 nothing. Which message depends on the briefing's reason.
 
+Whichever it is, two commands come **before** the message, so that the message
+is the last thing you write: surface your chat window so the user comes across
+it (best-effort; carry on if it fails), and send the notification Step 7
+gives, with a sentence saying the Caretaker has a question for them.
+
+```bash
+uv run --no-sync workspace-layout show chat --path "/?chat=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --showing "/${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --repoint /
+```
+
 ## Contents
 
 - The introduction
@@ -22,7 +31,8 @@ its two bracketed parts filled in:
 - **The hours.** The briefing's `quiet_hours`, as a person says them ("2 am
   to 5 am").
 
-Write nothing of your own around the message: no preamble, no sign-off.
+Write nothing of your own around the message: no preamble, no sign-off, and
+nothing after it.
 
 ```markdown
 ## Hi, I'm the Caretaker for your workspace
@@ -42,30 +52,23 @@ Each night I'll check that your apps are running, fix what breaks, and add autom
 I work during your quiet hours, the same hours this workspace uses for automatic updates: [the hours] right now. If your computer is usually asleep then, or another time suits you better, tell me the hours you'd like.
 ```
 
-Right after sending it, surface your chat window so the user comes across it
-(best-effort; carry on if it fails), then send the notification Step 7 gives,
-with "Your workspace's Caretaker has a question for you." as its sentence:
-
-```bash
-uv run --no-sync workspace-layout show chat --path "/?chat=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --showing "/${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --repoint /
-```
-
-Then stop. The check has already recorded that you introduced yourself and
-asked.
+The message ends the turn. The check has already recorded that you introduced
+yourself and asked.
 
 ## Asking again
 
 - **`UNANSWERED_PROBLEM`**: the check turned up something new while the
-  question is still open. Tell the user what it is, in one or two plain
-  sentences from the briefing's `problems`, say you have left it alone because
-  they have not yet said whether they want you looking after things, and ask
-  the consent question again in a sentence. Fix nothing.
+  question is still open. Three short parts: what it is, in one or two plain
+  sentences from the briefing's `problems`; that you have left it alone,
+  because they have not yet said whether they want you looking after things;
+  and the consent question again, as a question ("Would you like me to look
+  after this workspace overnight? I'd start by fixing this."). Fix nothing.
 - **`UNANSWERED_REMINDER`**: a week has passed. One short, friendly message:
   who you are, the consent question in a sentence, and that they can say no
   and you will stay out of the way. No nagging; the check asks at most once a
   week.
 
-Either way send the notification, then stop.
+Either message ends the turn.
 
 ## Recording an answer
 
