@@ -4497,6 +4497,32 @@ def _wait_for_the_checklist_at_the_bottom_left(page: Page, checklist_id: str) ->
     _wait_for_window_in_front(page, checklist_id)
 
 
+def _open_the_checklist_with_its_tour_item_not_done(page: Page, server: RunningWorkspace) -> tuple[str, Locator]:
+    """Open the checklist from the launcher and wait until its tour item shows not done, the window fitted to its
+    list; the window's id and its tour item."""
+    checklist_id = _open_the_checklist_from_the_launcher(page, server)
+    tour_item = _page_of_window(page, checklist_id).locator('button[data-checklist-item="tour"]')
+    expect(tour_item).to_have_attribute("data-done", "false", timeout=15000)
+    _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+    return checklist_id, tour_item
+
+
+def _run_the_tour_from_the_checklist_to_its_end(page: Page, checklist_id: str, tour_item: Locator) -> Locator:
+    """Click the checklist's tour item and press Next to the tour's last card, then wait until the checklist is in
+    front with its page loaded again and the tour item done; the tour's card."""
+    checklist = _page_of_window(page, checklist_id)
+    checklist.locator("html").evaluate("(root) => root.setAttribute('data-loaded-before-the-tour', '')")
+    tour_item.click()
+    card = page.locator("[data-tour-card]")
+    expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
+    _press_next_through_the_tour(page, card, "done")
+    _wait_for_window_in_front(page, checklist_id)
+    # Each wait is shorter than the 10 s between the page's own reads, which would show the item done too.
+    expect(checklist.locator("html[data-loaded-before-the-tour]")).to_have_count(0, timeout=5000)
+    expect(tour_item).to_have_attribute("data-done", "true", timeout=5000)
+    return card
+
+
 def _gap_between(first: Locator, second: Locator) -> float:
     """How far apart the two elements' boxes are, zero when they touch or overlap."""
     a, b = _box(first), _box(second)
@@ -4866,23 +4892,11 @@ def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour
     check popping in; a click on it then runs the tour again."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
-        checklist_id = _open_the_checklist_from_the_launcher(page, server)
-        checklist = _page_of_window(page, checklist_id)
-        tour_item = checklist.locator('button[data-checklist-item="tour"]')
-        expect(tour_item).to_have_attribute("data-done", "false", timeout=15000)
-        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        checklist_id, tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
         checklist_box = page.locator(f'[data-window-id="{checklist_id}"]').bounding_box()
-        checklist.locator("html").evaluate("(root) => root.setAttribute('data-loaded-before-the-tour', '')")
 
-        tour_item.click()
+        card = _run_the_tour_from_the_checklist_to_its_end(page, checklist_id, tour_item)
 
-        card = page.locator("[data-tour-card]")
-        expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
-        _press_next_through_the_tour(page, card, "done")
-        _wait_for_window_in_front(page, checklist_id)
-        # Each wait is shorter than the 10 s between the page's own reads, which would show the item done too.
-        expect(checklist.locator("html[data-loaded-before-the-tour]")).to_have_count(0, timeout=5000)
-        expect(tour_item).to_have_attribute("data-done", "true", timeout=5000)
         expect(tour_item.locator(".checklist-check-pop")).to_have_css("animation-name", "checklist-check-pop")
         expect(tour_item.locator("[data-checklist-label]")).to_have_css("text-decoration-line", "line-through")
         assert page.locator(f'[data-window-id="{checklist_id}"]').bounding_box() == pytest.approx(checklist_box, abs=1)
@@ -4910,11 +4924,7 @@ def test_the_checklist_keeps_a_height_dragged_to_as_the_tours_end_loads_its_page
     to its list."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
-        checklist_id = _open_the_checklist_from_the_launcher(page, server)
-        checklist = _page_of_window(page, checklist_id)
-        tour_item = checklist.locator('button[data-checklist-item="tour"]')
-        expect(tour_item).to_have_attribute("data-done", "false", timeout=15000)
-        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        checklist_id, tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
         window = page.locator(f'[data-window-id="{checklist_id}"]')
         fitted = _box(window)
 
@@ -4927,15 +4937,8 @@ def test_the_checklist_keeps_a_height_dragged_to_as_the_tours_end_loads_its_page
         page.mouse.up()
         dragged = _box(window)
         assert dragged["bottom"] - dragged["top"] == pytest.approx(fitted["bottom"] - fitted["top"] + 80, abs=2)
-        checklist.locator("html").evaluate("(root) => root.setAttribute('data-loaded-before-the-tour', '')")
 
-        tour_item.click()
-        card = page.locator("[data-tour-card]")
-        expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
-        _press_next_through_the_tour(page, card, "done")
-        _wait_for_window_in_front(page, checklist_id)
-        expect(checklist.locator("html[data-loaded-before-the-tour]")).to_have_count(0, timeout=5000)
-        expect(tour_item).to_have_attribute("data-done", "true", timeout=5000)
+        _run_the_tour_from_the_checklist_to_its_end(page, checklist_id, tour_item)
         page.wait_for_timeout(_REFIT_WATCH_MS)
 
         assert _box(window) == pytest.approx(dragged, abs=1)
