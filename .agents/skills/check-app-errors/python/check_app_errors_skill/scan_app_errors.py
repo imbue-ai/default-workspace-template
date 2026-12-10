@@ -69,7 +69,11 @@ from check_app_errors_skill.data_types import (
     RoutineSurvey,
 )
 from check_app_errors_skill.errors import SurveyPartError
-from check_app_errors_skill.log_scan import TAIL_LINE_COUNT, survey_logs
+from check_app_errors_skill.log_scan import (
+    TAIL_LINE_COUNT,
+    TAIL_WINDOW_SECONDS,
+    survey_logs,
+)
 
 SUPERVISOR_SOCKET_ENV: Final[str] = "MINDS_SUPERVISOR_SOCKET"
 SUPERVISOR_LOG_DIR: Final[Path] = Path("/var/log/supervisor")
@@ -310,10 +314,11 @@ def _format_error_lines(
 
 
 def _format_tails(logs: LogSurvey) -> list[str]:
+    window_hours = TAIL_WINDOW_SECONDS // 3600
     if not logs.tails:
-        return ["== Recent tails: no log changed in the last 24 h =="]
+        return [f"== Recent tails: no log changed in the last {window_hours} h =="]
     lines = [
-        f"== Recent tails: last {TAIL_LINE_COUNT} lines of the {len(logs.tails)} logs changed in the last 24 h, "
+        f"== Recent tails: last {TAIL_LINE_COUNT} lines of the {len(logs.tails)} logs changed in the last {window_hours} h, "
         "newest first =="
     ]
     for tail in logs.tails:
