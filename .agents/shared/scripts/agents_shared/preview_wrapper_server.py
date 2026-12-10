@@ -178,7 +178,8 @@ class ShellAvatars:
         self.shell_url = shell_url if shell_url is not None else shell_base_url()
 
     def selected_design(self) -> str:
-        """The design the workspace shows; the character, as the shell draws it, when the shell cannot say."""
+        """The design the workspace shows: the selected one, else the listing's default once the selected one is gone
+        from the catalog; the character, as the shell draws it, when the shell cannot say."""
         try:
             status, answer = exchange_with_shell(
                 "GET", f"{self.shell_url}/api/avatars", None, _SHELL_TIMEOUT_SECONDS
@@ -186,10 +187,18 @@ class ShellAvatars:
         except ShellUnreachableError as exc:
             sys.stderr.write(f"frame state: could not read the avatar: {exc}\n")
             return IMBUE_CHARACTER_DESIGN_ID
-        selected = answer.get("selected") if isinstance(answer, dict) else None
-        if status not in HTTP_SUCCESS_RANGE or not is_design_id(selected):
+        if status not in HTTP_SUCCESS_RANGE or not isinstance(answer, dict):
             return IMBUE_CHARACTER_DESIGN_ID
-        return str(selected)
+        designs = answer.get("designs")
+        listed_ids = {
+            design.get("id")
+            for design in (designs if isinstance(designs, list) else [])
+            if isinstance(design, dict)
+        }
+        for candidate in (answer.get("selected"), answer.get("default")):
+            if is_design_id(candidate) and candidate in listed_ids:
+                return str(candidate)
+        return IMBUE_CHARACTER_DESIGN_ID
 
     def design_image(self, design_id: str, mood: str) -> str | None:
         """The design's SVG image wearing ``mood``, or None when the shell does not serve it."""

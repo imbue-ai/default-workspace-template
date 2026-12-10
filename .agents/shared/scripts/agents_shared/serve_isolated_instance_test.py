@@ -2673,13 +2673,18 @@ def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
 ) -> None:
     requested_paths: list[str] = []
     svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"/>'
+    listing: dict[str, object] = {
+        "designs": [{"id": "imbue-character"}, {"id": "jelly-cat"}, {"id": "owl"}],
+        "selected": "jelly-cat",
+        "default": "owl",
+    }
 
     class _Shell(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             requested_paths.append(self.path)
             if self.path == "/api/avatars":
                 body, content_type = (
-                    json.dumps({"selected": "jelly-cat"}).encode(),
+                    json.dumps(listing).encode(),
                     "application/json",
                 )
             else:
@@ -2713,8 +2718,12 @@ def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
                     "_avatar/jelly-cat.svg?mood=angry",
                 )
             ]
+        # A selected design since removed from the catalog gives way to the listing's default.
+        listing["selected"] = "removed-design"
+        selected_once_removed = avatars.selected_design()
 
     assert selected == "jelly-cat"
+    assert selected_once_removed == "owl"
     assert image == svg
     assert image_headers.get_content_type() == "image/svg+xml"
     assert "sandbox" in image_headers["Content-Security-Policy"]
@@ -2722,6 +2731,7 @@ def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
     assert requested_paths == [
         "/api/avatars",
         "/api/avatars/jelly-cat/image.svg?mood=working",
+        "/api/avatars",
     ]
     # With no shell to ask, the frame draws the character, the workspace's default.
     assert (
