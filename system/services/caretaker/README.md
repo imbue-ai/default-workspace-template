@@ -33,6 +33,11 @@ usage, one line in the routine's run list. It reads:
 - **What is owed**, from `app-manifest harden-status`: the creations with no
   marker or with changes since their marker (`system/libs/app_manifest`,
   "Hardening markers").
+- **What was left alone** (`tickets.py`): open `tk` tickets nobody has changed
+  for a day (steps aside), each typed as an editing lease, a pass ticket (with
+  the worker it names) or anything else, and report files left in flows'
+  scratch folders under `data/.tasks` (the harden passes' own reports and the
+  background-task logs aside).
 - **Quiet hours** (`quiet_hours.py`): the hours an automatic update may start
   in, from the workspace's update settings: its own hours when it has them,
   else the account's, else 02:00 to 05:00, read in the timezone the workspace
@@ -45,7 +50,7 @@ usage, one line in the routine's run list. It reads:
 | never asked | at the second check, for the introduction: what the Caretaker is, what the check found, the consent question, the quiet hours |
 | unanswered | a problem the user has not been told of is found, or a week has passed since they were last asked |
 | no | never. A no turns the routine off; a check that runs with the routine switched back on reads that as a yes |
-| yes | a new or changed problem is found; a pass was left in flight; an unmarked creation has pass records to audit; inside quiet hours, a pass may start; the weekly note is due |
+| yes | a new or changed problem is found; a pass was left in flight; an unmarked creation has pass records to audit; inside quiet hours, a pass may start; the weekly note is due; a stale ticket or leftover report file has not been shown as it now stands |
 
 The check's very first run only starts the clock. A routine that never ran is
 due at once, which is the minute a workspace is created or an update brings
@@ -87,6 +92,10 @@ The agent never edits the state file. It runs:
 - `caretaker audited <type>:<name>...`: unmarked creations an audit judged
   never hardened. One it found hardened gets its marker instead (`app-manifest
   mark-hardened --operation audit`).
+- `caretaker report add --title <title> --details <details> [--ticket <id>]... [--file <path>]...`,
+  `caretaker report show`, `caretaker report sent`: the built-in issues
+  gathered for one report to Imbue, which goes out only when the user asks;
+  `sent` empties it and prints what went.
 - `caretaker next-pass`: the harden pass to start now, or why none may: one at
   a time, oldest unhardened work first, only inside quiet hours.
 - `caretaker pass <slug> started --creation <type>:<name>... --worker <name>`,
@@ -99,5 +108,6 @@ The agent never edits the state file. It runs:
 
 Everything is under `data/.state/caretaker/`: `state.json` (the answer, when
 the user was asked, the problems reported, the passes in flight or failed, the
-audited creations, the last weekly note), written in one step under a file
+audited creations, the last weekly note and how far its log scan read, the
+stale tickets and report files last shown, the pending report), written in one step under a file
 lock, and `briefing.json`, the brief of the latest wake.

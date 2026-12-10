@@ -1,5 +1,6 @@
 """What the package's tests build: findings, a creation's standing, and a workspace the check can run in."""
 
+import os
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
@@ -91,3 +92,15 @@ def init_caretaker_workspace(root: Path) -> None:
     write_repo_file(root, ".gitignore", "data/\n")
     init_git_repository(root)
     commit_everything(root, "Initial workspace commit")
+
+
+def write_ticket(
+    directory: Path, ticket_id: str, title: str, status: str, changed_at: datetime, extra_fields: str, body: str
+) -> Path:
+    """A `tk` ticket file as `tk` writes it, last changed at ``changed_at``; ``extra_fields`` are more
+    frontmatter lines (``assignee: chat-1``)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{ticket_id}.md"
+    path.write_text(f"---\nid: {ticket_id}\nstatus: {status}\ntype: task\n{extra_fields}---\n# {title}\n\n{body}\n")
+    os.utime(path, (changed_at.timestamp(), changed_at.timestamp()))
+    return path

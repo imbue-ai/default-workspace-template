@@ -1,0 +1,105 @@
+# Tidying what was left alone
+
+Agents record what they could not finish as regular `tk` tickets, hold leases
+while they work, and sometimes write up a report for Imbue they could not
+send. Nobody reads these again. The briefing's `tickets_to_tidy` are open
+tickets nobody has changed for a day, each with its `kind`, `holder` (the
+agent working it), `creator` and, for a pass, its `worker_name`;
+`reports_to_tidy` are report files left in flows' scratch folders. Each comes
+up once; it comes up again only if it changes, so **leave a ticket you keep
+open exactly as it is**: a note on it would bring it back tomorrow.
+
+## Contents
+
+- Who is at work right now
+- Leases and pass tickets
+- Every other ticket
+- Leftover report files
+- Sending the report
+
+## Who is at work right now
+
+One listing answers it for every ticket:
+
+```bash
+uv run --no-sync mngr list --format jsonl > /tmp/caretaker-agents.jsonl
+jq -r '[.name, .state] | @tsv' /tmp/caretaker-agents.jsonl
+```
+
+An agent is **in a turn** when its state is `RUNNING`. A ticket's holder or
+worker that is not listed is **gone**. Never touch a ticket whose holder is in
+a turn: look again next night.
+
+## Leases and pass tickets
+
+- **`EDITING_LEASE`** (`editing service <name>`, `editing critical app
+  <name>`): held for one turn and released at its end, so a holder that is not
+  in a turn left it behind. Close it:
+  `tk close <id> "Left behind by <holder>, which is no longer editing; closed by the Caretaker."`
+- **`PASS`** (`crystallize ...`, `update ...`, `heal ...`, `updating
+  workspace`, `migrate-workspace`): held across turns while its worker runs,
+  so an idle holder alone means nothing. When `worker_name` is listed, leave
+  it. When the worker is gone and the holder is not in a turn, close it, naming
+  the branch the work may still be on:
+  `tk close <id> "Its worker <worker_name> is gone; any work it did is on branch mngr/<worker_name>. Closed by the Caretaker."`
+  With no `worker_name` (`updating workspace`, `migrate-workspace`), close it
+  only when its holder is gone.
+
+## Every other ticket
+
+Read it (`tk show <id>`) and decide what it is:
+
+- **Something of the user's that is broken** (an app, service, skill or
+  routine they have): fix it as a repair (`references/repairs.md`), commit it,
+  then `tk close <id> "<what was wrong and what fixed it>"`.
+- **Already resolved**: show it concretely (the test now passes, the error is
+  gone from the logs, the file it names was fixed) before you close it with
+  what showed it: `tk close <id> "Resolved: <evidence>"`. A guess is not
+  evidence; leave the ticket instead.
+- **A duplicate** of an older ticket about the same thing:
+  `tk close <id> "Same as <older id>."`, leaving the older one as it is.
+- **A defect in built-in code** (the `assist` skill's "Classify the cause"
+  has the test). Never fix it here. First check it was not already reported:
+  the ticket's notes ("reported", "escalated", "report sent"), other tickets'
+  notes, and `uv run --no-sync caretaker report show`. If it was, close it:
+  `tk close <id> "Already reported to Imbue: <where that says so>."`
+  Otherwise add it to the pending report and leave the ticket untouched:
+
+  ```bash
+  uv run --no-sync caretaker report add --title "<short title>" \
+      --details "Root cause: <file:line and what is wrong>. Classification: built-in (<mngr / template / datalib / update-self>). Fix: <what would fix it>." \
+      --ticket <id>
+  ```
+
+- **Something only the user can decide** (a feature they asked for later, a
+  sign-in they declined): leave it, and name it once in your summary.
+
+## Leftover report files
+
+A report file is a flow's scratch, not the user's. Read it. Add each built-in
+issue in it that was not already reported, and not since resolved, to the
+pending report with `--file <path>` (and `--ticket` for a ticket it names).
+When nothing in it is waiting (it says it was sent, or every issue in it is
+reported or resolved), remove it: `rm <path>`.
+
+## Sending the report
+
+Only when the user asks. Read the pending issues:
+
+```bash
+uv run --no-sync caretaker report show
+```
+
+Send them as one report, numbered, exactly as
+`.agents/shared/references/report-built-in-issues.md` says: it opens a
+pre-filled form in Imbue Studio for the user to review and submit. When the
+call answers `{"ok": true}`, record it, which prints what went:
+
+```bash
+uv run --no-sync caretaker report sent
+```
+
+Then, for each issue it prints: on each of its tickets,
+`tk add-note <id> "Reported to Imbue on $(date +%F) in the Caretaker's report."`
+and `tk close <id> "Reported to Imbue."`; remove each of its files. Tell the
+user the form is open for them to review and submit, and name what it covers.

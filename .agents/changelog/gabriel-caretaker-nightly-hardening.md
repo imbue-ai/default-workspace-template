@@ -9,3 +9,5 @@ The `caretaker` skill is the nightly Caretaker's: it reads the brief its check l
 - The night ends with a summary as the chat's last message, telling only what that run did and offering to put any pass back, and a notification unless there is no news.
 
 - Every harden pass records what it covered: the shared lead reference and `update-app`'s careful flow run `app-manifest mark-hardened` after the merge or the apply. `manage-routines` describes the nightly check-up.
+
+- It tidies what agents left alone (`references/tickets.md`): it closes editing leases whose holder is not in a turn and pass tickets whose worker is gone, fixes or closes stale tickets (with evidence for one already resolved), and gathers built-in issues, from tickets and from report files never sent, into one report to Imbue that it sends when the user asks.

@@ -23,9 +23,16 @@ from caretaker.state import FindingRecord
 from caretaker.state import FindingStatus
 from caretaker.state import PassRecord
 from caretaker.state import PassStatus
+from caretaker.state import PendingIssue
+from caretaker.state import SeenRecord
+from caretaker.tickets import LeftoverReport
+from caretaker.tickets import StaleState
+from caretaker.tickets import StaleTicket
+from caretaker.tickets import leave_out_own_passes
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
+from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
 
 # How long the Caretaker leaves an unanswered question, and the weekly note, before it comes back to either.
@@ -44,6 +51,7 @@ class WakeReason(UpperCaseStrEnum):
     AUDIT = auto()
     HARDEN = auto()
     WEEKLY_NOTE = auto()
+    TIDY = auto()
 
 
 # The reasons a night's run only asks the user something.
@@ -73,6 +81,15 @@ class Briefing(FrozenModel):
     )
     passes_to_harden: tuple[HardenPass, ...] = Field(
         description="The harden passes owed, oldest unhardened work first; empty outside quiet hours"
+    )
+    tickets_to_tidy: tuple[StaleTicket, ...] = Field(
+        default=(), description="Tickets left alone for a while that the chat has not been shown as they stand"
+    )
+    reports_to_tidy: tuple[LeftoverReport, ...] = Field(
+        default=(), description="Report files in flows' scratch folders the chat has not been shown as they stand"
+    )
+    pending_report: tuple[PendingIssue, ...] = Field(
+        default=(), description="The built-in issues gathered for imbue, waiting for the user to ask for the report"
     )
 
     @property
@@ -216,12 +233,14 @@ def decide(
     quiet_hours: QuietHours,
     is_inside_quiet_hours: bool,
     is_routine_enabled: bool,
+    stale: StaleState,
     now: datetime,
 ) -> CheckDecision:
     """Whether to wake the chat, the brief it reads, and the state to store.
 
     ``hardening`` is the workspace's harden status, or None when it could not be read; it is only looked at
-    once the user has said yes.
+    once the user has said yes. ``stale`` is what the check found left alone: after a yes, what the chat has
+    not been shown as it now stands wakes it, and is recorded as shown.
     """
     # A routine that never ran is due at once, which for a new workspace is the minute it is created and for
     # an updated one the minute the update lands. That run only starts the clock, so the Caretaker's first
@@ -274,13 +293,28 @@ def decide(
         is_weekly_note_due = state.last_digest_at is None or now - state.last_digest_at >= WEEKLY_NOTE_EVERY
         if gathered and is_weekly_note_due:
             reasons.append(WakeReason.WEEKLY_NOTE)
+        own_workers = tuple(record.worker_name for record in state.passes)
+        stale = stale.model_copy_update(
+            to_update(stale.field_ref().tickets, leave_out_own_passes(stale.tickets, own_workers))
+        )
+        unseen = _unseen(stale, state.seen)
+        if unseen.tickets or unseen.reports:
+            reasons.append(WakeReason.TIDY)
 
     is_waking = bool(reasons)
     is_asking = any(reason in ASKING_REASONS for reason in reasons)
     # The weekly note rides along whenever the chat is awake for a user who said yes, and on the introduction,
     # which says what the check found.
     weekly_note = gathered if is_waking and (state.consent is True or WakeReason.INTRODUCTION in reasons) else ()
+    # What the chat is shown of the stale state is what it has not seen; it rides along with any wake after a yes.
+    tidy = _unseen(stale, state.seen) if is_waking and state.consent is True else StaleState()
     changed_state = state.model_copy_update(
+        to_update(
+            state.field_ref().seen,
+            tuple(SeenRecord(key=NonEmptyStr(key), changed_at=changed_at) for key, changed_at in stale.keyed)
+            if tidy.tickets or tidy.reports
+            else state.seen,
+        ),
         to_update(state.field_ref().findings, _record_findings(state, problems, is_waking, now)),
         to_update(state.field_ref().introduced_at, now if WakeReason.INTRODUCTION in reasons else state.introduced_at),
         to_update(state.field_ref().asked_at, now if is_asking else state.asked_at),
@@ -301,12 +335,27 @@ def decide(
         passes_to_resume=passes_to_resume,
         creations_to_audit=selection.creations_to_audit,
         passes_to_harden=selection.runnable if is_inside_quiet_hours else (),
+        tickets_to_tidy=tidy.tickets,
+        reports_to_tidy=tidy.reports,
+        pending_report=state.pending_report,
     )
     return CheckDecision(
         is_waking=is_waking,
         briefing=briefing,
         state=changed_state,
         summary=_describe(reasons, state.consent, problems),
+    )
+
+
+@pure
+def _unseen(stale: StaleState, seen: Sequence[SeenRecord]) -> StaleState:
+    """What of ``stale`` the chat has not been shown as it now stands."""
+    shown = {(record.key, record.changed_at) for record in seen}
+    return StaleState(
+        tickets=tuple(
+            ticket for ticket in stale.tickets if (f"ticket:{ticket.ticket_id}", ticket.changed_at) not in shown
+        ),
+        reports=tuple(report for report in stale.reports if (f"report:{report.path}", report.changed_at) not in shown),
     )
 
 

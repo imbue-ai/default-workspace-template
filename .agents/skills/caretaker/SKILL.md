@@ -39,7 +39,9 @@ starts from that file, never from memory.
   left in flight is resumed by the next run.
 - **When the user tells you something in this chat** (their answer, different
   hours, to stop, to start again), read `references/introduction.md`
-  ("Recording an answer") before you reply. When they want a pass put back,
+  ("Recording an answer") before you reply. When they ask you to send the
+  pending report to Imbue, read `references/tickets.md` ("Sending the
+  report"). When they want a pass put back,
   read `.agents/shared/references/harden-lead.md` ("Putting an applied pass
   back").
 - **After a compaction**, re-read the reference your current step names before
@@ -96,7 +98,7 @@ run has:
 | Reason | Step |
 |---|---|
 | `INTRODUCTION`, `UNANSWERED_PROBLEM`, `UNANSWERED_REMINDER` | 2, and only 2 |
-| `PROBLEM`, `WEEKLY_NOTE` | 3 |
+| `PROBLEM`, `WEEKLY_NOTE`, `TIDY` | 3 |
 | `RESUME_PASS` | 4 |
 | `AUDIT` | 5 |
 | `HARDEN` | 6 |
@@ -119,6 +121,10 @@ it comes, is recorded as that file says.
 Read `references/repairs.md` and work through the briefing's `problems`, each
 by its kind, then its `weekly_note`. Record each problem's outcome before you
 go on to the next.
+
+Then, when the briefing lists `tickets_to_tidy` or `reports_to_tidy`, read
+`references/tickets.md` and deal with each: tickets nobody is working, leases
+their holders left behind, and built-in reports never sent.
 
 A repair is a change like any other: commit it. When it touched an app, a
 service or a skill, that creation is owed a harden pass: Step 6 runs it when
@@ -170,6 +176,9 @@ run did, and told, is not news again:
 - a pass that failed, said once, and that you will try again when that thing
   next changes or when they ask;
 - the weekly note, when the briefing carried one;
+- the stale tickets you closed, as one line, and each one you left for them;
+- the built-in issues you added to the report for Imbue, named, with one
+  question: whether to send it now;
 - anything you need them to decide.
 
 A pass an earlier run had already finished and a marker an audit put back are

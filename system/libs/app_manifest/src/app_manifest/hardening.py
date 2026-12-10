@@ -575,8 +575,17 @@ def _find_pass_evidence(
     )
 
 
-def _read_ticket(path: Path) -> tuple[dict[str, str], str] | None:
-    """A ticket file's frontmatter fields and its title, or None when it is not a ticket."""
+class TicketFile(FrozenModel):
+    """One `tk` ticket file as written: its frontmatter fields, its title and the text after the frontmatter."""
+
+    fields: dict[str, str] = Field(description="The frontmatter's fields, as text")
+    title: str = Field(description="The title, from its `# ` heading; empty when it has none")
+    body: str = Field(description="Everything after the frontmatter, the title heading included")
+
+
+def read_ticket_file(path: Path) -> TicketFile | None:
+    """A `tk` ticket file (`data/.tickets/<id>.md`, or a harden task file of the same shape), or None when it
+    cannot be read or is not one."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError) as e:
@@ -587,8 +596,9 @@ def _read_ticket(path: Path) -> tuple[dict[str, str], str] | None:
     fields: dict[str, str] = {}
     for index, line in enumerate(lines[1:], start=1):
         if line.strip() == "---":
-            title = next((body[2:].strip() for body in lines[index + 1 :] if body.startswith("# ")), "")
-            return fields, title
+            rest = lines[index + 1 :]
+            title = next((body[2:].strip() for body in rest if body.startswith("# ")), "")
+            return TicketFile(fields=fields, title=title, body="\n".join(rest))
         key, separator, value = line.partition(":")
         if separator:
             fields[key.strip()] = value.strip()
@@ -600,10 +610,10 @@ def _find_closed_pass_tickets(tickets_directory: Path, names: frozenset[str]) ->
         return ()
     tickets: list[PassTicket] = []
     for path in sorted(tickets_directory.glob("*.md")):
-        ticket = _read_ticket(path)
+        ticket = read_ticket_file(path)
         if ticket is None:
             continue
-        fields, title = ticket
+        fields, title = ticket.fields, ticket.title
         match = _PASS_TICKET_TITLE.fullmatch(title)
         if fields.get("status") != "closed" or match is None or names.isdisjoint(match.group(2).split()):
             continue
@@ -623,8 +633,8 @@ def _find_done_reports(repo_root: Path, names: frozenset[str]) -> tuple[RepoRela
         return ()
     reports: list[RepoRelativePath] = []
     for runtime_directory in sorted(path for path in tasks_directory.iterdir() if path.is_dir()):
-        task = _read_ticket(runtime_directory / "task.md")
-        covered = task[0].get("creations", "").split() if task is not None else []
+        task = read_ticket_file(runtime_directory / "task.md")
+        covered = task.fields.get("creations", "").split() if task is not None else []
         if names.isdisjoint(covered):
             continue
         reports.extend(

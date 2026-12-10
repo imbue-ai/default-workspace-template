@@ -81,6 +81,22 @@ class PassRecord(FrozenModel):
     )
 
 
+class SeenRecord(FrozenModel):
+    """Something stale the chat was shown, as it stood then: it is shown again only once it changes."""
+
+    key: NonEmptyStr = Field(description="What it is: ticket:<id>, or report:<path> for a leftover report file")
+    changed_at: datetime = Field(description="When it had last changed when the chat was shown it")
+
+
+class PendingIssue(FrozenModel):
+    """A built-in issue waiting to go to imbue in one report, which the user asks for."""
+
+    title: NonEmptyStr = Field(description="A short title for it")
+    details: NonEmptyStr = Field(description="Its root cause, classification and fix, as the report gives each issue")
+    ticket_ids: tuple[NonEmptyStr, ...] = Field(default=(), description="The tickets it came from")
+    files: tuple[NonEmptyStr, ...] = Field(default=(), description="The leftover report files it came from")
+
+
 class CaretakerState(FrozenModel):
     """Everything the Caretaker carries from one night to the next."""
 
@@ -102,6 +118,14 @@ class CaretakerState(FrozenModel):
         description="The unmarked creations an audit judged never hardened, so they are not audited again",
     )
     last_digest_at: datetime | None = Field(default=None, description="When the weekly note last went to the chat")
+    seen: tuple[SeenRecord, ...] = Field(
+        default=(),
+        description="The stale tickets and leftover report files the chat was last shown, as they stood then",
+    )
+    pending_report: tuple[PendingIssue, ...] = Field(
+        default=(),
+        description="The built-in issues gathered for one report to imbue, which goes out when the user asks",
+    )
     log_positions: tuple[LogPosition, ...] = Field(
         default=(),
         description="How far the scan behind the last weekly note read each service log; the next note's scan "

@@ -39,7 +39,12 @@ from caretaker.state import CaretakerStateStore
 from caretaker.state import FindingStatus
 from caretaker.state import PassRecord
 from caretaker.state import PassStatus
+from caretaker.state import PendingIssue
 from caretaker.state import write_atomically
+from caretaker.tickets import StaleState
+from caretaker.tickets import TICKETS_DIRECTORY
+from caretaker.tickets import find_leftover_reports
+from caretaker.tickets import find_stale_tickets
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
 from imbue.imbue_common.model_update import to_update
@@ -152,7 +157,16 @@ def perform_check(
         is_looking_after = state.consent is True or (state.consent is False and is_routine_enabled)
         hardening = read_hardening(repo_root) if is_looking_after else None
         decision = record_note_scan(
-            decide(state, gathered.findings, hardening, quiet_hours, is_inside_quiet_hours, is_routine_enabled, now),
+            decide(
+                state,
+                gathered.findings,
+                hardening,
+                quiet_hours,
+                is_inside_quiet_hours,
+                is_routine_enabled,
+                read_stale_state(repo_root, now),
+                now,
+            ),
             state,
             gathered.log_positions,
         )
@@ -165,6 +179,13 @@ def perform_check(
     except RoutinesError as e:
         logger.warning("Could not move {} to the start of quiet hours: {}", routine_id, e)
     return decision, state_before
+
+
+def read_stale_state(repo_root: Path, now: datetime) -> StaleState:
+    """The tickets left alone for a while and the leftover report files in the workspace."""
+    return StaleState(
+        tickets=find_stale_tickets(repo_root / TICKETS_DIRECTORY, now), reports=find_leftover_reports(repo_root)
+    )
 
 
 @pure
@@ -444,6 +465,64 @@ def audited_command(creations: tuple[str, ...]) -> None:
     except CaretakerError as e:
         _fail(str(e))
     click.echo(f"Recorded as never hardened: {' '.join(creations)}")
+
+
+@caretaker.group("report")
+def report_group() -> None:
+    """The built-in issues gathered for one report to imbue, which goes out only when the user asks."""
+
+
+@report_group.command("add")
+@click.option("--title", required=True, help="A short title for the issue.")
+@click.option("--details", required=True, help="Its root cause, classification and fix, as the report gives each.")
+@click.option("--ticket", "ticket_ids", multiple=True, help="A ticket it came from (repeatable).")
+@click.option("--file", "files", multiple=True, help="A leftover report file it came from (repeatable).")
+def report_add_command(title: str, details: str, ticket_ids: tuple[str, ...], files: tuple[str, ...]) -> None:
+    """Add a built-in issue to the pending report. One with the same title is replaced, so an issue found again
+    is not listed twice."""
+    if not title.strip() or not details.strip():
+        raise click.UsageError("--title and --details must not be empty")
+    issue = PendingIssue(
+        title=NonEmptyStr(title.strip()),
+        details=NonEmptyStr(details.strip()),
+        ticket_ids=tuple(NonEmptyStr(ticket_id) for ticket_id in ticket_ids),
+        files=tuple(NonEmptyStr(path) for path in files),
+    )
+
+    def change(state: CaretakerState) -> CaretakerState:
+        others = tuple(pending for pending in state.pending_report if pending.title != issue.title)
+        return state.model_copy_update(to_update(state.field_ref().pending_report, (*others, issue)))
+
+    try:
+        state = _store().update(change)
+    except CaretakerError as e:
+        _fail(str(e))
+    click.echo(f"The pending report holds {len(state.pending_report)} issue(s).")
+
+
+@report_group.command("show")
+def report_show_command() -> None:
+    """Print the pending report's issues as JSON."""
+    try:
+        state = _store().read()
+    except CaretakerError as e:
+        _fail(str(e))
+    click.echo(json.dumps([issue.model_dump(mode="json") for issue in state.pending_report], indent=2))
+
+
+@report_group.command("sent")
+def report_sent_command() -> None:
+    """Record that the pending report went to imbue: empty it, and print what it held as JSON, for the tickets
+    to note and the files to remove."""
+
+    store = _store()
+    try:
+        with store.locked():
+            state = store.read()
+            store.write(state.model_copy_update(to_update(state.field_ref().pending_report, ())))
+    except CaretakerError as e:
+        _fail(str(e))
+    click.echo(json.dumps([issue.model_dump(mode="json") for issue in state.pending_report], indent=2))
 
 
 def find_next_pass(state: CaretakerState, hardening: HardeningStatus | None, is_inside_quiet_hours: bool) -> NextPass:

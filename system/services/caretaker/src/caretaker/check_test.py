@@ -1,3 +1,4 @@
+from datetime import datetime
 from datetime import timedelta
 
 from app_manifest.hardening import HardeningState
@@ -19,6 +20,9 @@ from caretaker.testing import TEST_QUIET_HOURS
 from caretaker.testing import make_creation
 from caretaker.testing import make_finding
 from caretaker.testing import make_hardening
+from caretaker.tickets import StaleState
+from caretaker.tickets import StaleTicket
+from caretaker.tickets import TicketKind
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 
@@ -26,6 +30,8 @@ _BROKEN_ROUTINE = make_finding("routine:inbox-digest", FindingKind.ROUTINE, "FAI
 _CRASHED_SERVICE = make_finding("service:notes", FindingKind.SERVICE, "FATAL")
 _LOG_ERRORS = make_finding("log-errors", FindingKind.LOG_ERRORS, "notes-stderr.log")
 _UNHARDENED_APP = make_hardening(make_creation("app:news", HardeningState.CHANGED, TEST_COMMIT, False))
+
+_NOTHING_STALE = StaleState()
 
 
 def _decide(
@@ -35,9 +41,17 @@ def _decide(
     is_inside_quiet_hours: bool = True,
     is_routine_enabled: bool = True,
     after: timedelta = timedelta(0),
+    stale: StaleState = _NOTHING_STALE,
 ) -> CheckDecision:
     return decide(
-        state, findings, hardening, TEST_QUIET_HOURS, is_inside_quiet_hours, is_routine_enabled, TEST_NOW + after
+        state,
+        findings,
+        hardening,
+        TEST_QUIET_HOURS,
+        is_inside_quiet_hours,
+        is_routine_enabled,
+        stale,
+        TEST_NOW + after,
     )
 
 
@@ -253,3 +267,46 @@ def test_a_night_with_nothing_to_do_wakes_no_one() -> None:
 
     assert not decision.is_waking
     assert decision.summary == "All clear: nothing to do."
+
+
+def _stale_ticket(ticket_id: str, worker_name: str | None, changed_at: datetime) -> StaleTicket:
+    return StaleTicket(
+        ticket_id=NonEmptyStr(ticket_id),
+        title="pr-review tests fail",
+        status=NonEmptyStr("open"),
+        kind=TicketKind.PASS if worker_name else TicketKind.OTHER,
+        holder="",
+        creator="chat-1",
+        worker_name=worker_name,
+        changed_at=changed_at,
+    )
+
+
+def test_stale_tickets_wake_the_chat_after_a_yes_once_as_they_stand() -> None:
+    filed = TEST_NOW - timedelta(days=30)
+    stale = StaleState(tickets=(_stale_ticket("wor-1", None, filed),))
+
+    # Before a yes they wake nothing, and are not shown.
+    assert not _decide(_introduced(), after=timedelta(days=1), stale=stale).is_waking
+
+    first = _decide(_consenting(), stale=stale)
+    assert first.briefing.reasons == (WakeReason.TIDY,)
+    assert [ticket.ticket_id for ticket in first.briefing.tickets_to_tidy] == ["wor-1"]
+
+    # Shown once: as it stands, it wakes nothing again.
+    assert not _decide(first.state, after=timedelta(days=1), stale=stale).is_waking
+
+    # Changed, it is shown again.
+    changed = StaleState(tickets=(_stale_ticket("wor-1", None, TEST_NOW),))
+    assert _decide(first.state, after=timedelta(days=2), stale=changed).briefing.reasons == (WakeReason.TIDY,)
+
+
+def test_a_pass_ticket_of_the_caretakers_own_is_not_stale_state() -> None:
+    state = _with_pass(_consenting(), PassStatus.IN_FLIGHT, {})
+    own_worker = state.passes[0].worker_name
+    stale = StaleState(tickets=(_stale_ticket("wor-2", own_worker, TEST_NOW - timedelta(days=3)),))
+
+    decision = _decide(state, stale=stale)
+
+    assert decision.briefing.tickets_to_tidy == ()
+    assert WakeReason.TIDY not in decision.briefing.reasons

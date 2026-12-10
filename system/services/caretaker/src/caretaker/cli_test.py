@@ -308,3 +308,25 @@ def test_the_log_scan_moves_on_only_when_a_weekly_note_goes_out(caretaker_worksp
     assert store.read().log_positions == scanned_to(200)
     assert forget_unheard_wake(store, unheard, state_before)
     assert store.read().log_positions == scanned_to(100)
+
+
+def test_built_in_issues_wait_in_the_pending_report_until_it_is_sent(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
+    for arguments in (
+        ("--title", "Menu path is relative", "--details", "Root cause: registry.py", "--ticket", "wor-xi0k"),
+        ("--title", "Chat links replace the chat", "--details", "Root cause: links.ts"),
+        # Found again: replaces the first, not listed twice.
+        ("--title", "Menu path is relative", "--details", "Root cause: registry.py:12", "--file", "data/.tasks/r.md"),
+    ):
+        assert _run_cli("report", "add", *arguments).exit_code == 0
+
+    pending = json.loads(_run_cli("report", "show").output)
+    assert [(issue["title"], issue["details"]) for issue in pending] == [
+        ("Chat links replace the chat", "Root cause: links.ts"),
+        ("Menu path is relative", "Root cause: registry.py:12"),
+    ]
+
+    sent = json.loads(_run_cli("report", "sent").output)
+
+    assert sent == pending
+    assert json.loads(_run_cli("report", "show").output) == []

@@ -9,3 +9,5 @@ The Caretaker's check is now nightly, on by default, and a typed package (`caret
 - The Caretaker records its work through `caretaker consent`, `quiet-hours`, `finding`, `audited`, `next-pass` and `pass`; its state is `data/.state/caretaker/state.json`, and the brief of each wake is `briefing.json` beside it. An old `permissions.md` is ignored.
 
 - Quiet hours are the hours an automatic update may start in, 02:00 to 05:00 unless the account or the workspace says otherwise. `caretaker quiet-hours set` gives the workspace hours of its own, which its automatic updates follow when it has them on, and the check keeps the routine's time at their start, in the routine's state, so the routine's file is never rewritten or committed for it.
+
+- With a yes, the check also finds what was left alone: open tickets nobody has changed for a day (typed as editing leases, pass tickets or anything else) and report files left in flows' scratch folders. Each wakes the chat once, and again only if it changes. Built-in issues the Caretaker finds wait in a pending report (`caretaker report add|show|sent`) until the user asks for it to be sent.
