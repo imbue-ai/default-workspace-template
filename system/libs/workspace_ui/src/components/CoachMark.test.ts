@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { placeCoachMark, showCoachMark } from "./CoachMark";
+import { isCoachMarkUp, placeCoachMark, showCoachMark } from "./CoachMark";
 
 const VIEWPORT = { width: 1000, height: 800 };
 const BUBBLE = { width: 200, height: 80 };
@@ -89,6 +89,20 @@ describe("showCoachMark", () => {
 
     expect(bubble()).toBeNull();
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("says whether a mark is up, whatever took the last one down", () => {
+    expect(isCoachMarkUp()).toBe(false);
+
+    const first = showCoachMark({ anchor: mountAnchor(), text: "Here" });
+    expect(isCoachMarkUp()).toBe(true);
+
+    const second = showCoachMark({ anchor: mountAnchor(), text: "There" });
+    first.dismiss();
+    expect(isCoachMarkUp()).toBe(true);
+
+    second.dismiss();
+    expect(isCoachMarkUp()).toBe(false);
   });
 
   it("goes when the control it points at is clicked", () => {
