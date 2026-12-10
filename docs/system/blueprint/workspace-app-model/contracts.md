@@ -39,6 +39,7 @@ A reader loads in the tolerant mode, `load_manifest`'s default, which logs the k
 | `instances_url` | string | no | the app URL | `http://127.0.0.1:<port>` or `http://localhost:<port>`; where the shell reaches the instances API. Only allowed with `instances = true`. |
 | `critical` | bool | no | `false` | No Quit verb; never stopped or parked by the shell; snapshot-and-rollback target in the apply. |
 | `uses_microphone` | bool | no | `false` | Whether the app's pages listen to the microphone; the shell delegates it, and the screen wake lock dictation holds on a phone, to the frames of an app that declares it, and to no other (the desktop interface's contracts section 2). |
+| `window` | table | no | the standard window | How the shell draws the app's windows and what a person may do with them, each key optional and independent (the desktop interface's contracts section 2): `title_bar`, `"standard"` or `"compact"` (a small panel's bar: the icon and title at the left, the window controls, no window menu, and a smaller minimum size), and `can_maximize`, `true` or `false` (no maximize, snap, or fullscreen). Any app may declare it, a user-built one included. |
 | `priority` | string | no | `"user"` | A key of `SERVICE_BANDS` in `oom_priority.bands`, or `user`. |
 | `program` | string | no | `name` | The supervisord program that runs the app. |
 | `internal` | bool | no | `false` | Hidden from every open surface. |
@@ -117,6 +118,7 @@ Each `[[apps]]` row:
 | `actions` | manifest | Array of inline tables `{id, label, params?}`; `params` is the array of the manifest's param names, present only when there are any. |
 | `launch_paths` | manifest | Array of inline tables `{id, label, path, params?}`; `params` as for `actions`. |
 | `launcher_rank` | manifest | Integer; absent reads as none. |
+| `window` | manifest | Inline table of the `[window]` keys the manifest gives (`title_bar`, `can_maximize`); an absent table or key reads as its default, and a key in it the reader does not know is ignored. |
 | `keybindings` | manifest | Array of inline tables `{id, label, default_chords}`; absent reads as none. |
 
 `forward_port.py --manifest <path> --url <url>` reads the manifest with `tomllib`, validates `name` (must match the manifest), reads and validates the icon file, and upserts the row with every field above; `--name` may be given and must then equal the manifest's name.
@@ -345,7 +347,7 @@ The shell clears the tab's last reported path when it points the frame at a url 
 The shell reloads a docked tab's frame when the instance's listed `url` differs from the tab's last reported path (with `{tab}` substituted), which is what makes an agent's `replace-url` land and a page's own reports inert.
 
 The dufs frontend carries an inline beacon posting `{"type": "shell:location", "path": ..., "title": ...}` to `window.parent`; the vendored asset (`system/apps/files/assets/index.js`) lies outside the ratchet's scan of the shell frontend and the shared library.
-The vendored ttyd client carries a focus listener for `ttyd-focus`, a payload-free message the shell posts into a terminal frame from `terminalFocus.ts`, which the shell's ratchet allowlists; the terminal's wrapper page passes it on to the `terminal-pty` frame it nests.
+The vendored ttyd client carries a focus listener for `ttyd-focus`, a payload-free message the shell posts into the focused window's frame from `terminalFocus.ts`, which the shell's ratchet allowlists; the terminal's wrapper page passes it on to the `terminal-pty` frame it nests, and an app page receives it through the app contract's `onFocusRequest` (`docs/system/blueprint/desktop-interface/contracts.md` section 7).
 
 ## 11. The embedder relay
 

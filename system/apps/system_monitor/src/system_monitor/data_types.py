@@ -43,21 +43,21 @@ class CpuFigures(FrozenModel):
 class StopTarget(FrozenModel):
     """What the Stop button beside an item stops (``POST /api/stop`` takes the same two fields)."""
 
-    kind: Literal["chat", "checkers", "app"] = Field(
-        description="chat: stop the chat's agent; checkers: stop the code checkers a chat started; app: quit one of "
-        "the user's apps"
+    kind: Literal["chat", "code-helpers", "app"] = Field(
+        description="chat: stop the chat's agent; code-helpers: stop the code helpers (language servers) a chat "
+        "started; app: quit one of the user's apps"
     )
     id: str = Field(
-        description="The chat's id, the agent id whose code checkers, or the app's supervisord program"
+        description="The chat's id, the agent id whose code helpers, or the app's supervisord program"
     )
 
 
 class UsageItem(FrozenModel):
-    """One program group under a row of the breakdown: a chat, a code checker's chat, an app, or one of the
+    """One program group under a row of the breakdown: a chat, the chat whose code helpers or checks, an app, or one of the
     workspace's own programs."""
 
     name: str = Field(
-        description="The chat, the chat whose code checker it is, the app, or the workspace program"
+        description="The chat, the chat whose code helpers or checks they are, the app, or the workspace program"
     )
     bytes: int = Field(description="The memory it holds")
     cpu: float | None = Field(
@@ -74,7 +74,7 @@ class UsageRow(FrozenModel):
     """One row of the page's breakdown of what is using the workspace (``usage``)."""
 
     id: str = Field(
-        description="The row's key: chats, checkers, workspace, apps, shared, scratch or system"
+        description="The row's key: chats, code_helpers, checks, workspace, apps, shared, scratch or system"
     )
     label: str = Field(description="The row's heading")
     hint: str = Field(description="Small grey text beside the heading; empty for none")
