@@ -147,9 +147,9 @@ diff implement what the rationale describes (fidelity)? Does the edited creation
 stay coherent -- no orphaned references, broken links, or cross-reference drift
 (consistency)? If the rationale claims backward compatibility, do existing
 callers still work? Do not redesign. Where the diff and the rationale diverge,
-decide which stands and name it on your `done` report's `Decisions made:` line,
-or raise a `question` when `.agents/shared/references/worker-reporting.md`'s
-rule for one applies.
+decide which stands. Name the choice on your `done` report's `Decisions made:`
+line, or raise a `question`, as
+`.agents/shared/references/worker-reporting.md`'s rule for one says.
 
 ## Both paths
 
