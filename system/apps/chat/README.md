@@ -1621,31 +1621,25 @@ provider").
 A send that was refused leaves the user where they were. Its sentence is
 shown beside another chat's failure, so it leads with the chat that was asked
 (`Couldn't ask "<chat>".`, then the send route's own sentence), and its
-details are headed `Asking "<chat>":`. The composer's notice tells it as its
-last paragraph and keeps one "See details", holding the failure's details and
-then the ask's. An ask refused with a failure that owes help brings "Draft it
-in a chat", which leaves the same request unsent in a chat's message box (the
-shell makes the draft, and writes `/assist` in front of it), and "Report a
-bug", which files both; one refused for a reason that owes none (the chat
-that was asked is waiting on its terminal, nothing answered) is only there to
-ask again. On the
-failed-create page the shared remedies (`FailureRemedies` in `workspace_ui`)
-draw the refused ask under the button, with a "See details" of its own, the
-draft and the bug report, so the button is the last in its row and the
-refused ask ends the page.
+details are headed `Asking "<chat>":`. The shell never sees this ask, so the
+page tells a refused one itself, as the shell tells its own: in a lasting toast
+(`ask-running-agent.ts`). One refused with a failure that owes help offers
+"Draft it in a chat", which leaves the same request unsent in a chat's message
+box (the shell makes the draft, and writes `/assist` in front of it), and
+"Report a bug"; one refused for a reason that owes none (the chat that was
+asked is waiting on its terminal, nothing answered) is only there to ask again.
 
-While one of the notice's actions runs (the ask, a retry, a restart), every
-button on the notice is disabled, and a retry or a restart drops what an
-earlier ask came to.
+While a retry or a restart from the composer's notice runs, the notice's other
+buttons wait.
 
 **A conversation too long for the model** (`api_error_kind:
 context_too_long`). The failed turn offers "Start a new chat", on the account
 a new chat would start on, and "Compact", which sends `/compact` to the chat
 as a typed one is sent (Compaction, above). A conversation over the limit may
 be too long to compact as well, so both buttons stay under the turn whatever
-comes of it: a `/compact` the chat app declines gets the "/compact wasn't
-sent" notice on the composer, and one that fails gets "Couldn't compact this
-conversation" there, with Try again unless nothing answered it.
+comes of it: a `/compact` the chat app declines says so in a neutral notice
+over the composer, and one that fails is told there too, with Try again unless
+nothing answered it.
 
 The buttons under a failed turn are left out of a subagent view: they act on
 the chat, and the turns a subagent view shows are not the chat's own.
