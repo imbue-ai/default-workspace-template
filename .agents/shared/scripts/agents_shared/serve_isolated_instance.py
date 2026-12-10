@@ -2002,12 +2002,16 @@ def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
     The frame's page puts the avatar and "Rebuilding based on your feedback" in place of
     the framed page and its answers until ``end_rebuilding``, and shows the rebuild as
     stopped once ``chat_id`` goes idle before then. Returns 1 when the instance has no
-    frame up.
+    frame up, or its state cannot be read.
     """
+    state_path = _state_path(repo_root, name)
     try:
-        state = json.loads(_state_path(repo_root, name).read_text())
-    except (OSError, json.JSONDecodeError):
+        state = json.loads(state_path.read_text())
+    except FileNotFoundError:
         state = None
+    except (OSError, json.JSONDecodeError) as exc:
+        sys.stderr.write(f"error: could not read instance state {state_path}: {exc}\n")
+        return 1
     if not isinstance(state, dict) or state.get("wrapper_port") is None:
         sys.stderr.write(
             f"rebuilding: '{name}' has no frame up to show the rebuild in.\n"

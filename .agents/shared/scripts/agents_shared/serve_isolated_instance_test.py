@@ -2537,6 +2537,10 @@ def test_a_rebuild_needs_a_frame_to_show_it_in(
     assert not mod.rebuilding_marker_path(tmp_path, _NAME).exists()
     assert "has no frame up" in capsys.readouterr().err
 
+    mod._state_path(tmp_path, _NAME).write_text("{not json")
+    assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 1
+    assert "could not read instance state" in capsys.readouterr().err
+
 
 def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
     tmp_path: Path,
