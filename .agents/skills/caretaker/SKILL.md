@@ -1,6 +1,6 @@
 ---
 name: caretaker
-description: The weekly Caretaker. Scans the workspace's service logs for problems, checks basic system health (disk, memory and swap, CPU load, OOM shedding) and finished-but-uncommitted work, and proposes fixes, all with the user's permission. Its first run only looks, introduces itself and asks whether to keep checking. Only ever invoked explicitly, by /caretaker; never chosen for a request.
+description: The weekly Caretaker. Scans the workspace's service logs for problems, checks basic system health (disk, memory, CPU load, OOM shedding) and finished-but-uncommitted work, and proposes fixes, all with the user's permission. Its first run only looks, introduces itself and asks whether to keep checking. Only ever invoked explicitly, by /caretaker; never chosen for a request.
 metadata:
   author: imbue
   exempt-checks: size
@@ -90,7 +90,10 @@ first impression of you is that single message.
    - Use the **`check-app-errors`** skill to look over the workspace's services
      efficiently (one scan of the services, their logs and the routines).
    - Check basic system health: disk (`uv run --no-sync disk-headroom`, which
-     also sees a cloud machine's disk quota, where `df` does not), memory and swap (`free -h`),
+     also sees a cloud machine's disk quota, where `df` does not), memory
+     (`python3 system/services/oom_priority/bin/workspace_memory.py free`, the free
+     memory the memory guard acts on; see the `free-workspace-memory` skill, since `free -h` reads
+     far more free than there is under a memory cap),
      CPU load (`uptime`), and whether the OOM guard shed anything
      (`data/.state/oom_priority/events/shed.jsonl`, if present).
    - Check for uncommitted work: `git status` in the workspace repo. Note
@@ -222,11 +225,14 @@ finds something.
        (one scan of the services, their logs and the routines);
      - check basic system health: disk (`uv run --no-sync disk-headroom`, which
        also sees a cloud machine's disk quota, where `df` does not; if it is
-       nearly full, a quick `du` for the biggest offenders), memory and swap (`free -h`),
+       nearly full, a quick `du` for the biggest offenders), memory
+       (`python3 system/services/oom_priority/bin/workspace_memory.py free`, which says
+       how much room is left before the memory guard starts stopping processes; not `free -h`,
+       which reads far more free than there is under a memory cap -- the `free-workspace-memory` skill),
        CPU load (`uptime` -- load persistently above the core count means
        something is spinning), and whether the OOM guard shed any processes
        since the last run (`data/.state/oom_priority/events/shed.jsonl`, if
-       present). Worth flagging: disk above ~85 percent, swap heavily used,
+       present). Worth flagging: disk above ~85 percent, little room left before the memory guard acts,
        sustained high load, or anything shed since the last check. These findings are
        usually report-only -- freeing disk means deleting things, so treat
        cleanups as bigger fixes unless the target is unambiguously safe to
