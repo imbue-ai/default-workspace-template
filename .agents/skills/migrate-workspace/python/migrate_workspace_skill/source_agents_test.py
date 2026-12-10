@@ -6,9 +6,11 @@ from pathlib import Path
 import pytest
 from imbue.chat.agent_manager import APP_OWNED_LABEL_KEYS
 from imbue.chat.auto_open import AUTO_OPEN_LABELS
+from imbue.chat.chat_intakes import APP_CHAT_LABEL
 
 from migrate_workspace_skill import migrate_workspace, source_agents
 from migrate_workspace_skill.testing import put_a_local_ssh_on_path
+from routines.chat_app import LEGACY_AUTOMATION_LABEL, ROUTINE_LABEL
 
 
 def test_is_excluded_agent_excludes_the_source_primary_by_label_or_name() -> None:
@@ -41,11 +43,13 @@ def test_role_labels_are_the_carried_labels_no_chat_app_create_sets() -> None:
     )
 
 
-def test_the_label_sets_cover_the_chat_apps_auto_open_and_create_labels() -> None:
-    # A recreated chat carrying an auto-open label would pop open on the user's screen, and an
-    # app-owned label read as a role label would send the worker after a create template.
+def test_the_label_sets_cover_the_chat_apps_and_routines_labels() -> None:
+    # A recreated chat carrying an auto-open label would pop open on the user's screen, a routine's
+    # label would tie it to a runner that makes its own agent here, and an app-owned label read as a
+    # role label would send the worker after a create template.
     assert set(AUTO_OPEN_LABELS) <= source_agents.LABELS_NOT_CARRIED
-    assert APP_OWNED_LABEL_KEYS <= (
+    assert {ROUTINE_LABEL, LEGACY_AUTOMATION_LABEL} <= source_agents.LABELS_NOT_CARRIED
+    assert APP_OWNED_LABEL_KEYS | {APP_CHAT_LABEL} <= (
         source_agents.LABELS_NOT_CARRIED | source_agents.CHAT_CREATE_LABELS
     )
 
