@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from watchdog.events import FileSystemEvent
+from watchdog.events import FileSystemEventHandler
 from watchdog.utils import BaseThread
 
 from imbue.chat.harnesses.path_watch import PathWatcher
@@ -212,6 +214,31 @@ def test_shared_observer_delivers_a_directory_event_to_every_subscriber(tmp_path
         assert second_changed.wait(timeout=5.0)
     finally:
         shared.close()
+
+
+class _RecordingHandler(FileSystemEventHandler):
+    def __init__(self) -> None:
+        self.event_types: list[str] = []
+
+    def on_any_event(self, event: FileSystemEvent) -> None:
+        self.event_types.append(event.event_type)
+
+
+def test_a_read_in_a_watched_directory_raises_no_event(tmp_path: Path) -> None:
+    """Other processes read the watched files (and the watchers read them every refresh); only changes wake."""
+    read_file = tmp_path / "read-60218.txt"
+    read_file.write_text("x")
+    shared = SharedWatchObserver.build()
+    handler = _RecordingHandler()
+    try:
+        assert shared.subscribe(tmp_path, True, handler)
+        for _ in range(5):
+            read_file.read_text()
+        (tmp_path / "written-60218.txt").write_text("y")
+        wait_until_true(lambda: "created" in handler.event_types, timeout_seconds=5.0, what="the write's event")
+    finally:
+        shared.close()
+    assert not {"opened", "closed_no_write"} & set(handler.event_types)
 
 
 def test_the_last_unsubscribe_of_a_directory_gives_back_exactly_the_threads_its_watch_added(tmp_path: Path) -> None:

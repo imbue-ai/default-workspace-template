@@ -1,1 +1,3 @@
 The shell's server loop wakes every five seconds when idle instead of every half second. The interval only bounds how long `shutdown()` waits, which nothing calls on the live server: a stop signal ends the process at once, as before.
+
+The shell's file watches (the registry, the agents event file, the background-task marker tree, the keybindings snapshot, the update notice, the roster and the theme folders) are scheduled for changes alone, so a read of a watched folder no longer wakes the watch threads. The chat app lists every chat's marker folder each second, which woke the avatar's tree watch twice per chat per second.
