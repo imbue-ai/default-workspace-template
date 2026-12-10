@@ -110,10 +110,7 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from migrate_workspace_skill.agent_recreation import (
-    DEFAULT_ACCOUNTS_DIR,
-    cmd_recreate_agents,
-)
+from migrate_workspace_skill.agent_recreation import cmd_recreate_agents
 from migrate_workspace_skill.app_ports import cmd_list_ports
 from migrate_workspace_skill.audit_scan import AUDIT_PATTERNS, cmd_audit_scan
 from migrate_workspace_skill.checkpoints import DEFAULT_CHECKPOINT_DIR
@@ -126,7 +123,7 @@ from migrate_workspace_skill.legacy_paths import (
 from migrate_workspace_skill.machine_state import cmd_state_entries
 from migrate_workspace_skill.package_conversion import cmd_convert_packages
 from migrate_workspace_skill.scheduled_jobs import cmd_list_jobs
-from migrate_workspace_skill.source_agents import cmd_list_agents
+from migrate_workspace_skill.source_agents import DEFAULT_ACCOUNTS_DIR, cmd_list_agents
 from migrate_workspace_skill.source_desktops import cmd_restore_desktops
 from migrate_workspace_skill.source_git import cmd_baseline_diff, cmd_classify_branches
 from migrate_workspace_skill.source_layout import (
@@ -164,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
     # here would SILENTLY discard a flag given *before* the subcommand -- writing
     # checkpoints to the wrong directory with no error. With ``SUPPRESS`` the
     # attribute is only set when the flag is actually passed, and
-    # ``checkpoint_dir_value`` / ``cached`` supply the fallbacks. (Same reason
+    # ``checkpoints``' ``checkpoint_dir_value`` / ``cached`` supply the fallbacks. (Same reason
     # ``update_self.py`` suppresses its ``--repo-root``.)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(

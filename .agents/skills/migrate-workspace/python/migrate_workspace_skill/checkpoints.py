@@ -1,4 +1,4 @@
-"""Where each subcommand records its result, so a re-run after an interruption reuses it."""
+"""Where a subcommand records its result, so a re-run after an interruption reuses it."""
 
 from __future__ import annotations
 
