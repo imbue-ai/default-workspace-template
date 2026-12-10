@@ -176,7 +176,13 @@ def find_memory_findings(ledger_path: Path, since: datetime) -> tuple[Finding, .
 
 def _read_service_findings(repo_root: Path) -> tuple[Finding, ...]:
     try:
-        survey = survey_programs(supervisor_socket_path(), read_expected_exit_codes(repo_root / SUPERVISOR_CONF_DIR))
+        expected_exit_codes = read_expected_exit_codes(repo_root / SUPERVISOR_CONF_DIR)
+    except SurveyPartError as e:
+        # The programs are still judged, each held to supervisord's default exit code.
+        logger.warning("Could not read the services' program files: {}", e)
+        expected_exit_codes = {}
+    try:
+        survey = survey_programs(supervisor_socket_path(), expected_exit_codes)
     except SurveyPartError as e:
         logger.warning("Could not ask supervisord for its programs: {}", e)
         return ()

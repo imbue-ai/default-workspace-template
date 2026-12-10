@@ -4,6 +4,8 @@ from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 
+import pytest
+
 from app_error_scan.program_states import survey_programs
 from app_error_scan.testing import process_info
 from app_error_scan.testing import survey_live_logs
@@ -13,11 +15,14 @@ from caretaker.findings import find_log_findings
 from caretaker.findings import find_memory_findings
 from caretaker.findings import find_routine_findings
 from caretaker.findings import find_service_findings
+from caretaker.findings import gather_findings
+from caretaker.state import FindingKind
 from caretaker.testing import TEST_NOW
 from disk_headroom.space import DiskSpace
 from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId
 from routines.service import build_service
+from supervisord_client.rpc import SUPERVISOR_SOCKET_ENV
 from supervisord_client.testing import fake_supervisord
 
 
@@ -53,6 +58,21 @@ def test_only_programs_down_when_they_should_be_running_are_findings() -> None:
         ("service:notes", "FATAL"),
         ("service:news-fetcher", "BACKOFF"),
         ("service:weather", "EXITED"),
+    ]
+
+
+def test_a_service_supervisord_gave_up_on_is_a_finding_even_when_the_program_files_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    programs = [process_info("notes", "FATAL", start=1), process_info("weather", "EXITED", start=1, exitstatus=1)]
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as socket_path:
+        monkeypatch.setenv(SUPERVISOR_SOCKET_ENV, str(socket_path))
+        findings = gather_findings(tmp_path, (), RoutineId("caretaker"), TEST_NOW - timedelta(days=7))
+
+    # With no program files, each program is held to supervisord's default exit code of 0.
+    assert [finding.key for finding in findings if finding.kind is FindingKind.SERVICE] == [
+        "service:notes",
+        "service:weather",
     ]
 
 
