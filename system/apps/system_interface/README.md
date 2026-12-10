@@ -218,8 +218,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   window to it again, with the chrome as drawn then, when the desktop changes
   size, when the shell takes a theme's metrics (which set the title bar's
   height), when a move of that window or a resize of its width alone ends, when
-  the shell places the window, and when a layout read from the shell throws away
-  a fit not yet saved (an agent's op landing first, a save refused as stale). A
+  it is brought back from being pulled out (`reattachWindow`), when the shell
+  places the window, and when a layout read from the shell throws away a fit
+  not yet saved (an agent's op landing first, a save refused as stale). A
   resize that changes the window's height, or a size picked from the size menu
   that does (`setWindowFrame`), is the person's own height, which the fit leaves
   as it is until the page says a new height at the width it said the last one at

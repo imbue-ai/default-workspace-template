@@ -3326,10 +3326,11 @@ export class DesktopStore {
   }
 
   /** Bring a pulled-out window back to the desktop (``minds:reattach-window``, the entry's menu): shown and
-   *  raised, at ``frame`` when a drop back onto the desktop named one. The window's own desktop is shown first
-   *  when the client has moved to another meanwhile (the chrome names a window, not a desktop). Saved at once,
-   *  and in a solo shell reported only once saved: the chrome closes that shell's desktop window on the report,
-   *  which would abort a save still on its way. */
+   *  raised, at ``frame`` when a drop back onto the desktop named one, and fitted to its page's height again as
+   *  the end of a move fits it. The window's own desktop is shown first when the client has moved to another
+   *  meanwhile (the chrome names a window, not a desktop). Saved at once, and in a solo shell reported only once
+   *  saved: the chrome closes that shell's desktop window on the report, which would abort a save still on its
+   *  way. */
   async reattachWindow(windowId: string, frame: Frame | null): Promise<void> {
     if (!this.isPopOutVerbOwn(windowId)) return;
     const found = findWindow(this.state, windowId);
@@ -3337,6 +3338,7 @@ export class DesktopStore {
     if (found.desktop.id !== this.state.activeDesktopId) await this.switchDesktop(found.desktop.id);
     this.isReportHeldForSave = this.soloWindowId !== null;
     this.dispatch({ type: "window_reattached", windowId, frame });
+    this.fitAgain([windowId]);
     await this.flushPendingSave();
     this.isReportHeldForSave = false;
     this.reportDetachedWindows();
