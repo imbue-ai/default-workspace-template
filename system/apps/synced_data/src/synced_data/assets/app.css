@@ -383,14 +383,15 @@
 
 /* ---- one sync's log ---------------------------------------------------------------------------------------- */
 
-.link-button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--c-accent);
-  font: inherit;
+.pill-button {
+  font-family: inherit;
   cursor: pointer;
-  text-decoration: underline;
+}
+
+.pill-button:hover,
+.pill-button:focus-visible {
+  outline: 2px solid var(--c-danger);
+  outline-offset: 1px;
 }
 
 .sync-log {
@@ -559,4 +560,8 @@
 
 .log-debug .log-message {
   color: var(--c-text-secondary);
+}
+
+#sync-log-debug[hidden] {
+  display: none;
 }

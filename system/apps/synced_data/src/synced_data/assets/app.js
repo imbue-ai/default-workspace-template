@@ -138,8 +138,18 @@
     return { kind: "idle", label: "Not synced yet", detail: "" };
   }
 
-  function statusPill(status) {
-    return h("span", { class: `pill pill-${status.kind}` }, svg(ICONS[status.kind]), status.label);
+  function statusPill(status, source) {
+    const lastFinished = source && status.kind === "failed" ? (source.recent_syncs || []).find((sync) => sync.closed_at !== null) : null;
+    if (!lastFinished) return h("span", { class: `pill pill-${status.kind}` }, svg(ICONS[status.kind]), status.label);
+    return withTooltip(
+      h(
+        "button",
+        { type: "button", class: `pill pill-${status.kind} pill-button`, id: `log-${source.source_id}`, "aria-label": `${status.label}. Show what went wrong`, onclick: () => openSyncLog(source, lastFinished) },
+        svg(ICONS[status.kind]),
+        status.label,
+      ),
+      [status.label, "Click to see what went wrong"],
+    );
   }
 
   function isBusy(source) {
@@ -228,15 +238,6 @@
   function progressDetail(source, status) {
     const line = h("div", { class: "muted small" }, status.detail || kindLabel(source));
     const progress = source.progress;
-    if (status.kind === "failed") {
-      const lastFinished = (source.recent_syncs || []).find((sync) => sync.closed_at !== null);
-      if (lastFinished) {
-        line.append(
-          " \u00b7 ",
-          h("button", { type: "button", class: "link-button", id: `log-${source.source_id}`, onclick: () => openSyncLog(source, lastFinished) }, "See what went wrong"),
-        );
-      }
-    }
     if (status.kind !== "syncing") return line;
     const tip = [status.label];
     if (source.sync_started_at) tip.push(`Started ${fullDate(source.sync_started_at)}`);
@@ -292,7 +293,7 @@
         h("span", { class: "swatch swatch-lg", style: `background:${colorOf(source)}` }),
         h("div", { class: "storage-row-main" }, h("div", { class: "name" }, source.name), progressDetail(source, status)),
         historyStrip(source),
-        statusPill(status),
+        statusPill(status, source),
         h("div", { class: "storage-row-size" }, sizeOrNone(source)),
         syncButton(source, true)
       );
@@ -406,6 +407,7 @@
     const left = log.lines_left_out ? ` \u00b7 ${log.lines_left_out.toLocaleString()} more ${byId("sync-log-details").checked ? "earlier" : "detailed or earlier"}` : "";
     byId("sync-log-count").textContent = `${log.lines.length.toLocaleString()} lines${left}`;
     byId("sync-log-file").href = `file://${encodeURI(log.log_file)}`;
+    byId("sync-log-debug").hidden = !(log.outcome === "failed" || log.stages.some((stage) => stage.state === "failed"));
     lines.scrollTop = lines.scrollHeight;
   }
 
@@ -424,6 +426,7 @@
 
   function openSyncLog(source, sync) {
     shownLog = { source, sync, log: null };
+    byId("sync-log-debug").hidden = true;
     byId("sync-log-title").textContent = `${source.name} sync`;
     byId("sync-log-when").textContent = `Started ${fullDate(sync.opened_at)}`;
     byId("sync-log-body").replaceChildren(h("p", { class: "muted" }, "Reading the log\u2026"));
@@ -444,6 +447,31 @@
     await navigator.clipboard.writeText(logAsText(shownLog.log));
     event.currentTarget.textContent = "Copied";
     setTimeout(() => (byId("sync-log-copy").textContent = "Copy log"), 1500);
+  });
+
+  // What a new chat is asked, to find out why a sync failed: enough to find the sync's own record and log.
+  function debugPrompt(source, log) {
+    const failed = log.stages.filter((stage) => stage.state === "failed");
+    const firstLine = (text) => (text || "").split("\n")[0].slice(0, 600);
+    return [
+      `My ${source.name} sync in Synced data didn't finish. Find out why, and fix it if you can.`,
+      "",
+      `- Started ${fullDate(log.opened_at)}${log.closed_at ? `, ended ${fullDate(log.closed_at)}` : ""}`,
+      `- Sync request id: ${log.request_id} (in ${log.log_file.replace(/runs\/runs\.sqlite$/, "supervisor.sqlite")}, table requests)`,
+      ...failed.map((stage) => `- Failed stage: ${stage.step}: ${firstLine(stage.error)}`),
+      `- Full log: ${log.log_file} (tables log and step_runs, for the sync runs overlapping that time)`,
+    ].join("\n");
+  }
+
+  byId("sync-log-debug").addEventListener("click", () => {
+    if (!shownLog?.log) return;
+    const shell = window.shellConnection;
+    if (!shell?.hasShell()) {
+      byId("sync-log-count").textContent = "Open Synced data in the workspace to start a chat from here.";
+      return;
+    }
+    shell.startWithText(debugPrompt(shownLog.source, shownLog.log));
+    byId("sync-log").close();
   });
 
   async function startSync(sourceId) {

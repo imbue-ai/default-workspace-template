@@ -115,6 +115,8 @@ SHELL_PAGE_SCRIPT_BODY = """
     },
   });
   installElementContextMenu({ connection, handshake: () => handshake });
+  // The page's own script starts a chat about a failed sync through it ("Debug in a chat" in a sync's log).
+  window.shellConnection = connection;
 """
 SHELL_PAGE_SCRIPT = f'<script type="module">{SHELL_PAGE_SCRIPT_BODY}</script>'
 
