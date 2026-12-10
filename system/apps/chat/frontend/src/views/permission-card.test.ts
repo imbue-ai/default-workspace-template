@@ -735,6 +735,7 @@ describe("renderPermissionCard", () => {
         expect(loads.length, "the retries never run out").toBeLessThan(10);
         const failingBadges = Array.from({ length: cardsShowingMark }, badge);
         for (const failing of failingBadges) failMarkLoad(failing);
+        expect(vi.getTimerCount(), "one retry per failed load").toBeLessThanOrEqual(1);
         // While a retry waits, the badge shows the cube rather than a broken image.
         expect(trustedHtmlIn(badge())).toContain(CUBE_PATH);
         vi.runOnlyPendingTimers();
