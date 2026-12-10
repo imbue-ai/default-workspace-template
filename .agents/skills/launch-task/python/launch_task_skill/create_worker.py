@@ -1451,6 +1451,15 @@ def _leftover_record_hint(name: str, runner: Runner) -> str:
     )
 
 
+def _task_sent_to(task_file: Path) -> str | None:
+    """The agent ``launch`` recorded sending the task to, or None when the task file
+    names none or cannot be read: a poll that cannot read it is no evidence of idleness."""
+    try:
+        return _read_frontmatter_field(task_file, _TASK_SENT_TO_FIELD)
+    except (OSError, ValueError):
+        return None
+
+
 def _worker_is_idle(
     worker_name: str,
     task_file: Path,
@@ -1498,10 +1507,7 @@ def _worker_is_idle(
     if own is None or _record_field(own, "state") not in _IDLE_STATES:
         return False
     own_id = _record_field(own, "id")
-    if (
-        own_id is None
-        or _read_frontmatter_field(task_file, _TASK_SENT_TO_FIELD) != own_id
-    ):
+    if own_id is None or _task_sent_to(task_file) != own_id:
         return False
     if chat_busy_check(own_id):
         return False

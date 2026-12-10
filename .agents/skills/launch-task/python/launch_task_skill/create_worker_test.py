@@ -2157,6 +2157,36 @@ def test_a_worker_its_launch_has_not_sent_the_task_to_is_not_idle(
     )
 
 
+@pytest.mark.parametrize(
+    "task_file_state", ["removed", "broken frontmatter"], ids=lambda state: state
+)
+def test_a_task_file_the_poll_cannot_read_answers_not_idle(
+    task_file_state: str, tmp_path: Path
+) -> None:
+    """A task file moved away or broken by hand mid-wait is no evidence that the
+    worker went idle: the poll answers not idle and the timeout stays the backstop,
+    rather than the ``await`` dying with a traceback."""
+    worker = _unique("worker")
+    task_file = _task_file_sent_to(tmp_path, worker)
+    if task_file_state == "removed":
+        task_file.unlink()
+    else:
+        task_file.write_text("---\ntask_sent_to: [unclosed\n---\n\nbody\n")
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(_agent_record(worker, "WAITING")))
+
+    assert (
+        create_worker_mod._worker_is_idle(
+            worker,
+            task_file,
+            runner,
+            pending_shed_check=lambda _name: False,
+            chat_busy_check=lambda _chat_id: False,
+        )
+        is False
+    )
+
+
 def test_an_await_armed_while_the_launch_still_runs_waits_for_the_report(
     tmp_path: Path,
 ) -> None:
