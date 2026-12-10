@@ -25,6 +25,8 @@ export interface ChatPageEmbedApi {
   hintComposer(hint: string): void;
   /** Whether the root draws its phone layout, which the page's composer follows (``compactLayout.ts``). */
   setCompact(isCompact: boolean): void;
+  /** Attach ``files`` to what this page's composer holds, as if they had been picked there. */
+  attachFiles(files: readonly File[]): void;
   /** Take the keyboard, as a page does when it first loads: its composer, else the page itself. The root
    *  calls it when it switches to a page it already held, so the chat the user picked counts as focused. */
   focus(): void;

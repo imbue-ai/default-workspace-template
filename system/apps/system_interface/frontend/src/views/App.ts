@@ -108,7 +108,12 @@ import { TourCard } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
-import { ADD_WALLPAPER_PROMPT, WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
+import {
+  ADD_WALLPAPER_PROMPT,
+  WALLPAPER_NOT_ATTACHED_NOTICE,
+  WallpaperChooserDialog,
+  isSameWallpaper,
+} from "./WallpaperChooserDialog";
 import {
   isAppShareable,
   MENU_MIN_WIDTH,
@@ -1184,6 +1189,35 @@ export function App(): m.Component<AppAttrs> {
     });
   }
 
+  /**
+   * "Add wallpaper...": the request is drafted into the pinned window's chat and a file picker opens beside it; the
+   * picture picked is handed to that window's page, which attaches it to the draft. The picker is the shell's own,
+   * opened in the press itself: a browser opens one only from a press in the same page, and the chat is another.
+   */
+  function addWallpaperFromFile(current: DesktopStore): void {
+    const target = draftTargetOf(current.getState());
+    if (target === null) return;
+    const drafted = current.draftIntoPinnedWindow(ADD_WALLPAPER_PROMPT, false);
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = "image/*";
+    picker.hidden = true;
+    picker.setAttribute("data-add-wallpaper-picker", "");
+    picker.addEventListener("cancel", () => picker.remove());
+    picker.addEventListener("change", () => {
+      const files = [...(picker.files ?? [])];
+      picker.remove();
+      if (files.length === 0) return;
+      void drafted
+        .then(() => pages?.attachFiles(target.window.id, files) ?? false)
+        .then((isAttached) => {
+          if (!isAttached) current.toasts.show(WALLPAPER_NOT_ATTACHED_NOTICE);
+        });
+    });
+    document.body.append(picker);
+    picker.click();
+  }
+
   function wallpaperDialogView(current: DesktopStore, desktopId: string): m.Children {
     const desktop = desktopById(current.getState(), desktopId);
     if (desktop === null) return null;
@@ -1206,7 +1240,7 @@ export function App(): m.Component<AppAttrs> {
           : () => {
               wallpaperDialogDesktopId = null;
               wallpaperPreview = null;
-              void current.draftIntoPinnedWindow(ADD_WALLPAPER_PROMPT, false);
+              addWallpaperFromFile(current);
             },
       onClose: () => {
         wallpaperDialogDesktopId = null;

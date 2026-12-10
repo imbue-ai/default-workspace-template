@@ -3598,9 +3598,9 @@ def test_a_persons_card_lists_their_desktops_and_a_click_views_one_with_the_chro
 def test_the_wallpaper_choosers_add_wallpaper_drafts_the_request_into_the_pinned_window(
     tmp_path: Path, page: Page
 ) -> None:
-    """The wallpaper chooser's last tile, "Add wallpaper", closes the chooser and drafts the request into this
-    client's pinned window, whose app declares a launch path that takes a draft; the desktop's wallpaper is left as
-    it was."""
+    """The wallpaper chooser's last tile, "Add wallpaper...", closes the chooser, opens a picker for one picture,
+    and drafts the request into this client's pinned window, whose app declares a launch path that takes a draft;
+    the desktop's wallpaper is left as it was."""
     with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
         _land(page, server)
         expect(_pinned_entry(page)).to_be_visible(timeout=15000)
@@ -3608,7 +3608,10 @@ def test_the_wallpaper_choosers_add_wallpaper_drafts_the_request_into_the_pinned
         page.locator('[data-menu-row="change-wallpaper"]').click()
         chooser = page.locator(f'[data-wallpaper-chooser="{_HOME_DESKTOP_ID}"]')
         expect(chooser).to_be_visible(timeout=5000)
-        chooser.locator("[data-add-wallpaper]").click()
+        with page.expect_file_chooser(timeout=5000) as picker:
+            chooser.locator("[data-add-wallpaper]").click()
+        assert picker.value.element.get_attribute("accept") == "image/*"
+        assert not picker.value.is_multiple()
         expect(chooser).to_have_count(0)
         pinned_id = _pinned_window(server.base_url)["id"]
         client_id = _client_id(page)

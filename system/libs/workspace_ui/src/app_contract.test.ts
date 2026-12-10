@@ -15,6 +15,8 @@ import {
   SHELL_INPUT,
   SHELL_LOCATION,
   SHELL_MESSAGE,
+  SHELL_ATTACH_FILES,
+  SHELL_FILES_ATTACHED,
   SHELL_NAVIGATE,
   SHELL_OPEN,
   SHELL_OPEN_LINK,
@@ -237,6 +239,33 @@ describe("connectToShell", () => {
     deliver({ type: SHELL_NAVIGATE, path: "/elsewhere" }, {});
 
     expect(onNavigate.mock.calls).toEqual([["/?chat=agent-2"]]);
+  });
+
+  it("takes a hand-over of files from the parent once, and answers when the page took it", () => {
+    const parent = framed();
+    const picture = new File(["png"], "harbour.png", { type: "image/png" });
+    const onAttachFiles = vi
+      .fn<(files: readonly File[]) => boolean>()
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    connection = connectToShell({ onAttachFiles });
+
+    // Not taken yet (the page is not ready): no answer, so the shell sends it again.
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-1", files: [picture] }, parent);
+    expect(sentAfterConnect(parent)).toEqual([]);
+    // Taken; the same hand-over sent again is answered without being taken twice.
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-1", files: [picture, "not a file"] }, parent);
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-1", files: [picture] }, parent);
+    // Not the parent's, or carrying no file: dropped.
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-2", files: [picture] }, {});
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-3", files: ["not a file"] }, parent);
+    deliver({ type: SHELL_ATTACH_FILES, id: 4, files: [picture] }, parent);
+
+    expect(onAttachFiles.mock.calls).toEqual([[[picture]], [[picture]]]);
+    expect(sentAfterConnect(parent)).toEqual([
+      [{ type: SHELL_FILES_ATTACHED, id: "hand-1" }, "*"],
+      [{ type: SHELL_FILES_ATTACHED, id: "hand-1" }, "*"],
+    ]);
   });
 
   it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, firstConversationStep, sendMessage, and openLink to the parent with the contract shapes", () => {

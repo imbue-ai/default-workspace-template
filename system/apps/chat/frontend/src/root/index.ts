@@ -634,6 +634,8 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       pool?.setRootShown(false);
       m.redraw();
     },
+    // Files the shell picked for the request it drafted go to the chat on screen, where that draft is.
+    onAttachFiles: (files) => pool?.attachToShown(files) ?? false,
     onNavigate: (path) => {
       const target = new URL(path, window.location.origin);
       const token = intakeTokenFromSearch(target.search);

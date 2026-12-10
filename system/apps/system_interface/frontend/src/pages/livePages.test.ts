@@ -13,7 +13,9 @@ import "../testing/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SHELL_CAPABILITIES,
+  SHELL_ATTACH_FILES,
   SHELL_CLOSE_REQUEST,
+  SHELL_FILES_ATTACHED,
   SHELL_DRAFT_TEXT,
   SHELL_FOCUSED,
   SHELL_HANDSHAKE,
@@ -1610,6 +1612,43 @@ describe("the contract", () => {
     socket.deliver().onLayoutOp({ op: "refresh", args: { window: "win-1" }, requester: "" });
     socket.deliver().onLayoutOp({ op: "refresh", args: { app: "docs" }, requester: "" });
     expect(reloads).toEqual(["http://127.0.0.1:7001/?doc=2", "http://127.0.0.1:7001/?doc=2"]);
+  });
+
+  it("hands files to a window's page until the page says it took them", async () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    spy.mockClear();
+    const picture = new File(["png"], "harbour.png", { type: "image/png" });
+    const attached = layer.attachFiles("win-1", [picture]);
+    vi.advanceTimersByTime(1000);
+    const sent = spy.mock.calls
+      .map(([message]) => message as { type: string; id: string; files: File[] })
+      .filter((message) => message.type === SHELL_ATTACH_FILES);
+    expect(sent).toHaveLength(3);
+    expect(sent[0].files).toEqual([picture]);
+    expect(new Set(sent.map((message) => message.id)).size).toBe(1);
+
+    // An answer naming another hand-over changes nothing: this one is still sent.
+    messageFromPage("win-1", { type: SHELL_FILES_ATTACHED, id: "another" });
+    vi.advanceTimersByTime(500);
+    expect(
+      spy.mock.calls.filter(([message]) => (message as { type: string }).type === SHELL_ATTACH_FILES),
+    ).toHaveLength(4);
+    messageFromPage("win-1", { type: SHELL_FILES_ATTACHED, id: sent[0].id });
+    await expect(attached).resolves.toBe(true);
+    spy.mockClear();
+    vi.advanceTimersByTime(2000);
+    expect(spy.mock.calls.filter(([message]) => (message as { type: string }).type === SHELL_ATTACH_FILES)).toEqual(
+      [],
+    );
+  });
+
+  it("gives up on a hand-over of files no page answers, and on a window with no page", async () => {
+    load("win-1");
+    const unanswered = layer.attachFiles("win-1", [new File(["png"], "harbour.png")]);
+    vi.advanceTimersByTime(11_000);
+    await expect(unanswered).resolves.toBe(false);
+    await expect(layer.attachFiles("win-none", [new File(["png"], "harbour.png")])).resolves.toBe(false);
   });
 
   it("tells the focused page about the close chord before closing its window", async () => {
