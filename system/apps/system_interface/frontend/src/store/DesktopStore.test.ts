@@ -2337,6 +2337,32 @@ describe("a window whose app fits it to its page's height", () => {
     expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
   });
 
+  it.each<[string, (store: DesktopStore) => Promise<void>, (store: DesktopStore) => Promise<void>]>([
+    ["maximized", async (store) => store.toggleMaximized("win-2"), async (store) => store.toggleMaximized("win-2")],
+    [
+      "pulled out",
+      async (store) => {
+        store.setCanPopOut(true);
+        await store.detachWindow("win-2");
+      },
+      (store) => store.reattachWindow("win-2", null),
+    ],
+  ])("keeps a height said while the window is %s, and fits the window once it is back", async (_, away, back) => {
+    const store = await storeWithFittedWindow();
+    const bottom = fittedRect(store).y + fittedRect(store).height;
+    await away(store);
+    const awayPlacement = placementOf(store.getState().layout, "win-2");
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    store.fitDueWindows();
+    expect(placementOf(store.getState().layout, "win-2")).toEqual(awayPlacement);
+
+    await back(store);
+    store.fitDueWindows();
+
+    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(fittedRect(store).y + fittedRect(store).height).toBeCloseTo(bottom);
+  });
+
   it("fits a window the shell opens and places after its page said its height", async () => {
     const store = await storeFittedTo(250);
 
