@@ -485,12 +485,14 @@ def test_a_window_whose_app_declares_its_open_frame_reads_there_until_the_client
     corner = window_record(WindowId("win-00000000000000ab"), "checklist", "/")
     ordinary = window_record(WindowId("win-00000000000000cd"), "docs", "/a")
     unregistered = window_record(WindowId("win-00000000000000ef"), "gone", "/")
-    desktop = desktop_with_windows(ordinary, corner, unregistered)
+    pinned = window_record(WindowId("win-0000000000000012"), "checklist", "/pinned", is_pinned=True)
+    desktop = desktop_with_windows(ordinary, corner, unregistered, pinned)
     settings_by_app = {AppName("checklist"): _CORNER_PANEL, AppName("docs"): WindowSettings()}
     layout = DesktopLayout(version=1, updated_at=None, placements=(placement_record(ordinary.id),))
 
     placed = with_declared_windows_placed(layout, desktop, _LAPTOP_BACKDROP, settings_by_app)
 
+    # A pinned window of the same app is left to the pinned frame (with_pinned_windows_placed).
     assert [placement.window_id for placement in placed.placements] == [corner.id, ordinary.id]
     assert placed.placements[0] == WindowPlacement(
         window_id=corner.id,

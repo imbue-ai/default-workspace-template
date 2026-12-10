@@ -928,17 +928,17 @@ def with_declared_windows_placed(
     settings_by_app: Mapping[AppName, WindowSettings],
 ) -> DesktopLayout:
     """The layout with a placement for each window the client has never placed whose app declares where or at what
-    size its windows first show: at its ``open_frame`` for the client's backdrop, normal, minimized, at the bottom of
-    the stack in opening order. What a client's layout reads as, so the first restore of such a window lands where
-    its app says rather than at the cascade; the same object when there is none, and while the backdrop's size is
-    unknown."""
+    size its windows first show, but a pinned one, whose first frame is the pinned frame: at its ``open_frame`` for
+    the client's backdrop, normal, minimized, at the bottom of the stack in opening order. What a client's layout
+    reads as, so the first restore of such a window lands where its app says rather than at the cascade; the same
+    object when there is none, and while the backdrop's size is unknown."""
     if backdrop is None:
         return layout
     placed = {placement.window_id for placement in layout.placements}
     missing: list[WindowPlacement] = []
     for window in desktop.windows:
         settings = settings_by_app.get(window.app)
-        if window.id in placed or settings is None or not is_open_frame_declared(settings):
+        if window.is_pinned or window.id in placed or settings is None or not is_open_frame_declared(settings):
             continue
         frame = open_frame(settings, backdrop, len(layout.placements))
         missing.append(WindowPlacement(window_id=window.id, frame=frame, state=WindowState.NORMAL, is_minimized=True))
