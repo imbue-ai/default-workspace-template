@@ -1,0 +1,1 @@
+update-self's test that the recreated version-history starter matches the shipped one no longer fails in a workspace that has updated an adopted template. The blank line left after an adopted template's heading and entries were taken out made the two differ.
