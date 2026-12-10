@@ -561,10 +561,27 @@ def test_a_download_of_a_file_that_is_gone_says_so_in_a_toast_and_drops_it_from_
     (files_root / "notes.txt").unlink()
     _entry(page, "/notes.txt").click(button="right")
     page.locator('[data-menu-row="download"]').click()
-    expect(page.locator("[data-toast]")).to_have_text(
+    expect(page.locator("[data-toast] .toast-message")).to_have_text(
         '"notes.txt" isn\'t there anymore. It may have been moved or deleted.'
     )
     expect(_entry(page, "/notes.txt")).to_have_count(0)
+
+
+def test_a_download_the_server_refuses_stays_as_a_toast_with_what_was_tried(
+    open_files_page: OpenFilesPage, unreadable_paths: set[str]
+) -> None:
+    unreadable_paths.add("/notes.txt")
+    page = open_files_page("/")
+    _entry(page, "/notes.txt").click(button="right")
+    page.locator('[data-menu-row="download"]').click()
+
+    # The frame reads only the refusal's words; the page asks again for it in full, which owes help.
+    toast = page.locator(".toast--lasting")
+    expect(toast.locator(".toast-message")).to_have_text(
+        "Couldn't download \"notes.txt\". You don't have permission to open this."
+    )
+    toast.get_by_text("See details").click()
+    expect(toast.locator(".see-details pre")).to_contain_text("Tried to download /notes.txt\nHTTP 403")
 
 
 def test_add_makes_a_new_folder_and_names_it(open_files_page: OpenFilesPage, files_root: Path) -> None:
