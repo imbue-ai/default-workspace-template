@@ -3119,6 +3119,16 @@ def _shown_history(base_url: str, client_id: str) -> list[str]:
     return list(client["shown_history"])
 
 
+def _resize_and_settle(page: Page, width: int, height: int) -> None:
+    """Resize the page and wait until the shell has drawn for the new size. The size shows before the page's resize
+    event, so a check that nothing changed would otherwise pass on what the last size left."""
+    page.set_viewport_size({"width": width, "height": height})
+    page.wait_for_function(f"() => window.innerWidth === {width} && window.innerHeight === {height}")
+    # The next frame dispatches the resize and the media queries' changes ahead of its callbacks, and a redraw they
+    # asked for lands within two frames.
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer, page: Page) -> None:
     """Phones either way round get the phone layout; a tablet, the Studio's smallest window, and a desktop window
@@ -3166,12 +3176,9 @@ def test_a_soft_keyboard_on_a_desktop_sized_touchscreen_keeps_the_desktop_and_it
         field.tap()
         expect(field).to_be_focused()
 
-        tablet.set_viewport_size({"width": 980, "height": 440})
-        tablet.wait_for_function("() => window.innerHeight === 440")
-        tablet.set_viewport_size({"width": 980, "height": 816})
-        tablet.wait_for_function("() => window.innerHeight === 816")
-        tablet.set_viewport_size({"width": 980, "height": 400})
-        tablet.wait_for_function("() => window.innerHeight === 400")
+        _resize_and_settle(tablet, 980, 440)
+        _resize_and_settle(tablet, 980, 816)
+        _resize_and_settle(tablet, 980, 400)
         expect(tablet.locator("html")).not_to_have_attribute("data-phone", "")
         expect(tablet.locator("[data-phone-bar]")).to_have_count(0)
         expect(live_page).to_have_attribute("data-kept-across-keyboard", "yes")
