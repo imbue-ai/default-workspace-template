@@ -944,19 +944,19 @@ reduced motion they are drawn in place. The composer has the keyboard, as in any
 opens on: while the pills are offered its placeholder is "Or something else...", and its keys
 walk them while it keeps focus (the rules are `openingKeyStep`'s, `models/OpeningKeys.ts`):
 ArrowUp from an empty draft reaches the pill nearest it and the arrows walk them from there,
-Enter sends the one reached as a click would, and
-Escape, any other key, the composer losing focus or its draft changing without a key (a paste
-from the menu) lets it go. The reached pill wears the composer's focus ring, and a polite live
-region reads its label, its place and that Enter sends it out to a screen reader, since the
-keyboard never leaves the composer, which a screen reader hears named "Message" whatever its
-placeholder says. The opening waits while the first run's provider page is up
-(`isFirstRunProviderPageUp`, `models/Providers.ts`): while the step is owed and, under a chrome
-that washes the page's exit, for the cover time the shell keeps the page up after it
-(`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and leaves it in session
-storage for the chat pages under it). It waits too until the page's accounts have said whether
-the step is owed, so the pills rise once the welcome's question is on screen: until then the
-footer keeps its empty line, and the keys and the placeholder are the composer's usual ones.
-Every later set of the first-run chat, and every set of any other chat, floats as above.
+Enter sends the one reached as a click would, and Escape, any other key, the composer losing
+focus or its draft changing without a key (a paste from the menu) lets it go. The reached pill
+wears the composer's focus ring, and a polite live region reads its label, its place and that
+Enter sends it out to a screen reader, since the keyboard never leaves the composer, which a
+screen reader hears named "Message" whatever its placeholder says. The opening waits while the
+first run's provider page is up (`isFirstRunProviderPageUp`, `models/Providers.ts`): while the
+step is owed and, under a chrome that washes the page's exit, for the cover time the shell keeps
+the page up after it (`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and
+leaves it in session storage for the chat pages under it). It waits too until the page's
+accounts have said whether the step is owed, so the pills rise once the welcome's question is on
+screen: until then the footer keeps its empty line, and the keys and the placeholder are the
+composer's usual ones. Every later set of the first-run chat, and every set of any other chat,
+floats as above.
 
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,
