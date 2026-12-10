@@ -28,8 +28,8 @@ no automation** (Step 4).
 
 You are the **lead**: get access, take backups, check this workspace is fresh,
 produce the whole inventory and audit, and surface every question you can *up
-front*. Then dispatch a **worker** for the transfer, path rewriting,
-re-registration, and agent recreation, proxy its one gate, verify, and write the
+front*. Then dispatch a **worker** for the transfer, re-registration, and
+agent recreation, proxy its one gate, verify, and write the
 summary. Every mechanical step lives in
 `.agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py`; its results are
 the raw material for your judgement, not a substitute for it. **Where the script
@@ -163,14 +163,6 @@ turn there; its result arrives as a message and starts your next one, and you
 pick up at Step 6. A result message for a backup you have already collected
 needs nothing more.
 
-**Bound both waits explicitly.** An older `host-backup-now` ends its wait only on
-a restic outcome, so a tick that never reaches restic -- most likely one skipped
-for missing secrets -- leaves it polling for its full 30-minute default and then
-exiting 2 having printed nothing. That version is what a `pre-declutter` source
-runs; see [references/pre-declutter-layout.md](references/pre-declutter-layout.md)
-("The 30-minute `host-backup-now` hang") for the events-log fallback that reads
-the tick's real outcome.
-
 Confirm each `output.log` has `restic_backup_succeeded`. If the *source* reports
 `tick_skipped_due_to_missing_secrets` -- or times out having printed nothing,
 which on an old source means the same thing until you check the events log -- it
@@ -204,37 +196,30 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
     --ssh-host <host> --ssh-port <port> --ssh-user <user>
 ```
 
-- **`current`** -- run the general flow below with no reference doc.
-- **`pre-declutter`** -- **load
-  [references/pre-declutter-layout.md](references/pre-declutter-layout.md)** and
-  keep it open for the rest of the pass. It carries the old-to-new path map, the
-  substrate deltas, the per-old-skill replacement table, and a tour of the
-  capabilities that did not exist then.
+- **`current`** -- go on.
 - **`unknown`** -- stop and show the user the reported `reason`. Do not migrate
   from a tree you cannot describe.
 
-Then resolve what the user actually authored there, passing the `repo_root` and
-`layout` the detection reported:
+Then resolve what the user actually authored there, passing the `repo_root` the
+detection reported:
 
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py baseline-diff \
     --ssh-host <host> --ssh-port <port> --ssh-user <user> \
-    --repo-root <repo_root> --layout <layout>
+    --repo-root <repo_root>
 ```
 
 **Exit 4 means there is no resolvable template base**, so nothing can be derived
 automatically. Do not improvise a substitute. Explain plainly why -- that repo was
 not created by the workspace bootstrap, so there is no "what shipped" line to
 measure the user's own work against -- and then **offer to migrate everything by
-hand**, using the reference map and your own reading of the source tree, deciding
+hand**, using your own reading of the source tree, deciding
 each file with the user. That is a legitimate outcome, not a failure.
 
 The result is **authoritative but verifiable**. Check it against the source tree
 rather than trusting it blindly: walk the source's own directories for anything
-the diff would not see, and resolve every entry the script flagged
-`is_ambiguous` -- those are places the old tree collapsed a distinction the new
-one makes, and only reading the file settles it. Two kinds of content the diff
-never lists, and a migration regularly needs:
+the diff would not see. Two kinds of content the diff never lists, and a
+migration regularly needs:
 
 - **Gitignored files inside the checkout** that the user's creations depend on,
   such as a supervisord drop-in the user generated under
@@ -321,7 +306,7 @@ Then open the tracking ticket, write the task file, launch, and background-poll.
 ```bash
 mkdir -p data/.tasks/migrate-workspace
 tk create "migrate-workspace" -t task \
-    --acceptance "data, creations, jobs, and agents transferred; paths rewritten; apps and jobs registered; verified"
+    --acceptance "data, creations, jobs, and agents transferred; apps and jobs registered; verified"
 ```
 
 Note the ticket id, then start it (its own tool call, nothing chained):
@@ -341,7 +326,6 @@ cat << FRONTMATTER_EOF
 finish_report_path: data/.tasks/migrate-workspace/reports/report.md
 source_repo_root: <repo_root>
 source_host_dir: <host_dir>
-source_layout: <layout>
 ssh_dest: <user>@<host>:<port>
 branch_point: $(git rev-parse HEAD)
 FRONTMATTER_EOF
@@ -352,9 +336,8 @@ cat << 'BODY_EOF'
 
 ## What to do
 Follow `.agents/skills/migrate-workspace/SKILL.md` Step 7 (the worker's half) end
-to end, plus `references/agent-recreation.md` for the chats. For a
-`pre-declutter` source_layout, `references/pre-declutter-layout.md` is the
-old-to-new map -- read it first. The lead has already taken backups, resolved the
+to end, plus `references/agent-recreation.md` for the chats. The lead has
+already taken backups, resolved the
 baseline diff, and settled every collision and branch decision with the user; its
 answers are in `data/.tasks/migrate-workspace/decisions.md`. The brokered SSH key
 is at /tmp/mind_key; you may re-request the grant yourself if it lapses (script
@@ -430,12 +413,9 @@ excludes from it:
 ```bash
 rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
     $(uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
-        data-excludes --layout <layout>) \
-    "<user>@<host>:<data_root>/" data/
+        data-excludes) \
+    "<user>@<host>:<repo_root>/data/" data/
 ```
-
-(`<data_root>` is `<repo_root>/data` on a current source and `<repo_root>/runtime`
-on a pre-declutter one.)
 
 A regular ticket still in progress may be a lease one of the old workspace's
 flows held (`updating workspace`, an `editing service ...`, a harden pass's
@@ -514,16 +494,8 @@ regenerate them here. Two things about such an app go in your report:
   is refused (`push_refused` in `github-sync status`) and nothing there is
   overwritten. Which workspace keeps that repository is the user's call.
 
-**Skills.** Rewrite the mechanical references, then **read each rewritten skill
-end to end** to confirm it still means what it meant:
-
-```bash
-uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py rewrite-refs \
-    --paths-from /tmp/migrated-skill-files.txt
-```
-
-The report lists every substitution. The rewriter deliberately leaves the
-ambiguous legacy prefixes alone -- resolve those by reading.
+**Skills.** **Read each migrated skill end to end** to confirm it still means
+here what it meant in the old workspace.
 
 A skill the old workspace installed or copied in from elsewhere comes over as it
 is, listed in this workspace's `.agents/third-party-skills.toml` with where it
@@ -563,7 +535,7 @@ library expresses) and leaves the rest in place with a warning in its output.
 For each left-over line, write the routine by hand with `routines add` and
 delete the entry. Then **verify each converted routine's command actually
 resolves here** (`uv run --no-sync routines show <id>`; the script or binary
-exists and runs) before reporting it as scheduled. A rewritten path can still
+exists and runs) before reporting it as scheduled. A command can still
 name a script that was never migrated.
 
 **Agents.** Stage the session files off the source, then recreate every agent
