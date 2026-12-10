@@ -149,6 +149,10 @@ class AgentFilePollerGroup:
         self._thread = None
         return self
 
+    @property
+    def pollers(self) -> tuple[AgentFilePoller, ...]:
+        return self._pollers
+
     def start(self) -> None:
         """Run every poller's first pass now, then poll on one background thread. Idempotent.
 

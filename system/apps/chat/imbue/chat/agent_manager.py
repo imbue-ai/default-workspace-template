@@ -2047,12 +2047,7 @@ class AgentManager:
         self._auto_open.stop()
         self._file_pollers.stop()
         # A poller can also run on a thread of its own (``AgentFilePoller.start``); one that never did stops at once.
-        for poller in (
-            self._background_tasks_poller,
-            self._accounts_index_poller,
-            self._model_state_poller,
-            self._compacting_marker_poller,
-        ):
+        for poller in self._file_pollers.pollers:
             poller.stop()
 
         self._session_sweep_stop.set()
