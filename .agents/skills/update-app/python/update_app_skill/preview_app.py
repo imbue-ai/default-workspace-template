@@ -60,6 +60,7 @@ from pathlib import Path
 from agents_shared import serve_isolated_instance
 from app_manifest.errors import ManifestLoadError
 from app_registration import forward_port
+from workspace_layout.agent_identity import chat_id_from_environment
 
 from update_app_skill.errors import PreviewError
 
@@ -82,11 +83,13 @@ SHELL_APP_NAME = "system_interface"
 
 @dataclass(frozen=True)
 class PreviewWindow:
-    """How a preview surfaces: the inner app's registration, the frame's, and the frame's label."""
+    """How a preview surfaces: the inner app's registration, the frame's, what the frame shows, and the chat its
+    answer buttons act on (None: no buttons)."""
 
     service_name: str
     preview_service_name: str
     title: str
+    chat_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +129,7 @@ class Instances:
                 window.preview_service_name if window is not None else None
             ),
             preview_title=window.title if window is not None else None,
+            preview_chat_id=window.chat_id if window is not None else None,
             inner_path=spec.inner_path,
             theming_mode=spec.theming_mode,
             project=spec.project,
@@ -406,7 +410,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     surfacing.add_argument(
         "--title",
         default=None,
-        help="The label shown in the preview frame (default: '<app> (preview)').",
+        help="What the preview shows, in its window title 'Preview · <title>' (default: "
+        "the app's display name).",
     )
     surfacing.add_argument(
         "--private",
@@ -451,6 +456,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 with_apps=args.with_apps,
                 instance_key=args.instance_key,
                 title=args.title,
+                chat_id=chat_id_from_environment(),
                 is_private=args.private,
                 instances=Instances(),
             )

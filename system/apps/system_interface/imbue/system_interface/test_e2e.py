@@ -1950,6 +1950,57 @@ def test_on_a_touch_client_the_first_tap_on_an_unfocused_window_only_raises_it(
 
 
 @pytest.mark.timeout(60, func_only=False)
+def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leaving_closes_it(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """The mouse resting on a window's maximize control opens the window's size menu under it, the menu stays up
+    while the mouse crosses onto it and straight back onto the control, and the mouse leaving both takes it down."""
+    _land(page, e2e_server)
+    window = _window(page, _open_via_shortcut(page, e2e_server))
+    maximize = window.locator('[data-window-control="maximize"]')
+    size_menu = page.locator(".size-menu")
+    expect(size_menu).to_have_count(0)
+
+    maximize.hover()
+    zone = size_menu.locator("[data-window-zone]").first
+    expect(zone).to_be_visible(timeout=5000)
+
+    zone.hover()
+    maximize.hover()
+    page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+    expect(size_menu).to_have_count(1)
+
+    page.mouse.move(0, 0)
+    expect(size_menu).to_have_count(0, timeout=5000)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_on_a_touch_client_a_tap_on_the_maximize_or_restore_control_opens_no_size_menu(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A tap on a window's maximize control maximizes it and a tap on its restore control restores it, and neither
+    leaves the size menu open: a finger does not rest on a control, so a tap is only the press."""
+    with _second_client(page, e2e_server, has_touch=True) as touch_page:
+        expect(touch_page.locator("html")).to_have_attribute("data-touch", "")
+        window_id = _broadcast_op(
+            e2e_server.base_url, "open", {"app": _STUB_APP_NAME, "path": "/", "client": _client_id(touch_page)}
+        )["window_id"]
+        window = _window(touch_page, window_id)
+        expect(window).to_be_visible(timeout=15000)
+        size_menu = touch_page.locator(".size-menu")
+
+        window.locator('[data-window-control="maximize"]').tap()
+        expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+        touch_page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(size_menu).to_have_count(0)
+
+        window.locator('[data-window-control="restore"]').tap()
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        touch_page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(size_menu).to_have_count(0)
+
+
+@pytest.mark.timeout(60, func_only=False)
 def test_the_wheel_over_an_unfocused_window_scrolls_its_page_without_raising_it(
     e2e_server: E2EServer, page: Page
 ) -> None:
@@ -3363,6 +3414,16 @@ def _shown_history(base_url: str, client_id: str) -> list[str]:
     return list(client["shown_history"])
 
 
+def _resize_and_settle(page: Page, width: int, height: int) -> None:
+    """Resize the page and wait until the shell has drawn for the new size. The size shows before the page's resize
+    event, so a check that nothing changed would otherwise pass on what the last size left."""
+    page.set_viewport_size({"width": width, "height": height})
+    page.wait_for_function(f"() => window.innerWidth === {width} && window.innerHeight === {height}")
+    # The next frame dispatches the resize and the media queries' changes ahead of its callbacks, and a redraw they
+    # asked for lands within two frames.
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer, page: Page) -> None:
     """Phones either way round get the phone layout; a tablet, the Studio's smallest window, and a desktop window
@@ -3386,6 +3447,41 @@ def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer
             expect(page.locator("html"), f"{width}x{height}").to_have_attribute("data-phone", "")
         else:
             expect(page.locator("html"), f"{width}x{height}").not_to_have_attribute("data-phone", "")
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_soft_keyboard_on_a_desktop_sized_touchscreen_keeps_the_desktop_and_its_pages(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """An unfolded foldable in desktop-site mode: a touchscreen just under the phone's long side wide, whose browser
+    shrinks the page for the soft keyboard to under the phone's short side tall. The keyboard keeps the desktop and
+    the open window's page (the phone layout would unmount it, dropping the focus that raised the keyboard), and so
+    does its going away; turning the page phone-sized still makes it the phone."""
+    with _second_client(page, e2e_server, viewport={"width": 980, "height": 816}, has_touch=True) as tablet:
+        expect(tablet.locator("html")).to_have_attribute("data-touch", "")
+        # A touchscreen opens a shortcut on one tap, so a double click would open two.
+        tablet.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]').tap()
+        expect(_shown_windows(tablet)).to_have_count(1, timeout=15000)
+        window_id = _shown_windows(tablet).get_attribute("data-window-id")
+        assert window_id is not None
+        live_page = tablet.locator(f'iframe[data-live-page="{window_id}"]')
+        expect(live_page).to_be_visible(timeout=15000)
+        live_page.evaluate("(frame) => { frame.dataset.keptAcrossKeyboard = 'yes'; }")
+        field = tablet.locator("[data-taskbar] [data-launcher-field] textarea")
+        field.tap()
+        expect(field).to_be_focused()
+
+        _resize_and_settle(tablet, 980, 440)
+        _resize_and_settle(tablet, 980, 816)
+        _resize_and_settle(tablet, 980, 400)
+        expect(tablet.locator("html")).not_to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_have_count(0)
+        expect(live_page).to_have_attribute("data-kept-across-keyboard", "yes")
+        expect(field).to_be_focused()
+
+        tablet.set_viewport_size({"width": 440, "height": 980})
+        expect(tablet.locator("html")).to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_be_visible(timeout=15000)
 
 
 @pytest.mark.timeout(120, func_only=False)

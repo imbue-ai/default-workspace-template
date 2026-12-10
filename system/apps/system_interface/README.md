@@ -39,7 +39,9 @@ format. In brief:
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
-  when it has none) or `new` mode (always open one).
+  when it has none) or `new` mode (always open one). The shortcut of an app
+  that is internal at the moment (a UI sketch's app while its frame is up) is
+  not drawn, and is drawn again once the app is an ordinary one.
 - Titles come from the pages, icons and launch paths from the manifests, and
   liveness from supervisord. The shell stores no status and no recency of its
   own.
@@ -894,6 +896,14 @@ first desktop, placed minimized for itself alone, and it follows the `show`,
 `open`, and `focus` ops an agent aims at it. Only the shown window's page and
 the pinned chat window's are mounted (`pages/livePages.ts`, the `shown` mount
 policy).
+
+One phone-sized viewport keeps the desktop: on a touchscreen, a desktop-sized
+page that became phone-sized by getting shorter at the same width is a page
+whose soft keyboard came up (a browser that resizes the layout viewport for it,
+as on an unfolded foldable in desktop-site mode), and switching layouts there
+would unmount the page being typed into. A turn, a change of width, and any
+change of a mouse-driven window are judged by size alone (`followRenderModes`
+in `frontend/src/theme/metrics.ts`).
 
 ## Running and developing
 
