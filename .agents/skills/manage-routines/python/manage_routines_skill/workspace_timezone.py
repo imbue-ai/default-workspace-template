@@ -167,19 +167,20 @@ class Gateway:
             f"{self.base_url}{path}", data=data, headers=headers, method=method
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return HttpAnswer(
-                    int(response.status), response.read().decode("utf-8", "replace")
-                )
-        except urllib.error.HTTPError as exc:
-            return HttpAnswer(int(exc.code), exc.read().decode("utf-8", "replace"))
-        except (
-            urllib.error.URLError,
-            OSError,
-            http.client.HTTPException,
-            ValueError,
-        ) as exc:
+            status, raw_body = self._send(request, timeout)
+        except (OSError, http.client.HTTPException, ValueError) as exc:
             raise GatewayUnreachableError(f"{type(exc).__name__}: {exc}") from exc
+        return HttpAnswer(status, raw_body.decode("utf-8", "replace"))
+
+    @staticmethod
+    def _send(request: urllib.request.Request, timeout: float) -> tuple[int, bytes]:
+        """The status and body of any HTTP answer; a transport failure, even mid-body, raises."""
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return int(response.status), response.read()
+        except urllib.error.HTTPError as exc:
+            with exc:
+                return int(exc.code), exc.read()
 
 
 @dataclass(frozen=True)
