@@ -150,8 +150,7 @@ to a harden lead:
   question the worker asks is never answered and its finished work is never
   applied. Re-arm it after every gate and every milestone. End your turn once
   it is armed, unless work that is already yours remains: later steps of a
-  skill that invoked yours (`fetch-process-show` goes on to build its
-  surfaces), or something else the user asked for.
+  skill that invoked yours, or something else the user asked for.
 - **A worker stopped on `stuck` stays** until the user overrides the failure,
   which resumes it, or a later pass over the same creations supersedes this
   one (`.agents/shared/references/harden-contention/supersede.md`).

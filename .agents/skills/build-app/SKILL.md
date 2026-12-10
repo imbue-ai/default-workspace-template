@@ -155,17 +155,21 @@ they can press "Looks good, build it" when it is right, or tell you what to
 change. Repeat the assumptions that shaped the sketch, three at most, and ask
 the one question `fetch-process-show` handed over when it doubted the data's
 content. Never frame a round around what is not saved or not real; the note
-in the frame already says that.
+in the frame already says that. When `fetch-process-show` sent you here, its
+pipeline worker starts after this message, before the turn ends.
 
 Feedback arrives as a chat message ("Request changes" only brings the chat
-forward). Before you act on it, read
-`.agents/shared/references/after-a-sketch.md`, which decides what comes
-next: step 5, with the user's changes built into the real app; another sketch
-round; or, for a reply that asks for neither, an answer and one question
-whether to build it for real. The button, or saying so, always means step 5.
+forward). **After the user's first reaction, go to step 5.** The button, a
+yes and a requested change all mean building the real app, with the change
+built in. Colours, wording, layout and more screens never mean another
+sketch.
 
-For another round, first close the sketch's window, so the user never sees it
-half-way through a change:
+Another sketch round is the exception, for a reaction that redirects the
+basic idea, changes something costly to rebuild that you cannot pin down, or
+adds an interaction worth trying first. Before you choose it, read
+`.agents/shared/references/after-a-sketch.md`: the test for each, and the
+reply that asks for nothing. Only then, close the sketch's window first, so
+the user never sees it half-way through a change:
 
 ```bash
 uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py close --app <name>
@@ -173,8 +177,7 @@ uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py c
 
 Change the mock so the change is *visible*, then show it again with the same
 check-and-frame call as the first round, without `--screenshot`, and with a
-`--note` only when what it says has changed. Never accept feedback and move on having
-only said you will apply it. The frame's other commands are in
+`--note` only when what it says has changed. The frame's other commands are in
 `.agents/shared/references/apps/mock-frame.md`.
 
 No real routes, data or state before the user's first reaction. The sketch
@@ -184,9 +187,10 @@ shape.
 ## Step 5: Take the sketch down and build the real app
 
 You are here on the button, an explicit yes, or a requested change that is
-not one of `after-a-sketch.md`'s three exceptions; in that last case say its
-line, and build the change into the real app. Take the frame down first,
-in its own call, so the sketch leaves the screen as building starts:
+not one of step 4's three exceptions. In that last case say in a line that
+the core seems solid, so you are building it for real with their changes in
+it. Take the frame down first, in its own call, so the sketch leaves the
+screen as building starts:
 
 ```bash
 uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>

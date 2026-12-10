@@ -103,9 +103,8 @@ window keeps showing the old page until it is refreshed. The live change loop
   redo if its shape is wrong (a redesign, a new page, a change that touches
   the user's data); or an interaction worth trying before it is built. Show a
   cheap, throwaway **preview** and end the turn. Before you act on their
-  reaction, read `.agents/shared/references/after-a-sketch.md`: the first
-  preview waits; after it you apply the change for real unless the reaction
-  is one of its three exceptions.
+  reaction, read `.agents/shared/references/after-a-sketch.md`: a requested
+  change goes into the preview, and only a yes changes the real app.
 - **Contained**: everything else, which for an ordinary app is most changes. A
   bug fix, a copy tweak, a new field, a new capability, a backend logic fix, a
   config or `command` change, a restart. No preview: a taste mismatch is cheap

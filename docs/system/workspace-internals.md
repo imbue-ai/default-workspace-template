@@ -170,7 +170,7 @@ repository and can read only `mngr/ci/MODAL_TOKEN_ID` and
 
 The main agent can promote ad-hoc work into reusable creations, fix creations that fail, and extend creations that came up short -- across skills, apps, services, and the system interface. The user-invokable surface is three generic operation leads (main agent side), each parameterized by the creations a pass covers and their types. A pass hardens one change: every creation the change touched, with one worker.
 
-- `crystallize-creation` - Create a new creation (default: a skill reconstructed from the just-finished turn). Invoked directly post-turn, or by the live-half wrappers: `build-app` once the user confirms the working app, `fetch-process-show` as soon as real data is fetched (for a result with no web view, once the user confirms a sample).
+- `crystallize-creation` - Create a new creation (default: a skill reconstructed from the just-finished turn). Invoked directly post-turn, or by the live-half wrappers: `build-app` once the user confirms the working app, `fetch-process-show` once the first sketch over the fetched data is on the user's screen.
 - `heal-creation` - Fix a skill, app, or service that errored or produced wrong results.
 - `update-creation` - Extend / refactor / verify a skill, app, service, or shared reference; one flow with a committed-vs-emergent design-gate toggle.
 

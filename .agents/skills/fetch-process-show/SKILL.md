@@ -9,9 +9,9 @@ metadata:
 
 The ask is "go get this data, do something to it, and show me." The goal is a
 real result in front of the user *fast*, and the expensive work in the
-background: as soon as real data is fetched, a worker starts turning the fetch
-into a tested, reusable pipeline while you build the surface the user
-interacts with.
+background: the user sees a first version built on the real data, and while
+they look at it a worker starts turning the fetch into a tested, reusable
+pipeline.
 
 **The fetched sample is the single source of truth.** `sample.json` seeds the
 first surface and defines the shape the pipeline must reproduce, and every
@@ -125,9 +125,10 @@ What the sample, and so the first surface, must show:
 
 Then, for a result with a web view, go on by what you doubt about the data:
 
-- **No specific doubt.** Start the pipeline worker (below), then hand
-  `sample.json` to `build-app`, whose sketch renders it. Do not paste a sample
-  into the chat, and do not ask the user to confirm the data first.
+- **No specific doubt.** Hand `sample.json` to `build-app`, whose sketch
+  renders it, and start the pipeline worker (below) once that sketch is on
+  the user's screen. Do not paste a sample into the chat, and do not ask the
+  user to confirm the data first.
 - **A doubt about the content** (which records belong, how they are
   categorized) while the shape is right. The same, and give `build-app` the
   one question to ask beside the sketch. If the user accepts the sketch
@@ -149,14 +150,19 @@ and scale only after a thumbs-up.
 
 ## A result with no web view
 
-A digest, a summary or a list delivered in chat has no sketch to react to, so
-the sample is the feedback instrument. Put it in front of the user in the
-channel they will get the result in (a brief natural-language summary by
-default; a table or structured prose when clearer). Each time they give
-feedback, produce an *updated sample that visibly applies it*, and loop until
-they **explicitly confirm** it across all shapes. Only that confirmation
-starts the pipeline worker and any further work. If they reject it outright,
-re-fetch for what they now ask.
+A digest, a summary or a list delivered in chat is its own first result.
+Deliver it, in the channel the user asked for (a brief natural-language
+summary by default; a table or structured prose when clearer), with the
+assumptions that shaped it. Do not show a sample and wait for it to be
+confirmed first: feedback on the result changes the result, and you deliver
+it again with the change visibly applied.
+
+Process a sample ahead of the full set only when the full set is a spend or a
+long metered run (the cost gate above).
+
+No pipeline worker starts from here. When the result is something the user
+will want again, `crystallize-creation` offers to make it reusable, and its
+worker starts on their yes.
 
 ## Start the pipeline worker
 
@@ -164,24 +170,27 @@ The thorough pass (real tests, review gates, polish) runs in the background,
 never in this chat, as a **`crystallize-creation` worker** (the crystallize
 operation, creation = a script-centric **skill**).
 
-**Start it as soon as the real slice is fetched and processed**, alongside the
-sketch. Hold it back only while you can name a doubt about the data's shape,
-and start it once that is settled. For a result with no web view, start it
-when the sample is confirmed.
+**Start it once the first sketch is on the user's screen and your message
+about it is written, before you end that turn**, so the user is looking at
+the sketch while the launch runs and never waits for it. Hold it back only
+while you can name a doubt about the data's shape, and start it once that is
+settled.
+
+Say what the worker is for in one line of that message, in the terms of the
+ask ("While you look at this, I'm setting up the part that pulls the live
+stories"). It is how the thing they asked for becomes real, never a feature
+of its own: in your message and in any progress title, no "refresh",
+"pipeline" or "background process", and nothing the user did not ask for.
 
 1. **Kick off `crystallize-creation`** with `type=skill` and
    `source_artifacts_dir: data/.tasks/fetch-process-show/$SLUG/` in the task
    frontmatter, reusing `$SLUG` as its `$NAME`.
 2. **Launch the lead-proxy poll** (through `system/scripts/workspace_bare_scripts/run_in_background.py --waiter`)
    for worker reports, per `crystallize-creation` Step 5 /
-   `.agents/shared/references/lead-proxy.md`, *before* returning to the user.
-   It does not block the steps after it. Without it the worker's outline is
-   never answered and its pipeline never applied. When the pipeline has a
-   metered step, read `references/cost-gate.md` before you answer the outline.
-3. **Begin surfaces.** The first surface renders `sample.json` directly: do
-   not wait for the pipeline to exist, and never re-implement the processing a
-   second (cheaper) way to feed it. Follow up on the interface the user named,
-   or ask how they'd like to interact with the thing.
+   `.agents/shared/references/lead-proxy.md`, *before* you end the turn.
+   Without it the worker's outline is never answered and its pipeline never
+   applied. When the pipeline has a metered step, read
+   `references/cost-gate.md` before you answer the outline.
 
 While the worker runs:
 
