@@ -143,12 +143,13 @@ def test_with_no_chat_looked_at_the_publisher_idles_until_woken_and_then_reads_a
     )
     publisher.start()
     try:
-        assert not is_listed.wait(timeout=REPLY_DRAFT_IDLE_INTERVAL_SECONDS / 2)
+        # Both waits together end well inside the idle interval, so a send seen in time came from the wake.
+        assert not is_listed.wait(timeout=REPLY_DRAFT_IDLE_INTERVAL_SECONDS / 4)
 
         draft = ReplyDraft(after_event_id="event-1", text="Tides are")
         watched.append(("chat-7", "agent-9", _ScriptedDraftReader([draft] * 50)))
         publisher.wake()
-        assert is_sent.wait(timeout=REPLY_DRAFT_IDLE_INTERVAL_SECONDS / 2)
+        assert is_sent.wait(timeout=REPLY_DRAFT_IDLE_INTERVAL_SECONDS / 4)
     finally:
         publisher.stop()
     assert sent[0] == (
