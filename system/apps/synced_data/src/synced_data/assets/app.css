@@ -377,9 +377,6 @@
   .progress-run { animation: none; left: 0; width: 100%; opacity: 0.5; }
 }
 
-.storage-row-index .name {
-  color: var(--c-text-secondary);
-}
 
 /* ---- one sync's log ---------------------------------------------------------------------------------------- */
 

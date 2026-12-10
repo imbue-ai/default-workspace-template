@@ -248,27 +248,12 @@
     return [withTooltip(h("div", { class: "progress-detail", tabindex: "0" }, line), tip), h("div", { class: "progress-track", "aria-hidden": "true" }, h("div", { class: "progress-run" }))];
   }
 
-  function searchIndexRow(index) {
-    const status = statusOf(index);
-    if (status.kind === "ok") status.detail = `updated ${when(index.last_synced_at)}`;
-    return h(
-      "article",
-      { class: "storage-row storage-row-index", id: "source-search-index", dataset: { sourceId: index.source_id } },
-      h("span", { class: "swatch swatch-lg", style: "background:var(--c-border-strong)" }),
-      h("div", { class: "storage-row-main" }, h("div", { class: "name" }, index.name), progressDetail(index, status)),
-      h("div", { class: "history history-empty muted small" }, "Updates after each sync"),
-      statusPill(status),
-      h("div", { class: "storage-row-size" }, sizeOrNone(index)),
-      h("span", null),
-    );
-  }
-
   function renderStorage() {
     const total = library.total_bytes || 0;
     const parts = library.sources
       .filter((source) => source.bytes_on_disk)
       .map((source) => ({ label: source.name, bytes: source.bytes_on_disk, color: colorOf(source) }));
-    if (library.search_index_bytes) parts.push({ label: library.search_index_name, bytes: library.search_index_bytes, color: "var(--c-border-strong)" });
+    if (library.other_bytes) parts.push({ label: "Other data", bytes: library.other_bytes, color: "var(--c-border-strong)" });
     const totalSplit = splitBytes(total);
     const bar = h(
       "div",
@@ -312,7 +297,6 @@
         { class: "storage-rows" },
         h("div", { class: "storage-head" }, h("span", null), h("span", null, "Source"), h("span", null, "Recent syncs"), h("span", null, "Status"), h("span", { class: "right" }, "Size"), h("span", null)),
         rows,
-        library.search_index ? searchIndexRow(library.search_index) : null,
       ),
     ];
   }

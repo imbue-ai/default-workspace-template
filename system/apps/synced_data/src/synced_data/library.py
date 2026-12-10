@@ -29,15 +29,6 @@ LIBRARY_ROOT: Final[Path] = Path(
     os.environ.get("SYNCED_DATA_LIBRARY_ROOT", "data/.mirrored-data")
 )
 
-# The shared search index every source feeds: shown as one line under the sources, not as a source.
-SEARCH_INDEX_GROUP_ID: Final[str] = "unified_grid_and_search_index"
-
-# What the search index is called when the config gives it no name (datalib's own default for the group).
-DEFAULT_SEARCH_INDEX_NAME: Final[str] = "Document Index"
-
-# What a search index left on disk with no step updating it is called.
-OLD_SEARCH_INDEX_NAME: Final[str] = "Old search index (no longer updated)"
-
 # Walking a big store takes most of a second, so sizes are measured at most this often.
 SIZE_CACHE_SECONDS: Final[float] = 60.0
 
@@ -151,11 +142,9 @@ class LibraryResponse(FrozenModel):
     sources: list[SourceSummary] = Field(
         description="Each source, in the order the config lists them"
     )
-    search_index_name: str = Field(
-        description="The shared search index's name, as the store's config gives it"
-    )
-    search_index_bytes: int | None = Field(
-        description="Space the search index across every source takes"
+    other_bytes: int | None = Field(
+        description="Space everything in the store that belongs to no source takes (the engine's own records, "
+        "shared indexes, anything left behind)"
     )
     total_bytes: int | None = Field(
         description="Space all synced data takes, search index included"
@@ -163,10 +152,6 @@ class LibraryResponse(FrozenModel):
     is_any_syncing: bool = Field(description="Whether any sync is running now")
     sizes_measured_at: float | None = Field(
         description="When the sizes were measured (Unix seconds)"
-    )
-    search_index: SourceSummary | None = Field(
-        default=None,
-        description="The shared search index every source feeds, with its size and sync state; it has no syncs of its own",
     )
     library_folder: str = Field(
         description="The folder all synced data sits in (absolute path)"
@@ -439,11 +424,6 @@ def _summarize_source(
     successful_syncs = [sync for sync in finished_syncs if sync.outcome == "done"]
     is_running = any(step.state == "running" for step in steps)
     progress = _progress_of(group_id, run_stages, run_counters)
-    if not group.get("type") and steps and all(step.last_success_at for step in steps):
-        # The search index has no syncs of its own: it is up to date as of its stages' last success.
-        successful_at = min(str(step.last_success_at) for step in steps)
-    else:
-        successful_at = None
     is_paused = any(
         step.step == f"{group_id}/ingest" and step.state == "off" for step in steps
     )
@@ -454,7 +434,7 @@ def _summarize_source(
     summary = SourceSummary(
         source_id=group_id,
         name=str(group.get("name") or group_id),
-        kind=str(group.get("type") or "index"),
+        kind=str(group.get("type")),
         bytes_on_disk=bytes_on_disk,
         is_syncing=bool(open_syncs) or is_running or progress is not None,
         sync_started_at=min(sync.opened_at for sync in open_syncs)
@@ -463,7 +443,7 @@ def _summarize_source(
         is_paused=is_paused,
         last_synced_at=max(str(sync.closed_at) for sync in successful_syncs)
         if successful_syncs
-        else successful_at,
+        else None,
         last_sync_outcome=finished_syncs[0].outcome if finished_syncs else None,
         last_sync_ended_at=finished_syncs[0].closed_at if finished_syncs else None,
         config_entry=dict(group),
@@ -492,8 +472,7 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
         return LibraryResponse(
             is_set_up=False,
             sources=[],
-            search_index_name=DEFAULT_SEARCH_INDEX_NAME,
-            search_index_bytes=None,
+            other_bytes=None,
             total_bytes=None,
             is_any_syncing=False,
             sizes_measured_at=None,
@@ -523,45 +502,17 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
         sources.append(summary)
         if measured_at is not None:
             measured_times.append(measured_at)
-    search_index_bytes: int | None = None
-    if data_folder is not None and (data_folder / SEARCH_INDEX_GROUP_ID).is_dir():
-        search_index_bytes, measured_at = _SIZE_CACHE.bytes_of(
-            data_folder / SEARCH_INDEX_GROUP_ID
-        )
-        measured_times.append(measured_at)
-    search_index_group = next(
-        (group for group in groups if group.get("id") == SEARCH_INDEX_GROUP_ID), {}
-    )
-    # An index on disk that no config step updates any more (a store switched to downloads alone) is named as such.
-    search_index_name = (
-        str(search_index_group.get("name") or DEFAULT_SEARCH_INDEX_NAME)
-        if search_index_group
-        else OLD_SEARCH_INDEX_NAME
-    )
-    search_index: SourceSummary | None = None
-    if search_index_group:
-        search_index, _ = _summarize_source(
-            {**search_index_group, "name": search_index_name},
-            data_folder,
-            step_rows,
-            request_rows,
-            run_stages,
-            run_counters,
-        )
-    known_sizes = [
-        source.bytes_on_disk for source in sources if source.bytes_on_disk is not None
-    ]
-    if search_index_bytes is not None:
-        known_sizes.append(search_index_bytes)
+    # The whole store, measured once: what the sources do not account for is everything else in it.
+    total_bytes, measured_at = _SIZE_CACHE.bytes_of(root)
+    measured_times.append(measured_at)
+    source_bytes = sum(source.bytes_on_disk or 0 for source in sources)
     return LibraryResponse(
         is_set_up=True,
         sources=sources,
-        search_index_name=search_index_name,
-        search_index_bytes=search_index_bytes,
-        total_bytes=sum(known_sizes) if known_sizes else None,
+        other_bytes=max(total_bytes - source_bytes, 0),
+        total_bytes=total_bytes,
         is_any_syncing=any(source.is_syncing for source in sources),
         sizes_measured_at=min(measured_times) if measured_times else None,
-        search_index=search_index,
         library_folder=_folder_as_shown(root),
     )
 
