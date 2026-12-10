@@ -14,9 +14,7 @@ from typing import Final
 from urllib.parse import urlsplit
 
 import pytest
-from agents_shared.preview_wrapper_server import registered_origin_label
-from agents_shared.testing import RecordingChatSender, running_wrapper, settled_box
-from app_registration import forward_port
+from agents_shared.testing import RecordingChatSender, opened_frame_page, settled_box
 from playwright.sync_api import Browser, Page, Route, expect
 
 from build_app_skill import scaffold_flask_lib
@@ -100,29 +98,19 @@ def _scaffolded_page_in_its_sketch_frame(
     browser: Browser, tmp_path: Path
 ) -> Generator[Page]:
     """The real UI sketch frame, framing a page that carries the scaffolded script."""
-    apps_file = tmp_path / "apps.toml"
-    forward_port.register(
-        apps_file, "inbox-status", "http://localhost:8301", is_icon_declined=True
-    )
-    label = registered_origin_label(apps_file, "inbox-status")
-    assert label is not None
     page_html = _page_html(_scaffolded_page_script_body())
-    with running_wrapper(
-        apps_file, "inbox-status", chat_id="chat-a", send_to_chat=RecordingChatSender()
-    ) as url:
-        port = urlsplit(url).port
-        inner_origin = f"http://{label}.localhost:{port}"
-        context = browser.new_context(viewport={"width": 900, "height": 700})
-        try:
-            page = context.new_page()
-            page.route(
-                lambda target: target.startswith(inner_origin),
-                _serving(page_html),
-            )
-            page.goto(f"http://sketch.localhost:{port}/")
+    context = browser.new_context(viewport={"width": 900, "height": 700})
+    try:
+        with opened_frame_page(
+            context,
+            tmp_path,
+            _serving(page_html),
+            chat_id="chat-a",
+            send_to_chat=RecordingChatSender(),
+        ) as page:
             yield page
-        finally:
-            context.close()
+    finally:
+        context.close()
 
 
 def test_only_a_control_marked_not_built_is_stopped_and_tells_the_frame(

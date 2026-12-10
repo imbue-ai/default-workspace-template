@@ -6,17 +6,23 @@ import contextlib
 import os
 import subprocess
 import threading
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from playwright.sync_api import FloatRect, Locator
+from app_registration import forward_port
+from playwright.sync_api import BrowserContext, FloatRect, Locator, Page, Route
 from werkzeug.serving import make_server
 
 from agents_shared import preview_wrapper_app
 from agents_shared.preview_frame import FrameKind
-from agents_shared.preview_wrapper_server import ChatSender, ChatSendResult
+from agents_shared.preview_wrapper_server import (
+    ChatSender,
+    ChatSendResult,
+    registered_origin_label,
+)
 
 
 def _hermetic_git_env() -> dict[str, str]:
@@ -97,6 +103,38 @@ def running_wrapper(
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@contextlib.contextmanager
+def opened_frame_page(
+    context: BrowserContext,
+    tmp_path: Path,
+    serve_framed_page: Callable[[Route], None],
+    *,
+    kind: FrameKind = FrameKind.MOCK,
+    chat_id: str | None = None,
+    send_to_chat: ChatSender | None = None,
+) -> Generator[Page]:
+    """The real frame page, opened in ``context``, framing a service whose requests ``serve_framed_page`` answers.
+
+    The wrapper is opened at ``sketch.localhost``, which Chromium resolves to loopback and treats as a secure context,
+    and the framed service is routed at its sibling origin there, as the page derives it.
+    """
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
+    )
+    label = registered_origin_label(apps_file, "inbox")
+    assert label is not None
+    with running_wrapper(
+        apps_file, "inbox", kind=kind, chat_id=chat_id, send_to_chat=send_to_chat
+    ) as url:
+        port = urlsplit(url).port
+        inner_origin = f"http://{label}.localhost:{port}"
+        page = context.new_page()
+        page.route(lambda target: target.startswith(inner_origin), serve_framed_page)
+        page.goto(f"http://sketch.localhost:{port}/")
+        yield page
 
 
 @contextlib.contextmanager

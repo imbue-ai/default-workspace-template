@@ -13,10 +13,8 @@ import json
 from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import Final
-from urllib.parse import urlsplit
 
 import pytest
-from app_registration import forward_port
 from playwright.sync_api import Browser, BrowserContext, FloatRect, Page, Route, expect
 
 from agents_shared import preview_wrapper_server
@@ -25,7 +23,7 @@ from agents_shared.preview_frame import (
     NOT_BUILT_MESSAGE_TYPE,
     FrameKind,
 )
-from agents_shared.testing import RecordingChatSender, running_wrapper, settled_box
+from agents_shared.testing import RecordingChatSender, opened_frame_page, settled_box
 
 pytestmark = [pytest.mark.browser, pytest.mark.timeout(30)]
 
@@ -83,24 +81,18 @@ def _frame_page(
 ) -> Generator[Page]:
     """The frame page of a frame of ``kind`` put up by ``_CHAT_ID``, opened in ``context`` and framing the stub
     page."""
-    apps_file = tmp_path / "apps.toml"
-    forward_port.register(
-        apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
-    )
-    label = preview_wrapper_server.registered_origin_label(apps_file, "inbox")
-    assert label is not None
-    with running_wrapper(
-        apps_file, "inbox", kind=kind, chat_id=_CHAT_ID, send_to_chat=sender
-    ) as url:
-        port = urlsplit(url).port
-        inner_origin = f"http://{label}.localhost:{port}"
 
-        def serve_sketch_page(route: Route) -> None:
-            route.fulfill(status=200, content_type="text/html", body=_SKETCH_PAGE)
+    def serve_sketch_page(route: Route) -> None:
+        route.fulfill(status=200, content_type="text/html", body=_SKETCH_PAGE)
 
-        page = context.new_page()
-        page.route(lambda target: target.startswith(inner_origin), serve_sketch_page)
-        page.goto(f"http://sketch.localhost:{port}/")
+    with opened_frame_page(
+        context,
+        tmp_path,
+        serve_sketch_page,
+        kind=kind,
+        chat_id=_CHAT_ID,
+        send_to_chat=sender,
+    ) as page:
         yield page
 
 
