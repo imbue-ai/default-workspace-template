@@ -185,9 +185,9 @@ shape.
 
 ## Step 5: Take the sketch down and build the real app
 
-You are here on the button or an explicit yes. A change `after-a-sketch.md`
-held for the real thing is built into the real app. Take the frame down first,
-in its own call, so the sketch leaves the screen as building starts:
+You are here on the button or an explicit yes. Build any small change the
+user asked for into the real app. Take the frame down first, in its own call,
+so the sketch leaves the screen as building starts:
 
 ```bash
 uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
