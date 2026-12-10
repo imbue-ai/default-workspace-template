@@ -1,7 +1,7 @@
 # Hardening a creation
 
-The universal contract for the **background harden pass**: once the user has
-signed off on a shape in the foreground, put in the thorough, expensive effort
+The universal contract for the **background harden pass**: once there is work
+in the foreground to build on, put in the thorough, expensive effort
 to turn it into a hardened, committed, reviewed creation -- in the background,
 off the interactive path. This contract is the part that is identical across
 every operation (crystallize, update, heal) and every creation (a reusable
@@ -14,6 +14,7 @@ A reference this file names without a directory sits beside it.
 - The premise and the bar
 - Isolation
 - Reporting back to the lead
+- The `done` report
 - Parallelism & Sequencing
 - The scope file
 - Splitting the pass across workers of your own
@@ -23,7 +24,7 @@ A reference this file names without a directory sits beside it.
 
 ## The premise and the bar
 
-The user has already signed off on work in the foreground; the thorough pass has been **deliberately deferred**.
+The work exists in the foreground; the thorough pass has been **deliberately deferred**.
 The task now is to prove the creation actually works under test, harden it, and pass the review
 gates. The bar is that the creation is **genuinely well-tested and clean** -- not "it ran once."
 
@@ -45,10 +46,55 @@ it the normal way and commit the manifest changes so they appear in the merge.
 
 Follow `.agents/shared/references/worker-reporting.md` for the reporting
 procedure and the task-file frontmatter schema: you write the body to a file
-and the launcher's `report` subcommand delivers it. Surface decisions the user
-must make as `gate` reports and stop; end the pass with a terminal `done` or
-`stuck` status. The operation reference names the exact gate and status values
-its operation uses, and `question` is available on top of them on every pass.
+and the launcher's `report` subcommand delivers it. Stop with a `gate` report
+only where your operation reference names one, or where that file's rule for a
+`question` applies: every other decision is yours to make and to name in your
+`done` report. End the pass with a terminal `done` or `stuck` status. The
+operation reference names the exact gate and status values its operation
+uses, and `question` is available on top of them on every pass.
+
+## The `done` report
+
+Nobody approves a pass's finished work before the lead applies it, so your
+`done` is how the user learns what changed. Your operation reference gives the
+body's first lines. Every `done` then ends with these closing lines, written
+for someone who has not seen the work:
+
+```
+- User will notice: <nothing | look and wording only | each change to what it does or stores, one per line, marked "asked for" or "not asked for">
+- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Retention: <none, or each new limit on a store: which store, and the bound>
+- Removes existing records: <none, or what applying this deletes or rewrites of the records the user already has, apart from a limit named above>
+- References registered: <none, or one path per line>
+- Outside footprint: <none, or one path per line with why it changed>
+- Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
+- Flaky tests: <none, or each test that failed in the gate and passed when rerun alone>
+```
+
+- `User will notice:` is judged from the user's side of the creation. Tests,
+  restructuring and sturdier failure handling are `nothing`. A behaviour or
+  storage change is "not asked for" unless the user's own request called for
+  it.
+- `Decisions made:` lists the choices the reporting rule for a `question` had
+  you make yourself.
+- `Retention:` names every limit you added on how much or how long a store
+  keeps. The lead checks it against what the store holds now.
+- `Removes existing records:` names anything else that takes away records the
+  user already has once your work is applied: a cleanup, a dedup, a migration
+  that drops a field, a filter applied to what is stored.
+
+  The lead asks the user before any merge from your branch that would remove
+  their records either way, so a milestone whose commit carries a limit or a
+  removal names it on the same line of its own body. If the user refuses, the
+  lead's reply says what they want: change it, and report again.
+- `References registered:` and `Outside footprint:` come from the scope file
+  ("The scope file"), `Undeclared couplings:` and `Flaky tests:` from the test
+  gate ("Review gates").
+
+In a pass over several creations, write your operation's lines once per
+creation, in the order the task lists them, and the closing lines once, after
+the last. The bodies your operation reference gives for a critical app are
+complete as written and take none of these lines.
 
 ## Parallelism & Sequencing
 

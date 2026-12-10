@@ -103,7 +103,7 @@ observe`, its own supervised service) writes, and serves:
   (`frontend/src/embedApi.ts`), and through `frontend/src/root/relay.ts`, the
   one module the embed ratchet allows, hands them the shell's handshake and
   forwards their `minds:`, `shell:focused`, `shell:open`, `shell:draft-text`,
-  `shell:show-coach-card`, `shell:message`, and `shell:open-link` messages, and passes the desktop
+  `shell:message`, and `shell:open-link` messages, and passes the desktop
   app's answers to them (`minds:provider-sign-in-ack`,
   `minds:permission-resolutions`) back down. Their `shell:agent-working` it keeps, and sends
   the shell one of its own for all of them (see "Telling the shell a reply is under way").
@@ -129,7 +129,13 @@ observe`, its own supervised service) writes, and serves:
   connections ("Cloud connections" below).
   `/api/agents` is the plain listing of every mngr agent (the loopback callers'
   view of background agents too); the older `/api/agents/<id>/...` spellings of
-  the per-chat routes are gone.
+  the per-chat routes are gone. Beside each agent's chat and busy verdict it
+  says what the agent is (`kind`: `chat`, `worker`, `room` or `primary`), its
+  `title`, whether it is the main chat's (`is_main_chat`), and `last_engaged_at`,
+  the epoch seconds of the latest engagement with its chat or of its process
+  starting: the clock the chat's memory priority ages on, kept for workers too.
+  The workspace memory command (`system/services/oom_priority/bin/workspace_memory.py`)
+  reads its agents from `?tracked=true`.
 - `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent with
   `mngr start --restart --no-resume` (each harness resumes its own session),
   refusing the services agent and a chat that is converging. Its optional body
@@ -490,8 +496,9 @@ created with a pick (`POST /api/chats/create` takes `model` too) is set up the
 same way. `GET /api/accounts/<account-id>/model-options` is where the dialog
 gets the target account's models, for a handoff's successor and a rebound agent
 alike: the catalog for a static harness, for codex the options an agent of
-the account was last offered, and for Grok Build the Grok models of the list
-`grok models` leaves in the account folder. An antigravity pick is typed into the agent as
+the account was last offered, for antigravity the models the account's own
+agy lists, and for Grok Build the Grok models of the list `grok models` leaves in
+the account folder. An antigravity pick is typed into the agent as
 `/model <slug>` by the same worker that delivers its held messages, once no turn
 is open, so a pick made mid-turn takes effect when that turn ends. A Grok Build
 pick works the same way as `/model <id>` and `/effort <level>`, each typed alone
@@ -634,6 +641,15 @@ where the caret is (read from memory, or from the uploaded copy after a
 reload) and deletes the upload. A pasted image is still attached as an image,
 and a shorter paste stays text. The sent bubble names the paste by its file
 name, a link that opens it in Files.
+
+The composer's "+" (`views/ComposerAddMenu.ts`) opens a small menu above it.
+"Connect your data" sends the chat's agent "Can you help me connect my data?"
+(`CONNECT_DATA_REQUEST_TEXT` in `system/libs/workspace_ui/src/onboarding_pointers.ts`),
+as a picked suggestion is sent (`submitSuggestion`): with a draft in the composer,
+the draft goes too, on the line above, and so do attached files. It is left out of
+a room, where a message reaches an agent only when it tags one. "Attach files"
+opens the file picker; a paste or a drop of files on the chat attaches them
+without it.
 
 The create route is likewise how a chat is made from outside the chat page:
 `message_chat.py --create` posts to `/api/chats/create` (the Imbue Studio app's assist
@@ -838,8 +854,8 @@ for a reply that has been answered, in the transcript under it
 (`suggestions.py`; `specs/chat-suggestions` in the mngr repository). They are offered at two
 placements: under an agent's reply (`next_step`), and on a chat with no message yet
 (`new_chat`). A reply suggestion sends its label when clicked. An action suggestion carries an
-`action` and sends nothing: its click does what the action names. Only the new-chat placement
-offers those, and a next-step set never does.
+`action` and never sends its label: its click does what the action names. Only the new-chat
+placement offers those, and a next-step set never does.
 
 A chat's next-step
 suggestions are the replies offered under one assistant message, kept whole as one file in the
@@ -1052,7 +1068,7 @@ its item is done:
 | `new_chat` | Work in parallel by starting a new chat | `new_chat_coach` | `second_chat_started` is set |
 | `phone_access` | Access Studio from your phone | `phone_access` | `phone_layout_used` is set |
 | `build_app` | Build an app | `build_app_coach` | the registry holds an app the user built |
-| `connect_data` | Connect some data | `connect_data_coach` | `permission_request_filed` is set |
+| `connect_data` | Connect some data | `connect_data_request` | `permission_request_filed` is set |
 
 `build_app` is also held back while a build may be under way, which is while
 `app_build_started` was last set within the past hour. The onboarding checklist app
@@ -1120,24 +1136,24 @@ never drawn together: a chat nobody has spoken in has no reply to suggest answer
 first-run chat is offered no new-chat suggestions. Should both ever be there, the next-step
 strip is the one drawn.
 
-A click on a new-chat suggestion sends nothing and records nothing. It points the user at a
-control, every time it is clicked, and the layer that owns the control draws the bubble
-(`views/suggestion-actions.ts`); every bubble has one button, "Got it". The words of the
-`build_app_coach` and `connect_data_coach` bubbles are the shared library's
-(`system/libs/workspace_ui/src/onboarding_pointers.ts`), which the onboarding checklist shows
-too:
+A click on a new-chat suggestion records nothing, and only `connect_data_request` sends
+anything. The others point the user at a control, every time they are clicked, and the layer
+that owns the control draws the bubble (`views/suggestion-actions.ts`); every bubble has one
+button, "Got it". The words of the `build_app_coach` bubble and of the `connect_data_request`
+message are the shared library's (`system/libs/workspace_ui/src/onboarding_pointers.ts`),
+which the onboarding checklist uses too:
 
 | Action | Who draws | What the page does |
 |---|---|---|
 | `new_chat_coach` | the chat list | calls `showNewChatCoachMark()` on the chat root that frames it (`window.parent.chatRootEmbed`); the root points a coach mark at its New chat button, which pulses, and in the phone layout opens the list's drawer first (`root/newChatCoachMark.ts`) |
 | `build_app_coach` | the chat page | points a coach mark at the composer's text area, and focuses it |
-| `connect_data_coach` | the shell | posts `shell:show-coach-card {text, chromeAnchor: "permissions"}`, which the chat root forwards; the shell shows the words as a card under the right end of the Imbue Studio app's title bar and rings the Settings button there, which holds a workspace's permissions |
+| `connect_data_request` | the chat page | sends the chat's agent "Can you help me connect my data?", as the composer's "+" menu does |
 | `phone_access` | the Imbue Studio app | posts `minds:open-share-settings {coachMark: "mobile-access"}`, naming no app; the Imbue Studio app opens its share panel on the workspace with a bubble at its phone-access control |
 
 Before it takes the first three, the page drops the suggestions whose click needs a layer it
-cannot reach: `new_chat` in a chat page no chat list frames, and `phone_access` and
-`connect_data` unless the shell's handshake says `showsCoachMarks`, which is what an Imbue
-Studio app that draws coach marks announces (the chat root keeps the handshake it hands its
+cannot reach: `new_chat` in a chat page no chat list frames, and `phone_access` unless the
+shell's handshake says `showsCoachMarks`, which is what an Imbue Studio app that draws coach
+marks announces (the chat root keeps the handshake it hands its
 pages up to date when the app speaks after the shell did).
 
 Every create a person presses a button for names the browser it came from (`client_id`, the
@@ -2082,6 +2098,23 @@ making the room when there is no such chat; the manifest's `lounge` launch path
 (`presets = {target = "lounge", is_draft = "true"}`, `mention_param = "message"`) is what
 the shell runs with `@<handle> ` when a person's entry is clicked, so the mention lands in
 the Lounge's composer, unsent. A secondary chat makes no Lounge (403).
+
+Two coach marks explain the Lounge, each shown once per browser (`localStorage`, so every
+person sharing the workspace gets them, and no setting records them; `models/loungeHints.ts`),
+and only for a Lounge that is a room, matched by its title whatever the case. The first is
+the chat root's (`root/loungeHints.ts`), at the Lounge's row the first time the list is seen
+with the Lounge in it: "The Lounge is a room for chatting with the other people in this
+workspace. Messages here don't go to an agent unless you @mention one." It waits for the
+shell to show the root, for a dialog over the root to go, and in the phone layout for the
+user to open the list's drawer, which it does not open itself. The second is the Lounge's own
+page's (`views/LoungeHint.ts`), at its composer the first time the Lounge is on screen: "Type
+@ to mention a person or an agent. An agent only replies when mentioned." It goes as any coach
+mark does, and when something is typed or a message is sent. A Lounge opened before its row's
+hint was shown (a click on a person in the tray) gets the composer's hint alone, which
+records the row's as seen. Neither takes the place of a coach mark that is up (the New chat
+button's, the send button's), nor the row's that of a New chat mark still on its way (in the
+phone layout that one opens the drawer first); it waits for that one to go and is recorded
+only once it is shown, while a mark the user asks for takes its place.
 
 The tray's feed (`tray_feed.py`, sections 6.4 and 6.5): every message a person or a
 visiting agent sends (the send route, an intake's send, a room's first message once it has
