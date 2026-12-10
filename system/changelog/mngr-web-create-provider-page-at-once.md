@@ -1,1 +1,1 @@
-The desktop interface's contracts describe the new manifest key `first_run_provider_step_path` (section 2) and list it among a registry row's keys.
+The desktop interface's contracts describe the new manifest key `first_run_provider_step_path` (section 2) and list it among a registry row's keys, and the workspace app model's contracts list it in the chat app's built-in manifest.
