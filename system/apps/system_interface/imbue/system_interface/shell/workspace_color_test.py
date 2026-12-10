@@ -57,6 +57,22 @@ class _Listing:
         return answer() if callable(answer) else answer
 
 
+def _keeper_and_announcements(
+    tmp_path: Path, list_agents: _Listing, reread_window_seconds: float = 1.0
+) -> tuple[WorkspaceColorKeeper, list[str | None]]:
+    """A keeper that rereads the label every millisecond, and the list that takes the colour it keeps at each change
+    it announces."""
+    announced: list[str | None] = []
+    keeper = WorkspaceColorKeeper(
+        state_path=tmp_path / "workspace_color.json",
+        on_changed=lambda: announced.append(keeper.read().hex),
+        list_agents=list_agents,
+        reread_interval_seconds=0.001,
+        reread_window_seconds=reread_window_seconds,
+    )
+    return keeper, announced
+
+
 def _records_a_pick_overtook(keeper: WorkspaceColorKeeper, pick: str, records: Any) -> Any:
     """What a read of the agent records answers when ``pick`` was announced while it ran: ``records``, as they stood
     when the read began."""
@@ -93,14 +109,7 @@ def test_a_changed_label_is_kept_and_announced_once(tmp_path: Path) -> None:
 
 
 def test_an_announced_pick_is_worn_at_once_and_kept_once_the_label_says_it(tmp_path: Path) -> None:
-    announced: list[str | None] = []
-    keeper = WorkspaceColorKeeper(
-        state_path=tmp_path / "workspace_color.json",
-        on_changed=lambda: announced.append(keeper.read().hex),
-        list_agents=_Listing([_primary("#492222")], [_primary("#9fbbd3")]),
-        reread_interval_seconds=0.001,
-        reread_window_seconds=1.0,
-    )
+    keeper, announced = _keeper_and_announcements(tmp_path, _Listing([_primary("#492222")], [_primary("#9fbbd3")]))
 
     keeper.refresh_until("#9FBBD3")
 
@@ -109,13 +118,8 @@ def test_an_announced_pick_is_worn_at_once_and_kept_once_the_label_says_it(tmp_p
 
 
 def test_a_pick_the_label_never_comes_to_say_gives_way_to_the_label(tmp_path: Path) -> None:
-    announced: list[str | None] = []
-    keeper = WorkspaceColorKeeper(
-        state_path=tmp_path / "workspace_color.json",
-        on_changed=lambda: announced.append(keeper.read().hex),
-        list_agents=_Listing(*([[_primary("#492222")]] * 4)),
-        reread_interval_seconds=0.001,
-        reread_window_seconds=0.004,
+    keeper, announced = _keeper_and_announcements(
+        tmp_path, _Listing(*([[_primary("#492222")]] * 4)), reread_window_seconds=0.004
     )
 
     keeper.refresh_until("#9fbbd3")
@@ -134,17 +138,11 @@ def test_a_pick_the_label_never_comes_to_say_gives_way_to_the_label(tmp_path: Pa
 def test_a_label_read_before_a_pick_was_announced_does_not_replace_the_pick(
     tmp_path: Path, earlier_pick: str | None, expected_announcements: list[str]
 ) -> None:
-    announced: list[str | None] = []
-    keeper = WorkspaceColorKeeper(
-        state_path=tmp_path / "workspace_color.json",
-        on_changed=lambda: announced.append(keeper.read().hex),
-        # The first read began before the pick was announced and answers the label the earlier pick, if there is one,
-        # waited for; the second is the pick's own, by when the label says the pick.
-        list_agents=_Listing(
-            lambda: _records_a_pick_overtook(keeper, "#9fbbd3", [_primary("#492222")]), [_primary("#9fbbd3")]
-        ),
-        reread_interval_seconds=0.001,
-        reread_window_seconds=1.0,
+    # The first read began before the pick was announced and answers the label the earlier pick, if there is one,
+    # waited for; the second is the pick's own, by when the label says the pick.
+    keeper, announced = _keeper_and_announcements(
+        tmp_path,
+        _Listing(lambda: _records_a_pick_overtook(keeper, "#9fbbd3", [_primary("#492222")]), [_primary("#9fbbd3")]),
     )
 
     keeper.refresh_until(earlier_pick)
@@ -154,15 +152,10 @@ def test_a_label_read_before_a_pick_was_announced_does_not_replace_the_pick(
 
 
 def test_a_pick_a_label_read_replaced_while_it_waited_is_worn_again_once_the_label_says_it(tmp_path: Path) -> None:
-    announced: list[str | None] = []
     old_label = [_primary("#492222")]
-    keeper = WorkspaceColorKeeper(
-        state_path=tmp_path / "workspace_color.json",
-        on_changed=lambda: announced.append(keeper.read().hex),
-        # The pick's first reread and the refresh made during it both read the label before it says the pick.
-        list_agents=_Listing(lambda: _records_a_refresh_read_too(keeper, old_label), old_label, [_primary("#9fbbd3")]),
-        reread_interval_seconds=0.001,
-        reread_window_seconds=1.0,
+    # The pick's first reread and the refresh made during it both read the label before it says the pick.
+    keeper, announced = _keeper_and_announcements(
+        tmp_path, _Listing(lambda: _records_a_refresh_read_too(keeper, old_label), old_label, [_primary("#9fbbd3")])
     )
 
     keeper.refresh_until("#9fbbd3")
