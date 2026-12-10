@@ -25,7 +25,7 @@ import {
   windowRecord,
 } from "../testing/records";
 import type { PixelRect } from "../geometry/frames";
-import type { BubbleWire, Frame, GridCell, WindowSettings } from "../model/records";
+import type { BubbleWire, Frame, GridCell, Placement, WindowSettings } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { LaunchNotTakenError } from "../model/api";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
@@ -4587,6 +4587,29 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     return store;
   }
 
+  /** A store viewing Alice's desktop, whose one window, win-a (docs), is at ``placement`` as her laptop arranged
+   *  it on a 2000x1600 backdrop. */
+  async function storeViewingAlicesWindow(placement: Placement): Promise<DesktopStore> {
+    const withWindow = desktopRecord("alice", {
+      owner: "user:user-alice-0001",
+      windows: [windowRecord("win-a", "docs", "/a")],
+    });
+    api.desktops = [...api.desktops, withWindow];
+    setOwnIdentityForTesting({
+      owner: true,
+      user_id: "user-josh-0001",
+      email: "josh@example.com",
+      participant: VIEWER,
+    });
+    api.ownerLayoutClientId = "alice-laptop";
+    api.ownerViewport = { width: 2000, height: 1600 };
+    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
+    const store = await startedStore();
+    socket.deliver().onRosterUpdated([josh, alice]);
+    await store.switchDesktop("alice");
+    return store;
+  }
+
   it("shows a viewed desktop as its owner arranged it, read-only, refreshed by any client's save of it", async () => {
     const withWindow = desktopRecord("alice", {
       owner: "user:user-alice-0001",
@@ -4698,27 +4721,11 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
   });
 
   it("draws a viewed desktop's fullscreen window at the whole letterbox, never over the viewer's taskbar", async () => {
-    const withWindow = desktopRecord("alice", {
-      owner: "user:user-alice-0001",
-      windows: [windowRecord("win-a", "docs", "/a")],
-    });
-    api.desktops = [...api.desktops, withWindow];
-    setOwnIdentityForTesting({
-      owner: true,
-      user_id: "user-josh-0001",
-      email: "josh@example.com",
-      participant: VIEWER,
-    });
-    api.ownerLayoutClientId = "alice-laptop";
-    api.ownerViewport = { width: 2000, height: 1600 };
     const placement = placementRecord("win-a", { state: "FULLSCREEN" });
-    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
-    const store = await startedStore();
-    socket.deliver().onRosterUpdated([josh, alice]);
+    const store = await storeViewingAlicesWindow(placement);
 
     // The letterbox is Alice's backdrop alone: her fullscreen window fills it, with no taskbar band below, and
     // the viewer's own backdrop keeps clipping so the taskbar keeps "Stop viewing".
-    await store.switchDesktop("alice");
     expect(store.renderedRect(placement)).toEqual({ x: 0, y: 0, width: 2000, height: 1600 });
     expect(store.windowRect("win-a")).toEqual({ x: 0, y: 0, width: 2000, height: 1600 });
     expect(store.isFullscreenShown()).toBe(false);
@@ -4742,25 +4749,9 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
       appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } }),
       appRecord("notes"),
     ];
-    const withWindow = desktopRecord("alice", {
-      owner: "user:user-alice-0001",
-      windows: [windowRecord("win-a", "docs", "/a")],
-    });
-    api.desktops = [...api.desktops, withWindow];
-    setOwnIdentityForTesting({
-      owner: true,
-      user_id: "user-josh-0001",
-      email: "josh@example.com",
-      participant: VIEWER,
-    });
-    api.ownerLayoutClientId = "alice-laptop";
-    api.ownerViewport = { width: 2000, height: 1600 };
     const placement = placementRecord("win-a", { frame: { x: 0.1, y: 0.1, width: 0.1, height: 0.075 } });
-    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
-    const store = await startedStore();
-    socket.deliver().onRosterUpdated([josh, alice]);
 
-    await store.switchDesktop("alice");
+    const store = await storeViewingAlicesWindow(placement);
 
     expect(store.renderedRect(placement)).toMatchObject({ width: 200, height: 120 });
     expect(store.windowRect("win-a")).toMatchObject({ width: 200, height: 120 });
@@ -4771,24 +4762,9 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
       appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true } }),
       appRecord("notes"),
     ];
-    const withWindow = desktopRecord("alice", {
-      owner: "user:user-alice-0001",
-      windows: [windowRecord("win-a", "docs", "/a")],
-    });
-    api.desktops = [...api.desktops, withWindow];
-    setOwnIdentityForTesting({
-      owner: true,
-      user_id: "user-josh-0001",
-      email: "josh@example.com",
-      participant: VIEWER,
-    });
-    api.ownerLayoutClientId = "alice-laptop";
-    api.ownerViewport = { width: 2000, height: 1600 };
-    const placement = placementRecord("win-a", { frame: { x: 0.1, y: 0.5, width: 0.2, height: 0.4 } });
-    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
-    const store = await startedStore();
-    socket.deliver().onRosterUpdated([josh, alice]);
-    await store.switchDesktop("alice");
+    const store = await storeViewingAlicesWindow(
+      placementRecord("win-a", { frame: { x: 0.1, y: 0.5, width: 0.2, height: 0.4 } }),
+    );
 
     store.noteWindowChromeHeight("win-a", 30);
     store.noteContentHeight("win-a", 250, 380);
