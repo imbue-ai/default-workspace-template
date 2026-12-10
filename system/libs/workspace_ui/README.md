@@ -11,16 +11,20 @@ no build here, each app's vite build compiles the modules it imports
 (`@imbue/workspace-ui/src/<module>`), and the packages are one npm
 workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
 
-- `src/base.css`: the design system's token layer (colour and type tokens, the
-  typography roles, the base layer, the component keyframes). Each app's
-  stylesheet imports it after `@import "tailwindcss"` and adds its own rules;
-  `system/apps/system_interface/frontend/style_guide.md` is the rule for all of
-  them.
-- `src/components/`: the shared Mithril recipes (Button, Modal, NoticeDialog,
-  the Menu, the Dropdown that picks a value, the SegmentedControl, icons,
-  badges, tooltips, toasts, the modal backdrop, and the coach mark, a bubble
-  with an arrow and a "Got it" button that points at one control of the page
-  that draws it); beside it at `src/`, `DestroyConfirmDialog.ts`, `portal.ts`, and
+- `src/tokens.css`: the design system's tokens (colour, type, size, radius,
+  shadow, motion). `src/base.css` exposes them as Tailwind utilities and holds
+  the typography roles, the base layer and the component keyframes. Each app's
+  stylesheet imports `base.css` after `@import "tailwindcss"` and adds its own
+  rules. `docs/system/design-system.md` says what the system is, and
+  `system/apps/system_interface/frontend/style_guide.md` how the CSS is written.
+- `src/components/`: the shared Mithril recipes (Button, Checkbox, Switch,
+  Modal, NoticeDialog, the Menu, the Dropdown that picks a value, the
+  SegmentedControl, fields, cards and tiles, badges, banners and toasts, the
+  breadcrumb, avatars, status dots, the meter, the disclosure, the resize
+  handle, popover cards, tooltips, icons, the page patterns, the modal
+  backdrop, and the coach mark, a bubble with an arrow and a "Got it" button
+  that points at one control of the page that draws it;
+  `docs/system/design-system.md` lists each with its options); beside it at `src/`, `DestroyConfirmDialog.ts`, `portal.ts`, and
   `menu-position.ts` (the pure geometry the Menu and the Dropdown place
   themselves with).
 - `src/base-path.ts`, `src/origin.ts`, and

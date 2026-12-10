@@ -50,7 +50,8 @@ import type { ClientStateReport, DesktopSocket, SocketHandlers } from "../store/
 import { clientRecord } from "./records";
 import { EMPTY_THEME_CATALOG, type ThemeCatalog } from "../model/themes";
 
-/** The frame the shell answers for a pinned window a client has never placed (the shell's own constant). */
+/** The frame the shell answers for a pinned window a client has never placed, on a backdrop it fits (the shell's own
+ *  constant); the fake never shrinks it for a large backdrop. */
 export const PINNED_WINDOW_FRAME = { x: 0.05, y: 0.05, width: 0.9, height: 0.9 };
 
 export class FakeDesktopApi implements DesktopApi {
@@ -62,6 +63,8 @@ export class FakeDesktopApi implements DesktopApi {
    *  is told (null for the workspace owner's). */
   participant: string | null = null;
   workspaceName = "Test workspace";
+  /** The client the page under test is, as the shell would name it. */
+  ownClientId = "client-1";
   /** What the next arrival answers beyond the client's recorded desktop: a desktop seeded for the user (added to
    *  the desktops as the shell would), and the name of the one it replaced. */
   arrival: Pick<ClientArrival, "created_desktop" | "replaced_desktop_name"> = {
@@ -88,6 +91,10 @@ export class FakeDesktopApi implements DesktopApi {
   refusal: string | Error | null = null;
   /** The page a POST launch path answers (as the app would); a GET launch path's page is built from its path. */
   postLaunchAnswer = "/launched";
+  /** What the next launches throw instead of answering, first in first out. */
+  readonly launchFailures: Error[] = [];
+  /** While set, a launch is recorded at once but answers (or throws) only once this settles. */
+  launchGate: Promise<void> | null = null;
   /** While set, the inventory, the client records, a layout, and the avatar and theme catalogs answer only once
    *  this settles: a test holds those reads open. */
   readGate: Promise<void> | null = null;
@@ -369,7 +376,10 @@ export class FakeDesktopApi implements DesktopApi {
       `launch:${desktopId}:${request.app}:${request.launch}:${JSON.stringify(request.params)}:${targetSpelling}` +
         (request.isMinimized ? ":minimized" : ""),
     );
+    if (this.launchGate !== null) await this.launchGate;
     this.refuse();
+    const failure = this.launchFailures.shift();
+    if (failure !== undefined) throw failure;
     const app = this.apps.find((candidate) => candidate.name === request.app);
     const launchPath = app?.launch_paths.find((candidate) => candidate.id === request.launch);
     if (app === undefined || launchPath === undefined) {
@@ -545,15 +555,16 @@ export class FakeDesktopApi implements DesktopApi {
       .updated_at;
   }
 
-  async arriveClient(clientId: string): Promise<ClientArrival> {
-    this.calls.push(`arriveClient:${clientId}`);
+  async arrive(): Promise<ClientArrival> {
+    this.calls.push("arrive");
     this.refuse();
     const created = this.arrival.created_desktop;
     if (created !== null && !this.desktops.some((desktop) => desktop.id === created.id)) {
       this.desktops = [...this.desktops, created];
     }
-    const recorded = this.clients.find((client) => client.id === clientId)?.active_desktop ?? null;
+    const recorded = this.clients.find((client) => client.id === this.ownClientId)?.active_desktop ?? null;
     return {
+      client_id: this.ownClientId,
       desktop_id: created?.id ?? recorded ?? this.desktops[0]?.id ?? null,
       created_desktop: created,
       replaced_desktop_name: this.arrival.replaced_desktop_name,
