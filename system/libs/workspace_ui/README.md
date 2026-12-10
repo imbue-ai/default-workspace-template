@@ -144,8 +144,9 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   (`/_static/workspace_theme.css`) styles, in a `<script type="module">` (a
   dynamic `import()` works too: the shell greets a page again when it
   connects, even after its frame's `load`). A page built with this library
-  that draws plain DOM (the Screen's overlay) renders `FailureState` with
-  `m.render` instead.
+  that draws plain DOM (the Screen's overlay) mounts `FailureState` with
+  `m.mount` instead, never `m.render`: its ask button clears "Asking an
+  agent…" with `m.redraw()`, which reaches only roots set up with `m.mount`.
 
   ```js
   import { connectToShell, mountFailureState } from "/_static/app_contract.js";
