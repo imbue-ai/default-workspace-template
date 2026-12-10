@@ -252,8 +252,6 @@ export function App(): m.Component<AppAttrs> {
   let launcherHighlight: number | null = null;
   // How far the launcher field stands above its one row, in px; the menu sits above it.
   let launcherFieldRise = 0;
-  // Why the last row the launcher ran failed, shown under its field until the text changes or the menu closes.
-  let launcherFailure: FailureNotice | null = null;
   let selectedShortcutKey: string | null = null;
   let pages: LivePagesLayer | null = null;
   // The window the last redraw painted as dragged, for one more paint once the gesture is gone.
@@ -356,7 +354,6 @@ export function App(): m.Component<AppAttrs> {
   }
 
   function closeLauncher(): void {
-    launcherFailure = null;
     store?.closeLauncher();
   }
 
@@ -1337,41 +1334,34 @@ export function App(): m.Component<AppAttrs> {
     return defaultHighlightIndex(rows);
   }
 
-  /** Run a row (plan section 4.3): the menu closes first, whatever the row does. The field keeps its text until the
-   *  row has run, and a row that failed opens the menu again with the failure under the field, so a typed message is
-   *  never lost to a refusal. No row runs while a text is on its way: the field holds its text. */
+  /** Run a row (plan section 4.3): the menu closes and the field is cleared first, whatever the row does, but for
+   *  a free-text row, whose text stays in the field until the shell has taken it. No row runs while one is on its
+   *  way: the field holds its text. */
   function runLauncherRow(current: DesktopStore, row: LauncherRow): void {
     if (current.isLauncherSending()) return;
     closeLauncher();
     launcherHighlight = null;
-    const text = launcherQuery;
-    const report = (failure: FailureNotice): void => {
-      launcherFailure = failure;
-      current.openLauncher();
-      m.redraw();
-    };
-    const clearIfUnchanged = (isRun: boolean): void => {
-      if (!isRun || launcherQuery !== text) return;
-      launcherQuery = "";
-      m.redraw();
-    };
+    if (row.kind === "text") {
+      void current.sendLauncherText(row.app.name, row.launchPath.id, row.text).then((isSent) => {
+        if (!isSent) return;
+        launcherQuery = "";
+        m.redraw();
+      });
+      return;
+    }
+    launcherQuery = "";
     switch (row.kind) {
       case "launch":
-        void current.runLaunchRow(row.app.name, row.launchPath.id, report).then(clearIfUnchanged);
+        void current.runLaunchRow(row.app.name, row.launchPath.id);
         return;
       case "window":
-        launcherQuery = "";
         if (row.desktopId !== current.getState().activeDesktopId) {
           void current.switchDesktop(row.desktopId).then(() => current.restoreWindow(row.window.id));
         } else {
           current.restoreWindow(row.window.id);
         }
         return;
-      case "text":
-        void current.sendLauncherText(row.app.name, row.launchPath.id, row.text, report).then(clearIfUnchanged);
-        return;
       case "tour":
-        launcherQuery = "";
         tour?.start();
         return;
     }
@@ -1658,8 +1648,6 @@ export function App(): m.Component<AppAttrs> {
                     highlightIndex: launcherHighlightIndex(launcher.rows),
                     isApplePlatform: isApplePlatform(),
                     bottomOffsetPx: launcherFieldRise,
-                    failure: launcherFailure,
-                    onReportBug: current.reportBugAction(),
                     onRun: (row) => runLauncherRow(current, row),
                     onHighlight: (index) => {
                       launcherHighlight = index;
@@ -1686,7 +1674,6 @@ export function App(): m.Component<AppAttrs> {
               onQuery: (query) => {
                 launcherQuery = query;
                 launcherHighlight = null;
-                launcherFailure = null;
               },
               onMoveHighlight: (delta) => {
                 const { rows } = launcherMenu(current);

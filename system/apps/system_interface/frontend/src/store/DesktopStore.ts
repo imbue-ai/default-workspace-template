@@ -343,8 +343,7 @@ const NOTHING_CHANGED = "nothing was changed";
  *  ``open:<scheme>`` (``open:web`` for a web link) for an external one; ``open:file`` is the one that is no link. */
 const OPEN_MESSAGE_PREFIX = "open:";
 
-/** Where a failure of something a surface ran is told: under that surface (the launcher's field) rather than in a
- *  toast. */
+/** Where a failure of a start a page asked for goes: to the page's answer, rather than to a toast. */
 export type FailureReport = (notice: FailureNotice) => void;
 
 /** Where "Ask an agent to fix this" on a failure asks: the chat about the app the failure is about (laid out beside
@@ -411,14 +410,16 @@ export interface BootFailure {
 }
 
 /** How a launch's failure is told: what failed, as a sentence stem for ``failureSentence`` (by default that the app
- *  couldn't open what was asked), and where it goes (a toast unless a surface reports it itself). */
+ *  couldn't open what was asked), and where it goes (a toast unless ``report`` takes it). */
 interface LaunchFailureCopy {
   readonly whatFailed?: string;
   readonly report?: FailureReport;
   /** The launch carries an ask the shell wrote, which a note about the launch must not call the person's message. */
   readonly isAsk?: boolean;
-  /** What a toast's Try again runs, when it is more than the launch itself; a surface that reports the failure
-   *  itself keeps its own retry (the launcher's field, which still holds the text). */
+  /** The launcher's field still holds the text the launch sent, which is how it is sent again: its toast offers no
+   *  Try again, and, where no agent can be asked, the app itself to send the text there. */
+  readonly isTextKept?: boolean;
+  /** What a toast's Try again runs, when it is more than the launch itself. */
   readonly retry?: () => void;
   /** The shortcut that ran the launch, which a refusal for its gone app or launch path offers to remove. */
   readonly shortcut?: ShortcutTarget;
@@ -3522,8 +3523,8 @@ export class DesktopStore {
     return (app === undefined ? null : launchPathOf(app, launchId))?.label;
   }
 
-  /** The app and launch path a launcher row names, or null (told to ``report``, else in a toast) when the app no
-   *  longer declares that path: it changed while the menu was open. */
+  /** The app and launch path a launcher row names, or null (told to ``report``) when the app no longer declares that
+   *  path: it changed while the menu was open. */
   private launchOf(
     appName: string,
     launchId: string,
@@ -3541,11 +3542,9 @@ export class DesktopStore {
   /** Run a launch-path row (launcher plan section 3.3): a GET launch path at its app's pin path raises the pinned
    *  window on the active desktop and opens nothing; a row of a one-window app launches into the window the
    *  desktop already holds (whichever client opened it; the shell raises it here) and opens one only when there
-   *  is none; every other launches into a new window. A failure goes to ``report`` when the surface that ran the
-   *  row shows it (the launcher, under its field), else to a toast; answers whether the row ran. */
-  async runLaunchRow(appName: string, launchId: string, report?: FailureReport): Promise<boolean> {
-    const toReport = report ?? ((notice: FailureNotice) => this.toastNotice(notice, { isLasting: false }));
-    const found = this.launchOf(appName, launchId, toReport);
+   *  is none; every other launches into a new window. A failure is toasted; answers whether the row ran. */
+  async runLaunchRow(appName: string, launchId: string): Promise<boolean> {
+    const found = this.launchOf(appName, launchId, (notice) => this.toastNotice(notice, { isLasting: false }));
     if (found === null) return false;
     const kind = launchRowKindOf(found.app, found.launchPath);
     if (kind === "focus") {
@@ -3556,16 +3555,15 @@ export class DesktopStore {
       }
     }
     const target: LaunchTarget = { kind: kind === "one" ? "focus" : "new" };
-    return (await this.launchAt(found.app.name, found.launchPath.id, {}, target, { report })) !== null;
+    return (await this.launchAt(found.app.name, found.launchPath.id, {}, target)) !== null;
   }
 
   /** Run a free-text row with ``text`` (launcher plan section 3.2, post-launch-paths plan section 4.1),
    *  pinned-first: when the app has a pinned window on the active desktop, the launch runs into this client's view
    *  of it (the page the launch answers is pure, so a linked window is safe too) and the window is restored and
    *  raised; otherwise the launch opens a new window. False when the text cannot go (a GET launch path over the
-   *  path bound) or the shell refused, each told to ``report`` when the surface that ran it shows it (the launcher,
-   *  which keeps the text in its field), else in a toast. A send the shell refused leaves the pinned window where it
-   *  was. */
+   *  path bound) or the shell refused, each told to ``report`` when given (a page's start, which answers the page
+   *  with it), else in a toast. A send the shell refused leaves the pinned window where it was. */
   runFreeText(
     appName: string,
     launchId: string,
@@ -3581,12 +3579,12 @@ export class DesktopStore {
    *  that fails before any app took it is asked again for up to ``LAUNCHER_SEND_BUDGET_MS``, and the user is told
    *  only of the failure it ends on. One text is on its way at a time: false, with nothing sent, while another
    *  is. */
-  async sendLauncherText(appName: string, launchId: string, text: string, report?: FailureReport): Promise<boolean> {
+  async sendLauncherText(appName: string, launchId: string, text: string): Promise<boolean> {
     if (this.isLauncherSendingNow) return false;
     this.isLauncherSendingNow = true;
     this.notifyListeners();
     try {
-      return await this.runFreeTextRow(appName, launchId, text, { report }, true);
+      return await this.runFreeTextRow(appName, launchId, text, { isTextKept: true }, true);
     } finally {
       this.isLauncherSendingNow = false;
       this.notifyListeners();
@@ -3613,8 +3611,8 @@ export class DesktopStore {
   }
 
   /** Run a launch path with ``params`` into the app's pinned window on the active desktop when there is one (the
-   *  window restored and raised), else into a new window; a failure goes to ``copy.report`` when the surface that ran
-   *  it shows it, else to a toast. Asked again while no app has taken it when ``isAskedUntilTaken``
+   *  window restored and raised), else into a new window; a failure goes to ``copy.report`` when given, else to a
+   *  toast. Asked again while no app has taken it when ``isAskedUntilTaken``
    *  (``launchAtUntilTaken``). Whether the shell accepted the launch. */
   private async launchPinnedFirst(
     appName: string,
@@ -3632,9 +3630,9 @@ export class DesktopStore {
         ...copy,
         whatFailed:
           copy.whatFailed ??
-          (copy.report === undefined
-            ? `Couldn't send that to ${name}`
-            : `Couldn't send that to ${name}, so your text is still in the box`),
+          (copy.isTextKept === true
+            ? `Couldn't send that to ${name}, so your text is still in the box`
+            : `Couldn't send that to ${name}`),
         retry: () => void this.launchPinnedFirst(appName, launchId, params, copy, isAskedUntilTaken),
       };
     }
@@ -3882,15 +3880,15 @@ export class DesktopStore {
       launchLabel: launchPath?.label,
       isOpen: true,
       isAboutApp: true,
-      isTextKept: copy.report !== undefined && launchPath !== null && launchPath.text_param !== null,
+      isTextKept: copy.isTextKept === true && launchPath !== null && launchPath.text_param !== null,
       shortcut: copy.shortcut,
       retry:
-        copy.report !== undefined
+        copy.report !== undefined || copy.isTextKept === true
           ? undefined
           : (copy.retry ?? (() => void this.launchAt(app, launchId, params, target, copy))),
     };
-    // Lasting for every launch, a shortcut's included: a text row or a page's draft has already let go of the text
-    // it carried, which only the toast's Try again still holds, and an app's own reason waits behind "See details".
+    // Lasting for every launch, a shortcut's included: a page's draft has already let go of the text it carried,
+    // which only the toast's Try again still holds, and an app's own reason waits behind "See details".
     const shown = copy.report ?? ((notice: FailureNotice) => this.toastNotice(notice, { isLasting: true }));
     // A user's own app's faults are not Imbue's bugs, so a failure of its launch offers no bug report.
     const tell = (notice: FailureNotice): void =>

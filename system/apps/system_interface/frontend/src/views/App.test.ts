@@ -1605,26 +1605,42 @@ describe("the switch to the phone layout", () => {
     expect(rightClick().defaultPrevented).toBe(true);
   });
 
-  it("tells a failed start-sheet run under its field, and a sheet opened anew starts without it", async () => {
+  it("toasts a failed start-sheet run, drawing nothing in the sheet, and keeps a text that did not go for its next opening", async () => {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
     store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
     m.redraw.sync();
-    const openStartSheet = (): void => {
+    const openStartSheet = (): HTMLTextAreaElement => {
       (document.querySelector("[data-phone-new]") as HTMLElement).click();
       m.redraw.sync();
+      return document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
     };
     openStartSheet();
     api.refusal = "the shell is restarting";
     (document.querySelector('[data-launch="docs:new"]') as HTMLElement).click();
     await settle();
     m.redraw.sync();
-    expect(document.querySelector(".launcher-failure-message")?.textContent).toBe("Docs couldn't open that.");
+    expect(store.toasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
+      ["Docs couldn't open that.", true],
+    ]);
 
-    // Left some other way than its own dismiss (the windows sheet replacing it), then opened again with New.
-    store.openPhoneSheet("windows");
+    const field = openStartSheet();
+    const sheet = field.closest("[role=dialog], .phone-sheet") ?? document.body;
+    expect(sheet.querySelector(".launcher-failure, [role=alert]")).toBeNull();
+    field.value = "hello there";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
     m.redraw.sync();
-    openStartSheet();
-    expect(document.querySelector('[data-launch="docs:new"]')).not.toBeNull();
-    expect(document.querySelector(".launcher-failure")).toBeNull();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+    m.redraw.sync();
+    expect(store.toasts.current().map((toast) => toast.message)).toContain("Chat couldn't open that.");
+    expect(openStartSheet().value).toBe("hello there");
+
+    api.refusal = null;
+    const again = document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
+    again.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+    m.redraw.sync();
+    expect(openStartSheet().value).toBe("");
   });
 
   it("draws no home grid before the phone lands, so the window it lands on is not preceded by home", async () => {

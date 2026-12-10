@@ -824,7 +824,7 @@ describe("opening", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(isSent).toBe(false);
     expect(store.isLauncherSending()).toBe(false);
-    expect(notices()).toEqual(["Couldn't send that to Buddy. Try again."]);
+    expect(notices()).toEqual(["Couldn't send that to Buddy, so your text is still in the box. Try again."]);
     const asked = buddyLaunches().length;
     expect(asked).toBeGreaterThan(5);
     expect(asked).toBeLessThan(20);
@@ -846,7 +846,7 @@ describe("opening", () => {
     );
     expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
     expect(store.isLauncherSending()).toBe(false);
-    expect(notices()).toEqual(["Couldn't send that to Buddy."]);
+    expect(notices()).toEqual(["Couldn't send that to Buddy, so your text is still in the box."]);
     await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
     expect(buddyLaunches()).toHaveLength(1);
   });
@@ -1106,19 +1106,20 @@ describe("opening", () => {
     store.minimizeWindow("win-9");
     api.refusal = refusedWith(502, { detail: "buddy answered the launch with 500: boom" });
 
-    // The launcher shows the failure under its field, where the text still is.
-    const reported: FailureNotice[] = [];
-    expect(await store.runFreeText("buddy", "new", "hi", (notice) => reported.push(notice))).toBe(false);
-    expect(reported.map((notice) => [notice.message, notice.details])).toEqual([
+    // The launcher's toast says its field still holds the text.
+    expect(await store.sendLauncherText("buddy", "new", "hi")).toBe(false);
+    expect(store.toasts.current().map((toast) => [toast.message, toast.details])).toEqual([
       [
         "Couldn't send that to Buddy, so your text is still in the box. Try again.",
         "HTTP 502\nbuddy answered the launch with 500: boom",
       ],
     ]);
-    expect(notices()).toEqual([]);
-    // Any other caller is told in a toast.
+    // Any other caller's does not.
     expect(await store.runFreeText("buddy", "new", "hi")).toBe(false);
-    expect(notices()).toEqual(["Couldn't send that to Buddy. Try again."]);
+    expect(notices()).toEqual([
+      "Couldn't send that to Buddy, so your text is still in the box. Try again.",
+      "Couldn't send that to Buddy. Try again.",
+    ]);
     const pinned = activePlacements(store.getState()).find((placement) => placement.window_id === "win-9");
     expect(pinned?.is_minimized).toBe(true);
   });
@@ -1140,16 +1141,17 @@ describe("opening", () => {
     store.minimizeWindow("win-9");
     api.refusal = refusedWith(502, { detail: "buddy answered the launch with 500: boom" });
 
-    // The launcher keeps the text in its field, whose Enter is the retry: a Try again on the line would send without
+    // The launcher keeps the text in its field, whose Enter is the retry: a Try again on the toast would send without
     // letting the text go. Buddy is the app agents are asked through, so no agent can be asked about its failure:
-    // the line offers Buddy itself, where the person can send the text, and a bug report.
-    const reported: FailureNotice[] = [];
-    await store.runFreeText("buddy", "new", "hi", (notice) => reported.push(notice));
-    expect(reported.map((notice) => notice.actions.map((action) => action.label))).toEqual([["Open Buddy"]]);
-    expect(reported[0].isBugReportOffered).toBe(true);
+    // the toast offers Buddy itself, where the person can send the text, and a bug report.
+    await store.sendLauncherText("buddy", "new", "hi");
+    const [kept] = store.toasts.current();
+    expect(kept.actions.map((action) => action.label)).toEqual(["Open Buddy"]);
+    expect(kept.isBugReportOffered).toBe(true);
+    store.toasts.dismiss(kept.id);
     const launchesBefore = api.calls.filter((call) => call.startsWith("launch")).length;
     api.refusal = null;
-    reported[0].actions[0].run();
+    kept.actions[0].run();
     await settle();
     // A plain open of the app, which does not send the text again.
     expect(last(api.calls.filter((call) => call.startsWith("openWindow")))).toBe("openWindow:home:buddy:/:focus");

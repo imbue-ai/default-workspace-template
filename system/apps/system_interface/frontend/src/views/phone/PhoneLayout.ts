@@ -24,7 +24,6 @@ import {
   startSheetRows,
   windowsSheetRows,
 } from "../../reducers/phone";
-import type { FailureNotice } from "../../model/failures";
 import type { ShownMountPolicy } from "../../pages/livePages";
 import type { DesktopStore } from "../../store/DesktopStore";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
@@ -63,8 +62,6 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
   let windowQuery = "";
   let startQuery = "";
   let startHighlight: number | null = null;
-  // Why the last row the start sheet ran failed, shown under its field until the text changes or the sheet closes.
-  let startFailure: FailureNotice | null = null;
   let root: HTMLElement | null = null;
   let isKeyboardUp = false;
   const menu = createMenu({
@@ -139,32 +136,28 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     return defaultHighlightIndex(rows);
   }
 
-  /** Run a start-sheet row: the sheet closes first, whatever the row does. Its field keeps the text until the row
-   *  has run, and a row that failed opens the sheet again with the failure under the field. */
+  /** Run a start-sheet row: the sheet closes first, whatever the row does, and a row that failed is toasted. A
+   *  free-text row's text stays for the sheet's next opening until the shell has taken it; any other row clears
+   *  it first. */
   function runStartRow(store: DesktopStore, row: LauncherRow): void {
     store.openPhoneSheet(null);
     startHighlight = null;
-    startFailure = null;
-    const text = startQuery;
-    const report = (failure: FailureNotice): void => {
-      startFailure = failure;
-      store.openPhoneSheet("start");
-    };
-    const clearIfUnchanged = (isRun: boolean): void => {
-      if (!isRun || startQuery !== text) return;
-      startQuery = "";
-      m.redraw();
-    };
+    if (row.kind === "text") {
+      const text = startQuery;
+      void store.runFreeText(row.app.name, row.launchPath.id, row.text).then((isRun) => {
+        if (!isRun || startQuery !== text) return;
+        startQuery = "";
+        m.redraw();
+      });
+      return;
+    }
+    startQuery = "";
     switch (row.kind) {
       case "launch":
-        void store.runLaunchRow(row.app.name, row.launchPath.id, report).then(clearIfUnchanged);
+        void store.runLaunchRow(row.app.name, row.launchPath.id);
         return;
       case "window":
-        startQuery = "";
         store.showOnPhone({ kind: "window", windowId: row.window.id });
-        return;
-      case "text":
-        void store.runFreeText(row.app.name, row.launchPath.id, row.text, report).then(clearIfUnchanged);
         return;
     }
   }
@@ -201,7 +194,6 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
           onQuery: (query) => {
             startQuery = query;
             startHighlight = null;
-            startFailure = null;
           },
           onRun: (row) => runStartRow(store, row),
           onHighlight: (index) => {
@@ -212,12 +204,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
             const index = startHighlightIndex(rows);
             if (index >= 0) runStartRow(store, rows[index]);
           },
-          onDismiss: () => {
-            startFailure = null;
-            store.openPhoneSheet(null);
-          },
-          failure: startFailure,
-          onReportBug: store.reportBugAction(),
+          onDismiss: () => store.openPhoneSheet(null),
         });
       }
     }
@@ -327,9 +314,8 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                   if (shownWindow !== null) openMenuAt({ kind: "window", windowId: shownWindow.id }, target);
                 },
                 onNew: () => {
-                  startQuery = "";
+                  // The text of a send that did not go through waits in the field, to be sent again.
                   startHighlight = null;
-                  startFailure = null;
                   store.openPhoneSheet("start");
                 },
                 thresholdPx,
