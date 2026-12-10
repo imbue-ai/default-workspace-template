@@ -14,9 +14,10 @@ answers as buttons in a bar under the stage. The confirming one ("Looks good,
 build it" for a sketch, "Looks good, apply it" for a change) POSTs to this
 server, which sends that message to the chat as whoever clicked it (passing on
 the ``X-Imbue-Identity`` header the request came with); "Request changes" asks
-the shell to bring that chat forward. A control of a sketch that is not built
-posts ``sketch:not-built`` to this page, which says so in a toast over the
-stage, as it says how a send went.
+the shell to bring that chat forward. A sketch's page reports its controls that
+are not built: the one the pointer or keyboard focus is on, which this page
+labels "Not built yet" in a tooltip above it, and one that was used, which it
+answers with a callout by the click. How a send went is a toast over the stage.
 
 The page wears the workspace's design system as any plain-HTML app page does:
 it loads the page kit the shell builds, and this server serves the kit, the
@@ -62,6 +63,7 @@ from workspace_bare_scripts import message_chat
 
 from agents_shared.preview_frame import (
     FRAME_COPY_BY_KIND,
+    NOT_BUILT_HOVER_MESSAGE_TYPE,
     NOT_BUILT_MESSAGE_TYPE,
     FrameKind,
     frame_window_title,
@@ -179,6 +181,7 @@ def build_wrapper_html(
     sketch_literal = json.dumps(kind is FrameKind.MOCK)
     confirm_path_literal = json.dumps(CONFIRM_PATH)
     not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
+    not_built_hover_literal = json.dumps(NOT_BUILT_HOVER_MESSAGE_TYPE)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -212,6 +215,23 @@ def build_wrapper_html(
       box-sizing: border-box; width: max-content; max-width: calc(100% - 24px);
     }}
     .toast[hidden] {{ display: none; }}
+    /* What the frame says over a control of the sketch that is not built, placed from the box or
+       click point the sketch's page reports. Neither takes the pointer, so the sketch keeps it. */
+    .not-built-tip, .not-built-callout {{ position: fixed; pointer-events: none; z-index: var(--layer-tooltip); }}
+    .not-built-tip {{ white-space: nowrap; translate: -50% -100%; }}
+    .not-built-callout {{
+      box-sizing: border-box; max-width: 280px;
+      box-shadow: var(--shadow-overlay);
+      transform-origin: top left;
+      animation: not-built-callout-in var(--duration-slow) var(--ease-out) both;
+    }}
+    .not-built-tip[hidden], .not-built-callout[hidden] {{ display: none; }}
+    @keyframes not-built-callout-in {{
+      from {{ opacity: 0; transform: translateY(-4px) scale(0.96); }}
+    }}
+    @media (prefers-reduced-motion: reduce) {{
+      .not-built-callout {{ animation: none; }}
+    }}
     .answers {{ flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }}
     /* A phone's width: the answers grow to touch size and share the row, or take a row each. */
     @media (max-width: 479px) {{
@@ -226,6 +246,8 @@ def build_wrapper_html(
     <iframe class="stage-frame" id="preview-frame" title="{safe_window_title}"></iframe>
     <div class="toast" id="frame-toast" role="status" aria-live="polite" hidden></div>
   </div>{answers_html}
+  <div class="not-built-tip" data-part="tooltip" id="not-built-tip" role="tooltip" hidden>Not built yet</div>
+  <div class="not-built-callout banner" data-tone="warning" id="not-built-callout" role="status" hidden>Not built yet: this sketch only shows how the app will look.</div>
   <script>
     // Derive the inner service's sibling origin from this page's own host.
     // Every service origin is <label>.<workspace-host> (the same prefix rule
@@ -318,6 +340,52 @@ def build_wrapper_html(
       }});
     }}
 
+    // A control of the sketch that is not built: labelled after the pointer rests on it (or at once,
+    // for keyboard focus, which the page reports the same way), and answered by a callout by the
+    // click. Both are placed in this page from the sketch's own viewport, kept inside the window.
+    var tip = document.getElementById("not-built-tip");
+    var callout = document.getElementById("not-built-callout");
+    var tipTimer = null;
+    var calloutTimer = null;
+    var EDGE = 8;
+    function stageOffset() {{
+      var box = previewFrame.getBoundingClientRect();
+      return {{ left: box.left + previewFrame.clientLeft, top: box.top + previewFrame.clientTop }};
+    }}
+    function isFiniteNumber(value) {{ return typeof value === "number" && isFinite(value); }}
+    function hideTip() {{
+      clearTimeout(tipTimer);
+      tip.hidden = true;
+    }}
+    function labelNotBuilt(box) {{
+      hideTip();
+      if (!box || !isFiniteNumber(box.left) || !isFiniteNumber(box.top) || !isFiniteNumber(box.width)) return;
+      tipTimer = setTimeout(function () {{
+        if (!callout.hidden) return;
+        var offset = stageOffset();
+        tip.hidden = false;
+        var half = tip.offsetWidth / 2;
+        var centre = offset.left + box.left + box.width / 2;
+        tip.style.left = Math.min(Math.max(centre, EDGE + half), innerWidth - EDGE - half) + "px";
+        tip.style.top = Math.max(offset.top + box.top - 6, EDGE + tip.offsetHeight) + "px";
+      }}, 250);
+    }}
+    function sayNotBuiltAt(x, y) {{
+      if (!isFiniteNumber(x) || !isFiniteNumber(y)) return;
+      hideTip();
+      clearTimeout(calloutTimer);
+      var offset = stageOffset();
+      // Shown afresh, so its entrance plays again on every click.
+      callout.hidden = true;
+      void callout.offsetWidth;
+      callout.hidden = false;
+      var left = Math.min(offset.left + x + 12, innerWidth - EDGE - callout.offsetWidth);
+      var top = Math.min(offset.top + y + 12, innerHeight - EDGE - callout.offsetHeight);
+      callout.style.left = Math.max(left, EDGE) + "px";
+      callout.style.top = Math.max(top, EDGE) + "px";
+      calloutTimer = setTimeout(function () {{ callout.hidden = true; }}, 2500);
+    }}
+
     window.addEventListener("message", function (event) {{
       var data = event.data;
       if (!data || typeof data.type !== "string") return;
@@ -331,9 +399,11 @@ def build_wrapper_html(
         }}
         return;
       }}
-      if (isSketch && event.source === previewFrame.contentWindow && event.origin === innerOrigin
-          && data.type === {not_built_literal}) {{
-        say("Not built yet: this sketch only shows how the app will look.", false);
+      if (!isSketch || isSent || event.source !== previewFrame.contentWindow || event.origin !== innerOrigin) return;
+      if (data.type === {not_built_hover_literal}) {{
+        labelNotBuilt(data.box);
+      }} else if (data.type === {not_built_literal}) {{
+        sayNotBuiltAt(data.x, data.y);
       }}
     }});
     previewFrame.addEventListener("load", handOnTheme);
