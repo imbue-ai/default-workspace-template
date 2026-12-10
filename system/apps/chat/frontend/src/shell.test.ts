@@ -345,23 +345,16 @@ describe("reportProviderChooserOnScreenOnce", () => {
       .filter((data) => data.type === PROVIDER_CHOOSER_ON_SCREEN);
   }
 
-  let layoutSpy: MockInstance | null = null;
-
-  afterEach(() => {
-    layoutSpy?.mockRestore();
-    layoutSpy = null;
-  });
-
   it("reports once the root is shown and laid out, with no chat named, and only once", async () => {
     const parent = framed();
-    layoutSpy = vi.spyOn(document.documentElement, "getBoundingClientRect").mockReturnValue({ height: 0 } as DOMRect);
+    layOutDocument(0);
     const { reportProviderChooserOnScreenOnce } = await loadShell();
 
     reportProviderChooserOnScreenOnce(false);
     reportProviderChooserOnScreenOnce(true);
     expect(chooserReports(parent)).toEqual([]);
 
-    layoutSpy.mockReturnValue({ height: 900 } as DOMRect);
+    layOutDocument(900);
     reportProviderChooserOnScreenOnce(false);
     expect(chooserReports(parent)).toEqual([]);
 
