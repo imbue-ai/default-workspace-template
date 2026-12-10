@@ -1,0 +1,1 @@
+The launch-rule test no longer reads a list or tuple that holds a function, class or lambda as a command line. A skill's `("browser", _browser_get)` method table failed `test_prevent_running_the_workspaces_own_code_as_a_process` once the template gained a `browser` console script.

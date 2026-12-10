@@ -176,24 +176,130 @@ def test_an_update_self_merge_does_not_move_the_origin(tmp_path: Path) -> None:
     assert _resolve(repo).stdout.strip() == upstream
 
 
+def _merge_update(repo: Path, template: str, release: str, path: str) -> str:
+    """Merge a new template release the way update-self lands one; returns the upstream commit."""
+    _git(repo, "checkout", "-q", "-b", f"upstream-{release}", template)
+    upstream = _commit(repo, path, f"Template release {release}")
+    _git(repo, "checkout", "-q", "main")
+    _git(
+        repo,
+        "merge",
+        "-q",
+        "--no-ff",
+        f"upstream-{release}",
+        "-m",
+        f"update-self: merge upstream template (minds-v{release})",
+    )
+    return upstream
+
+
+def _roll_back_to(repo: Path, restore_to: str) -> str:
+    """Commit the tree at ``restore_to`` the way update-self's apply rolls an update back."""
+    _git(repo, "read-tree", "-u", "--reset", restore_to)
+    _git(
+        repo,
+        "commit",
+        "-qm",
+        f"Roll back update apply (restore to {restore_to[:12]})\n\nRolled back on the user's request",
+    )
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def test_a_reverted_update_leaves_the_workspace_on_the_base_before_it(
+    tmp_path: Path,
+) -> None:
+    repo, template, initial = _new_workspace(tmp_path)
+    _merge_update(repo, template, "0.0.2", "system/release_two.py")
+    merge = _git(repo, "rev-parse", "HEAD")
+    # How an update is undone by hand (update-self's apply-outcomes reference).
+    _git(repo, "revert", "--no-edit", "-m", "1", merge)
+    _commit(repo, "system/apps/demo/main.py", "Build the app")
+
+    completed = _resolve(repo)
+
+    assert completed.returncode == 0, completed.stderr
+    base = completed.stdout.strip()
+    assert base == initial
+    assert (
+        "system/release_two.py"
+        not in _git(repo, "ls-tree", "-r", "--name-only", base).splitlines()
+    )
+
+
+def test_reverting_the_revert_puts_the_update_back(tmp_path: Path) -> None:
+    repo, template, _ = _new_workspace(tmp_path)
+    upstream = _merge_update(repo, template, "0.0.2", "system/release_two.py")
+    _git(repo, "revert", "--no-edit", "-m", "1", "HEAD")
+    _git(repo, "revert", "--no-edit", "HEAD")
+
+    assert _resolve(repo).stdout.strip() == upstream
+
+
+def test_an_update_rolled_back_by_the_apply_leaves_the_workspace_on_the_base_before_it(
+    tmp_path: Path,
+) -> None:
+    repo, template, initial = _new_workspace(tmp_path)
+    pre_update = _git(repo, "rev-parse", "HEAD")
+    _merge_update(repo, template, "0.0.2", "system/release_two.py")
+    _commit(repo, "system/mirror.py", "update-self worker's mirror edit")
+    _roll_back_to(repo, pre_update)
+
+    assert _resolve(repo).stdout.strip() == initial
+
+
+def test_a_reverted_rollback_puts_the_update_back(tmp_path: Path) -> None:
+    # The next update's worker reverts the rollbacks of earlier updates first.
+    repo, template, _ = _new_workspace(tmp_path)
+    pre_update = _git(repo, "rev-parse", "HEAD")
+    upstream = _merge_update(repo, template, "0.0.2", "system/release_two.py")
+    _roll_back_to(repo, pre_update)
+    _git(repo, "revert", "--no-edit", "HEAD")
+
+    assert _resolve(repo).stdout.strip() == upstream
+
+
+def test_an_earlier_update_still_in_force_is_the_base(tmp_path: Path) -> None:
+    repo, template, _ = _new_workspace(tmp_path)
+    two = _merge_update(repo, template, "0.0.2", "system/release_two.py")
+    _merge_update(repo, two, "0.0.3", "system/release_three.py")
+    _git(repo, "revert", "--no-edit", "-m", "1", "HEAD")
+
+    assert _resolve(repo).stdout.strip() == two
+
+
+def _log(*commits: tuple[str, str, str]) -> str:
+    """A newest-first log in :data:`FIRST_PARENT_LOG_ARGS`'s format, from (sha, parents, subject)."""
+    return "".join(
+        f"{sha}\x1f{parents}\x1f{subject}\x1f\0" for sha, parents, subject in commits
+    )
+
+
 def test_find_template_base_takes_the_newest_marker() -> None:
-    log = [
-        "aaa1111\tbbb2222\tAdd the email triage app",
-        "bbb2222\tccc3333 up09999\tupdate-self: merge upstream template (minds-v0.3.9)",
-        "ccc3333\tddd4444\tTweak the welcome skill",
-        "ddd4444\teee5555 up06666\tupdate-self: merge upstream template (minds-v0.3.6)",
-        "eee5555\tfff6666\tInitial workspace commit",
-    ]
+    log = _log(
+        ("aaa1111", "bbb2222", "Add the email triage app"),
+        (
+            "bbb2222",
+            "ccc3333 up09999",
+            "update-self: merge upstream template (minds-v0.3.9)",
+        ),
+        ("ccc3333", "ddd4444", "Tweak the welcome skill"),
+        (
+            "ddd4444",
+            "eee5555 up06666",
+            "update-self: merge upstream template (minds-v0.3.6)",
+        ),
+        ("eee5555", "fff6666", "Initial workspace commit"),
+    )
     # `--origin` takes the newest `Initial workspace commit` instead, ignoring
     # the merges entirely: where the agent started, not the base it is on now.
     assert resolve_template_base.find_template_base(log) == "up09999"
 
 
 def test_find_template_base_returns_none_without_a_marker() -> None:
-    assert resolve_template_base.find_template_base([]) is None
+    assert resolve_template_base.find_template_base("") is None
     assert (
         resolve_template_base.find_template_base(
-            ["aaa1111\t\tInitial commit", "", "  "]
+            _log(("aaa1111", "", "Initial commit"))
         )
         is None
     )
@@ -202,11 +308,13 @@ def test_find_template_base_returns_none_without_a_marker() -> None:
 def test_find_template_base_ignores_a_marker_that_is_not_the_subject_prefix() -> None:
     # A commit merely *mentioning* update-self is not a template-state marker;
     # only the `update-self:` subject prefix is.
-    log = ["aaa1111\tbbb2222\tFix the update-self skill's conflict triage"]
+    log = _log(("aaa1111", "bbb2222", "Fix the update-self skill's conflict triage"))
     assert resolve_template_base.find_template_base(log) is None
 
 
 def test_find_template_base_reads_past_an_empty_subject_commit() -> None:
-    # `git commit --allow-empty-message` leaves nothing after the last tab.
-    log = ["aaa1111\tbbb2222\t", "bbb2222\tccc3333\tInitial workspace commit"]
+    # `git commit --allow-empty-message` leaves the subject field empty.
+    log = _log(
+        ("aaa1111", "bbb2222", ""), ("bbb2222", "ccc3333", "Initial workspace commit")
+    )
     assert resolve_template_base.find_template_base(log) == "bbb2222"

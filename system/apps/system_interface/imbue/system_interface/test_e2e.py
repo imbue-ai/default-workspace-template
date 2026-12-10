@@ -153,7 +153,7 @@ _DRAGGED_EXTRA_HEIGHT = 60
 # The size, in pixels, of the window the corner-panel test's stub app declares it first opens at.
 _OPEN_WIDTH = 260
 _OPEN_HEIGHT = 220
-# The window settings of an app whose page sets its window's height: a small panel's, compact and never maximized.
+# The window settings of a small panel whose page sets its window's height.
 _FITTED_WINDOW = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
 # imbue/system_interface/test_e2e.py -> the template's root, whose built-in theme folders a themed shell copies.
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
@@ -832,8 +832,8 @@ def _assert_close(actual: float, expected: float, what: str) -> None:
 
 
 def _fit_page_content(shell_page: Page, window_id: str, height: int) -> None:
-    """Make the block the window's stub page reports ``height`` tall (``__fitContentTo``), and wait until the shell
-    draws the page that tall."""
+    """Make the block the window's stub page reports ``height`` tall, and wait until the shell draws the page that
+    tall."""
     _page_frame(shell_page, window_id).evaluate("(height) => window.__fitContentTo(height)", height)
     content = shell_page.locator(f'iframe[data-live-page="{window_id}"]')
     wait_for(
@@ -1644,7 +1644,7 @@ def test_a_window_whose_app_fits_its_height_is_as_tall_as_its_page_says_in_every
         shorter.set_viewport_size({"width": 1280, "height": 600})
         _land(shorter, server)
         expect(_window(shorter, window_id)).to_be_visible(timeout=15000)
-        bottoms = {}
+        bottoms: dict[Page, float] = {}
         for shell_page in (page, shorter):
             opened = _box(_window(shell_page, window_id))
             assert opened["height"] > _GROWN_CONTENT_HEIGHT * 1.2, "the window opened too short to show a fit"

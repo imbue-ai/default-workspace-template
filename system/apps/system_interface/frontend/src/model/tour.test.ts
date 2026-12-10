@@ -139,7 +139,7 @@ function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-/** Only the asks for the checklist among what the controller had the shell do. */
+/** How many of the controller's asks of the shell were for the checklist. */
 function checklistAsks(actions: readonly TourAction[]): number {
   return actions.filter((action) => action === "show-onboarding-checklist").length;
 }

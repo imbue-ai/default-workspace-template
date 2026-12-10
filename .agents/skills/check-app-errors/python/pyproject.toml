@@ -1,0 +1,18 @@
+[project]
+name = "check-app-errors-skill"
+version = "0.1.0"
+description = "Surveys the supervised programs, their logs and the routines for errors in one call"
+requires-python = ">=3.12"
+dependencies = [
+    "imbue-common",
+    # The supervisord control socket reader.
+    "oom-priority",
+    "routines",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["check_app_errors_skill"]

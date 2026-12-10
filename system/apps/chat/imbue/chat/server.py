@@ -1602,10 +1602,8 @@ def _get_new_chat_suggestions_endpoint() -> Response:
     """``GET /api/suggestions/new-chat?chat_id=<chat-id>``: the things to try in Studio offered to the requester
     on a chat nobody has spoken in, every onboarding item but the tour that is not done, in their fixed order.
 
-    The list is empty when none is offered here at all: the requester is not the workspace's owner, new-chat
-    suggestions are switched off, the workspace's first conversation still follows its tree and no tour has
-    finished, or ``chat_id`` names the first-run chat while its tree is in progress. ``chat_id`` may be left out, or
-    name a chat this app does not know (one its page has not created yet)."""
+    The list is empty when none is offered here at all (``reason_no_new_chat_suggestions`` says why). ``chat_id``
+    may be left out, or name a chat this app does not know (one its page has not created yet)."""
     state = get_state()
     chat_ref = request.args.get("chat_id", "")
     # Only an id of a chat's shape can name a folder of this app's, which is where a tree's step is kept.

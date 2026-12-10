@@ -634,7 +634,7 @@ class ShellState(MutableModel):
         if self._workspace_color is None:
             host_directory = host_directory_of(os.environ)
             self._workspace_color = WorkspaceColorKeeper(
-                state_path=self.repo_root / WORKSPACE_COLOR_STATE_PATH,
+                state_path=_workspace_color_path(self.repo_root),
                 on_changed=self.broadcast_themes_changed,
                 list_agents=lambda: read_agent_records(host_directory),
             )
@@ -678,8 +678,8 @@ class ShellState(MutableModel):
     def read_desktop_layout(self, desktop: Desktop, client_id: ClientId) -> DesktopLayout:
         """The client's layout of the desktop as it reads: its own file with stale placements dropped, else empty,
         every pinned window it has never placed at the pinned frame for its backdrop (pinned-taskbar-entries plan
-        section 4.3), and every other window it has never placed whose app declares where its windows first show at
-        that frame."""
+        section 4.3), and every other window it has never placed at its ``open_frame`` for its backdrop, when its
+        app declares one."""
         stored = self.placements.read_layout(str(desktop.id), client_id, {window.id for window in desktop.windows})
         return self._with_unplaced_windows_placed(stored, desktop, self._reported_backdrop(client_id))
 
@@ -725,8 +725,8 @@ class ShellState(MutableModel):
     def _edit_placements(
         self, desktop: Desktop, client_id: ClientId, transform: Callable[[DesktopLayout], DesktopLayout]
     ) -> PlacementsEditOutcome:
-        # The edit starts from the layout as the client reads it, pinned windows and those whose app declares where
-        # they first show placed, so an op's first restore of such a window lands where a click's would.
+        # The edit starts from the layout as the client reads it, so an op's first restore of a window the client
+        # never placed lands where a click's would.
         backdrop = self._reported_backdrop(client_id)
         return self.placements.edit_layout(
             desktop.id,
@@ -1220,6 +1220,11 @@ def _under_repo_root(directory: Path, repo_root: Path) -> Path:
     return directory if directory.is_absolute() else repo_root.resolve() / directory
 
 
+def _workspace_color_path(repo_root: Path) -> Path:
+    """Where the shell keeps the workspace colour."""
+    return _under_repo_root(Path(WORKSPACE_COLOR_STATE_PATH), repo_root)
+
+
 def build_shell_state(
     state_directory: Path,
     registry_path: Path,
@@ -1305,7 +1310,10 @@ def build_shell_state(
         share_identities=share_identities,
         agent_grants=agent_grants,
         broadcaster=broadcaster,
-        avatar_catalog=AvatarCatalogStore(directory=_under_repo_root(avatar_catalog_directory, repo_root)),
+        avatar_catalog=AvatarCatalogStore(
+            directory=_under_repo_root(avatar_catalog_directory, repo_root),
+            workspace_color_path=_workspace_color_path(repo_root),
+        ),
         avatar_selection=AvatarSelectionStore(state_directory=state_directory),
         tour=TourStore(state_directory=state_directory),
         resource_gauge=ResourceGaugeMonitor(

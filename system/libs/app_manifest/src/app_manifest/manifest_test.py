@@ -132,33 +132,27 @@ def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -
     assert AppManifest.model_validate({**bare, "window": {}}).window == standard
 
 
-def test_each_window_setting_is_declared_on_its_own() -> None:
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [
+        pytest.param({"title_bar": "compact"}, WindowSettings(title_bar=TitleBarStyle.COMPACT), id="title-bar"),
+        pytest.param({"can_maximize": False}, WindowSettings(can_maximize=False), id="can-maximize"),
+        pytest.param(
+            {"fits_content_height": True}, WindowSettings(fits_content_height=True), id="fits-content-height"
+        ),
+        pytest.param({"opens_at": "bottom_left"}, WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT), id="opens-at"),
+        pytest.param({"open_width": 260}, WindowSettings(open_width=260), id="open-width"),
+        pytest.param({"open_height": 220}, WindowSettings(open_height=220), id="open-height"),
+    ],
+)
+def test_each_window_setting_is_declared_on_its_own(window: dict[str, object], expected: WindowSettings) -> None:
     bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
 
-    compact = AppManifest.model_validate({**bare, "window": {"title_bar": "compact"}}).window
-    assert (compact.title_bar, compact.can_maximize, compact.fits_content_height) == (
-        TitleBarStyle.COMPACT,
-        True,
-        False,
-    )
-    no_maximize = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
-    assert (no_maximize.title_bar, no_maximize.can_maximize, no_maximize.fits_content_height) == (
-        TitleBarStyle.STANDARD,
-        False,
-        False,
-    )
-    fitted = AppManifest.model_validate({**bare, "window": {"fits_content_height": True}}).window
-    assert (fitted.title_bar, fitted.can_maximize, fitted.fits_content_height) == (TitleBarStyle.STANDARD, True, True)
-    at_corner = AppManifest.model_validate({**bare, "window": {"opens_at": "bottom_left"}}).window
-    assert at_corner == WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT)
-    narrow = AppManifest.model_validate({**bare, "window": {"open_width": 260}}).window
-    assert narrow == WindowSettings(open_width=260)
-    short = AppManifest.model_validate({**bare, "window": {"open_height": 220}}).window
-    assert short == WindowSettings(open_height=220)
+    assert AppManifest.model_validate({**bare, "window": window}).window == expected
 
 
 _NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
-_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
+_MAXIMIZE_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
 _FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid boolean"
 _NOT_A_CORNER = r"window\.opens_at\n +Input should be 'cascade' or 'bottom_left'"
 _WIDTH_NOT_AN_INTEGER = r"window\.open_width\n +Input should be a valid integer"
@@ -172,8 +166,8 @@ _HEIGHT_NOT_AN_INTEGER = r"window\.open_height\n +Input should be a valid intege
         ({"title_bar": "COMPACT"}, _NOT_A_TITLE_BAR),
         ({"title_bar": ""}, _NOT_A_TITLE_BAR),
         ({"title_bar": True}, _NOT_A_TITLE_BAR),
-        ({"can_maximize": "sometimes"}, _NOT_A_BOOLEAN),
-        ({"can_maximize": 0.5}, _NOT_A_BOOLEAN),
+        ({"can_maximize": "sometimes"}, _MAXIMIZE_NOT_A_BOOLEAN),
+        ({"can_maximize": 0.5}, _MAXIMIZE_NOT_A_BOOLEAN),
         ({"fits_content_height": "sometimes"}, _FIT_NOT_A_BOOLEAN),
         ({"fits_content_height": 2}, _FIT_NOT_A_BOOLEAN),
         ({"opens_at": "bottom-left"}, _NOT_A_CORNER),

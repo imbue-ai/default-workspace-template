@@ -34,7 +34,6 @@ export class CheckPops {
   /** The items whose pop this page played, which keep the pop's class while the page stands. */
   private readonly playedIds = new Set<string>();
 
-  /** The page shows these items. */
   noteShown(items: readonly ChecklistItem[]): void {
     let isAwaitingChanged = false;
     for (const item of items) {

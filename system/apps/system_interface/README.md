@@ -248,20 +248,21 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   contract's `reportContentHeight`): a window whose app declares
   `fits_content_height = true` is drawn, while normal, so its content area is
   that tall, keeping its bottom edge and clamped between the minimum height its
-  title bar allows and the desktop's (`renderedRect`, which every view draws a
-  window by). Nothing is saved: the store keeps each page's last size until its
-  window closes (`noteContentHeight`) and the chrome height the page layer
-  measures after each redraw (`noteWindowChromeHeight`), and leaves the stored
-  frame as the person or an op left it, so each window of a client, and a
-  viewer, draws the page at its own size. A resize that changes the window's
-  height or un-snaps it (from the height it was drawn at), or a size picked
-  from the size menu (`setWindowFrame`), is the person's own height, drawn as
-  the frame has it, until the page says a new height at the width it said the
-  last one at (its content changed; a new height at a new width is the same
-  content rewrapped). The store holds that height in memory
-  (`heightsSetByHand`), so a reload draws the window at its page's height
-  again. A page in any other window, or a message whose height or width is not
-  a positive number, changes nothing.
+  title bar allows and the desktop's (`renderedRect`, which a window is drawn by
+  on the desktop and as an overview tile, and sized by when pulled out; a
+  desktop's thumbnail sketches each window's stored frame). Nothing is saved:
+  the store keeps each page's last size until its window closes
+  (`noteContentHeight`) and the chrome height the page layer measures after each
+  redraw (`noteWindowChromeHeight`), and leaves the stored frame as the person
+  or an op left it, so each window of a client, and a viewer, draws the page at
+  its own size. A resize that changes the window's height or un-snaps it (from
+  the height it was drawn at), or a size picked from the size menu
+  (`setWindowFrame`), is the person's own height, drawn as the frame has it,
+  until the page says a new height at the width it said the last one at (its
+  content changed; a new height at a new width is the same content rewrapped).
+  The store holds that height in memory (`heightsSetByHand`), so a reload draws
+  the window at its page's height again. A page in any other window, or a
+  message whose height or width is not a positive number, changes nothing.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue

@@ -1076,6 +1076,56 @@ def _delivering(delivered_out: list[str], outcome: SendOutcome) -> Callable[[str
     return deliver
 
 
+def test_a_first_run_chat_whose_user_began_with_a_command_gets_the_welcome_without_the_onboarding_instruction(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first-run chat's owner sends a slash command before anything else (``/migrate-workspace``): it goes as
+    typed and the welcome waits for their next words, which by then answer the work the command began. Those
+    words still carry the welcome, across a restart of the app, but no longer the instruction to start onboarding."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        chat_id = ChatId(seeded.chat_id)
+        manager.finish_first_run_provider_step()
+        wait_until_true(
+            lambda: manager.get_provisional_chat(seeded.chat_id) is None, 10, "the provisional chat's completion"
+        )
+        delivered: list[str] = []
+        assert (
+            manager.carry_pending_seed(
+                chat_id,
+                HarnessType.CLAUDE,
+                "/migrate-workspace from geebspace",
+                _delivering(delivered, SendOutcome.OK),
+            )
+            is SendOutcome.OK
+        )
+        assert delivered == ["/migrate-workspace from geebspace"]
+        assert _is_seed_pending(store, chat_id) is True
+    finally:
+        manager.stop()
+
+    restarted, _store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary, store=store)
+    try:
+        assert (
+            restarted.carry_pending_seed(
+                chat_id, HarnessType.CLAUDE, "yes to all", _delivering(delivered, SendOutcome.OK)
+            )
+            is SendOutcome.OK
+        )
+        carried = delivered[-1]
+        assert carried.startswith(f"<{SEED_CONTEXT_TAG}>") and carried.endswith(f"</{SEED_CONTEXT_TAG}>\nyes to all")
+        for turn in FIRST_RUN_WELCOME:
+            assert turn.text in carried
+        assert FIRST_RUN_SKILL_PATH not in carried
+        assert _is_seed_pending(store, chat_id) is False
+    finally:
+        restarted.stop()
+
+
 def test_a_send_to_an_unseeded_or_unknown_chat_is_delivered_as_given(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
@@ -1316,7 +1366,7 @@ def test_the_first_conversation_says_it_asked_for_the_tour_only_when_it_ended_on
     broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, is_tour_asked: bool
 ) -> None:
     """Both picks end the tree at once; the push that says so also says whether the pick asked to see what Studio
-    can do, which the shell answers with its tour, and the tree file keeps it for every later push."""
+    can do, and the tree file keeps it for every later push."""
     manager, _store = _seed_manager(broadcaster, tmp_path)
     q = broadcaster.register()
     try:
@@ -1960,14 +2010,16 @@ def test_a_first_run_chat_nobody_has_sent_to_takes_a_turn_and_a_first_message_ha
         chat_dir = _seed_files_root(tmp_path) / chat_id
         events = read_seed_events(chat_dir)
         assert [event["text"] for event in events] == [*(turn.text for turn in FIRST_RUN_WELCOME), _HANDED_OVER_TURN]
-        assert [event["event_id"] for event in events] == [seed_event_id(chat_id, index) for index in range(5)]
+        assert [event["event_id"] for event in events] == [
+            seed_event_id(chat_id, index) for index in range(len(FIRST_RUN_WELCOME) + 1)
+        ]
         assert events[-1]["type"] == "assistant_message"
         record = store.read(chat_id)
         assert record is not None and record.is_seed_only
-        assert record.agents[0].final_event_count == 5
+        assert record.agents[0].final_event_count == len(FIRST_RUN_WELCOME) + 1
         assert read_seed_first_message(chat_dir) == _SEED_FIRST_MESSAGE
         moved = offered_at_first.model_copy_update(
-            to_update(offered_at_first.field_ref().after_event_id, seed_event_id(chat_id, 4))
+            to_update(offered_at_first.field_ref().after_event_id, seed_event_id(chat_id, len(FIRST_RUN_WELCOME)))
         )
         assert manager.get_chat_suggestions(chat_id) == moved
         assert manager.get_remembered_suggestions(chat_id) == (moved,)
@@ -2009,7 +2061,7 @@ def test_the_first_launch_of_a_first_run_chat_sends_the_message_handed_to_it_and
         assert _HANDED_OVER_TURN in carried and carried.endswith(f"</{SEED_CONTEXT_TAG}>\nWhat does it do?")
         # The launch took the message: a later handover finds a chat somebody has sent to.
         assert manager.hand_over_to_first_run_chat("Another turn", "/another") is None
-        assert len(read_seed_events(_seed_files_root(tmp_path) / chat_id)) == 5
+        assert len(read_seed_events(_seed_files_root(tmp_path) / chat_id)) == len(FIRST_RUN_WELCOME) + 1
         assert len(_create_lines(argv_log)) == 1
     finally:
         manager.stop()
@@ -9757,6 +9809,95 @@ def test_a_process_that_dies_mid_turn_reads_interrupted_until_a_message_reaches_
 
     agent_manager.clear_interrupted("agent-1")
     assert _shown_status(agent_manager) is ChatStatus.IDLE
+
+
+def _tracked_codex_agent(manager: AgentManager, tmp_path: Path) -> tuple[str, Path]:
+    """A tracked, live codex agent whose transcript nothing reads: no watcher feeds its tracker."""
+    return _tracked_compaction_agent(manager, tmp_path, harness=HarnessType.CODEX, state="WAITING")
+
+
+def test_a_codex_turn_started_with_nothing_reading_the_chat_reads_working_from_its_marker(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A codex turn started outside the chat app (``mngr message``, or one codex opens itself) on a chat nothing
+    has read reaches the chat only as mngr's ``active`` marker, which the poller sees appear and go."""
+    agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.IDLE
+
+    (state_dir / "active").write_text("turn-1\n")
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+    assert _activity_of(agent_manager, agent_id) == ActivityState.THINKING
+    assert agent_manager.restart_busy_reason_for_chat(ChatId(agent_id)) == "working"
+
+    (state_dir / "active").unlink()
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.IDLE
+
+
+def test_a_codex_marker_still_down_after_the_transcript_ended_its_turn_reads_idle(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """mngr removes the marker up to a second after the rollout ends the turn; a chat whose transcript is read
+    goes idle with the rollout, and reads working again when the marker names a turn the transcript has not shown."""
+    agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    (state_dir / "active").write_text("turn-1\n")
+    agent_manager.update_session_events(
+        agent_id,
+        [
+            {
+                "type": SPECIAL_EVENT_TYPE,
+                "kind": SpecialEventKind.TURN_STARTED.value,
+                "turn_id": "turn-1",
+                "timestamp": utc_iso_seconds_ago(5.0),
+            }
+        ],
+    )
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+
+    agent_manager.update_session_events(
+        agent_id,
+        [
+            {
+                "type": SPECIAL_EVENT_TYPE,
+                "kind": SpecialEventKind.TURN_COMPLETED.value,
+                "turn_id": "turn-1",
+                "timestamp": utc_iso_seconds_ago(1.0),
+            }
+        ],
+    )
+    snapshot = agent_manager.get_chat_snapshot(agent_id)
+    assert snapshot is not None
+    assert snapshot.status is ChatStatus.IDLE
+    assert not snapshot.active_agent.is_busy
+
+    (state_dir / "active").write_text("turn-2\n")
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+
+
+def test_a_codex_process_that_dies_in_a_turn_nothing_read_reads_interrupted(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """The marker outlives the process, so the turn it names was cut off; it does not read as still running."""
+    agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    (state_dir / "active").write_text("turn-1\n")
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+
+    _seed_agent(agent_manager, agent_id, harness=HarnessType.CODEX, state="DONE")
+    agent_manager._recompute_activity_state(agent_id, broadcast_on_change=False)
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.INTERRUPTED
+    assert _activity_of(agent_manager, agent_id) == ActivityState.IDLE
+
+
+def test_only_an_agent_whose_tracker_asks_has_its_active_marker_polled(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    codex_agent_id, codex_state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    _tracked_compaction_agent(agent_manager, tmp_path, harness=HarnessType.CLAUDE)
+    assert agent_manager._list_polled_active_marker_paths() == {codex_agent_id: codex_state_dir / "active"}
 
 
 def test_a_killed_process_whose_helper_outlives_it_in_the_pane_reads_interrupted(

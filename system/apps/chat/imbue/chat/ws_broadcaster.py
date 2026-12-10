@@ -146,8 +146,7 @@ class WebSocketBroadcaster(MutableModel):
     def broadcast_chats_updated(
         self, snapshots: list[ChatSnapshot], main_chat_id: ChatId | None, first_conversation: FirstConversationState
     ) -> None:
-        """Broadcast a chats_updated event: every chat's snapshot, the main chat's id, whether a first-run chat's
-        first conversation is still following its tree, and whether it ended asking to see what Studio can do."""
+        """Broadcast a chats_updated event (``chats_updated_message``)."""
         self.broadcast(chats_updated_message(snapshots, main_chat_id, first_conversation))
 
     def broadcast_provisional_chat_created(self, provisional: ProvisionalChatAsShown) -> None:
