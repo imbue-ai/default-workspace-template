@@ -55,7 +55,8 @@ _SECRETS_DIR = ".secrets"
 # (an update's, this migration's own), the task files and reports of its background workers
 # and harden passes (each naming an agent and a branch of the old workspace), the worktrees
 # of its careful app edits (a git worktree is bound to the repository it was made in), the
-# background commands its chats started, and every
+# background commands its chats started and the chat app's markers of the tasks each chat
+# waits on (keyed by chat id, and naming processes of the old machine), and every
 # step record -- the progress markers private to the chat turn that made them, which a
 # recreated chat would be reminded of as its own open work. The owner's regular tickets come
 # over.
@@ -66,6 +67,7 @@ _RUN_STATE_EXCLUDED = (
     ".tasks/harden/",
     ".tasks/critical-live/",
     ".tasks/run-in-background/",
+    ".apps/chat/background_tasks/",
     ".tickets/*-step-*",
 )
 

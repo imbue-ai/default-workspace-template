@@ -64,7 +64,9 @@ desktop itself, once the branch is merged.
 - The worktrees of its careful app edits (`data/.tasks/critical-live/`): a
   git worktree is bound to the repository it was made in.
 - The records of the background commands its chats started
-  (`data/.tasks/run-in-background/`).
+  (`data/.tasks/run-in-background/`), and the chat app's markers of the tasks
+  each chat waits on (`data/.apps/chat/background_tasks/`), filed by the old
+  chats' ids and naming processes of the old machine.
 - Every step record in `data/.tickets/` (`*-step-*`): the progress markers
   private to the chat turn that made them. The owner's regular tickets come
   over.
