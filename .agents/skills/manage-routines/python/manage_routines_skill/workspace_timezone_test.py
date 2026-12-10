@@ -257,9 +257,33 @@ def test_a_failed_container_write_leaves_the_recorded_zone_as_it_was(
     exit_code = _set(ZONE, failing, unreachable_gateway_environ())
 
     assert exit_code == workspace_timezone.EXIT_APPLY_FAILED
-    assert "The recorded zone was not changed" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f"pointed {paths.localtime} at {ZONE!r}" in out
+    assert "The recorded zone was not changed" in out
+    assert os.readlink(paths.localtime) == str(paths.zoneinfo_dir / ZONE)
     assert paths.user_timezone.read_text() == OTHER_ZONE + "\n"
     assert not paths.user_timezone_source.exists()
+
+
+def test_a_failed_localtime_swap_changes_nothing(
+    paths: TimezonePaths, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("")
+    failing = TimezonePaths(
+        localtime=blocker / "localtime",
+        timezone_name=paths.timezone_name,
+        zoneinfo_dir=paths.zoneinfo_dir,
+        user_timezone=paths.user_timezone,
+        user_timezone_source=paths.user_timezone_source,
+    )
+    before = _snapshot(paths)
+
+    exit_code = _set(ZONE, failing, unreachable_gateway_environ())
+
+    assert exit_code == workspace_timezone.EXIT_APPLY_FAILED
+    assert "Nothing was changed" in capsys.readouterr().out
+    assert _snapshot(paths) == before
 
 
 def test_a_failed_record_write_says_the_container_was_changed(

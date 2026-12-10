@@ -487,10 +487,16 @@ def apply_timezone_locally(zone_name: str, paths: TimezonePaths) -> None:
     """
     try:
         _point_localtime_at_zone(paths.zoneinfo_dir / zone_name, paths.localtime)
+    except OSError as exc:
+        raise TimezoneApplyError(
+            f"could not apply {zone_name!r} to the container: {exc}. Nothing was changed."
+        ) from exc
+    try:
         _write_text_atomically(paths.timezone_name, zone_name + "\n")
     except OSError as exc:
         raise TimezoneApplyError(
-            f"could not apply {zone_name!r} to the container: {exc}. The recorded zone was not changed."
+            f"pointed {paths.localtime} at {zone_name!r}, but could not write {paths.timezone_name}: {exc}. "
+            "The recorded zone was not changed."
         ) from exc
     try:
         _write_text_atomically(paths.user_timezone, zone_name + "\n")
