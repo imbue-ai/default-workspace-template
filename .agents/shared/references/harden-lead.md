@@ -223,7 +223,8 @@ never ask them to approve it. What else the line carries comes from the
   The offer to put it back covers it too.
 - **`Decisions made:` lists a choice**: name each choice and the alternative
   on offer, in the user's terms. A summary such as "it is tested now" does not
-  carry them.
+  carry them. Never offer an alternative that would delete records the user
+  has nowhere else.
 - **`User will notice: nothing`, and no decisions**: say only that the thing
   is now tested and sturdier, with no offer to put anything back.
 

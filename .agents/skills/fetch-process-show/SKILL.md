@@ -180,7 +180,8 @@ progress step, launch in one of its own, and end the turn with one line. Hold
 the worker back only while you can name a doubt about the data's shape, and
 start it once that is settled. When the user has ruled a sketch out, there is
 nothing to show them first: start the worker as soon as the real slice is
-fetched and processed, before you build the app.
+fetched and processed, before you build the app, and say what it is for where
+you tell them you are building.
 
 Say what the worker is for in one line of that message, in the terms of the
 ask ("While you look at this, I'm setting up the part that pulls the live
