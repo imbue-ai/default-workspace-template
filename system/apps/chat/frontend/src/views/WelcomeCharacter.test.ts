@@ -140,9 +140,9 @@ describe("the welcome's character", () => {
     const ys = keyframes.map((frame) =>
       Number(/translate\(-?[\d.]+px, (-?[\d.]+)px\)/.exec(String(frame.transform))?.[1]),
     );
+    expect(ys).toHaveLength(2);
     expect(ys[0]).toBeCloseTo(2.4);
-    expect(ys[1]).toBeCloseTo(2.4);
-    expect(ys[2]).toBeCloseTo(120 + 2.4);
+    expect(ys[1]).toBeCloseTo(120 + 2.4);
   });
 
   it("is put straight where it was last sent when it comes back on the page mid-flight", () => {
@@ -197,7 +197,7 @@ describe("the welcome's character", () => {
     expect(fade.cancel).not.toHaveBeenCalled();
     const [keyframes] = animate.mock.calls[1] as [Keyframe[]];
     expect(keyframes[0].transform).toBe("translate(130px, 75px) scale(0.5)");
-    expect(keyframes[2].transform).toBe(character().style.transform);
+    expect(keyframes.at(-1)?.transform).toBe(character().style.transform);
     expect(placeOf(character()).y).toBeCloseTo(90 + 2.4);
   });
 

@@ -71,6 +71,16 @@ function drawnSpot(element: HTMLElement): Spot | null {
   return { x, y, scale };
 }
 
+/** The top of an arc from `from` to `to`: halfway across, lifted above the higher end. */
+function arcPeak(from: Spot, to: Spot): Spot {
+  const lift = Math.min(ARC_MAX_LIFT_PX, Math.abs(to.y - from.y) * ARC_LIFT_PER_DROP + ARC_MIN_LIFT_PX);
+  return {
+    x: (from.x + to.x) / 2,
+    y: Math.min(from.y, to.y) - lift,
+    scale: (from.scale + to.scale) / 2,
+  };
+}
+
 export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
   let at: Spot | null = null;
   let followedMoveCount = 0;
@@ -84,21 +94,12 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
     at = to;
     element.style.transform = transformOf(to);
     if (motion === "place") return;
-    const lift =
-      motion === "arc" ? Math.min(ARC_MAX_LIFT_PX, Math.abs(to.y - from.y) * ARC_LIFT_PER_DROP + ARC_MIN_LIFT_PX) : 0;
-    const peak: Spot = {
-      x: (from.x + to.x) / 2,
-      y: Math.min(from.y, to.y) - lift,
-      scale: (from.scale + to.scale) / 2,
-    };
-    flight = element.animate(
-      [
-        { transform: transformOf(from) },
-        { transform: transformOf(peak), offset: ARC_PEAK_OFFSET },
-        { transform: transformOf(to) },
-      ],
-      { duration: durationMs, easing: EASE_GLIDE },
-    );
+    const peak: Keyframe[] =
+      motion === "arc" ? [{ transform: transformOf(arcPeak(from, to)), offset: ARC_PEAK_OFFSET }] : [];
+    flight = element.animate([{ transform: transformOf(from) }, ...peak, { transform: transformOf(to) }], {
+      duration: durationMs,
+      easing: EASE_GLIDE,
+    });
   };
 
   const follow = (element: HTMLElement, stage: WelcomeStage): void => {
