@@ -16,8 +16,8 @@ Four parts, each printed as a section of one report:
    with their count and their first and last line numbers out of the log's total,
    showing the newest occurrence. A Python traceback is one entry at its header's
    line, named by the exception line that ends it. Each kind is capped per log.
-3. Recent tails: the last 5 lines of every log changed in the last 24 hours, newest
-   first, for the failures no word list catches.
+3. Recent tails: the last lines of every log changed in the last day, newest first,
+   for the failures no word list catches.
 4. Routines: each Failing, Overdue, Broken or Needs-you routine, through the routines
    library (the data ``routines list`` prints), with its health detail and the end of
    its last finished run's log (the run in flight's when it waits on the user or none
