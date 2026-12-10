@@ -1,0 +1,1 @@
+Carries the design-allowlist fix (dwt 1482): the workspace character's shadow ink and body colour are named at their new home in `system/libs/workspace_ui/src/character/`, so the design-system check passes.
