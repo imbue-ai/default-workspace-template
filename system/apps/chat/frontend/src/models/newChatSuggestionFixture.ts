@@ -12,7 +12,7 @@ export const BUILD_APP = { suggestion_id: "build_app", label: "Build an app", ac
 export const CONNECT_DATA = {
   suggestion_id: "connect_data",
   label: "Connect some data",
-  action: "connect_data_coach",
+  action: "connect_data_request",
 };
 
 /** What the chat app answers a workspace whose owner has done none of it: all four, in their fixed order. */

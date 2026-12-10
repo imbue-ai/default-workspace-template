@@ -148,6 +148,15 @@ say which. Ask for the one that covers the request you are about to make
 `github-read-repos` does not cover either list. Cloning or fetching is not the
 REST API: it is `github-git-read` under the scope `github-git`, above.
 
+### GitHub connection options
+
+- By default, the user gets a broadly-scoped PAT.
+- Under `Advanced`, in the UI, they can choose to use a GitHub
+App-based flow with more customization. They might need to
+manually install the app afterwards: https://github.com/apps/imbue-studio.
+- The user can also connect GitHub with an arbitrary manually obtained token instead: in the
+Permissions tab's "Add connection", the small arrow beside GitHub's Connect or Add account button opens the "Advanced:" section.
+
 ### Using multiple accounts
 
 Credentials can be associated with a specific account, and a service can hold

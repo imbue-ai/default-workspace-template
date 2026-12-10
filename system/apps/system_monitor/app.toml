@@ -1,5 +1,5 @@
-# The System Monitor app: how much CPU, memory and disk the workspace is using, which chats, code
-# checkers, and apps use them, the busy stretches, which programs the memory guard stopped in
+# The System Monitor app: how much CPU, memory and disk the workspace is using, which chats (with
+# their code helpers and tests) and apps use them, the busy stretches, which programs the memory guard stopped in
 # the last 24 hours, and the state of the backups. Its one page (an overview and a view per
 # resource, each a path) polls /api/stats, which reads /proc, the resource sampler's files and
 # the workspace's own records at most every few seconds; it writes nothing to disk. It declares
