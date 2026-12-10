@@ -13,9 +13,7 @@ four things:
 - **What's new** to the user's work in the release it moved to: the update
   checks' "what's new" digest, and each app setting a conversion dropped,
   such as an app that was switched off and now runs while its window is
-  open. For a `pre-declutter` source, read
-  `references/pre-declutter-layout.md` ("Capabilities that did not exist
-  then") for what else to tell them.
+  open.
 - **What needs attention and why**: each app the checks left a follow-up,
   each rebuild-only setting, each unmerged branch, each window or icon the
   desktops left behind, the terminals that came back fresh, whether this

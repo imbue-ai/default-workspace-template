@@ -150,16 +150,11 @@ def test_remote_dropin_listing_is_empty_for_a_source_predating_the_split(
     assert _run_dropin_listing(conf) == []
 
 
-def test_parse_apps_registry_accepts_both_registry_vintages() -> None:
-    current = app_ports.parse_apps_registry(
+def test_parse_apps_registry_reads_a_registered_apps_port() -> None:
+    ports = app_ports.parse_apps_registry(
         '[[apps]]\nname = "dashboard"\nurl = "http://localhost:8091"\n'
     )
-    legacy = app_ports.parse_apps_registry(
-        '[[applications]]\nname = "dashboard"\nurl = "http://localhost:8091"\n'
-    )
-    assert [(port.name, port.port) for port in current] == [("dashboard", 8091)]
-    assert [(port.name, port.port) for port in legacy] == [("dashboard", 8091)]
-    assert "applications" in legacy[0].found_in
+    assert [(port.name, port.port) for port in ports] == [("dashboard", 8091)]
 
 
 def test_parse_apps_registry_reports_a_distinct_instances_url_port_too() -> None:

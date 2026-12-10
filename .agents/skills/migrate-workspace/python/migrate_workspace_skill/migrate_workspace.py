@@ -10,10 +10,8 @@ Source inspection (each reaches the old workspace over the brokered SSH session,
 so all of these take the ``--ssh-*`` options):
 
 ``detect-layout``
-    Classify the source tree as pre-declutter or current-layout by inspecting it,
-    and report the roots (repo checkout, mngr host dir, worktrees) that follow
-    from that. The version range is context, not the test: a pre-0.3.9 workspace
-    has no version marker on disk at all.
+    Check that the source tree has the layout this flow reads, by inspecting
+    it, and report its roots (repo checkout, mngr host dir, worktrees).
 
 ``baseline-diff``
     Resolve the source's own template base -- named by the NEWEST first-parent
@@ -41,8 +39,7 @@ so all of these take the ``--ssh-*`` options):
 
 ``list-ports`` / ``list-jobs``
     The source's registered app ports (registry file + supervisord program
-    blocks) and its scheduled-job entries, with each job command path-rewritten
-    for this workspace.
+    blocks) and its scheduled-job entries.
 
 ``state-entries``
     Sort the top-level entries of the source's ``data/.state/``: the owner's
@@ -52,7 +49,7 @@ so all of these take the ``--ssh-*`` options):
 
 ``audit-scan``
     Grep named source files for latchkey call sites, AI-integration call sites,
-    hard-coded legacy paths, and references to retired skills.
+    and references to a helper or a skill that was replaced.
 
 Copying from the source (over the same SSH session, so it takes the
 ``--ssh-*`` options too):
@@ -66,14 +63,6 @@ Copying from the source (over the same SSH session, so it takes the
     source.
 
 Local (no SSH):
-
-``map-paths``
-    Map legacy repo-relative paths onto their current-layout counterparts,
-    flagging the ones that are genuinely ambiguous rather than guessing.
-
-``rewrite-refs``
-    Rewrite legacy path references inside already-migrated files, reporting every
-    substitution it made.
 
 ``recreate-agents``
     Recreate each enumerated agent here via ``mngr create --type <harness>
@@ -91,9 +80,9 @@ Local (no SSH):
     recreate-agents ledger); a window or shortcut of something not here is left
     behind and named.
 
-Deliberately NOT scripted: deciding an ambiguous path mapping, judging whether a
-rewritten skill still means what it meant, semantic porting of template-file
-edits, and the verification checklist. Those need open-ended reading, and a
+Deliberately NOT scripted: judging whether a migrated skill still means what it
+meant, semantic porting of template-file edits, and the verification
+checklist. Those need open-ended reading, and a
 helper that pretended to cover them would give the agent false confidence -- so
 an incomplete or ambiguous result is reported as such and handed back to prose.
 
@@ -116,25 +105,18 @@ from migrate_workspace_skill.agent_recreation import (
 )
 from migrate_workspace_skill.app_ports import cmd_list_ports
 from migrate_workspace_skill.audit_scan import AUDIT_PATTERNS, cmd_audit_scan
-from migrate_workspace_skill.checkpoints import DEFAULT_CHECKPOINT_DIR
-from migrate_workspace_skill.data_copy import DataCopyError, cmd_copy_data
-from migrate_workspace_skill.legacy_paths import (
+from migrate_workspace_skill.checkpoints import (
     CURRENT_REPO_ROOT,
-    cmd_map_paths,
-    cmd_rewrite_refs,
+    DEFAULT_CHECKPOINT_DIR,
 )
+from migrate_workspace_skill.data_copy import DataCopyError, cmd_copy_data
 from migrate_workspace_skill.machine_state import cmd_state_entries
 from migrate_workspace_skill.package_conversion import cmd_convert_packages
 from migrate_workspace_skill.scheduled_jobs import cmd_list_jobs
 from migrate_workspace_skill.source_agents import cmd_list_agents
 from migrate_workspace_skill.source_desktops import cmd_restore_desktops
 from migrate_workspace_skill.source_git import cmd_baseline_diff, cmd_classify_branches
-from migrate_workspace_skill.source_layout import (
-    DATA_DIR_BY_LAYOUT,
-    LAYOUT_CURRENT,
-    LAYOUT_PRE_DECLUTTER,
-    cmd_detect_layout,
-)
+from migrate_workspace_skill.source_layout import cmd_detect_layout
 from migrate_workspace_skill.source_ssh import EXIT_SSH_UNREACHABLE, SshError
 
 
@@ -188,7 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     layout_parser = sub.add_parser(
         "detect-layout",
-        help="Classify the source tree as pre-declutter or current, and report its roots.",
+        help="Check the source tree has the layout this flow reads, and report its roots.",
         parents=[common],
     )
     _add_ssh_options(layout_parser, required=True)
@@ -204,12 +186,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo-root",
         required=True,
         help="The source's repo checkout (from detect-layout).",
-    )
-    baseline_parser.add_argument(
-        "--layout",
-        required=True,
-        choices=[LAYOUT_PRE_DECLUTTER, LAYOUT_CURRENT],
-        help="The source's layout (from detect-layout); selects whether paths are mapped.",
     )
     baseline_parser.set_defaults(func=cmd_baseline_diff)
 
@@ -242,12 +218,6 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="The source's repo root (from detect-layout).",
     )
-    copy_data_parser.add_argument(
-        "--layout",
-        required=True,
-        choices=sorted(DATA_DIR_BY_LAYOUT),
-        help="The source layout (from detect-layout).",
-    )
     copy_data_parser.set_defaults(func=cmd_copy_data)
 
     branches_parser = sub.add_parser(
@@ -274,7 +244,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     jobs_parser = sub.add_parser(
         "list-jobs",
-        help="List the source's scheduled-job entries with their commands path-rewritten.",
+        help="List the source's scheduled-job entries.",
         parents=[common],
     )
     _add_ssh_options(jobs_parser, required=True)
@@ -294,17 +264,11 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="The source's repo root (from detect-layout).",
     )
-    state_parser.add_argument(
-        "--layout",
-        required=True,
-        choices=sorted(DATA_DIR_BY_LAYOUT),
-        help="The source layout (from detect-layout).",
-    )
     state_parser.set_defaults(func=cmd_state_entries)
 
     audit_parser = sub.add_parser(
         "audit-scan",
-        help="Scan files for latchkey, AI-integration, legacy-path, and retired-skill references.",
+        help="Scan files for latchkey, AI-integration and retired-name references.",
         parents=[common],
     )
     _add_ssh_options(audit_parser, required=False)
@@ -319,34 +283,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     audit_parser.add_argument("paths", nargs="*", help="Paths to scan.")
     audit_parser.set_defaults(func=cmd_audit_scan)
-
-    map_parser = sub.add_parser(
-        "map-paths",
-        help="Map legacy repo-relative paths onto the current layout, flagging ambiguous ones.",
-        parents=[common],
-    )
-    map_parser.add_argument(
-        "--paths-from", help="File listing paths to map, one per line ('-' for stdin)."
-    )
-    map_parser.add_argument("paths", nargs="*", help="Legacy paths to map.")
-    map_parser.set_defaults(func=cmd_map_paths)
-
-    rewrite_parser = sub.add_parser(
-        "rewrite-refs",
-        help="Rewrite legacy path references inside migrated files, reporting every substitution.",
-        parents=[common],
-    )
-    rewrite_parser.add_argument(
-        "--paths-from",
-        help="File listing paths to rewrite, one per line ('-' for stdin).",
-    )
-    rewrite_parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Report the substitutions without writing.",
-    )
-    rewrite_parser.add_argument("paths", nargs="*", help="Files to rewrite in place.")
-    rewrite_parser.set_defaults(func=cmd_rewrite_refs)
 
     recreate_parser = sub.add_parser(
         "recreate-agents",
@@ -386,12 +322,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo-root",
         required=True,
         help="The source's repo checkout (from detect-layout).",
-    )
-    desktops_parser.add_argument(
-        "--layout",
-        required=True,
-        choices=[LAYOUT_PRE_DECLUTTER, LAYOUT_CURRENT],
-        help="The source's layout (from detect-layout); a pre-declutter source's windows are not carried.",
     )
     desktops_parser.add_argument(
         "--dry-run",

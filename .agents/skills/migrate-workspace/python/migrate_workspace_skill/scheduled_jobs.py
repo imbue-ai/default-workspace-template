@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import NamedTuple
 
 from migrate_workspace_skill.checkpoints import cached, emit
-from migrate_workspace_skill.legacy_paths import rewrite_legacy_references
 from migrate_workspace_skill.source_ssh import (
     read_remote_files,
     run_remote,
@@ -22,16 +21,15 @@ from migrate_workspace_skill.source_ssh import (
 
 
 class CronEntry(NamedTuple):
-    """One scheduled-job drop-in from the source, with its command path-rewritten."""
+    """One schedule line of a scheduled-job drop-in from the source."""
 
     job_name: str
-    original: str
-    rewritten: str
+    line: str
     is_commented: bool
 
 
 def parse_cron_entries(job_name: str, text: str) -> list[CronEntry]:
-    """Parse one ``/etc/cron.d``-style drop-in into its schedule lines, rewritten.
+    """Parse one ``/etc/cron.d``-style drop-in into its schedule lines.
 
     Comment lines are carried through as ``is_commented`` entries rather than
     dropped: a commented-out line is a paused job the user may want back, and
@@ -48,14 +46,8 @@ def parse_cron_entries(job_name: str, text: str) -> list[CronEntry]:
         payload = line.lstrip("#").strip() if is_commented else line
         if not payload or re.match(r"^[A-Z_]+\s*=", payload):
             continue
-        rewritten, _ = rewrite_legacy_references(payload)
         entries.append(
-            CronEntry(
-                job_name=job_name,
-                original=payload,
-                rewritten=rewritten,
-                is_commented=is_commented,
-            )
+            CronEntry(job_name=job_name, line=payload, is_commented=is_commented)
         )
     return entries
 
@@ -90,9 +82,9 @@ def cmd_list_jobs(args: argparse.Namespace) -> int:
             "live": live_names,
             "entries": [entry._asdict() for entry in entries],
             "caveat": (
-                "Each rewritten command must be verified to actually resolve in this workspace "
-                "before the job is reported as scheduled -- a rewritten path can still name a "
-                "script that was never migrated."
+                "Each command must be verified to actually resolve in this workspace before "
+                "the job is reported as scheduled -- it can name a script that was never "
+                "migrated."
             ),
         },
     )

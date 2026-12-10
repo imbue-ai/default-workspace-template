@@ -14,7 +14,6 @@ from imbue.imbue_common.model_update import to_update
 from migrate_workspace_skill import (
     data_copy,
     migrate_workspace,
-    source_layout,
     source_ssh,
 )
 from migrate_workspace_skill.testing import (
@@ -41,8 +40,6 @@ def _copy_data(tmp_path: Path, source_repo_root: Path, checkout: Path) -> int:
             str(tmp_path / "key"),
             "--repo-root",
             str(source_repo_root),
-            "--layout",
-            source_layout.LAYOUT_CURRENT,
             "--local-repo-root",
             str(checkout),
         ]
@@ -310,39 +307,7 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         [
             "rsync",
             "-a",
-            *data_copy.data_rsync_filter_args("current"),
-            f"{source}/",
-            f"{destination}/",
-        ],
-        check=True,
-        capture_output=True,
-    )
-
-    arrived = sorted(
-        str(path.relative_to(destination))
-        for path in destination.rglob("*")
-        if path.is_file()
-    )
-    assert arrived == sorted(kept)
-
-
-def test_the_data_copy_of_a_pre_declutter_source_leaves_its_share_behind(
-    tmp_path: Path,
-) -> None:
-    source = tmp_path / "source-runtime"
-    kept = ["secrets/anthropic.env", "memory/MEMORY.md", "dashboard/records.json"]
-    left_behind = ["secrets/share_grants.toml", "secrets/restic.env"]
-    for relative in [*kept, *left_behind]:
-        (source / relative).parent.mkdir(parents=True, exist_ok=True)
-        (source / relative).write_text(relative)
-    destination = tmp_path / "data"
-    destination.mkdir()
-
-    subprocess.run(
-        [
-            "rsync",
-            "-a",
-            *data_copy.data_rsync_filter_args("pre-declutter"),
+            *data_copy.data_rsync_filter_args(),
             f"{source}/",
             f"{destination}/",
         ],

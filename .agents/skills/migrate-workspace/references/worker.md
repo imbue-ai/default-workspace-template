@@ -4,7 +4,7 @@ You are the background worker for a migration, in your own worktree on the
 branch `mngr/migrate-workspace`. The lead has taken backups, resolved the
 baseline diff, and settled every collision and branch decision with the user.
 You bring the old workspace's data, creations, scheduled jobs and chats into
-this worktree, rewrite their paths, register what needs registering, run an
+this worktree, register what needs registering, run an
 update's checks over the result, and report.
 
 This file is the whole run in order. Each file it names is read when its step
@@ -89,22 +89,17 @@ fills the placeholders in the commands below:
 |---|---|
 | `source_repo_root` | `<repo_root>` |
 | `source_host_dir` | `<host_dir>` |
-| `source_layout` | `<layout>` |
 | `ssh_dest` | `<user>@<host>:<port>` |
 | `source_workspace_id` | `<source_workspace_id>` |
 | `branch_point` | `<branch_point>`: the commit this branch started from |
 
-`<home>` is the parent of the source's checkout (`/home/user` on a `current`
-source). The brokered SSH key is at `/tmp/mind_key`.
+`<home>` is the parent of the source's checkout (`/home/user`). The brokered
+SSH key is at `/tmp/mind_key`.
 
 Read `data/.tasks/migrate-workspace/decisions.md` first: it holds the source
 workspace's name (`<old name>` below) and the user's answers to everything
 the lead asked. The lead's scans are checkpointed beside it: `baseline.json`,
 `agents.json`, `branches.json`, `ports.json` and `jobs.json`.
-
-If `source_layout` is `pre-declutter`, read
-`references/pre-declutter-layout.md` before you copy anything: it is the
-old-to-new map for every path and name below.
 
 ## 2. Data
 
@@ -117,7 +112,7 @@ makes the copy, into this workspace's checkout:
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py copy-data \
     --ssh-host <host> --ssh-port <port> --ssh-user <user> \
-    --repo-root <repo_root> --layout <layout>
+    --repo-root <repo_root>
 ```
 
 It keeps every file that is already here, and lists as `kept_here` the ones
@@ -237,18 +232,8 @@ such an app go in your report:
 
 ## 6. Skills
 
-Write the migrated skills' files, one path a line, to
-`/tmp/migrated-skill-files.txt`. Rewrite the mechanical references in them,
-then **read each rewritten skill end to end** to confirm it still means what
-it meant:
-
-```bash
-uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py rewrite-refs \
-    --paths-from /tmp/migrated-skill-files.txt
-```
-
-The report lists every substitution. The rewriter deliberately leaves the
-ambiguous legacy prefixes alone: resolve those by reading.
+**Read each migrated skill end to end** to confirm it still means here what
+it meant in the old workspace.
 
 Two kinds of skill need more, each by a section of
 `.agents/shared/references/python-packaging-migration.md`:
@@ -299,7 +284,7 @@ delete the entry.
 
 Then **verify each converted routine's command actually resolves here** (`uv
 run --no-sync routines show <id>`; the script or binary exists and runs)
-before reporting it as scheduled. A rewritten path can still name a script
+before reporting it as scheduled. A command can still name a script
 that was never migrated.
 
 ## 9. Agents

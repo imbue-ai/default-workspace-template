@@ -7,7 +7,8 @@ import json
 import sys
 from pathlib import Path
 
-from migrate_workspace_skill.legacy_paths import CURRENT_REPO_ROOT
+# This workspace's checkout.
+CURRENT_REPO_ROOT = "/home/user/workspace"
 
 # Where a pass keeps its cached scans and its agent-recreation ledger, relative
 # to this workspace's checkout. Under ``data/.tasks/`` with the other

@@ -9,8 +9,7 @@ running processes, no tab clutter.
 
 Bring **every** live agent over rather than curating a subset. Recreation is cheap and
 reversible; pruning is the user's call, and they make it once the chats are
-here, not before. This is version-agnostic: it applies whether the source is
-pre-declutter or current-layout.
+here, not before.
 
 ## Contents
 
@@ -44,8 +43,7 @@ does this in one batched remote read. What it reads, and why:
 - **`<host_dir>/{agents,preserved}/*/codex_root_session`** -- the id of the
   rollout a codex agent resumes, which mngr records for it.
 
-`<host_dir>` is `/home/user/.mngr` on a current-layout source and `/mngr` on a
-pre-declutter one; `detect-layout` reports it.
+`<host_dir>` is `/home/user/.mngr`; `detect-layout` reports it.
 
 Each agent comes back with its `harness`, the `account_id` the chat app bound it
 to (its `account` label; empty for an agent on no account), and its `work_dir`.
@@ -105,20 +103,16 @@ claude id is reported. One rollout is adopted per codex agent.
 
 Claude Code files per-project data under `projects/<encoded-path>/`, where the
 encoding keeps only ASCII alphanumerics and `-` and maps everything else to `-`.
-So the same workspace encodes differently across the layout change:
-
-| Work dir | Encoded project dir |
-|---|---|
-| `/mngr/code` | `-mngr-code` |
-| `/home/user/workspace` | `-home-user-workspace` |
+So each work dir has a project dir of its own: `/home/user/workspace` is
+`-home-user-workspace`, and a chat that worked in another folder is under that
+folder's.
 
 You do **not** re-encode by hand: `mngr create --adopt` re-files the adopted JSONL
 under the *destination's* encoding as part of the create, and also fixes up the
 resume pointer. The encoding matters for two things only -- **finding** the source
-files (a pre-declutter source's sessions are under `-mngr-code`, which is why the
-enumeration globs `*/projects/*` rather than assuming a directory name), and
-recognizing that a session copied in by plain `rsync` into the wrong project dir
-would be invisible to Claude on resume. Always go through `--adopt`.
+files (the enumeration globs `*/projects/*` rather than assuming a directory
+name), and recognizing that a session copied in by plain `rsync` into the wrong
+project dir would be invisible to Claude on resume. Always go through `--adopt`.
 
 ## Accounts
 

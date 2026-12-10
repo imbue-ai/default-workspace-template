@@ -46,7 +46,7 @@ so tell them first that their old desktops are about to replace this one's.
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py restore-desktops \
     --ssh-host <host> --ssh-port <port> --ssh-user <user> \
-    --repo-root <repo_root> --layout <layout>
+    --repo-root <repo_root>
 ```
 
 It replaces this workspace's desktops with the old one's: each desktop with
@@ -67,8 +67,7 @@ changing anything.
   here, a visitor whose desktop was gone, a theme not installed here (worn as
   the standard one).
 - **`not_carried`** means there was nothing to bring: an old workspace with
-  no desktops, or a `pre-declutter` one, whose windows were kept in a form
-  this one cannot read. Then open the migrated **apps** as windows in default
+  no desktops. Then open the migrated **apps** as windows in default
   positions instead (`uv run --no-sync workspace-layout open <name>`), and do
   **not** open the recreated chats: there can be many, and a wall of windows
   is worse than none.

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from migrate_workspace_skill import machine_state, migrate_workspace, source_layout
+from migrate_workspace_skill import machine_state, migrate_workspace
 from migrate_workspace_skill.testing import put_a_local_ssh_on_path
 
 
@@ -80,8 +80,6 @@ def test_state_entries_sorts_what_the_source_keeps_about_its_machine(
             str(tmp_path / "key"),
             "--repo-root",
             str(source),
-            "--layout",
-            source_layout.LAYOUT_CURRENT,
         ]
     )
 

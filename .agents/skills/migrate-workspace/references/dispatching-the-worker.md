@@ -7,7 +7,7 @@ Follow this top to bottom once both backups are collected.
 ```bash
 mkdir -p data/.tasks/migrate-workspace
 tk create "migrate-workspace" -t task \
-    --acceptance "data, creations, jobs, and agents transferred; paths rewritten; apps and jobs registered; verified"
+    --acceptance "data, creations, jobs, and agents transferred; apps and jobs registered; verified"
 ```
 
 Note the id it prints, then `tk start <ticket-id>` as its own tool call.
@@ -37,7 +37,6 @@ finish_report_path: data/.tasks/migrate-workspace/reports/report.md
 source_workspace_id: <OLD>
 source_repo_root: <repo_root>
 source_host_dir: <host_dir>
-source_layout: <layout>
 ssh_dest: <user>@<host>:<port>
 branch_point: $(git rev-parse HEAD)
 FRONTMATTER_EOF

@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
 from migrate_workspace_skill.checkpoints import cached, emit
-from migrate_workspace_skill.legacy_paths import read_path_list
 from migrate_workspace_skill.source_ssh import read_remote_files, ssh_target
 
 # What each audit kind looks for, and why the skill cares:
@@ -22,10 +22,9 @@ from migrate_workspace_skill.source_ssh import read_remote_files, ssh_target
 # ``ai``         -- every call into Claude, so the AI-integration review can
 #                   move it onto the current credential resolver and decide
 #                   whether re-snapshotting the credential is safe.
-# ``legacy-path`` -- hard-coded old paths and retired substrate names, which
-#                   resolve to nothing here.
-# ``retired-skill`` -- references to skills that were renamed, which a migrated
-#                   skill or doc will otherwise send the agent looking for.
+# ``retired-name`` -- references to a helper or a skill that was replaced,
+#                   which a migrated skill or doc will otherwise send the
+#                   agent looking for.
 AUDIT_PATTERNS: Mapping[str, tuple[re.Pattern[str], ...]] = {
     "latchkey": (
         # Any latchkey CLI invocation, allowing for interposed options such as
@@ -43,21 +42,9 @@ AUDIT_PATTERNS: Mapping[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"read_workspace_ai_credentials"),
         re.compile(r"anthropic\.env"),
     ),
-    "legacy-path": (
-        re.compile(r"/mngr/(?:code|worktree)"),
-        re.compile(r"(?<![\w./-])runtime/"),
-        re.compile(r"(?<![\w./-])uploads/"),
-        re.compile(r"applications\.toml"),
-        re.compile(r"deferred-install"),
-        re.compile(r"runtime-sync"),
+    "retired-name": (
         # The removed desktop helper; `uv run --no-sync workspace-layout` replaced it, with changed flags.
         re.compile(r"\blayout\.py\b"),
-    ),
-    "retired-skill": (
-        re.compile(r"build-web-service"),
-        re.compile(r"update-service\b"),
-        re.compile(r"(?:crystallize|update|heal|harden)-artifact"),
-        re.compile(r"artifact-(?:skill|service|system-interface)"),
         # The latchkey skill is now `connect-external-service`. Matched as a path
         # into the old directory or as prose naming it, never as bare `latchkey`,
         # which every legitimate CLI call carries (those are the `latchkey` kind).
@@ -108,10 +95,24 @@ def scan_audit(
     return findings
 
 
+def _read_path_list(paths_from: str | None, paths: Sequence[str]) -> list[str]:
+    """Collect the file list from ``--paths-from`` (one per line; ``-`` for stdin) and positionals."""
+    collected = list(paths)
+    if paths_from == "-":
+        collected.extend(line.strip() for line in sys.stdin if line.strip())
+    elif paths_from:
+        collected.extend(
+            line.strip()
+            for line in Path(paths_from).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        )
+    return collected
+
+
 def cmd_audit_scan(args: argparse.Namespace) -> int:
     if cached(args, "audit.json"):
         return 0
-    paths = read_path_list(args.paths_from, args.paths)
+    paths = _read_path_list(args.paths_from, args.paths)
     if args.ssh_host:
         files = read_remote_files(ssh_target(args), paths)
     else:

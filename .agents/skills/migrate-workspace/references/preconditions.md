@@ -35,10 +35,6 @@ When you collect them:
   source has no restore point. Tell the user plainly and get their explicit
   go-ahead. This is a warning, not a gate: the migration only ever reads the
   source.
-- **The source's backup timed out having printed nothing, or exited 2 at
-  once**: read `references/pre-declutter-layout.md` ("The 30-minute `host-backup-now`
-  hang") and read the tick's real outcome off the events log as it says,
-  before you conclude anything. Until you have, treat it as the case above.
 
 ## Is this workspace actually fresh?
 

@@ -12,8 +12,8 @@ A migration pulls everything the user built in another workspace of theirs,
 the **source**, into this one, over a live SSH session to it. You are the
 **lead**: you get access, take backups, check this workspace is fresh,
 produce the whole inventory and audit, and put every question to the user up
-front. Then a **worker** does the transfer, the path rewriting, the
-re-registration and the chat recreation on its own branch, and you proxy its
+front. Then a **worker** does the transfer, the re-registration and the
+chat recreation on its own branch, and you proxy its
 questions, merge, verify, and write the summary.
 
 ## Standing instructions
@@ -157,21 +157,17 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
     --ssh-host <host> --ssh-port <port> --ssh-user <user>
 ```
 
-- **`current`**: go on with no further reading.
-- **`pre-declutter`**: read `references/pre-declutter-layout.md` now, and go
-  back to it for the rest of the pass wherever a step meets one of the
-  source's paths or names. It carries the old-to-new path map, the substrate
-  deltas and the table of renamed skills.
+- **`current`**: go on.
 - **`unknown`**: stop and show the user the reported `reason`. Do not migrate
   from a tree you cannot describe.
 
-Then resolve what the user authored there, passing the `repo_root` and
-`layout` the detection reported:
+Then resolve what the user authored there, passing the `repo_root` the
+detection reported:
 
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py baseline-diff \
     --ssh-host <host> --ssh-port <port> --ssh-user <user> \
-    --repo-root <repo_root> --layout <layout>
+    --repo-root <repo_root>
 ```
 
 **Exit 4 means there is no resolvable template base**, so nothing can be
@@ -187,8 +183,7 @@ Before you run a scan, read `references/inventory.md`. It has what the
 baseline diff never lists (gitignored files, directories outside the
 checkout), the scans, and what the one message to the user covers. Then:
 
-1. Check the diff against the source tree, and resolve every entry it
-   flagged `is_ambiguous`.
+1. Check the diff against the source tree.
 2. Run the scans, and read each result's `caveat`.
 3. Put the whole picture to the user in **one** message: their creations,
    what lives outside the checkout, collisions, unmerged branches, the chats

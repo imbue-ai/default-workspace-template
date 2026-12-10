@@ -6,12 +6,7 @@ user in one message, and the grants to file before dispatch.
 ## What the baseline diff never lists
 
 The diff is **authoritative but verifiable**. Check it against the source
-tree: walk the source's own directories for anything the diff would not see,
-and resolve every entry the script flagged `is_ambiguous`. Those are places
-the old tree collapsed a distinction this one makes, and only reading the
-file settles it. For a `pre-declutter` source,
-`references/pre-declutter-layout.md` has the alternatives each one chooses
-between.
+tree: walk the source's own directories for anything the diff would not see.
 
 Two kinds of content are never in it, and a migration regularly needs both:
 
@@ -42,7 +37,7 @@ uv run --no-sync $M list-agents        $S --host-dir <host_dir> --accounts-dir <
 uv run --no-sync $M classify-branches  $S --repo-root <repo_root>
 uv run --no-sync $M list-ports         $S --repo-root <repo_root>
 uv run --no-sync $M list-jobs          $S --repo-root <repo_root>
-uv run --no-sync $M state-entries      $S --repo-root <repo_root> --layout <layout>
+uv run --no-sync $M state-entries      $S --repo-root <repo_root>
 uv run --no-sync $M audit-scan         $S --paths-from /tmp/baseline-paths.txt
 ```
 
