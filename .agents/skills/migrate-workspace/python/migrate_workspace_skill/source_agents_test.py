@@ -30,8 +30,15 @@ def test_role_labels_are_the_carried_labels_no_chat_app_create_sets() -> None:
             "custom_source": "/home/user/projects/site",
             "auto_open": "true",
             "assistant": "true",
-        }
+        },
+        is_room=False,
     ) == {"assistant": "true"}
+    assert (
+        source_agents.role_labels(
+            {"user_created": "true", "assistant": "true"}, is_room=True
+        )
+        == {}
+    )
 
 
 def test_the_label_sets_cover_the_chat_apps_auto_open_and_create_labels() -> None:
