@@ -892,11 +892,12 @@ def list_first_parent_history(
             "core.quotePath=false",
             "log",
             "--first-parent",
-            "--diff-merges=first-parent",
             "--no-renames",
             "-z",
             "--format=%x01%H%x1f%P%x1f%ct%x1f%s",
-            *(("--name-only",) if is_with_files else ()),
+            # Asking how a merge is diffed turns a diff on for it, which some git versions print as a whole
+            # patch unless a format is named too; with no files wanted, no diff is asked for at all.
+            *(("--diff-merges=first-parent", "--name-only") if is_with_files else ("--no-patch",)),
             until if since is None else f"{since}..{until}",
         ),
     )

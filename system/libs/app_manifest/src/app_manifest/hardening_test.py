@@ -20,6 +20,7 @@ from app_manifest.primitives import AppName
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
 from app_manifest.records import write_record
+from app_manifest.scope import list_first_parent_history
 from app_manifest.scope import parse_creation_spec
 from app_manifest.testing import commit_changes
 from app_manifest.testing import commit_everything
@@ -182,6 +183,21 @@ def test_what_an_update_brings_and_commits_does_not_change_a_creation(tmp_path: 
     commit_everything(tmp_path, "A chat changes the app after the update")
 
     assert compute_hardening(tmp_path, _NEWS).state is HardeningState.CHANGED
+
+
+def test_a_merge_is_listed_with_the_files_it_brought_and_with_none_when_none_are_asked_for(tmp_path: Path) -> None:
+    _build_workspace(tmp_path)
+    run_git(tmp_path, ("checkout", "-q", "-b", "side"))
+    commit_changes(tmp_path, {"system/apps/files/extra.py": "VALUE = 1\n"}, "Work on a branch")
+    run_git(tmp_path, ("checkout", "-q", "main"))
+    run_git(tmp_path, ("merge", "-q", "--no-ff", "-m", "Merge the branch", "side"))
+
+    (with_files, *_) = list_first_parent_history(tmp_path, None, "HEAD", is_with_files=True)
+    (without_files, *_) = list_first_parent_history(tmp_path, None, "HEAD", is_with_files=False)
+
+    assert (with_files.subject, with_files.files) == ("Merge the branch", ("system/apps/files/extra.py",))
+    # Whatever the git version prints for a merge by default, no diff is read as a list of names.
+    assert (without_files.subject, without_files.files) == ("Merge the branch", ())
 
 
 def test_an_update_that_recorded_no_version_hides_only_its_merge(tmp_path: Path) -> None:
