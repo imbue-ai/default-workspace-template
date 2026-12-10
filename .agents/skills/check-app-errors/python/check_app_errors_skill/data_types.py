@@ -57,7 +57,7 @@ class ProgramSurvey:
 
 @dataclass(frozen=True)
 class ErrorLineGroup:
-    """Every occurrence of one identical matching line in one log."""
+    """Every occurrence in one log of one matching line, ignoring a leading timestamp; ``text`` is the newest."""
 
     kind: LineKind
     text: str
