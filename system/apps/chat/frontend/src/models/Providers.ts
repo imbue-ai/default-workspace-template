@@ -184,6 +184,9 @@ let firstRunProviderStepPending = false;
 // Whether the step ended while this page watched and the shell still keeps the provider page up, for the chrome's
 // color to cover the window first.
 let isFirstRunProviderPageComingDown = false;
+// Whether this page has heard the step end. A workspace never owes it again (`first_run.py`), so a read saying it is
+// owed after that is one sent before the end that came back after it.
+let hasFirstRunProviderStepEnded = false;
 
 export function isFirstRunProviderStepPending(): boolean {
   return firstRunProviderStepPending;
@@ -209,8 +212,10 @@ export function noteFirstRunExitWashed(isWashed: boolean): void {
  *  it ends under a chrome that washes the exit, the shell keeps the provider page up for the chrome's cover time, and
  *  this page counts it up for as long. */
 function noteFirstRunProviderStep(isPending: boolean): void {
+  if (isPending && hasFirstRunProviderStepEnded) return;
   const hasJustEnded = firstRunProviderStepPending && !isPending;
   firstRunProviderStepPending = isPending;
+  if (hasJustEnded) hasFirstRunProviderStepEnded = true;
   if (!hasJustEnded || sessionStorage.getItem(FIRST_RUN_EXIT_WASHED_KEY) === null) return;
   isFirstRunProviderPageComingDown = true;
   setTimeout(() => {
@@ -228,6 +233,7 @@ const FIRST_RUN_PROVIDER_STEP_DONE_KEY = "first-run-provider-step-done";
 export async function finishFirstRunProviderStep(): Promise<void> {
   await m.request({ method: "POST", url: apiUrl("/api/first-run/provider-step/done") });
   firstRunProviderStepPending = false;
+  hasFirstRunProviderStepEnded = true;
   try {
     localStorage.setItem(FIRST_RUN_PROVIDER_STEP_DONE_KEY, String(Date.now()));
   } catch (error) {
@@ -250,6 +256,7 @@ export function onFirstRunProviderStepDoneElsewhere(onDone: () => void): void {
 export function followFirstRunProviderStepElsewhere(): void {
   onFirstRunProviderStepDoneElsewhere(() => {
     noteFirstRunProviderStep(false);
+    hasFirstRunProviderStepEnded = true;
     m.redraw();
   });
 }

@@ -497,4 +497,38 @@ describe("whether the first run's provider page still covers a page under it", (
     vi.advanceTimersByTime(1);
     expect(providers.isFirstRunProviderPageUp()).toBe(false);
   });
+
+  it("takes the step's end as final: a read sent before it ended does not put the page back up", async () => {
+    await readAccounts(true);
+    await readAccounts(false);
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderStepPending()).toBe(false);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
+  it("takes another frame's word on the step's end as final too", async () => {
+    await readAccounts(true);
+    providers.followFirstRunProviderStepElsewhere();
+    window.dispatchEvent(new StorageEvent("storage", { key: "first-run-provider-step-done", newValue: "1" }));
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
+  it("takes the owner's leaving the page as final in the frame they left it in", async () => {
+    await readAccounts(true);
+    mockRequest.mockResolvedValueOnce({});
+    await providers.finishFirstRunProviderStep();
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderStepPending()).toBe(false);
+  });
+
+  it("is up when a read finds the step owed after one that did not, as for a first run seeded after the page loaded", async () => {
+    await readAccounts(false);
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderPageUp()).toBe(true);
+  });
 });
