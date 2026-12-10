@@ -3,7 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appRecord, desktopRecord, themeCatalog, themeRecord } from "../testing/records";
+import { desktopRecord, themeCatalog, themeRecord } from "../testing/records";
 import { MAKE_THEME_IN_CHAT_HINT, THEME_PREVIEW_ELSEWHERE_HINT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import type { ThemeChooserDialogAttrs } from "./ThemeChooserDialog";
 
@@ -17,7 +17,6 @@ function render(overrides: Partial<ThemeChooserDialogAttrs> = {}): ThemeChooserD
     onPreviewTheme: vi.fn(),
     isDesktopShown: true,
     onClearPreview: vi.fn(),
-    previewApp: null,
     onMakeTheme: null,
     themes: themeCatalog(
       themeRecord("mac-classic", { name: "Classic Mac" }),
@@ -159,18 +158,10 @@ describe("ThemeChooserDialog", () => {
 });
 
 describe("the tiles' pictures", () => {
-  it("draws the app's own icon for a theme that draws none of its own, and the theme's icon otherwise", () => {
-    const files = appRecord("files", {
-      icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect width="24" height="24" fill="#123456"/></svg>',
-    });
-    render({
-      previewApp: files,
-      themes: themeCatalog(themeRecord("mac-classic", { name: "Classic Mac" })),
-    });
+  it("draws paintbrushes for a theme that draws no icons of its own, and the theme's icon otherwise", () => {
+    render({ themes: themeCatalog(themeRecord("mac-classic", { name: "Classic Mac" })) });
 
-    expect(
-      card().querySelector('[data-theme="standard"] [data-theme-picture="standard"] rect')?.getAttribute("fill"),
-    ).toBe("#123456");
+    expect(card().querySelector('[data-theme="standard"] [data-theme-picture="brushes"] svg')).not.toBeNull();
     expect(card().querySelector('[data-theme="mac-classic"] img')?.getAttribute("src")).toBe(
       "/api/themes/mac-classic/icons/files.png?v=rev-mac-classic",
     );

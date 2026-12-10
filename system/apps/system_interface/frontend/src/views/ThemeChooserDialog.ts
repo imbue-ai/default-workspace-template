@@ -14,10 +14,10 @@ import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
-import type { AppRecord, Desktop } from "../model/records";
+import type { Desktop } from "../model/records";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
-import { appIconMarkupForApp } from "./components/appIcon";
 import { glyph as genericGlyph } from "./glyphs";
+import { THEME_BRUSHES_MARKUP } from "./themeBrushes";
 
 /** A theme tile's own layout: its picture over its name, at one width. */
 const THEME_TILE_LAYOUT = "flex w-28 shrink-0 flex-col items-center gap-1 p-2";
@@ -30,8 +30,6 @@ export interface ThemeChooserDialogAttrs {
   readonly themes: ThemeCatalog | null;
   /** Draft the theme prompt into the chat and close the dialog; null when no window on this desktop takes a draft. */
   readonly onMakeTheme: (() => void) | null;
-  /** The app whose icon pictures each theme, as that theme draws it (null when absent). */
-  readonly previewApp: Pick<AppRecord, "name" | "icon"> | null;
   /** Show a picked theme (a theme id, or null for the workspace's default) before it is saved. */
   readonly onPreviewTheme: (choice: string | null) => void;
   /** Whether the desktop is the one on screen, where a picked theme shows before it is saved. */
@@ -47,7 +45,8 @@ export interface ThemeChoice {
   readonly isWorkspaceDefault: boolean;
 }
 
-export const THEME_PREVIEW_APP = "files";
+/** The app whose icon pictures a theme that draws icons of its own. */
+const THEME_PREVIEW_APP = "files";
 
 /** The prompt "Make your own..." drafts, unsent, into the pinned window's chat. */
 export const THEME_DESIGN_PROMPT =
@@ -85,17 +84,16 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   }
 
   /** A theme's picture in its tile: its own Files icon, else its generic program icon (an icon a theme
-   *  derives is drawn in the page only for the theme being worn); Files' own icon for a theme that draws
-   *  none (the standard look); and a generic glyph for an unavailable theme, whose files are not served,
-   *  or when there is no Files to show. */
-  function themePicture(record: ThemeRecord, previewApp: Pick<AppRecord, "name" | "icon"> | null): m.Children {
+   *  derives is drawn in the page only for the theme being worn); a pair of paintbrushes for a theme that
+   *  draws none; and a generic glyph for an unavailable theme, whose files are not served. */
+  function themePicture(record: ThemeRecord): m.Children {
     const icons = record.available ? record.icons : null;
     const url = icons === null ? null : (icons.apps[THEME_PREVIEW_APP] ?? icons.fallback_url);
-    if (record.available && url === null && previewApp !== null) {
+    if (record.available && url === null) {
       return m(
         "span",
-        { "data-theme-picture": "standard", class: "flex size-8 items-center justify-center" },
-        m.trust(appIconMarkupForApp(previewApp, 32, genericGlyph("app", 32))),
+        { "data-theme-picture": "brushes", class: "flex size-8 [&>svg]:size-full" },
+        m.trust(THEME_BRUSHES_MARKUP),
       );
     }
     if (url === null || icons === null) {
@@ -142,7 +140,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         },
       },
       [
-        themePicture(record, attrs.previewApp),
+        themePicture(record),
         m("span", { class: "type-caption text-center text-content" }, record.name),
         isWorkspaceDefaultTheme ? m("span", { class: "type-caption text-content-subtle" }, "Default") : null,
       ],

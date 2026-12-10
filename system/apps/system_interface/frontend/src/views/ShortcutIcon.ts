@@ -72,7 +72,12 @@ export interface LiftStyle {
 
 /** The icon tile over the label: what a shortcut draws inside its cell. The whole thing is what a drag
  *  carries, so the tile forgoes its own hover growth while lifted rather than compounding it with the lift. */
-function shortcutContent(app: AppRecord | undefined, label: string, isLifted: boolean): m.Children {
+function shortcutContent(
+  app: AppRecord | undefined,
+  label: string,
+  isLifted: boolean,
+  isSelected: boolean,
+): m.Children {
   return [
     m(
       "span",
@@ -82,30 +87,39 @@ function shortcutContent(app: AppRecord | undefined, label: string, isLifted: bo
         // paints nothing and pads nothing -- it is the shadow's shape and the hover's handle, and
         // the drawing fills it edge to edge.
         //
-        // The hover is the tile growing: a tint behind it is what says selected, and one look
-        // cannot say both. A transform moves nothing around it.
+        // The hover is the tile growing, which moves nothing around it. Selected is a band of the
+        // selected fill around the tile, drawn where the shadow would be: the two are one
+        // box-shadow, and a tile wearing the band casts nothing.
         class:
           "shortcut-icon relative flex h-(--desk-icon-size) w-(--desk-icon-size) items-center justify-center " +
           "rounded-(--desk-icon-radius) [&>svg]:size-full " +
           (isLifted
             ? "shadow-(--desk-icon-shadow-lifted)"
-            : "shadow-(--desk-icon-shadow) transition-transform group-hover:scale-110"),
+            : (isSelected ? "ring-4 ring-surface-selected" : "shadow-(--desk-icon-shadow)") +
+              " transition-transform group-hover:scale-110"),
       },
       m.trust(appGlyph(app, ICON_MARKUP_SIZE)),
     ),
     // The shadow is the wrapper's filter rather than the text's own: clamping the name to two
     // lines makes its box clip what overflows, and a text-shadow inside that box is cut off at
-    // its edges. A filter paints the same silhouette from outside the clip.
+    // its edges. A filter paints the same silhouette from outside the clip. A selected name sits
+    // on a patch of the selected fill that hugs it, in the ink that fill is read in, and casts
+    // nothing: the patch is what sets it off the wallpaper. The patch's sides reach past the box
+    // by their own padding, so a name wraps where it did without one.
     m(
       "span",
       {
         ...partAttrs("shortcut-label"),
-        class: "shortcut-label relative w-full [filter:var(--desk-shortcut-label-shadow)]",
+        class:
+          "shortcut-label relative -mx-2 flex w-[calc(100%+var(--spacing)*4)] justify-center " +
+          (isSelected ? "" : "[filter:var(--desk-shortcut-label-shadow)]"),
       },
       m(
         "span",
         {
-          class: "line-clamp-2 rounded-sm type-control text-(--desk-shortcut-label-color)",
+          class:
+            "line-clamp-2 max-w-full rounded-md px-2 py-0.5 type-control " +
+            (isSelected ? "bg-surface-selected text-content" : "text-(--desk-shortcut-label-color)"),
         },
         label,
       ),
@@ -209,11 +223,10 @@ export function ShortcutIcon(): m.Component<ShortcutIconAttrs> {
           "span",
           {
             class:
-              "shortcut-highlight flex w-full flex-col items-center gap-3 rounded-md p-1 " +
-              "group-focus-visible:outline-2 group-focus-visible:outline-border-focused " +
-              (isSelected ? "bg-surface-primary-bold/15 outline-1 outline-border-focused" : ""),
+              "shortcut-highlight flex w-full flex-col items-center gap-2.5 rounded-md p-1 " +
+              "group-focus-visible:outline-2 group-focus-visible:outline-border-focused",
           },
-          shortcutContent(app, label, lift !== null),
+          shortcutContent(app, label, lift !== null, isSelected),
         ),
       );
     },

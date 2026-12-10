@@ -298,6 +298,12 @@ select {
   color: #ffffff;
 }
 
+/* A selected icon's label takes Explorer's selection colour. */
+[data-part="shortcut"][aria-pressed="true"] [data-part="shortcut-label"] > * {
+  background: #0a246a;
+  border-radius: 0;
+}
+
 /* Lists: the current row selected the way Explorer selects a file. */
 [data-part="list-row"][aria-current="true"] {
   background: #0a246a;

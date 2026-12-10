@@ -70,7 +70,6 @@ import {
   floatingEntries,
   isEntryFloating,
   pinnedWindowOf,
-  windowSettingsOf,
 } from "../reducers/desktopState";
 import {
   defaultHighlightIndex,
@@ -91,7 +90,7 @@ import type { TourController } from "../model/tour";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
 import type { BackdropLetterbox } from "./Backdrop";
-import { THEME_DESIGN_PROMPT, THEME_PREVIEW_APP, ThemeChooserDialog } from "./ThemeChooserDialog";
+import { THEME_DESIGN_PROMPT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
 import { ResourceGaugeDialog } from "./ResourceGaugeDialog";
 import { resourceCardRows } from "./tray/ResourceCard";
@@ -714,15 +713,11 @@ export function App(): m.Component<AppAttrs> {
     return [windowSizeRow(actions, () => menu.close())];
   }
 
-  /** Spread onto a window's maximize control: resting on it opens that window's size menu. A tap only presses the
-   *  control: the window menu holds the same grid for a touchscreen. */
+  /** Spread onto a window's maximize control: resting on it opens that window's size menu. */
   function sizeMenuTrigger(windowId: string): m.Attributes {
-    return menu.hoverTriggerAttrs(
-      () => {
-        openMenu = { kind: "size", windowId };
-      },
-      { opensOnTap: false },
-    );
+    return menu.hoverTriggerAttrs(() => {
+      openMenu = { kind: "size", windowId };
+    });
   }
 
   function rowsOfWindowMenu(current: DesktopStore, windowId: string): MenuRow[] | null {
@@ -731,21 +726,17 @@ export function App(): m.Component<AppAttrs> {
     if (window === undefined) return null;
     const app = appByName(state, window.app);
     const isImmersive = current.getImmersive() !== null;
-    // A window whose app declares it cannot maximize is never snapped, maximized, or made fullscreen.
-    const canMaximize = windowSettingsOf(state, windowId).can_maximize;
     return windowMenuRows(app, {
-      size: canMaximize ? sizeActionsOf(current, windowId) : null,
+      size: sizeActionsOf(current, windowId),
       onSized: () => menu.close(),
-      fullscreen: canMaximize
-        ? {
-            isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
-            toggleFullscreen: () => current.toggleFullscreen(windowId),
-            isImmersive,
-            immersive: current.getCanImmerse()
-              ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
-              : null,
-          }
-        : null,
+      fullscreen: {
+        isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
+        toggleFullscreen: () => current.toggleFullscreen(windowId),
+        isImmersive,
+        immersive: current.getCanImmerse()
+          ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
+          : null,
+      },
       share: isAppShareable(app) ? () => openShareSettings(app) : null,
       quit: app !== undefined && current.canStopApp(app) ? () => void current.quitApp(app.name) : null,
       popOut: current.getCanPopOut() ? () => void current.detachWindow(windowId) : null,
@@ -778,9 +769,7 @@ export function App(): m.Component<AppAttrs> {
       bringBack: () => void current.reattachWindow(windowId, null),
       restore: () => current.restoreWindow(windowId),
       minimize: () => current.minimizeWindow(windowId),
-      maximize: windowSettingsOf(state, windowId).can_maximize
-        ? () => current.setWindowState(windowId, "MAXIMIZED")
-        : null,
+      maximize: () => current.setWindowState(windowId, "MAXIMIZED"),
       unmaximize: () => current.toggleMaximized(windowId),
       close: () => void current.closeOrMinimizeWindow(windowId),
       presentation:
@@ -1328,7 +1317,6 @@ export function App(): m.Component<AppAttrs> {
         themeDialogDesktopId = null;
       },
       themes: current.isThemeCatalogKnown() ? current.getThemeCatalog() : null,
-      previewApp: appByName(current.getState(), THEME_PREVIEW_APP) ?? null,
       onMakeTheme:
         draftTargetOf(current.getState()) === null
           ? null
