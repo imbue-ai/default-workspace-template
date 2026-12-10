@@ -354,6 +354,8 @@ def build_wrapper_html(
     frame_state_path_literal = json.dumps(FRAME_STATE_PATH)
     avatar_path_literal = json.dumps(AVATAR_PATH_PREFIX)
     character_literal = json.dumps(IMBUE_CHARACTER_DESIGN_ID)
+    ready_phase_literal = json.dumps(FramePhase.READY.value)
+    stopped_phase_literal = json.dumps(FramePhase.STOPPED.value)
     not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
     not_built_hover_literal = json.dumps(NOT_BUILT_HOVER_MESSAGE_TYPE)
     return f"""<!DOCTYPE html>
@@ -552,6 +554,8 @@ def build_wrapper_html(
     var rebuildStatus = document.getElementById("rebuild-status");
     var rebuildText = document.getElementById("rebuild-text");
     var characterDesign = {character_literal};
+    var readyPhase = {ready_phase_literal};
+    var stoppedPhase = {stopped_phase_literal};
     var shownPhase = null;
     var shownTarget = null;
     var rebuildChatId = null;
@@ -577,8 +581,8 @@ def build_wrapper_html(
       rebuildAvatar.replaceChildren(image);
     }}
     function showRebuild(state) {{
-      var isStopped = state.phase === "stopped";
-      if (shownPhase === "ready" || shownPhase === null) {{
+      var isStopped = state.phase === stoppedPhase;
+      if (shownPhase === readyPhase || shownPhase === null) {{
         clearToast();
         hideTip();
         callout.hidden = true;
@@ -598,8 +602,8 @@ def build_wrapper_html(
     }}
     function showReady(label, path) {{
       var target = innerOriginOf(label) + path;
-      if (shownPhase === "ready" && target === shownTarget) return;
-      var isFromRebuild = shownPhase !== null && shownPhase !== "ready";
+      if (shownPhase === readyPhase && target === shownTarget) return;
+      var isFromRebuild = shownPhase !== null && shownPhase !== readyPhase;
       shownTarget = target;
       innerOrigin = innerOriginOf(label);
       if (isFromRebuild) {{
@@ -619,7 +623,7 @@ def build_wrapper_html(
       if (answers !== null) answers.hidden = false;
     }}
     function show(state, label, path) {{
-      if (state.phase === "ready") {{
+      if (state.phase === readyPhase) {{
         showReady(label, path);
       }} else {{
         showRebuild(state);
@@ -705,7 +709,7 @@ def build_wrapper_html(
         }}
         return;
       }}
-      if (!isSketch || isSent || shownPhase !== "ready" || event.source !== previewFrame.contentWindow || event.origin !== innerOrigin) return;
+      if (!isSketch || isSent || shownPhase !== readyPhase || event.source !== previewFrame.contentWindow || event.origin !== innerOrigin) return;
       if (data.type === {not_built_hover_literal}) {{
         labelNotBuilt(data.box);
       }} else if (data.type === {not_built_literal}) {{
@@ -714,7 +718,7 @@ def build_wrapper_html(
     }});
     previewFrame.addEventListener("load", function () {{
       handOnTheme();
-      if (isRevealPending && shownPhase === "ready") reveal();
+      if (isRevealPending && shownPhase === readyPhase) reveal();
     }});
     show(JSON.parse({initial_state_literal}), previewLabel, previewPath);
     poll();
