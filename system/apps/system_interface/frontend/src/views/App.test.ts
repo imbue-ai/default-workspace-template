@@ -1633,9 +1633,9 @@ describe("a page's word that the workspace's first conversation is following its
     ]);
   });
 
-  it("starts the tour for a page's shell:start-tour", () => {
+  /** Post win-1's page's ``shell:start-tour`` to the shell. */
+  function askToStartTour(): void {
     initEmbedderRelay();
-    const started = vi.spyOn(tour, "start");
     const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -1644,8 +1644,38 @@ describe("a page's word that the workspace's first conversation is following its
         origin: window.location.origin,
       }),
     );
+  }
+
+  it("starts the tour for a page's shell:start-tour", () => {
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
 
     expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a page's shell:start-tour in a solo shell, which draws no tour", async () => {
+    unmountViews();
+    await mountApp({ isDetached: true, soloWindowId: "win-1" });
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+
+  it("ignores a page's shell:start-tour in the phone layout, which draws no tour either", () => {
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    store.showOnPhone({ kind: "window", windowId: "win-1" });
+    m.redraw.sync();
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
   });
 });
 
