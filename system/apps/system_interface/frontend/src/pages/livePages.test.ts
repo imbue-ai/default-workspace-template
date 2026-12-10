@@ -1664,6 +1664,20 @@ describe("the contract", () => {
     expect(dropped.height).toBeCloseTo(carried.height);
   });
 
+  it("measures no chrome while the window is fullscreen, which draws no title bar, so it comes back at its page's height and the chrome measured before", () => {
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
+    layer.reconcile();
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+
+    store.toggleFullscreen("win-1");
+    drawChromeAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
+    layer.reconcile();
+    store.toggleFullscreen("win-1");
+
+    expect(firstWindowRect().height).toBeCloseTo(250 + 36);
+  });
+
   it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a report whose height or width is not a positive number", () => {
     drawChromeAt("win-1", FITTED_CHROME_RECT);
     layer.reconcile();
