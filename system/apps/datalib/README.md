@@ -69,12 +69,16 @@ open and an older one cannot read it afterwards.
 A switch waits while a sync is running: before anything moves, the script
 asks `datalib-pipeline status` of the release in use, which lists the open
 requests and the running steps from the store's own record, and a run that
-finds any leaves everything as it is and says so. The skill runs the script at
-the start of every datalib session, and `env.d/2100-datalib-pin.sh` runs it at
-boot when the `serving` record does not name the pin, so a workspace that
-uses datalib moves to a new pin at its next boot or next datalib session,
-whichever comes first, once its syncs are over. In a workspace that never
-used datalib the unit finds no installed program and does nothing.
+finds any leaves everything as it is and says so. The skill runs the script
+whenever an agent starts datalib shell work, and `env.d/2100-datalib-pin.sh`
+runs it when the `serving` record does not name the pin. env-converge runs
+that unit, with every other, at each boot and twice in an update-self apply:
+the apply's restart of the services re-runs the one-shot `env-converge`
+program, and its `env-converge upgrade` runs the units again. So a workspace
+that uses datalib moves to a new pin as part of the update that brings it,
+once its syncs are over, and otherwise at its next boot or the next time an
+agent uses datalib. In a workspace that never used datalib the unit finds no
+installed program and does nothing.
 
 ## The data root
 

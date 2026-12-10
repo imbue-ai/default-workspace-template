@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # env.d unit: bring a workspace that uses datalib to the release the datalib
-# skill pins, at boot, without waiting for the skill's next use.
+# skill pins, without waiting for the skill's next use: at boot, and in an
+# update-self apply, whose services restart and `env-converge upgrade` both
+# run the units.
 #
 # A pin bump reaches a workspace as a change to the skill's install script, but
 # the binaries under /home/user/.local/share/datalib and the Datalib app's
