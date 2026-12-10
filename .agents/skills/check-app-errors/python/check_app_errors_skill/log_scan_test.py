@@ -312,6 +312,28 @@ def test_an_exception_group_is_named_by_its_own_exception_and_the_next_line_stil
     ]
 
 
+def test_an_indented_traceback_ends_at_its_own_exception_and_the_next_line_still_scanned(
+    log_dir: Path,
+) -> None:
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        [
+            *(f"  {line}" for line in TRACEBACK_LINES),
+            "ERROR: database is locked",
+        ],
+        age_seconds=60,
+    )
+
+    survey = _survey_live_logs(log_dir)
+
+    (budget,) = survey.errors
+    assert [(group.text, group.first_line_number) for group in budget.groups] == [
+        ("ERROR: database is locked", 5),
+        ("Traceback ending in: KeyError: 'BUDGET_TOKEN'", 1),
+    ]
+
+
 def test_a_log_directory_that_cannot_be_listed_is_a_part_that_could_not_run(
     tmp_path: Path,
 ) -> None:

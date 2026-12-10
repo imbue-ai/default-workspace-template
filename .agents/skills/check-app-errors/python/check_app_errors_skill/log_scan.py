@@ -85,7 +85,17 @@ class _OpenTraceback:
 
     header_line_number: int
     is_exception_group: bool
+    # A plain traceback's frames are indented past its header, and its exception line is not.
+    header_indent: str
     exception_line: str | None = None
+
+    def is_body(self, line: str) -> bool:
+        return not line.strip() or (
+            line.startswith(self.header_indent)
+            and line[len(self.header_indent) :].startswith(
+                (" ", "\t", _LOGURU_MARKED_FRAME_PREFIX)
+            )
+        )
 
     def entry_text(self) -> str:
         if self.exception_line is None:
@@ -112,10 +122,6 @@ def grep_commands(path: Path) -> tuple[str, str]:
         f"grep -nE {shlex.quote(ERROR_PATTERN.pattern)} {quoted_path}",
         f"grep -niE {shlex.quote(SOFT_FAILURE_PATTERN.pattern)} {quoted_path}",
     )
-
-
-def _is_traceback_body(line: str) -> bool:
-    return not line.strip() or line.startswith((" ", "\t", _LOGURU_MARKED_FRAME_PREFIX))
 
 
 def _is_rotated(path: Path) -> bool:
@@ -197,7 +203,7 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
         for line_count, raw_line in enumerate(log, start=1):
             line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
             if open_traceback is not None:
-                if _is_traceback_body(line):
+                if open_traceback.is_body(line):
                     boxed_exception = _BOXED_EXCEPTION_START.match(line)
                     if (
                         open_traceback.is_exception_group
@@ -212,7 +218,9 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
                     and TRACEBACK_HEADER not in line
                 )
                 if is_exception_line:
-                    open_traceback.exception_line = line
+                    open_traceback.exception_line = line.removeprefix(
+                        open_traceback.header_indent
+                    )
                 tally.add(
                     LineKind.ERROR,
                     open_traceback.header_line_number,
@@ -222,9 +230,14 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
                 if is_exception_line:
                     continue
             if TRACEBACK_HEADER in line:
+                is_exception_group = _EXCEPTION_GROUP_HEADER in line
                 open_traceback = _OpenTraceback(
                     header_line_number=line_count,
-                    is_exception_group=_EXCEPTION_GROUP_HEADER in line,
+                    is_exception_group=is_exception_group,
+                    # An exception group's box lines share its header's indent.
+                    header_indent=""
+                    if is_exception_group
+                    else line[: len(line) - len(line.lstrip())],
                 )
                 continue
             kind = classify_line(line)
