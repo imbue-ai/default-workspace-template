@@ -2544,6 +2544,15 @@ describe("a window whose app fits it to its page's height", () => {
     expect(drawnRect(store).height).toBeCloseTo(frameHeight * 600);
   });
 
+  it("is drawn as a frame a layout read from the shell gives it once a person has set its height", async () => {
+    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
+    await store.flushPendingSave();
+
+    await layoutFromShell({ x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
+
+    expect(drawnRect(store)).toMatchObject({ y: 0.3 * BACKDROP.height, height: 0.5 * BACKDROP.height });
+  });
+
   it("keeps a height a person set while its page says the same height, or a new one as its content rewraps", async () => {
     const store = await storeWithHeightSetByHand({ x: -60, y: 120 });
     const setByHand = drawnRect(store);
