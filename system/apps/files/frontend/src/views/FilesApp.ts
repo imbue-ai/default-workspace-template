@@ -568,7 +568,10 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
                 [
                   m(
                     "span",
-                    { class: "min-w-0 flex-1 truncate text-content", title: item.error ?? item.name },
+                    {
+                      class: "min-w-0 flex-1 truncate text-content",
+                      ...hoverTooltipAttrs(item.name, "above", { detail: item.error }),
+                    },
                     item.name,
                   ),
                   m(

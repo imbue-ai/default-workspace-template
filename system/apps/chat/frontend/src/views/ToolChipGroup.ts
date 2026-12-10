@@ -25,6 +25,7 @@ import m from "mithril";
 import { isRefusedResult, type ToolCall, type ToolResultEvent } from "../models/Response";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { labelForToolCall, runningCallElapsed, runningToolCall } from "./ActivityIndicator";
 import { isBlockExpanded, setBlockExpanded } from "./expansion-state";
@@ -127,7 +128,7 @@ export function chipText(call: ToolCall): ChipText {
   return { kind: "note", text: header || call.tool_name };
 }
 
-/** The whole phrase as one string -- the hover title, where the row's truncation
+/** The whole phrase as one string -- the hover tooltip, where the row's truncation
  *  does not apply and the reader wants all of it. */
 function chipTitle(text: ChipText): string {
   return text.kind === "note" ? text.text : `${text.verb} ${text.target}`.trim();
@@ -165,7 +166,7 @@ const ROW_CLASS = "tool-chip-row -ml-1 flex flex-wrap items-center gap-1";
  *
  *  `max-w-[15rem]`: a chip carries a phrase, and one long one must not take a
  *  whole line of the row to itself. Past that width the target truncates and the
- *  hover title carries the rest. */
+ *  hover tooltip carries the rest. */
 const CHIP_BASE =
   "tool-chip inline-flex max-w-[15rem] cursor-pointer appearance-none items-center gap-1 rounded-sm border-0 " +
   "px-1 py-0.5 type-caption transition-colors duration-base ease-out focus-ring-gap " +
@@ -382,7 +383,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
       "span",
       {
         class: "tool-chip-detail-title min-w-0 text-content-subtle",
-        title: entry.kind === "tool" ? entry.call.tool_name : undefined,
+        ...hoverTooltipAttrs(entry.kind === "tool" ? entry.call.tool_name : null, "above"),
       },
       entry.kind === "tool" ? chipTitle(chipText(entry.call)) : entry.label,
     ),
@@ -396,7 +397,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
         // to the glyph.
         extra: "tool-chip-detail-close -mr-1.5 ml-auto",
         "aria-label": "Close",
-        title: "Close",
+        ...hoverTooltipAttrs("Close", "above"),
         onclick: () => closeChip(entry),
       },
       m.trust(icon("close", { size: 16, strokeWidth: 1.75 })),
@@ -569,7 +570,9 @@ export const ToolChipGroup: m.Component<ToolChipGroupAttrs> = {
               "aria-pressed": isOpen ? "true" : "false",
               // The untruncated phrase, plus the tool it came from, which the
               // chip itself does not say anywhere.
-              title: chip.kind === "tool" ? `${chipTitle(chipText(chip.call))}\n${chip.call.tool_name}` : chip.label,
+              ...(chip.kind === "tool"
+                ? hoverTooltipAttrs(chipTitle(chipText(chip.call)), "above", { detail: chip.call.tool_name })
+                : hoverTooltipAttrs(chip.label, "above")),
               key: id,
               onclick: () => {
                 // One open at a time: opening a chip closes whichever was open.

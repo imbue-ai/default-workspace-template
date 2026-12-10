@@ -16,7 +16,7 @@ import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { Switch } from "@imbue/workspace-ui/src/components/Switch";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
-import { TOOLTIP_CLASS } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { hoverTooltipAttrs, TOOLTIP_CLASS } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import {
   MODAL_ACTIONS_CLASS,
   MODAL_CARD_CLASS,
@@ -358,7 +358,7 @@ function terminalPalette(): m.Children {
     { "data-gallery-terminal": "theme", class: "flex flex-wrap gap-1" },
     TERMINAL_TOKENS.map((token) =>
       m("span", {
-        title: token,
+        ...hoverTooltipAttrs(token),
         class: "h-6 w-6 border border-border",
         style: `background: var(${token}, transparent)`,
       }),
