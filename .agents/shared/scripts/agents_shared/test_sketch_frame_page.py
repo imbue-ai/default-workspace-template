@@ -13,11 +13,9 @@ import json
 from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import Final
-from urllib.parse import urlsplit
 
 import pytest
-from app_registration import forward_port
-from playwright.sync_api import Browser, BrowserContext, FloatRect, Page, Route, expect
+from playwright.sync_api import Browser, BrowserContext, Page, Route, expect
 
 from agents_shared import preview_wrapper_server
 from agents_shared.preview_frame import (
@@ -25,7 +23,12 @@ from agents_shared.preview_frame import (
     NOT_BUILT_MESSAGE_TYPE,
     FrameKind,
 )
-from agents_shared.testing import RecordingChatSender, running_wrapper, settled_box
+from agents_shared.testing import (
+    RecordingChatSender,
+    box_of,
+    opened_frame_page,
+    settled_box,
+)
 
 pytestmark = [pytest.mark.browser, pytest.mark.timeout(30)]
 
@@ -83,24 +86,18 @@ def _frame_page(
 ) -> Generator[Page]:
     """The frame page of a frame of ``kind`` put up by ``_CHAT_ID``, opened in ``context`` and framing the stub
     page."""
-    apps_file = tmp_path / "apps.toml"
-    forward_port.register(
-        apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
-    )
-    label = preview_wrapper_server.registered_origin_label(apps_file, "inbox")
-    assert label is not None
-    with running_wrapper(
-        apps_file, "inbox", kind=kind, chat_id=_CHAT_ID, send_to_chat=sender
-    ) as url:
-        port = urlsplit(url).port
-        inner_origin = f"http://{label}.localhost:{port}"
 
-        def serve_sketch_page(route: Route) -> None:
-            route.fulfill(status=200, content_type="text/html", body=_SKETCH_PAGE)
+    def serve_sketch_page(route: Route) -> None:
+        route.fulfill(status=200, content_type="text/html", body=_SKETCH_PAGE)
 
-        page = context.new_page()
-        page.route(lambda target: target.startswith(inner_origin), serve_sketch_page)
-        page.goto(f"http://sketch.localhost:{port}/")
+    with opened_frame_page(
+        context,
+        tmp_path,
+        serve_sketch_page,
+        kind=kind,
+        chat_id=_CHAT_ID,
+        send_to_chat=sender,
+    ) as page:
         yield page
 
 
@@ -131,12 +128,6 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
         assert page.title() == "UI Preview · Inbox"
 
 
-def _box(page: Page, selector: str) -> FloatRect:
-    box = page.locator(selector).bounding_box()
-    assert box is not None, selector
-    return box
-
-
 def test_a_control_that_is_not_built_is_labelled_above_it_while_the_pointer_rests_on_it(
     desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
@@ -146,9 +137,8 @@ def test_a_control_that_is_not_built_is_labelled_above_it_while_the_pointer_rest
 
         expect(page.locator("#not-built-tip")).to_have_text("Not built yet")
         expect(page.locator("#not-built-tip")).to_be_visible()
-        tip = _box(page, "#not-built-tip")
-        control = archive.bounding_box()
-        assert control is not None
+        tip = box_of(page.locator("#not-built-tip"))
+        control = box_of(archive)
         assert tip["y"] + tip["height"] <= control["y"]
         assert (
             abs((tip["x"] + tip["width"] / 2) - (control["x"] + control["width"] / 2))
@@ -166,8 +156,7 @@ def test_using_a_control_that_is_not_built_says_so_by_the_click_and_the_callout_
         archive = page.frame_locator("#preview-frame").locator("#archive")
         archive.hover()
         expect(page.locator("#not-built-tip")).to_be_visible()
-        control = archive.bounding_box()
-        assert control is not None
+        control = box_of(archive)
         click_x, click_y = control["x"] + 10, control["y"] + 5
         page.mouse.click(click_x, click_y)
 
