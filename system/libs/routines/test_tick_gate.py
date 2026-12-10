@@ -19,11 +19,15 @@ from tick_gate import NOTHING_TO_DO_EXIT_CODE
 _GATE = Path(__file__).parent / "tick_gate.py"
 
 
-def _gate(paths: RoutinesPaths) -> int:
+def _run_gate(paths: RoutinesPaths) -> subprocess.CompletedProcess[str]:
     # cron runs it with the workspace's system python3; -S drops the venv's site-packages so only the standard library imports.
     return subprocess.run(
-        [sys.executable, "-I", "-S", str(_GATE), str(paths.repo_root)], capture_output=True
-    ).returncode
+        [sys.executable, "-I", "-S", str(_GATE), str(paths.repo_root)], capture_output=True, text=True
+    )
+
+
+def _gate(paths: RoutinesPaths) -> int:
+    return _run_gate(paths).returncode
 
 
 def _keep_house_on(paths: RoutinesPaths, day: datetime) -> None:
@@ -129,4 +133,8 @@ def test_a_definition_the_gate_cannot_parse_runs_the_tick(paths: RoutinesPaths) 
     paths.definitions_dir.mkdir(parents=True, exist_ok=True)
     (paths.definitions_dir / "broken.toml").write_text("this is = = not toml\n")
 
-    assert _gate(paths) != NOTHING_TO_DO_EXIT_CODE
+    result = _run_gate(paths)
+
+    assert result.returncode == 0
+    assert "could not be read" in result.stderr
+    assert "Traceback" not in result.stderr

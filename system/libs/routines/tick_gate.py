@@ -17,6 +17,7 @@ workspace's venv is being rebuilt. It mirrors what the tick reads (``routines.pa
 import datetime
 import glob
 import json
+import logging
 import os
 import sys
 import tomllib
@@ -67,8 +68,14 @@ def is_tick_needed(repo_root: str) -> bool:
 
 
 def main() -> int:
-    # A file the check cannot read or parse raises, and Python exits 1, which runs the tick.
-    return 0 if is_tick_needed(sys.argv[1]) else NOTHING_TO_DO_EXIT_CODE
+    # A broken file stays broken until someone fixes it, so it gets one line in the minute's log, not a traceback;
+    # the tick reports the file in its own terms.
+    try:
+        is_needed = is_tick_needed(sys.argv[1])
+    except (OSError, ValueError) as e:
+        logging.warning("tick_gate.py: running the tick, a file could not be read (%s)", e)
+        return 0
+    return 0 if is_needed else NOTHING_TO_DO_EXIT_CODE
 
 
 if __name__ == "__main__":
