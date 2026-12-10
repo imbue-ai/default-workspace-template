@@ -130,11 +130,7 @@ def create_app(
             return inner_label
         state = read_frame_state(rebuilding_marker, busy_reader, shell_avatars)
         response = jsonify(
-            phase=state.phase.value,
-            rebuild_chat_id=state.rebuild_chat_id,
-            avatar_design=state.avatar_design,
-            inner_label=inner_label,
-            inner_path=inner_path,
+            **state.to_json(), inner_label=inner_label, inner_path=inner_path
         )
         response.headers["Cache-Control"] = "no-store"
         return response

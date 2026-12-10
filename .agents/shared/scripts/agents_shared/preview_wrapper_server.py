@@ -236,6 +236,14 @@ class FrameState(NamedTuple):
     # The avatar design drawn in the framed page's place during a rebuild; None while ready.
     avatar_design: str | None
 
+    def to_json(self) -> dict[str, str | None]:
+        """The state as the page reads it, both the one it starts as and each one it polls."""
+        return {
+            "phase": self.phase.value,
+            "rebuild_chat_id": self.rebuild_chat_id,
+            "avatar_design": self.avatar_design,
+        }
+
 
 def read_frame_state(
     rebuilding_marker: Path | None,
@@ -340,15 +348,7 @@ def build_wrapper_html(
     path_literal = _script_literal(inner_path)
     chat_literal = _script_literal(chat_id)
     confirmed_literal = _script_literal(copy.confirmed_status)
-    initial_state_literal = _script_literal(
-        json.dumps(
-            {
-                "phase": state.phase.value,
-                "rebuild_chat_id": state.rebuild_chat_id,
-                "avatar_design": state.avatar_design,
-            }
-        )
-    )
+    initial_state_literal = _script_literal(json.dumps(state.to_json()))
     sketch_literal = json.dumps(kind is FrameKind.MOCK)
     confirm_path_literal = json.dumps(CONFIRM_PATH)
     frame_state_path_literal = json.dumps(FRAME_STATE_PATH)
