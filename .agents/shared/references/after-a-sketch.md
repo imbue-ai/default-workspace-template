@@ -38,8 +38,8 @@ stays up, unchanged, while you wait.
   first.
 - **They say to keep sketching**: show another sketch with the changes in it.
 
-A yes that comes with a change ("looks good, just make it teal") is a yes:
-build the real thing with that change in it, without the question.
+A yes that comes with a small change ("looks good, just make it teal") is a
+yes: build the real thing with that change in it, without the question.
 
 ### The three reactions that get another sketch at once
 
