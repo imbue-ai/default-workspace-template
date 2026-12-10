@@ -40,11 +40,11 @@ Pick a short kebab-case slug `$SLUG` for the task (e.g. `fetch-emails`,
 
 ## Clarify and scope
 
-Before you ask the user anything, read
+Before you start your first progress step, read
 `.agents/shared/references/stopping-for-the-user.md`: it names the only
-reasons to stop before they have seen a result, and how to state the defaults
-you chose in their place. There is no plan to approve. Do a small research
-pass, with these data specifics:
+reasons to stop before the user has seen a result, and how and when to state
+the defaults you chose in their place. There is no plan to approve. Do a small
+research pass, with these data specifics:
 
 When the data comes from a service datalib supports (Slack, Linear, email,
 GitHub, Notion, chat history and more), first decide with the `datalib`

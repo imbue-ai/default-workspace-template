@@ -62,9 +62,9 @@ for someone who has not seen the work:
 
 ```
 - User will notice: <nothing | look and wording only | each change to what it does or stores, one per line, marked "asked for" or "not asked for">
-- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Decisions made: <none, or each choice the user could see or would want reversed, with the alternative>
 - Retention: <none, or each new limit on a store: which store, and the bound>
-- Removes existing records: <none, or what applying this deletes or rewrites of the records the user already has, apart from a limit named above>
+- Removes existing records: <none, or what the user loses, apart from a limit named above>
 - References registered: <none, or one path per line>
 - Outside footprint: <none, or one path per line with why it changed>
 - Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
@@ -79,9 +79,13 @@ for someone who has not seen the work:
   you make yourself.
 - `Retention:` names every limit you added on how much or how long a store
   keeps. The lead checks it against what the store holds now.
-- `Removes existing records:` names anything else that takes away records the
-  user already has once your work is applied: a cleanup, a dedup, a migration
-  that drops a field, a filter applied to what is stored.
+- `Removes existing records:` names content the user already has that is gone
+  or replaced once your work is applied or the next time it runs: a cleanup, a
+  dedup, a migration that drops a field's values, a filter applied to what is
+  stored, a run that overwrites a file or replaces records, including one the
+  user wrote or edited by hand. A rewrite that keeps every value (a renamed
+  field, a new format) loses nothing and is not named. Write the loss alone,
+  or `none`, never what is not lost.
 
   The lead asks the user before any merge from your branch that would remove
   their records either way, so a milestone whose commit carries a limit or a

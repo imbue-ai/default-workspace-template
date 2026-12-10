@@ -29,7 +29,7 @@ Every step title and summary is user-facing copy: plain English for a non-techni
 
 On any prompt that warrants real work, create the steps before doing any of it; they are the user-visible plan:
 
-1. Optionally, one short line of acknowledgement, not the plan.
+1. Optionally, one short line of acknowledgement, not the plan. A line the skill you follow has you say before you start (its stated assumptions) goes here or after the `tk create`s, before the first `tk start`.
 2. `tk create --step "<title>"` for every step you expect, in order: one `tk create` per step (several may share a tool call, on separate lines or joined with `;`; tk rejects several `--step`s in one). Note the ids; start none yet.
 3. `tk start <id>` the first step **in the same message as its first real command** (two tool calls: the start, then the work). Move on with **one** call, `tk close <id> "<summary>"; tk start <next-id>`, in the same message as the next step's first command. One step in progress at a time. The last `tk close` stands alone, before your wrap-up reply.
 

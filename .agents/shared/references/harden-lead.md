@@ -221,8 +221,9 @@ never ask them to approve it. What else the line carries comes from the
   line with an offer to put it back ("I can put any of that back").
 - **A change marked "not asked for"**: name it as one they did not ask for.
   The offer to put it back covers it too.
-- **`Decisions made:` lists a choice**: name the choice and the alternative on
-  offer.
+- **`Decisions made:` lists a choice**: name each choice and the alternative
+  on offer, in the user's terms. A summary such as "it is tested now" does not
+  carry them.
 - **`User will notice: nothing`, and no decisions**: say only that the thing
   is now tested and sturdier, with no offer to put anything back.
 
@@ -232,6 +233,9 @@ never ask them to approve it. What else the line carries comes from the
 > The digest is something I can re-run now. It skips emails with no text,
 > which you didn't ask for, and keeps the last 90 days of digests. I can put
 > either back the way it was.
+
+> Your hours report is tested now. I had it start each week on Monday; say if
+> you'd rather it start on Sunday.
 
 ## Putting an applied pass back
 
