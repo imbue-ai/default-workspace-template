@@ -121,8 +121,8 @@ def _program_name(info: Mapping[str, Any]) -> str:
 
 
 def read_expected_exit_codes(conf_dir: Path) -> dict[str, frozenset[int]]:
-    """Each program's ``exitcodes`` from its ``[program:<name>]`` section; raises SurveyPartError when a program
-    file cannot be read or parsed, or names exit codes that are not integers."""
+    """The ``exitcodes`` of each ``[program:<name>]`` section that names them; raises SurveyPartError when a
+    program file cannot be read or parsed, or names exit codes that are not integers."""
     codes_by_program: dict[str, frozenset[int]] = {}
     for path in sorted(conf_dir.glob("*.conf")):
         parser = configparser.ConfigParser(interpolation=None, strict=False)
@@ -134,9 +134,9 @@ def read_expected_exit_codes(conf_dir: Path) -> dict[str, frozenset[int]]:
                 f"cannot read the program file {path}: {error}"
             ) from error
         for section in parser.sections():
-            if not section.startswith("program:"):
+            value = parser[section].get("exitcodes")
+            if not section.startswith("program:") or value is None:
                 continue
-            value = parser[section].get("exitcodes", "0")
             words = value.replace(",", " ").split()
             if not all(word.isdigit() for word in words):
                 raise SurveyPartError(
