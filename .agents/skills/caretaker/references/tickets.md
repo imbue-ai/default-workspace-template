@@ -42,10 +42,12 @@ holder is in a turn.
 - **`PASS`** (`crystallize ...`, `update ...`, `heal ...`, `update-self`,
   `migrate-workspace`, `updating workspace`): held across turns while its worker runs,
   so an idle holder alone means nothing. When `worker_name` is listed, leave
-  it. One listed with a non-empty `archived_at` was stopped by its lead after
-  its pass failed, and the ticket was left open for the user to resume
-  (`.agents/shared/references/lead-proxy/worker-failure.md`): name it once in
-  your summary as waiting on them. When the worker is gone and the holder is
+  it. One listed with a non-empty `archived_at` was stopped on purpose, by its
+  lead after its pass failed
+  (`.agents/shared/references/lead-proxy/worker-failure.md`) or by the user to
+  free memory (the `free-workspace-memory` skill), and the ticket was left open
+  for the user to resume: name it once in your summary as stopped and waiting
+  on them. When the worker is gone and the holder is
   not in a turn, close it, naming the branch the work may still be on:
   `tk close <id> "Its worker <worker_name> is gone; any work it did is on branch mngr/<worker_name>. Closed by the Caretaker."`
   With no `worker_name` (`updating workspace`), close it only when its holder
