@@ -221,13 +221,14 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   measures after each redraw (`noteWindowChromeHeight`), and leaves the stored
   frame as the person or an op left it, so each window of a client, and a
   viewer, draws the page at its own size. A resize that changes the window's
-  height, or a size picked from the size menu (`setWindowFrame`), is the
-  person's own height, drawn as the frame has it, until the page says a new
-  height at the width it said the last one at (its content changed; a new
-  height at a new width is the same content rewrapped) or the shell places the
-  window (`heightsSetByHand`, in memory, so a reload draws the window at its
-  page's height again). A page in any other window, or a message whose height
-  or width is not a positive number, changes nothing.
+  height or un-snaps it (from the height it was drawn at), or a size picked
+  from the size menu (`setWindowFrame`), is the person's own height, drawn as
+  the frame has it, until the page says a new height at the width it said the
+  last one at (its content changed; a new height at a new width is the same
+  content rewrapped) or the shell places the window (`heightsSetByHand`, in
+  memory, so a reload draws the window at its page's height again). A page in
+  any other window, or a message whose height or width is not a positive
+  number, changes nothing.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue

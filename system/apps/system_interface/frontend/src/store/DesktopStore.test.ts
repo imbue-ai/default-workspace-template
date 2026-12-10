@@ -2384,6 +2384,19 @@ describe("a window whose app fits it to its page's height", () => {
     for (const side of ["x", "y", "width", "height"] as const) expect(dropped[side]).toBeCloseTo(carried[side]);
   });
 
+  it("keeps the height a resize that un-snaps it starts from, its width alone changed, until its content changes", async () => {
+    const store = await storeFittedTo(250);
+    store.setWindowState("win-2", "SNAPPED_LEFT");
+    const snapped = drawnRect(store);
+
+    store.beginWindowResize("win-2", "e");
+    store.endWindowResize({ x: 100, y: 0 });
+
+    expect(drawnRect(store)).toEqual({ ...snapped, width: snapped.width + 100 });
+    store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
+    expect(drawnRect(store)).toMatchObject({ y: BACKDROP.height - (300 + CHROME), height: 300 + CHROME });
+  });
+
   it.each<[string, (store: DesktopStore) => Promise<void>, (store: DesktopStore) => Promise<void>]>([
     ["minimized", async (store) => store.minimizeWindow("win-2"), async (store) => store.restoreWindow("win-2")],
     ["maximized", async (store) => store.toggleMaximized("win-2"), async (store) => store.toggleMaximized("win-2")],

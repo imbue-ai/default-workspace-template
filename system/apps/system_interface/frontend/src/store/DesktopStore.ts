@@ -3468,11 +3468,13 @@ export class DesktopStore {
 
   beginWindowResize(windowId: string, edge: ResizeEdge): void {
     const placement = placementOf(this.state.layout, windowId);
-    // Resizing a snapped or maximized window first un-snaps it, at the rectangle it rendered at.
+    // Resizing a snapped or maximized window first un-snaps it, at the rectangle it rendered at, whose height is
+    // the person's own from here: the gesture ends where it draws the window, never at its page's height.
     const startRect = this.renderedRect(placement);
     this.gesture = { kind: "resize", windowId, edge, startRect, currentRect: startRect };
     if (placement.state !== "NORMAL") {
       this.dispatch({ type: "window_frame_set", windowId, frame: frameFromPixels(startRect, this.backdrop) });
+      this.keepHeightSetByHand(windowId);
     } else {
       this.raiseWindow(windowId);
     }
