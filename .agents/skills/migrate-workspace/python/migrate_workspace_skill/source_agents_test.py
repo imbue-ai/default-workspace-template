@@ -12,15 +12,15 @@ def test_is_excluded_agent_excludes_the_source_primary_by_label_or_name() -> Non
 def test_resolve_agent_sessions_maps_history_ids_to_files_in_order() -> None:
     history = "sess-a startup\nsess-b clear\nsess-c compact\n"
     paths = [
-        "/mngr/agents/x/plugin/claude/anthropic/projects/-mngr-code/sess-c.jsonl",
-        "/mngr/agents/x/plugin/claude/anthropic/projects/-mngr-code/sess-a.jsonl",
+        "/home/user/.minds/accounts/a/projects/-home-user-workspace/sess-c.jsonl",
+        "/home/user/.minds/accounts/a/projects/-home-user-workspace/sess-a.jsonl",
     ]
     files, unresolved = source_agents.resolve_agent_sessions(history, paths)
     # History order is preserved so the LAST --adopt is the most recent session,
     # which is the one mngr resumes on startup.
     assert files == (
-        "/mngr/agents/x/plugin/claude/anthropic/projects/-mngr-code/sess-a.jsonl",
-        "/mngr/agents/x/plugin/claude/anthropic/projects/-mngr-code/sess-c.jsonl",
+        "/home/user/.minds/accounts/a/projects/-home-user-workspace/sess-a.jsonl",
+        "/home/user/.minds/accounts/a/projects/-home-user-workspace/sess-c.jsonl",
     )
     assert unresolved == ("sess-b",)
 

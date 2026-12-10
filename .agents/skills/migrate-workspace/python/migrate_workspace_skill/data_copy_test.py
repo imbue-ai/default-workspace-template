@@ -9,7 +9,7 @@ from migrate_workspace_skill import data_copy, migrate_workspace
 def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_root() -> (
     None
 ):
-    current = data_copy.data_rsync_exclude_args("current")
+    current = data_copy.data_rsync_exclude_args()
     assert "--exclude=/.secrets/restic.env" in current
     # The credentials of a setup the source had not finished, and every copy it kept aside.
     assert "--exclude=/.secrets/restic.env.*" in current
@@ -43,10 +43,6 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
     assert not any("skipped-target.json" in flag for flag in current)
     # The sign-in file the migration is supposed to carry is not excluded.
     assert not any("anthropic.env" in flag for flag in current)
-    # A pre-declutter source keeps its secrets under runtime/secrets/.
-    assert "--exclude=/secrets/share_grants.toml" in data_copy.data_rsync_exclude_args(
-        "pre-declutter"
-    )
 
 
 def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlog(
@@ -79,7 +75,7 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         [
             "rsync",
             "-a",
-            *data_copy.data_rsync_exclude_args("current"),
+            *data_copy.data_rsync_exclude_args(),
             f"{source}/",
             f"{destination}/",
         ],
@@ -103,8 +99,6 @@ def test_data_excludes_subcommand_prints_the_flags_for_a_shell_expansion(
             "python3",
             str(Path(migrate_workspace.__file__)),
             "data-excludes",
-            "--layout",
-            "current",
             "--checkpoint-dir",
             str(tmp_path),
         ],
@@ -113,4 +107,4 @@ def test_data_excludes_subcommand_prints_the_flags_for_a_shell_expansion(
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == data_copy.data_rsync_exclude_args("current")
+    assert result.stdout.split() == data_copy.data_rsync_exclude_args()

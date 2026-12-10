@@ -5,14 +5,14 @@ from migrate_workspace_skill import source_ssh
 
 def test_build_ssh_argv_uses_batch_mode_and_the_brokered_key() -> None:
     argv = source_ssh.build_ssh_argv(
-        "127.0.0.1", "root", 2222, "/tmp/mind_key", "git -C /mngr/code status"
+        "127.0.0.1", "root", 2222, "/tmp/mind_key", "git -C /home/user/workspace status"
     )
     assert argv[0] == "ssh"
     assert argv[argv.index("-i") + 1] == "/tmp/mind_key"
     assert argv[argv.index("-p") + 1] == "2222"
     # BatchMode keeps an expired grant from hanging on a password prompt.
     assert "BatchMode=yes" in argv
-    assert argv[-3:] == ["root@127.0.0.1", "--", "git -C /mngr/code status"]
+    assert argv[-3:] == ["root@127.0.0.1", "--", "git -C /home/user/workspace status"]
 
 
 def test_split_file_stream_splits_batched_reads_and_omits_missing_files() -> None:
