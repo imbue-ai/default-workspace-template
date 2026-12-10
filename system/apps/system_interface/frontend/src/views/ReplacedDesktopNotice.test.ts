@@ -25,14 +25,14 @@ describe("ReplacedDesktopNotice", () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it("names the desktop once when the one seeded in its place has the same name", () => {
+  it("names the gone desktop in its title alone, the sentence under it saying only what was set up in its place", () => {
     const root = mountView(() =>
       m(ReplacedDesktopNotice, { replacedDesktopName: "Alice", seededDesktopName: "Alice", onDismiss: vi.fn() }),
     );
-    const text = root.querySelector('[data-replaced-desktop-notice="Alice"] p')?.textContent ?? "";
-    expect(text).toBe(
-      "Your desktop Alice is no longer in this workspace, so a fresh copy of the workspace's first desktop was set " +
-        "up for you.",
+    const card = root.querySelector('[data-replaced-desktop-notice="Alice"]') as HTMLElement;
+    expect(card.textContent).toContain("Your desktop “Alice” is gone");
+    expect(card.querySelector("p")?.textContent).toBe(
+      "A fresh copy of the workspace's first desktop was set up for you in its place.",
     );
   });
 });

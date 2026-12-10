@@ -141,9 +141,11 @@ another app's.
 - `.venv` -- the app's own venv, a link to a directory beside the uv cache
   (`system/scripts/workspace_bare_scripts/venv_links.py`).
 - `src/<package>/__init__.py` -- empty.
-- `src/<package>/runner.py` -- the app, a synchronous Flask starter. What it
-  sets up and the rules its code follows are in
-  `.agents/shared/references/apps/code.md`.
+- `src/<package>/runner.py` -- the app, a synchronous Flask starter. It
+  serves a placeholder page, a health route, and a web app manifest with
+  PNG icons rendered from `icon.svg` (with `resvg-py`), so the app installs
+  to a phone's home screen. What it sets up and the
+  rules its code follows are in `.agents/shared/references/apps/code.md`.
 - `src/<package>/runner_test.py` -- the one test every app starts with: its API
   document at `/api/schema` says what its manifest says and covers every route
   (`.agents/shared/references/apps/api-schema.md`).

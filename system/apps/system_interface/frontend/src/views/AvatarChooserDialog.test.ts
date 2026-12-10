@@ -3,6 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { recordingFailureConnection } from "../testing/failures";
 import { AvatarChooserDialog } from "./AvatarChooserDialog";
 import type { AvatarChooserDialogAttrs } from "./AvatarChooserDialog";
 
@@ -25,7 +26,7 @@ function render(overrides: Partial<AvatarChooserDialogAttrs> = {}): HTMLElement 
       { id: "mine", label: "Mine", source_path: "/tmp/mine.svg" },
     ],
     loadError: null,
-    onReportBug: null,
+    failureConnection: recordingFailureConnection(),
     onRetry: vi.fn(),
     selected: "mine",
     onSelect: vi.fn(),
@@ -88,24 +89,26 @@ describe("AvatarChooserDialog", () => {
     const loading = render({ designs: null });
     expect(loading.querySelector("[role='status']")?.textContent).toBe("Loading designs…");
     expect(loading.querySelector("[data-avatar-source]")).toBeNull();
-    // A list that could not be read says so in place of the grid, its reason behind See details, with a Try again.
+    // A list that could not be read shows the shared failure state in place of the grid: its reason behind See
+    // details, Try again, and the agent its failure owes.
     const onRetry = vi.fn();
+    const failureConnection = recordingFailureConnection();
     const failed = render({
       designs: null,
-      loadError: {
-        message: "Avatar designs couldn't be loaded.",
-        details: "HTTP 500",
-        actions: [],
-        isHelpOwed: false,
-        isBugReportOffered: false,
-      },
+      loadError: { message: "Avatar designs couldn't be loaded. Try again.", details: "HTTP 500", isHelpOwed: true },
+      failureConnection,
       onRetry,
     });
-    expect(failed.querySelector(".avatar-designs-failure-message")?.textContent).toBe(
-      "Avatar designs couldn't be loaded.",
+    const state = failed.querySelector(".avatar-designs-failure.failure-state") as HTMLElement;
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
+      "Avatar designs couldn't be loaded. Try again.",
     );
-    expect(failed.querySelector(".see-details pre")?.textContent).toBe("HTTP 500");
-    (failed.querySelector(".avatar-designs-failure-action") as HTMLButtonElement).click();
+    expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500");
+    expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Try again",
+      "Ask an agent to fix this",
+    ]);
+    (state.querySelector(".failure-state-action") as HTMLButtonElement).click();
     expect(onRetry).toHaveBeenCalledTimes(1);
     unmountViews();
     const onClose = vi.fn();

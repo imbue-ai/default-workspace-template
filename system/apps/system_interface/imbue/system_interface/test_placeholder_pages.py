@@ -20,6 +20,7 @@ from imbue.system_interface.shell.launches import LaunchPostOutcome
 from imbue.system_interface.shell.port_parking import ParkedPageKind
 from imbue.system_interface.shell.port_parking import ParkedPort
 from imbue.system_interface.shell.port_parking import ParkingTarget
+from imbue.system_interface.shell.port_parking import START_BUDGET_SPENT_PAGE_SENTENCE
 from imbue.system_interface.shell.port_parking import could_not_start_request
 from imbue.system_interface.shell.port_parking import parked_page_html
 from imbue.system_interface.shell.testing import identity_headers
@@ -91,7 +92,7 @@ def test_the_not_built_page_asks_an_agent_and_frames_the_main_chat_and_a_termina
         expect(page.locator("#repair-command")).not_to_be_visible()
         ask = page.locator("#ask-agent-button")
         expect(ask).to_have_text("Ask an agent to fix this")
-        see_details = page.get_by_text("See details", exact=True)
+        see_details = page.locator("#repair-details > summary")
         see_details.click()
         expect(page.locator("#repair-command")).to_be_visible()
         # The button asks in the main chat; the command is another way in, and the page says which.
@@ -158,6 +159,37 @@ def test_the_not_built_page_asks_an_agent_and_frames_the_main_chat_and_a_termina
         assert len(terminal_launches) == 1
 
 
+def test_the_not_built_pages_terminal_says_why_it_did_not_open_and_opens_on_try_again(
+    tmp_path: Path, page: Page
+) -> None:
+    """The shell's own reason waits behind "See details" rather than on the line, and Try again asks again."""
+    app, _posts = recovery_shell(tmp_path, [])
+    with serve_app(app) as served:
+        page.set_extra_http_headers(identity_headers(ANONYMOUS_OWNER))
+        refusals = [{"status": 502, "json": {"detail": "the terminal app answered 500"}}]
+
+        def refuse_the_first_terminal_launch(route: Route) -> None:
+            if '"terminal"' in (route.request.post_data or "") and refusals:
+                route.fulfill(**refusals.pop())
+            else:
+                route.continue_()
+
+        page.route("**/api/recovery/launch", refuse_the_first_terminal_launch)
+        page.goto(f"http://shell-z.{_COORDINATE}:{served.port}/")
+        page.locator("#repair-details > summary").click()
+        page.get_by_text("Open this workspace's terminal", exact=True).click()
+        expect(page.locator("#terminal-failure-sentence")).to_have_text(
+            "The workspace's terminal couldn't be opened here. Try again."
+        )
+        expect(page.locator("#terminal-failure-details")).to_be_hidden()
+        expect(page.locator("#terminal-failure-details")).to_have_text("HTTP 502\nthe terminal app answered 500")
+        page.locator("#terminal-try-again").click()
+        expect(page.locator("#terminal")).to_have_attribute(
+            "src", f"http://terminal-x1.{_COORDINATE}:{served.port}/new"
+        )
+        expect(page.locator("#terminal-failure")).to_be_hidden()
+
+
 def test_the_not_built_page_says_there_is_no_terminal_beside_the_command_once_an_ask_failed(
     tmp_path: Path, page: Page
 ) -> None:
@@ -193,7 +225,7 @@ def test_the_desktops_recovery_page_falls_back_to_the_command_and_a_terminal_whe
         # The failure's own details, the command and the terminal wait behind "See details".
         expect(page.locator("#failure-details")).not_to_be_visible()
         expect(page.locator("#repair-command")).not_to_be_visible()
-        see_details = page.get_by_text("See details", exact=True)
+        see_details = page.locator("#repair-details > summary")
         see_details.click()
         expect(page.locator("#failure-details")).to_contain_text("cannot write shell state file")
         expect(page.locator("#repair-command")).to_contain_text("This workspace's desktops couldn't be loaded.")
@@ -271,13 +303,12 @@ def test_a_could_not_start_page_asks_the_shell_that_frames_it_for_an_agent(close
         (asked,) = page.evaluate("window.received")
         assert asked["type"] == "shell:ask-agent"
         assert asked["text"] == could_not_start_request("Docs", "docs")
-        # The page shows the answer itself, so the shell is told not to toast it too.
-        assert asked["showsOutcome"] is True
         # The button says the ask is out and takes no second press until the shell answers this request.
         expect(ask).to_have_text("Asking an agent…")
         expect(ask).to_be_disabled()
         page.evaluate(_ANSWER_FRAMED_PAGE, {"requestId": "some-other-request", "isOpened": True})
         expect(ask).to_be_disabled()
+        # A refused ask is the shell's to toast: the page gives the button back and draws nothing of it.
         page.evaluate(
             _ANSWER_FRAMED_PAGE,
             {
@@ -288,61 +319,19 @@ def test_a_could_not_start_page_asks_the_shell_that_frames_it_for_an_agent(close
         )
         expect(ask).to_have_text("Ask an agent to look at it")
         expect(ask).to_be_enabled()
-        expect(framed.locator("#ask-agent-failure")).to_have_text("Chat couldn't open that.")
-        framed.get_by_text("See details", exact=True).click()
-        expect(framed.locator("#ask-agent-failure-details")).to_have_text("HTTP 500\nboom")
-        # The refused ask owes help, so the page offers the same request as a draft for the person to send.
-        draft = framed.get_by_role("button", name="Draft it in a chat")
-        expect(draft).to_be_visible()
-        draft.click()
-        page.wait_for_function("window.received.some((message) => message.delivery === 'draft')")
-        (drafted,) = page.evaluate("window.received.filter((message) => message.delivery === 'draft')")
-        assert drafted["type"] == "shell:ask-agent" and drafted["text"] == asked["text"]
-        assert drafted["showsOutcome"] is True
-        # The shell can open a bug report, so the page offers one beside the draft, carrying the failure.
-        report = framed.get_by_role("button", name="Report a bug")
-        expect(report).to_be_visible()
-        report.click()
-        page.wait_for_function("window.received.some((message) => message.type === 'shell:report-bug')")
-        reported = page.evaluate("window.received.filter((message) => message.type === 'shell:report-bug')")
-        assert reported == [
-            {"type": "shell:report-bug", "message": "Chat couldn't open that.", "details": "HTTP 500\nboom"}
-        ]
-        # The shell greeting the page again to say it can no longer open one takes the offer away.
-        page.evaluate(
-            "document.getElementById('app').contentWindow.postMessage("
-            "{ type: 'shell:handshake', windowId: 'w', shellId: 'shell-1', canReportBug: false }, '*')"
-        )
-        expect(report).to_be_hidden()
-        page.evaluate(_GREET_FRAMED_PAGE, "shell-1")
-        expect(report).to_be_visible()
+        expect(framed.get_by_text("Chat couldn't open that.")).to_have_count(0)
+        expect(framed.get_by_role("button", name="Report a bug")).to_have_count(0)
+        expect(framed.get_by_role("button", name="Draft it in a chat")).to_have_count(0)
 
-        # The same shell greeting the page again (a window moved, Imbue Studio said it opens help) leaves the ask out.
+        # The same shell greeting the page again (a window moved) leaves an ask out; a restarted shell gives it back.
         ask.click()
-        expect(framed.locator("#ask-agent-failure")).to_be_hidden()
-        expect(report).to_be_hidden()
-        expect(draft).to_be_hidden()
-        asks = (
-            "window.received.filter((message) => message.type === 'shell:ask-agent' && message.delivery !== 'draft')"
-        )
-        page.wait_for_function(f"{asks}.length === 2")
-        second = page.evaluate(f"{asks}[1]")
+        page.wait_for_function("window.received.length === 2")
         page.evaluate(_GREET_FRAMED_PAGE, "shell-1")
         page.wait_for_timeout(300)
         expect(ask).to_be_disabled()
-        expect(ask).to_have_text("Asking an agent…")
-        # A greeting from a restarted shell settles it as not answered; the old shell's answer, if it still comes,
-        # replaces that.
         page.evaluate(_GREET_FRAMED_PAGE, "shell-2")
         expect(ask).to_be_enabled()
-        expect(framed.locator("#ask-agent-failure")).to_have_text(
-            "The workspace didn't answer. This may not have gone through."
-        )
-        # Not answered owes no help: trying again is the whole remedy.
-        expect(report).to_be_hidden()
-        expect(draft).to_be_hidden()
-        page.evaluate(_ANSWER_FRAMED_PAGE, {"requestId": second["requestId"], "isOpened": True})
-        expect(framed.locator("#ask-agent-failure")).to_be_hidden()
+        expect(ask).to_have_text("Ask an agent to look at it")
     finally:
         parked.release()
 
@@ -354,13 +343,7 @@ def test_a_page_whose_wake_budget_is_spent_offers_the_agent_and_no_try_again(clo
     try:
         framed = _framed_by_a_stand_in_shell(page, closed_port)
         expect(framed.get_by_role("heading")).to_have_text("Docs couldn't start.")
-        expect(
-            framed.get_by_text(
-                "Docs failed to start several times in the last few minutes, so it wasn't started again. "
-                "Try again in a few minutes.",
-                exact=True,
-            )
-        ).to_be_visible()
+        expect(framed.get_by_text(START_BUDGET_SPENT_PAGE_SENTENCE, exact=True)).to_be_visible()
         expect(framed.get_by_role("button", name="Try again", exact=True)).to_have_count(0)
 
         ask = framed.get_by_role("button", name="Ask an agent to look at it")
@@ -371,17 +354,5 @@ def test_a_page_whose_wake_budget_is_spent_offers_the_agent_and_no_try_again(clo
         (asked,) = page.evaluate("window.received")
         assert asked["type"] == "shell:ask-agent"
         assert asked["text"] == could_not_start_request("Docs", "docs")
-        page.evaluate(
-            _ANSWER_FRAMED_PAGE,
-            {
-                "requestId": asked["requestId"],
-                "isOpened": False,
-                "failure": {"message": "Chat couldn't open that.", "details": "HTTP 500\nboom", "isHelpOwed": True},
-            },
-        )
-        expect(framed.locator("#ask-agent-failure")).to_have_text("Chat couldn't open that.")
-        expect(framed.get_by_role("button", name="Report a bug")).to_be_visible()
-        framed.get_by_text("See details", exact=True).click()
-        expect(framed.locator("#ask-agent-failure-details")).to_have_text("HTTP 500\nboom")
     finally:
         parked.release()

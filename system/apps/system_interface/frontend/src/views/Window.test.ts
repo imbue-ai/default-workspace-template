@@ -3,6 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { recordingFailureConnection } from "../testing/failures";
 import { appRecord, windowRecord } from "../testing/records";
 import { Window } from "./Window";
 import type { WindowAttrs } from "./Window";
@@ -27,7 +28,7 @@ function render(overrides: Partial<WindowAttrs> = {}): HTMLElement {
     sizeMenuTrigger: {},
     isShielded: false,
     stopped: null,
-    onReportBug: null,
+    failureConnection: recordingFailureConnection(),
     gone: null,
     immersive: null,
     onRaise: vi.fn(),
@@ -216,27 +217,27 @@ describe("Window", () => {
     expect(unlocked.querySelector("[data-fullscreen-hint]")?.textContent).toBe("Immersive, without the keyboard lock");
   });
 
-  it("shows what the caller says of a stopped app in place of its page, with the next step's button", () => {
-    const askAgent = vi.fn();
+  it("shows the shared failure state saying a stopped app isn't running, its remedy the agent asked to start it", async () => {
+    const failureConnection = recordingFailureConnection();
     const element = render({
       app: appRecord("docs", { is_running: false, program: "" }),
       stopped: {
-        message: "Docs isn't running.",
-        details: null,
-        actions: [{ label: "Ask an agent to start it", run: askAgent }],
-        isHelpOwed: true,
-        isBugReportOffered: false,
+        failure: { message: "Docs isn't running.", details: null, isHelpOwed: true },
+        request: { whatFailed: "Docs isn't running.", details: null, instruction: "Start it again." },
+        askLabel: "Ask an agent to start it",
       },
-      // The agent is the remedy: no Report a bug is drawn beside it, though one could be opened.
-      onReportBug: vi.fn(),
+      failureConnection,
     });
-    const placeholder = element.querySelector("[data-stopped-app]") as HTMLElement;
-    expect(placeholder.querySelector(".stopped-app-notice-message")?.textContent).toBe("Docs isn't running.");
-    expect([...placeholder.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
-      "Ask an agent to start it",
+    const state = element.querySelector("[data-stopped-app] .failure-state") as HTMLElement;
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("Docs isn't running.");
+    // The agent is the remedy: no Report a bug is drawn beside it.
+    const buttons = [...state.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Ask an agent to start it"]);
+    buttons[0].click();
+    await Promise.resolve();
+    expect(failureConnection.asks).toEqual([
+      "Imbue Studio showed the user this failure: Docs isn't running.\n\nStart it again.",
     ]);
-    (placeholder.querySelector("button") as HTMLButtonElement).click();
-    expect(askAgent).toHaveBeenCalledTimes(1);
     unmountViews();
     // A stopped app the shell wakes on a request keeps its page: the parker answers it.
     expect(
@@ -244,70 +245,45 @@ describe("Window", () => {
     ).toBeNull();
   });
 
-  it("draws a pending button as its pending label, taking no press, until it settles", () => {
-    let isPending = true;
-    const askAgent = vi.fn();
-    const element = render({
-      app: appRecord("docs", { is_running: false, program: "" }),
-      stopped: {
-        message: "Docs isn't running.",
-        details: null,
-        actions: [
-          {
-            label: "Ask an agent to start it",
-            run: askAgent,
-            pending: { isPending: () => isPending, label: "Asking an agent…" },
-          },
-        ],
-        isHelpOwed: true,
-        isBugReportOffered: false,
-      },
-    });
-    const button = (): HTMLButtonElement => element.querySelector("[data-stopped-app] button") as HTMLButtonElement;
-    expect(button().textContent).toBe("Asking an agent…");
-    expect(button().disabled).toBe(true);
-    button().click();
-    expect(askAgent).not.toHaveBeenCalled();
-    isPending = false;
-    m.redraw.sync();
-    expect(button().textContent).toBe("Ask an agent to start it");
-    expect(button().disabled).toBe(false);
-  });
-
   it("offers Report a bug about a stopped app no agent can be asked about, decided as it draws", () => {
-    const stopped = {
-      message: "Chat is not running right now.",
-      details: null,
-      actions: [],
-      isHelpOwed: true,
-      isBugReportOffered: true,
-    };
-    const chat = appRecord("chat", { is_running: false });
-    expect(render({ app: chat, stopped }).querySelector("[data-stopped-app] button")).toBeNull();
-    unmountViews();
+    const stopped = { failure: { message: "Chat is not running right now.", details: null, isHelpOwed: true } };
     const reportBug = vi.fn();
-    const button = render({ app: chat, stopped, onReportBug: reportBug }).querySelector(
-      "[data-stopped-app] button",
-    ) as HTMLButtonElement;
+    let canReportBug = false;
+    const failureConnection = {
+      hasShell: () => false,
+      askAgent: vi.fn(),
+      canReportBug: () => canReportBug,
+      reportBug,
+    };
+    const element = render({ app: appRecord("chat", { is_running: false }), stopped, failureConnection });
+    expect(element.querySelector("[data-stopped-app] button")).toBeNull();
+    canReportBug = true;
+    m.redraw.sync();
+    const button = element.querySelector("[data-stopped-app] button") as HTMLButtonElement;
     expect(button.textContent).toBe("Report a bug");
     button.click();
-    expect(reportBug).toHaveBeenCalledWith({ message: stopped.message, details: null });
+    expect(reportBug).toHaveBeenCalledWith({ message: stopped.failure.message, details: null });
   });
 
-  it("shows a window's app couldn't be found in place of its page, with its buttons, and drops Refresh", () => {
+  it("shows the shared failure state in place of the page of an app that couldn't be found, and drops Refresh", async () => {
     const onClose = vi.fn();
+    const failureConnection = recordingFailureConnection();
     const gone = {
       message: "This app couldn't be found in this workspace.",
-      details: null,
+      details: 'The window shows the app registered as "docs", which the workspace\'s app list does not have.',
       isHelpOwed: true,
-      isBugReportOffered: false,
-      actions: [{ label: "Close window", run: onClose }],
     };
-    const element = render({ app: undefined, gone });
-    const placeholder = element.querySelector("[data-gone-app]") as HTMLElement;
-    expect(placeholder.querySelector(".gone-app-notice-message")?.textContent).toBe(gone.message);
-    (placeholder.querySelector("button") as HTMLButtonElement).click();
+    const element = render({ app: undefined, gone, onClose, failureConnection });
+    const state = element.querySelector("[data-gone-app] .failure-state") as HTMLElement;
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe(gone.message);
+    expect(state.querySelector(".see-details pre")?.textContent).toBe(gone.details);
+    const buttons = [...state.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Close window", "Ask an agent to fix this"]);
+    buttons[0].click();
     expect(onClose).toHaveBeenCalledTimes(1);
+    buttons[1].click();
+    await Promise.resolve();
+    expect(failureConnection.asks[0]).toContain(gone.message);
     const controls = [...element.querySelectorAll("[data-window-control]")].map((control) =>
       control.getAttribute("data-window-control"),
     );

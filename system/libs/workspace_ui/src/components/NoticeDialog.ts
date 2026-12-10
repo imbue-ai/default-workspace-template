@@ -106,7 +106,7 @@ export function makeNoticeDialog(): m.Component<NoticeDialogAttrs> {
             .map((line) => m("p", { class: NOTICE_BODY_CLASS }, line)),
           nonEmptyString(details) === null
             ? null
-            : m("div", { class: "notice-details mb-4 text-secondary" }, m(SeeDetails, { details })),
+            : m("div", { class: "notice-details mb-4" }, m(SeeDetails, { details })),
           vnode.children,
         ],
       );

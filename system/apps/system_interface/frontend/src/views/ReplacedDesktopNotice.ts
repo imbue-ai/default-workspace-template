@@ -1,7 +1,8 @@
 /**
  * The notice a visiting user sees when the desktop the shell had made for them is no longer among the workspace's
  * desktops, so a fresh one was seeded for them at arrival (plan section 3.10). It names no cause: the desktop may have
- * been deleted, or lost with every other when the workspace's desktops could not be read. Dismissed with one button.
+ * been deleted, or lost with every other when the workspace's desktops could not be read. Its title names the gone
+ * desktop, and its sentence only what was set up in its place. Dismissed with one button.
  */
 
 import m from "mithril";
@@ -24,7 +25,7 @@ export const ReplacedDesktopNotice: m.Component<ReplacedDesktopNoticeAttrs> = {
       {
         onDismiss: attrs.onDismiss,
         onEscape: attrs.onDismiss,
-        title: "Your desktop is gone",
+        title: `Your desktop “${attrs.replacedDesktopName}” is gone`,
         card: { "data-replaced-desktop-notice": attrs.replacedDesktopName },
         actions: m(Button, { variant: "primary", extra: "replaced-desktop-dismiss", onclick: attrs.onDismiss }, "OK"),
       },
@@ -32,15 +33,9 @@ export const ReplacedDesktopNotice: m.Component<ReplacedDesktopNoticeAttrs> = {
         "p",
         { class: MODAL_MESSAGE_CLASS },
         attrs.seededDesktopName === attrs.replacedDesktopName
-          ? [
-              "Your desktop ",
-              m("strong", attrs.replacedDesktopName),
-              " is no longer in this workspace, so a fresh copy of the workspace's first desktop was set up for you.",
-            ]
+          ? "A fresh copy of the workspace's first desktop was set up for you in its place."
           : [
-              "Your desktop ",
-              m("strong", attrs.replacedDesktopName),
-              " is no longer in this workspace, so a fresh one, ",
+              "A fresh one, ",
               m("strong", attrs.seededDesktopName),
               ", was set up for you from the workspace's first desktop.",
             ],

@@ -6,7 +6,7 @@ import GuacamoleKeyboard from "@imbue/workspace-ui/src/guacamole_keyboard.js";
 import type { KeySink } from "./modifier_latch";
 import type { NekoSocket } from "./neko_socket";
 import { IDENTITY_TRANSFORM, screenPointFromClient } from "./view_transform";
-import type { Point, Size, ViewTransform } from "./view_transform";
+import type { Point, Size, VerticalAnchor, ViewTransform } from "./view_transform";
 
 const MOVE_COALESCE_MS = 16;
 const WHEEL_STEP_PX = 53;
@@ -48,8 +48,9 @@ export function screenPointFromStage(
   stageRect: DOMRect,
   screen: ScreenGeometry,
   transform: ViewTransform = IDENTITY_TRANSFORM,
+  anchor: VerticalAnchor = "center",
 ): Point | null {
-  return screenPointFromClient(clientX, clientY, stageRect, screen, transform);
+  return screenPointFromClient(clientX, clientY, stageRect, screen, transform, anchor);
 }
 
 export class InputRelay implements KeySink {
@@ -68,6 +69,8 @@ export class InputRelay implements KeySink {
   screen: ScreenGeometry = { width: 0, height: 0 };
   /** The phone's zoom and pan over the video; identity elsewhere. */
   viewTransform: () => ViewTransform = () => IDENTITY_TRANSFORM;
+  /** Where the fitted video sits in the stage (``view_transform.ts``): the top in a sign-in frame. */
+  anchor: VerticalAnchor = "center";
 
   /** Where the keys land: a hidden text input inside the stage. A browser extension that binds letters as commands
    *  (Vimium and its kin) stands down for an editable element and for nothing else, so keys typed at the stage
@@ -82,7 +85,7 @@ export class InputRelay implements KeySink {
     private readonly onInput: () => void = () => undefined,
   ) {
     this.keySink.type = "text";
-    this.keySink.className = "screen-key-sink";
+    this.keySink.className = "screen-key-sink pointer-events-none absolute top-0 left-0 size-px opacity-0";
     this.keySink.tabIndex = -1;
     this.keySink.setAttribute("aria-hidden", "true");
     this.keySink.autocapitalize = "off";
@@ -297,6 +300,7 @@ export class InputRelay implements KeySink {
       this.stage.getBoundingClientRect(),
       this.screen,
       this.viewTransform(),
+      this.anchor,
     );
   }
 

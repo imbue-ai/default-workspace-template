@@ -627,6 +627,38 @@
         "title": "ChatMessageRequest",
         "type": "object"
       },
+      "CloudConnectionsRequest": {
+        "additionalProperties": false,
+        "description": "Whether the workspace's agents are to load their provider accounts' cloud connections.",
+        "properties": {
+          "is_enabled": {
+            "description": "True to turn the workspace's cloud connections on; False to turn them off, after which no permission request offers them",
+            "title": "Is Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_enabled"
+        ],
+        "title": "CloudConnectionsRequest",
+        "type": "object"
+      },
+      "CloudConnectionsResponse": {
+        "additionalProperties": false,
+        "description": "The workspace's cloud connections setting, as it stands.",
+        "properties": {
+          "is_enabled": {
+            "description": "Whether agents load their provider account's cloud connections as they start",
+            "title": "Is Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_enabled"
+        ],
+        "title": "CloudConnectionsResponse",
+        "type": "object"
+      },
       "ErrorResponse": {
         "additionalProperties": false,
         "description": "What every route answers on a refusal or a failure: one line saying what went wrong, and, when the route wrote\nthem, the sentence a workspace frontend shows a person in its place and the kind of refusal it was.",
@@ -812,6 +844,12 @@
           "grants": {
             "$ref": "#/components/schemas/GrantsDocumentModel",
             "description": "The stored document"
+          },
+          "grants_revision": {
+            "default": "",
+            "description": "The revision of the grants as stored by this save",
+            "title": "Grants Revision",
+            "type": "string"
           }
         },
         "required": [
@@ -963,6 +1001,85 @@
         "title": "InvalidGrantsError",
         "type": "object"
       },
+      "MovedGrantsError": {
+        "additionalProperties": false,
+        "description": "A save refused because the grants changed after the read it was built on: nothing was written, and the\ngrants as they now stand are answered, for the caller to make its change to and save again.",
+        "properties": {
+          "code": {
+            "description": "An upper-case code naming the refusal or failure, for a caller that acts on it",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, in words for the caller",
+            "title": "Detail",
+            "type": "string"
+          },
+          "grants": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantsDocumentModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The grants document as stored now; null when there is no grants file, or it holds something else"
+          },
+          "grants_revision": {
+            "description": "The revision of the grants as stored now",
+            "title": "Grants Revision",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The refusal's kind, for a frontend that offers different controls per kind",
+            "title": "Kind"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the refusal is ordinary operation that user_facing_message fully explains, so nothing is broken and the person is owed no help beyond that sentence",
+            "title": "Routine"
+          },
+          "user_facing_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A sentence written for the person using the workspace, shown as written in place of detail",
+            "title": "User Facing Message"
+          }
+        },
+        "required": [
+          "detail",
+          "code",
+          "grants",
+          "grants_revision"
+        ],
+        "title": "MovedGrantsError",
+        "type": "object"
+      },
       "OwnStorage": {
         "additionalProperties": false,
         "description": "Storage of the user's own.",
@@ -1025,6 +1142,19 @@
         "additionalProperties": false,
         "description": "The grants to store, whole, with what the client knows of each granted account.",
         "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The 'grants_revision' of the sharing state this document was built on. The save is refused with GRANTS_MOVED when the grants have changed since. Left out, or null, the document replaces whatever is stored",
+            "title": "Expected Revision"
+          },
           "grants": {
             "$ref": "#/components/schemas/GrantsDocumentModel",
             "description": "The whole grants document"
@@ -1096,6 +1226,12 @@
           "grants_error": {
             "description": "'UNREADABLE' when the grants file is there and cannot be read; '' otherwise",
             "title": "Grants Error",
+            "type": "string"
+          },
+          "grants_revision": {
+            "default": "",
+            "description": "A revision of the grants, which moves whenever any writer changes them; '' when there is no grants file. A save names it to be refused where the grants have changed since this read",
+            "title": "Grants Revision",
             "type": "string"
           },
           "is_shared": {
@@ -2398,7 +2534,7 @@
     }
   },
   "info": {
-    "description": "The state a workspace owns, read and changed over HTTP by a client outside it: its sharing grants, its profile snapshot and timezone, its backup configuration, its updates, its suggestion switches, its apps and its wallpaper.",
+    "description": "The state a workspace owns, read and changed over HTTP by a client outside it: its sharing grants, its profile snapshot and timezone, its backup configuration, its updates, its suggestion switches, whether its agents load their accounts' cloud connections, its apps and its wallpaper.",
     "title": "Workspace routes",
     "version": "1"
   },
@@ -3317,6 +3453,194 @@
         "x-workspace-operation": "chats.message.send"
       }
     },
+    "/api/workspace/cloud-connections": {
+      "get": {
+        "description": "Whether the workspace's agents load their provider accounts' cloud connections: the third-party services\nconnected on the provider's own side, which reach a service without the permissions granted in the workspace.\n\nFor the owner alone: anyone else is refused with 403 OWNER_ONLY. The setting is held\nby one of the workspace's apps, and the read is passed to it. When that app is not running or does not answer,\nthe answer is 503 CLOUD_CONNECTIONS_UNAVAILABLE, and asking again later is right. When no app of the workspace\nholds a setting that can be read here, which is an app from before it could, the answer is 501\nCLOUD_CONNECTIONS_UNSUPPORTED.",
+        "operationId": "get_api_workspace_cloud-connections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudConnectionsResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Whether the workspace's agents load their provider accounts' cloud connections: the third-party services connected on the provider's own side, which reach a service without the permissions granted in the workspace.",
+        "x-workspace-operation": "cloud_connections.read"
+      },
+      "put": {
+        "description": "Turn the workspace's cloud connections on or off, and answer the setting as it then stands.\n\nEither holds for every agent that starts from then on; no agent is restarted, so one that is running keeps what\nit started with until it next starts. Turned off, no permission request offers the connections. For the owner\nalone, and passed to the app that holds the setting, so it is refused as the read is: 403 OWNER_ONLY, 503\nCLOUD_CONNECTIONS_UNAVAILABLE, or 501 CLOUD_CONNECTIONS_UNSUPPORTED.",
+        "operationId": "put_api_workspace_cloud-connections",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudConnectionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudConnectionsResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn the workspace's cloud connections on or off, and answer the setting as it then stands.",
+        "x-workspace-operation": "cloud_connections.write"
+      }
+    },
     "/api/workspace/profile": {
       "put": {
         "description": "Write the profile snapshot a client materialized from the workspace's account, as it is.\n\nA snapshot of a format newer than this template knows is written all the same. One that equals the stored\nsnapshot apart from when it was written leaves the file alone and answers ``is_written`` false, so a client\nthat sends the snapshot whenever it opens the workspace announces no change that did not happen. The shell\ntells its pages when the keybindings in it change.",
@@ -3469,7 +3793,7 @@
     },
     "/api/workspace/sharing/grants": {
       "put": {
-        "description": "Replace the grants, and the identities beside them, and answer the document as stored.\n\nThe document's shape is checked (an entry is empty, repeated, or not an email address or a domain), never who\nan account may share with, which is the caller's to decide. The value of an entry the stored document already\nholds is not checked. A document refused changes no file.",
+        "description": "Replace the grants, and the identities beside them, and answer the document as stored.\n\nThe document's shape is checked (an entry is empty, repeated, or not an email address or a domain), never who\nan account may share with, which is the caller's to decide. The value of an entry the stored document already\nholds is not checked. A document refused changes no file.\n\nA request that names the revision its document was built on is refused, with the grants as they now stand,\nwhen another writer has changed them since: the caller makes its change to those and saves again.",
         "operationId": "put_api_workspace_sharing_grants",
         "requestBody": {
           "content": {
@@ -3523,7 +3847,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/MovedGrantsError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkspaceRouteError"
+                    }
+                  ]
                 }
               }
             },

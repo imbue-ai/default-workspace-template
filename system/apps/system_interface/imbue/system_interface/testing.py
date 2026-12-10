@@ -325,7 +325,8 @@ def build_test_state(
         roster_watch=RosterWatch(watched_paths=(), announce=roster_announcer.announce),
         workspace_name=workspace_name,
         backup_lease_path=state_directory / "backup-operation.lease",
-        backup_exports=BackupExports(scratch_root=state_directory / "backup-export"),
+        # The scratch root is under the temp root, which in a workspace has less free space than an export needs.
+        backup_exports=BackupExports(scratch_root=state_directory / "backup-export", needed_free_bytes=1),
     )
 
 

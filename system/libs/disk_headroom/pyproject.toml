@@ -10,6 +10,7 @@ dependencies = [
 
 [project.scripts]
 disk-headroom = "disk_headroom.cli:main"
+disk-ballast = "disk_headroom.ballast:main"
 
 [build-system]
 requires = ["hatchling"]

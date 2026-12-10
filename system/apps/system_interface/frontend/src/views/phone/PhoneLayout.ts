@@ -24,13 +24,12 @@ import {
   startSheetRows,
   windowsSheetRows,
 } from "../../reducers/phone";
-import type { FailureNotice } from "../../model/failures";
 import type { ShownMountPolicy } from "../../pages/livePages";
 import type { DesktopStore } from "../../store/DesktopStore";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { UpdateNoticeBanner } from "../UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "../UpdateStalenessBanner";
-import { BootFailureNotice, bootSpinner } from "../FailureLine";
+import { bootNotice, bootSpinner } from "../BootNotice";
 import { windowPlaceholder } from "../Window";
 import { isAppShareable, MENU_MIN_WIDTH, openShareSettings, phoneWindowMenuRows } from "../WindowMenu";
 import { HomeGrid } from "./HomeGrid";
@@ -63,8 +62,6 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
   let windowQuery = "";
   let startQuery = "";
   let startHighlight: number | null = null;
-  // Why the last row the start sheet ran failed, shown under its field until the text changes or the sheet closes.
-  let startFailure: FailureNotice | null = null;
   let root: HTMLElement | null = null;
   let isKeyboardUp = false;
   const menu = createMenu({
@@ -139,32 +136,28 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     return defaultHighlightIndex(rows);
   }
 
-  /** Run a start-sheet row: the sheet closes first, whatever the row does. Its field keeps the text until the row
-   *  has run, and a row that failed opens the sheet again with the failure under the field. */
+  /** Run a start-sheet row: the sheet closes first, whatever the row does, and a row that failed is toasted. A
+   *  free-text row's text stays for the sheet's next opening until the shell has taken it; any other row clears
+   *  it first. */
   function runStartRow(store: DesktopStore, row: LauncherRow): void {
     store.openPhoneSheet(null);
     startHighlight = null;
-    startFailure = null;
-    const text = startQuery;
-    const report = (failure: FailureNotice): void => {
-      startFailure = failure;
-      store.openPhoneSheet("start");
-    };
-    const clearIfUnchanged = (isRun: boolean): void => {
-      if (!isRun || startQuery !== text) return;
-      startQuery = "";
-      m.redraw();
-    };
+    if (row.kind === "text") {
+      const text = startQuery;
+      void store.sendStartSheetText(row.app.name, row.launchPath.id, row.text).then((isSent) => {
+        if (!isSent || startQuery !== text) return;
+        startQuery = "";
+        m.redraw();
+      });
+      return;
+    }
+    startQuery = "";
     switch (row.kind) {
       case "launch":
-        void store.runLaunchRow(row.app.name, row.launchPath.id, report).then(clearIfUnchanged);
+        void store.runLaunchRow(row.app.name, row.launchPath.id);
         return;
       case "window":
-        startQuery = "";
         store.showOnPhone({ kind: "window", windowId: row.window.id });
-        return;
-      case "text":
-        void store.runFreeText(row.app.name, row.launchPath.id, row.text, report).then(clearIfUnchanged);
         return;
     }
   }
@@ -201,7 +194,6 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
           onQuery: (query) => {
             startQuery = query;
             startHighlight = null;
-            startFailure = null;
           },
           onRun: (row) => runStartRow(store, row),
           onHighlight: (index) => {
@@ -212,12 +204,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
             const index = startHighlightIndex(rows);
             if (index >= 0) runStartRow(store, rows[index]);
           },
-          onDismiss: () => {
-            startFailure = null;
-            store.openPhoneSheet(null);
-          },
-          failure: startFailure,
-          onReportBug: store.reportBugAction(),
+          onDismiss: () => store.openPhoneSheet(null),
         });
       }
     }
@@ -257,7 +244,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
         {
           "data-phone-layout": "",
           class:
-            "app-layout phone-layout fixed inset-x-0 top-0 flex h-dvh flex-col overflow-clip bg-page " +
+            "app-layout phone-layout fixed inset-x-0 top-0 flex h-svh flex-col overflow-clip bg-surface " +
             "pt-[env(safe-area-inset-top)]",
         },
         [
@@ -283,8 +270,8 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                     { class: "absolute inset-0" },
                     windowPlaceholder(
                       "stopped-app",
-                      store.stoppedNotice(shownApp, shownWindow.id),
-                      store.reportBugAction(),
+                      store.stoppedFailureState(shownApp),
+                      store.windowFailureConnection(shownWindow.id),
                     ),
                   )
                 : null,
@@ -294,19 +281,25 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                     { class: "absolute inset-0" },
                     windowPlaceholder(
                       "gone-app",
-                      store.goneAppNotice(shownWindow.app, () => void store.closeOrMinimizeWindow(shownWindow.id)),
-                      store.reportBugAction(),
+                      {
+                        failure: store.goneAppFailure(shownWindow.app),
+                        action: {
+                          label: "Close window",
+                          onclick: () => void store.closeOrMinimizeWindow(shownWindow.id),
+                        },
+                      },
+                      store.windowFailureConnection(shownWindow.id),
                     ),
                   )
                 : null,
               bootFailure !== null
                 ? m(
                     "div",
-                    { class: "absolute inset-0 flex items-center justify-center" },
-                    m(BootFailureNotice, { failure: bootFailure, onReportBug: store.reportBugAction() }),
+                    { class: "absolute inset-0 flex items-center justify-center bg-surface" },
+                    bootNotice(bootFailure, store.failureConnection),
                   )
                 : !store.hasBootAnswered()
-                  ? m("div", { class: "absolute inset-0 flex items-center justify-center bg-page" }, bootSpinner())
+                  ? m("div", { class: "absolute inset-0 flex items-center justify-center bg-surface" }, bootSpinner())
                   : null,
               isHome
                 ? m(HomeGrid, {
@@ -335,9 +328,8 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                   if (shownWindow !== null) openMenuAt({ kind: "window", windowId: shownWindow.id }, target);
                 },
                 onNew: () => {
-                  startQuery = "";
+                  // The text of a send that did not go through waits in the field, to be sent again.
                   startHighlight = null;
-                  startFailure = null;
                   store.openPhoneSheet("start");
                 },
                 thresholdPx,

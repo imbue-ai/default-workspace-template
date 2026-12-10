@@ -8,7 +8,7 @@
 import m from "mithril";
 import { findWindow } from "../reducers/desktopState";
 import type { DesktopStore } from "../store/DesktopStore";
-import { BootFailureNotice, bootSpinner } from "./FailureLine";
+import { bootNotice, bootSpinner } from "./BootNotice";
 
 export interface SoloViewAttrs {
   readonly store: DesktopStore;
@@ -40,7 +40,7 @@ export const SoloView: m.Component<SoloViewAttrs> = {
           ? m(
               "div",
               { class: "flex h-full items-center justify-center" },
-              m(BootFailureNotice, { failure: bootFailure, onReportBug: store.reportBugAction() }),
+              bootNotice(bootFailure, store.failureConnection),
             )
           : !store.hasBootAnswered()
             ? m("div", { class: "flex h-full items-center justify-center" }, bootSpinner())
@@ -50,7 +50,7 @@ export const SoloView: m.Component<SoloViewAttrs> = {
                   "div",
                   {
                     "data-solo-window-gone": "",
-                    class: "flex h-full items-center justify-center text-(length:--font-size-row) text-faint",
+                    class: "flex h-full items-center justify-center type-body text-content-subtlest",
                   },
                   "This window is no longer open.",
                 ),

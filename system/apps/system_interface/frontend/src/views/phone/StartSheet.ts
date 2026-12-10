@@ -6,11 +6,11 @@
  */
 
 import m from "mithril";
-import type { FailureNotice } from "../../model/failures";
+import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
+import { MODAL_TITLE_CLASS } from "@imbue/workspace-ui/src/components/Modal";
 import type { LauncherMenuRows, LauncherRow } from "../../reducers/launcherRows";
 import { LAUNCHER_PLACEHOLDER, isLineBreakChord } from "../LauncherField";
-import type { ReportBug } from "../FailureLine";
-import { LauncherSections, launcherFailureLine } from "../LauncherMenu";
+import { LauncherSections } from "../LauncherMenu";
 import { Sheet } from "./Sheet";
 
 export const START_SHEET_TITLE = "Open something";
@@ -24,41 +24,22 @@ export interface StartSheetAttrs {
   readonly onHighlight: (index: number) => void;
   readonly onRunHighlight: () => void;
   readonly onDismiss: () => void;
-  /** Why the last row the sheet ran failed, shown under its field, which still holds its text. */
-  readonly failure: FailureNotice | null;
-  /** Report a bug about that failure where it offers one; null where no bug report can be opened. */
-  readonly onReportBug: ReportBug;
 }
 
 export const StartSheet: m.Component<StartSheetAttrs> = {
   view(vnode) {
-    const {
-      menu,
-      highlightIndex,
-      query,
-      onQuery,
-      onRun,
-      onHighlight,
-      onRunHighlight,
-      onDismiss,
-      failure,
-      onReportBug,
-    } = vnode.attrs;
+    const { menu, highlightIndex, query, onQuery, onRun, onHighlight, onRunHighlight, onDismiss } = vnode.attrs;
     return m(
       Sheet,
       {
         name: "start",
         onDismiss,
-        head: m("h2", { class: "m-0 px-4 pt-1.5 pb-2.5 text-lg font-bold text-primary" }, START_SHEET_TITLE),
+        head: m("h2", { class: `${MODAL_TITLE_CLASS} px-4 pt-1.5 pb-2.5` }, START_SHEET_TITLE),
       },
       [
         m(
           "div",
-          {
-            class:
-              "mx-3 mb-1.5 flex min-h-11 shrink-0 items-center rounded-xl border border-strong bg-surface px-3 " +
-              "focus-within:border-accent",
-          },
+          { class: fieldShellClass({ touch: true, multiline: true, extra: "mx-3 mb-1.5 shrink-0" }) },
           m("textarea", {
             "data-phone-start-field": "",
             rows: 1,
@@ -66,9 +47,7 @@ export const StartSheet: m.Component<StartSheetAttrs> = {
             "aria-label": LAUNCHER_PLACEHOLDER,
             placeholder: LAUNCHER_PLACEHOLDER,
             value: query,
-            class:
-              "max-h-30 min-w-0 flex-1 resize-none bg-transparent py-2.5 leading-5 text-(length:--font-size-body) " +
-              "text-primary outline-none placeholder:text-faint",
+            class: `${BARE_INPUT_CLASS} max-h-30 resize-none py-1`,
             oninput: (event: InputEvent) => onQuery((event.target as HTMLTextAreaElement).value),
             onkeydown: (event: KeyboardEvent) => {
               if (event.key !== "Enter" || isLineBreakChord(event) || event.isComposing) return;
@@ -77,7 +56,6 @@ export const StartSheet: m.Component<StartSheetAttrs> = {
             },
           }),
         ),
-        launcherFailureLine(failure, onReportBug),
         m(
           "div",
           {

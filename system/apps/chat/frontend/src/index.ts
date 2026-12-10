@@ -4,7 +4,6 @@
  */
 
 import m from "mithril";
-import "@fontsource/besley/500.css";
 import "./style.css";
 import { getChatAgentId, getChatId, getChatSessionId } from "./document-meta";
 import { addActiveAgentChangedListener, addMentionsUpdatedListener, initChats } from "./models/Chats";
@@ -43,7 +42,7 @@ function ChatDocument(chatId: string, agentId: string, sessionId: string): m.Com
     view() {
       // The page is the whole frame: the shell sizes the frame to its pane, and everything
       // below (the transcript's scroll container, the composer) is laid out from this height.
-      return m("div", { class: "chat-document flex flex-col", style: "height: 100vh" }, [
+      return m("div", { class: "chat-document flex flex-col", style: "height: 100svh" }, [
         sessionId === ""
           ? m(ChatPanel, { chatId, isVisible: isFrameRendered(), isCompact: isCompactLayout() })
           : m(SubagentView, { chatId, agentId, subagentSessionId: sessionId }),

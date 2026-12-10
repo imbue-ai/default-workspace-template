@@ -1,7 +1,7 @@
 import m from "mithril";
 
 import { SHELL_FIRST_RUN_PROVIDER_STEP } from "@imbue/workspace-ui/src/app_contract";
-import { getClientId } from "@imbue/workspace-ui/src/models/ClientIdentity";
+import { getBrowserId } from "@imbue/workspace-ui/src/models/ClientIdentity";
 import { CLOSE_ACTIVE_TAB } from "@minds/embed-contract";
 import {
   DETACHED_WINDOWS,
@@ -27,6 +27,8 @@ import * as api from "./model/api";
 import { isDeepLinkEmpty, parseDeepLink, stripDeepLinkParams } from "./model/deepLinks";
 import type { DeepLink } from "./model/deepLinks";
 import { connectEmbedderToStore, firstRunChrome, immersiveBridge } from "./store/embedderBridge";
+import { settleOwnClient } from "./model/ownClient";
+import type { OwnClient } from "./model/ownClient";
 import { parseSoloMode } from "./model/soloMode";
 import { applyFirstRunProviderStep, isFirstRunProviderStepPending } from "./model/firstRunCover";
 import { isPreviewShell } from "./model/PreviewShell";
@@ -39,14 +41,15 @@ import { getOwnIdentity, onOwnIdentityChanged, startPresenceHeartbeat } from "./
 import { TOUR_API, TourController, tourStartDelayFromSearch } from "./model/tour";
 import { initEmbedderRelay, setChildFrameMessageHandler, setEmbedderAppMessageHandler } from "./relay";
 import { openDesktopsRecoveryPage, reloadInterface } from "./reload";
-import { DesktopStore } from "./store/DesktopStore";
+import { BOOT_NOT_RESPONDING_SENTENCE, DesktopStore } from "./store/DesktopStore";
 import { openBugReport } from "@imbue/workspace-ui/src/report-bug";
 import { runTourAction } from "./store/tourActions";
 import { ShellSocket } from "./store/socket";
-import { wearTheme } from "@imbue/workspace-ui/src/themes/themeClient";
+import { wearTheme, wearWorkspaceColor } from "@imbue/workspace-ui/src/themes/themeClient";
 import { currentRenderModes, followRenderModes, readThemeMetrics } from "./theme/metrics";
 import { afterPageLoad } from "./theme/pageLoad";
 import { App, BACKDROP_AREA_ATTRIBUTE } from "./views/App";
+import { bootNotice } from "./views/BootNotice";
 import { followShownTheme } from "./views/shownTheme";
 import { setIconTheme } from "./views/themeIcons";
 
@@ -103,8 +106,8 @@ const outsideLinks: OutsideLinkOpener = {
   launchInSystemApp: (url) => window.location.assign(url),
 };
 
-function bootstrap(): void {
-  const clientId = getClientId();
+function bootstrap(own: OwnClient): void {
+  const clientId = own.clientId;
   // Read and left in the URL, unlike the deep link: a reload of a pulled-out window's page must come back as it.
   const solo = parseSoloMode(window.location.search);
   const root = document.documentElement;
@@ -118,7 +121,7 @@ function bootstrap(): void {
       if (store === null) {
         store = new DesktopStore({
           clientId,
-          api,
+          api: { ...api, arrive: own.arrive },
           socket: new ShellSocket(clientId),
           metrics,
           modes,
@@ -141,6 +144,7 @@ function bootstrap(): void {
   const desktopStore: DesktopStore = store;
   followShownTheme(desktopStore, {
     wear: (theme, isRemembered) => wearTheme(theme, document, { isRemembered }),
+    wearWorkspaceColor: (revision, isRemembered) => wearWorkspaceColor(revision, document, { isRemembered }),
     // A theme the boot script put on is already worn, and the page's load event is what waits for its stylesheet.
     afterLoad: afterPageLoad,
     takeMetrics: () => {
@@ -263,4 +267,26 @@ function bootstrap(): void {
   );
 }
 
-window.addEventListener("load", bootstrap);
+/** Nothing of the page is mounted until the shell says which client it is, so an ask it left unanswered is said in
+ *  the page's place, as the store's startup read says one; mounting the app replaces it. */
+function showShellUnanswered(): void {
+  const rootElement = document.getElementById("app");
+  if (rootElement === null) return;
+  m.render(
+    rootElement,
+    m(
+      "div",
+      { class: "flex h-svh items-center justify-center" },
+      bootNotice({ message: BOOT_NOT_RESPONDING_SENTENCE, details: null, isHelpOwed: false }, null),
+    ),
+  );
+}
+
+// Asked as the script starts rather than at the load event, so the answer is usually in by the time the page boots.
+const ownClient = settleOwnClient(
+  getBrowserId(),
+  api,
+  (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
+  showShellUnanswered,
+);
+window.addEventListener("load", () => void ownClient.then(bootstrap));
