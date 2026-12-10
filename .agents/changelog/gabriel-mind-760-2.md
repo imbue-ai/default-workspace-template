@@ -6,4 +6,4 @@ Tightens the stop and reporting rules from the build-flow rewrite, after evals f
 
 - A harden worker's `Removes existing records:` line names content the user loses, at once or the next time the work runs: deleted, overwritten or replaced, including a file the user wrote by hand. A rewrite that keeps every value is not named, and the line holds only the loss or `none`.
 
-- A worker's `Decisions made:` line lists only choices the user could see or would want reversed, not how the work is built. The lead names each one and its alternative when it says a pass is done.
+- A worker's `Decisions made:` line lists only choices the user could see or would want reversed, not how the work is built. When a pass is done, the lead names each one and its alternative in the user's terms, rather than only saying the work is tested.
