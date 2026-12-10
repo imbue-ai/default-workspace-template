@@ -942,8 +942,9 @@ them the pills rise from the bottom one at a time (`opening-pill-rise` in `style
 holds the timings), each out of the pointer's and Tab's reach until it starts to show; under
 reduced motion they are drawn in place. The composer has the keyboard, as in any chat a page
 opens on: while the pills are offered its placeholder is "Or something else...", and its keys
-walk them while it keeps focus (the rules are `openingKeyStep`'s, `models/OpeningKeys.ts`): the
-arrows reach a pill from an empty draft, Enter sends the one reached as a click would, and
+walk them while it keeps focus (the rules are `openingKeyStep`'s, `models/OpeningKeys.ts`):
+ArrowUp from an empty draft reaches the pill nearest it and the arrows walk them from there,
+Enter sends the one reached as a click would, and
 Escape, any other key, the composer losing focus or its draft changing without a key (a paste
 from the menu) lets it go. The reached pill wears the composer's focus ring, and a polite live
 region reads its label, its place and that Enter sends it out to a screen reader, since the
