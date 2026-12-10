@@ -121,6 +121,27 @@ class FixedPrimaryAgentFinder(PrimaryAgentFinderInterface):
         return self.agent_id
 
 
+def install_fake_mngr(bin_dir: Path, stdout: str, exit_code: int) -> None:
+    """A ``mngr`` in ``bin_dir`` that prints ``stdout`` and exits ``exit_code`` when asked for the primary agent's
+    id, and exits 64 for any other command line."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    script = bin_dir / "mngr"
+    script.write_text(
+        "\n".join(
+            (
+                "#!/usr/bin/env python3",
+                "import sys",
+                "if sys.argv[1:] != ['ls', '--include', 'has(labels.is_primary)', '--ids']:",
+                "    sys.exit(64)",
+                f"sys.stdout.write({stdout!r})",
+                f"sys.exit({exit_code})",
+            )
+        )
+        + "\n"
+    )
+    script.chmod(0o755)
+
+
 def make_workspace_timezone_paths(
     root: Path, container_zone: str, recorded_zone: str
 ) -> TimezonePaths:

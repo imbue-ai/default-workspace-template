@@ -15,9 +15,14 @@ from manage_routines_skill.testing import (
     ZONE,
     FakeGateway,
     FixedPrimaryAgentFinder,
+    install_fake_mngr,
     unreachable_gateway_environ,
 )
-from manage_routines_skill.workspace_timezone import Gateway, TimezonePaths
+from manage_routines_skill.workspace_timezone import (
+    Gateway,
+    MngrPrimaryAgentFinder,
+    TimezonePaths,
+)
 
 _PRIMARY_ID = "agent-primary-7d41c2"
 _PATCH_PATH = f"/minds-api-proxy/api/v1/workspaces/{_PRIMARY_ID}"
@@ -419,3 +424,26 @@ def test_show_with_neither_zone_known_says_the_workspaces_is_unknown(
     facts = workspace_timezone.read_timezone_facts(paths, None)
 
     assert facts.comparison == workspace_timezone.ZoneComparison.WORKSPACE_UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("stdout", "exit_code", "expected_id"),
+    [
+        (f"{_PRIMARY_ID}\nagent-other-11aa\n", 0, _PRIMARY_ID),
+        # ``mngr ls`` exits non-zero when a provider errored, after listing every agent it found.
+        (f"{_PRIMARY_ID}\n", 1, _PRIMARY_ID),
+        ("", 1, None),
+    ],
+)
+def test_the_mngr_finder_reads_the_first_listed_primary_agent(
+    stdout: str,
+    exit_code: int,
+    expected_id: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bin_dir = tmp_path / "fake-mngr-bin"
+    install_fake_mngr(bin_dir, stdout, exit_code)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+
+    assert MngrPrimaryAgentFinder().find_primary_agent_id() == expected_id
