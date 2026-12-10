@@ -555,6 +555,23 @@
     overflow-wrap: anywhere;
   }
 
+  /* On the inverse surface (a dark cover): the inverse content colours, and the details' text without the sunken
+     fill, which would not read there. */
+  .failure-state--inverse {
+    color: var(--color-content-inverse);
+  }
+  .failure-state--inverse .see-details > summary {
+    color: var(--color-content-inverse-subtle);
+  }
+  .failure-state--inverse .see-details > summary:hover {
+    color: var(--color-content-inverse);
+  }
+  .failure-state--inverse .see-details-text {
+    padding: 0;
+    background: none;
+    color: var(--color-content-inverse-subtle);
+  }
+
   /* A dialog and a menu: the overlay surface, its edge, the xl radius and the overlay shadow. */
   [data-part="dialog"],
   dialog:not([data-part]) {
