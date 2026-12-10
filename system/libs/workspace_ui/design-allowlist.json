@@ -87,6 +87,11 @@
       "reason": "The tour's ring is a rainbow by design: every hue at one lightness and chroma, which the system's families cannot give (it has no purple, pink, blue or orange, and the accent turns with the workspace colour)."
     },
     {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "border-radius: calc(var(--desk-window-radius) + var(--tour-ring-band))",
+      "reason": "The tour's ring is a band just outside a window: its outer corner is the window's radius plus the band's width, so that its inner corner meets the window's own."
+    },
+    {
       "path": "system/apps/system_interface/frontend/src/views/tray/BubbleLayer.ts",
       "match": "zIndex: String(index + 1)",
       "reason": "Bubbles stack by their order, a local number computed at runtime."

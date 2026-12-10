@@ -156,7 +156,8 @@
    the window's own box): a band of every hue at one lightness and chroma, so none shouts, turning slowly where motion
    is welcome. The band is the element's transparent border, held outside that box by a margin as wide as the band so
    it covers none of the window, painted by the gradient and cut out of the gradient's fill by the mask; the turn is a
-   registered angle, since a plain custom property does not animate. Its corner is the window's own. */
+   registered angle, since a plain custom property does not animate. The band's inner corner is the window's own, so
+   its outer corner is rounder by the band's width: the inner radius is the outer one less the border. */
 @property --tour-ring-angle {
   syntax: "<angle>";
   inherits: false;
@@ -174,7 +175,7 @@
   box-sizing: content-box;
   margin: calc(-1 * var(--tour-ring-band));
   border: var(--tour-ring-band) solid transparent;
-  border-radius: var(--desk-window-radius);
+  border-radius: calc(var(--desk-window-radius) + var(--tour-ring-band));
   background: conic-gradient(
       from var(--tour-ring-angle),
       oklch(0.7 0.16 0),
