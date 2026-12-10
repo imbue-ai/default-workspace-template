@@ -166,9 +166,48 @@
             "title": "Detail",
             "type": "string"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The refusal's kind, for a frontend that offers different controls per kind",
+            "title": "Kind"
+          },
           "lease": {
             "$ref": "#/components/schemas/BackupLeaseHolder",
             "description": "Who holds the backup lease, and until when"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the refusal is ordinary operation that user_facing_message fully explains, so nothing is broken and the person is owed no help beyond that sentence",
+            "title": "Routine"
+          },
+          "user_facing_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A sentence written for the person using the workspace, shown as written in place of detail",
+            "title": "User Facing Message"
           }
         },
         "required": [
@@ -519,6 +558,45 @@
             "description": "What went wrong, in words for the caller",
             "title": "Detail",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The refusal's kind, for a frontend that offers different controls per kind",
+            "title": "Kind"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the refusal is ordinary operation that user_facing_message fully explains, so nothing is broken and the person is owed no help beyond that sentence",
+            "title": "Routine"
+          },
+          "user_facing_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A sentence written for the person using the workspace, shown as written in place of detail",
+            "title": "User Facing Message"
           }
         },
         "required": [
@@ -583,12 +661,51 @@
       },
       "ErrorResponse": {
         "additionalProperties": false,
-        "description": "What every route answers on a refusal or a failure: one line saying what went wrong.",
+        "description": "What every route answers on a refusal or a failure: one line saying what went wrong, and, when the route wrote\nthem, the sentence a workspace frontend shows a person in its place and the kind of refusal it was.",
         "properties": {
           "detail": {
             "description": "What went wrong, in words for the caller",
             "title": "Detail",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The refusal's kind, for a frontend that offers different controls per kind",
+            "title": "Kind"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the refusal is ordinary operation that user_facing_message fully explains, so nothing is broken and the person is owed no help beyond that sentence",
+            "title": "Routine"
+          },
+          "user_facing_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A sentence written for the person using the workspace, shown as written in place of detail",
+            "title": "User Facing Message"
           }
         },
         "required": [
@@ -828,6 +945,19 @@
             "title": "Detail",
             "type": "string"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The refusal's kind, for a frontend that offers different controls per kind",
+            "title": "Kind"
+          },
           "refusals": {
             "description": "The entries refused, workspace scope first",
             "items": {
@@ -835,6 +965,32 @@
             },
             "title": "Refusals",
             "type": "array"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the refusal is ordinary operation that user_facing_message fully explains, so nothing is broken and the person is owed no help beyond that sentence",
+            "title": "Routine"
+          },
+          "user_facing_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A sentence written for the person using the workspace, shown as written in place of detail",
+            "title": "User Facing Message"
           }
         },
         "required": [
@@ -874,6 +1030,45 @@
             "description": "The revision of the grants as stored now",
             "title": "Grants Revision",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The refusal's kind, for a frontend that offers different controls per kind",
+            "title": "Kind"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the refusal is ordinary operation that user_facing_message fully explains, so nothing is broken and the person is owed no help beyond that sentence",
+            "title": "Routine"
+          },
+          "user_facing_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A sentence written for the person using the workspace, shown as written in place of detail",
+            "title": "User Facing Message"
           }
         },
         "required": [
@@ -2246,6 +2441,45 @@
             "description": "What went wrong, in words for the caller",
             "title": "Detail",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The refusal's kind, for a frontend that offers different controls per kind",
+            "title": "Kind"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the refusal is ordinary operation that user_facing_message fully explains, so nothing is broken and the person is owed no help beyond that sentence",
+            "title": "Routine"
+          },
+          "user_facing_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A sentence written for the person using the workspace, shown as written in place of detail",
+            "title": "User Facing Message"
           }
         },
         "required": [

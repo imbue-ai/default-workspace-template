@@ -823,6 +823,19 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
           { id: "show-toast", onclick: () => demos.toasts.show("Couldn't save the file: the disk is full.") },
           "Show a real one",
         ),
+        m(
+          Button,
+          {
+            id: "show-lasting-toast",
+            onclick: () =>
+              demos.toasts.show("Couldn't load the routines.", {
+                isLasting: true,
+                details: "HTTP 503: the routines app is not running",
+                actions: [{ label: "Try again", run: () => demos.toasts.show("Loaded the routines.") }],
+              }),
+          },
+          "Show a lasting one",
+        ),
       ]),
       demoRow("Activity dots", [
         m("span", { class: "flex items-center gap-2 type-body text-content-subtle" }, [
@@ -957,6 +970,13 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
           "Open a delete confirmation",
         ),
       ]),
+      // Before the dialogs, as the shell mounts its toasts: a toast must still paint over an open dialog.
+      m(Toasts, {
+        toasts: demos.toasts.current(),
+        placementClass: "fixed bottom-6",
+        onDismiss: (id) => demos.toasts.dismiss(id),
+        closesPlainToasts: true,
+      }),
       demos.openDialog === "modal"
         ? m(
             Modal,
@@ -983,6 +1003,7 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
             title: "Couldn't send the message",
             body: ["The chat app didn't answer.", "Your message is still in the composer."],
             dismissLabel: "Cancel",
+            details: "HTTP 504: the chat app took too long to answer",
             actions: [{ label: "Try again", run: () => (demos.openDialog = null) }],
             onDismiss: () => (demos.openDialog = null),
           })
@@ -994,11 +1015,6 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
             onCancel: () => (demos.openDialog = null),
           })
         : null,
-      m(Toasts, {
-        toasts: demos.toasts.current(),
-        placementClass: "fixed bottom-6",
-        onDismiss: (id) => demos.toasts.dismiss(id),
-      }),
     ],
   };
 }

@@ -15,9 +15,10 @@ contents list beside the catalog, in three groups.
 - **Components**: the Button in every variant, size and state, text fields,
   Checkbox and Switch, the Dropdown and the SegmentedControl, the Menu (with
   a header, a section label, a submenu, check rows, a disabled and a danger
-  row), hover tooltips, coach marks, badges, banners in every tone and a
-  toast, cards, the Modal and the notice and delete-confirmation dialogs, the
-  page patterns of `page.ts`, and the surfaces stacked as the apps stack them.
+  row), hover tooltips, coach marks, badges, banners in every tone, toasts
+  (plain, and lasting with their details and buttons), cards, the Modal and
+  the notice (with its details) and delete-confirmation dialogs, the page
+  patterns of `page.ts`, and the surfaces stacked as the apps stack them.
 - **Theming**: what a theme of contract 2 sets, every part a theme can style
   with the section that shows it, and a framed plain-HTML page
   (`/page-kit-sample`) wearing the page kit.

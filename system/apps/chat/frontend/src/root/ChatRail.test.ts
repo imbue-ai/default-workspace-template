@@ -21,6 +21,7 @@ vi.mock("./verbs", async (importActual) => ({ ...(await importActual<typeof impo
 
 import m from "mithril";
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
+import { readFailure } from "@imbue/workspace-ui/src/models/failure";
 import { setParticipantsForTesting } from "../models/Participants";
 import { ChatRail, endRenameOfUnlisted, rowMenuRows } from "./ChatRail";
 import type { ChatRailAttrs, RowMenuContext } from "./ChatRail";
@@ -30,6 +31,11 @@ import { hasPendingDelete, settlePendingDeletes, withoutPendingDeletes } from ".
 import { RootNoticeView, isRootNoticeUp } from "./rootNotice";
 import { NameTakenError } from "./verbs";
 import type { ChatRow } from "./rows";
+
+/** The error a chat route throws when it refuses with ``detail``. */
+function refusal(Kind: typeof HttpError, status: number, detail: string): HttpError {
+  return new Kind(readFailure({ status, body: { detail }, rawText: null, requestKind: "change" }));
+}
 
 let root: HTMLElement | null = null;
 
@@ -439,7 +445,7 @@ describe("ChatRail delete", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     mount([first, second]);
     verbs.destroyChat.mockClear();
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed"));
     const onDeleteRefused = vi.fn<() => void>();
 
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second], onDeleteRefused }), first);
@@ -482,14 +488,14 @@ describe("ChatRail delete", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     let rows: readonly ChatRow[] = [first, second];
     mount(() => rows);
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed"));
 
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     rows = [{ ...first, title: "Renamed since" }, second];
     m.redraw.sync();
 
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed again"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed again"));
     noticeButton("Try again").click();
     await vi.waitFor(() => expect(noticeText()).toContain("mngr failed again"));
     expect(noticeText()).toContain(`"Renamed since" was not deleted.`);
@@ -530,7 +536,7 @@ describe("ChatRail refused rename", () => {
   it("says why in a notice, whose Rename again reopens the field on the name typed", async () => {
     mount([first, second]);
     verbs.renameChat.mockRejectedValueOnce(
-      new HttpError(409, "This chat is switching to Codex and is draining; wait for the switch to finish"),
+      refusal(HttpError, 409, "This chat is switching to Codex and is draining; wait for the switch to finish"),
     );
 
     renameInPlace(first.chatId, "Taken");
@@ -590,7 +596,7 @@ describe("ChatRail refused rename", () => {
   it("reopens the field on the name typed with the line under it when the chat app says the name is taken", async () => {
     mount([first, second]);
     verbs.renameChat.mockRejectedValueOnce(
-      new NameTakenError(409, "A chat named 'Second-chat' already exists; pick another name"),
+      refusal(NameTakenError, 409, "A chat named 'Second-chat' already exists; pick another name"),
     );
 
     renameInPlace(first.chatId, "Second-chat");
@@ -610,7 +616,7 @@ describe("ChatRail refused rename", () => {
 
     renameInPlace(first.chatId, "Second-chat");
     const field = renameInPlace(second.chatId, "Half typ", null);
-    refuse(new NameTakenError(409, "A chat named 'Second-chat' already exists; pick another name"));
+    refuse(refusal(NameTakenError, 409, "A chat named 'Second-chat' already exists; pick another name"));
     await Promise.resolve();
     await Promise.resolve();
     m.redraw.sync();
@@ -627,7 +633,7 @@ describe("ChatRail refused rename", () => {
 
     renameInPlace(first.chatId, "Taken");
     const field = renameInPlace(second.chatId, "Half typ", null);
-    refuse(new HttpError(409, "the chat is moving to another agent"));
+    refuse(refusal(HttpError, 409, "the chat is moving to another agent"));
     await Promise.resolve();
     await Promise.resolve();
     m.redraw.sync();
@@ -645,7 +651,7 @@ describe("ChatRail refused rename", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     mount([first, second]);
     verbs.renameChat.mockClear();
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed"));
 
     const field = renameInPlace(second.chatId, "Half typ", null);
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
@@ -664,7 +670,7 @@ describe("ChatRail refused rename", () => {
   it("lets held notices show once the chat being renamed leaves the list", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     mount([first, second]);
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed"));
 
     renameInPlace(second.chatId, "Half typ", null);
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
@@ -682,7 +688,7 @@ describe("ChatRail refused rename", () => {
 
     renameInPlace(first.chatId, "Taken");
     renameInPlace(second.chatId, "Also taken");
-    refusals.forEach((refuse) => refuse(new HttpError(409, "the name is taken")));
+    refusals.forEach((refuse) => refuse(refusal(HttpError, 409, "the name is taken")));
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     m.redraw.sync();
     verbs.renameChat.mockClear();
@@ -706,7 +712,7 @@ describe("ChatRail refused rename", () => {
 
     renameInPlace(first.chatId, "Taken");
     renameInPlace(second.chatId, "Also taken");
-    refusals.forEach((refuse) => refuse(new HttpError(409, "the name is taken")));
+    refusals.forEach((refuse) => refuse(refusal(HttpError, 409, "the name is taken")));
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     rows = [second];
     m.redraw.sync();
@@ -720,7 +726,7 @@ describe("ChatRail refused rename", () => {
   it("shows the chat on a phone before Rename again opens its field, since only the header can draw it", async () => {
     const onPick = vi.fn<(chatId: string | null) => void>();
     mount([first, second], { isInDrawer: true, selectedChatId: second.chatId, onPick });
-    verbs.renameChat.mockRejectedValueOnce(new HttpError(409, "the name is taken"));
+    verbs.renameChat.mockRejectedValueOnce(refusal(HttpError, 409, "the name is taken"));
 
     renameInPlace(first.chatId, "Taken");
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
@@ -733,7 +739,7 @@ describe("ChatRail refused rename", () => {
     const onPick = vi.fn<(chatId: string | null) => void>();
     mount([first, second], { isInDrawer: true, selectedChatId: second.chatId, onPick });
     verbs.renameChat.mockRejectedValueOnce(
-      new NameTakenError(409, "A chat named 'Second-chat' already exists; pick another name"),
+      refusal(NameTakenError, 409, "A chat named 'Second-chat' already exists; pick another name"),
     );
 
     renameInPlace(first.chatId, "Second-chat");
@@ -747,7 +753,7 @@ describe("ChatRail refused rename", () => {
   it("leaves the chat on screen when Rename again's chat is already shown", async () => {
     const onPick = vi.fn<(chatId: string | null) => void>();
     mount([first, second], { isInDrawer: true, selectedChatId: first.chatId, onPick });
-    verbs.renameChat.mockRejectedValueOnce(new HttpError(409, "the name is taken"));
+    verbs.renameChat.mockRejectedValueOnce(refusal(HttpError, 409, "the name is taken"));
 
     renameInPlace(first.chatId, "Taken");
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
@@ -775,14 +781,14 @@ describe("ChatRail refused rename", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const lounge = chatRowFixture("room-0123456789abcdef", { kind: "room", title: "Lounge" });
     mount([lounge, first]);
-    verbs.renameChat.mockRejectedValueOnce(new HttpError(409, "the name is taken"));
+    verbs.renameChat.mockRejectedValueOnce(refusal(HttpError, 409, "the name is taken"));
 
     renameInPlace(lounge.chatId, "Hall");
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     expect(noticeText()).toContain("Couldn't rename the room");
     dismissNotice();
 
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed"));
     deleteFromMenu(chatRailAttrsFixture({ rows: [lounge, first] }), lounge);
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     expect(noticeText()).toContain("Couldn't delete the room");

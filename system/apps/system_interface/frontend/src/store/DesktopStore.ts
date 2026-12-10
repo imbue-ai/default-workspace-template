@@ -26,6 +26,8 @@ import {
   externalLinkMessageType,
   isCustomSchemeLink,
 } from "@imbue/workspace-ui/src/links";
+import { DEFAULT_WHAT_FAILED, failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { LaunchNotTakenError, StalePlacementsSaveError } from "../model/api";
 import { refreshShellKeybindings } from "../model/keybindings";
 import {
@@ -133,6 +135,7 @@ import {
   activeFocusedWindowId,
   activePlacements,
   appByName,
+  appDisplayName,
   avatarPinnedEntryOf,
   desktopById,
   detachedWindowsOf,
@@ -638,6 +641,8 @@ export class DesktopStore {
   private isLandingProvisional = false;
   /** The startup read of the desktops failed, so the phone lands home (provisionally) rather than on nothing. */
   private isStartupReadFailed = false;
+  /** The note saying the startup read failed, while it may still be up; a later read that succeeds takes it down. */
+  private startupReadFailureToastId: number | null = null;
   /** The inventory read in flight after the start, which a second ask joins. */
   private inventoryRefresh: Promise<void> | null = null;
   /** The notes a refusal leaves on screen (plan-phone-interface.md's toasts). */
@@ -702,6 +707,17 @@ export class DesktopStore {
   /** Tell the user about a refusal. */
   private toast(message: string): void {
     this.toasts.show(message);
+  }
+
+  /**
+   * Tell the user that what they asked for failed with ``error``, in ``failureSentence``'s words for ``whatFailed``
+   * (a sentence stem naming it), with the status and the server's own text behind "See details". A call site whose
+   * retry is the control just pressed asks for a plain note; any other, and any failure that owes the person help,
+   * shows one that stays. Answers the toast's id.
+   */
+  private toastFailure(whatFailed: string, error: unknown, { isLasting }: { readonly isLasting: boolean }): number {
+    const told = failureSentence(describeRequestFailure(error), whatFailed);
+    return this.toasts.show(told.message, { isLasting: isLasting || told.isHelpOwed, details: told.details });
   }
 
   /** Whether this window is viewing somebody else's desktop, in which case the change named by ``action`` is
@@ -1196,6 +1212,10 @@ export class DesktopStore {
     const own = inventory.clients.find((client) => client.id === this.deps.clientId);
     if (own !== undefined) this.takeShownHistory(own.shown_history);
     this.isStartupReadFailed = false;
+    if (this.startupReadFailureToastId !== null) {
+      this.toasts.dismiss(this.startupReadFailureToastId);
+      this.startupReadFailureToastId = null;
+    }
     // A window that never got onto a desktop (the startup read failed, or there was none) gets onto one now, as the
     // start would have put it, and a phone that could only land home provisionally lands.
     if (this.state.activeDesktopId === null) {
@@ -1363,7 +1383,10 @@ export class DesktopStore {
       inventory = await this.deps.api.fetchInventory();
     } catch (error) {
       console.warn("[si] could not read the inventory", error);
-      this.toast(`Could not read the desktops and apps: ${(error as Error).message}`);
+      // Lasting: the desktop stays empty until a later read of the inventory succeeds, which takes the note down.
+      this.startupReadFailureToastId = this.toastFailure("Could not read the desktops and apps", error, {
+        isLasting: true,
+      });
       this.isStartupReadFailed = true;
       this.landPhone();
       return;
@@ -2097,7 +2120,7 @@ export class DesktopStore {
     try {
       relay = await this.relayMessage(message, sender);
     } catch (error) {
-      this.toast((error as Error).message);
+      this.toastFailure(DEFAULT_WHAT_FAILED, error, { isLasting: false });
       return false;
     }
     if (relay.deliveries.some((delivery) => delivery.has_no_desktop_window)) {
@@ -2249,7 +2272,9 @@ export class DesktopStore {
     try {
       outcome = await this.deps.api.showPage(this.deps.clientId, { app, path, repoint });
     } catch (error) {
-      this.toast(`Could not open ${app}: ${(error as Error).message}`);
+      this.toastFailure(`Could not open ${appDisplayName(this.state, app)}`, error, {
+        isLasting: false,
+      });
       return;
     }
     if (outcome.hasNoDesktopWindow) this.toast(SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE);
@@ -2285,7 +2310,8 @@ export class DesktopStore {
     try {
       reported = await this.deps.api.reportWindowLocation(found.desktop.id, windowId, this.deps.clientId, path, title);
     } catch (error) {
-      this.toast(`Could not move the window: ${(error as Error).message}`);
+      // Lasting: the page moved its own window, so nothing the user pressed retries it.
+      this.toastFailure("Could not move the window", error, { isLasting: true });
       return false;
     }
     this.applyOwnNavigation(found, reported);
@@ -2327,7 +2353,7 @@ export class DesktopStore {
     try {
       await this.deps.api.selectAvatar(design);
     } catch (error) {
-      this.toast(`Could not change the avatar: ${(error as Error).message}`);
+      this.toastFailure("Could not change the avatar", error, { isLasting: false });
     }
   }
 
@@ -2345,7 +2371,7 @@ export class DesktopStore {
       if (this.entryPushes !== entryPushesBefore) return;
       this.dispatch({ type: "entries_updated", entries: record.entries });
     } catch (error) {
-      this.toast(`Could not change the entry: ${(error as Error).message}`);
+      this.toastFailure("Could not change the entry", error, { isLasting: false });
       if (this.entryPushes !== entryPushesBefore) return;
       const others = Object.fromEntries(Object.entries(this.state.entries).filter(([name]) => name !== app));
       this.dispatch({
@@ -2480,7 +2506,7 @@ export class DesktopStore {
       this.takeDesktop(created);
       await this.switchDesktop(created.id);
     } catch (error) {
-      this.toast(`Could not create the desktop: ${(error as Error).message}`);
+      this.toastFailure("Could not create the desktop", error, { isLasting: false });
     }
   }
 
@@ -2493,7 +2519,7 @@ export class DesktopStore {
     try {
       this.takeDesktop(await this.deps.api.renameDesktop(desktopId, name));
     } catch (error) {
-      this.toast(`Could not rename the desktop: ${(error as Error).message}`);
+      this.toastFailure("Could not rename the desktop", error, { isLasting: false });
     }
   }
 
@@ -2503,7 +2529,7 @@ export class DesktopStore {
     try {
       this.dispatch({ type: "desktops_updated", desktops: await this.deps.api.reorderDesktops(desktopIds) });
     } catch (error) {
-      this.toast(`Could not reorder the desktops: ${(error as Error).message}`);
+      this.toastFailure("Could not reorder the desktops", error, { isLasting: false });
     }
   }
 
@@ -2637,7 +2663,7 @@ export class DesktopStore {
     try {
       await this.deps.api.deleteDesktop(desktopId);
     } catch (error) {
-      this.toast(`Could not delete the desktop: ${(error as Error).message}`);
+      this.toastFailure("Could not delete the desktop", error, { isLasting: false });
     }
   }
 
@@ -2666,7 +2692,7 @@ export class DesktopStore {
       if (now !== null && findShortcut(now, app, launch) === shortcut) {
         this.takeDesktop({ ...now, shortcuts: now.shortcuts.filter((candidate) => candidate !== shortcut) });
       }
-      this.toast(`Could not add the shortcut: ${(error as Error).message}`);
+      this.toastFailure("Could not add the shortcut", error, { isLasting: false });
     }
   }
 
@@ -2675,7 +2701,7 @@ export class DesktopStore {
     try {
       this.takeDesktop(await this.deps.api.setDesktopShortcut(desktopId, shortcut));
     } catch (error) {
-      this.toast(`Could not change the shortcut: ${(error as Error).message}`);
+      this.toastFailure("Could not change the shortcut", error, { isLasting: false });
     }
   }
 
@@ -2716,7 +2742,7 @@ export class DesktopStore {
       this.takeDesktop(await this.deps.api.moveDesktopShortcut(desktop.id, app, launch, cell));
     } catch (error) {
       this.withShortcutCells(changes.map((entry) => ({ ...entry, cell: entry.storedCell })));
-      this.toast(`Could not move the shortcut: ${(error as Error).message}`);
+      this.toastFailure("Could not move the shortcut", error, { isLasting: false });
     }
   }
 
@@ -2751,7 +2777,7 @@ export class DesktopStore {
       if (this.desktopsRevision === revision && now !== null && findShortcut(now, app, launch) === undefined) {
         this.takeDesktop({ ...now, shortcuts: [...now.shortcuts, removed] });
       }
-      this.toast(`Could not remove the shortcut: ${(error as Error).message}`);
+      this.toastFailure("Could not remove the shortcut", error, { isLasting: false });
     }
   }
 
@@ -2924,7 +2950,9 @@ export class DesktopStore {
         isMinimized,
       });
     } catch (error) {
-      this.toast(`Could not open ${app}: ${(error as Error).message}`);
+      this.toastFailure(`Could not open ${appDisplayName(this.state, app)}`, error, {
+        isLasting: false,
+      });
       return null;
     }
     this.takeOpened(desktopId, outcome.window, outcome.isNew, isMinimized);
@@ -2975,7 +3003,11 @@ export class DesktopStore {
 
   /** The window a launch attempt came to, or null with the user told of a failure. */
   private settleLaunch(app: string, attempt: LaunchAttempt): string | null {
-    if (attempt.kind === "failed") this.toast(`Could not open ${app}: ${attempt.error.message}`);
+    if (attempt.kind === "failed") {
+      // Lasting for every launch, a shortcut's included: one from a text row or a page's draft has already let go of
+      // the text it carried, so pressing again is no retry, and an app's own reason waits behind "See details".
+      this.toastFailure(`${appDisplayName(this.state, app)} couldn't open that`, attempt.error, { isLasting: true });
+    }
     return attempt.kind === "launched" ? attempt.windowId : null;
   }
 
@@ -3045,7 +3077,7 @@ export class DesktopStore {
     try {
       await this.deps.api.closeWindow(found.desktop.id, windowId);
     } catch (error) {
-      this.toast(`Could not close the window: ${(error as Error).message}`);
+      this.toastFailure("Could not close the window", error, { isLasting: false });
       return;
     }
     this.dispatch({ type: "window_closed_here", desktopId: found.desktop.id, windowId });
@@ -3272,7 +3304,8 @@ export class DesktopStore {
     try {
       await this.deps.api.quitApp(appName);
     } catch (error) {
-      this.toast(`Failed to quit ${appName}: ${(error as Error).message}`);
+      // Lasting: Quit closed the app's windows before the stop failed, so no window is left to Quit from again.
+      this.toastFailure(`Failed to quit ${appDisplayName(this.state, appName)}`, error, { isLasting: true });
     }
   }
 

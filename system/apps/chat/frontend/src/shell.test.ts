@@ -20,6 +20,14 @@ vi.mock("./models/Chats", () => ({
   addChatsUpdatedListener,
   addHeldSendFailedListener: () => undefined,
 }));
+// The composer's module brings in the whole chat page, which every test's fresh import of the shell module would
+// evaluate again; the shell only calls into its composer.
+vi.mock("./views/MessageInput", () => ({
+  focusComposer: vi.fn(),
+  prependToComposer: vi.fn(),
+  setComposerHint: vi.fn(),
+  stopDictationWhenHidden: vi.fn(),
+}));
 vi.mock("./presence", () => ({
   startPresenceReporting: vi.fn(),
   reportPresence: vi.fn(),

@@ -51,7 +51,8 @@ describe("launch", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     const failure = await launch("home", REQUEST).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(LaunchNotTakenError);
-    expect((failure as Error).message).toBe("Failed to fetch");
+    expect((failure as LaunchNotTakenError).failure.cause).toBe("not_answered");
+    expect((failure as LaunchNotTakenError).failure.details).toBe("Failed to fetch");
   });
 
   it.each([502, 503, 504])("says no app took a launch a gateway answered %i for, with no detail", async (status) => {
@@ -62,7 +63,8 @@ describe("launch", () => {
   it.each([
     "chat could not be reached for the launch: [Errno 111] Connection refused",
     "chat is stopped and could not be brought up for the launch",
-    "chat answered the launch with 503 instead of a page path",
+    "chat answered the launch with 503: agent list not read",
+    "chat answered the launch with 503 and no reason",
   ])("says no app took a launch the shell answered 502 '%s'", async (detail) => {
     const failure = await launchFailure(502, detail);
     expect(failure).toBeInstanceOf(LaunchNotTakenError);
@@ -72,9 +74,10 @@ describe("launch", () => {
   it.each([
     "chat could not be reached for the launch: timed out",
     "chat could not be reached for the launch: [Errno 104] Connection reset by peer",
-    "chat answered the launch with 500 instead of a page path",
+    "chat answered the launch with 500: boom",
+    "chat answered the launch with 500 and no reason",
     "chat answered the launch with no page path",
-    "chat answered the launch with 404 and no refusal detail",
+    "chat answered the launch with 404 and no reason",
   ])("leaves in doubt a launch the shell answered 502 '%s', which its app may have acted on", async (detail) => {
     const failure = await launchFailure(502, detail);
     expect(failure).toBeInstanceOf(HttpError);
