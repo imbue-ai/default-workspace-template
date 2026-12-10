@@ -30,7 +30,7 @@ Write its marker at that merge. With several, use the newest that qualifies:
 uv run --no-sync app-manifest mark-hardened <type>:<name> --operation audit --commit <merge commit>
 ```
 
-The marker is a file git ignores: there is nothing to commit. Whatever changed
+The marker is kept under `data/`: there is nothing to commit. Whatever changed
 after that merge is now what the creation owes a pass for, and `caretaker
 next-pass` picks it up on its own.
 

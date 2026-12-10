@@ -448,11 +448,14 @@ manifest it writes) and by every reader of the registry.
 
 ## Hardening markers
 
-A harden pass that merges records what it covered in a marker,
-`.hardened.json`, in each creation's own folder (`system/apps/<package>/`,
-`system/services/<package>/` or `.agents/skills/<name>/`; an app that carries
-skills has the one marker, in the app's folder). Git ignores the file. It holds
-the commit the creation was hardened at, when, and by which operation.
+A harden pass that merges records what it covered in a marker per creation,
+`data/.state/hardening/<kind>/<folder>.json`, named after the creation's own
+folder: `app/<package>.json`, `service/<package>.json` or `skill/<name>.json`
+(an app that carries skills has the one marker, the app's). It holds the
+commit the creation was hardened at, when, and by which operation. It lives
+under `data/`, so git never sees it; a creation renamed loses its marker (the
+Caretaker's audit puts it back), and one deleted leaves a marker nothing
+reads.
 
     app-manifest mark-hardened <type>:<name>... --operation crystallize|update|heal|audit [--commit REV] [--repo-root DIR]
 

@@ -387,7 +387,7 @@ def harden_status(repo_root: Path | None, output_format: str) -> None:
 def mark_hardened_command(
     creation_specs: tuple[str, ...], repo_root: Path | None, commit: str, operation: str
 ) -> None:
-    """Record that each CREATION (<type>:<name>) is hardened at a commit, in a marker in its own folder.
+    """Record that each CREATION (<type>:<name>) is hardened at a commit, in a marker under data/.state/hardening/.
 
     A shared script or reference keeps no marker and is skipped.
     """

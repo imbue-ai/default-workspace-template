@@ -8,7 +8,7 @@ import pytest
 from app_manifest.errors import ScopeComputationError
 from app_manifest.hardening import HardenOperation
 from app_manifest.hardening import HardeningState
-from app_manifest.hardening import MARKER_FILENAME
+from app_manifest.hardening import MARKERS_DIRECTORY
 from app_manifest.hardening import MarkerWriteError
 from app_manifest.hardening import compute_hardening
 from app_manifest.hardening import compute_hardening_status
@@ -42,9 +42,9 @@ def _manifest(name: str) -> str:
 
 def _build_workspace(repo_root: Path) -> None:
     """A workspace as bootstrap leaves it: a built-in app, skill and service under the commit
-    that marks where the template is, with markers ignored as the template's own ignore file does."""
+    that marks where the template is, with data/ ignored as the template's own ignore file does."""
     init_git_repository(repo_root)
-    write_repo_file(repo_root, ".gitignore", f"**/{MARKER_FILENAME}*\ndata/\n")
+    write_repo_file(repo_root, ".gitignore", "data/\n")
     write_app_manifest(repo_root, "files", _manifest("files"), is_icon_written=True)
     write_repo_file(repo_root, "system/apps/files/server.py", "PORT = 1\n")
     write_repo_file(repo_root, ".agents/skills/assist/SKILL.md", "# assist\n")
@@ -106,8 +106,8 @@ def test_a_creation_is_unmarked_until_a_pass_marks_it_and_hardened_once_one_does
     assert hardened.marker is not None and hardened.marker.commit == built_at
     assert hardened.diff_base is None
     assert hardened.oldest_unhardened_change_at is None
-    # The marker is in the creation's own folder and git does not see it.
-    assert marker_path(tmp_path, _NEWS) == tmp_path / "system/apps/news" / MARKER_FILENAME
+    # The marker is under data/, named after the creation's folder, and git does not see it.
+    assert marker_path(tmp_path, _NEWS) == tmp_path / MARKERS_DIRECTORY / "app/news.json"
     assert run_git(tmp_path, ("status", "--porcelain")) == ""
 
 
@@ -245,7 +245,7 @@ def test_a_created_skill_and_service_are_listed_and_a_third_party_skill_is_not(t
     write_repo_file(tmp_path, ".agents/third-party-skills.toml", '[skills]\npdf = "https://example.invalid/pdf"\n')
     write_repo_file(tmp_path, "system/services/inbox_poller/run.py", "VALUE = 1\n")
     # A folder git holds nothing of is what a deleted creation leaves behind, not a creation.
-    write_repo_file(tmp_path, "system/services/gone/.hardened.json", "{}\n")
+    (tmp_path / "system/services/gone/.venv").mkdir(parents=True)
     commit_everything(tmp_path, "Create a skill and a service, install a skill")
 
     listed = {f"{spec.type.value}:{spec.name}" for spec in list_hardenable_creations(tmp_path)}
@@ -338,8 +338,8 @@ def test_an_app_that_carries_skills_has_one_marker_in_the_apps_folder(tmp_path: 
         _NOW,
     )
 
-    assert written == (tmp_path / "system/apps/news" / MARKER_FILENAME,)
-    assert not (tmp_path / "system/apps/news/skills/news-refresh" / MARKER_FILENAME).exists()
+    assert written == (tmp_path / MARKERS_DIRECTORY / "app/news.json",)
+    assert not (tmp_path / MARKERS_DIRECTORY / "skill").exists()
     # The carried skill is the app's, so it is not a creation of its own.
     assert list_hardenable_creations(tmp_path) == (_NEWS,)
     assert compute_hardening(tmp_path, _NEWS).state is HardeningState.HARDENED
@@ -351,7 +351,7 @@ def test_marking_skips_a_shared_reference_and_reports_a_creation_that_is_gone(tm
     write_repo_file(tmp_path, ".agents/shared/references/feeds.md", "# feeds\n")
     commit_everything(tmp_path, "Add a shared reference")
     # A marker whose path something else holds cannot be written.
-    (tmp_path / "system/services/backup" / MARKER_FILENAME).mkdir()
+    (tmp_path / MARKERS_DIRECTORY / "service/backup.json").mkdir(parents=True)
     specs = [
         parse_creation_spec(spec)
         for spec in ("shared:references/feeds.md", "service:deleted", "service:backup", "app:news")
@@ -363,8 +363,12 @@ def test_marking_skips_a_shared_reference_and_reports_a_creation_that_is_gone(tm
     # The creation that is still there was marked all the same, and the failed write left no scratch file.
     marker = read_marker(tmp_path, _NEWS)
     assert marker is not None and marker.operation is HardenOperation.UPDATE
-    assert not list(tmp_path.glob(f".agents/shared/**/{MARKER_FILENAME}"))
-    assert not list((tmp_path / "system/services/backup").glob(f"{MARKER_FILENAME}.*"))
+    assert sorted(path.name for path in (tmp_path / MARKERS_DIRECTORY).rglob("*")) == [
+        "app",
+        "backup.json",
+        "news.json",
+        "service",
+    ]
 
 
 def test_marking_refuses_a_commit_the_repository_lacks(tmp_path: Path) -> None:

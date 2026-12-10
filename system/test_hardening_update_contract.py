@@ -38,7 +38,7 @@ def test_an_update_landed_by_the_skills_own_writers_leaves_a_hardened_app_harden
 ) -> None:
     # A workspace with one app its user built, hardened.
     init_git_repository(tmp_path)
-    write_repo_file(tmp_path, ".gitignore", "**/.hardened.json*\n")
+    write_repo_file(tmp_path, ".gitignore", "data/\n")
     write_repo_file(tmp_path, "system/supervisord.conf", "")
     template = commit_everything(tmp_path, "Initial workspace commit")
     write_app_manifest(

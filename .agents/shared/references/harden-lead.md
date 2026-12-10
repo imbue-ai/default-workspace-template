@@ -210,8 +210,8 @@ other commit, with your skill's operation:
 uv run --no-sync app-manifest mark-hardened $CREATIONS --operation <operation>
 ```
 
-It writes a marker in each creation's own folder naming your `HEAD`, which git
-ignores: these creations count as hardened until one of them changes again, and
+It writes a marker for each creation under `data/.state/hardening/` naming
+your `HEAD` (nothing to commit): these creations count as hardened until one of them changes again, and
 `uv run --no-sync app-manifest harden-status` lists the ones that have. A
 shared script or reference keeps no marker and is skipped.
 

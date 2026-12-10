@@ -402,7 +402,3 @@ system/vendor/mngr-assets.tmp/
 
 # The Diatype files the shell fetches and keeps (workspace_themes.fonts), wherever one is started.
 **/data/.state/fonts/
-
-# Each creation's record of the commit a harden pass last covered it at (app_manifest.hardening),
-# kept in the creation's own folder, with the scratch file a write of it goes through.
-**/.hardened.json*

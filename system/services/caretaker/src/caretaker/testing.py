@@ -86,6 +86,6 @@ def init_caretaker_workspace(root: Path) -> None:
     """Make ``root`` a workspace as bootstrap leaves it, holding the Caretaker's routine."""
     write_repo_file(root, "system/routines/caretaker.toml", CARETAKER_DEFINITION)
     write_repo_file(root, "system/supervisord.conf", "")
-    write_repo_file(root, ".gitignore", "data/\n**/.hardened.json*\n")
+    write_repo_file(root, ".gitignore", "data/\n")
     init_git_repository(root)
     commit_everything(root, "Initial workspace commit")

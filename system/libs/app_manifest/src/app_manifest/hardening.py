@@ -1,9 +1,11 @@
 """Which creations a harden pass has covered, and which it still owes one.
 
-A harden pass that merges leaves a marker, ``.hardened.json``, in the creation's own folder,
-recording the commit the creation was hardened at. Git ignores the file, so it travels with
-the checkout and not with the history: a workspace rebuilt from its history has none, and an
-audit of what is left of its passes puts them back.
+A harden pass that merges leaves a marker for each creation it covered,
+``data/.state/hardening/<kind>/<folder>.json`` (``app/news.json`` for ``system/apps/news``), recording the commit the creation was hardened at.
+It lives under ``data/``, which git ignores, so it travels with the workspace and not with the
+history: a workspace rebuilt from its history has none, and an audit of what is left of its
+passes puts them back. A creation renamed loses its marker the same way; one deleted leaves a
+marker nothing reads.
 
 A creation with a marker is hardened until something of the workspace's own changes its
 footprint: a commit on the checked-out line after the marker's, or a file left unsaved. What
@@ -60,11 +62,16 @@ from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
 
-MARKER_FILENAME: Final[str] = ".hardened.json"
+MARKERS_DIRECTORY: Final[str] = "data/.state/hardening"
 
 _APPS_DIRECTORY: Final[str] = "/".join(APPS_DIRECTORY_PARTS)
 _SERVICES_DIRECTORY: Final[str] = "system/services"
 _SKILLS_DIRECTORY: Final[str] = ".agents/skills"
+_MARKER_KIND_BY_PARENT: Final[dict[str, str]] = {
+    _APPS_DIRECTORY: CreationSpecType.APP.value,
+    _SERVICES_DIRECTORY: CreationSpecType.SERVICE.value,
+    _SKILLS_DIRECTORY: CreationSpecType.SKILL.value,
+}
 _THIRD_PARTY_SKILLS_FILE: Final[str] = ".agents/third-party-skills.toml"
 _TICKETS_DIRECTORY: Final[str] = "data/.tickets"
 _HARDEN_TASKS_DIRECTORY: Final[str] = "data/.tasks/harden"
@@ -149,7 +156,7 @@ class CreationHardening(FrozenModel):
     """One creation's standing: whether a harden pass covers what is there now."""
 
     creation: NonEmptyStr = Field(description="The creation as a pass names it: <type>:<name>")
-    directory: RepoRelativePath = Field(description="The creation's own folder, which holds its marker")
+    directory: RepoRelativePath = Field(description="The creation's own folder")
     state: HardeningState = Field(description="HARDENED, CHANGED since its marker, or UNMARKED")
     is_built_in: bool = Field(
         description="Whether the template came with it, so only a local change is the workspace's"
@@ -213,15 +220,22 @@ def creation_directory(repo_root: Path, spec: CreationSpec) -> RepoRelativePath:
     directory. A skill an app carries is part of that app, so it names the app's folder.
 
     Raises MarkerWriteError for a creation that has no folder of its own, which is a shared
-    script or reference."""
+    script or reference and keeps no marker."""
     if spec.type is CreationSpecType.SHARED:
-        raise MarkerWriteError(f"{_spec_text(spec)} is a shared script or reference, which has no folder for a marker")
+        raise MarkerWriteError(f"{_spec_text(spec)} is a shared script or reference, which keeps no marker")
     return RepoRelativePath(compute_creation_scope(repo_root, spec).primary[0].rstrip("/"))
 
 
 def marker_path(repo_root: Path, spec: CreationSpec) -> Path:
-    """Where the creation's marker is kept."""
-    return repo_root / creation_directory(repo_root, spec) / MARKER_FILENAME
+    """Where the creation's marker is kept: ``data/.state/hardening/<kind>/<folder>.json``, named
+    after the creation's own folder, so a skill an app carries shares the app's marker. Raises
+    MarkerWriteError for a shared script or reference, which keeps none."""
+    directory = creation_directory(repo_root, spec)
+    parent, _, folder = directory.rpartition("/")
+    kind = _MARKER_KIND_BY_PARENT.get(parent)
+    if kind is None:
+        raise MarkerWriteError(f"{_spec_text(spec)} is in {directory}, which is no creation's folder")
+    return repo_root / MARKERS_DIRECTORY / kind / f"{folder}.json"
 
 
 def read_marker(repo_root: Path, spec: CreationSpec) -> HardenedMarker | None:
@@ -241,8 +255,9 @@ def write_marker(repo_root: Path, spec: CreationSpec, marker: HardenedMarker) ->
 
     Raises MarkerWriteError when the file cannot be written."""
     path = marker_path(repo_root, spec)
-    scratch = path.with_name(f"{MARKER_FILENAME}.{os.getpid()}.tmp")
+    scratch = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         scratch.write_text(f"{json.dumps(marker.model_dump(mode='json'), indent=2)}\n", encoding="utf-8")
         scratch.replace(path)
     except OSError as e:
@@ -271,6 +286,8 @@ def mark_hardened(
         if spec.type is CreationSpecType.SHARED:
             continue
         try:
+            if not (repo_root / creation_directory(repo_root, spec)).is_dir():
+                raise MarkerWriteError("it is no longer in the workspace")
             written[write_marker(repo_root, spec, marker)] = None
         except (ScopeComputationError, MarkerWriteError) as e:
             problems.append(f"{_spec_text(spec)}: {e}")

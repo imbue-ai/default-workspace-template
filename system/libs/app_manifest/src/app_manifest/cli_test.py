@@ -1091,7 +1091,7 @@ def test_pass_scope_resolves_a_carried_skill_to_the_app_that_carries_it(tmp_path
 
 def _build_workspace_with_a_built_app(repo_root: Path) -> None:
     init_git_repository(repo_root)
-    write_repo_file(repo_root, ".gitignore", "**/.hardened.json*\n")
+    write_repo_file(repo_root, ".gitignore", "data/\n")
     write_repo_file(repo_root, "system/supervisord.conf", "")
     commit_everything(repo_root, "Initial workspace commit")
     write_app_manifest(repo_root, "news", 'name = "news"\ndisplay_name = "News"\nicon = "icon.svg"\n', True)
@@ -1113,7 +1113,7 @@ def test_harden_status_lists_a_pass_until_mark_hardened_records_it(tmp_path: Pat
     marked = _run_cli(["mark-hardened", "app:news", "--operation", "crystallize", "--repo-root", str(tmp_path)])
 
     assert marked.exit_code == 0, marked.output
-    assert marked.output.strip() == "wrote system/apps/news/.hardened.json"
+    assert marked.output.strip() == "wrote data/.state/hardening/app/news.json"
     settled = _run_cli(["harden-status", "--repo-root", str(tmp_path), "--format", "json"])
     assert json.loads(settled.output) == {
         "template_base": run_git(tmp_path, ("rev-parse", "HEAD~1")).strip(),
@@ -1132,4 +1132,4 @@ def test_mark_hardened_names_the_creation_it_could_not_mark(tmp_path: Path) -> N
 
     assert result.exit_code != 0
     assert "skill:gone" in result.output
-    assert (tmp_path / "system/apps/news/.hardened.json").is_file()
+    assert (tmp_path / "data/.state/hardening/app/news.json").is_file()
