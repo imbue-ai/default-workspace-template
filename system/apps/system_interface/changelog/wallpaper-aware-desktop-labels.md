@@ -6,3 +6,4 @@ The wallpaper chooser ends in an "Add wallpaper..." tile, which closes it, draft
 A tile in the wallpaper, avatar and theme choosers grows by 4% under the pointer, down from 8%, the dashed tile that adds another included, and the wallpaper list leaves room for the chosen tile's ring when it grows.
 The avatar chooser matches the wallpaper chooser: its cells are spaced the same, "Design your own..." is the grid's last cell (a dashed tile, as in the theme and wallpaper choosers) in place of a button and a note under the grid.
 The theme chooser no longer carries a "Theme of <desktop>" heading over its tiles; the tiles are still named that for a screen reader.
+The wallpaper, avatar and theme choosers no longer dim the desktop behind them, where each pick shows.

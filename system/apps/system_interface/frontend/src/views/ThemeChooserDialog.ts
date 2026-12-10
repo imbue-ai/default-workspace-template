@@ -259,6 +259,8 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         {
           onDismiss: attrs.onCancel,
           onEscape: attrs.onCancel,
+          // The desktop behind wears each theme picked before it is saved.
+          scrim: "clear",
           title: "Change theme",
           card: { "data-theme-chooser": attrs.desktop.id },
           actions: [

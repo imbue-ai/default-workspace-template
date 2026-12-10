@@ -30,9 +30,10 @@ import { backdropDismissAttrs } from "./modalBackdrop";
 // Exported for the one dialog that owns its own card DOM (the provider
 // chooser's resizing multi-screen panel) but must still scrim and stack like
 // every other modal.
-export const MODAL_OVERLAY_CLASS =
-  "modal-overlay fixed inset-0 z-overlay flex items-center justify-center bg-scrim " +
+const MODAL_OVERLAY_BASE =
+  "modal-overlay fixed inset-0 z-overlay flex items-center justify-center " +
   "animate-[modal-overlay-in_var(--duration-slow)_var(--ease-out)]";
+export const MODAL_OVERLAY_CLASS = `${MODAL_OVERLAY_BASE} bg-scrim`;
 
 export const MODAL_CARD_CLASS =
   "modal-card w-[420px] max-w-[90vw] p-6 bg-surface-overlay border border-border rounded-xl shadow-overlay " +
@@ -58,6 +59,10 @@ export interface ModalAttrs {
   // listener -- one stable handler added on mount, removed on unmount, redraw
   // after -- so dialogs pass a guard here rather than wiring their own.
   onEscape?: () => void;
+  // What lies between the card and the page: dimmed by default. "clear" leaves the page as it is, for a
+  // dialog whose choices show on the page behind it (a wallpaper, a theme); a press outside the card still
+  // dismisses it.
+  scrim?: "dim" | "clear";
   // Card width in px. Defaults to the primitive's 420px when omitted.
   width?: number;
   // Extra attributes merged onto the .modal-card (role, aria-*, an autofocus
@@ -106,7 +111,7 @@ export function Modal(): m.Component<ModalAttrs> {
       document.removeEventListener("keydown", handleKeydown);
     },
     view(vnode) {
-      const { onDismiss, onEscape, width, card, overlay, title, header, actions } = vnode.attrs;
+      const { onDismiss, onEscape, scrim, width, card, overlay, title, header, actions } = vnode.attrs;
       currentOnEscape = onEscape;
       const cardAttrs: Record<string, unknown> = omitClassAttrs(card ?? {});
       if (width !== undefined) {
@@ -117,7 +122,11 @@ export function Modal(): m.Component<ModalAttrs> {
         (title === undefined ? null : m("h3", { class: MODAL_TITLE_CLASS, ...partAttrs("dialog-title") }, title));
       return m(
         "div",
-        { class: MODAL_OVERLAY_CLASS, ...omitClassAttrs(overlay ?? {}), ...backdropDismissAttrs(onDismiss) },
+        {
+          class: scrim === "clear" ? MODAL_OVERLAY_BASE : MODAL_OVERLAY_CLASS,
+          ...omitClassAttrs(overlay ?? {}),
+          ...backdropDismissAttrs(onDismiss),
+        },
         m("div", { class: MODAL_CARD_CLASS, ...partAttrs("dialog"), ...cardAttrs }, [
           headerContent === null || headerContent === undefined
             ? null

@@ -133,6 +133,8 @@ export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
         title: "Choose avatar",
         onDismiss: attrs.onClose,
         onEscape: attrs.onClose,
+        // The avatar on the desktop behind changes with each pick.
+        scrim: "clear",
         card: { "data-avatar-chooser": "", role: "dialog", "aria-label": "Choose avatar" },
         actions: m(
           Button,

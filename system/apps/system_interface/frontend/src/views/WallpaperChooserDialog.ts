@@ -148,6 +148,8 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
         {
           onDismiss: attrs.onClose,
           onEscape: attrs.onClose,
+          // The desktop behind shows each pick as it is made.
+          scrim: "clear",
           title: "Change wallpaper",
           card: { "data-wallpaper-chooser": attrs.desktop.id },
           actions: [
