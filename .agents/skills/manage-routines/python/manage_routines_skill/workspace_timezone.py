@@ -1,9 +1,9 @@
 """Show the workspace's timezone beside the computer's, or set it the way Imbue Studio does.
 
 Schedules run in the container's local time. The bootstrap applies ``data/.state/user_timezone``
-at each boot; the client that created the workspace wrote it, and the user can change it in Imbue
-Studio (Workspace settings > Timezone), which also writes ``data/.state/user_timezone_source``
-(``user``) to record that the user chose it.
+at each boot; the client that created the workspace wrote it, a computer's Imbue Studio may switch it
+to that computer's zone, and the user can change it in Imbue Studio (Workspace settings > Timezone),
+which also writes ``data/.state/user_timezone_source`` (``user``) to record that the user chose it.
 
 ``show`` prints the container's zone (``/etc/timezone``), the recorded zone and whether the user
 chose it, the computer's zone (``GET /minds-api-proxy/api/v1/timezone`` through the latchkey
@@ -361,7 +361,7 @@ def describe_timezone_facts(facts: TimezoneFacts) -> str:
     elif facts.is_chosen_by_user:
         recorded = f"{facts.recorded_timezone} (chosen by the user)"
     else:
-        recorded = f"{facts.recorded_timezone} (from the computer that created the workspace, not chosen by the user)"
+        recorded = f"{facts.recorded_timezone} (inherited from a computer, not chosen by the user)"
     if (
         facts.recorded_timezone
         and facts.container_timezone

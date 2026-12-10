@@ -309,7 +309,7 @@ def test_show_reports_differing_zones_and_who_chose_the_recorded_one(
     assert facts.comparison == workspace_timezone.ZoneComparison.DIFFERENT
     assert text.splitlines() == [
         f"Workspace (container) zone: {OTHER_ZONE}",
-        f"Recorded zone: {OTHER_ZONE} (from the computer that created the workspace, not chosen by the user)",
+        f"Recorded zone: {OTHER_ZONE} (inherited from a computer, not chosen by the user)",
         f"Computer's zone: {ZONE}",
         f"Verdict: Differ: routines run in {OTHER_ZONE}, not in the computer's {ZONE}.",
     ]
