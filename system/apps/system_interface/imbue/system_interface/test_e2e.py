@@ -1750,15 +1750,23 @@ def test_on_a_touch_client_the_first_tap_on_an_unfocused_window_only_raises_it(
 def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leaving_closes_it(
     e2e_server: E2EServer, page: Page
 ) -> None:
-    """The mouse resting on a window's maximize control opens the window's size menu under it, and the mouse
-    leaving both takes the menu down."""
+    """The mouse resting on a window's maximize control opens the window's size menu under it, the menu stays up
+    while the mouse crosses onto it and straight back onto the control, and the mouse leaving both takes it down."""
     _land(page, e2e_server)
     window = _window(page, _open_via_shortcut(page, e2e_server))
+    maximize = window.locator('[data-window-control="maximize"]')
     size_menu = page.locator(".size-menu")
     expect(size_menu).to_have_count(0)
 
-    window.locator('[data-window-control="maximize"]').hover()
-    expect(size_menu.locator("[data-window-zone]").first).to_be_visible(timeout=5000)
+    maximize.hover()
+    zone = size_menu.locator("[data-window-zone]").first
+    expect(zone).to_be_visible(timeout=5000)
+
+    zone.hover()
+    maximize.hover()
+    page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+    expect(size_menu).to_have_count(1)
+
     page.mouse.move(0, 0)
     expect(size_menu).to_have_count(0, timeout=5000)
 

@@ -466,10 +466,13 @@ export function createMenu(options: MenuOptions): Menu {
     }
   }
 
-  /** The pointer has left a hover-opened menu's trigger or its card: it closes once the same
-   *  grace a submenu gets runs out, so the seam between the two boxes does not read as leaving. */
-  function scheduleHoverClose(): void {
+  /** The pointer has left a hover-opened menu's trigger or its card for `destination`: it closes once the same
+   *  grace a submenu gets runs out, so the seam between the two boxes does not read as leaving. A card left
+   *  straight for the trigger is not left at all, and only the leave can say so: a browser sends a move's pointer
+   *  events before its mouse events, so a trigger listening for pointer events has heard its enter by then. */
+  function scheduleHoverClose(destination: EventTarget | null): void {
     if (hoverTrigger === null) return;
+    if (destination instanceof Node && hoverTrigger.contains(destination)) return;
     cancelHoverLeave();
     hoverLeaveTimer = window.setTimeout(() => {
       hoverLeaveTimer = null;
@@ -911,9 +914,9 @@ export function createMenu(options: MenuOptions): Menu {
           cancelStackLeave();
           cancelHoverLeave();
         },
-        onmouseleave: () => {
+        onmouseleave: (event: MouseEvent) => {
           handleStackLeave();
-          scheduleHoverClose();
+          scheduleHoverClose(event.relatedTarget);
         },
         // A right-click on the card is handled here, like one on the sheet: the page's element menu
         // yields to it rather than describing one of this menu's own rows, and the browser's own stays away.
@@ -982,9 +985,9 @@ export function createMenu(options: MenuOptions): Menu {
           cancelHoverLeave();
           clearSafeApex();
         },
-        onmouseleave: () => {
+        onmouseleave: (event: MouseEvent) => {
           handleStackLeave();
-          scheduleHoverClose();
+          scheduleHoverClose(event.relatedTarget);
         },
         oncontextmenu: (event: MouseEvent) => {
           event.preventDefault();
@@ -1075,9 +1078,9 @@ export function createMenu(options: MenuOptions): Menu {
           open(element, element);
         }, SUBMENU_HOVER_DELAY_MS);
       };
-      const onLeave = (): void => {
+      const onLeave = (event: MouseEvent): void => {
         cancelTriggerHover();
-        scheduleHoverClose();
+        scheduleHoverClose(event.relatedTarget);
       };
       // A browser follows a tap with mouse events (an enter, and no leave), while a pointer event names the kind of
       // pointer it came from: the mouse events are what opens on a tap, the pointer events what can refuse one.
@@ -1088,7 +1091,7 @@ export function createMenu(options: MenuOptions): Menu {
                 if (event.pointerType !== "touch") onEnter(event);
               },
               onpointerleave: (event: PointerEvent) => {
-                if (event.pointerType !== "touch") onLeave();
+                if (event.pointerType !== "touch") onLeave(event);
               },
             }
           : { onmouseenter: onEnter, onmouseleave: onLeave };

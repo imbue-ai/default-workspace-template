@@ -605,6 +605,27 @@ describe("a hover trigger that a tap does not open", () => {
     expect(menu.isOpen()).toBe(false);
   });
 
+  it("stays open while the mouse crosses onto the card and straight back, and closes once it has left both", () => {
+    fire("pointerenter", "mouse");
+    vi.advanceTimersByTime(40);
+    const card = part("menu")!;
+    fire("pointerleave", "mouse");
+    card.dispatchEvent(new MouseEvent("mouseenter"));
+    vi.advanceTimersByTime(500);
+    expect(menu.isOpen()).toBe(true);
+
+    // A browser sends a move's pointer events before its mouse events: the trigger hears the mouse arrive before
+    // the card hears it go.
+    fire("pointerenter", "mouse");
+    card.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: trigger }));
+    vi.advanceTimersByTime(500);
+    expect(menu.isOpen()).toBe(true);
+
+    fire("pointerleave", "mouse");
+    vi.advanceTimersByTime(220);
+    expect(menu.isOpen()).toBe(false);
+  });
+
   it("does not open when the mouse leaves before the delay is out", () => {
     fire("pointerenter", "mouse");
     fire("pointerleave", "mouse");
