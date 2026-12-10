@@ -60,6 +60,44 @@ def test_a_fresh_chat_the_app_has_not_listed_yet_is_waited_for(chat_app: Scripte
     assert outcome.summary == "Done."
 
 
+def test_a_fresh_chat_listed_as_stopped_before_its_harness_is_up_is_waited_for(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    """The chat app reads a just-created agent whose harness has not started yet as stopped; that is not a stop."""
+    chat_app.script(
+        "agent-created",
+        (ChatStatusWord.STOPPED, ChatStatusWord.STOPPED, ChatStatusWord.WORKING, ChatStatusWord.IDLE),
+        "Done.",
+    )
+
+    outcome, _, _ = _wake(chat_app, clock, None)
+
+    assert outcome.outcome is RunOutcome.SUCCEEDED
+    assert outcome.summary == "Done."
+
+
+def test_a_fresh_chat_still_stopped_after_the_start_grace_is_a_failed_run(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.script("agent-created", (ChatStatusWord.STOPPED,), None)
+
+    outcome, _, _ = _wake(chat_app, clock, None)
+
+    assert outcome.outcome is RunOutcome.FAILED
+    assert outcome.summary == "The agent stopped before it finished."
+    assert sum(clock.pauses) > 60
+
+
+def test_a_fresh_chat_that_was_up_and_then_stops_fails_at_once(chat_app: ScriptedChatApp, clock: FakeClock) -> None:
+    chat_app.script("agent-created", (ChatStatusWord.WORKING, ChatStatusWord.STOPPED), None)
+
+    outcome, _, _ = _wake(chat_app, clock, None)
+
+    assert outcome.outcome is RunOutcome.FAILED
+    assert outcome.summary == "The agent stopped before it finished."
+    assert sum(clock.pauses) < 5
+
+
 def test_a_fresh_chat_still_unlisted_after_the_start_grace_is_a_failed_run(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
@@ -161,6 +199,16 @@ def test_a_stopped_agent_is_a_failed_run(chat_app: ScriptedChatApp, clock: FakeC
     outcome, _, _ = _wake(chat_app, clock, "agent-1")
     assert outcome.outcome is RunOutcome.FAILED
     assert outcome.summary == "The agent stopped before it finished."
+
+
+def test_an_agent_whose_process_died_mid_turn_is_a_failed_run_not_a_timeout(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.script("agent-1", (ChatStatusWord.IDLE, ChatStatusWord.WORKING, ChatStatusWord.INTERRUPTED), None)
+    outcome, _, _ = _wake(chat_app, clock, "agent-1", timeout=timedelta(hours=2))
+    assert outcome.outcome is RunOutcome.FAILED
+    assert outcome.summary == "The agent stopped before it finished."
+    assert sum(clock.pauses) < 600, "the run ends when the agent stops, not at its deadline"
 
 
 def test_an_agent_waiting_on_the_user_is_reported_once_and_the_run_can_still_succeed(

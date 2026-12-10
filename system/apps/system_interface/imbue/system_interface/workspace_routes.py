@@ -41,6 +41,7 @@ from pydantic import BaseModel
 from pydantic import ValidationError
 from share_grants.document import GrantEntries
 from share_grants.document import GrantedIdentityEntry
+from share_grants.document import GrantsMovedError
 from share_grants.document import grant_entries
 from share_grants.document import grant_lists_by_app
 from share_grants.document import grant_shape_refusals
@@ -114,8 +115,12 @@ from imbue.imbue_common.pure import pure
 from imbue.system_interface.app_context import get_state
 from imbue.system_interface.shell.chat_messages import NOT_AN_ANSWER_DETAIL
 from imbue.system_interface.shell.chat_messages import pass_message_to_chat
+from imbue.system_interface.shell.cloud_connections import change_cloud_connections
+from imbue.system_interface.shell.cloud_connections import read_cloud_connections
 from imbue.system_interface.shell.desktop_routes import wallpaper_directories
 from imbue.system_interface.shell.errors import ChatAppUnavailableError
+from imbue.system_interface.shell.errors import CloudConnectionsUnavailableError
+from imbue.system_interface.shell.errors import CloudConnectionsUnsupportedError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnavailableError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnsupportedError
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
@@ -143,7 +148,10 @@ from imbue.system_interface.workspace_api_models import BackupVerificationModel
 from imbue.system_interface.workspace_api_models import CODE_BACKUPS_NOT_CONFIGURED
 from imbue.system_interface.workspace_api_models import CODE_BACKUP_OPERATION_RUNNING
 from imbue.system_interface.workspace_api_models import CODE_CHAT_UNAVAILABLE
+from imbue.system_interface.workspace_api_models import CODE_CLOUD_CONNECTIONS_UNAVAILABLE
+from imbue.system_interface.workspace_api_models import CODE_CLOUD_CONNECTIONS_UNSUPPORTED
 from imbue.system_interface.workspace_api_models import CODE_EXPORT_RUNNING
+from imbue.system_interface.workspace_api_models import CODE_GRANTS_MOVED
 from imbue.system_interface.workspace_api_models import CODE_GRANTS_UNREADABLE
 from imbue.system_interface.workspace_api_models import CODE_INVALID_DESTINATION
 from imbue.system_interface.workspace_api_models import CODE_INVALID_GRANTS
@@ -165,6 +173,8 @@ from imbue.system_interface.workspace_api_models import CODE_WRITE_FAILED
 from imbue.system_interface.workspace_api_models import ChatMessageAnswer
 from imbue.system_interface.workspace_api_models import ChatMessageRefusal
 from imbue.system_interface.workspace_api_models import ChatMessageRequest
+from imbue.system_interface.workspace_api_models import CloudConnectionsRequest
+from imbue.system_interface.workspace_api_models import CloudConnectionsResponse
 from imbue.system_interface.workspace_api_models import GRANTS_ERROR_UNREADABLE
 from imbue.system_interface.workspace_api_models import GRANTS_PER_APP_KEY
 from imbue.system_interface.workspace_api_models import GrantListModel
@@ -172,6 +182,7 @@ from imbue.system_interface.workspace_api_models import GrantRefusalEntry
 from imbue.system_interface.workspace_api_models import GrantsDocumentModel
 from imbue.system_interface.workspace_api_models import GrantsStoredResponse
 from imbue.system_interface.workspace_api_models import InvalidGrantsError
+from imbue.system_interface.workspace_api_models import MovedGrantsError
 from imbue.system_interface.workspace_api_models import OPERATION_APPS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_CREDENTIALS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_DESTINATION_WRITE
@@ -183,6 +194,8 @@ from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_SETTIN
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_SNAPSHOTS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_VERIFICATION_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_CHATS_MESSAGE_SEND
+from imbue.system_interface.workspace_api_models import OPERATION_CLOUD_CONNECTIONS_READ
+from imbue.system_interface.workspace_api_models import OPERATION_CLOUD_CONNECTIONS_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_PROFILE_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_SHARING_GRANTS_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_SHARING_READ
@@ -253,6 +266,7 @@ UPDATE_SKIP_ROUTE: Final[str] = f"{UPDATE_ROUTE}/skip"
 UPDATE_DISMISSALS_ROUTE: Final[str] = f"{UPDATE_ROUTE}/dismissals"
 UPDATE_SETTINGS_ROUTE: Final[str] = f"{UPDATE_ROUTE}/settings"
 SUGGESTIONS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/suggestions"
+CLOUD_CONNECTIONS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/cloud-connections"
 APPS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/apps"
 WALLPAPER_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/wallpaper"
 # Its one variable part is spelled as the route table spells it; ``workspace_route_rule`` is Flask's spelling.
@@ -260,6 +274,9 @@ CHAT_MESSAGE_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/chats/{{chat_id}}/me
 
 _PREVIEW_REFUSAL_DETAIL: Final[str] = "This is a preview of a proposed change; it cannot change the live workspace."
 _CREDENTIALS_OWNER_ONLY_REFUSAL_DETAIL: Final[str] = "Only the workspace's owner may read its backup credentials."
+_CLOUD_CONNECTIONS_OWNER_ONLY_REFUSAL_DETAIL: Final[str] = (
+    "Only the workspace's owner may read or change its cloud connections setting."
+)
 _CHAT_MESSAGE_OWNER_ONLY_REFUSAL_DETAIL: Final[str] = (
     "Only the workspace's owner may send a message to a chat through this route."
 )
@@ -425,6 +442,7 @@ def read_sharing() -> ResponseReturnValue:
             grants=_grants_document_model(state.grants) if state.grants is not None else None,
             grants_error=GRANTS_ERROR_UNREADABLE if state.is_grants_unreadable else "",
             shareable_apps=tuple(_shareable_app(row) for row in _shareable_rows()),
+            grants_revision=state.grants_revision,
         )
     )
 
@@ -435,6 +453,9 @@ def replace_sharing_grants() -> ResponseReturnValue:
     The document's shape is checked (an entry is empty, repeated, or not an email address or a domain), never who
     an account may share with, which is the caller's to decide. The value of an entry the stored document already
     holds is not checked. A document refused changes no file.
+
+    A request that names the revision its document was built on is refused, with the grants as they now stand,
+    when another writer has changed them since: the caller makes its change to those and saves again.
     """
     _admit(is_changing_the_workspace=True)
     body = _body(ReplaceGrantsRequest)
@@ -471,14 +492,25 @@ def replace_sharing_grants() -> ResponseReturnValue:
         for user_id, identity in body.identities.items()
     }
     try:
-        replace_grants(workspace_root, grants, identities)
+        revision = replace_grants(workspace_root, grants, identities, body.expected_revision)
+    except GrantsMovedError as e:
+        logger.info("Refused a save of the workspace's grants built on a revision they have moved from")
+        return model_response(
+            MovedGrantsError(
+                detail="The grants changed after they were read, so this save was not written.",
+                code=CODE_GRANTS_MOVED,
+                grants=_grants_document_model(e.state.grants) if e.state.grants is not None else None,
+                grants_revision=e.state.grants_revision,
+            ),
+            HTTP_CONFLICT,
+        )
     except OSError as e:
         logger.opt(exception=e).error("Could not write the workspace's grants")
         raise WorkspaceRouteRefusal(
             f"The grants could not be written: {e}", CODE_WRITE_FAILED, HTTP_INTERNAL_ERROR
         ) from e
     logger.info("Replaced the workspace's grants ({} app scopes)", len(body.grants.apps))
-    return model_response(GrantsStoredResponse(grants=_grants_document_model(grants)))
+    return model_response(GrantsStoredResponse(grants=_grants_document_model(grants), grants_revision=revision))
 
 
 # The profile snapshot and the timezone
@@ -1107,6 +1139,57 @@ def write_suggestions() -> ResponseReturnValue:
     return model_response(SuggestionSettingsResponse.model_validate(switches))
 
 
+# Cloud connections
+
+
+def _cloud_connections_refusal(
+    error: CloudConnectionsUnavailableError | CloudConnectionsUnsupportedError,
+) -> WorkspaceRouteRefusal:
+    match error:
+        case CloudConnectionsUnavailableError():
+            return WorkspaceRouteRefusal(str(error), CODE_CLOUD_CONNECTIONS_UNAVAILABLE, HTTP_SERVICE_UNAVAILABLE)
+        case CloudConnectionsUnsupportedError():
+            return WorkspaceRouteRefusal(str(error), CODE_CLOUD_CONNECTIONS_UNSUPPORTED, HTTP_NOT_IMPLEMENTED)
+
+
+def read_cloud_connections_setting() -> ResponseReturnValue:
+    """Whether the workspace's agents load their provider accounts' cloud connections: the third-party services
+    connected on the provider's own side, which reach a service without the permissions granted in the workspace.
+
+    For the owner alone: anyone else is refused with 403 OWNER_ONLY. The setting is held
+    by one of the workspace's apps, and the read is passed to it. When that app is not running or does not answer,
+    the answer is 503 CLOUD_CONNECTIONS_UNAVAILABLE, and asking again later is right. When no app of the workspace
+    holds a setting that can be read here, which is an app from before it could, the answer is 501
+    CLOUD_CONNECTIONS_UNSUPPORTED.
+    """
+    _admit(is_changing_the_workspace=False)
+    _require_owner(_CLOUD_CONNECTIONS_OWNER_ONLY_REFUSAL_DETAIL)
+    try:
+        is_enabled = read_cloud_connections(get_state().shell.inventory.entries())
+    except (CloudConnectionsUnavailableError, CloudConnectionsUnsupportedError) as e:
+        raise _cloud_connections_refusal(e) from e
+    return model_response(CloudConnectionsResponse(is_enabled=is_enabled))
+
+
+def write_cloud_connections_setting() -> ResponseReturnValue:
+    """Turn the workspace's cloud connections on or off, and answer the setting as it then stands.
+
+    Either holds for every agent that starts from then on; no agent is restarted, so one that is running keeps what
+    it started with until it next starts. Turned off, no permission request offers the connections. For the owner
+    alone, and passed to the app that holds the setting, so it is refused as the read is: 403 OWNER_ONLY, 503
+    CLOUD_CONNECTIONS_UNAVAILABLE, or 501 CLOUD_CONNECTIONS_UNSUPPORTED.
+    """
+    _admit(is_changing_the_workspace=True)
+    _require_owner(_CLOUD_CONNECTIONS_OWNER_ONLY_REFUSAL_DETAIL)
+    body = _body(CloudConnectionsRequest)
+    try:
+        is_enabled = change_cloud_connections(get_state().shell.inventory.entries(), body.is_enabled)
+    except (CloudConnectionsUnavailableError, CloudConnectionsUnsupportedError) as e:
+        raise _cloud_connections_refusal(e) from e
+    logger.info("Turned the workspace's cloud connections {}", "on" if body.is_enabled else "off")
+    return model_response(CloudConnectionsResponse(is_enabled=is_enabled))
+
+
 # A message for a chat
 
 # The statuses the chat app's send route takes a message under and refuses one under, each of which is passed back
@@ -1240,7 +1323,10 @@ WORKSPACE_ROUTE_TABLE: RouteTable = {
     ("PUT", SHARING_GRANTS_ROUTE): _route(
         ReplaceGrantsRequest,
         GrantsStoredResponse,
-        other_answers=(AlternateResponse(status=HTTP_BAD_REQUEST, model=InvalidGrantsError),),
+        other_answers=(
+            AlternateResponse(status=HTTP_BAD_REQUEST, model=InvalidGrantsError),
+            AlternateResponse(status=HTTP_CONFLICT, model=MovedGrantsError),
+        ),
     ),
     ("PUT", PROFILE_ROUTE): _route(ProfileSnapshotRequest, ProfileWrittenResponse),
     ("PUT", TIMEZONE_ROUTE): _route(TimezoneRequest, TimezoneResponse),
@@ -1285,6 +1371,11 @@ WORKSPACE_ROUTE_TABLE: RouteTable = {
     ("PUT", SUGGESTIONS_ROUTE): _route(
         SuggestionSettingsRequest, SuggestionSettingsResponse, other_answers=_SUGGESTIONS_FAILURES
     ),
+    # The same two failures as the suggestion routes: the app that holds the setting cannot be asked, or holds none.
+    ("GET", CLOUD_CONNECTIONS_ROUTE): _route(None, CloudConnectionsResponse, other_answers=_SUGGESTIONS_FAILURES),
+    ("PUT", CLOUD_CONNECTIONS_ROUTE): _route(
+        CloudConnectionsRequest, CloudConnectionsResponse, other_answers=_SUGGESTIONS_FAILURES
+    ),
     ("GET", APPS_ROUTE): _route(None, WorkspaceAppsResponse),
     ("GET", WALLPAPER_ROUTE): SchemalessRoute(
         reason="The image of the first desktop's wallpaper, under its own content type; 204 with no body when "
@@ -1326,6 +1417,8 @@ WORKSPACE_OPERATION_BY_ROUTE: Final[dict[tuple[str, str], str]] = {
     ("PUT", UPDATE_SETTINGS_ROUTE): OPERATION_UPDATE_SETTINGS_WRITE,
     ("GET", SUGGESTIONS_ROUTE): OPERATION_SUGGESTIONS_READ,
     ("PUT", SUGGESTIONS_ROUTE): OPERATION_SUGGESTIONS_WRITE,
+    ("GET", CLOUD_CONNECTIONS_ROUTE): OPERATION_CLOUD_CONNECTIONS_READ,
+    ("PUT", CLOUD_CONNECTIONS_ROUTE): OPERATION_CLOUD_CONNECTIONS_WRITE,
     ("GET", APPS_ROUTE): OPERATION_APPS_READ,
     ("GET", WALLPAPER_ROUTE): OPERATION_WALLPAPER_READ,
     ("POST", CHAT_MESSAGE_ROUTE): OPERATION_CHATS_MESSAGE_SEND,
@@ -1357,6 +1450,8 @@ _VIEW_BY_ROUTE: Final[dict[tuple[str, str], Callable[..., ResponseReturnValue]]]
     ("PUT", UPDATE_SETTINGS_ROUTE): write_update_settings_of_workspace,
     ("GET", SUGGESTIONS_ROUTE): read_suggestions,
     ("PUT", SUGGESTIONS_ROUTE): write_suggestions,
+    ("GET", CLOUD_CONNECTIONS_ROUTE): read_cloud_connections_setting,
+    ("PUT", CLOUD_CONNECTIONS_ROUTE): write_cloud_connections_setting,
     ("GET", APPS_ROUTE): read_apps,
     ("GET", WALLPAPER_ROUTE): read_wallpaper,
     ("POST", CHAT_MESSAGE_ROUTE): send_chat_message,

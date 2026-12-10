@@ -281,7 +281,8 @@ def read_raw_tail(session_file: Path, baseline_size: int) -> list[str]:
     if last_newline == -1:
         return []
     complete = tail[: last_newline + 1].decode("utf-8", errors="replace")
-    return [line for line in complete.splitlines() if line.strip()]
+    # Not str.splitlines(): it also breaks a record at a U+2028 that JSON leaves unescaped.
+    return [line for line in complete.split("\n") if line.strip()]
 
 
 def compute_tail_facts(tail_lines: list[str]) -> _TailFacts:

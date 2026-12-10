@@ -84,7 +84,7 @@ export interface Desktop {
   readonly color: string;
   readonly glyph: number;
   readonly wallpaper: Wallpaper | null;
-  /** The theme the desktop wears by its own choice (Desktop settings); null wears the workspace's default. */
+  /** The theme the desktop wears by its own choice (the theme chooser); null wears the workspace's default. */
   readonly theme: string | null;
   readonly shortcuts: readonly DesktopShortcut[];
   readonly windows: readonly WindowRecord[];
@@ -280,9 +280,11 @@ export interface ClientRecord {
 /** The ``shown_history`` entry that stands for the phone's home grid rather than a window. */
 export const SHOWN_HOME = "home";
 
-/** What the shell answers when this client's page arrives (contracts.md section 5.5): where it lands, the desktop
- *  seeded for a first-time user, and the name of the user's earlier desktop when it had been deleted meanwhile. */
+/** What the shell answers when a page arrives (contracts.md section 5.5): the client the page's browser is for
+ *  whoever is signed in, where that client lands, the desktop seeded for a first-time user, and the name of the
+ *  user's earlier desktop when it had been deleted meanwhile. */
 export interface ClientArrival {
+  readonly client_id: string;
   readonly desktop_id: string | null;
   readonly created_desktop: Desktop | null;
   readonly replaced_desktop_name: string | null;
@@ -773,6 +775,7 @@ export function parseAvatarCatalog(raw: unknown): AvatarCatalog {
 export function parseClientArrival(raw: unknown): ClientArrival {
   const record = asObject(raw, "arrival");
   return {
+    client_id: asString(record.client_id, "arrival.client_id"),
     desktop_id: asOptionalString(record.desktop_id, "arrival.desktop_id"),
     created_desktop:
       record.created_desktop === null || record.created_desktop === undefined
@@ -780,6 +783,11 @@ export function parseClientArrival(raw: unknown): ClientArrival {
         : parseDesktop(record.created_desktop),
     replaced_desktop_name: asOptionalString(record.replaced_desktop_name, "arrival.replaced_desktop_name"),
   };
+}
+
+/** The client a browser is for whoever is signed in, as the lookup route answers it (contracts.md section 5.5). */
+export function parseBrowserClient(raw: unknown): string {
+  return asString(asObject(raw, "browser client").client_id, "browser client.client_id");
 }
 
 export function parseInventory(raw: unknown): Inventory {

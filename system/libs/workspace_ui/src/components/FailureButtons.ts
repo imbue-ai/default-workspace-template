@@ -148,7 +148,13 @@ export const ReportBugButton: m.Component<ReportBugButtonAttrs> = {
     if (connection === null || !connection.canReportBug()) return null;
     return m(
       Button,
-      { variant, sm, extra: `report-bug ${extra ?? ""}`.trim(), onclick: () => connection.reportBug(failure) },
+      {
+        variant,
+        sm,
+        iconStart: "bug",
+        extra: `report-bug ${extra ?? ""}`.trim(),
+        onclick: () => connection.reportBug(failure),
+      },
       REPORT_A_BUG_LABEL,
     );
   },

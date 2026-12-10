@@ -16,6 +16,7 @@ import {
 import { withAskFailure } from "../app_contract";
 import type { ShellConnection, ShownFailure } from "../app_contract";
 import { AskAgentToFixButton, FailureRemedies, ReportBugButton } from "./FailureButtons";
+import { drawnIcon } from "../testing/icons";
 
 const HANDSHAKE = { type: SHELL_HANDSHAKE, clientId: "client-1", windowId: "win-1", desktopId: "home", app: "docs" };
 const FAILURE = { whatFailed: "Docs couldn't open that", details: "HTTP 502\nboom" };
@@ -265,6 +266,7 @@ describe("Report a bug", () => {
     handshake(parent, { canReportBug: true });
     const button = render(view());
     expect(button?.textContent).toBe("Report a bug");
+    expect(drawnIcon(button)).toBe("bug");
     button?.click();
     expect(parent.postMessage).toHaveBeenLastCalledWith({ type: SHELL_REPORT_BUG, ...failure }, "*");
 

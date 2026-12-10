@@ -11,11 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const verbs = vi.hoisted(() => ({
   stopChat: vi.fn(async (_chatId: string) => undefined),
   startChat: vi.fn(async (_chatId: string) => undefined),
+  restartChat: vi.fn(async (_chatId: string) => undefined),
   renameChat: vi.fn(async (_chatId: string, _title: string) => undefined),
   makeMainChat: vi.fn(async (_chatId: string) => undefined),
   destroyChat: vi.fn(async (_chatId: string) => undefined),
 }));
-vi.mock("./verbs", () => verbs);
+vi.mock("./verbs", async (importActual) => ({ ...(await importActual<typeof import("./verbs")>()), ...verbs }));
 
 import m from "mithril";
 import { ChatDrawer } from "./ChatDrawer";
@@ -179,7 +180,7 @@ describe("ChatDrawer under a mouse", () => {
     expect(panel.querySelector(".chat-rail-new")?.textContent).toBe("New chat");
     expect(panel.querySelector(".chat-rail-row")?.className).not.toContain("min-h-11");
     expect(panel.querySelector(".chat-rail-rename")).not.toBeNull();
-    expect(panel.querySelector("[data-chat-row-menu]")?.className).toContain("group-hover:opacity-100");
+    expect(panel.querySelector("[data-chat-row-menu]")?.parentElement?.className).toContain("group-hover:opacity-100");
   });
 
   it("picks the chat on screen again when its row is clicked, which is what closes the drawer", () => {

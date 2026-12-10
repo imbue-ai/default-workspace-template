@@ -109,6 +109,21 @@ describe("Overlays", () => {
     expect(mayCancelPendingUrl(visitorControls, { ...VISITOR, session_id: "s3" })).toBe(false);
   });
 
+  it("draws Connecting while no picture has shown, and nothing over a picture that dropped and is coming back", () => {
+    const overlays = new Overlays(
+      () => undefined,
+      () => undefined,
+      () => undefined,
+    );
+    overlays.update(state({}), "connecting", OWNER, null);
+    expect(overlays.element.hidden).toBe(false);
+    expect(overlays.element.textContent).toContain("Connecting to the screen");
+    overlays.update(state({}), "reconnecting", OWNER, null);
+    expect(overlays.element.hidden).toBe(true);
+    overlays.update(state({}), "connected", OWNER, null);
+    expect(overlays.element.hidden).toBe(true);
+  });
+
   it("lifts the dim once a human holds control, whatever is held", () => {
     const overlays = new Overlays(
       () => undefined,

@@ -51,7 +51,9 @@ import {
   desktopRecord,
   launchPathRecord,
   placementRecord,
+  themeCatalog,
   themeMetricsRecord,
+  themeRecord,
   windowRecord,
 } from "../testing/records";
 import {
@@ -815,7 +817,7 @@ describe("the contract", () => {
     spy.mockClear();
     void wearTheme({ id: "mac-classic", revision: "r1" });
     expect(spy.mock.calls.map((call) => call[0])).toEqual([
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: null },
     ]);
 
     spy.mockClear();
@@ -842,9 +844,28 @@ describe("the contract", () => {
     void wearTheme({ id: "mac-classic", revision: "r1" });
     const themeMessages = spy.mock.calls.map((call) => call[0]).filter((message) => message.type === SHELL_THEME);
     expect(themeMessages).toEqual([
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true },
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true },
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true, workspaceColor: null },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true, workspaceColor: null },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: null },
+    ]);
+  });
+
+  it("tells the pages the workspace colour their theme wears, and again when only the colour changes", () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    spy.mockClear();
+    const catalogAt = (workspaceColor: string) => ({ ...themeCatalog(themeRecord("mac-classic")), workspaceColor });
+
+    socket.deliver().onThemesChanged(catalogAt("1-0b292b"));
+    socket.deliver().onThemesChanged(catalogAt("1-0b292b"));
+    socket.deliver().onThemesChanged(catalogAt("1-3c3d06"));
+    void wearTheme({ id: "mac-classic", revision: "r1" });
+
+    const themeMessages = spy.mock.calls.map((call) => call[0]).filter((message) => message.type === SHELL_THEME);
+    expect(themeMessages).toEqual([
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: "1-0b292b" },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: "1-3c3d06" },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: "" },
     ]);
   });
 
@@ -868,7 +889,7 @@ describe("the contract", () => {
         shellId: expect.any(String),
       },
       // The theme the page wears follows every handshake (workspace-themes plan section 5.3).
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_SHOWN },
     ]);
     store.minimizeWindow("win-1");
@@ -892,7 +913,7 @@ describe("the contract", () => {
         isViewing: false,
         shellId: expect.any(String),
       },
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_HIDDEN },
     ]);
   });
@@ -950,7 +971,7 @@ describe("the contract", () => {
         isViewing: false,
         shellId,
       },
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
     ]);
     store.setCanReportBug(true);
     expect(spy).toHaveBeenCalledTimes(2);
@@ -2484,7 +2505,7 @@ describe("the overview (the multiplayer spec, section 8.2)", () => {
       expect(wrapper.style.transform).toBe("scale(0.5)");
       expect(wrapper.style.transformOrigin).toBe("top left");
       expect(wrapper.style.pointerEvents).toBe("none");
-      expect(wrapper.style.zIndex).toBe("calc(var(--z-sticky) + 1)");
+      expect(wrapper.style.zIndex).toBe("calc(var(--layer-floating) + 1)");
     }
     expect(wrapperOf("win-1").style.left).toBe("40px");
     expect(wrapperOf("win-2").style.left).toBe("340px");
