@@ -11,6 +11,7 @@ import {
   placementOf,
   withWindowDetached,
   withWindowFrame,
+  withWindowFrameInPlace,
   withWindowMinimized,
   withWindowPlacedOnOpen,
   withWindowRaised,
@@ -109,6 +110,22 @@ describe("the verbs", () => {
     const frame = { x: 0.2, y: 0.2, width: 0.4, height: 0.4 };
     const placed = withWindowFrame(snapped, "win-1", frame);
     expect(placed.placements[1]).toMatchObject({ window_id: "win-1", state: "NORMAL", frame });
+  });
+
+  it("a fit sets the frame where the window stands, nothing else about it changed", () => {
+    const stacked = layoutRecord(
+      [
+        placementRecord("win-1"),
+        placementRecord("win-2", { state: "SNAPPED_LEFT", is_minimized: true }),
+        placementRecord("win-3"),
+      ],
+      "2026-09-19T00:00:00Z",
+    );
+    const frame = { x: 0.2, y: 0.3, width: 0.4, height: 0.5 };
+    const fitted = withWindowFrameInPlace(stacked, "win-2", frame);
+    expect(fitted.placements.map((placement) => placement.window_id)).toEqual(["win-1", "win-2", "win-3"]);
+    expect(fitted.placements[1]).toEqual({ ...stacked.placements[1], frame });
+    expect(withWindowFrameInPlace(fitted, "win-2", frame)).toBe(fitted);
   });
 
   it("a verb that changes nothing answers the same layout", () => {
