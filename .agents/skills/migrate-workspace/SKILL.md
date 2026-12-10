@@ -228,7 +228,7 @@ migration regularly needs:
   live under their home, not under the repo, and the apps that serve from them
   break here without them. Inventory the top-level home directories, hidden
   ones included, with `du -sh <home>/*/ <home>/.[!.]*/ 2>/dev/null` over the SSH
-  session (`<home>` is the checkout's parent, `/home/user` on a current source).
+  session (`<home>` is the checkout's parent, `/home/user`).
   Set aside the ones the template or the harnesses own, which this workspace has
   its own of: compare with `ls -A <home>` here (the checkout itself, `.mngr`,
   `.minds`, `.cache`, `.claude`, `.local`, `.config` and the like). Bring the
