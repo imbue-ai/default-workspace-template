@@ -147,6 +147,7 @@ from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceState
 from imbue.chat.primitives import ChatId
+from imbue.chat.reply_drafts import ReplyDraftPublisher
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
 from imbue.chat.server import NAME_TAKEN_RENAME_REFUSAL_KIND
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
@@ -3002,13 +3003,17 @@ def _presence_body(
     }
 
 
-def _client_with_tracked_chat(writes: list[tuple[int, int]], agent_id: str, pid: int) -> FlaskClient:
+def _state_with_tracked_chat(writes: list[tuple[int, int]], agent_id: str, pid: int) -> ChatAppState:
     manager = _manager_with_capturing_prioritizer(writes, pids={agent_id: pid})
     with manager._lock:
         manager._agents[agent_id] = AgentStateItem(
             id=agent_id, name="chat", state="RUNNING", labels={"user_created": "true"}, work_dir=None
         )
-    return create_application(build_test_state(agent_manager=manager)).test_client()
+    return build_test_state(agent_manager=manager)
+
+
+def _client_with_tracked_chat(writes: list[tuple[int, int]], agent_id: str, pid: int) -> FlaskClient:
+    return create_application(_state_with_tracked_chat(writes, agent_id, pid)).test_client()
 
 
 def test_presence_endpoint_retags_a_chat_from_the_report() -> None:
@@ -3045,6 +3050,26 @@ def test_presence_endpoint_closed_report_releases_the_chat() -> None:
     assert writes[-1][1] == bands.chat_agent_oom_score_adj(
         is_open=False, is_visible=False, recency_rank=None, idle_seconds=None, is_mid_turn=False
     )
+
+
+def test_presence_endpoint_wakes_the_idle_reply_draft_publisher() -> None:
+    """A report can bring a chat into view, so the publisher lists the looked-at chats now rather than at its idle
+    pace."""
+    state = _state_with_tracked_chat([], "agent-c0ffee", 4242)
+    # Never started, so no thread clears the wake before it is read.
+    publisher = ReplyDraftPublisher(
+        list_watched_agents=list,
+        capture_agent_pane=lambda agent_id: None,
+        read_agent_streamed_reply=lambda agent_id: None,
+        broadcast_to_chat=lambda chat_id, frame: None,
+    )
+    state._reply_draft_publisher = publisher
+    client = create_application(state).test_client()
+
+    response = client.post("/api/chats/agent-c0ffee/presence", json=_presence_body("visible", is_focused=True))
+
+    assert response.status_code == 200
+    assert publisher._wake_event.is_set()
 
 
 def test_presence_endpoint_rejects_a_malformed_report() -> None:
