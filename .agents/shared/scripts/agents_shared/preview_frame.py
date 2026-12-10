@@ -110,6 +110,11 @@ def read_rebuilding_marker(path: Path) -> RebuildingMarker | None:
         )
         return RebuildingMarker(chat_id=None)
     chat_id = recorded.get("chat_id") if isinstance(recorded, dict) else None
-    return RebuildingMarker(
-        chat_id=chat_id if isinstance(chat_id, str) and chat_id else None
-    )
+    if not isinstance(recorded, dict) or not (
+        chat_id is None or (isinstance(chat_id, str) and chat_id)
+    ):
+        sys.stderr.write(
+            f"frame state: the rebuild record {path} names no chat: {recorded!r}\n"
+        )
+        return RebuildingMarker(chat_id=None)
+    return RebuildingMarker(chat_id=chat_id)

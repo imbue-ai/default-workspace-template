@@ -2604,6 +2604,20 @@ def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
     assert garbled["phase"] == "rebuilding"
 
 
+def test_a_rebuild_record_of_the_wrong_shape_is_a_rebuild_with_no_chat_and_is_logged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "rebuilding.json"
+    for malformed in ('["chat-b"]', '{"chat_id": 7}', '{"chat_id": ""}'):
+        marker.write_text(malformed)
+        assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id=None)
+        assert "names no chat" in capsys.readouterr().err
+
+    write_rebuilding_marker(marker, RebuildingMarker(chat_id=None))
+    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id=None)
+    assert capsys.readouterr().err == ""
+
+
 def test_the_frame_page_starts_in_the_rebuild_it_is_opened_during(
     tmp_path: Path,
 ) -> None:
