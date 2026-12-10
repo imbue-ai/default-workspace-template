@@ -392,6 +392,14 @@ def test_a_rebuild_shows_the_working_character_in_place_and_the_next_round_loads
         expect(character.locator("[data-character-path]")).to_have_attribute(
             "d", re.compile(r"^M")
         )
+        # In the workspace colour the page wears, as the shell's default theme draws it, not the fixed red.
+        assert character.locator("[data-character-path]").evaluate(
+            "path => getComputedStyle(path).fill"
+        ) == page.evaluate(
+            "() => { const probe = document.createElement('i');"
+            " probe.style.color = 'var(--color-surface-primary-bold)'; document.body.append(probe);"
+            " const color = getComputedStyle(probe).color; probe.remove(); return color; }"
+        )
         loads_while_rebuilding = sketch.load_count
 
         sketch.version = 2
@@ -429,6 +437,10 @@ def test_a_rebuild_whose_chat_went_idle_says_it_stopped_and_brings_the_chat_back
             page.locator('#rebuild-avatar imbue-character[mood="idle"]')
         ).to_be_attached()
         page.locator("#open-chat").click()
+        # A message to the parent arrives on a later task, not within the click.
+        page.wait_for_function(
+            "() => toParent.some((data) => data.type === 'shell:message')"
+        )
         focus_requests = page.evaluate(
             "toParent.filter((data) => data.type === 'shell:message').map((data) => data.message)"
         )
