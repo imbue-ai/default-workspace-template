@@ -950,7 +950,7 @@ def with_declared_windows_placed(
 @pure
 def opened_placement(
     window_id: WindowId,
-    stored_count: int,
+    placed_count: int,
     is_minimized: bool,
     settings: WindowSettings,
     backdrop: BackdropSize | None,
@@ -959,7 +959,7 @@ def opened_placement(
     the open asked for it minimized (an agent surfacing something without pulling it over the user's work)."""
     return WindowPlacement(
         window_id=window_id,
-        frame=open_frame(settings, backdrop, stored_count),
+        frame=open_frame(settings, backdrop, placed_count),
         state=WindowState.NORMAL,
         is_minimized=is_minimized,
     )
