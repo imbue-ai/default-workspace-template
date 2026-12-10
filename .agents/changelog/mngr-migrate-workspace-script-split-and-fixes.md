@@ -1,3 +1,5 @@
+`migrate-workspace`'s script is split into a module per subject, with no change in what any subcommand does. `migrate_workspace.py` (1,930 lines) keeps the command line, at the same path, with the same subcommands and options; each subcommand now lives beside the functions it wraps, in `source_layout.py`, `source_git.py`, `data_copy.py`, `source_agents.py`, `agent_recreation.py`, `app_ports.py`, `scheduled_jobs.py`, `audit_scan.py` or `package_conversion.py`, over `source_ssh.py` (reaching the old workspace) and `checkpoints.py` (recording results). The tests are split the same way, one `_test.py` per module.
+
 `migrate-workspace` brings the old workspace's data and chats over more faithfully:
 
 - The old workspace's data is copied into this workspace's checkout by a new `migrate_workspace.py copy-data`. Before this, the skill gave an `rsync` into `data/` of whichever folder it was run from, which for the migrator is its own worktree: git ignores `data/`, so a merge of the migrator's branch carried none of it. `copy-data` keeps every file already here and reports as `kept_here` the ones whose contents differ on the old workspace, for the migrator to decide.
