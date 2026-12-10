@@ -635,7 +635,8 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       m.redraw();
     },
     onFocusRequest: () => {
-      // The request comes again a beat later, when the person may already be typing in the list's search.
+      // The request comes again a beat later, when the person may already be typing a chat's new name or in the
+      // send picker's search.
       const focused = document.activeElement;
       if (!(focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)) pool?.focusShown();
     },
