@@ -40,9 +40,7 @@ const PROXY_UNREACHABLE_PAGE = "<!doctype html><title>Workspace unreachable</tit
 
 /** Let the fire-and-forget fetch chain inside getScopeInfo settle. */
 async function flushFetches(): Promise<void> {
-  for (let hop = 0; hop < 6; hop += 1) {
-    await Promise.resolve();
-  }
+  await vi.advanceTimersByTimeAsync(0);
 }
 
 beforeEach(() => {
