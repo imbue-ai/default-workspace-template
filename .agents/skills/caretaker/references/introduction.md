@@ -78,9 +78,14 @@ two of plain language.
   uv run --no-sync caretaker consent yes
   ```
 
-  It also turns the routine back on if it was off. You work from the next
-  nightly check on: do not start repairing or hardening in this turn, unless
-  they asked for something now.
+  It also turns the routine back on if it was off. Then, in this same turn,
+  repair what you told them you were leaving alone: the briefing's `problems`
+  and `known_problems` that are still wrong, each as Step 3 of your skill and
+  `references/repairs.md` say, recorded the same way. Harden passes wait for
+  quiet hours: when any are owed, say in a sentence that you will add the
+  automatic checks then, since they take a while and work best when nothing
+  else is happening. Your reply comes after the repairs, as one message: what
+  you fixed, what you could not, and when the rest happens.
 - **No**, or asking you to stop:
 
   ```bash
