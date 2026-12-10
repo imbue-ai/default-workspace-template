@@ -4704,6 +4704,9 @@ def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list
         page.screenshot(path=str(tmp_path / "checklist-narrowed.png"))
 
 
+# Flaky: in CI the chat window is sometimes not back in front 15 s after a checklist entry's click, with the cause
+# not yet found (MIND-950).
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
