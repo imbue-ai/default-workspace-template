@@ -13,7 +13,7 @@ const state = vi.hoisted(() => {
   };
 });
 vi.mock("../shell", () => ({
-  startChatOnAccount: (accountId: string) => {
+  startChatOnAccount: (_fromChatId: string, accountId: string) => {
     state.started.push(accountId);
     return Promise.resolve(true);
   },

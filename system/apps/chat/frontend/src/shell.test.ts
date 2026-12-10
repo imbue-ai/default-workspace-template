@@ -31,6 +31,11 @@ const ensureParticipants = vi.fn(() => Promise.resolve());
 vi.mock("./models/Participants", () => ({ ensureParticipants }));
 const rereadNextStepSuggestions = vi.fn();
 vi.mock("./models/Suggestions", () => ({ rereadNextStepSuggestions }));
+const raiseFailureNotice = vi.fn();
+vi.mock("./views/MessageInput", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./views/MessageInput")>()),
+  raiseFailureNotice,
+}));
 
 import { CHAT_ON_SCREEN, PROVIDER_CHOOSER_ON_SCREEN } from "@imbue/workspace-ui/src/embed";
 import { SHELL_HANDSHAKE, SHELL_HIDDEN, SHELL_LOCATION, SHELL_SHOWN } from "@imbue/workspace-ui/src/app_contract";
@@ -570,7 +575,7 @@ describe("startChatOnAccount", () => {
     deliver(HANDSHAKE, parent);
     createChat.mockResolvedValueOnce({ chatId: "agent-2", name: "Chat-2", displayName: "Chat 2" });
 
-    await startChatOnAccount("account-1");
+    await startChatOnAccount("agent-1", "account-1");
 
     // The create names the client the shell's handshake gave this page: a person asked for the chat.
     expect(createChat).toHaveBeenCalledWith("", "account-1", "", null, "client-1");
@@ -587,7 +592,7 @@ describe("startChatOnAccount", () => {
     deliver(HANDSHAKE, parent);
     createChat.mockResolvedValueOnce({ chatId: "agent-2", name: "Chat-2", displayName: "Chat 2" });
 
-    await startChatOnAccount("account-1");
+    await startChatOnAccount("agent-1", "account-1");
 
     expect(createChat).toHaveBeenCalledWith("", "account-1", "", null, "client-1");
   });
@@ -598,27 +603,27 @@ describe("startChatOnAccount", () => {
     connection = connectChatToShell("agent-1", { isPresenceReported: false, path: "/agent-1" });
     deliver(HANDSHAKE, parent);
     createChat.mockResolvedValueOnce({ chatId: "agent-2", name: "Chat-2", displayName: "Chat 2" });
-    expect(await startChatOnAccount("account-1", "Carry on here")).toBe(true);
+    expect(await startChatOnAccount("agent-1", "account-1", "Carry on here")).toBe(true);
     expect(createChat).toHaveBeenCalledWith("", "account-1", "Carry on here", null, "client-1");
 
-    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => undefined);
     createChat.mockRejectedValueOnce(new Error("no usable account"));
-    expect(await startChatOnAccount("account-1", "Carry on here")).toBe(false);
-    alertSpy.mockRestore();
+    expect(await startChatOnAccount("agent-1", "account-1", "Carry on here")).toBe(false);
   });
 
   it("tells the user when the create fails rather than opening nothing silently", async () => {
     const parent = framed();
     const { connectChatToShell, startChatOnAccount } = await loadShell();
     connection = connectChatToShell("agent-1", { isPresenceReported: false, path: "/agent-1" });
-    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => undefined);
     createChat.mockRejectedValueOnce(new Error("no usable account"));
 
-    await startChatOnAccount("account-1");
+    await startChatOnAccount("agent-1", "account-1");
 
-    expect(alertSpy).toHaveBeenCalledWith("Failed to create chat: no usable account");
+    // In the notice of the chat the button was pressed in.
+    expect(raiseFailureNotice).toHaveBeenCalledWith("agent-1", {
+      title: "Couldn't start a new chat",
+      detail: "no usable account",
+    });
     expect(parent.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "shell:open" }), "*");
-    alertSpy.mockRestore();
   });
 });
 

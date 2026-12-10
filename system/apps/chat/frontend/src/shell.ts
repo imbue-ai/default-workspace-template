@@ -38,7 +38,14 @@ import {
 import type { ChatPageEmbedApi } from "./embedApi";
 import { setCompactFromRoot } from "./compactLayout";
 import { rootPathFor } from "./root/selection";
-import { focusComposer, prependToComposer, setComposerHint, stopDictationWhenHidden } from "./views/MessageInput";
+import {
+  focusComposer,
+  prependToComposer,
+  raiseFailureNotice,
+  setComposerHint,
+  stopDictationWhenHidden,
+} from "./views/MessageInput";
+import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import { mirrorParentTheme, wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 
 /** The path of a sub-agent view: the chat, the agent whose session it is, and the session. */
@@ -288,9 +295,11 @@ function reportChatLocation(chatId: string, path: string): void {
  * given and ``pick`` as the model it runs on (null for the harness's default). The switch
  * dialog's "Start a new chat" calls this with the draft and the pick, and the failed-switch
  * notice with neither. The chat is filed in no project: the desktop has none. A person pressed a button for it,
- * so the create names the client it came from, as the New chat button's does.
+ * so the create names the client it came from, as the New chat button's does. A refused create says why in the
+ * notice of ``fromChatId``, the chat the button was pressed in.
  */
 export async function startChatOnAccount(
+  fromChatId: string,
   accountId: string,
   message: string = "",
   pick: ModelIdentity | null = null,
@@ -298,8 +307,8 @@ export async function startChatOnAccount(
   let created: CreatedChat;
   try {
     created = await createChat("", accountId, message, pick, getClientId());
-  } catch (e) {
-    alert(`Failed to create chat: ${(e as Error).message}`);
+  } catch (error) {
+    raiseFailureNotice(fromChatId, { title: "Couldn't start a new chat", detail: describeRequestError(error) });
     return false;
   }
   connection?.openPath(rootPathFor(created.chatId), "focus");
