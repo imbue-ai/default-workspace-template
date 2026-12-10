@@ -1,0 +1,1 @@
+The update-self apply's agent upgrade gives `mngr upgrade` 60 seconds plus 15 per agent it covers, instead of a flat 60 seconds. On a loaded workspace with many stopped agents, the flat deadline cut the upgrade off partway through and left the remaining agents on their old mngr-generated files.

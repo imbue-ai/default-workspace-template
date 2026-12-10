@@ -1,0 +1,1 @@
+On a touch device (a phone, a tablet, an unfolded foldable), bringing the chat window forward or switching to another open chat no longer puts the cursor in the message box, so the on-screen keyboard stays down until you tap the box. With a mouse and keyboard the message box takes the cursor as before.

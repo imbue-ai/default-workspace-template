@@ -932,11 +932,12 @@ chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no gene
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
-ending at the column's right edge (where the composer's box ends) with each label set in 16px, as
-a bubble sets in its text, and a label too long for the column wrapping inside its pill. A pill
-has a dashed outline, small corners, the body text size, a light shadow and a solid fill, the
-chat's own background (`--c-bg-chat`), and the recommended one (at most one, and the first) is
-green. The pills rise into place over 150 ms.
+ending at the column's right edge (where the composer's box ends), and a label too long for the
+column wrapping inside its pill. A pill has a dashed outline in `--color-neutral-8`, small corners,
+the caption text size (`type-caption`), a light shadow and a solid fill, the raised surface
+(`--color-surface-raised`), and the recommended one (at most one, and the first) is green. A
+pressed pill shrinks a little, except under reduced motion. The pills rise into place over 200 ms
+(`--duration-slow`).
 
 The pills of the strip above the composer float over the end of the transcript, directly above
 the footer, which holds the strip's line and nothing else of it: the footer's height and the
@@ -975,7 +976,7 @@ its right end, as quietly as a strip's disable link. A click shows the pills abo
 turns the words into "Hide", which hides them again; while they are shown the line carries
 "Disable" immediately left of that, 12px away, for the workspace's owner. Each names itself in
 full ("Hide suggestions", "Disable suggestions") in a tooltip and to screen readers, and the
-line's words end 16px in from the column's edge, in line with the pills' labels.
+line's words end 16px in from the column's edge, in line with a bubble's text.
 A fixed set
 starts shown, so the first conversation's choices are never behind a click, and a generated set
 starts hidden. Every suggestion of a shown set is drawn.

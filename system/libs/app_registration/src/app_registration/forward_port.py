@@ -26,7 +26,7 @@ and copies its static fields onto the row: ``display_name``, ``description``, ``
 ``default_shortcut`` (one table or an array of them, as ``default_shortcuts``: each one's launch and mode), ``seeds_shortcuts``,
 ``launch_paths`` (id, label, path, the names of the params, and ``method``, ``presets``, ``text_param``,
 ``draft_param``, ``mention_param``, and ``app_params`` when given), ``pin`` (path, and style, scope, and
-default_mode when given), ``window`` (each of title_bar, can_maximize, fits_content_height, opens_at, open_width and open_height the manifest wrote), ``window_closed_path``, ``suggestion_settings_path``, ``cloud_connections_path``, ``chat_message_path``, ``message_handlers`` (type, and path or show with showing and
+default_mode when given), ``window`` (each of its keys the manifest wrote), ``window_closed_path``, ``suggestion_settings_path``, ``cloud_connections_path``, ``chat_message_path``, ``message_handlers`` (type, and path or show with showing and
 reload_when_raised), ``keybindings`` (id, label, and default_chords), and ``theming_mode`` (the ``[theming]``
 table's mode, when the manifest has one); the icon is read from the file the manifest names, relative to the manifest.
 Every manifest field is authoritative on every call, so a re-registration with a changed manifest updates the row.

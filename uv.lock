@@ -38,6 +38,7 @@ members = [
     "caretaker",
     "chat",
     "chat-background-tasks",
+    "check-app-errors-skill",
     "connect-external-service-skill",
     "datalib-skill",
     "default-workspace-template",
@@ -51,6 +52,7 @@ members = [
     "latchkey-access",
     "launch-custom-agent-skill",
     "launch-task-skill",
+    "manage-routines-skill",
     "migrate-workspace-skill",
     "mngr-cli-contract",
     "notify-user-skill",
@@ -856,6 +858,23 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "ty", specifier = "==0.0.87" }]
+
+[[package]]
+name = "check-app-errors-skill"
+version = "0.1.0"
+source = { editable = ".agents/skills/check-app-errors/python" }
+dependencies = [
+    { name = "imbue-common" },
+    { name = "oom-priority" },
+    { name = "routines" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=6c7fb906737c49aa6ed5a3c649d95675beaf6e8d" },
+    { name = "oom-priority", editable = "system/services/oom_priority" },
+    { name = "routines", editable = "system/libs/routines" },
+]
 
 [[package]]
 name = "click"
@@ -2436,6 +2455,11 @@ wheels = [
 ]
 
 [[package]]
+name = "manage-routines-skill"
+version = "0.1.0"
+source = { editable = ".agents/skills/manage-routines/python" }
+
+[[package]]
 name = "markdown"
 version = "3.11.2"
 source = { registry = "https://pypi.org/simple" }
@@ -2535,6 +2559,7 @@ source = { editable = ".agents/skills/migrate-workspace/python" }
 dependencies = [
     { name = "agents-shared" },
     { name = "chat" },
+    { name = "routines" },
     { name = "update-self-skill" },
 ]
 
@@ -2542,6 +2567,7 @@ dependencies = [
 requires-dist = [
     { name = "agents-shared", editable = ".agents/shared/scripts" },
     { name = "chat", editable = "system/apps/chat" },
+    { name = "routines", editable = "system/libs/routines" },
     { name = "update-self-skill", editable = ".agents/skills/update-self/python" },
 ]
 

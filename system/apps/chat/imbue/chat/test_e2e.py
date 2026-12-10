@@ -821,6 +821,90 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         page.screenshot(path=str(tmp_path / "2-pills-hidden-at-the-end.png"))
 
 
+# The pill's design tokens as the chat page resolves them, so the test pins the pill to the tokens rather than to
+# values copied out of tokens.css.
+_SUGGESTION_PILL_TOKENS_JS = """
+() => {
+  const probe = document.createElement("div");
+  probe.style.backgroundColor = "var(--color-surface-raised)";
+  probe.style.borderTopColor = "var(--color-neutral-8)";
+  probe.style.fontSize = "var(--text-caption)";
+  probe.style.lineHeight = "var(--text-caption--line-height)";
+  document.body.appendChild(probe);
+  const resting = getComputedStyle(probe);
+  const tokens = {
+    fill: resting.backgroundColor,
+    edge: resting.borderTopColor,
+    fontSize: resting.fontSize,
+    lineHeight: resting.lineHeight,
+  };
+  probe.style.backgroundColor = "var(--_state-pressed-neutral)";
+  tokens.pressedFill = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return tokens;
+}
+"""
+
+_SUGGESTION_PILL_LOOKS_JS = """
+(pills) => pills.map((pill) => {
+  const style = getComputedStyle(pill);
+  return {
+    fill: style.backgroundColor,
+    edge: style.borderTopColor,
+    edgeStyle: style.borderTopStyle,
+    fontSize: style.fontSize,
+    lineHeight: style.lineHeight,
+  };
+})
+"""
+
+_PRESSED_PILL_TRANSFORM = "matrix(0.98, 0, 0, 0.98, 0, 0)"
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_suggestion_pills_are_raised_dashed_caption_pills_that_give_a_little_when_pressed(
+    tmp_path: Path, page: Page
+) -> None:
+    """A suggestion pill is drawn on the raised surface, with a dashed edge in the darker neutral and caption-sized
+    text. Pressed, it takes the neutral pressed fill and shrinks a little; under reduced motion it takes the fill and
+    keeps its size."""
+    with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
+        _open_long_idle_chat(page, server)
+        pills = _show_start_pills(page, server)
+        frame = _chat_frame(page)
+        tokens = frame.evaluate(_SUGGESTION_PILL_TOKENS_JS)
+        assert tokens["fill"] != tokens["pressedFill"]
+
+        resting = {"fill": tokens["fill"], "edge": tokens["edge"], "edgeStyle": "dashed"}
+        caption = {"fontSize": tokens["fontSize"], "lineHeight": tokens["lineHeight"]}
+        assert pills.evaluate_all(_SUGGESTION_PILL_LOOKS_JS) == [resting | caption] * len(_START_LABELS)
+
+        pill = pills.first
+        pill_box = _box(pill)
+        area_box = _box(_chat(page).locator(".chat-transcript-area"))
+
+        def press_the_pill() -> None:
+            page.mouse.move((pill_box["left"] + pill_box["right"]) / 2, (pill_box["top"] + pill_box["bottom"]) / 2)
+            page.mouse.down()
+
+        def let_go_beside_it() -> None:
+            # Off the pill, so letting go clicks nothing and sends nothing.
+            page.mouse.move(area_box["left"] + 20, area_box["top"] + 20)
+            page.mouse.up()
+
+        press_the_pill()
+        expect(pill).to_have_css("transform", _PRESSED_PILL_TRANSFORM)
+        expect(pill).to_have_css("background-color", tokens["pressedFill"])
+        let_go_beside_it()
+        expect(pill).to_have_css("transform", "none")
+
+        page.emulate_media(reduced_motion="reduce")
+        press_the_pill()
+        expect(pill).to_have_css("background-color", tokens["pressedFill"])
+        assert pill.evaluate("(pill) => getComputedStyle(pill).transform") == "none"
+        let_go_beside_it()
+
+
 @pytest.mark.timeout(90, func_only=False)
 def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or_one_off_the_end(
     tmp_path: Path, page: Page
@@ -5017,9 +5101,6 @@ def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list
         page.screenshot(path=str(tmp_path / "checklist-narrowed.png"))
 
 
-# Flaky: in CI the chat window is sometimes not back in front 15 s after a checklist entry's click, with the cause
-# not yet found (MIND-950).
-@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
