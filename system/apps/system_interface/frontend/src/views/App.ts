@@ -60,6 +60,7 @@ import {
   activePlacements,
   appByName,
   avatarPinnedEntryOf,
+  avatarPinnedWindow,
   barEntries,
   desktopById,
   draftTargetOf,
@@ -103,7 +104,7 @@ import { SNAP_PREVIEW_ATTRIBUTE, applySnapPreviewStyle } from "./SnapPreview";
 import { PhoneLayout, phoneMountPolicy } from "./phone/PhoneLayout";
 import { SoloView } from "./SoloView";
 import { Taskbar } from "./Taskbar";
-import { TourCard } from "./TourCard";
+import { TourCard, TourRing } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
@@ -1344,14 +1345,19 @@ export function App(): m.Component<AppAttrs> {
     }
   }
 
-  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown. */
+  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown,
+   *  and the ring around the window a card points at. */
   function tourCardView(current: DesktopStore, shownTour: TourController): m.Children {
     if (shownTour.getState().phase === "idle") return null;
-    return m(TourCard, {
-      tour: shownTour,
-      avatarDesign: current.getState().avatar.design,
-      openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
-    });
+    const avatarWindowId = avatarPinnedWindow(current.getState())?.id ?? null;
+    return [
+      m(TourRing, { tour: shownTour, avatarWindowId }),
+      m(TourCard, {
+        tour: shownTour,
+        avatarWindowId,
+        openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
+      }),
+    ];
   }
 
   function runHighlightedRow(current: DesktopStore): void {

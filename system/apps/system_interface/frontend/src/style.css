@@ -152,6 +152,48 @@
   }
 }
 
+/* The ring the tour draws around the window a card points at (views/TourCard.ts ``TourRing``): a band of every hue at
+   one lightness and chroma, so none shouts, turning slowly where motion is welcome. The band is the element's
+   transparent border, painted by the gradient and cut out of the gradient's fill by the mask; the turn is a
+   registered angle, since a plain custom property does not animate. Its corner is the window's own. */
+@property --tour-ring-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes tour-ring-turn {
+  to {
+    --tour-ring-angle: 360deg;
+  }
+}
+
+.tour-ring {
+  border: 4px solid transparent;
+  border-radius: var(--desk-window-radius);
+  background: conic-gradient(
+      from var(--tour-ring-angle),
+      oklch(0.7 0.16 0),
+      oklch(0.7 0.16 60),
+      oklch(0.7 0.16 120),
+      oklch(0.7 0.16 180),
+      oklch(0.7 0.16 240),
+      oklch(0.7 0.16 300),
+      oklch(0.7 0.16 360)
+    )
+    border-box;
+  mask:
+    linear-gradient(black 0 0) padding-box,
+    linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tour-ring {
+    animation: tour-ring-turn 4s linear infinite;
+  }
+}
+
 /* A viewed desktop is read-only (the multiplayer spec, section 8.3): the stage the windows sit on is inert, and
    the windows layer's parts that usually take a press (title bars, resize edges, shields) lose their pointer
    cursors along with everything else, so the owner's windows read as looked at, never arranged from here. */

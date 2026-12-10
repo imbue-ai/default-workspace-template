@@ -36,7 +36,7 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     bullets: ["Laptops", "Phones"],
     target: "launcher",
     chromeAnchor: null,
-    image: { url: "https://cdn.example/devices.png", alt: "devices" },
+    image: { url: "https://cdn.example/devices.png", alt: "devices", aspect: 2 },
     link: null,
     buttonLabel: "Done",
   },

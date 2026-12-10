@@ -7,8 +7,10 @@
 
 import type { ShellChromeAnchor, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
 
-/** What the shell draws that a card can sit beside: the agent's avatar, the desktop's shortcuts, or the launcher. */
-export type TourTarget = "avatar" | "shortcuts" | "launcher";
+/** What the shell draws that a card can point at: the agent's avatar, the launcher, or the window the avatar stands
+ *  for (the agent's chat), which the shell puts on screen in front as the card shows and rings while it is up. A
+ *  control inside that window's page is out of the shell's reach, so a card about one points at the window. */
+export type TourTarget = "avatar" | "launcher" | "avatar-window";
 
 /** A control of the Imbue Studio chrome a card talks about, as the embed contract names it (minds:highlight-chrome). */
 export type ChromeAnchor = ShellChromeAnchor;
@@ -18,11 +20,11 @@ export type ChromeAnchor = ShellChromeAnchor;
 export type CoachPlace = ShellCoachCardPlace;
 
 /** What the shell does for the tour, naming no app. ``show-avatar-window``, as a coach card pops out of the
- *  avatar: put the window the avatar's pinned entry stands for on screen, in front (the avatar's window is the
- *  pinned one whose pin declares the avatar style, ``reducers/desktopState.ts`` ``avatarPinnedWindow``).
- *  ``show-onboarding-checklist``, as the agent first works and as the tour ends: send
- *  ``ONBOARDING_CHECKLIST_MESSAGE_TYPE`` to whichever app registered it, its window at the desktop's bottom-left
- *  where the shell places it (``store/tourActions.ts``). */
+ *  avatar and as a card about the avatar's window shows: put the window the avatar's pinned entry stands for on
+ *  screen, in front (the avatar's window is the pinned one whose pin declares the avatar style,
+ *  ``reducers/desktopState.ts`` ``avatarPinnedWindow``). ``show-onboarding-checklist``, as the agent first works and
+ *  as the tour ends: send ``ONBOARDING_CHECKLIST_MESSAGE_TYPE`` to whichever app registered it, its window at the
+ *  desktop's bottom-left where the shell places it (``store/tourActions.ts``). */
 export type TourAction = "show-avatar-window" | "show-onboarding-checklist";
 
 /** The message that puts the onboarding checklist on screen: the app that lists the onboarding items registers its
@@ -32,6 +34,8 @@ export const ONBOARDING_CHECKLIST_MESSAGE_TYPE = "onboarding:show-checklist";
 export interface TourImage {
   readonly url: string;
   readonly alt: string;
+  /** Its width over its height, so the card takes its size before the picture loads. */
+  readonly aspect: number;
 }
 
 export interface TourLink {
@@ -55,6 +59,14 @@ export interface TourCard {
 
 const ONBOARDING_MEDIA_BASE_URL = "https://onboarding-media.imbueminds.com";
 
+/** The launcher row that runs the tour, and the words it matches. */
+export const TOUR_LAUNCHER_LABEL = "Show me around";
+export const TOUR_LAUNCHER_SEARCH_WORDS: readonly string[] = ["tour", "walkthrough"];
+
+/** How to run the tour again, said at its end: the launcher named by the words its field shows (``LAUNCHER_PLACEHOLDER``),
+ *  since nothing on screen is called "the launcher". */
+const TAKE_THE_TOUR_AGAIN = `click “Open an app or send a message” at the bottom of the screen and choose ${TOUR_LAUNCHER_LABEL}`;
+
 function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCard {
   return {
     bullets: null,
@@ -69,11 +81,10 @@ function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCa
 
 export const TOUR_CARDS: readonly TourCard[] = [
   card({
-    id: "intro",
-    text: "While I work on that, let me show you around.\n\nI’ll let you know when I’m done.",
+    id: "agent",
+    text: "Hi! I’m your Studio agent. Let me show you around.\n\nClick me anytime to open our chat.",
     target: "avatar",
   }),
-  card({ id: "agent", text: "I’m your Studio agent.\n\nClick me anytime to open our chat.", target: "avatar" }),
   card({
     id: "workspace",
     text:
@@ -82,20 +93,21 @@ export const TOUR_CARDS: readonly TourCard[] = [
     chromeAnchor: "workspace-switcher",
   }),
   card({
-    id: "apps",
-    text: "Your apps live here.\n\nUse them inside the workspace, or drag them onto your own desktop.",
-    target: "shortcuts",
+    id: "providers",
+    text: "You can switch AI providers and models here, even mid-chat.",
+    target: "avatar-window",
   }),
   card({
     id: "connect",
     text:
-      "Bring in info from the apps and folders you already use.\n\n" +
-      "Just ask me to connect them, and your logins stay secure.",
+      "Bring in info from the apps and folders you already use: “Connect your data”, under the + in our chat.\n\n" +
+      "Or just ask me to connect them. Your logins stay secure.",
     bullets: ["Apps like Gmail, Slack, and 100’s more", "Folders on your computer, or in Google Drive, Dropbox, etc"],
-    chromeAnchor: "permissions",
+    target: "avatar-window",
     image: {
       url: `${ONBOARDING_MEDIA_BASE_URL}/e8d3b6777dd115923888f1486459766765c0822a44a2b429a7db7b118b8b49f5.gif`,
       alt: "Logos of services a workspace can connect to, sliding by: Gmail, Slack, Google Calendar, Notion, GitHub, and more",
+      aspect: 420 / 56,
     },
   }),
   card({
@@ -115,6 +127,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
     image: {
       url: `${ONBOARDING_MEDIA_BASE_URL}/688427f2d430397eaba2072c7089bc4e94e5ed6f81e8dff00ed7f4f1579e8bcd.png`,
       alt: "The same workspace on a computer and on a phone",
+      aspect: 800 / 450,
     },
   }),
   card({
@@ -126,15 +139,6 @@ export const TOUR_CARDS: readonly TourCard[] = [
     link: { label: "Join our Discord", url: "https://discord.com/invite/GvK8MsCVgk" },
   }),
   card({
-    id: "providers",
-    text: "You can switch AI providers, even mid-chat.",
-    target: "avatar",
-    image: {
-      url: `${ONBOARDING_MEDIA_BASE_URL}/343b56057e673a194cd4fa7271e3562c121ff0ae1fda10e528ec5e83d735cd9d.png`,
-      alt: "The chat's provider menu",
-    },
-  }),
-  card({
     id: "durable",
     text: "Apps built in Studio are made to last, with tests that keep them working over time.",
     target: "avatar",
@@ -142,7 +146,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
   card({
     id: "done",
     text:
-      "That’s the tour.\n\nYou can take it again anytime from the launcher.\n\n" +
+      `That’s the tour.\n\nTo take it again, ${TAKE_THE_TOUR_AGAIN}.\n\n` +
       "Click on any of the entries in the onboarding checklist to learn more!",
     target: "launcher",
     buttonLabel: "Done",
@@ -150,8 +154,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
 ];
 
 /** What the exit badge says, by the launcher, when the tour is left early. */
-export const TOUR_EXIT_BADGE_TEXT =
-  "You can take the tour again any time: open the launcher and choose Show me around.";
+export const TOUR_EXIT_BADGE_TEXT = `You can take the tour again any time: ${TAKE_THE_TOUR_AGAIN}.`;
 export const TOUR_EXIT_BADGE_BUTTON_LABEL = "Got it";
 
 /** What the card after an interrupted one says: the agent answered while the tour was on, so it waits. */
@@ -161,18 +164,21 @@ export const TOUR_PAUSED_BUTTON_LABEL = "OK";
 /** The one button of a coach card, whose words come from the page that asked for it. */
 export const COACH_CARD_BUTTON_LABEL = "Got it";
 
-/** The launcher row that runs the tour, and the words it matches. */
-export const TOUR_LAUNCHER_LABEL = "Show me around";
-export const TOUR_LAUNCHER_SEARCH_WORDS: readonly string[] = ["tour", "walkthrough"];
+/** Whether the shell rings a target while a card points at it: the avatar's window, whose card would otherwise
+ *  point at a whole window. The avatar and the launcher are small and pointed at closely enough already. */
+export function isTargetRinged(target: TourTarget): boolean {
+  return target === "avatar-window";
+}
 
-/** The selectors, in order of preference, of the shell's own markers a target is found at (contracts.md section 12). */
-export function tourTargetSelectors(target: TourTarget): readonly string[] {
+/** The selectors, in order of preference, of the shell's own markers a target is found at (contracts.md section 12);
+ *  the avatar's window by its id, none when there is no such window. */
+export function tourTargetSelectors(target: TourTarget, avatarWindowId: string | null): readonly string[] {
   switch (target) {
     case "avatar":
       return ['[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]', "[data-pinned-entry]"];
-    case "shortcuts":
-      return ["[data-shortcut]"];
     case "launcher":
       return ["[data-launcher-field]"];
+    case "avatar-window":
+      return avatarWindowId === null ? [] : [`[data-window-id="${CSS.escape(avatarWindowId)}"]`];
   }
 }

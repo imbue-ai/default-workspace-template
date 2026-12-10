@@ -82,6 +82,11 @@
       "reason": "The tray's hop is a one-off flourish, which keeps its own timing (spec: Motion)."
     },
     {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "oklch(0.7 0.16 ",
+      "reason": "The tour's ring is a rainbow by design: every hue at one lightness and chroma, which the system's families cannot give (it has no purple, pink, blue or orange, and the accent turns with the workspace colour)."
+    },
+    {
       "path": "system/apps/system_interface/frontend/src/views/tray/BubbleLayer.ts",
       "match": "zIndex: String(index + 1)",
       "reason": "Bubbles stack by their order, a local number computed at runtime."

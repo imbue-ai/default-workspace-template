@@ -2,21 +2,23 @@
  * The show-around tour's card, the badge the tour leaves when exited early, the pause notice it shows when the
  * agent's reply interrupted it (the new-onboarding spec, section 2.6), and the coach card a page asks for
  * (``shell:show-coach-card``): that page's words and one button, under the control of the Imbue Studio chrome it
- * names, or popped out of the avatar as the tour's own avatar cards are. One fixed box over the desktop: the avatar
- * and the card's words, its bullets, a picture or a link when the card has one, and a footer with Exit walkthrough,
- * Go back, and Next (Done on the last card). Where it sits comes from ``model/tourPlacement``: beside the shell's
- * own target when the card has one (up and to the right of the launcher field, clear of the taskbar's entries
- * beside the field and of the onboarding checklist above it), popped out of the avatar otherwise, and under the
- * Imbue Studio chrome for a card about one of its controls. Targets move (a window opens, the avatar is dragged),
- * so the card measures again on every redraw, on resize, and on a short interval.
+ * names, or popped out of the avatar as the tour's own avatar cards are. One fixed box over the desktop, filled with
+ * the inverse surface: the card's words, its bullets, a picture or a link when the card has one, and a footer with
+ * Exit, Back, how far along the tour is, and Next (Done on the last card). Where it sits comes from
+ * ``model/tourPlacement``: beside the shell's own target when the card has one (up and to the right of the launcher
+ * field, clear of the taskbar's entries beside the field and of the onboarding checklist above it; beside the
+ * avatar's window, or over its right edge when the window leaves no room), popped out of the avatar otherwise, and
+ * under the Imbue Studio chrome for a card about one of its controls. Targets move (a window opens, the avatar is
+ * dragged), so the card measures again on every redraw, on resize, and on a short interval, and slides from one
+ * place to the next where motion is welcome. ``TourRing`` rings the avatar's window while a card points at it.
  * Markers the tests use: ``data-tour-card``, ``data-tour-badge``, ``data-tour-paused``, ``data-tour-coach``,
- * ``data-tour-exit``, ``data-tour-back``, ``data-tour-next``, ``data-tour-link``.
+ * ``data-tour-exit``, ``data-tour-back``, ``data-tour-count``, ``data-tour-next``, ``data-tour-link``,
+ * ``data-tour-ring``.
  */
 
 import m from "mithril";
 import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
-import { popoverArrowClass, popoverArrowStyle, popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
-import { avatarImageUrl } from "../model/api";
+import { popoverArrowStyle } from "@imbue/workspace-ui/src/components/popover";
 import type { TourController, TourState } from "../model/tour";
 import type { ChromeAnchor, CoachPlace, TourCard as TourCardRecord, TourTarget } from "../model/tourCards";
 import {
@@ -25,20 +27,31 @@ import {
   TOUR_EXIT_BADGE_TEXT,
   TOUR_PAUSED_BUTTON_LABEL,
   TOUR_PAUSED_TEXT,
+  isTargetRinged,
   tourTargetSelectors,
 } from "../model/tourCards";
 import type { Box, Size, TourPlacement } from "../model/tourPlacement";
-import { placeBeside, placeByAvatar, placeUnderChrome, placeUpAndRightOf } from "../model/tourPlacement";
+import { placeBesideOrOver, placeByAvatar, placeUnderChrome, placeUpAndRightOf } from "../model/tourPlacement";
 
 const CARD_WIDTH_PX = 360;
 const IMAGE_CARD_WIDTH_PX = 440;
 /** How often the card re-measures what it points at while shown. */
 const FOLLOW_INTERVAL_MS = 400;
+/** How far the ring stands out from what it rings, so the two never touch. */
+const RING_GAP_PX = 4;
+const CARD_CLASS = "tour-card fixed z-popover rounded-xl bg-surface-inverse p-5 text-content-inverse shadow-overlay";
+const SLIDE_CLASS = "motion-safe:transition-[left,top] motion-safe:duration-gesture motion-safe:ease-emphasized";
+
+/** Where the card's targets are looked up: the root the shell's markers are under, and the window the avatar's
+ *  pinned entry stands for (null when there is none). */
+export interface TourTargetLookup {
+  readonly root: ParentNode;
+  readonly avatarWindowId: string | null;
+}
 
 export interface TourCardAttrs {
   readonly tour: TourController;
-  /** The workspace's avatar design, drawn beside the card's words. */
-  readonly avatarDesign: string;
+  readonly avatarWindowId: string | null;
   /** Opens the card's link where a link of the shell's own chrome opens (the store's link routing). */
   readonly openLink: (url: string) => void;
   /** Where the shell's markers are looked up; the document by default. */
@@ -60,6 +73,10 @@ export function findTargetBox(root: ParentNode, selectors: readonly string[]): B
     if (box !== null) return box;
   }
   return null;
+}
+
+function findTourTarget(lookup: TourTargetLookup, target: TourTarget): Box | null {
+  return findTargetBox(lookup.root, tourTargetSelectors(target, lookup.avatarWindowId));
 }
 
 /** Which end of the chrome's title bar a control is at: the workspace's name is at the left end; Settings (which
@@ -84,12 +101,13 @@ function boldRuns(paragraph: string): m.Children[] {
     .filter((run) => run !== "");
 }
 
-/** A card's text as paragraphs: one per blank-line break, each after the first a step down from the last. */
+/** A card's text as paragraphs in the card's own colour: one per blank-line break, each after the first a step down
+ *  from the last. */
 export function textParagraphs(text: string): m.Children[] {
   return text
     .split("\n\n")
     .map((paragraph, index) =>
-      m("p", { class: `${index === 0 ? "m-0" : "mt-2 mb-0"} type-body text-content` }, boldRuns(paragraph)),
+      m("p", { class: `${index === 0 ? "m-0" : "mt-2 mb-0"} type-body` }, boldRuns(paragraph)),
     );
 }
 
@@ -101,35 +119,40 @@ export type TourNotice = "badge" | "paused" | { readonly coachPlace: CoachPlace 
 export function placeCard(
   subject: TourCardRecord | TourNotice,
   cardSize: Size,
-  root: ParentNode,
+  lookup: TourTargetLookup,
   viewport: Size,
 ): TourPlacement {
   if (typeof subject === "object" && "coachPlace" in subject && "chromeAnchor" in subject.coachPlace) {
     return placeUnderChrome(chromeSideOf(subject.coachPlace.chromeAnchor), cardSize, viewport);
   }
-  const avatar = findTargetBox(root, tourTargetSelectors("avatar"));
+  const avatar = findTourTarget(lookup, "avatar");
   if (typeof subject === "object" && "coachPlace" in subject) return placeByAvatar(avatar, cardSize, viewport);
   if (subject === "paused") return placeByAvatar(avatar, cardSize, viewport);
-  if (subject === "badge") return placeAtTarget("launcher", avatar, cardSize, root, viewport);
+  if (subject === "badge") return placeAtTarget("launcher", avatar, cardSize, lookup, viewport);
   const card = subject;
   if (card.chromeAnchor !== null) return placeUnderChrome(chromeSideOf(card.chromeAnchor), cardSize, viewport);
   if (card.target === null || card.target === "avatar") return placeByAvatar(avatar, cardSize, viewport);
-  return placeAtTarget(card.target, avatar, cardSize, root, viewport);
+  return placeAtTarget(card.target, avatar, cardSize, lookup, viewport);
 }
 
-/** Beside the shell's own ``target``, or out of the avatar when it is not drawn. A card at the launcher goes up and
- *  to the right of the field: the taskbar's entries stand beside the field and take the user's clicks, and the
+/** By the shell's own ``target``, or out of the avatar when it is not drawn. A card at the launcher goes up and to
+ *  the right of the field: the taskbar's entries stand beside the field and take the user's clicks, and the
  *  onboarding checklist stands above it at the end of the tour. */
 function placeAtTarget(
   target: Exclude<TourTarget, "avatar">,
   avatar: Box | null,
   cardSize: Size,
-  root: ParentNode,
+  lookup: TourTargetLookup,
   viewport: Size,
 ): TourPlacement {
-  const box = findTargetBox(root, tourTargetSelectors(target));
+  const box = findTourTarget(lookup, target);
   if (box === null) return placeByAvatar(avatar, cardSize, viewport);
-  return target === "launcher" ? placeUpAndRightOf(box, cardSize, viewport) : placeBeside(box, cardSize, viewport);
+  switch (target) {
+    case "launcher":
+      return placeUpAndRightOf(box, cardSize, viewport);
+    case "avatar-window":
+      return placeBesideOrOver(box, cardSize, viewport);
+  }
 }
 
 /** What the box shows in place of a card: where it goes, what it says, the label of its one button, and what the
@@ -171,8 +194,36 @@ function noticeShown(state: TourState): NoticeShown | null {
   }
 }
 
+/** A card's footer: Exit and Back quiet, together; how far along the tour is; Next (or the card's own label). */
+function cardFooter(tour: TourController, state: TourState): m.Children {
+  const index = state.phase === "card" ? state.index : null;
+  const cards = tour.getCards();
+  const isLast = index === cards.length - 1;
+  return m("div", { class: "mt-4 flex items-center gap-1" }, [
+    m(Button, { variant: "ghost-inverse", sm: true, "data-tour-exit": "", onclick: () => tour.exit() }, "Exit"),
+    index !== null && index > 0
+      ? m(Button, { variant: "ghost-inverse", sm: true, "data-tour-back": "", onclick: () => tour.back() }, "Back")
+      : null,
+    index === null
+      ? null
+      : m(
+          "span",
+          { "data-tour-count": "", class: "ml-auto pr-2 type-caption text-content-inverse-subtle" },
+          `${index + 1} of ${cards.length}`,
+        ),
+    m(
+      Button,
+      { variant: "secondary", sm: true, "data-tour-next": "", onclick: () => tour.next() },
+      tour.shownCard()?.buttonLabel ?? (isLast ? "Done" : "Next"),
+    ),
+  ]);
+}
+
 export function TourCard(): m.Component<TourCardAttrs> {
   let size: Size | null = null;
+  /** Whether the box has been drawn where it belongs once, after which it slides from one place to the next; its
+   *  first placing, from a guess at its size, is not a move anyone should see. */
+  let isPlaced = false;
   let followTimer: ReturnType<typeof setInterval> | null = null;
   const onResize = (): void => m.redraw();
 
@@ -192,6 +243,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
       window.addEventListener("resize", onResize);
     },
     onupdate(vnode) {
+      if (size !== null) isPlaced = true;
       measure(vnode.dom);
     },
     onremove() {
@@ -200,18 +252,16 @@ export function TourCard(): m.Component<TourCardAttrs> {
       window.removeEventListener("resize", onResize);
     },
     view(vnode) {
-      const { tour, avatarDesign, openLink } = vnode.attrs;
-      const root = vnode.attrs.root ?? document;
+      const { tour, avatarWindowId, openLink } = vnode.attrs;
+      const lookup = { root: vnode.attrs.root ?? document, avatarWindowId };
       const viewport = vnode.attrs.viewport ?? { width: window.innerWidth, height: window.innerHeight };
       const state = tour.getState();
       const card = tour.shownCard();
       const notice = noticeShown(state);
       const width = card?.image !== null && card?.image !== undefined ? IMAGE_CARD_WIDTH_PX : CARD_WIDTH_PX;
       const cardSize = size ?? { width, height: 160 };
-      const placement = placeCard(notice?.subject ?? card ?? "badge", { ...cardSize, width }, root, viewport);
+      const placement = placeCard(notice?.subject ?? card ?? "badge", { ...cardSize, width }, lookup, viewport);
       const arrow = placement.arrow;
-      const cards = tour.getCards();
-      const isLast = state.phase === "card" && state.index === cards.length - 1;
       const text = notice?.text ?? card?.text ?? "";
       const bullets = notice === null ? (card?.bullets ?? null) : null;
       const link = notice === null ? (card?.link ?? null) : null;
@@ -230,7 +280,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
                 ? state.place.chromeAnchor
                 : state.place.target
               : undefined,
-          class: popoverCardClass(`tour-card fixed z-popover p-4${size === null ? " invisible" : ""}`),
+          class: `${CARD_CLASS} ${size === null ? "invisible" : isPlaced ? SLIDE_CLASS : ""}`,
           style: { left: `${placement.left}px`, top: `${placement.top}px`, width: `${width}px` },
         },
         [
@@ -238,33 +288,28 @@ export function TourCard(): m.Component<TourCardAttrs> {
             ? null
             : m("span", {
                 "aria-hidden": "true",
-                class: popoverArrowClass(arrow.side, "tour-arrow"),
+                class: "tour-arrow absolute size-2.5 rotate-45 bg-surface-inverse",
                 style: popoverArrowStyle(arrow.side, arrow.offset),
               }),
-          m("div", { class: "flex items-start gap-3" }, [
-            m("img", {
-              src: avatarImageUrl(avatarDesign, "idle", true),
-              alt: "",
-              draggable: false,
-              class: "size-8 shrink-0",
-            }),
-            m("div", { class: "min-w-0" }, [
-              ...textParagraphs(text),
-              bullets === null
-                ? null
-                : m(
-                    "ul",
-                    { class: "mt-2 mb-0 list-disc pl-5 type-body text-content" },
-                    bullets.map((line) => m("li", line)),
-                  ),
-            ]),
-          ]),
+          ...textParagraphs(text),
+          bullets === null
+            ? null
+            : m(
+                "ul",
+                { class: "mt-2 mb-0 list-disc pl-5 type-body" },
+                bullets.map((line) => m("li", line)),
+              ),
           image === null
             ? null
-            : m("img", { src: image.url, alt: image.alt, class: "mt-3 w-full rounded-md bg-surface-sunken" }),
+            : m("img", {
+                src: image.url,
+                alt: image.alt,
+                class: "mt-3 w-full rounded-md bg-surface-sunken object-contain",
+                style: { aspectRatio: `${image.aspect}` },
+              }),
           link === null
             ? null
-            : m("div", { class: "mt-3 flex justify-end" }, [
+            : m("div", { class: "mt-4 flex justify-center" }, [
                 m(
                   "a",
                   {
@@ -289,33 +334,48 @@ export function TourCard(): m.Component<TourCardAttrs> {
             ? m("div", { class: "mt-4 flex justify-end" }, [
                 m(
                   Button,
-                  { variant: "primary", sm: true, "data-tour-next": "", onclick: () => notice.dismiss(tour) },
+                  { variant: "secondary", sm: true, "data-tour-next": "", onclick: () => notice.dismiss(tour) },
                   notice.buttonLabel,
                 ),
               ])
-            : m("div", { class: "mt-4 flex items-center justify-between gap-2" }, [
-                m(
-                  Button,
-                  { variant: "ghost", sm: true, "data-tour-exit": "", onclick: () => tour.exit() },
-                  "Exit walkthrough",
-                ),
-                m("div", { class: "flex items-center gap-2" }, [
-                  state.phase === "card" && state.index > 0
-                    ? m(
-                        Button,
-                        { variant: "secondary", sm: true, "data-tour-back": "", onclick: () => tour.back() },
-                        "Go back",
-                      )
-                    : null,
-                  m(
-                    Button,
-                    { variant: "primary", sm: true, "data-tour-next": "", onclick: () => tour.next() },
-                    card?.buttonLabel ?? (isLast ? "Done" : "Next"),
-                  ),
-                ]),
-              ]),
+            : cardFooter(tour, state),
         ],
       );
+    },
+  };
+}
+
+export interface TourRingAttrs {
+  readonly tour: TourController;
+  readonly avatarWindowId: string | null;
+  /** Where the shell's markers are looked up; the document by default. */
+  readonly root?: ParentNode;
+}
+
+/** The ring around what the card on screen points at, when the shell rings that target (``isTargetRinged``):
+ *  that target's box out by a gap all round, under the card, taking no clicks. It follows the target on the
+ *  redraws the card asks for. */
+export function TourRing(): m.Component<TourRingAttrs> {
+  return {
+    view(vnode) {
+      const target = vnode.attrs.tour.shownCard()?.target ?? null;
+      if (target === null || !isTargetRinged(target)) return null;
+      const box = findTourTarget(
+        { root: vnode.attrs.root ?? document, avatarWindowId: vnode.attrs.avatarWindowId },
+        target,
+      );
+      if (box === null) return null;
+      return m("div", {
+        "aria-hidden": "true",
+        "data-tour-ring": target,
+        class: "tour-ring pointer-events-none fixed z-popover",
+        style: {
+          left: `${box.left - RING_GAP_PX}px`,
+          top: `${box.top - RING_GAP_PX}px`,
+          width: `${box.width + 2 * RING_GAP_PX}px`,
+          height: `${box.height + 2 * RING_GAP_PX}px`,
+        },
+      });
     },
   };
 }

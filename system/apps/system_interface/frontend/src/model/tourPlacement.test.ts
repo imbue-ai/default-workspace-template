@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { TOUR_EDGE, TOUR_GAP, placeBeside, placeByAvatar, placeUnderChrome, placeUpAndRightOf } from "./tourPlacement";
+import {
+  TOUR_EDGE,
+  TOUR_GAP,
+  placeBeside,
+  placeBesideOrOver,
+  placeByAvatar,
+  placeUnderChrome,
+  placeUpAndRightOf,
+} from "./tourPlacement";
 
 const VIEWPORT = { width: 1200, height: 800 };
 const CARD = { width: 360, height: 160 };
@@ -51,6 +59,40 @@ describe("placeBeside", () => {
     expect(placed.arrow?.side).toBe("below");
     expect(placed.left).toBe(600 - 180);
     expect(placed.top).toBe(VIEWPORT.height - CARD.height - TOUR_EDGE);
+  });
+});
+
+describe("placeBesideOrOver", () => {
+  it("sits beside a window with room for it, trying right, left, above, then below, with the arrow at it", () => {
+    const atTheLeft = { left: 100, top: 100, width: 500, height: 400 };
+    expect(placeBesideOrOver(atTheLeft, CARD, VIEWPORT)).toEqual({
+      left: 100 + 500 + TOUR_GAP,
+      top: 300 - 80,
+      arrow: { side: "right", offset: 80 },
+    });
+
+    const atTheRight = { left: 700, top: 100, width: 480, height: 400 };
+    expect(placeBesideOrOver(atTheRight, CARD, VIEWPORT)).toEqual({
+      left: 700 - TOUR_GAP - 360,
+      top: 300 - 80,
+      arrow: { side: "left", offset: 80 },
+    });
+
+    const wideAtTheTop = { left: 20, top: 20, width: 1160, height: 300 };
+    expect(placeBesideOrOver(wideAtTheTop, CARD, VIEWPORT)).toEqual({
+      left: 600 - 180,
+      top: 20 + 300 + TOUR_GAP,
+      arrow: { side: "below", offset: 180 },
+    });
+  });
+
+  it("stands inside the right edge of a window with room on no side, centred on it, with no arrow", () => {
+    // The agent's chat as it opens: most of the desktop, in the middle of it.
+    const filling = { left: 60, top: 40, width: 1080, height: 720 };
+    const placed = placeBesideOrOver(filling, CARD, VIEWPORT);
+    expect(placed).toEqual({ left: 60 + 1080 - 360 - TOUR_GAP, top: 40 + 360 - 80, arrow: null });
+    expect(placed.left).toBeGreaterThan(filling.left);
+    expect(placed.left + CARD.width).toBeLessThan(filling.left + filling.width);
   });
 });
 

@@ -59,24 +59,37 @@ describe("the tour's state machine", () => {
     expect(dismissPause(IDLE_TOUR)).toEqual(IDLE_TOUR);
   });
 
-  it("ships twelve cards, each with words, ending on a Done card at the launcher", () => {
-    expect(TOUR_CARDS).toHaveLength(12);
-    expect(new Set(TOUR_CARDS.map((card) => card.id)).size).toBe(TOUR_CARDS.length);
+  it("ships ten cards, each with words, ending on a Done card at the launcher that says how to take it again", () => {
+    expect(TOUR_CARDS.map((card) => card.id)).toEqual([
+      "agent",
+      "workspace",
+      "providers",
+      "connect",
+      "security",
+      "share",
+      "devices",
+      "feedback",
+      "durable",
+      "done",
+    ]);
     for (const card of TOUR_CARDS) expect(card.text.length).toBeGreaterThan(0);
     const last = TOUR_CARDS[TOUR_CARDS.length - 1];
-    expect(last.id).toBe("done");
     expect(last.target).toBe("launcher");
     expect(last.buttonLabel).toBe("Done");
     expect(last.text.split("\n\n")).toEqual([
       "That’s the tour.",
-      "You can take it again anytime from the launcher.",
+      "To take it again, click “Open an app or send a message” at the bottom of the screen and choose Show me around.",
       "Click on any of the entries in the onboarding checklist to learn more!",
     ]);
-    expect(TOUR_CARDS.filter((card) => card.image !== null).map((card) => card.id)).toEqual([
-      "connect",
-      "devices",
+    // The cards about controls in the agent's chat point at its window, the nearest the shell can reach.
+    expect(TOUR_CARDS.filter((card) => card.target === "avatar-window").map((card) => card.id)).toEqual([
       "providers",
+      "connect",
     ]);
+    expect(TOUR_CARDS.filter((card) => card.image !== null).map((card) => card.id)).toEqual(["connect", "devices"]);
+    for (const card of TOUR_CARDS) {
+      if (card.image !== null) expect(card.image.aspect, card.id).toBeGreaterThan(0);
+    }
     expect(TOUR_CARDS.find((card) => card.id === "connect")?.bullets).toHaveLength(2);
   });
 
@@ -413,6 +426,33 @@ describe("TourController", () => {
     await settle();
     // The launcher's start clears the card that waited to resume, and reaching the last card finishes it.
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
+  });
+
+  it("has the avatar's window put on screen as each card about it shows, and not while one stays up", async () => {
+    const aboutTheWindow: readonly TourCard[] = [
+      CARDS[0],
+      { ...CARDS[0], id: "models", target: "avatar-window" },
+      { ...CARDS[0], id: "connect", target: "avatar-window" },
+      CARDS[2],
+    ];
+    const { tour, actions } = controller(new FakeTourApi({ isSeen: true }), { cards: aboutTheWindow });
+    await tour.load();
+    tour.start();
+    expect(actions).toEqual([]);
+    tour.next();
+    expect(actions).toEqual(["show-avatar-window"]);
+    tour.next();
+    expect(actions).toEqual(["show-avatar-window", "show-avatar-window"]);
+    // The agent's reply marks the card on screen interrupted: the same card stays up, and asks for nothing.
+    tour.noteAgentWorking(true);
+    tour.noteAgentWorking(false);
+    expect(tour.getState()).toEqual({ phase: "card", index: 2, isInterrupted: true });
+    expect(actions).toHaveLength(2);
+    tour.back();
+    expect(tour.shownCard()?.id).toBe("models");
+    expect(actions).toHaveLength(3);
+    tour.exit();
+    expect(actions).toHaveLength(3);
   });
 });
 
