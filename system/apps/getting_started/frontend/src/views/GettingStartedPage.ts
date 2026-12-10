@@ -164,8 +164,8 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     section.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  /** The shared failure state, inline in the section: Try again (a fresh fetch) leads, then an agent, or Report a bug
-   *  where none can be asked, with the reason behind "See details". */
+  /** The shared failure state, inline in the section: Try again (a fresh fetch) leads, then an agent where a shell
+   *  frames the page, with the reason behind "See details". */
   function templatesFailure(attrs: GettingStartedPageAttrs, details: string): m.Children {
     return m(FailureState, {
       connection: attrs.connection,
