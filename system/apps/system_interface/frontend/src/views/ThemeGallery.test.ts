@@ -107,7 +107,6 @@ describe("ThemeGallery", () => {
       "inverse",
       "primary",
       "secondary",
-      "stop",
     ]);
   });
 

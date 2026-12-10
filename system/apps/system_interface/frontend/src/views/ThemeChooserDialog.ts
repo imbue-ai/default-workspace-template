@@ -7,7 +7,9 @@
  */
 
 import m from "mithril";
+import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 import type { FailureNotice } from "../model/failures";
@@ -17,6 +19,9 @@ import { appIconMarkupForApp } from "./components/appIcon";
 import { FailureLine } from "./FailureLine";
 import type { ReportBug } from "./FailureLine";
 import { glyph as genericGlyph } from "./glyphs";
+
+/** A theme tile's own layout: its picture over its name, at one width. */
+const THEME_TILE_LAYOUT = "flex w-28 shrink-0 flex-col items-center gap-1 p-2";
 
 export interface ThemeChooserDialogAttrs {
   readonly desktop: Desktop;
@@ -97,45 +102,44 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
     if (record.available && url === null && previewApp !== null) {
       return m(
         "span",
-        { "data-theme-picture": "standard", class: "flex h-8 w-8 items-center justify-center" },
+        { "data-theme-picture": "standard", class: "flex size-8 items-center justify-center" },
         m.trust(appIconMarkupForApp(previewApp, 32, genericGlyph("app", 32))),
       );
     }
     if (url === null || icons === null) {
       return m(
         "span",
-        { class: "flex h-8 w-8 items-center justify-center text-secondary" },
+        { class: "flex size-8 items-center justify-center text-content-subtle" },
         m.trust(genericGlyph("app", 28)),
       );
     }
     return m("img", {
-      class: "h-8 w-8",
+      class: "size-8",
       src: url,
       alt: "",
       style: icons.rendering === "pixelated" ? "image-rendering: pixelated" : undefined,
     });
   }
 
-  /** One choice: a theme, or (`value` null) the workspace's default, named after the theme it is. */
+  /** One theme. The workspace's default is one of them, marked as such: picking it leaves the desktop on the
+   *  default (null), and a desktop on the default shows it picked. */
   function themeTile(
     attrs: ThemeChooserDialogAttrs,
-    value: string | null,
-    label: string,
     record: ThemeRecord,
+    isWorkspaceDefaultTheme: boolean,
     unavailableReason: string | null,
   ): m.Vnode {
-    const isSelected = value === theme;
+    const value = isWorkspaceDefaultTheme ? null : record.id;
+    const isSelected = theme === record.id || (theme === null && isWorkspaceDefaultTheme);
     const isDisabled = unavailableReason !== null;
     return m(
       "button",
       {
         type: "button",
-        "data-theme": value ?? "workspace-default",
+        "data-theme": record.id,
+        "data-workspace-default-theme": isWorkspaceDefaultTheme ? "" : undefined,
         ...TILE_PART,
-        class:
-          "flex w-28 shrink-0 flex-col items-center gap-1 rounded-md border bg-transparent p-2 " +
-          (isDisabled ? "cursor-not-allowed opacity-50 " : "cursor-pointer ") +
-          (isSelected ? "border-accent ring-2 ring-accent" : "border-default"),
+        class: tileClass({ selected: isSelected, disabled: isDisabled, extra: THEME_TILE_LAYOUT }),
         "aria-pressed": isSelected ? "true" : "false",
         "aria-disabled": isDisabled ? "true" : undefined,
         title: unavailableReason ?? undefined,
@@ -145,7 +149,11 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
           attrs.onPreviewTheme(theme);
         },
       },
-      [themePicture(record, attrs.previewApp), m("span", { class: "type-helper text-center text-primary" }, label)],
+      [
+        themePicture(record, attrs.previewApp),
+        m("span", { class: "type-caption text-center text-content" }, record.name),
+        isWorkspaceDefaultTheme ? m("span", { class: "type-caption text-content-subtle" }, "Default") : null,
+      ],
     );
   }
 
@@ -159,18 +167,19 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         type: "button",
         "data-make-theme": "",
         ...TILE_PART,
-        class:
-          "flex w-28 shrink-0 cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed " +
-          "border-default bg-transparent p-2",
+        class: tileClass({ dashed: true, extra: THEME_TILE_LAYOUT }),
         onclick: onMakeTheme,
       },
       [
         m(
           "span",
-          { "aria-hidden": "true", class: "flex h-8 w-8 items-center justify-center text-2xl text-secondary" },
+          {
+            "aria-hidden": "true",
+            class: "flex size-8 items-center justify-center type-display text-content-subtle",
+          },
           "+",
         ),
-        m("span", { class: "type-helper text-center text-primary" }, "Make your own..."),
+        m("span", { class: "type-caption text-center text-content" }, "Make your own..."),
       ],
     );
   }
@@ -182,7 +191,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
     const name = catalog.themes.find((record) => record.id === chosen)?.name ?? chosen;
     return m(
       "p",
-      { "data-theme-unavailable": "", class: "mb-2 type-helper text-secondary" },
+      { "data-theme-unavailable": "", class: "mb-2 type-caption text-content-subtle" },
       `This desktop's theme, ${name}, is not available, so it wears the standard look.`,
     );
   }
@@ -190,40 +199,48 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   function themeRow(attrs: ThemeChooserDialogAttrs): m.Children {
     const catalog = attrs.themes;
     if (catalog === null) {
-      return m("p", { "data-themes-loading": "", class: "mb-3 type-helper text-faint" }, "Loading themes…");
+      return m(
+        "p",
+        { "data-themes-loading": "", class: "mb-3 type-caption text-content-subtlest" },
+        "Loading themes…",
+      );
     }
     const defaultTheme = resolveDesktopTheme(catalog, null);
-    const tiles = [
-      themeTile(attrs, null, `Workspace default (${defaultTheme.name})`, defaultTheme, null),
-      ...catalog.themes.map((record) =>
-        themeTile(
-          attrs,
-          record.id,
-          record.name,
-          record,
-          record.available ? null : `Unavailable: ${record.problems.join("; ")}`,
-        ),
+    // The standard look is the default when the catalog's own default is unavailable, and has no record of its own.
+    const listed = catalog.themes.some((record) => record.id === defaultTheme.id)
+      ? catalog.themes
+      : [defaultTheme, ...catalog.themes];
+    const tiles = listed.map((record) =>
+      themeTile(
+        attrs,
+        record,
+        record.id === defaultTheme.id,
+        record.available ? null : `Unavailable: ${record.problems.join("; ")}`,
       ),
-    ];
+    );
     return [
       m("div", { class: "mb-2 flex flex-wrap gap-2" }, [...tiles, makeThemeTile(attrs)]),
       attrs.onMakeTheme === null
-        ? m("p", { "data-make-theme-hint": "", class: "mb-2 type-helper text-secondary" }, MAKE_THEME_IN_CHAT_HINT)
+        ? m(
+            "p",
+            { "data-make-theme-hint": "", class: "mb-2 type-caption text-content-subtle" },
+            MAKE_THEME_IN_CHAT_HINT,
+          )
         : null,
       attrs.isDesktopShown
         ? null
         : m(
             "p",
-            { "data-theme-preview-hint": "", class: "mb-2 type-helper text-secondary" },
+            { "data-theme-preview-hint": "", class: "mb-2 type-caption text-content-subtle" },
             THEME_PREVIEW_ELSEWHERE_HINT,
           ),
       unavailableChoiceNote(catalog),
       availableTheme(catalog, theme) === null
         ? null
-        : m("label", { class: "mb-3 flex items-center gap-2 type-helper text-primary" }, [
-            m("input", {
-              type: "checkbox",
+        : m("label", { class: "mb-3 flex cursor-pointer items-center gap-2 type-body text-content" }, [
+            m(Checkbox, {
               "data-theme-as-workspace-default": "",
+
               checked: isWorkspaceDefault,
               onchange(event: Event) {
                 isWorkspaceDefault = (event.target as HTMLInputElement).checked;
@@ -276,7 +293,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
                   notice: error,
                   onReportBug: attrs.onReportBug,
                   marker: "theme-chooser-error",
-                  messageClass: "type-helper text-danger",
+                  messageClass: "type-caption text-content-danger",
                 }),
               ),
         ],

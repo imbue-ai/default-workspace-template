@@ -131,6 +131,11 @@ class TranscriptReader(ABC):
     def get_total_event_count(self, session_id: str | None = None) -> int:
         """How many events have been parsed."""
 
+    def is_history_missing(self) -> bool:
+        """Whether part of this transcript is known to have existed and to be gone from the files the
+        reader reads. Default: never, for a harness whose transcript nothing deletes."""
+        return False
+
     def get_event_detail(self, event_id: str) -> dict[str, Any] | None:
         """The full deferred payloads for one event -- tool input(s), tool output, readable
         thinking -- re-read statelessly from the harness's own transcript, or None when the

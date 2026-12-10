@@ -141,7 +141,9 @@ class LaunchRefusedError(LaunchFailureError, ValueError):
 
 class LaunchUnavailableError(LaunchFailureError, RuntimeError):
     """A POST launch could not be completed: the app could not be reached, timed out, or answered something other
-    than a page path (answered 502)."""
+    than a page path (answered 502). The shell's frontend asks a launch again by how three of these read (an app
+    that refused the connection, could not be woken, or answered 503): ``APP_NOT_READY_DETAILS`` in
+    ``frontend/src/model/api.ts``."""
 
 
 class LaunchedNotOpenedError(ShellError):
@@ -222,6 +224,16 @@ class SuggestionSettingsUnavailableError(ShellError, RuntimeError):
 class SuggestionSettingsUnsupportedError(ShellError, LookupError):
     """No registered app holds suggestion switches the shell can read and change, or the one that does is from
     before it could (answered 501)."""
+
+
+class CloudConnectionsUnavailableError(ShellError, RuntimeError):
+    """The app that holds the workspace's cloud connections setting could not be asked: it is not running, timed
+    out, or answered something other than the setting (answered 503)."""
+
+
+class CloudConnectionsUnsupportedError(ShellError, LookupError):
+    """No registered app holds a cloud connections setting the shell can read and change, or the one that does is
+    from before it could (answered 501)."""
 
 
 class ChatAppUnavailableError(ShellError, RuntimeError):

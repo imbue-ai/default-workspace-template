@@ -63,6 +63,12 @@ class CodexActivityTracker(HarnessActivityTracker):
         # ``turn_completed`` / ``turn_aborted`` after it).
         return (self._is_turn_open,)
 
+    def _is_tail_mid_turn_signal(self) -> bool:
+        """Also while the turn latch is open: codex writes commentary inside a turn, so an agent message can be the
+        tail of a turn its process never finished, and codex writes no ``active`` marker to say so instead."""
+        is_turn_open = bool(self._extra[0]) if self._extra else False
+        return super()._is_tail_mid_turn_signal() or is_turn_open
+
     def _derive_working(
         self, *, lifecycle_state: str, is_active_marker_present: bool, process_started_at: float | None
     ) -> ActivityState:

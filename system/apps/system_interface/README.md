@@ -34,8 +34,8 @@ format. In brief:
 - A **placement** is where one client keeps one window: its frame in fractions
   of the backdrop, whether it is snapped, maximized, or fullscreen, whether it is
   minimized, whether it is pulled out into a desktop window of the Imbue Studio app's
-  own; the order is the stack. A **client** is one browser context,
-  identified by a stored id, with an active desktop. Truth is shared,
+  own; the order is the stack. A **client** is one person's view of the
+  workspace in one browser, with an active desktop. Truth is shared,
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
@@ -70,8 +70,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   windows (`/api/desktops/<id>/windows`, `.../windows/<window>/close|location`),
   placements (`/api/placements/<desktop>`), wallpapers (`/api/wallpapers`,
   `/wallpapers/<kind>/<name>`), the per-app Stop, Start, and Quit
-  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, and the arrival
-  `/api/clients/<client>/arrive` a page posts first), client activity
+  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, the arrival
+  `/api/browsers/<browser>/arrive` a page posts first, and
+  `/api/browsers/<browser>/client`, which a page whose arrival failed asks
+  which client it is), client activity
   (`/api/client-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
@@ -114,7 +116,11 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   handed at create (`initial_data`, read from `workspace_initial_data`); a
   client calls a route only for an operation named there. The
   rest are who the workspace is shared with and which of its apps can be
-  shared (`sharing`, `sharing/grants`), the profile snapshot and the user's
+  shared (`sharing`, `sharing/grants`; the read names a `grants_revision`, and
+  a save that names the one it was built on as `expected_revision` is refused
+  with `409 GRANTS_MOVED` and the grants as they now stand when another writer
+  has changed them since, so that one client's save cannot undo another's),
+  the profile snapshot and the user's
   timezone (`profile`, `timezone`), the backups (`backups`, which answers where
   they go, how the workspace's own setup of them stands, how the backup runs
   stand and how often they run;
@@ -141,7 +147,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `workspace_backups`, `workspace_update_control`). The suggestion switches are the settings of
   whichever registered app names a `suggestion_settings_path`, and the shell
   passes a read and a write there over loopback
-  (`shell/suggestion_settings.py`), naming no app. A message for a chat is
+  (`shell/suggestion_settings.py`), naming no app. Whether the workspace's
+  agents load their provider accounts' cloud connections (`cloud-connections`,
+  for the owner alone) is passed the same way to whichever registered app
+  names a `cloud_connections_path` (`shell/cloud_connections.py`). A message for a chat is
   passed the same way to whichever registered app names a `chat_message_path`
   (`shell/chat_messages.py`), with the identity the request arrived under, and
   what that app answers is passed back under its status. A preview shell names
@@ -279,8 +288,8 @@ shell only writes them; what reads them is each reader's own business.
   stays removed. The same pass drops the shortcuts of an app no registry row
   names (an app a release retired, whose row the update removed), and takes
   those shortcuts off the record so they are offered again if it comes back.
-  A client record holds the client's active desktop, when it was last seen,
-  and the user it last arrived as;
+  A client is one person's view in one browser: its record holds its active
+  desktop, when it was last seen, and whose it is;
   clients unseen for a while are pruned with their placement files.
   `users.json` holds the desktop made for each visiting user (see "Who is
   here").
@@ -557,7 +566,8 @@ and an answer under the current version is cached by the page for good (one
 under an older version, or none, is the same bytes uncached).
 
 The same header decides where a page lands. A shell page posts its arrival
-(`POST /api/clients/<client_id>/arrive`) before it reads the inventory
+(`POST /api/browsers/<browser_id>/arrive`, which also answers which client the
+page is: one per person in a browser) before it reads the inventory
 (`GET /api/inventory`: the desktops, the apps, and the clients in one answer,
 so the seeded desktop is in it). The
 owner, and any request without a user id, land on the client's recorded
@@ -568,8 +578,8 @@ display name, else the email's local part, else `Guest`, made unique; the
 profile is resolved before the arrival takes the state lock), seeded from the
 first desktop: its shortcuts, its wallpaper, and a new window at the path of
 each window open there. It is remembered in `users.json`, every later client
-of that user lands on it, a returning client keeps the desktop it was on (when
-it last arrived as that same user), and if it has been deleted, or the
+of that user lands on it, a returning client keeps the desktop it was on, and
+if it has been deleted, or the
 desktop under its id is no longer theirs (a desktop the owner makes later can
 take a deleted one's id), the next arrival seeds another and says so. Every
 desktop stays shared and reachable from everyone's launcher; there is no
@@ -781,22 +791,33 @@ the page rather than opening a new one (this client's view alone when the
 window is independent), and a text whose encoded GET path would pass the
 window path bound is disabled with its reason. One row is always
 highlighted; the arrows move it, hovering moves it, Enter or a click runs it,
-and a run closes the menu and clears the field. A framed page starts a chat
+and a run closes the menu and clears the field. A free-text row's text stays
+in the field, read-only beside a spinner, until the shell has taken it: a
+launch that failed before any app took it (no answer, a gateway's bare `502`,
+`503` or `504`, or the shell's `502` for an app that refused the connection,
+could not be woken, or answered `503`) is asked again for up to a minute, as a
+workspace that was just started draws its desktop before every app is ready,
+and after any other failure, or that minute, the toast says why and the text
+is still there to send again. A framed page starts a chat
 without naming the chat app through `shell:start-with-text`, which the shell
 answers by running the primary free-text row (the Getting Started app's
 intents and templates use it) and then
 telling the page how it went with `shell:start-with-text-result`, asks an
 agent about its own app through `shell:ask-agent` (see "App chat" above; a
 failure's "Ask an agent to fix this" uses it), which the shell answers with
-`shell:ask-agent-result` (the chat's window opened, or the failure
-for the page to show where it was pressed; the shell toasts a failure itself
-unless the request says `showsOutcome`, as an "Ask an agent" button's does),
+`shell:ask-agent-result` (the chat's window opened, or the failure, which
+the shell toasts itself, with "Draft it in a chat" and "Report a bug" where
+it owes help; no page draws it),
 and drafts a text into the chat on screen through `shell:draft-text`, which the shell answers by running the pinned
 app's launch path with a `draft_param` into the pinned window, as the avatar
 dialog's "Design your own..." does (the element context menu's "Explain..."
 uses it). The shell names no app in any of this. A
-fresh install lands on its `Home` desktop with the Getting Started window
-open, placed there once by that app for the first client that connects.
+fresh install lands on its `Home` desktop with the welcome chat in the chat's
+pinned window, which a client that has never placed it first sees centred over
+most of the backdrop, and no larger than 1400 by 1000 pixels on a large one
+(`pinned_window_frame` in `shell/desktop_document.py`, from the backdrop size
+the client last reported). Getting Started opens at the cascade, as any app's
+window does.
 
 A refused operation (an open, a close, a shortcut move) says so in a toast at
 the foot of the screen (the shared toasts of `system/libs/workspace_ui`) rather
@@ -871,12 +892,12 @@ and the workspace's `package-lock.json`), each as *committed*, not as the
 files just built. The update apply compares that stamp against the merged
 tree, so commit before building a bundle that will be handed to the apply.
 
-The frontend styles in the markup: Tailwind utilities over a semantic token
-layer (`system/libs/workspace_ui/src/base.css`), with shared primitives
-(Button, Modal, the input and badge recipes) for repeated looks. Prefer them
-when extending the default look; see [`frontend/style_guide.md`](frontend/style_guide.md).
-It is a convention, not a rule: a user who wants their interface restyled gets
-that, tokens or not.
+The frontend styles in the markup: Tailwind utilities over the design system's
+tokens (`system/libs/workspace_ui/src/tokens.css`, exposed by `base.css`), with
+the shared components for repeated looks; see `docs/system/design-system.md` and
+[`frontend/style_guide.md`](frontend/style_guide.md). The template's own apps
+are held to it by the design check; a user who wants their interface restyled
+gets that, tokens or not.
 
 ## Driving the desktop from an agent
 

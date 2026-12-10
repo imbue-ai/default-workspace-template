@@ -12,13 +12,13 @@ afterEach(unmountViews);
 
 const reportBug = vi.fn();
 
-const ARCS = { kind: "bundled" as const, name: "arcs", url: "/wallpapers/bundled/arcs" };
+const HARBOUR = { kind: "bundled" as const, name: "harbour", url: "/wallpapers/bundled/harbour" };
 const DAWN = { kind: "bundled" as const, name: "dawn", url: "/wallpapers/bundled/dawn" };
 
 function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): WallpaperChooserDialogAttrs {
   const attrs: WallpaperChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
-    wallpapers: [ARCS, DAWN],
+    wallpapers: [HARBOUR, DAWN],
     wordFailure: wordFailureAsTheStoreDoes,
     onReportBug: reportBug,
     onSave: vi.fn(async () => undefined),
@@ -55,7 +55,7 @@ describe("WallpaperChooserDialog", () => {
     expect(card().textContent).toContain("Wallpaper of Home");
     expect(
       [...card().querySelectorAll("[data-wallpaper]")].map((swatch) => swatch.getAttribute("data-wallpaper")),
-    ).toEqual(["default", "bundled:arcs", "bundled:dawn"]);
+    ).toEqual(["default", "bundled:harbour", "bundled:dawn"]);
     expect(pressed()).toEqual(["default"]);
     (card().querySelector('[data-wallpaper="bundled:dawn"]') as HTMLButtonElement).click();
     m.redraw.sync();
@@ -104,7 +104,7 @@ describe("WallpaperChooserDialog", () => {
   it("reads a wallpaper the workspace no longer offers as Default and saves it as such, clearing the dead reference", async () => {
     const attrs = render({
       desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "retired" } }),
-      wallpapers: [ARCS],
+      wallpapers: [HARBOUR],
     });
     expect(pressed()).toEqual(["default"]);
     save();
@@ -114,13 +114,13 @@ describe("WallpaperChooserDialog", () => {
 
   it("leaves a wallpaper that is still on offer selected and saved as itself", async () => {
     const attrs = render({
-      desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "arcs" } }),
-      wallpapers: [ARCS],
+      desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "harbour" } }),
+      wallpapers: [HARBOUR],
     });
-    expect(pressed()).toEqual(["bundled:arcs"]);
+    expect(pressed()).toEqual(["bundled:harbour"]);
     save();
     await settled();
-    expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "arcs" });
+    expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "harbour" });
   });
 });
 

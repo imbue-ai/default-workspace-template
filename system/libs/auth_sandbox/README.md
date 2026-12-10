@@ -219,6 +219,10 @@ If supervisord restarts the service, the session's files are still in place but 
 It reads `K` and the fingerprint settings the service wrote, and runs latchkey's browser sign-in on the Screen as the desktop's Approve does (`imbue.mngr_latchkey.core.Latchkey`): minds' part of the config merged in, keeping the template's browser entry, then `auth_browser` with Imbue's Google OAuth client, the MCP redirect pin and the `browser-prepare` fallback.
 It runs under `K` (`LATCHKEY_ENCRYPTION_KEY`) with `TILION_NO_ACTIVATE=1`, `DISPLAY=:99`, the Screen's `XDG_RUNTIME_DIR` and `PULSE_SERVER`, `LATCHKEY_DISABLE_COUNTING=1`, the launcher's three pins, and no `LATCHKEY_GATEWAY`.
 
+Playwright opens the browser on a blank page, whose address bar takes the keyboard, and navigates it over the DevTools protocol, which leaves the keyboard there; the login page's own field shows its focus ring all the same, so the owner would see two things focused and their first keys would replace the address.
+So beside the sign-in the program waits for the browser's window to appear on the display (`xdotool search` by its class, polled every 250 ms for up to a minute) and then sends one Shift+F6 (`xdotool key`, as the Screen's viewer sends keys), which moves Chromium's focus from the address bar into the page and so to that field; measured on the template's Fortress, the move holds across the navigation.
+A display that cannot be asked, or a window that never comes, is logged and left: the owner can still tap the page.
+
 Its last act is to write how the sign-in ended to the outcome file (`/run/auth-sandbox/sign_in_outcome.json`, through a rename): `{"is_signed_in", "account", "detail"}`.
 The service decides from that file and not from what the program prints, so a program that ends without one has failed.
 It exits 0 when the sign-in succeeded, 1 when it failed, and 3 when the sandbox itself could not run it (no key or settings, no `latchkey` binary, a config or a directory that cannot be read or written).

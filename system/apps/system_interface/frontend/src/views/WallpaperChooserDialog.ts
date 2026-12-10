@@ -6,6 +6,7 @@
  */
 
 import m from "mithril";
+import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import type { FailureNotice } from "../model/failures";
@@ -81,21 +82,27 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
       {
         type: "button",
         "data-wallpaper": value === null ? "default" : `${value.kind}:${value.name}`,
-        class:
-          "flex h-14 w-20 shrink-0 cursor-pointer flex-col items-center justify-end overflow-hidden rounded-md border bg-cover bg-center " +
-          (isSelected ? "border-accent ring-2 ring-accent" : "border-default"),
-        style: url === null ? "" : `background-image: url("${url}")`,
+        class: tileClass({
+          selected: isSelected,
+          extra: "flex h-14 w-20 shrink-0 flex-col items-center justify-end overflow-hidden bg-cover bg-center",
+        }),
+        // The default tile shows the default itself: the theme's wallpaper on its backdrop.
+        style:
+          url === null
+            ? "background-color: var(--desk-backdrop); background-image: var(--desk-default-wallpaper)"
+            : `background-image: url("${url}")`,
         "aria-pressed": isSelected ? "true" : "false",
         onclick() {
           wallpaper = value;
         },
       },
-      m("span", { class: "w-full truncate bg-surface/80 px-1 text-center type-helper text-primary" }, label),
+      m("span", { class: "w-full truncate bg-surface-raised px-1 text-center type-caption text-content" }, label),
     );
   }
 
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
-    if (attrs.wallpapers === null) return m("p", { class: "type-helper text-faint" }, "Loading wallpapers…");
+    if (attrs.wallpapers === null)
+      return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
     const selected = resolvedWallpaper(attrs.wallpapers);
     return m("div", { class: "flex flex-wrap gap-2" }, [
       wallpaperChoice("Default", null, null, selected),
@@ -144,7 +151,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
                   notice: error,
                   onReportBug: attrs.onReportBug,
                   marker: "wallpaper-chooser-error",
-                  messageClass: "type-helper text-danger",
+                  messageClass: "type-caption text-content-danger",
                 }),
               ),
         ],

@@ -5,10 +5,10 @@
  */
 
 import m from "mithril";
+import { REPORT_A_BUG_LABEL } from "@imbue/workspace-ui/src/app_contract";
 import type { ReportedFailure } from "@imbue/workspace-ui/src/app_contract";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
-import { REPORT_A_BUG_LABEL } from "@imbue/workspace-ui/src/models/failure";
 import type { ToastAction } from "@imbue/workspace-ui/src/models/toasts";
 import { spinnerIcon } from "@imbue/workspace-ui/src/components/icons";
 import type { FailureNotice } from "../model/failures";

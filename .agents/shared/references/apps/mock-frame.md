@@ -36,3 +36,26 @@ skill makes the first framing.
   ```bash
   uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name> && uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<expected-heading-or-text>" --open
   ```
+
+## A hand-built page
+
+A hand-built page (a detached prototype, such as an HTML mock) belongs to no
+app, so it has no `<name>-sketch` frame. Put it in front of the user in the same
+"UI Sketch" banner with this, not a server and link of your own:
+
+```bash
+uv run --no-sync .agents/shared/scripts/agents_shared/serve_isolated_instance.py up --name <slug> \
+    --cwd <the page's directory> --port main --service-name <slug>-page \
+    --preview-service-name <slug> --preview-title "<what it shows>" --inner-path /<page>.html \
+    --preview-kind mock -- python3 -m http.server {port:main} --bind {host}
+uv run --no-sync workspace-layout open <slug>
+```
+
+The server reads the page on every request, so after an edit only the window
+needs reloading: `uv run --no-sync workspace-layout refresh --app <slug>`.
+
+Once it is retired, close its window and tear it down:
+
+```bash
+uv run --no-sync .agents/shared/scripts/agents_shared/serve_isolated_instance.py down --name <slug> --close-windows
+```

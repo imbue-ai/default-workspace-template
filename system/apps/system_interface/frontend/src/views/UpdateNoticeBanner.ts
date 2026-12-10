@@ -10,11 +10,10 @@
  */
 
 import m from "mithril";
-import { agentFixTask } from "@imbue/workspace-ui/src/app_contract";
-import { ASKING_AN_AGENT_LABEL } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { ASKING_AN_AGENT_LABEL, agentFixTask } from "@imbue/workspace-ui/src/app_contract";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
-import { bannerClass } from "@imbue/workspace-ui/src/components/banner";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { DestroyConfirmDialog } from "@imbue/workspace-ui/src/DestroyConfirmDialog";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { refusalKindOf } from "../model/failures";
@@ -259,7 +258,7 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
       const marker = UPDATE_NOTICE_BANNER_MARKER;
       const tone = isNoticeSettled(notice) || isRollbackRunning(notice) ? "neutral" : "warning";
       return [
-        m("div", { class: bannerClass(marker, tone) }, [
+        m("div", { class: `${bannerClass(marker, tone)} m-2 flex-none justify-between` }, [
           m("div", { class: `${marker}-text min-w-0` }, [
             text(state, notice),
             isNoticeSettled(notice) && notice.needsSystemServicesRestart
@@ -271,7 +270,7 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
                   notice: error,
                   onReportBug: vnode.attrs.store.reportBugAction(),
                   marker: `${marker}-error`,
-                  messageClass: "text-danger",
+                  messageClass: "text-content-danger",
                 }),
           ]),
           m("span", { class: "flex flex-none items-center gap-1.5" }, verbs(vnode.attrs.store, notice)),

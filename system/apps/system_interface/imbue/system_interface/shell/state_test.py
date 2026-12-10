@@ -5,6 +5,7 @@ import errno
 import itertools
 import os
 import queue
+import re
 import socket
 import threading
 import time
@@ -12,6 +13,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from typing import Final
 
 import httpx
 import pytest
@@ -58,6 +60,7 @@ from imbue.system_interface.shell.errors import RefusalKind
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPost
 from imbue.system_interface.shell.launches import LaunchPostOutcome
+from imbue.system_interface.shell.launches import LaunchPoster
 from imbue.system_interface.shell.liveness import SupervisorProgramState
 from imbue.system_interface.shell.ownership import is_desktop_owned_by
 from imbue.system_interface.shell.primitives import LaunchTargetKind
@@ -87,6 +90,7 @@ from imbue.system_interface.shell.testing import write_registry
 from imbue.system_interface.shell.testing import write_two_app_registry
 from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
 from imbue.system_interface.testing import find_free_port
+from imbue.system_interface.update_staleness import WORKSPACE_ROOT_DIRECTORY
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
 
@@ -235,18 +239,6 @@ def test_a_post_launch_to_a_stopped_stoppable_app_wakes_it_and_waits_for_it_to_a
     503), so the shell wakes the app and posts once its port accepts; an app that does not come up in time fails
     the launch without a post."""
     docs_port = find_free_port()
-    registry_path = write_registry(
-        tmp_path / "apps.toml",
-        registry_row_toml(
-            "docs",
-            f"http://127.0.0.1:{docs_port}",
-            program="docs",
-            launch_paths=(("new", "New doc", "/api/intake"),),
-            launch_methods={"new": "POST"},
-        ),
-    )
-    prober = FakeLivenessProber()
-    prober.is_running_by_name["docs"] = False
     posts: list[LaunchPost] = []
 
     def poster(post: LaunchPost) -> LaunchPostOutcome:
@@ -262,13 +254,7 @@ def test_a_post_launch_to_a_stopped_stoppable_app_wakes_it_and_waits_for_it_to_a
         listener.bind(("127.0.0.1", docs_port))
         listener.listen(1)
 
-    built = build_shell_state(
-        tmp_path / "state",
-        registry_path,
-        broadcaster,
-        inventory=build_inventory(registry_path, broadcaster, prober=prober),
-        launch_poster=poster,
-    )
+    built = _shell_with_a_stopped_docs_app(tmp_path, broadcaster, docs_port, poster)
     shell = built.model_copy_update(
         to_update(built.field_ref().lifecycle, _launch_waking_manager(built, start_and_bind, time.monotonic))
     )
@@ -411,6 +397,32 @@ def _refusing_launch_poster(post: LaunchPost) -> LaunchPostOutcome:
     raise LaunchUnavailableError(f"{post.app} could not be reached for the launch: refused")
 
 
+def _shell_with_a_stopped_docs_app(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, docs_port: int, launch_poster: LaunchPoster | None
+) -> ShellState:
+    """A shell whose one app, ``docs`` on ``docs_port``, is a stopped stoppable program with a POST launch path;
+    ``launch_poster`` posts its launches, or the shell's own poster for None."""
+    registry_path = write_registry(
+        tmp_path / "apps.toml",
+        registry_row_toml(
+            "docs",
+            f"http://127.0.0.1:{docs_port}",
+            program="docs",
+            launch_paths=(("new", "New doc", "/api/intake"),),
+            launch_methods={"new": "POST"},
+        ),
+    )
+    prober = FakeLivenessProber()
+    prober.is_running_by_name["docs"] = False
+    return build_shell_state(
+        tmp_path / "state",
+        registry_path,
+        broadcaster,
+        inventory=build_inventory(registry_path, broadcaster, prober=prober),
+        launch_poster=launch_poster,
+    )
+
+
 def _launch_waking_manager(
     shell: ShellState, start_program: Callable[[str], None], clock: Callable[[], float], is_enabled: bool = True
 ) -> AppLifecycleManager:
@@ -426,6 +438,70 @@ def _launch_waking_manager(
         stop_program=lambda program: None,
         clock=clock,
     )
+
+
+def _docs_launch_failure(shell: ShellState) -> str:
+    """The detail a launch of the ``docs`` app's POST launch path fails with."""
+    entry = shell.inventory.entry("docs")
+    assert entry is not None
+    (launch_path,) = entry.row.launch_paths
+    with pytest.raises(LaunchUnavailableError) as raised:
+        shell.launch_destination(entry, launch_path, {}, ClientId("c1"), DesktopId("home"), None)
+    return str(raised.value)
+
+
+def _with_an_app_answering(shell: ShellState, status_code: int) -> ShellState:
+    """``shell``, with every launch it posts answered ``status_code`` and no body."""
+    return shell.model_copy_update(
+        to_update(shell.field_ref().launch_poster, lambda post: LaunchPostOutcome(status_code=status_code, body=None))
+    )
+
+
+_SHELL_API_SOURCE: Final = (
+    WORKSPACE_ROOT_DIRECTORY / "system" / "apps" / "system_interface" / "frontend" / "src" / "model" / "api.ts"
+)
+
+
+@pytest.mark.frontend
+def test_the_frontend_asks_a_launch_again_for_the_details_of_one_no_app_took_and_for_no_other(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The details of a launch no app took are written twice, once per language: where the shell raises them, and
+    as the patterns the launcher's field asks a launch again by (``APP_NOT_READY_DETAILS``).
+
+    Neither suite notices one side reworded, or an httpx that words a refused connection differently: the field
+    would stop asking again, or ask again for a launch its app acted on. The patterns stay within what JavaScript's
+    and Python's regular expressions share, so they are run here as they are written.
+    """
+    built = _shell_with_a_stopped_docs_app(tmp_path, broadcaster, find_free_port(), None)
+    ticks = itertools.count(start=0.0, step=WAKE_WAIT_SECONDS)
+    never_up = built.model_copy_update(
+        to_update(
+            built.field_ref().lifecycle, _launch_waking_manager(built, lambda program: None, lambda: next(ticks))
+        )
+    )
+    # A manager that does not own the live apps wakes nothing, so the post goes out: to a port nothing listens
+    # on, then to an app that answers.
+    unwoken = built.model_copy_update(
+        to_update(
+            built.field_ref().lifecycle,
+            _launch_waking_manager(built, lambda program: None, time.monotonic, is_enabled=False),
+        )
+    )
+    asked_again = [
+        _docs_launch_failure(never_up),
+        _docs_launch_failure(unwoken),
+        _docs_launch_failure(_with_an_app_answering(unwoken, 503)),
+    ]
+    left_in_doubt = _docs_launch_failure(_with_an_app_answering(unwoken, 500))
+
+    source = _SHELL_API_SOURCE.read_text(encoding="utf-8")
+    block = source.split("const APP_NOT_READY_DETAILS: readonly RegExp[] = [", 1)[1].split("];", 1)[0]
+    patterns = re.findall(r"^\s*/(.+)/,$", block, flags=re.MULTILINE)
+
+    assert [detail for detail in asked_again if not any(re.search(pattern, detail) for pattern in patterns)] == []
+    assert [pattern for pattern in patterns if not any(re.search(pattern, detail) for detail in asked_again)] == []
+    assert [pattern for pattern in patterns if re.search(pattern, left_in_doubt)] == []
 
 
 def test_the_lifecycle_manager_reads_the_per_app_share_grants_under_the_workspace_root(

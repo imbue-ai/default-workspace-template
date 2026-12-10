@@ -1,5 +1,6 @@
 """``ShellState``: everything the shell's routes and WebSocket loop share, built in ``main.py`` (or by a test)."""
 
+import os
 import threading
 from collections import Counter
 from collections.abc import Callable
@@ -28,6 +29,7 @@ from workspace_layout.ops import requester_spelling
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import IfPresent
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
@@ -45,6 +47,7 @@ from workspace_layout.records import Window
 from workspace_layout.records import WindowView
 from workspace_profile.snapshot import SNAPSHOT_RELATIVE_PATH
 from workspace_themes.catalog import CachingThemeCatalogLoader
+from workspace_themes.contract import WORKSPACE_COLOR_STATE_PATH
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
 
 from imbue.app_sdk.identity import RequestIdentity
@@ -72,11 +75,14 @@ from imbue.system_interface.shell.app_theming import AppThemingStore
 from imbue.system_interface.shell.client_activity import ClientActivityLog
 from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.clients import ClientStore
+from imbue.system_interface.shell.clients import client_id_of_browser
+from imbue.system_interface.shell.clients import client_id_of_participant
 from imbue.system_interface.shell.clients import entries_wire_json
 from imbue.system_interface.shell.close_hints import WindowClosedHintPost
 from imbue.system_interface.shell.close_hints import post_window_closed_hint
 from imbue.system_interface.shell.close_hints import window_closed_hint
 from imbue.system_interface.shell.data_types import AppInventoryEntry
+from imbue.system_interface.shell.data_types import BrowserArrivalOutcome
 from imbue.system_interface.shell.data_types import ClientArrivalOutcome
 from imbue.system_interface.shell.data_types import ClientDesktopView
 from imbue.system_interface.shell.data_types import ClientReportOutcome
@@ -97,6 +103,7 @@ from imbue.system_interface.shell.data_types import effective_launch_paths
 from imbue.system_interface.shell.data_types import effective_window
 from imbue.system_interface.shell.data_types import stoppable_program_of
 from imbue.system_interface.shell.data_types import window_view
+from imbue.system_interface.shell.desktop_document import BackdropSize
 from imbue.system_interface.shell.desktop_document import choose_show_target
 from imbue.system_interface.shell.desktop_document import default_shortcut_targets_on
 from imbue.system_interface.shell.desktop_document import desktop_seeded_from
@@ -141,6 +148,7 @@ from imbue.system_interface.shell.ownership import is_desktop_owned_by
 from imbue.system_interface.shell.ownership import visitor_desktop_owners
 from imbue.system_interface.shell.placements import PlacementStore
 from imbue.system_interface.shell.placements import StoredDesktopLayout
+from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import LaunchTargetKind
 from imbue.system_interface.shell.primitives import WindowInputKind
 from imbue.system_interface.shell.primitives import mint_save_id
@@ -167,6 +175,9 @@ from imbue.system_interface.shell.update_notice import UpdateNoticeWatch
 from imbue.system_interface.shell.users import UserStore
 from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
 from imbue.system_interface.shell.window_paths import WindowPathStore
+from imbue.system_interface.shell.workspace_color import WorkspaceColorKeeper
+from imbue.system_interface.shell.workspace_color import host_directory_of
+from imbue.system_interface.shell.workspace_color import read_agent_records
 from imbue.system_interface.update_staleness import WORKSPACE_ROOT_DIRECTORY
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
@@ -250,6 +261,7 @@ class ShellState(MutableModel):
 
     _prune_stop: threading.Event = PrivateAttr(default_factory=threading.Event)
     _theme_watch: ThemeCatalogWatch | None = PrivateAttr(default=None)
+    _workspace_color: WorkspaceColorKeeper | None = PrivateAttr(default=None)
     _snapshot_watch: BaseObserver | None = PrivateAttr(default=None)
     _prune_thread: threading.Thread | None = PrivateAttr(default=None)
 
@@ -280,6 +292,7 @@ class ShellState(MutableModel):
         )
         theme_watch.start()
         self._theme_watch = theme_watch
+        self.workspace_color.refresh_in_background()
         # The profile snapshot's content comes from a client outside the workspace (the Imbue Studio
         # desktop or the hosted web client), so a change announces itself only through this watch: every
         # page then re-fetches its resolved keybindings. The directory is made first so the watch
@@ -305,6 +318,8 @@ class ShellState(MutableModel):
         if self._theme_watch is not None:
             self._theme_watch.stop()
             self._theme_watch = None
+        if self._workspace_color is not None:
+            self._workspace_color.stop()
         if self._snapshot_watch is not None:
             stop_file_watch(self._snapshot_watch)
             self._snapshot_watch = None
@@ -726,10 +741,25 @@ class ShellState(MutableModel):
     def broadcast_desktops_updated(self) -> None:
         self.broadcaster.broadcast_desktops_updated(self.desktop_views(self.list_desktops()))
 
+    @property
+    def workspace_color(self) -> WorkspaceColorKeeper:
+        """The workspace colour the shell keeps for every app (docs/system/blueprint/design-system-rollout/)."""
+        if self._workspace_color is None:
+            host_directory = host_directory_of(os.environ)
+            self._workspace_color = WorkspaceColorKeeper(
+                state_path=self.repo_root / WORKSPACE_COLOR_STATE_PATH,
+                on_changed=self.broadcast_themes_changed,
+                list_agents=lambda: read_agent_records(host_directory),
+            )
+        return self._workspace_color
+
     def broadcast_themes_changed(self) -> None:
-        """Send every window the theme catalog and the workspace's default, after either changed."""
+        """Send every window the theme catalog, the workspace's default, and the workspace colour, after any
+        changed."""
         self.broadcaster.broadcast_themes_changed(
-            theme_catalog_wire_json(self.themes.load(), self.desktops.read_theme_choices())
+            theme_catalog_wire_json(
+                self.themes.load(), self.desktops.read_theme_choices(), self.workspace_color.read()
+            )
         )
 
     def broadcast_keybindings_changed(self) -> None:
@@ -764,9 +794,17 @@ class ShellState(MutableModel):
 
     def read_desktop_layout(self, desktop: Desktop, client_id: ClientId) -> DesktopLayout:
         """The client's layout of the desktop as it reads: its own file with stale placements dropped, else empty,
-        and every pinned window it has never placed at the pinned frame (pinned-taskbar-entries plan section 4.3)."""
+        and every pinned window it has never placed at the pinned frame for its backdrop (pinned-taskbar-entries plan
+        section 4.3)."""
         stored = self.placements.read_layout(str(desktop.id), client_id, {window.id for window in desktop.windows})
-        return with_pinned_windows_placed(stored, desktop)
+        return with_pinned_windows_placed(stored, desktop, self._reported_backdrop(client_id))
+
+    def _reported_backdrop(self, client_id: ClientId) -> BackdropSize | None:
+        """The backdrop size the client's desktop layout last reported; None before it has."""
+        record = self.clients.get_client(client_id)
+        if record is None or record.viewport is None:
+            return None
+        return BackdropSize(width=record.viewport.width, height=record.viewport.height)
 
     def read_window_paths(self, desktop: Desktop, client_id: ClientId) -> dict[WindowId, StoredWindowPath]:
         """The client's stored paths and titles for the desktop's independent windows, by window id."""
@@ -790,11 +828,12 @@ class ShellState(MutableModel):
     ) -> PlacementsEditOutcome:
         # The edit starts from the layout as the client reads it, pinned windows placed, so an op's first restore of
         # a pinned window lands where a click's would.
+        backdrop = self._reported_backdrop(client_id)
         return self.placements.edit_layout(
             desktop.id,
             client_id,
             {window.id for window in desktop.windows},
-            lambda current: transform(with_pinned_windows_placed(current, desktop)),
+            lambda current: transform(with_pinned_windows_placed(current, desktop, backdrop)),
             datetime.now(timezone.utc),
         )
 
@@ -1055,6 +1094,40 @@ class ShellState(MutableModel):
             )
         return outcome.is_active_desktop_changed
 
+    def arrive_browser(self, browser_id: BrowserId, identity: RequestIdentity) -> BrowserArrivalOutcome:
+        """A shell page has loaded in a browser: the client that browser is for the requester arrives."""
+        self._rehome_visitor_client_of(browser_id)
+        client_id = client_id_of_browser(browser_id, identity)
+        return BrowserArrivalOutcome(client_id=client_id, landing=self.arrive_client(client_id, identity))
+
+    def _rehome_visitor_client_of(self, browser_id: BrowserId) -> None:
+        """Move a visitor's client recorded under the browser's own id, with its layouts, to that visitor's client of
+        the browser. A shell older than per-person clients kept one record per browser, whoever arrived in it."""
+        # CLEANUP: remove this, its call in arrive_browser, ClientStore.move_client,
+        # PlacementStore.move_client_layouts, WindowPathStore.move_client_paths, and their tests once CLIENT_RETENTION
+        # has passed since every workspace updated to a template with per-person clients: by then each such record
+        # has been moved here or pruned.
+        shared_id = ClientId(str(browser_id))
+        with STATE_FILES_LOCK:
+            record = self.clients.get_client(shared_id)
+            if record is None or record.user_id is None:
+                return
+            own_id = client_id_of_participant(browser_id, ParticipantKey(f"user:{record.user_id}"))
+            is_moved = self.clients.move_client(shared_id, own_id)
+            if is_moved:
+                self.placements.move_client_layouts(shared_id, own_id)
+                self.window_paths.move_client_paths(shared_id, own_id)
+            else:
+                self.placements.delete_client_layouts(shared_id)
+                self.window_paths.delete_client_paths(shared_id)
+        logger.info(
+            "{} the record of user {} under browser {} ({} is their client of it)",
+            "Moved" if is_moved else "Dropped",
+            record.user_id,
+            browser_id,
+            own_id,
+        )
+
     def arrive_client(self, client_id: ClientId, identity: RequestIdentity) -> ClientArrivalOutcome | None:
         """Where a client whose shell page just loaded lands (desktop plan section 3.10): the owner and anonymous
         clients follow the rule of contracts.md section 4.3; a signed-in visitor lands on the desktop made for them,
@@ -1079,8 +1152,6 @@ class ShellState(MutableModel):
                 if user_id is not None
                 else ClientArrivalOutcome(desktop_id=shared_landing, created_desktop=None, replaced_desktop_name=None)
             )
-            # Every arrival stamps the user it came as (None for the owner), so the returning-client rule never
-            # reads a user the browser has since stopped being.
             recorded = self.clients.record_arrival(
                 client_id, user_id, participant_key_of(identity), outcome.desktop_id, now
             )

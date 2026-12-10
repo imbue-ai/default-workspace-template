@@ -89,6 +89,7 @@ from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.pure import pure
 from imbue.system_interface.app_context import get_state
 from imbue.system_interface.presence import utc_now
+from imbue.system_interface.shell.api_models import BrowserClientResponse
 from imbue.system_interface.shell.api_models import ClientArrivalResponse
 from imbue.system_interface.shell.api_models import DesktopDeletedResponse
 from imbue.system_interface.shell.api_models import LaunchResponse
@@ -96,8 +97,9 @@ from imbue.system_interface.shell.api_models import OwnerLayoutView
 from imbue.system_interface.shell.api_models import PlacementsSavedResponse
 from imbue.system_interface.shell.api_models import WindowOpenedResponse
 from imbue.system_interface.shell.client_activity import summarize_client_activity
+from imbue.system_interface.shell.clients import client_id_of_browser
 from imbue.system_interface.shell.clients import client_view
-from imbue.system_interface.shell.data_types import ClientArrivalOutcome
+from imbue.system_interface.shell.data_types import BrowserArrivalOutcome
 from imbue.system_interface.shell.data_types import LaunchRequest
 from imbue.system_interface.shell.data_types import PageShowRequest
 from imbue.system_interface.shell.data_types import PlacementsSaveRequest
@@ -131,6 +133,7 @@ from imbue.system_interface.shell.errors import WallpaperNotFoundError
 from imbue.system_interface.shell.errors import WindowNotFoundError
 from imbue.system_interface.shell.errors import WindowPoppedOutError
 from imbue.system_interface.shell.ownership import owners_clients_newest_first
+from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.route_helpers import HTTP_CREATED
 from imbue.system_interface.shell.route_helpers import HTTP_NOT_FOUND
 from imbue.system_interface.shell.route_helpers import HTTP_NO_CONTENT
@@ -434,22 +437,34 @@ def save_placements(desktop_id: str) -> ResponseReturnValue:
 # Section 5.5: the arrival, wallpapers, and the inventory document
 
 
-def arrival_answer(shell: ShellState, outcome: ClientArrivalOutcome | None) -> ClientArrivalResponse:
-    """The answer of ``POST /api/clients/<client_id>/arrive`` (desktop contracts.md section 5.5); None (no desktop
-    yet) answers three nulls."""
-    if outcome is None:
-        return ClientArrivalResponse(desktop_id=None, created_desktop=None, replaced_desktop_name=None)
+def arrival_answer(shell: ShellState, outcome: BrowserArrivalOutcome) -> ClientArrivalResponse:
+    """The answer of ``POST /api/browsers/<browser_id>/arrive`` (desktop contracts.md section 5.5); no landing (no
+    desktop yet) answers the client and three nulls."""
+    landing = outcome.landing
+    if landing is None:
+        return ClientArrivalResponse(
+            client_id=str(outcome.client_id), desktop_id=None, created_desktop=None, replaced_desktop_name=None
+        )
     return ClientArrivalResponse(
-        desktop_id=str(outcome.desktop_id),
-        created_desktop=(shell.desktop_view(outcome.created_desktop) if outcome.created_desktop is not None else None),
-        replaced_desktop_name=outcome.replaced_desktop_name,
+        client_id=str(outcome.client_id),
+        desktop_id=str(landing.desktop_id),
+        created_desktop=(shell.desktop_view(landing.created_desktop) if landing.created_desktop is not None else None),
+        replaced_desktop_name=landing.replaced_desktop_name,
     )
 
 
-def arrive_client(client_id: str) -> ResponseReturnValue:
-    """A shell page has loaded for ``client_id``: settle the desktop it lands on from the requester's identity."""
+def arrive_browser(browser_id: str) -> ResponseReturnValue:
+    """A shell page has loaded in the browser ``browser_id``: name the client it is for the requester, and settle
+    the desktop that client lands on."""
     shell = _shell()
-    return model_response(arrival_answer(shell, shell.arrive_client(ClientId(client_id), request_identity())))
+    return model_response(arrival_answer(shell, shell.arrive_browser(BrowserId(browser_id), request_identity())))
+
+
+def client_of_browser(browser_id: str) -> ResponseReturnValue:
+    """The client the browser ``browser_id`` is for the requester. It reads and writes nothing, so a page can learn
+    its client while the shell's state cannot be written and its arrival fails."""
+    client_id = client_id_of_browser(BrowserId(browser_id), request_identity())
+    return model_response(BrowserClientResponse(client_id=str(client_id)))
 
 
 def list_wallpapers_route() -> ResponseReturnValue:
@@ -598,7 +613,10 @@ def register_desktop_routes(application: Flask) -> None:
         "/api/placements/<desktop_id>", view_func=save_placements, methods=["POST"], endpoint="save_placements"
     )
     application.add_url_rule(
-        "/api/clients/<client_id>/arrive", view_func=arrive_client, methods=["POST"], endpoint="arrive_client"
+        "/api/browsers/<browser_id>/arrive", view_func=arrive_browser, methods=["POST"], endpoint="arrive_browser"
+    )
+    application.add_url_rule(
+        "/api/browsers/<browser_id>/client", view_func=client_of_browser, methods=["GET"], endpoint="client_of_browser"
     )
     application.add_url_rule(
         "/api/wallpapers", view_func=list_wallpapers_route, methods=["GET"], endpoint="list_wallpapers_route"
