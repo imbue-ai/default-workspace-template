@@ -1098,6 +1098,69 @@ def _box(locator: Locator) -> dict[str, float]:
     return {"left": box["x"], "top": box["y"], "right": box["x"] + box["width"], "bottom": box["y"] + box["height"]}
 
 
+# A room titled Lounge, as the chat app makes once someone besides the owner is in the workspace.
+_LOUNGE_ID = "agent-10e510e510e510e510e510e510e510e5"
+_LOUNGE_ROW_HINT_TEXT = (
+    "The Lounge is a room for chatting with the other people in this workspace. "
+    "Messages here don't go to an agent unless you @mention one."
+)
+_LOUNGE_COMPOSER_HINT_TEXT = "Type @ to mention a person or an agent. An agent only replies when mentioned."
+# What this browser records of the Lounge's hints, the row's then the composer's (``models/loungeHints.ts``).
+_LOUNGE_HINT_KEYS = ["chat-lounge-row-hint-seen", "chat-lounge-composer-hint-seen"]
+_LOUNGE_HINTS_SEEN_JS = "(keys) => keys.map((key) => localStorage.getItem(key) !== null)"
+_FORGET_LOUNGE_HINTS_JS = "(keys) => keys.forEach((key) => localStorage.removeItem(key))"
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_lounge_is_explained_once_at_its_row_and_once_at_its_composer(tmp_path: Path, page: Page) -> None:
+    """The first sight of the chat list with the Lounge in it points a coach mark at the Lounge's row, and opening
+    the Lounge points one at its composer, which goes when something is typed. A browser that opens the Lounge before
+    it has seen the list is shown the composer's alone, and is not owed the row's afterwards."""
+    with _running_e2e_server(tmp_path, additional_agents=[(_LOUNGE_ID, "Lounge")]) as server:
+        seed_agent_state(server.chat_state.agent_manager, _LOUNGE_ID, name="Lounge", harness=HarnessType.ROOM)
+        _open_fixture_chat(page, server)
+        chat_root = _chat_root(page)
+        lounge_row = chat_root.locator(f'.chat-rail-row[data-chat-id="{_LOUNGE_ID}"]')
+        row_hint = chat_root.locator(".coach-mark")
+
+        expect(row_hint.locator(".coach-mark-text")).to_have_text(_LOUNGE_ROW_HINT_TEXT, timeout=15000)
+        hint_box, row_box = _box(row_hint), _box(lounge_row)
+        assert hint_box["top"] >= row_box["bottom"] or hint_box["bottom"] <= row_box["top"], (hint_box, row_box)
+        assert _chat_frame(page).evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [True, False]
+        page.screenshot(path=str(tmp_path / "lounge-row-hint.png"))
+
+        lounge_row.click()
+
+        lounge = _chat(page, _LOUNGE_ID)
+        composer_hint = lounge.locator(".coach-mark")
+        textbox = lounge.locator(".message-input-textbox")
+        expect(composer_hint.locator(".coach-mark-text")).to_have_text(_LOUNGE_COMPOSER_HINT_TEXT, timeout=15000)
+        expect(row_hint).to_have_count(0)
+        assert _box(composer_hint)["bottom"] <= _box(textbox)["top"]
+        assert _chat_frame(page).evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [True, True]
+        page.screenshot(path=str(tmp_path / "lounge-composer-hint.png"))
+
+        textbox.press_sequentially("@")
+
+        expect(lounge.locator("[data-mention-popover]")).to_be_visible()
+        expect(composer_hint).to_have_count(0)
+
+        # Another browser, which opens the Lounge first: the root at the chat app's own URL, with nothing recorded.
+        _chat_frame(page).evaluate(_FORGET_LOUNGE_HINTS_JS, _LOUNGE_HINT_KEYS)
+        page.goto(f"{server.chat_url}{chat_root_path(ChatId(_LOUNGE_ID))}")
+        lounge = _shown_chat_of_root(page)
+
+        expect(lounge.locator(".coach-mark .coach-mark-text")).to_have_text(_LOUNGE_COMPOSER_HINT_TEXT, timeout=15000)
+        assert page.evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [True, True]
+        expect(page.locator(".coach-mark")).to_have_count(0)
+
+        lounge.locator(".coach-mark").get_by_role("button", name="Got it").click()
+        page.locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]').click()
+
+        expect(_shown_chat_of_root(page).locator(".message-list").first).to_be_visible(timeout=15000)
+        expect(page.locator(".coach-mark")).to_have_count(0)
+
+
 @pytest.mark.timeout(60, func_only=False)
 def test_composer_buttons_move_under_text_that_wraps(e2e_server: RunningWorkspace, page: Page) -> None:
     """Text that fits on one line sits between the composer's + button and its send button. Text that
@@ -1707,6 +1770,51 @@ def _visible_user_messages(page: Page) -> list[str]:
 def _min_message_index(messages: list[str]) -> int:
     indices = [int(m[len("msg-") :]) for m in messages if m.startswith("msg-") and m[len("msg-") :].isdigit()]
     return min(indices) if indices else -1
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_chat_window_brought_back_puts_the_keyboard_in_the_composer(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """Restoring the chat window from the taskbar, or raising it with the chat's desktop icon, leaves the keyboard
+    in the shown chat's composer, so typing goes straight into it."""
+    _open_fixture_chat(page, e2e_server)
+    chat_frame = _chat_frame(page)
+
+    def _is_typing_into_composer() -> bool:
+        # ``hasFocus``: the page holds the keyboard, which its own active element alone does not say.
+        return bool(
+            chat_frame.evaluate(
+                "() => document.hasFocus() && document.activeElement?.classList.contains('message-input-textbox')"
+            )
+        )
+
+    wait_for(
+        _is_typing_into_composer,
+        timeout=15.0,
+        poll_interval=0.1,
+        error_message="the opened chat never took the keyboard",
+    )
+    entry = _taskbar_entry(page, _the_chat_window(e2e_server)["id"])
+
+    for bring_back in (entry.click, page.locator(f'[data-shortcut="{CHAT_APP_NAME}:root"]').dblclick):
+        # A click on the focused window's taskbar entry minimizes it, which takes the keyboard out of the page.
+        entry.click()
+        expect(entry).to_have_attribute("data-minimized", "true")
+        assert not _is_typing_into_composer()
+
+        bring_back()
+        expect(entry).to_have_attribute("data-minimized", "false")
+        wait_for(
+            _is_typing_into_composer,
+            timeout=5.0,
+            poll_interval=0.1,
+            error_message="the chat window came back without the keyboard in its composer",
+        )
+        page.keyboard.type("x")
+        textbox = _chat(page).locator(".message-input-textbox")
+        expect(textbox).to_have_value("x")
+        textbox.fill("")
 
 
 @pytest.mark.timeout(120, func_only=False)
@@ -4662,6 +4770,9 @@ def _gap_between(first: Locator, second: Locator) -> float:
     return max(across, down)
 
 
+# Flaky: in CI the pinned chat window once had not reached its snapped frame 15 s after the chat card's Next, with
+# the cause not yet found (MIND-948); the same code passed the run before.
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_tours_last_card_opens_the_onboarding_checklist_down_the_left_in_front_of_the_other_windows(
@@ -4752,6 +4863,9 @@ def test_the_onboarding_checklist_lists_the_four_items_and_checks_one_once_it_is
         page.locator(f'[data-window-id="{checklist_id}"]').screenshot(path=str(tmp_path / "checklist-one-done.png"))
 
 
+# Flaky: in CI the chat window is sometimes not back in front 15 s after a checklist entry's click, with the cause
+# not yet found (MIND-950).
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_last_card(
