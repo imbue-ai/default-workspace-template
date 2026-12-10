@@ -188,7 +188,7 @@ def test_a_preview_boots_from_its_manifest_refreshes_a_rebuild_in_place_and_tear
             "127.0.0.1", "localhost"
         )
         assert rows["fixture-preview-app"]["internal"] is True
-        assert rows["fixture-preview"]["display_name"] == "Fixture (preview)"
+        assert rows["fixture-preview"]["display_name"] == "Preview \u00b7 Fixture"
 
         (app_dir / "build.txt").write_text("second build")
         assert _get(url)["build"] == "first build"

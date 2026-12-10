@@ -4,8 +4,10 @@ The teardown steps for an app, the same for one installed from someone else's
 repository as for one built here. What to leave behind (the app's data) is
 SKILL.md's rule, under "Removing an app or service".
 
-1. If the app is still framed as a mock, take the frame down first, which closes
-   the mock window and removes the `<name>-sketch` app:
+1. If the app is still framed as a mock (`uv run --no-sync
+   .agents/skills/build-app/python/build_app_skill/mock_frame.py status --app
+   <name>` prints `framed`), take the frame down first, which closes the mock
+   window and removes the `<name>-sketch` app:
    `uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>`.
 2. Find out what uses the app before it goes, since removing it is not held
    back by anything that depends on it. `uv run --no-sync app-install list`
