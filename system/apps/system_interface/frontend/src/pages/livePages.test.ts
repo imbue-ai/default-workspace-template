@@ -962,7 +962,7 @@ describe("the contract", () => {
         declinesProviderRelay: false,
         isViewing: false,
       },
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
     ]);
     store.setCanReportBug(true);
     expect(spy).toHaveBeenCalledTimes(2);
