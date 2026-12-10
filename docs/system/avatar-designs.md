@@ -32,7 +32,7 @@ Registration calls the loopback-only `POST /api/avatars` with `{id, label, svg, 
 ## HTTP contract
 
 - `GET /api/avatars`: `{designs: [{id, label, source_path}], selected, default}`; bundled designs have `source_path: null`.
-- `GET /api/avatars/<id>/image.svg?mood=idle|working&preview=1`: the passive image; a preview holds every pose still. Unknown ids answer 404, an unknown mood 400. The character's image, like its `icon.png`, is painted in the workspace colour the shell keeps.
+- `GET /api/avatars/<id>/image.svg?mood=idle|working&preview=1`: the passive image; a preview holds every pose still. Unknown ids answer 404, an unknown mood 400. The character's image, like its `icon.png` and `source.svg`, is painted in the workspace colour the shell keeps.
 - `GET /api/avatars/<id>/source.svg`: the original, as an attachment.
 - `POST /api/avatars`: loopback-only registration (201); 400 for invalid input, 403 for a caller off the loopback, 413 for a body past the request bound, several times the 256 KiB a design may be (an oversized design within that bound answers 400).
 - `POST /api/avatar-selection` with `{design}`: writes the workspace's choice to `data/.state/system_interface/avatar_selection.json` and broadcasts `avatar_selection_changed {design}` to every window; an unknown id answers 400.
