@@ -6,7 +6,8 @@ app's pages in a pale frame, with the user's two answers as buttons under them.
 The frame carries no other text: what is made up or not built yet is said in
 the chat. "Looks good, build it" sends that message to the chat that put the
 sketch up; "Request changes" brings that chat forward. A control marked
-`data-not-built` in the sketch makes the frame say it is not built yet. While
+`data-not-built` in the sketch is labelled "Not built yet" on hover, and a
+click on it is answered with a callout saying so. While
 the frame is up, neither the frame nor the bare app is on the launcher, the
 desktop or any share surface, and `uv run --no-sync workspace-layout list`
 lists neither; `status` (below) says whether a frame is up.

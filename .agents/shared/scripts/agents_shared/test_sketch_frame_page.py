@@ -2,12 +2,14 @@
 
 The real wrapper server is loaded at ``sketch.localhost``, which Chromium resolves to loopback and treats as a
 secure context, so it sends the fetch metadata the server checks, as it does for a workspace's own origins. The
-framed page is a stub served by request routing at the inner app's sibling origin; its control marked
-``data-not-built`` posts what the scaffolded page script posts for one. The page kit is the shell's build, which
-the frame serves from the repo root.
+framed page is a stub served by request routing at the inner app's sibling origin; its controls marked
+``data-not-built`` post what the scaffolded page script posts for one (build-app's ``test_scaffold_page_script.py``
+runs the real script inside the real frame). The page kit is the shell's build, which the frame serves from the
+repo root.
 """
 
 import contextlib
+import json
 from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import Final
@@ -15,11 +17,15 @@ from urllib.parse import urlsplit
 
 import pytest
 from app_registration import forward_port
-from playwright.sync_api import Browser, BrowserContext, Page, Route, expect
+from playwright.sync_api import Browser, BrowserContext, FloatRect, Page, Route, expect
 
 from agents_shared import preview_wrapper_server
-from agents_shared.preview_frame import FrameKind
-from agents_shared.testing import RecordingChatSender, running_wrapper
+from agents_shared.preview_frame import (
+    NOT_BUILT_HOVER_MESSAGE_TYPE,
+    NOT_BUILT_MESSAGE_TYPE,
+    FrameKind,
+)
+from agents_shared.testing import RecordingChatSender, running_wrapper, settled_box
 
 pytestmark = [pytest.mark.browser, pytest.mark.timeout(30)]
 
@@ -30,11 +36,23 @@ _REFUSAL: Final[str] = (
 )
 
 _SKETCH_PAGE: Final[str] = """<!doctype html>
-<html><body><button id="archive" data-not-built>Archive</button><script>
-document.getElementById("archive").addEventListener("click", () => {
-  parent.postMessage({ type: "sketch:not-built" }, "*");
-});
-</script></body></html>"""
+<html><body style="margin: 40px">
+<button id="archive" data-not-built>Archive</button>
+<button id="corner" data-not-built style="position: fixed; right: 0; bottom: 0">Corner</button>
+<script>
+for (const control of document.querySelectorAll("[data-not-built]")) {
+  control.addEventListener("pointerenter", () => {
+    const box = control.getBoundingClientRect();
+    parent.postMessage({ type: HOVER, box: { left: box.left, top: box.top, width: box.width } }, "*");
+  });
+  control.addEventListener("pointerleave", () => parent.postMessage({ type: HOVER, box: null }, "*"));
+  control.addEventListener("click", (event) => {
+    parent.postMessage({ type: USED, x: event.clientX, y: event.clientY }, "*");
+  });
+}
+</script></body></html>""".replace(
+    "HOVER", json.dumps(NOT_BUILT_HOVER_MESSAGE_TYPE)
+).replace("USED", json.dumps(NOT_BUILT_MESSAGE_TYPE))
 
 
 def _refusing_sender() -> RecordingChatSender:
@@ -113,14 +131,68 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
         assert page.title() == "UI Preview · Inbox"
 
 
-def test_using_a_control_that_is_not_built_says_so_and_the_notice_passes(
+def _box(page: Page, selector: str) -> FloatRect:
+    box = page.locator(selector).bounding_box()
+    assert box is not None, selector
+    return box
+
+
+def test_a_control_that_is_not_built_is_labelled_above_it_while_the_pointer_rests_on_it(
     desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
     with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
-        page.frame_locator("#preview-frame").locator("#archive").click()
+        archive = page.frame_locator("#preview-frame").locator("#archive")
+        archive.hover()
 
-        expect(page.locator("#frame-toast")).to_have_text(_NOT_BUILT)
-        expect(page.locator("#frame-toast")).to_be_hidden(timeout=10_000)
+        expect(page.locator("#not-built-tip")).to_have_text("Not built yet")
+        expect(page.locator("#not-built-tip")).to_be_visible()
+        tip = _box(page, "#not-built-tip")
+        control = archive.bounding_box()
+        assert control is not None
+        assert tip["y"] + tip["height"] <= control["y"]
+        assert (
+            abs((tip["x"] + tip["width"] / 2) - (control["x"] + control["width"] / 2))
+            <= 1
+        )
+
+        page.mouse.move(5, 5)
+        expect(page.locator("#not-built-tip")).to_be_hidden()
+
+
+def test_using_a_control_that_is_not_built_says_so_by_the_click_and_the_callout_passes(
+    desktop_context: BrowserContext, tmp_path: Path
+) -> None:
+    with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
+        archive = page.frame_locator("#preview-frame").locator("#archive")
+        archive.hover()
+        expect(page.locator("#not-built-tip")).to_be_visible()
+        control = archive.bounding_box()
+        assert control is not None
+        click_x, click_y = control["x"] + 10, control["y"] + 5
+        page.mouse.click(click_x, click_y)
+
+        expect(page.locator("#not-built-callout")).to_have_text(_NOT_BUILT)
+        expect(page.locator("#not-built-callout")).to_be_visible()
+        expect(page.locator("#not-built-tip")).to_be_hidden()
+        callout = settled_box(page.locator("#not-built-callout"))
+        assert abs(callout["x"] - (click_x + 12)) <= 1
+        assert abs(callout["y"] - (click_y + 12)) <= 1
+        expect(page.locator("#frame-toast")).to_be_hidden()
+
+        expect(page.locator("#not-built-callout")).to_be_hidden(timeout=10_000)
+
+
+def test_a_callout_by_the_windows_edge_stays_inside_the_window(
+    desktop_context: BrowserContext, tmp_path: Path
+) -> None:
+    with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
+        page.frame_locator("#preview-frame").locator("#corner").click()
+
+        expect(page.locator("#not-built-callout")).to_be_visible()
+        callout = settled_box(page.locator("#not-built-callout"))
+        assert page.viewport_size is not None
+        assert callout["x"] + callout["width"] <= page.viewport_size["width"]
+        assert callout["y"] + callout["height"] <= page.viewport_size["height"]
 
 
 @pytest.mark.parametrize(
@@ -182,18 +254,18 @@ def test_a_send_the_chat_refused_stays_up_until_the_next_press_and_can_be_retrie
         expect(page.locator("#frame-toast")).to_be_hidden(timeout=10_000)
 
 
-def test_a_passing_notice_gives_way_to_what_the_send_last_said(
+def test_a_not_built_callout_leaves_a_failed_sends_message_up(
     desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
-    """A "Not built yet" notice after a refused send must not erase the instruction to answer in the chat."""
+    """A "Not built yet" callout after a refused send must not erase the instruction to answer in the chat."""
     with _frame_page(desktop_context, tmp_path, _refusing_sender()) as page:
         page.locator("#confirm").click()
         expect(page.locator("#frame-toast")).to_have_text(_REFUSAL)
 
         page.frame_locator("#preview-frame").locator("#archive").click()
-        expect(page.locator("#frame-toast")).to_have_text(_NOT_BUILT)
+        expect(page.locator("#not-built-callout")).to_be_visible()
 
-        expect(page.locator("#frame-toast")).to_have_text(_REFUSAL, timeout=10_000)
+        expect(page.locator("#frame-toast")).to_have_text(_REFUSAL)
         expect(page.locator("#frame-toast")).to_be_visible()
 
 

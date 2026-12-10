@@ -46,8 +46,11 @@ FRAME_COPY_BY_KIND: Final[dict[FrameKind, FrameCopy]] = {
     ),
 }
 
-# The message a sketch's page posts to its frame when a control that is not built is used.
+# What a sketch's page posts to its frame about its controls that are not built: one was used
+# (with where, in the page's viewport), and which one the pointer or keyboard focus is on (its box,
+# or null once it is on none).
 NOT_BUILT_MESSAGE_TYPE: Final[str] = "sketch:not-built"
+NOT_BUILT_HOVER_MESSAGE_TYPE: Final[str] = "sketch:not-built-hover"
 
 _TITLE_SEPARATOR: Final[str] = " · "
 

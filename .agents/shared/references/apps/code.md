@@ -99,9 +99,10 @@ the runner), a module script that:
   (`.agents/shared/references/element-references.md`,
   `docs/system/blueprint/element-reference-menu/`);
 - opens the page's links where the workspace opens them;
-- turns a click on a control marked `data-not-built` into the UI sketch frame's
-  "Not built yet" notice (the `build-app` skill's sketch; a real app marks
-  nothing).
+- tells the UI sketch frame about a control marked `data-not-built`, which
+  the frame labels "Not built yet" on hover and answers when it is clicked,
+  and keeps the click from the control (the `build-app` skill's sketch; a real
+  app marks nothing).
 
 The rules that follow from it:
 

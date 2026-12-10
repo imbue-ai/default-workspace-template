@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from playwright.sync_api import FloatRect, Locator
 from werkzeug.serving import make_server
 
 from agents_shared import preview_wrapper_app
@@ -110,3 +111,13 @@ def serving_on_loopback(handler: type[BaseHTTPRequestHandler]) -> Generator[str]
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def settled_box(locator: Locator) -> FloatRect:
+    """Where ``locator``'s element is once its entrance animations have finished, which move and scale it."""
+    locator.evaluate(
+        "element => Promise.all(element.getAnimations().map(animation => animation.finished))"
+    )
+    box = locator.bounding_box()
+    assert box is not None
+    return box

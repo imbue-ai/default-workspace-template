@@ -24,8 +24,8 @@ shown only inside the mock frame, for the user to react to the look and feel.
     menu.
 
   Every other control is shown but marked `data-not-built` and given no
-  behaviour: the scaffolded page script makes using it say "Not built yet" in
-  the frame.
+  behaviour: with the scaffolded page script, the frame labels it "Not built
+  yet" while the pointer rests on it, and answers a click on it by the click.
 - **Readable on a phone, without a phone design.** The user may open the
   sketch on a phone. Keep the layout fluid: no fixed page width, rows that
   wrap, tables and wide content that scroll inside their own box. One

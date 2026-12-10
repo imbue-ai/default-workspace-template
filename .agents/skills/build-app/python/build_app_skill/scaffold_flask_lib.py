@@ -56,7 +56,10 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Iterable
 
-from agents_shared.preview_frame import NOT_BUILT_MESSAGE_TYPE
+from agents_shared.preview_frame import (
+    NOT_BUILT_HOVER_MESSAGE_TYPE,
+    NOT_BUILT_MESSAGE_TYPE,
+)
 from app_registration import forward_port
 from onboarding_activity.markers import (
     Marker,
@@ -267,8 +270,9 @@ def _lib_runner(
     # Python literals for the generated source: the document's title is the manifest's display name.
     title_literal = repr(display_name)
     description_literal = repr(description)
-    # The message the UI sketch's frame listens for (a JS string literal).
+    # The messages the UI sketch's frame listens for (JS string literals).
     not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
+    not_built_hover_literal = json.dumps(NOT_BUILT_HOVER_MESSAGE_TYPE)
     return f'''"""{description}.
 
 Services run from /home/user/workspace (the repo root). Conventions:
@@ -357,7 +361,8 @@ DESCRIPTION = {description_literal}
 # A page visited outside the shell runs it harmlessly: nothing arrives, and the
 # menu's Explain and Modify rows grey out. While the app is a UI sketch, a control
 # marked ``data-not-built`` does nothing when used except make the sketch's frame
-# say it is not built yet.
+# say it is not built yet, where it was used; the frame also labels it while the
+# pointer or keyboard focus is on it.
 SHELL_PAGE_SCRIPT_BODY = """
   import {{ connectToShell }} from "/_static/app_contract.js";
   import {{ installElementContextMenu }} from "/_static/context_menu.js";
@@ -369,11 +374,37 @@ SHELL_PAGE_SCRIPT_BODY = """
     }},
   }});
   installElementContextMenu({{ connection, handshake: () => handshake }});
+  const notBuiltControl = (target) => target instanceof Element ? target.closest("[data-not-built]") : null;
+  let labelled = null;
+  const label = (control) => {{
+    if (control === labelled) return;
+    labelled = control;
+    const box = control === null ? null : control.getBoundingClientRect();
+    window.parent.postMessage({{
+      type: {not_built_hover_literal},
+      box: box === null ? null : {{ left: box.left, top: box.top, width: box.width }},
+    }}, "*");
+  }};
+  document.addEventListener("pointerover", (event) => label(notBuiltControl(event.target)), true);
+  document.documentElement.addEventListener("pointerleave", () => label(null));
+  document.addEventListener("focusin", (event) => {{
+    if (event.target instanceof Element && event.target.matches(":focus-visible")) label(notBuiltControl(event.target));
+  }}, true);
+  document.addEventListener("focusout", () => label(null), true);
+  window.addEventListener("scroll", () => label(null), true);
   document.addEventListener("click", (event) => {{
-    if (!(event.target instanceof Element) || event.target.closest("[data-not-built]") === null) return;
+    const control = notBuiltControl(event.target);
+    if (control === null) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    window.parent.postMessage({{ type: {not_built_literal} }}, "*");
+    // A press from the keyboard has no pointer position: say it at the control instead.
+    const box = control.getBoundingClientRect();
+    const isFromPointer = event.detail > 0;
+    window.parent.postMessage({{
+      type: {not_built_literal},
+      x: isFromPointer ? event.clientX : box.left,
+      y: isFromPointer ? event.clientY : box.bottom,
+    }}, "*");
   }}, true);
 """
 SHELL_PAGE_SCRIPT = f'<script type="module">{{SHELL_PAGE_SCRIPT_BODY}}</script>'
