@@ -21,7 +21,7 @@ function endsByItself(animation: Animation): boolean {
 }
 
 /** Once nothing that moves ``element`` is still animating: its own animations and those of what contains it. */
-async function whenAtRest(element: HTMLElement): Promise<void> {
+export async function whenAtRest(element: HTMLElement): Promise<void> {
   const running: Promise<unknown>[] = [];
   for (let node: HTMLElement | null = element; node !== null; node = node.parentElement) {
     if (typeof node.getAnimations !== "function") continue;

@@ -2045,6 +2045,22 @@ making the room when there is no such chat; the manifest's `lounge` launch path
 the shell runs with `@<handle> ` when a person's entry is clicked, so the mention lands in
 the Lounge's composer, unsent. A secondary chat makes no Lounge (403).
 
+Two coach marks explain the Lounge, each shown once per browser (`localStorage`, so every
+person sharing the workspace gets them, and no setting records them; `models/loungeHints.ts`),
+and only for a Lounge that is a room, matched by its title whatever the case. The first is
+the chat root's (`root/loungeHints.ts`), at the Lounge's row the first time the list is seen
+with the Lounge in it: "The Lounge is a room for chatting with the other people in this
+workspace. Messages here don't go to an agent unless you @mention one." It waits for the
+shell to show the root, for a dialog over the root to go, and in the phone layout for the
+user to open the list's drawer, which it does not open itself. The second is the Lounge's own
+page's (`views/LoungeHint.ts`), at its composer the first time the Lounge is on screen: "Type
+@ to mention a person or an agent. An agent only replies when mentioned." It goes as any coach
+mark does, and when something is typed or a message is sent. A Lounge opened before its row's
+hint was shown (a click on a person in the tray) gets the composer's hint alone, which
+records the row's as seen. Neither takes the place of a coach mark that is up (the New chat
+button's, the send button's); it waits for that one to go and is recorded only once it is
+shown, while a mark the user asks for takes its place.
+
 The tray's feed (`tray_feed.py`, sections 6.4 and 6.5): every message a person or a
 visiting agent sends (the send route, an intake's send, a room's first message once it has
 landed, a new agent chat's first message as its create is accepted) is posted to the shell
