@@ -53,8 +53,8 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   server's own text go behind "See details" (`src/components/SeeDetails.ts`,
   which `NoticeDialog` draws from its `details`).
 - A failure's "Report a bug", through the shell that frames the page
-  (`src/components/FailureButtons.ts`): `ReportBugButton` asks the
-  shell to open Imbue Studio's bug report about the failure it is given (a
+  (`src/components/FailureButtons.ts`): `ReportBugButton` (the `bug` icon
+  before its words, as every "Report a bug" draws) asks the shell to open Imbue Studio's bug report about the failure it is given (a
   `ReportedFailure`: the sentence on screen and what its "See details" holds,
   sent as `shell:report-bug {message, details}`), and renders only where the
   shell's handshake said `canReportBug` (the embedder's `opensHelp`, which
