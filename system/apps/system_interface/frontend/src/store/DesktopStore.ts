@@ -1006,6 +1006,14 @@ export class DesktopStore {
     return contentHeight === undefined || chromeHeight === undefined ? null : contentHeight + chromeHeight;
   }
 
+  /** The frame a placement keeps for when it is normal, at the height it is drawn at then: a window that takes its
+   *  page's height is drawn that tall whatever its frame's height. */
+  private keptFrameAsDrawn(placement: Placement): Frame {
+    const contentFittedHeight = this.contentFittedHeightOf({ ...placement, state: "NORMAL" });
+    if (contentFittedHeight === null) return placement.frame;
+    return { ...placement.frame, height: contentFittedHeight / Math.max(this.backdrop.height, 1) };
+  }
+
   /** The metrics a window is fitted and resized by: a window under the compact title bar has the smaller minimum
    *  size. */
   private fitMetricsOf(windowId: string): FitMetrics {
@@ -3400,14 +3408,15 @@ export class DesktopStore {
     if (placement.state !== "NORMAL" && !gesture.isUnsnapped) {
       const distance = Math.hypot(pointer.x - gesture.startPointer.x, pointer.y - gesture.startPointer.y);
       if (distance < this.metrics.unsnapDistance) return;
-      // Un-snap: the kept frame's size hung under the pointer at the grab fraction, from here on a plain move.
+      // Un-snap: the kept frame's size, as tall as it is drawn once normal, hung under the pointer at the grab
+      // fraction, from here on a plain move.
       const grabFraction = (gesture.startPointer.x - gesture.startRect.x) / Math.max(gesture.startRect.width, 1);
       const grabOffsetY = (gesture.startPointer.y - gesture.startRect.y) / Math.max(this.backdrop.height, 1);
       const pointerFraction = {
         x: pointer.x / Math.max(this.backdrop.width, 1),
         y: pointer.y / Math.max(this.backdrop.height, 1),
       };
-      const frame = unsnapFrame(placement.frame, pointerFraction, grabFraction, grabOffsetY);
+      const frame = unsnapFrame(this.keptFrameAsDrawn(placement), pointerFraction, grabFraction, grabOffsetY);
       const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.fitMetricsOf(start.windowId));
       start = { ...gesture, startRect: unsnappedRect, startPointer: pointer, isUnsnapped: true };
       // The window the chrome would pull out is a different size now, held elsewhere.

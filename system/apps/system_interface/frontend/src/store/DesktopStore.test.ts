@@ -2370,6 +2370,20 @@ describe("a window whose app fits it to its page's height", () => {
     },
   );
 
+  it("is carried at its page's height when a drag un-snaps it, and lands where the drag drops it", async () => {
+    const store = await storeFittedTo(250);
+    store.setWindowState("win-2", "MAXIMIZED");
+    store.beginWindowMove("win-2", { x: 500, y: 18 });
+    store.updateWindowMove({ x: 500, y: 300 });
+    const carried = drawnRect(store);
+    expect(carried.height).toBeCloseTo(250 + CHROME);
+
+    store.endWindowMove({ x: 500, y: 300 });
+
+    const dropped = drawnRect(store);
+    for (const side of ["x", "y", "width", "height"] as const) expect(dropped[side]).toBeCloseTo(carried[side]);
+  });
+
   it.each<[string, (store: DesktopStore) => Promise<void>, (store: DesktopStore) => Promise<void>]>([
     ["minimized", async (store) => store.minimizeWindow("win-2"), async (store) => store.restoreWindow("win-2")],
     ["maximized", async (store) => store.toggleMaximized("win-2"), async (store) => store.toggleMaximized("win-2")],
