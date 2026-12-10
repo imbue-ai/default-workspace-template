@@ -4,9 +4,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
-from routines.data_types import RoutineDefinition
-from routines.primitives import RoutineId, RunTrigger
+from imbue.imbue_common.model_update import to_update
+
+from routines.data_types import CurrentRun, RoutineDefinition
+from routines.primitives import RoutineId, RunId, RunTrigger
 from routines.service import RoutinesService
+from routines.testing import TEST_NOW
 
 # The time supervisord reports as "now" unless a test gives another.
 SUPERVISOR_NOW: Final[int] = 1_800_000_000
@@ -66,3 +69,23 @@ def add_command_routine(
 def run_routine(service: RoutinesService, routine_id: str) -> None:
     """One scheduled run of the routine through the real runner, which runs its command."""
     service.runner.run(RoutineId(routine_id), RunTrigger.SCHEDULED, None)
+
+
+def start_run_in_flight(
+    service: RoutinesService, routine_id: str, is_blocked: bool
+) -> CurrentRun:
+    """A run of the routine recorded as going now, blocked on the user when ``is_blocked``, with no command behind it."""
+    run = CurrentRun(
+        run_id=RunId.generate(),
+        pid=os.getpid(),
+        trigger=RunTrigger.MANUAL,
+        started_at=TEST_NOW,
+        is_blocked=is_blocked,
+    )
+    service.states.update(
+        RoutineId(routine_id),
+        lambda state: state.model_copy_update(
+            to_update(state.field_ref().current_run, run)
+        ),
+    )
+    return run

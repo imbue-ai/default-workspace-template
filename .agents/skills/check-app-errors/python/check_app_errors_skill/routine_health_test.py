@@ -1,16 +1,14 @@
 """The routines part of the survey, over real definition files and runs the real runner made."""
 
-import os
-
-from imbue.imbue_common.model_update import to_update
-
 from check_app_errors_skill.routine_health import survey_routines
-from check_app_errors_skill.testing import add_command_routine, run_routine
-from routines.data_types import CurrentRun
+from check_app_errors_skill.testing import (
+    add_command_routine,
+    run_routine,
+    start_run_in_flight,
+)
 from routines.paths import RoutinesPaths
-from routines.primitives import RoutineId, RunId, RunTrigger
+from routines.primitives import RoutineId
 from routines.service import RoutinesService
-from routines.testing import TEST_NOW
 
 
 def test_a_failing_routine_that_never_worked_is_flagged_with_its_latest_run_log(
@@ -86,18 +84,7 @@ def test_the_log_shown_is_the_last_finished_runs_while_a_retry_is_going(
     run_routine(routines_service, "inbox-digest")
     finished = routines_service.states.read(RoutineId("inbox-digest")).last_run
     assert finished is not None
-    retry = CurrentRun(
-        run_id=RunId.generate(),
-        pid=os.getpid(),
-        trigger=RunTrigger.MANUAL,
-        started_at=TEST_NOW,
-    )
-    routines_service.states.update(
-        RoutineId("inbox-digest"),
-        lambda state: state.model_copy_update(
-            to_update(state.field_ref().current_run, retry)
-        ),
-    )
+    start_run_in_flight(routines_service, "inbox-digest", is_blocked=False)
 
     (problem,) = survey_routines(routines_service).problems
 
@@ -112,19 +99,7 @@ def test_a_first_run_waiting_on_the_user_is_shown_as_the_run_in_flight(
     routines_service: RoutinesService, routines_paths: RoutinesPaths
 ) -> None:
     add_command_routine(routines_service, "inbox-digest", "sh", "-c", "true")
-    waiting = CurrentRun(
-        run_id=RunId.generate(),
-        pid=os.getpid(),
-        trigger=RunTrigger.MANUAL,
-        started_at=TEST_NOW,
-        is_blocked=True,
-    )
-    routines_service.states.update(
-        RoutineId("inbox-digest"),
-        lambda state: state.model_copy_update(
-            to_update(state.field_ref().current_run, waiting)
-        ),
-    )
+    waiting = start_run_in_flight(routines_service, "inbox-digest", is_blocked=True)
     run_log = routines_paths.run_log_path(RoutineId("inbox-digest"), waiting.run_id)
     run_log.parent.mkdir(parents=True)
     run_log.write_text("asked which inbox to read\n")
