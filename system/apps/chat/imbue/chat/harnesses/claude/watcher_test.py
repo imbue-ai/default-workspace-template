@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -11,6 +12,10 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from watchdog.events import FileOpenedEvent
+from watchdog.events import FileSystemEvent
+from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.harnesses.claude.queue_tracker import DELIVERY_GRACE_SECONDS
@@ -18,6 +23,7 @@ from imbue.chat.harnesses.claude.session_files import MissingSessionScanSchedule
 from imbue.chat.harnesses.claude.watcher import ClaudeSessionWatcher
 from imbue.chat.harnesses.claude.watcher import ClaudeTranscriptLoader
 from imbue.chat.harnesses.session_watcher import ReplyDraftSources
+from imbue.chat.testing import wait_until_true
 from imbue.mngr_claude.claude_config import encode_claude_project_dir_name
 
 
@@ -1614,6 +1620,36 @@ def test_late_found_session_is_inserted_in_history_order(tmp_path: Path) -> None
     assert _queued_contents(watcher) == ["parked in the live session"]
 
 
+class _OpenRecorder(FileSystemEventHandler):
+    """Records the name of every file opened in the folder it watches."""
+
+    def __init__(self) -> None:
+        self.opened_names: list[str] = []
+
+    def on_opened(self, event: FileSystemEvent) -> None:
+        self.opened_names.append(Path(str(event.src_path)).name)
+
+
+def _names_opened_during(recorder: _OpenRecorder, directory: Path, action: Callable[[], object]) -> list[str]:
+    """The files in ``directory`` opened while ``action`` ran.
+
+    inotify queues events in order, so every open the action made is recorded once the open of a marker read after it
+    is.
+    """
+    marker = directory / f"opened-marker-{uuid4().hex}"
+    marker.write_text("")
+    wait_until_true(lambda: marker.name in recorder.opened_names, timeout_seconds=5.0, what="the marker's first open")
+    start = len(recorder.opened_names)
+    action()
+    marker.read_text()
+    wait_until_true(
+        lambda: marker.name in recorder.opened_names[start:], timeout_seconds=5.0, what="the marker's second open"
+    )
+    opened = recorder.opened_names[start:]
+    return opened[: opened.index(marker.name)]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="inotify reports a file's opens; FSEvents does not")
 def test_the_history_is_read_again_only_while_it_changes_or_names_a_session_still_missing(tmp_path: Path) -> None:
     agent_state_dir = tmp_path / "agent_state"
     agent_state_dir.mkdir()
@@ -1625,26 +1661,29 @@ def test_the_history_is_read_again_only_while_it_changes_or_names_a_session_stil
     history_file = agent_state_dir / "claude_session_id_history"
     history_file.write_text("session-1 startup\nsession-2 startup\n")
     (project_dir / "session-2.jsonl").write_text(json.dumps(_user_event(5)) + "\n")
-
     watcher = _make_work_dir_watcher(agent_state_dir, claude_config_dir, work_dir)
-    watcher.get_all_events()
-    # session-1's file is not on disk yet, so every refresh reads the history again.
-    assert watcher._settled_history_stamp is None
+    recorder = _OpenRecorder()
+    observer = Observer()
+    observer.schedule(recorder, str(agent_state_dir), event_filter=[FileOpenedEvent])
+    observer.start()
+    try:
+        # session-1's file is not on disk yet, so every refresh reads the history again.
+        assert history_file.name in _names_opened_during(recorder, agent_state_dir, watcher.get_all_events)
+        assert history_file.name in _names_opened_during(recorder, agent_state_dir, watcher._emit_cycle)
 
-    (project_dir / "session-1.jsonl").write_text(json.dumps(_user_event(0)) + "\n")
-    watcher._emit_cycle()
-    assert watcher._main_session_ids == ["session-1", "session-2"]
-    settled_stamp = watcher._settled_history_stamp
-    assert settled_stamp is not None
-    watcher._emit_cycle()
-    assert watcher._settled_history_stamp == settled_stamp
+        (project_dir / "session-1.jsonl").write_text(json.dumps(_user_event(0)) + "\n")
+        watcher._emit_cycle()
+        assert watcher._main_session_ids == ["session-1", "session-2"]
+        assert history_file.name not in _names_opened_during(recorder, agent_state_dir, watcher._emit_cycle)
 
-    (project_dir / "session-3.jsonl").write_text(json.dumps(_user_event(7)) + "\n")
-    with open(history_file, "a") as f:
-        f.write("session-3 startup\n")
-    watcher._emit_cycle()
-    assert watcher._main_session_ids == ["session-1", "session-2", "session-3"]
-    assert watcher._settled_history_stamp not in (None, settled_stamp)
+        (project_dir / "session-3.jsonl").write_text(json.dumps(_user_event(7)) + "\n")
+        with open(history_file, "a") as f:
+            f.write("session-3 startup\n")
+        assert history_file.name in _names_opened_during(recorder, agent_state_dir, watcher._emit_cycle)
+        assert watcher._main_session_ids == ["session-1", "session-2", "session-3"]
+    finally:
+        observer.stop()
+        observer.join(timeout=5.0)
 
 
 def test_is_main_session_event_excludes_subagent_sessions(tmp_path: Path) -> None:
