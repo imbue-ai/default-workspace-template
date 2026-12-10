@@ -17,6 +17,7 @@ function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): Wallpaper
     desktop: desktopRecord("home", { name: "Home" }),
     wallpapers: [HARBOUR, DAWN],
     onPick: vi.fn(async () => undefined),
+    onAddWallpaper: vi.fn(),
     onClose: vi.fn(),
     ...overrides,
   };
@@ -65,9 +66,8 @@ describe("WallpaperChooserDialog", () => {
 
   it("has nothing to save: one button, which closes, as Escape and a press outside the card do", () => {
     const attrs = render();
-    expect([...card().querySelectorAll("button:not([data-wallpaper])")].map((button) => button.textContent)).toEqual([
-      "Close",
-    ]);
+    const actions = card().querySelectorAll('button:not([role="group"] > button)');
+    expect([...actions].map((button) => button.textContent)).toEqual(["Close"]);
     (card().querySelector(".wallpaper-chooser-close") as HTMLButtonElement).click();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     (card().parentElement as HTMLElement).dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
@@ -97,6 +97,25 @@ describe("WallpaperChooserDialog", () => {
       wallpapers: [HARBOUR],
     });
     expect(pressed()).toEqual(["bundled:harbour"]);
+  });
+});
+
+describe("the Add wallpaper tile", () => {
+  it("comes after the wallpapers, is no choice of its own, and asks for a wallpaper to be added", () => {
+    const attrs = render();
+    const tiles = [...card().querySelectorAll('[role="group"] > button')];
+    const add = tiles[tiles.length - 1] as HTMLElement;
+    expect(add.hasAttribute("data-add-wallpaper")).toBe(true);
+    expect(add.textContent).toContain("Add wallpaper");
+    expect(add.hasAttribute("aria-pressed")).toBe(false);
+    add.click();
+    expect(attrs.onAddWallpaper).toHaveBeenCalledTimes(1);
+    expect(attrs.onPick).not.toHaveBeenCalled();
+  });
+
+  it("is left out when no window on the desktop takes a draft", () => {
+    render({ onAddWallpaper: null });
+    expect(card().querySelector("[data-add-wallpaper]")).toBeNull();
   });
 });
 

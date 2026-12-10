@@ -108,7 +108,7 @@ import { TourCard } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
-import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
+import { ADD_WALLPAPER_PROMPT, WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
 import {
   isAppShareable,
   MENU_MIN_WIDTH,
@@ -1200,6 +1200,14 @@ export function App(): m.Component<AppAttrs> {
           if (wallpaperPreview === preview) wallpaperPreview = null;
         }
       },
+      onAddWallpaper:
+        draftTargetOf(current.getState()) === null
+          ? null
+          : () => {
+              wallpaperDialogDesktopId = null;
+              wallpaperPreview = null;
+              void current.draftIntoPinnedWindow(ADD_WALLPAPER_PROMPT, false);
+            },
       onClose: () => {
         wallpaperDialogDesktopId = null;
         wallpaperPreview = null;

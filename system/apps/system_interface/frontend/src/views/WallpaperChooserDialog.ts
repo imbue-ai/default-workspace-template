@@ -20,6 +20,8 @@ export interface WallpaperChooserDialogAttrs {
   readonly wallpapers: readonly WallpaperListing[] | null;
   /** A wallpaper was picked: make it the desktop's. Rejects when the shell refuses it. */
   readonly onPick: (wallpaper: Wallpaper | null) => Promise<void>;
+  /** Draft the request to add a wallpaper into the chat; null when no window on this desktop takes a draft. */
+  readonly onAddWallpaper: (() => void) | null;
   readonly onClose: () => void;
 }
 
@@ -31,6 +33,11 @@ export interface WallpaperChooserDialogAttrs {
  * the width plus 18px, four and a half steps of the spacing scale.
  */
 const PICKER_GRID_CLASS = "-m-1 grid max-h-[calc(87.5cqw+var(--spacing)*4.5)] grid-cols-3 gap-2 overflow-y-auto p-1";
+
+/** The prompt "Add wallpaper" drafts, unsent, into the chat, for the picture to be attached to. */
+export const ADD_WALLPAPER_PROMPT =
+  "I'd like to add a wallpaper. Add the picture I attach to this message to my wallpapers, " +
+  "so I can pick it in the wallpaper chooser.";
 
 export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | null): boolean {
   if (first === null || second === null) return first === second;
@@ -98,6 +105,26 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
     });
   }
 
+  /** "Add wallpaper": drafts the request into the chat, where the picture is attached and the agent adds it. */
+  function addWallpaperTile(onAddWallpaper: () => void): m.Vnode {
+    return m(
+      "button",
+      {
+        type: "button",
+        "data-add-wallpaper": "",
+        class: tileClass({
+          dashed: true,
+          extra: "flex aspect-4/3 w-full flex-col items-center justify-center gap-1",
+        }),
+        onclick: onAddWallpaper,
+      },
+      [
+        m("span", { "aria-hidden": "true", class: "type-display text-content-subtle" }, "+"),
+        m("span", { class: "type-caption text-center text-content" }, "Add wallpaper"),
+      ],
+    );
+  }
+
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
     if (attrs.wallpapers === null)
       return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
@@ -107,6 +134,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
       attrs.wallpapers.map((listing) =>
         wallpaperChoice(attrs, listing.name, { kind: listing.kind, name: listing.name }, listing.url, selected),
       ),
+      attrs.onAddWallpaper === null ? null : addWallpaperTile(attrs.onAddWallpaper),
     ]);
   }
 

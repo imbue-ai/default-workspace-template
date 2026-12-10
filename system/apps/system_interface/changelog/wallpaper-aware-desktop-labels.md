@@ -2,3 +2,4 @@ The names under desktop icons follow the wallpaper: the wallpaper is read once, 
 The names under desktop icons are set in the same type as a window's title.
 Desktop icons cast no shadow of their own by default; a theme can still give them one.
 The wallpaper chooser has nothing to save: the wallpaper pressed is the desktop's from that press on, and the dialog only closes (Close, Escape, or a press outside it). Its tiles are 4:3 images with no caption, the name on hover, three across with three and a half rows on show before the list scrolls.
+The wallpaper chooser ends in an "Add wallpaper" tile, which closes it and drafts a request into the chat for a picture to be attached to; it is left out on a desktop with no window that takes a draft.
