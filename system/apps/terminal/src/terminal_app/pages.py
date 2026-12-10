@@ -150,16 +150,9 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   body { display: flex; flex-direction: column; height: 100%; height: 100svh; margin: 0; background: var(--term-background, #2b2b2b); color: var(--color-content-inverse, #fffdfa); font-family: var(--font-sans, system-ui, sans-serif); }
   iframe { display: block; flex: 1 1 0; min-height: 0; width: 100%; border: 0; }
   #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; color: var(--color-content-inverse-subtle); }
-  /* Why the terminal ended, in place of the frame and ttyd's own "Connection Closed". */
-  #ended { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; font-size: 14px; }
-  #ended p { margin: 0; max-width: 36em; }
-  #ended-cause { color: #aaa; }
-  #ended .actions { display: flex; justify-content: center; gap: 8px; }
-  #ended-ask-failure .actions { margin-top: 8px; }
-  #ended button { padding: 6px 14px; border: 1px solid #444; border-radius: 6px; background: #1c1c1c; color: #ddd; font: 13px system-ui, sans-serif; cursor: pointer; }
-  #ended details { max-width: 36em; font-size: 12px; color: #888; }
-  #ended summary { cursor: pointer; }
-  #ended pre { white-space: pre-wrap; word-break: break-word; text-align: left; }
+  /* Why the terminal ended, in place of the frame and ttyd's own "Connection Closed": the shared failure state, on
+     the page's surface it is drawn for. */
+  #ended { display: flex; flex: 1 1 0; align-items: center; justify-content: center; padding: 24px; background: var(--color-surface); }
   /* The phone's key strip: the keys a soft keyboard lacks, under the terminal and so above the keyboard. Each key is
      a touch target on the inverse surface. */
   #keys { display: none; flex: none; gap: 6px; padding: 6px; background: var(--color-surface-inverse); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -172,24 +165,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
 <body>
 <iframe id="pty" title="Terminal" hidden sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write"></iframe>
 <div id="empty" class="type-body" hidden></div>
-<div id="ended" hidden>
-  <p id="ended-message"></p>
-  <p id="ended-cause" hidden></p>
-  <div class="actions">
-    <button type="button" id="ended-retry" hidden>Try again</button>
-    <button type="button" id="ended-new" hidden>Start a new terminal</button>
-    <button type="button" id="ended-ask" hidden>Ask an agent to fix this</button>
-  </div>
-  <details id="ended-details" hidden><summary>See details</summary><pre id="ended-details-text"></pre></details>
-  <div id="ended-ask-failure" role="alert" hidden>
-    <p id="ended-ask-failure-message"></p>
-    <details id="ended-ask-failure-details" hidden><summary>See details</summary><pre id="ended-ask-failure-details-text"></pre></details>
-    <div class="actions">
-      <button type="button" id="ended-draft" hidden>Draft it in a chat</button>
-      <button type="button" id="ended-report" hidden>Report a bug</button>
-    </div>
-  </div>
-</div>
+<div id="ended" hidden></div>
 <div id="keys" role="toolbar" aria-label="Terminal keys" hidden>
   <button type="button" data-variant="ghost-inverse" data-key="Escape">Esc</button>
   <button type="button" data-variant="ghost-inverse" data-key="Tab">Tab</button>
@@ -211,19 +187,13 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   const frame = document.getElementById("pty");
   const empty = document.getElementById("empty");
   const ended = document.getElementById("ended");
-  const endedRetry = document.getElementById("ended-retry");
-  const endedAsk = document.getElementById("ended-ask");
-  const endedNew = document.getElementById("ended-new");
-  const endedDraft = document.getElementById("ended-draft");
-  const endedReport = document.getElementById("ended-report");
   const keys = document.getElementById("keys");
   const ctrlKey = keys.querySelector("[data-ctrl]");
   let current = config.session;
-  // The shell connection and the contract's askAgentToFix, once a framed page has loaded the contract; an unframed
-  // page loads neither.
+  // The app contract module and the shell connection, once the contract has loaded. An unframed page loads it too,
+  // to draw an ending with it; its connection then hears no shell and offers no agent.
+  let contract = null;
   let connection = null;
-  let askAgentToFix = null;
-  let withAskFailure = null;
   // Whether the shell says this window is being looked at on somebody else's desktop: the pty then attaches as a
   // viewer (read-only, and never the client tmux sizes the window by), through the path's viewer argument.
   let isViewing = false;
@@ -251,88 +221,69 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     return `/?${params}`;
   }
 
+  function hideEnding() {
+    shownEnding = null;
+    endedState = null;
+    ended.hidden = true;
+    ended.replaceChildren();
+  }
+
   function showEmpty(message) {
     frame.hidden = true;
     keys.hidden = true;
-    ended.hidden = true;
+    hideEnding();
     empty.textContent = message;
     empty.hidden = false;
   }
 
-  // What the pty page says the terminal ended for (dispatch.py's kinds), and what the person can do about it.
-  // The user's own exit sends nothing, so ttyd's overlay, which reconnects, stays the answer to that. An ending that
-  // owes the person more help than its own buttons give (``isHelpOwed``) offers an agent, told what failed
-  // (``whatFailed``, read when the ending is shown).
-  const NOT_STARTED = {
-    message: "This terminal couldn't start. Try again.",
-    cause: "",
-    actions: ["retry"],
-    isHelpOwed: true,
-    whatFailed: () => `The terminal ${current} couldn't start`,
-  };
+  // What the pty page says the terminal ended for (dispatch.py's kinds), and what the person can do about it (the
+  // ending's ``action``). The user's own exit sends nothing, so ttyd's overlay, which reconnects, stays the answer to
+  // that. An ending that owes the person more help than its own button gives (``isHelpOwed``) offers an agent, told
+  // what failed (``whatFailed``, read when the ending is shown).
   const ENDINGS = {
-    "__ENDED_NOT_STARTED__": NOT_STARTED,
+    "__ENDED_NOT_STARTED__": {
+      message: "This terminal couldn't start. Try again.",
+      action: "retry",
+      isHelpOwed: true,
+      whatFailed: () => `The terminal ${current} couldn't start`,
+    },
     "__ENDED_WITH_ERROR__": {
       message: "This terminal closed.",
-      cause: "",
-      actions: ["new"],
+      action: "new",
       isHelpOwed: true,
       whatFailed: () => `The terminal ${current} closed with an error`,
     },
     "__ENDED_MISSING_FOLDER__": {
-      message: "This terminal closed.",
-      cause: "This terminal's folder no longer exists, so it can't open.",
-      actions: ["new"],
+      message: "This terminal closed. This terminal's folder no longer exists, so it can't open.",
+      action: "new",
       isHelpOwed: false,
     },
   };
-  let endedActions = [];
-  let endedDetail = "";
-  let endedSentence = "";
-  let endedWhatFailed = null;
-  // An ask belongs to the ending it was made about (counted by showEnding) and to its press: an answer for an
-  // earlier ending or an earlier press changes nothing on screen.
-  let endingCount = 0;
-  let askPresses = 0;
-  let askingAbout = null;
-  let askFailure = null;
+  // The ending on screen, drawn with the contract's shared failure state once the contract has loaded.
+  let shownEnding = null;
+  let endedState = null;
 
   function showEnding(ending, detail) {
     frame.hidden = true;
     keys.hidden = true;
     empty.hidden = true;
-    endedActions = ending.actions;
-    endedDetail = detail;
-    endedSentence = ending.cause === "" ? ending.message : `${ending.message} ${ending.cause}`;
-    endedWhatFailed = ending.isHelpOwed ? ending.whatFailed() : null;
-    document.getElementById("ended-message").textContent = ending.message;
-    const cause = document.getElementById("ended-cause");
-    cause.textContent = ending.cause;
-    cause.hidden = ending.cause === "";
-    endedRetry.hidden = !endedActions.includes("retry");
-    endedNew.hidden = !endedActions.includes("new");
-    endingCount += 1;
-    showAskFailure(null);
-    syncAskButton();
-    syncShellButtons();
-    document.getElementById("ended-details-text").textContent = detail;
-    document.getElementById("ended-details").hidden = detail === "";
+    const details = detail === "" ? null : detail;
+    shownEnding = {
+      failure: { message: ending.message, details, isHelpOwed: ending.isHelpOwed },
+      request: ending.isHelpOwed ? { whatFailed: ending.whatFailed(), details } : undefined,
+      action:
+        ending.action === "retry"
+          ? { label: "Try again", onclick: retry }
+          : { label: "Start a new terminal", onclick: () => void startNewTerminal() },
+    };
+    // The sentence alone until the contract can draw the rest.
+    ended.textContent = ending.message;
     ended.hidden = false;
+    drawEnding();
   }
 
-  // The agent is what an ending that owes help offers, once the shell's handshake says one can be asked. An ask
-  // refused with a failure that owes help offers the same request as a draft, and the bug report where the shell's
-  // embedder opens one; an ask nothing answered is asked again. No shell means no bug report either, so there is
-  // none to show in the agent's place.
-  function syncShellButtons() {
-    const isAskRefused = askFailure?.isHelpOwed === true;
-    endedAsk.hidden = endedWhatFailed === null || connection === null || !connection.hasShell();
-    endedDraft.hidden = !isAskRefused;
-    endedReport.hidden = !isAskRefused || !connection.canReportBug();
-  }
-
-  function endedFix() {
-    return { whatFailed: endedWhatFailed, details: endedDetail || null };
+  function drawEnding() {
+    endedState = shownEnding === null || contract === null ? null : contract.mountFailureState(ended, connection, shownEnding);
   }
 
   // The kind comes from the pty's output, so only ENDINGS' own keys count (not "constructor" and the like).
@@ -340,52 +291,18 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     showEnding(Object.hasOwn(ENDINGS, kind) ? ENDINGS[kind] : ENDINGS["__ENDED_WITH_ERROR__"], detail);
   }
 
-  endedRetry.addEventListener("click", () => {
-    ended.hidden = true;
+  function retry() {
+    hideEnding();
     frame.hidden = false;
     keys.hidden = false;
     // The same address again: a fresh connection runs the dispatch again.
     frame.src = frame.src;
-  });
-  function syncAskButton() {
-    const isAsking = askingAbout === endingCount;
-    endedAsk.disabled = isAsking;
-    endedAsk.textContent = isAsking ? "Asking an agent…" : "Ask an agent to fix this";
   }
 
-  // Under the ending when the shell says the chat could not open.
-  function showAskFailure(failure) {
-    askFailure = failure;
-    document.getElementById("ended-ask-failure").hidden = failure === null;
-    document.getElementById("ended-ask-failure-message").textContent = failure?.message ?? "";
-    document.getElementById("ended-ask-failure-details").hidden = !failure?.details;
-    document.getElementById("ended-ask-failure-details-text").textContent = failure?.details ?? "";
-    syncShellButtons();
-  }
-
-  endedAsk.addEventListener("click", async () => {
-    const askedAbout = endingCount;
-    askPresses += 1;
-    const press = askPresses;
-    askingAbout = askedAbout;
-    showAskFailure(null);
-    syncAskButton();
-    const showOutcome = (outcome) => {
-      if (endingCount === askedAbout && askPresses === press) showAskFailure(outcome.isOpened ? null : outcome.failure);
-    };
-    const outcome = await askAgentToFix(connection, endedFix(), { showsOutcome: true, onLateAnswer: showOutcome });
-    if (askingAbout === askedAbout && askPresses === press) askingAbout = null;
-    syncAskButton();
-    showOutcome(outcome);
-  });
-  // The shell tells a draft that could not be made itself.
-  endedDraft.addEventListener("click", () => void askAgentToFix(connection, endedFix(), { showsOutcome: true }, "draft"));
-  // One Report a bug files the ending and the refused ask's failure together.
-  endedReport.addEventListener("click", () =>
-    connection.reportBug(withAskFailure({ message: endedSentence, details: endedDetail || null }, askFailure)),
-  );
-  endedNew.addEventListener("click", async () => {
-    endedNew.disabled = true;
+  let isStartingNew = false;
+  async function startNewTerminal() {
+    if (isStartingNew) return;
+    isStartingNew = true;
     try {
       const response = await fetch("new", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       if (!response.ok) throw new Error(`HTTP ${response.status} ${(await response.text()).trim()}`);
@@ -394,17 +311,16 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
       showEnding(
         {
           message: "A new terminal couldn't be opened. Try again.",
-          cause: "",
-          actions: ["new"],
+          action: "new",
           isHelpOwed: true,
           whatFailed: () => "A new terminal couldn't be opened",
         },
         String(error?.message ?? error),
       );
     } finally {
-      endedNew.disabled = false;
+      isStartingNew = false;
     }
-  });
+  }
 
   // ttyd fits its grid once at mount, with the DOM renderer's whole-pixel cell width, then
   // switches to its WebGL renderer, whose narrower cell leaves that column count short of the
@@ -446,7 +362,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
       setTimeout(() => void refresh(page.name), RETRY_MS);
     } else {
       empty.hidden = true;
-      ended.hidden = true;
+      hideEnding();
       frame.hidden = false;
       keys.hidden = false;
       // A navigate to the session already framed re-points at the same target: assigning the
@@ -651,25 +567,23 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     show(config.page);
   }
 
-  if (window.parent !== window) {
-    import("__CONTRACT_PATH__")
-      .then((contract) => {
-        askAgentToFix = contract.askAgentToFix;
-        withAskFailure = contract.withAskFailure;
-        connection = contract.connectToShell({
-          capabilities: { navigation: true, closeChord: false },
-          onHandshake: (handshake) => {
-            takeViewing(handshake.isViewing);
-            syncShellButtons();
-          },
-          onNavigate: navigate,
-          onShown: focusPty,
-          onTheme: wearTheme,
-        });
-        if (current !== null) connection.location(pathFor(current), document.title);
-      })
-      .catch((error) => console.warn("[terminal] could not load the shell contract", error));
-  }
+  import("__CONTRACT_PATH__")
+    .then((loaded) => {
+      contract = loaded;
+      connection = contract.connectToShell({
+        capabilities: { navigation: true, closeChord: false },
+        onHandshake: (handshake) => {
+          takeViewing(handshake.isViewing);
+          endedState?.redraw();
+        },
+        onNavigate: navigate,
+        onShown: focusPty,
+        onTheme: wearTheme,
+      });
+      if (current !== null) connection.location(pathFor(current), document.title);
+      drawEnding();
+    })
+    .catch((error) => console.warn("[terminal] could not load the shell contract", error));
 </script>
 </body>
 </html>
@@ -686,103 +600,33 @@ _FAILURE_PAGE_TEMPLATE: Final[str] = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Terminal</title>
 <style>
-  html { height: 100%; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-sizing: border-box; height: 100%; height: 100dvh; margin: 0; padding: 24px; background: #000; color: #ddd; font: 14px system-ui, sans-serif; text-align: center; }
-  p { margin: 0; max-width: 36em; }
-  .actions { display: flex; justify-content: center; gap: 8px; }
-  [data-ask-failure] .actions { margin-top: 8px; }
-  button { padding: 6px 14px; border: 1px solid #444; border-radius: 6px; background: #1c1c1c; color: #ddd; font: 13px system-ui, sans-serif; cursor: pointer; }
-  details { max-width: 36em; font-size: 12px; color: #888; }
-  summary { cursor: pointer; }
-  pre { white-space: pre-wrap; word-break: break-word; text-align: left; }
-  [hidden] { display: none !important; }
+  /* The shared failure state, centred in the window. */
+  #failed { display: flex; box-sizing: border-box; min-height: 100svh; align-items: center; justify-content: center; padding: 24px; }
 </style>
 </head>
 <body>
-<p class="failure-message">__MESSAGE__</p>
-<div class="actions" data-page-actions>
-  <button type="button" data-action="retry"__RETRY_HIDDEN__>Try again</button>
-  <button type="button" data-action="ask" hidden>Ask an agent to fix this</button>
-  <button type="button" data-action="report" hidden>Report a bug</button>
-</div>
-<details><summary>See details</summary><pre>__DETAILS__</pre></details>
-<div data-ask-failure role="alert" hidden>
-  <p data-ask-failure-message></p>
-  <details data-ask-failure-details hidden><summary>See details</summary><pre></pre></details>
-  <div class="actions" data-ask-failure-actions>
-    <button type="button" data-action="draft" hidden>Draft it in a chat</button>
-  </div>
-</div>
+<main id="failed"><p class="type-body">__MESSAGE__</p></main>
 <script type="application/json" id="terminal-failure">__CONFIG__</script>
-<script>
-  document.querySelector('[data-action="retry"]').addEventListener("click", () => location.reload());
-</script>
 <script type="module">
-  import { askAgentToFix, connectToShell, withAskFailure } from "__CONTRACT_PATH__";
+  import { connectToShell, mountFailureState } from "__CONTRACT_PATH__";
   const config = JSON.parse(document.getElementById("terminal-failure").textContent);
-  const ask = document.querySelector('[data-action="ask"]');
-  const draft = document.querySelector('[data-action="draft"]');
-  const report = document.querySelector('[data-action="report"]');
-  let askPresses = 0;
-  let shownFailure = null;
-  const connection = connectToShell({ onHandshake: syncShellButtons });
-  // A failure that owes help offers the agent, once the shell's handshake says one can be asked. The bug report
-  // (where the shell's embedder opens one) stands in the agent's place when the page names nothing to ask one, and
-  // beside the draft of the same request once an ask was refused with a failure that owes help; an ask nothing
-  // answered is asked again.
-  function syncShellButtons() {
-    const isAgentOffered = config.is_help_owed && config.agent_fix !== null && connection.hasShell();
-    const isAskRefused = shownFailure?.isHelpOwed === true;
-    ask.hidden = !isAgentOffered;
-    draft.hidden = !isAskRefused;
-    const reportRow = isAskRefused ? "[data-ask-failure-actions]" : "[data-page-actions]";
-    document.querySelector(reportRow).append(report);
-    report.hidden = !config.is_help_owed || (isAgentOffered && !isAskRefused) || !connection.canReportBug();
-  }
-  function agentFix() {
-    return { whatFailed: config.agent_fix.what_failed, details: config.agent_fix.details };
-  }
-  const askFailure = document.querySelector("[data-ask-failure]");
-  const askFailureDetails = document.querySelector("[data-ask-failure-details]");
-  function showAskFailure(failure) {
-    shownFailure = failure;
-    askFailure.hidden = failure === null;
-    document.querySelector("[data-ask-failure-message]").textContent = failure?.message ?? "";
-    askFailureDetails.hidden = !failure?.details;
-    askFailureDetails.querySelector("pre").textContent = failure?.details ?? "";
-    syncShellButtons();
-  }
-  // Pending until the shell says the chat opened; a failure comes back under the button, and an answer the shell
-  // sends after a restart settled the ask replaces it unless the button was pressed again since.
-  ask.addEventListener("click", async () => {
-    askPresses += 1;
-    const press = askPresses;
-    ask.disabled = true;
-    ask.textContent = "Asking an agent…";
-    showAskFailure(null);
-    const show = (outcome) => {
-      if (askPresses === press) showAskFailure(outcome.isOpened ? null : outcome.failure);
-    };
-    const outcome = await askAgentToFix(connection, agentFix(), { showsOutcome: true, onLateAnswer: show });
-    if (askPresses === press) {
-      ask.disabled = false;
-      ask.textContent = "Ask an agent to fix this";
-    }
-    show(outcome);
-  });
-  // The shell tells a draft that could not be made itself.
-  draft.addEventListener("click", () => void askAgentToFix(connection, agentFix(), { showsOutcome: true }, "draft"));
-  // The report carries what this page says and what its "See details" holds, and a refused ask's failure.
-  report.addEventListener("click", () => {
-    const details = document.querySelector("details pre").textContent;
-    const page = { message: document.querySelector(".failure-message").textContent, details: details || null };
-    connection.reportBug(withAskFailure(page, shownFailure));
+  let failed = null;
+  const connection = connectToShell({ onHandshake: () => failed?.redraw() });
+  // A failure that owes help with nothing to ask an agent about offers the bug report in the agent's place.
+  failed = mountFailureState(document.getElementById("failed"), connection, {
+    failure: { message: config.message, details: config.details, isHelpOwed: config.is_help_owed },
+    request:
+      config.agent_fix === null
+        ? undefined
+        : { whatFailed: config.agent_fix.what_failed, details: config.agent_fix.details },
+    isAgentWithheld: config.agent_fix === null,
+    action: config.is_retryable ? { label: "Try again", onclick: () => location.reload() } : null,
   });
 </script>
 </body>
 </html>
 """
-_FAILURE_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"__(MESSAGE|RETRY_HIDDEN|DETAILS|CONFIG|CONTRACT_PATH)__")
+_FAILURE_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"__(MESSAGE|CONFIG|CONTRACT_PATH)__")
 
 
 class AgentFix(FrozenModel):
@@ -876,16 +720,10 @@ def page_failure(error: TerminalAppError, raw_session: str) -> PageFailure:
 
 @pure
 def render_failure_page(failure: PageFailure) -> str:
-    config = {
-        "agent_fix": None if failure.agent_fix is None else failure.agent_fix.model_dump(mode="json"),
-        "is_help_owed": failure.is_help_owed,
-    }
     # `</` cannot appear inside a script element's text, whatever the JSON quoting says.
-    encoded = json.dumps(config).replace("</", "<\\/")
+    encoded = json.dumps(failure.model_dump(mode="json", exclude={"status"})).replace("</", "<\\/")
     values = {
         "MESSAGE": html.escape(failure.message),
-        "RETRY_HIDDEN": "" if failure.is_retryable else " hidden",
-        "DETAILS": html.escape(failure.details),
         "CONFIG": encoded,
         "CONTRACT_PATH": APP_CONTRACT_ROUTE,
     }

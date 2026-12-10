@@ -1,4 +1,3 @@
-import html
 import json
 import re
 from pathlib import Path
@@ -121,15 +120,11 @@ def test_an_unregistered_pty_leaves_the_label_empty(
     assert session.json == config["page"]
 
 
-def _failure_page_parts(page_html: str) -> tuple[str, str, bool, dict[str, object]]:
-    """The failure page's sentence, its "See details" text, whether it offers Try again, and what its buttons through
-    the shell read (``agent_fix``, ``is_help_owed``)."""
-    message = html.unescape(page_html.split('<p class="failure-message">', 1)[1].split("</p>", 1)[0])
-    details = html.unescape(page_html.split("<pre>", 1)[1].split("</pre>", 1)[0])
-    is_retryable = '<button type="button" data-action="retry">' in page_html
+def _failure_page_config(page_html: str) -> dict[str, object]:
+    """What the failure page hands the shared failure state: its sentence, its "See details" text, whether it offers
+    Try again, whether it owes help, and what an agent is asked (``agent_fix``)."""
     start = page_html.index('id="terminal-failure">') + len('id="terminal-failure">')
-    shell_buttons = json.loads(page_html[start : page_html.index("</script>", start)])
-    return message, details, is_retryable, shell_buttons
+    return json.loads(page_html[start : page_html.index("</script>", start)])
 
 
 def test_a_window_on_a_name_that_cannot_be_a_session_gets_a_page_saying_so(pages_client: FlaskClient) -> None:
@@ -137,10 +132,13 @@ def test_a_window_on_a_name_that_cannot_be_a_session_gets_a_page_saying_so(pages
 
     assert response.status_code == 404
     assert response.mimetype == "text/html"
-    message, details, is_retryable, shell_buttons = _failure_page_parts(response.text)
-    assert message == "There is no terminal named a.b. Open a terminal from the launcher."
-    assert details == "no terminal has the name 'a.b'"
-    assert (is_retryable, shell_buttons) == (False, {"agent_fix": None, "is_help_owed": False})
+    assert _failure_page_config(response.text) == {
+        "message": "There is no terminal named a.b. Open a terminal from the launcher.",
+        "details": "no terminal has the name 'a.b'",
+        "is_retryable": False,
+        "agent_fix": None,
+        "is_help_owed": False,
+    }
     # The page's own refresh reads the same refusal as JSON.
     assert "no terminal has the name" in pages_client.get("/api/sessions/a.b").get_json()["detail"]
 
@@ -154,15 +152,16 @@ def test_a_window_whose_saved_terminals_cannot_be_read_offers_to_ask_an_agent(
     response = pages_client.get("/?session=terminal-1")
 
     assert response.status_code == 500
-    # The buttons are wired by the page's inline scripts, which run only if the policy admits them.
+    # The failure state is drawn by the page's inline module, which runs only if the policy admits it.
     assert_document_policy_admits_page(response)
-    message, details, is_retryable, shell_buttons = _failure_page_parts(response.text)
-    assert message == "This workspace's saved terminals can't be read, so terminals can't open."
-    assert "is not valid JSON" in details
-    assert is_retryable is False
-    agent_fix = shell_buttons["agent_fix"]
+    config = _failure_page_config(response.text)
+    assert config["message"] == "This workspace's saved terminals can't be read, so terminals can't open."
+    details = config["details"]
+    assert isinstance(details, str) and "is not valid JSON" in details
+    assert config["is_retryable"] is False
+    agent_fix = config["agent_fix"]
     assert isinstance(agent_fix, dict) and agent_fix["details"] == details
-    assert shell_buttons["is_help_owed"] is True
+    assert config["is_help_owed"] is True
 
 
 def test_a_window_whose_saved_terminals_are_from_a_newer_version_says_so(
@@ -173,13 +172,14 @@ def test_a_window_whose_saved_terminals_are_from_a_newer_version_says_so(
 
     response = pages_client.get("/?session=terminal-1")
 
-    message, details, _is_retryable, shell_buttons = _failure_page_parts(response.text)
-    assert message == (
+    config = _failure_page_config(response.text)
+    assert config["message"] == (
         "This workspace's saved terminals were written by a newer version of the workspace's software "
         "(for example before an update was rolled back), so terminals can't open."
     )
-    assert "written by a newer version of the app" in details
-    agent_fix = shell_buttons["agent_fix"]
+    details = config["details"]
+    assert isinstance(details, str) and "written by a newer version of the app" in details
+    agent_fix = config["agent_fix"]
     assert isinstance(agent_fix, dict) and agent_fix["details"] == details
 
 
@@ -199,10 +199,10 @@ def test_a_window_while_tmux_cannot_run_asks_to_try_again(
     page = client.get("/?session=terminal-1")
     launch = client.post("/new", json={})
 
-    message, details, is_retryable, shell_buttons = _failure_page_parts(page.text)
-    assert message == "Terminals aren't responding in this workspace right now. Try again in a moment."
-    assert "cannot run" in details
-    assert (is_retryable, shell_buttons) == (True, {"agent_fix": None, "is_help_owed": False})
+    config = _failure_page_config(page.text)
+    assert config["message"] == "Terminals aren't responding in this workspace right now. Try again in a moment."
+    assert "cannot run" in str(config["details"])
+    assert (config["is_retryable"], config["agent_fix"], config["is_help_owed"]) == (True, None, False)
     # A launch is answered to the shell, as JSON.
     assert "cannot run" in launch.get_json()["detail"]
 
@@ -455,7 +455,7 @@ def test_the_wrapper_attaches_the_pty_as_a_viewer_when_the_shell_says_the_window
     argument the session script reads as a read-only attach that never sizes the window, and attaches again the
     other way when the shell's word changes."""
     wrapper = pages_client.get("/?session=terminal-1").text
-    assert "onHandshake: (handshake) => {\n            takeViewing(handshake.isViewing);" in wrapper
+    assert "onHandshake: (handshake) => {\n          takeViewing(handshake.isViewing);" in wrapper
     assert f'(isViewing ? "&arg={VIEWER_ARGUMENT}" : "")' in wrapper
 
 
