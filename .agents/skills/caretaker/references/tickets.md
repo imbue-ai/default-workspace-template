@@ -29,8 +29,8 @@ jq -r '[.name, .state, (.labels.archived_at // "")] | @tsv' /tmp/caretaker-agent
 ```
 
 An agent is **in a turn** when its state is `RUNNING`. A ticket's holder or
-worker that is not listed, or is listed with an `archived_at` (stopped on
-purpose), is **gone**. Never touch a ticket whose holder is in
+worker that is not listed, or is listed with a non-empty `archived_at`
+(stopped on purpose), is **gone**. Never touch a ticket whose holder is in
 a turn.
 
 ## Leases and pass tickets
