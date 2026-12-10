@@ -164,6 +164,7 @@ import { focusTargetOf, isShownWindowGone, phoneLanding, shownWindowOf } from ".
 import {
   STILL_CONNECTING_NOTICE,
   cellForAddedShortcut,
+  drawnShortcutsOf,
   findShortcut,
   isShortcutOf,
   nextDesktopName,
@@ -3466,11 +3467,11 @@ export class DesktopStore {
     return this.restingShortcuts();
   }
 
-  /** Where the shortcuts sit with nothing in the hand: their placement over the current grid. */
+  /** Where the drawn shortcuts sit with nothing in the hand: their placement over the current grid. */
   private restingShortcuts(): readonly PlacedShortcut[] {
     const desktop = activeDesktop(this.state);
     if (desktop === null) return [];
-    return placeShortcuts(desktop.shortcuts, this.gridDimensions());
+    return placeShortcuts(drawnShortcutsOf(this.state, desktop), this.gridDimensions());
   }
 
   /** The box of the cell a shortcut is placed in, or null when the desktop holds no such shortcut: what the

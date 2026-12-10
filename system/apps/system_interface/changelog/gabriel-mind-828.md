@@ -1,0 +1,1 @@
+The desktop no longer draws the shortcut of an app that is internal at the moment. A new app's UI sketch is internal while its frame is up, so its icon stays off the desktop until the app is built, and then comes back.

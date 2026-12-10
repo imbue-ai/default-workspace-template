@@ -31,10 +31,12 @@ existing app, use the `update-app` skill.
   an app whose ingestion was written here has no entry point anyone can re-run
   when the next batch lands. Its confirmed `sample.json` confirms the data's
   shape, not the UI's, so step 4 still runs, rendering the sample.
-- **A mock is shown only inside the mock frame**, which labels it a "UI
-  Sketch" and says what is not real yet. Never open the app itself
-  (`verify_app.py --open`, `workspace-layout open <name>`) while any of it is a
-  mock. To the user it is a UI sketch: never call it a mock in chat.
+- **A mock is shown only inside the mock frame**, a window titled "UI
+  Preview · <app>" that carries no text but the user's two answers as
+  buttons; what is not real yet is said in the chat (step 4). The app itself
+  (`verify_app.py --open`, `workspace-layout open <name>`) is opened only once
+  it is real; between the confirmation and then, nothing of it is on screen.
+  To the user it is a UI sketch: never call it a mock in chat.
 - **Check, then show.** A window is on the user's screen the moment `--open`
   or `workspace-layout open` returns. Do your own checks before that call, and
   never tell the user to open a window you opened.
@@ -62,7 +64,7 @@ existing app, use the `update-app` skill.
 3. Scaffold the app.
 4. Confirm a mock. *Hard gate; every round ends the turn* until the user
    explicitly confirms the look and feel.
-5. Build the real app, framed until it is really hooked up.
+5. Take the sketch down and build the real app.
 6. Verify, then show. *Ends the turn:* ask whether the working app is right.
 7. Hand off to the harden pass, only on the user's explicit confirmation of
    the working app.
@@ -134,56 +136,62 @@ start fails.
 
 Serve a throwaway mock of the proposed UI as a route of the scaffolded app, so
 the user reacts to the real look and feel in a real window. Before you first
-edit the app's code, read `.agents/shared/references/apps/code.md` (what every
-page keeps) and `references/frontend-choices.md` (the design defaults).
-
-- **A page, not a picture.** Never draw the screen as an image (an SVG, a PNG,
-  a generated image) in place of the page: a picture cannot be clicked, so it
-  shows none of the interactions the user is judging, and it is thrown away
-  instead of growing into the real page. Only when the user asks for images,
-  show them in the chat (the `show-files-in-chat` skill) and loop on them like
-  any mock; once they confirm a look, build the served mock from it and show
-  that.
-- **Static content only**: no real fetching, no persistence, no backend logic.
-  Render the confirmed `sample.json` if you were handed one; otherwise
-  placeholder data covering the shapes the real app will show, including an
-  empty state and a busy or overflowing one.
-- **Still mostly frontend when feedback asks for a feature.** Show how it would
-  look and roughly work, and confirm the user is happy with that before the
-  heavy backend work.
+edit the app's code, read `references/sketch-content.md` (what a sketch holds,
+what works in it, and what to tell the user), `.agents/shared/references/apps/code.md`
+(what every page keeps) and `references/frontend-choices.md` (the design
+defaults).
 
 Check the page, then frame it and open the frame beside the chat, in one call:
 
 ```bash
-uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<expected-heading-or-text>" --screenshot /tmp/<name>-mock.png && uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py up --app <name> --note "<what is not real yet>" --open
+uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<expected-heading-or-text>" --screenshot /tmp/<name>-mock.png && uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py up --app <name> --open
 ```
-
-The note is one plain sentence in the user's terms naming what is not real:
-whether the content is made up or a sample of their real data (and how much of
-it), and which controls do nothing yet ("Showing 20 of your emails as a sample;
-refresh and archive don't work yet.").
 
 **Do not test the mock yourself.** Your check ends at that call: driving the
 page in a browser costs the speed this step exists for.
 
-Then loop: take feedback, change the mock so the change is *visible*, show it
-again. Never accept feedback and move on having only said you will apply it.
-Each later round is the same call without `--screenshot`, ending in
-`mock_frame.py refresh --app <name>` in place of `mock_frame.py up ... --open`.
-Why every restart needs it, and the frame's other commands (a new note, a
-closed window, taking it down), are in
+End the turn with one plain sentence on what is made up and what is not built
+yet (`references/sketch-content.md`), then point at the buttons under the
+sketch, in one line: they can press "Looks good, build it" when it is right, or
+tell you what to change. The frame itself carries no text, so the chat is the
+only place the user learns what is not real.
+
+Then loop. Feedback arrives as a chat message ("Request changes" only brings
+the chat forward). Before you change anything, close the sketch's window, so
+the user never sees it half-way through a change:
+
+```bash
+uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py close --app <name>
+```
+
+Change the mock so the change is *visible*, then show it again with the same
+check-and-frame call as the first round, without `--screenshot`. Say what is
+not real again only when it has changed. Never accept feedback and move on having
+only said you will apply it. The frame's other commands are in
 `.agents/shared/references/apps/mock-frame.md`.
 
-**Hard gate.** Loop until the user **explicitly confirms** the look and feel;
-no real routes, data or state before that. The confirmed mock is the source of
-truth for the UI's shape: if later work changes the look and feel, confirm
-again before calling the app done.
+**Hard gate.** Loop until the user **explicitly confirms** the look and feel:
+the "Looks good, build it" button (which sends that message to this chat), or
+saying so. No real routes, data or state before that. The confirmed mock is
+the source of truth for the UI's shape: if later work changes the look and
+feel, confirm again before calling the app done.
 
-## Step 5: Build the real app
+## Step 5: Take the sketch down and build the real app
+
+On the confirmation, take the frame down first, in its own call, so the sketch
+leaves the screen as building starts:
+
+```bash
+uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
+```
+
+The user sees nothing of the app again until it is real (step 6): never put it
+back in a frame, or open it, while some of it works and some does not.
 
 Replace the mock with real routes and wire in the data and state decisions
-recorded in step 1. The goal is a *usable* app the user can try, not a hardened
-one.
+recorded in step 1. Remove every `data-not-built` marker: a control the real
+app shows does what it says. The goal is a *usable* app the user can try, not a
+hardened one.
 
 - Read `.agents/shared/references/apps/api-schema.md` before adding a route:
   each owes the app's API document a docstring and a route-table entry ("The
@@ -197,15 +205,10 @@ one.
   between requests needs `stop_when_no_windows = false`, what goes in the
   app's directory, what is recorded as a reference, and how it runs.
 
-**The mock frame stays until the app is really hooked up.** Confirming the mock
-does not take it down. The app stays framed while any of it is not real, above
-all its data: an app showing a confirmed `sample.json` is still a mock until it
-reads the real source (the crystallized pipeline's output, the live API),
-however real its routes are. Each time a piece becomes real, say what still is
-not in a new note ("Your real inbox loads now; archive doesn't work yet.").
-Once the app reads its real data and does what the user will use it for, take
-the frame down and open the app in its place: read
-`.agents/shared/references/apps/mock-frame.md` for both commands.
+**Real means its real data.** An app showing a confirmed `sample.json` is not
+done until it reads the real source (the crystallized pipeline's output, the
+live API), however real its routes are. Show it in step 6 once it reads its
+real data and does what the user will use it for.
 
 ## Step 6: Verify, then show
 
@@ -217,9 +220,9 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart
 ```
 
 - `.agents/shared/references/apps/verify.md` has the call's other forms (an app already on screen
-  is refreshed, not opened; a framed app takes neither flag), the manual
-  checks, and the window commands after a check done another way. Always
-  refresh after a change, so the user sees it.
+  is refreshed, not opened), the manual checks, and the window commands after
+  a check done another way. Always refresh after a change, so the user sees
+  it.
 - For a symptom in the window (stuck on the loading page, broken WebSockets),
   read `.agents/shared/references/apps/gotchas.md`.
 

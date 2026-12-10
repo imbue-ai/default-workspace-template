@@ -8,6 +8,8 @@ dependencies = [
     "app-manifest",
     "app-registration",
     "workspace-scripts",
+    # preview_app gives a preview's answer buttons the caller's chat.
+    "workspace-layout",
 ]
 
 [build-system]
