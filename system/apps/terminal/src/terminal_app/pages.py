@@ -45,9 +45,17 @@ from workspace_themes.flask_routes import (
 from workspace_themes.primitives import THEME_ID_PATTERN
 from workspace_themes.serving import THEME_STATIC_ROUTE_PREFIX
 
+from terminal_app.dispatch import (
+    ENDED_MISSING_FOLDER,
+    ENDED_NOT_STARTED,
+    ENDED_WITH_ERROR,
+)
 from terminal_app.errors import (
     InvalidTerminalValueError,
     TerminalAppError,
+    TerminalStoreError,
+    TerminalStoreVersionError,
+    TmuxCommandError,
     UnknownSessionPageError,
 )
 from terminal_app.primitives import (
@@ -86,7 +94,8 @@ _CONFIG_ELEMENT_ID: Final[str] = "terminal-config"
 # The template's placeholders, filled in one pass so that a title or a config carrying a
 # placeholder's text is not itself filled.
 _PLACEHOLDER: Final[re.Pattern[str]] = re.compile(
-    r"__(TITLE|CONFIG_ID|CONFIG|CONTRACT_PATH|THEME|VIEWER_ARGUMENT)__"
+    r"__(TITLE|CONFIG_ID|CONFIG|CONTRACT_PATH|PAGE_KIT_PATH|THEME|VIEWER_ARGUMENT"
+    r"|ENDED_NOT_STARTED|ENDED_WITH_ERROR|ENDED_MISSING_FOLDER)__"
 )
 
 # xterm's theme keys for the contract's terminal tokens, in TERMINAL_TOKENS' order.
@@ -141,6 +150,9 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   body { display: flex; flex-direction: column; height: 100%; height: 100svh; margin: 0; background: var(--term-background, #2b2b2b); color: var(--color-content-inverse, #fffdfa); font-family: var(--font-sans, system-ui, sans-serif); }
   iframe { display: block; flex: 1 1 0; min-height: 0; width: 100%; border: 0; }
   #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; color: var(--color-content-inverse-subtle); }
+  /* Why the terminal ended, in place of the frame and ttyd's own "Connection Closed": the shared failure state, on
+     the terminal's dark surround. */
+  #ended { display: flex; flex: 1 1 0; align-items: center; justify-content: center; padding: 24px; }
   /* The phone's key strip: the keys a soft keyboard lacks, under the terminal and so above the keyboard. Each key is
      a touch target on the inverse surface. */
   #keys { display: none; flex: none; gap: 6px; padding: 6px; background: var(--color-surface-inverse); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -153,6 +165,8 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
 <body>
 <iframe id="pty" title="Terminal" hidden sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write"></iframe>
 <div id="empty" class="type-body" hidden></div>
+<div id="ended" hidden></div>
+<div id="toasts"></div>
 <div id="keys" role="toolbar" aria-label="Terminal keys" hidden>
   <button type="button" data-variant="ghost-inverse" data-key="Escape">Esc</button>
   <button type="button" data-variant="ghost-inverse" data-key="Tab">Tab</button>
@@ -173,9 +187,13 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   const RETRY_MS = 2000;
   const frame = document.getElementById("pty");
   const empty = document.getElementById("empty");
+  const ended = document.getElementById("ended");
   const keys = document.getElementById("keys");
   const ctrlKey = keys.querySelector("[data-ctrl]");
   let current = config.session;
+  // The app contract module and the shell connection, once the contract has loaded. An unframed page loads it too,
+  // to draw an ending with it; its connection then hears no shell and offers no agent.
+  let contract = null;
   let connection = null;
   // Whether the shell says this window is being looked at on somebody else's desktop: the pty then attaches as a
   // viewer (read-only, and never the client tmux sizes the window by), through the path's viewer argument.
@@ -204,11 +222,124 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     return `/?${params}`;
   }
 
+  function hideEnding() {
+    shownEnding = null;
+    endedState = null;
+    ended.hidden = true;
+    ended.replaceChildren();
+  }
+
   function showEmpty(message) {
     frame.hidden = true;
     keys.hidden = true;
+    hideEnding();
     empty.textContent = message;
     empty.hidden = false;
+  }
+
+  // What the pty page says the terminal ended for (dispatch.py's kinds), and what the person can do about it (the
+  // ending's ``action``). The user's own exit sends nothing, so ttyd's overlay, which reconnects, stays the answer to
+  // that. An ending that owes the person more help than its own button gives (``isHelpOwed``) offers an agent, told
+  // what failed (``whatFailed``, read when the ending is shown).
+  const ENDINGS = {
+    "__ENDED_NOT_STARTED__": {
+      message: "This terminal couldn't start. Try again.",
+      action: "retry",
+      isHelpOwed: true,
+      whatFailed: () => `The terminal ${current} couldn't start`,
+    },
+    "__ENDED_WITH_ERROR__": {
+      message: "This terminal closed.",
+      action: "new",
+      isHelpOwed: true,
+      whatFailed: () => `The terminal ${current} closed with an error`,
+    },
+    "__ENDED_MISSING_FOLDER__": {
+      message: "This terminal couldn't open because its folder no longer exists.",
+      action: "new",
+      isHelpOwed: false,
+    },
+  };
+  // The ending on screen, drawn with the contract's shared failure state once the contract has loaded.
+  let shownEnding = null;
+  let endedState = null;
+  // Where a failed press is told, once the contract has loaded.
+  let toast = null;
+
+  function showEnding(ending, detail) {
+    frame.hidden = true;
+    keys.hidden = true;
+    empty.hidden = true;
+    const details = detail === "" ? null : detail;
+    shownEnding = {
+      onInverse: true,
+      failure: { message: ending.message, details, isHelpOwed: ending.isHelpOwed },
+      request: ending.isHelpOwed ? { whatFailed: ending.whatFailed(), details } : undefined,
+      action:
+        ending.action === "retry"
+          ? { label: "Try again", onclick: retry }
+          : { label: "Start a new terminal", onclick: () => void startNewTerminal() },
+    };
+    // The sentence alone until the contract can draw the rest.
+    ended.textContent = ending.message;
+    ended.hidden = false;
+    drawEnding();
+  }
+
+  function drawEnding() {
+    endedState = shownEnding === null || contract === null ? null : contract.mountFailureState(ended, connection, shownEnding);
+  }
+
+  // The kind comes from the pty's output, so only ENDINGS' own keys count (not "constructor" and the like).
+  function showEnded(kind, detail) {
+    showEnding(Object.hasOwn(ENDINGS, kind) ? ENDINGS[kind] : ENDINGS["__ENDED_WITH_ERROR__"], detail);
+  }
+
+  function retry() {
+    hideEnding();
+    frame.hidden = false;
+    keys.hidden = false;
+    // The same address again: a fresh connection runs the dispatch again.
+    frame.src = frame.src;
+  }
+
+  // A press that failed is told in a toast; the ending it was pressed on stays, its button there to press again.
+  function raiseNewTerminalFailure(failure) {
+    toast?.show({
+      failure,
+      request: failure.isHelpOwed ? { whatFailed: "A new terminal couldn't be opened", details: failure.details } : undefined,
+    });
+  }
+
+  let isStartingNew = false;
+  async function startNewTerminal() {
+    if (isStartingNew) return;
+    isStartingNew = true;
+    try {
+      let response;
+      try {
+        response = await fetch("new", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      } catch (error) {
+        raiseNewTerminalFailure({
+          message: contract.CHANGE_NOT_ANSWERED_SENTENCE,
+          details: String(error?.message ?? error),
+          isHelpOwed: false,
+        });
+        return;
+      }
+      if (!response.ok) {
+        raiseNewTerminalFailure({
+          message: "A new terminal couldn't be opened. Try again.",
+          details: `HTTP ${response.status} ${(await response.text()).trim()}`,
+          isHelpOwed: true,
+        });
+        return;
+      }
+      toast?.dismiss();
+      navigate((await response.json()).path);
+    } finally {
+      isStartingNew = false;
+    }
   }
 
   // ttyd fits its grid once at mount, with the DOM renderer's whole-pixel cell width, then
@@ -251,6 +382,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
       setTimeout(() => void refresh(page.name), RETRY_MS);
     } else {
       empty.hidden = true;
+      hideEnding();
       frame.hidden = false;
       keys.hidden = false;
       // A navigate to the session already framed re-points at the same target: assigning the
@@ -298,7 +430,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
       return;
     }
     if (response.status === 404) {
-      showEmpty("There is no terminal named " + session + ".");
+      showEmpty("There is no terminal named " + session + ". Open a terminal from the launcher.");
       return;
     }
     if (!response.ok) {
@@ -438,6 +570,9 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     // The shell grants focus to the frame it created, which is this page: pass it on to ttyd.
     if (event.source === window.parent && data.type === "ttyd-focus") focusPty();
     if (event.source === frame.contentWindow && data.type === "terminal:ctrl") setCtrlArmed(data.armed === true);
+    if (event.source === frame.contentWindow && data.type === "terminal:ended") {
+      showEnded(String(data.kind), typeof data.detail === "string" ? data.detail : "");
+    }
     // Typing happens in the pty frame, out of this page's sight: its input reports go up to the shell as this
     // page's own would (the multiplayer spec, section 4.3), the way the chat root hands up its nested pages'.
     if (event.source === frame.contentWindow && data.type === "shell:input" && window.parent !== window) {
@@ -452,26 +587,168 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     show(config.page);
   }
 
-  if (window.parent !== window) {
-    import("__CONTRACT_PATH__")
-      .then(({ connectToShell }) => {
-        connection = connectToShell({
-          capabilities: { navigation: true, closeChord: false },
-          onHandshake: (handshake) => takeViewing(handshake.isViewing),
-          onNavigate: navigate,
-          onShown: focusPty,
-          onTheme: wearTheme,
-        });
-        if (current !== null) connection.location(pathFor(current), document.title);
-      })
-      .catch((error) => console.warn("[terminal] could not load the shell contract", error));
-  }
+  import("__CONTRACT_PATH__")
+    .then((loaded) => {
+      contract = loaded;
+      connection = contract.connectToShell({
+        capabilities: { navigation: true, closeChord: false },
+        onHandshake: (handshake) => {
+          takeViewing(handshake.isViewing);
+          endedState?.redraw();
+          toast?.redraw();
+        },
+        onNavigate: navigate,
+        onShown: focusPty,
+        onTheme: wearTheme,
+      });
+      toast = contract.mountToast(document.getElementById("toasts"), connection);
+      if (current !== null) connection.location(pathFor(current), document.title);
+      drawEnding();
+    })
+    .catch((error) => console.warn("[terminal] could not load the shell contract", error));
 </script>
 </body>
 </html>
 """
 
 _EMPTY_TITLE: Final[str] = "Terminal"
+
+# A terminal's window whose page could not be served gets a page of ours in its place: the sentence, what can be done
+# about it, and the raw reason behind "See details" (filled by ``render_failure_page``).
+_FAILURE_PAGE_TEMPLATE: Final[str] = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Terminal</title>
+<link rel="stylesheet" href="__PAGE_KIT_PATH__" />
+</head>
+<body>
+<main id="failed"><div class="failure-state failure-state--window"><p class="failure-state-message type-body">__MESSAGE__</p></div></main>
+<script type="application/json" id="terminal-failure">__CONFIG__</script>
+<script type="module">
+  import { connectToShell, mountFailureState } from "__CONTRACT_PATH__";
+  const config = JSON.parse(document.getElementById("terminal-failure").textContent);
+  let failed = null;
+  const connection = connectToShell({ onHandshake: () => failed?.redraw() });
+  // A failure that owes help with nothing to ask an agent about offers the bug report in the agent's place.
+  failed = mountFailureState(document.getElementById("failed"), connection, {
+    failure: { message: config.message, details: config.details, isHelpOwed: config.is_help_owed },
+    request:
+      config.agent_fix === null
+        ? undefined
+        : { whatFailed: config.agent_fix.what_failed, details: config.agent_fix.details },
+    isAgentWithheld: config.agent_fix === null,
+    action: config.is_retryable ? { label: "Try again", onclick: () => location.reload() } : null,
+    fillsWindow: true,
+  });
+</script>
+</body>
+</html>
+"""
+_FAILURE_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"__(MESSAGE|CONFIG|CONTRACT_PATH|PAGE_KIT_PATH)__")
+
+
+class AgentFix(FrozenModel):
+    """What "Ask an agent to fix this" hands an agent: the app contract's ``AgentFixRequest``."""
+
+    what_failed: str = Field(description="A sentence stem saying what failed")
+    details: str = Field(description="What went wrong underneath it, verbatim")
+
+
+class PageFailure(FrozenModel):
+    """What a terminal window is shown in place of a page that could not be served."""
+
+    message: str = Field(description="Our sentence")
+    details: str = Field(description="The raw reason, behind See details")
+    is_retryable: bool = Field(description="Whether a Try again (a reload) can help")
+    agent_fix: AgentFix | None = Field(description="What an agent is asked to fix; None where none can be asked")
+    is_help_owed: bool = Field(
+        description="Whether the failure owes the person more help than its sentence and Try again give: "
+        "the agent, or a bug report where none can be asked"
+    )
+    status: int = Field(description="The HTTP status the page is answered with")
+
+
+@pure
+def page_failure(error: TerminalAppError, raw_session: str) -> PageFailure:
+    """What a terminal window shows for ``error``, raised serving the page of the session named ``raw_session``."""
+    details = str(error)
+    match error:
+        case UnknownSessionPageError():
+            return PageFailure(
+                message=f"There is no terminal named {raw_session}. Open a terminal from the launcher.",
+                details=details,
+                is_retryable=False,
+                agent_fix=None,
+                is_help_owed=False,
+                status=HTTP_NOT_FOUND,
+            )
+        case TmuxCommandError():
+            # Every agent runs in this same tmux server, so none could answer while it does not, and Try again is
+            # the whole remedy the page offers.
+            return PageFailure(
+                message="Terminals aren't responding in this workspace right now. Try again in a moment.",
+                details=details,
+                is_retryable=True,
+                agent_fix=None,
+                is_help_owed=False,
+                status=HTTP_INTERNAL_ERROR,
+            )
+        case TerminalStoreVersionError():
+            return PageFailure(
+                message="This workspace's saved terminals were written by a newer version of the workspace's "
+                "software (for example before an update was rolled back), so terminals can't open.",
+                details=details,
+                is_retryable=False,
+                agent_fix=AgentFix(
+                    what_failed="The Terminal app can't open terminals: this workspace's saved terminals were "
+                    "written by a newer version of the app",
+                    details=details,
+                ),
+                is_help_owed=True,
+                status=HTTP_INTERNAL_ERROR,
+            )
+        case TerminalStoreError():
+            return PageFailure(
+                message="This workspace's saved terminals can't be read, so terminals can't open.",
+                details=details,
+                is_retryable=False,
+                agent_fix=AgentFix(
+                    what_failed="The Terminal app can't open terminals: it can't read this workspace's saved "
+                    "terminals",
+                    details=details,
+                ),
+                is_help_owed=True,
+                status=HTTP_INTERNAL_ERROR,
+            )
+        case _:
+            return PageFailure(
+                message="This terminal couldn't be opened. Try again.",
+                details=details,
+                is_retryable=True,
+                agent_fix=AgentFix(
+                    what_failed=f"The terminal {raw_session} couldn't be opened"
+                    if raw_session != ""
+                    else "A terminal couldn't be opened",
+                    details=details,
+                ),
+                is_help_owed=True,
+                status=HTTP_INTERNAL_ERROR,
+            )
+
+
+@pure
+def render_failure_page(failure: PageFailure) -> str:
+    # `</` cannot appear inside a script element's text, whatever the JSON quoting says.
+    encoded = json.dumps(failure.model_dump(mode="json", exclude={"status"})).replace("</", "<\\/")
+    values = {
+        "MESSAGE": html.escape(failure.message),
+        "CONFIG": encoded,
+        "CONTRACT_PATH": APP_CONTRACT_ROUTE,
+        "PAGE_KIT_PATH": PAGE_KIT_STYLESHEET_ROUTE,
+    }
+    return _FAILURE_PLACEHOLDER.sub(lambda match: values[match.group(1)], _FAILURE_PAGE_TEMPLATE)
 
 
 class SessionPage(FrozenModel):
@@ -589,6 +866,9 @@ def render_page(config: PageConfig) -> str:
         "PAGE_KIT_PATH": PAGE_KIT_STYLESHEET_ROUTE,
         "THEME": _THEME_SCRIPT_CONFIG,
         "VIEWER_ARGUMENT": VIEWER_ARGUMENT,
+        "ENDED_NOT_STARTED": ENDED_NOT_STARTED,
+        "ENDED_WITH_ERROR": ENDED_WITH_ERROR,
+        "ENDED_MISSING_FOLDER": ENDED_MISSING_FOLDER,
     }
     return _PLACEHOLDER.sub(lambda match: values[match.group(1)], _PAGE_TEMPLATE)
 
@@ -710,8 +990,20 @@ def build_pages_blueprint(
             )
         return send_file(stylesheet_path.absolute(), mimetype="text/css")
 
+    def is_window_page_request() -> bool:
+        return request.endpoint == f"{BLUEPRINT_NAME}.{wrapper_page.__name__}"
+
+    def failure_page(error: TerminalAppError) -> ResponseReturnValue:
+        """A page of ours for a window whose page could not be served: a JSON body would be the whole window."""
+        failure = page_failure(error, request.args.get(SESSION_QUERY_KEY, ""))
+        response = Response(render_failure_page(failure), status=failure.status, mimetype="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @blueprint.errorhandler(UnknownSessionPageError)
     def answer_unknown_session(error: UnknownSessionPageError) -> ResponseReturnValue:
+        if is_window_page_request():
+            return failure_page(error)
         return error_response(str(error), HTTP_NOT_FOUND)
 
     @blueprint.errorhandler(InvalidTerminalValueError)
@@ -722,6 +1014,8 @@ def build_pages_blueprint(
     def answer_terminal_error(error: TerminalAppError) -> ResponseReturnValue:
         # The app's own failures (tmux refusing, the store unreadable) answer a detail body rather than Flask's bare 500.
         logger.opt(exception=error).error("Failed to serve a terminal page request")
+        if is_window_page_request():
+            return failure_page(error)
         return error_response(str(error), HTTP_INTERNAL_ERROR)
 
     return blueprint

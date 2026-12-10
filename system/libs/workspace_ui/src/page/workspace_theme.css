@@ -501,6 +501,60 @@
     box-shadow: var(--shadow-overlay);
   }
 
+  /* The lasting toast the app contract's mountToast draws, as the library's Toasts: at the foot of the page, over it,
+     its sentence beside a close button, then its "See details" and its buttons. */
+  .toasts {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 16px;
+    z-index: var(--layer-toast);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    pointer-events: none;
+  }
+  .toast--lasting {
+    box-sizing: border-box;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    width: min(480px, 100%);
+    pointer-events: auto;
+  }
+  .toast-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .toast-message {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-line;
+  }
+  .toast .toast-close[data-shape="icon"] {
+    width: var(--control-xs);
+    height: var(--control-xs);
+    border-radius: var(--radius-sm);
+  }
+  .toast-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .toast .see-details > summary {
+    color: var(--color-content-inverse-subtle);
+  }
+  .toast .see-details > summary:hover {
+    color: var(--color-content-inverse);
+  }
+  .toast .see-details-text {
+    padding: 0;
+    background: none;
+    color: var(--color-content-inverse-subtle);
+  }
+
   /* The in-page failure state the app contract's mountFailureState draws, as the library's FailureState: centred in
      the space it fills, its sentence over its "See details" and its buttons; class="failure-state--inline" is the
      same inside a section or a dialog, left-aligned at caption size, and class="failure-state--window" the same as

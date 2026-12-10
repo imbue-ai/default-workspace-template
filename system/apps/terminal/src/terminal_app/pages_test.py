@@ -12,10 +12,20 @@ from imbue.app_sdk.app_testing import (
 )
 from workspace_themes.contract import STANDARD_THEME_ID, TERMINAL_TOKENS
 
+from terminal_app.data_types import TerminalPaths
+from terminal_app.errors import (
+    TerminalAppError,
+    TerminalStoreError,
+    TerminalStoreVersionError,
+    TmuxCommandError,
+    UnknownSessionPageError,
+)
 from terminal_app.pages import (
     NEW_PATH,
+    AgentFix,
     PageConfig,
     SessionPage,
+    page_failure,
     render_page,
 )
 from terminal_app.primitives import VIEWER_ARGUMENT, TerminalTitle, TmuxSessionName
@@ -26,12 +36,14 @@ from terminal_app.testing import (
     DEFAULT_TEST_WORKDIR,
     TEST_APP_CONTRACT_SOURCE,
     TEST_PTY_LABEL,
+    TEST_SESSION_COMMAND,
     FakeTmux,
     build_pages_test_client,
     make_terminal_record,
     make_tmux_session,
     write_registry_labels,
 )
+from terminal_app.tmux import SubprocessTmux
 
 
 def _config_of(page_html: str) -> dict[str, object]:
@@ -108,13 +120,117 @@ def test_an_unregistered_pty_leaves_the_label_empty(
     assert session.json == config["page"]
 
 
-def test_a_name_that_cannot_be_a_session_is_not_found(
-    pages_client: FlaskClient,
-) -> None:
-    response = pages_client.get("/?session=not%20a%20name")
+def _failure_page_config(page_html: str) -> dict[str, object]:
+    """What the failure page hands the shared failure state: its sentence, its "See details" text, whether it offers
+    Try again, whether it owes help, and what an agent is asked (``agent_fix``)."""
+    start = page_html.index('id="terminal-failure">') + len('id="terminal-failure">')
+    return json.loads(page_html[start : page_html.index("</script>", start)])
+
+
+def test_a_window_on_a_name_that_cannot_be_a_session_gets_a_page_saying_so(pages_client: FlaskClient) -> None:
+    response = pages_client.get("/?session=a.b")
 
     assert response.status_code == 404
-    assert "no terminal has the name" in response.get_json()["detail"]
+    assert response.mimetype == "text/html"
+    assert _failure_page_config(response.text) == {
+        "message": "There is no terminal named a.b. Open a terminal from the launcher.",
+        "details": "no terminal has the name 'a.b'",
+        "is_retryable": False,
+        "agent_fix": None,
+        "is_help_owed": False,
+    }
+    # The page's own refresh reads the same refusal as JSON.
+    assert "no terminal has the name" in pages_client.get("/api/sessions/a.b").get_json()["detail"]
+
+
+def test_a_window_whose_saved_terminals_cannot_be_read_offers_to_ask_an_agent(
+    pages_client: FlaskClient, session_store: JsonTerminalSessionStore
+) -> None:
+    session_store.store_path.parent.mkdir(parents=True, exist_ok=True)
+    session_store.store_path.write_text("{not json")
+
+    response = pages_client.get("/?session=terminal-1")
+
+    assert response.status_code == 500
+    # The failure state is drawn by the page's inline module, which runs only if the policy admits it.
+    assert_document_policy_admits_page(response)
+    config = _failure_page_config(response.text)
+    assert config["message"] == "This workspace's saved terminals can't be read, so terminals can't open."
+    details = config["details"]
+    assert isinstance(details, str) and "is not valid JSON" in details
+    assert config["is_retryable"] is False
+    agent_fix = config["agent_fix"]
+    assert isinstance(agent_fix, dict) and agent_fix["details"] == details
+    assert config["is_help_owed"] is True
+
+
+def test_a_window_whose_saved_terminals_are_from_a_newer_version_says_so(
+    pages_client: FlaskClient, session_store: JsonTerminalSessionStore
+) -> None:
+    session_store.store_path.parent.mkdir(parents=True, exist_ok=True)
+    session_store.store_path.write_text('{"version": 2, "sessions": []}')
+
+    response = pages_client.get("/?session=terminal-1")
+
+    config = _failure_page_config(response.text)
+    assert config["message"] == (
+        "This workspace's saved terminals were written by a newer version of the workspace's software "
+        "(for example before an update was rolled back), so terminals can't open."
+    )
+    details = config["details"]
+    assert isinstance(details, str) and "written by a newer version of the app" in details
+    agent_fix = config["agent_fix"]
+    assert isinstance(agent_fix, dict) and agent_fix["details"] == details
+
+
+def test_a_window_while_tmux_cannot_run_asks_to_try_again(
+    session_store: JsonTerminalSessionStore, terminal_paths: TerminalPaths, tmp_path: Path
+) -> None:
+    source = TmuxSessionSource(
+        tmux=SubprocessTmux(tmux_executable=str(tmp_path / "no-tmux-here")),
+        store=session_store,
+        agent_session_prefix="mngr-",
+        default_workdir=DEFAULT_TEST_WORKDIR,
+        sessions_dir=terminal_paths.sessions_dir,
+        session_command=TEST_SESSION_COMMAND,
+    )
+    client = build_pages_test_client(source, write_registry_labels(tmp_path / "apps.toml", {}), tmp_path / "c.js", [])
+
+    page = client.get("/?session=terminal-1")
+    launch = client.post("/new", json={})
+
+    config = _failure_page_config(page.text)
+    assert config["message"] == "Terminals aren't responding in this workspace right now. Try again in a moment."
+    assert "cannot run" in str(config["details"])
+    assert (config["is_retryable"], config["agent_fix"], config["is_help_owed"]) == (True, None, False)
+    # A launch is answered to the shell, as JSON.
+    assert "cannot run" in launch.get_json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        UnknownSessionPageError("no terminal has the name 'a.b'"),
+        TmuxCommandError("tmux did not finish list-sessions within 5.0s"),
+        TerminalStoreVersionError("written by a newer version of the app"),
+        TerminalStoreError("is not valid JSON"),
+        TerminalAppError("unexpected"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_every_failure_page_that_owes_help_hands_an_agent_the_raw_reason(error: TerminalAppError) -> None:
+    failure = page_failure(error, "terminal-1")
+
+    if failure.is_help_owed:
+        assert failure.agent_fix is not None and failure.agent_fix.details == str(error)
+    else:
+        assert failure.agent_fix is None
+
+
+def test_the_fallback_failure_page_asks_an_agent_about_the_terminal_it_could_not_open() -> None:
+    assert page_failure(TerminalAppError("unexpected"), "terminal-1").agent_fix == AgentFix(
+        what_failed="The terminal terminal-1 couldn't be opened", details="unexpected"
+    )
 
 
 def test_new_allocates_a_terminal_in_the_posted_workdir_and_answers_its_page_path(
@@ -298,6 +414,23 @@ def test_the_app_contract_module_is_served_from_the_terminals_own_origin(
     assert 'import("/_static/app_contract.js")' in pages_client.get("/").text
 
 
+@pytest.mark.parametrize("path", ["/", "/?session=a.b"], ids=["wrapper", "failure-page"])
+def test_each_page_links_the_page_kit_stylesheet_its_own_origin_serves(
+    pages_client: FlaskClient, tmp_path: Path, path: str
+) -> None:
+    # The fixture's contract module is built into tmp_path, where the shell's build puts the page kit beside it.
+    (tmp_path / "workspace_theme.css").write_text(":root { --page-kit: 1; }")
+
+    page_html = pages_client.get(path).text
+    stylesheet_hrefs = re.findall(r'<link rel="stylesheet" href="([^"]*)"', page_html)
+    assert len(stylesheet_hrefs) == 1
+    stylesheet = pages_client.get(stylesheet_hrefs[0])
+
+    assert stylesheet.status_code == 200
+    assert stylesheet.mimetype == "text/css"
+    assert stylesheet.text == ":root { --page-kit: 1; }"
+
+
 def test_the_wrapper_hands_the_pty_frames_input_reports_up_to_the_shell(
     pages_client: FlaskClient,
 ) -> None:
@@ -323,7 +456,7 @@ def test_the_wrapper_attaches_the_pty_as_a_viewer_when_the_shell_says_the_window
     argument the session script reads as a read-only attach that never sizes the window, and attaches again the
     other way when the shell's word changes."""
     wrapper = pages_client.get("/?session=terminal-1").text
-    assert "onHandshake: (handshake) => takeViewing(handshake.isViewing)" in wrapper
+    assert "onHandshake: (handshake) => {\n          takeViewing(handshake.isViewing);" in wrapper
     assert f'(isViewing ? "&arg={VIEWER_ARGUMENT}" : "")' in wrapper
 
 

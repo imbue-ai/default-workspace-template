@@ -21,6 +21,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "app-manifest[testing]",
     "imbue-app-sdk[testing]",
     # The tests poll the app and its listener coming up through mngr's poller.
     "imbue-mngr",

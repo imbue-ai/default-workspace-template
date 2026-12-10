@@ -39,6 +39,18 @@ running one of this package's entry points from the workspace venv
   `$MNGR_AGENT_STATE_DIR/events/servers/events.jsonl` (`discovery.py`), recreates the
   remembered sessions, registers `app.toml` and 7681 through
   `system/scripts/forward_port.py`, and waits for `SIGTERM`.
+- A load of a terminal window's page (`GET /`) that fails is answered with a page of
+  the wrapper's own rather than the JSON the APIs answer (`page_failure`), on the
+  page kit and drawn by the app contract's shared failure state (`mountFailureState`):
+  a name no terminal can have, tmux not answering (with Try again, and no agent: every
+  agent runs in that same tmux server), saved terminals that cannot be read or were
+  written by a newer version (with "Ask an agent to fix this", handed the failure and
+  its reason), and any other failure (with Try again and "Ask an agent to fix this"),
+  the raw reason behind "See details". `PageFailure` says for each whether it owes the
+  person help (`is_help_owed`) and what an agent is asked (`agent_fix`); a failure
+  that owes help with nothing to ask an agent about offers "Report a bug" in its
+  place. The remedies show once the shell's handshake says they can work, and the
+  shell toasts a refused ask.
 - `terminal-pty` (`pty_main.py`) is ttyd itself, on its own internal origin
   (`system/apps/terminal_pty/app.toml`, port 7683), framed by the wrapper. It writes
   the ttyd dispatch scripts into `data/.state/terminal/commands/` (`dispatch.py`):
@@ -49,7 +61,24 @@ running one of this package's entry points from the workspace venv
   directory; `agent.sh <name> [view]` attaches to an mngr agent's tmux window for
   the chat UI's terminal back face, read-only and size-ignored when the chat's
   window is viewed. The ttyd URL `?arg=_&arg=<key>&arg=...` runs
-  `commands/<key>.sh` with the remaining arguments. It decompresses the OSC 52-capable
+  `commands/<key>.sh` with the remaining arguments. A terminal that ends for a reason
+  the person should be told -- tmux would not attach or create the session (or
+  failed in its first seconds), tmux ended it with an error, or `workdir.sh`'s folder
+  is gone -- prints a private OSC sequence (`pty_page.TERMINAL_ENDED_OSC`: the kind
+  and the base64 of tmux's text or the folder) and holds the pane; the script added
+  to ttyd's page posts it to the wrapper as `{type: "terminal:ended", kind, detail}`,
+  and the wrapper draws the reason in place of ttyd's "Connection Closed" with the
+  shared failure state on its dark surround, tmux's text or the folder behind "See
+  details": Try again and "Ask an agent to fix this" for a terminal that could not
+  start; Start a new terminal and the ask for one tmux ended with an error (and for a
+  kind the wrapper does not know); Start a new terminal alone for one that could not
+  open because its folder is gone. Start a new terminal posts `POST /new` from the
+  page and moves the window to the new terminal; a press that fails raises a lasting
+  toast (the contract's `mountToast`) and leaves the ending as it was. The wrapper
+  loads the contract unframed too, where an ending offers only its own button. The
+  user's own exit prints nothing, so ttyd's overlay, which reconnects, stays its
+  answer.
+  `terminal-pty` decompresses the OSC 52-capable
   ttyd web client the `imbue-mngr-ttyd` package ships, adds the script in `pty_page.py`
   before its closing body tag, and serves it via `ttyd -I`, falling back to
   the stock client (with a warning) when the asset is missing or will not decompress,

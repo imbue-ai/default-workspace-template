@@ -151,17 +151,31 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   that draws plain DOM (the Screen's overlay) mounts `FailureState` with
   `m.mount` instead, never `m.render`: its ask button clears "Asking an
   agent…" with `m.redraw()`, which reaches only roots set up with `m.mount`.
+  A page without Mithril tells a failed action with `mountToast`, the
+  plain-DOM sibling of `Toasts`, which the page kit styles too: one lasting
+  toast at a time in a live region at the foot of the page (`show` replaces
+  the one up, `dismiss` takes it down), its sentence beside a close button,
+  its "See details", an optional `action` (pressing it dismisses the toast),
+  and the remedies by `mountFailureState`'s rule; the ask leaves the toast up.
 
   ```js
-  import { connectToShell, mountFailureState } from "/_static/app_contract.js";
+  import { connectToShell, mountFailureState, mountToast } from "/_static/app_contract.js";
 
   let failed = null;
-  const connection = connectToShell({ onHandshake: () => failed?.redraw() });
+  let toast = null;
+  const connection = connectToShell({
+    onHandshake: () => {
+      failed?.redraw();
+      toast?.redraw();
+    },
+  });
   failed = mountFailureState(document.getElementById("failed"), connection, {
     failure: { message: "The terminal couldn't start.", details: output, isHelpOwed: true },
     action: { label: "Try again", onclick: () => location.reload() },
     fillsWindow: true,
   });
+  toast = mountToast(document.getElementById("toasts"), connection);
+  toast.show({ failure: { message: "A new terminal couldn't be opened. Try again.", details, isHelpOwed: true } });
   ```
 
   `src/element_reference.ts`, `src/context_menu_rows.ts`, and
