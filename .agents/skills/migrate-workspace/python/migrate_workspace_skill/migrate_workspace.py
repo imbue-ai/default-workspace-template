@@ -2070,7 +2070,10 @@ def _itemized_files_to_transfer(itemized: str) -> list[str]:
 
 
 def _cmd_copy_data(args: argparse.Namespace) -> int:
-    from migrate_workspace_skill.routines_contract import clear_runs_in_flight
+    from migrate_workspace_skill.routines_contract import (
+        clear_runs_in_flight,
+        routine_ticks_held_off,
+    )
 
     target = _ssh_target(args)
     data_dir = _DATA_DIR_BY_LAYOUT[args.layout]
@@ -2093,10 +2096,11 @@ def _cmd_copy_data(args: argparse.Namespace) -> int:
         "--8-bit-output",
     ]
     endpoints = [source, f"{destination}/"]
-    copied = _itemized_files_to_transfer(
-        _run_data_rsync([*shared, "--ignore-existing", *endpoints])
-    )
-    clear_runs_in_flight(local_repo_root, copied)
+    with routine_ticks_held_off(local_repo_root):
+        copied = _itemized_files_to_transfer(
+            _run_data_rsync([*shared, "--ignore-existing", *endpoints])
+        )
+        clear_runs_in_flight(local_repo_root, copied)
     # A file kept here differs from the source's by more than its timestamp only
     # when its checksum does. The quick check narrows the files to checksum, so
     # the source is not read end to end.
@@ -2113,7 +2117,7 @@ def _cmd_copy_data(args: argparse.Namespace) -> int:
     source_state_names = (
         run_remote(
             target, f"ls -A {_shell_quote(f'{source_data_root}/{state_dir}')}"
-        ).split()
+        ).splitlines()
         if state_dir is not None
         else []
     )
