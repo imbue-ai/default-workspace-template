@@ -54,8 +54,6 @@ def test_the_character_is_served_as_a_still_the_chooser_can_preview(client: Flas
 
 
 def test_the_characters_still_and_icon_are_drawn_in_the_kept_workspace_colour(app: Flask, client: FlaskClient) -> None:
-    """The still and the icon (the chat's picture of the agent, the home-screen icon) follow the workspace colour, as
-    the desktop's character does."""
     default_icon = client.get(f"/api/avatars/{LIVE_DESIGN_ID}/icon.png?size=64").get_data()
     write_workspace_color(state_of(app).shell.avatar_catalog.workspace_color_path, WorkspaceColorRecord(hex="#0b292b"))
     still = client.get(f"/api/avatars/{LIVE_DESIGN_ID}/image.svg?preview=1").get_data(as_text=True)
