@@ -1310,6 +1310,28 @@ describe("opening", () => {
     expect(drafted?.slice("launch:home:buddy:draft".length)).toBe(sent?.slice("launch:home:buddy:main".length));
   });
 
+  it("words a full disk the shell answers with its disk-full status as out of space, with the free-up-space agent", async () => {
+    api.apps = [...api.apps, AGENT_APP];
+    const store = await startedStore();
+    // As the shell answers a state write the full disk refused: the disk-full status and line every caller reads, and
+    // the sentence and kind its own frontend words the failure by.
+    api.nextRefusal = shellRefusal(
+      507,
+      "The workspace's disk is full. Delete files you no longer need, then try again.",
+      "This workspace is out of space, so your change could not be saved.",
+      "out_of_space",
+    );
+    await store.createDesktop("Work");
+    await settle();
+    const [full] = store.toasts.current();
+    expect(full).toMatchObject({
+      message: "This workspace is out of space, so your change could not be saved.",
+      details: "HTTP 507\nThe workspace's disk is full. Delete files you no longer need, then try again.",
+      isLasting: true,
+    });
+    expect(full.actions.map((action) => action.label)).toEqual(["Ask an agent to free up space", "Try again"]);
+  });
+
   it("offers an agent and a second try when a change could not be saved for want of space", async () => {
     api.apps = [...api.apps, AGENT_APP];
     const store = await startedStore();

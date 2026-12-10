@@ -1,14 +1,20 @@
 """Tests for the shell's HTTP routes (desktop contracts.md sections 5, 6, and 8) over a test state and the two-app registry."""
 
+import errno
 import json
+import os
 import queue
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
+from app_manifest.registry import RegistryRow
+from disk_headroom.full import DISK_FULL_HTTP_STATUS
+from disk_headroom.full import DISK_FULL_MESSAGE
 from flask import Flask
 from flask.testing import FlaskClient
 from onboarding_activity.markers import Marker
@@ -23,13 +29,17 @@ from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
 from workspace_layout.primitives import WindowPath
 from workspace_layout.primitives import WindowTitle
+from workspace_layout.records import Desktop
+from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import StoredWindowPath
+from workspace_layout.records import Window
 from workspace_themes.contract import BUILTIN_THEMES_DIRECTORY
 from workspace_themes.testing import write_standard_theme
 from workspace_themes.testing import write_test_theme
 
 from imbue.app_sdk.identity import ANONYMOUS_OWNER
 from imbue.app_sdk.identity import RequestIdentity
+from imbue.imbue_common.model_update import to_update
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
@@ -37,10 +47,13 @@ from imbue.system_interface.shell.app_theming import AppThemingStore
 from imbue.system_interface.shell.clients import client_id_of_browser
 from imbue.system_interface.shell.desktops import DESKTOPS_FILENAME
 from imbue.system_interface.shell.desktops import DESKTOP_GLYPH_COLORS
+from imbue.system_interface.shell.desktops import DesktopStore
 from imbue.system_interface.shell.errors import APP_UNAVAILABLE_SENTENCE
 from imbue.system_interface.shell.errors import DESKTOP_GONE_SENTENCE
 from imbue.system_interface.shell.errors import LAST_DESKTOP_SENTENCE
 from imbue.system_interface.shell.errors import LaunchUnavailableError
+from imbue.system_interface.shell.errors import OUT_OF_SPACE_SENTENCE
+from imbue.system_interface.shell.errors import RefusalKind
 from imbue.system_interface.shell.errors import WINDOW_GONE_SENTENCE
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPost
@@ -50,6 +63,7 @@ from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import GLYPH_COUNT
 from imbue.system_interface.shell.route_helpers import resolve_client
 from imbue.system_interface.shell.state import ShellState
+from imbue.system_interface.shell.state_files import state_write_error
 from imbue.system_interface.shell.testing import FakeLivenessProber
 from imbue.system_interface.shell.testing import TEST_NOW
 from imbue.system_interface.shell.testing import build_inventory
@@ -4053,3 +4067,41 @@ def test_the_resource_gauge_settings_round_trip_and_are_the_owners_alone(client:
     refused = client.post("/api/resource-gauge/settings", json={"visibility": "when_warning"}, headers=visitor)
     assert refused.status_code == 403
     assert client.get("/api/resource-gauge", headers=visitor).get_json()["settings"] == chosen
+
+
+class _DesktopStoreOnAFullDisk(DesktopStore):
+    """Reads the desktops as the real store does; writing a new desktop finds the disk full, raised as a state file
+    write raises it (the store's error, from the OS error)."""
+
+    def create_desktop(
+        self,
+        name: str,
+        color: str,
+        glyph: int,
+        shortcuts: Sequence[DesktopShortcut],
+        windows: Sequence[Window],
+        owner: ParticipantKey | None,
+        rows: Sequence[RegistryRow],
+    ) -> Desktop:
+        full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        raise state_write_error(self.state_directory / DESKTOPS_FILENAME, full) from full
+
+
+def test_a_change_a_full_disk_refused_answers_the_disk_full_status_with_the_shells_out_of_space_wording(
+    client: FlaskClient, app: Flask
+) -> None:
+    """Every caller still reads a full disk as the disk-full status and line; the shell's own frontend also gets the
+    sentence and kind it words a full disk by, and offers to free up space with."""
+    shell = _shell(app)
+    state_of(app).shell = shell.model_copy_update(
+        to_update(shell.field_ref().desktops, _DesktopStoreOnAFullDisk(state_directory=shell.desktops.state_directory))
+    )
+
+    answered = client.post("/api/desktops", json={"name": "Work", "color": "#123456", "glyph": 1})
+
+    assert answered.status_code == DISK_FULL_HTTP_STATUS
+    assert answered.get_json() == {
+        "detail": DISK_FULL_MESSAGE,
+        "user_facing_message": OUT_OF_SPACE_SENTENCE,
+        "kind": RefusalKind.OUT_OF_SPACE.value,
+    }
