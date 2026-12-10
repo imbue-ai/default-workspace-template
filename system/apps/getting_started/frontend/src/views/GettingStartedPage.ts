@@ -16,8 +16,7 @@ import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShellConnection } from "@imbue/workspace-ui/src/app_contract";
-import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
-import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { fallbackSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
 import { listingKey, resolveShelves, searchListings } from "../models/TemplateCatalog";
@@ -165,25 +164,16 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     section.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  /** The failure line, with the next steps in it: Try again (a fresh fetch), then an agent, or Report a bug where
-   *  none can be asked or the ask was refused (``FailureRemedies``), and the reason under it behind "See details". */
-  function templatesFailure(attrs: GettingStartedPageAttrs, details: string): m.Vnode {
-    const action = (label: string, extra: string, onclick: () => void): m.Vnode =>
-      m(Button, { variant: "ghost", sm: true, extra, onclick }, label);
-    return m("div", { class: "getting-started-templates-failed flex flex-wrap items-center gap-x-1 py-1" }, [
-      m("p", { class: "getting-started-templates-status text-(length:--font-size-row) text-faint" }, [
-        TEMPLATES_FAILED_MESSAGE,
-      ]),
-      action("Try again", "getting-started-templates-retry", attrs.onRetryTemplates),
-      m(FailureRemedies, {
-        connection: attrs.connection,
-        failure: { message: TEMPLATES_FAILED_MESSAGE, details, isHelpOwed: true },
-        variant: "ghost",
-        sm: true,
-        extra: "getting-started-templates-remedy",
-      }),
-      m("div", { class: "basis-full" }, m(SeeDetails, { details })),
-    ]);
+  /** The shared failure state, inline in the section: Try again (a fresh fetch) leads, then an agent, or Report a bug
+   *  where none can be asked, with the reason behind "See details". */
+  function templatesFailure(attrs: GettingStartedPageAttrs, details: string): m.Children {
+    return m(FailureState, {
+      connection: attrs.connection,
+      failure: { message: TEMPLATES_FAILED_MESSAGE, details, isHelpOwed: true },
+      action: { label: "Try again", onclick: attrs.onRetryTemplates },
+      inline: true,
+      extra: "getting-started-templates-failed py-1",
+    });
   }
 
   function templatesSection(attrs: GettingStartedPageAttrs): m.Vnode | null {
