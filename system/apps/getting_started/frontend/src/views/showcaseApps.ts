@@ -4,8 +4,10 @@
  * Every app gets a folder of its own in the onboarding media bucket (R2), named by its slug, holding files with
  * fixed names, so a file appears on the page the moment it is uploaded and a placeholder stands in until then:
  *
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/demo.gif          the primary visual: a looping 16:9
- *                                                                             product demo, no sound
+ *   https://onboarding-media.imbueminds.com/showcase/<slug>/demo-poster.jpg   the primary visual: a still of the
+ *   https://onboarding-media.imbueminds.com/showcase/<slug>/demo.mp4          16:9 product demo, shown with a play
+ *                                                                             button, and the demo itself (H.264,
+ *                                                                             no sound), which plays on hover
  *   https://onboarding-media.imbueminds.com/showcase/<slug>/screenshot-1.png  two or three product screenshots
  *   https://onboarding-media.imbueminds.com/showcase/<slug>/screenshot-2.png  (a missing one is simply left out)
  *   https://onboarding-media.imbueminds.com/showcase/<slug>/screenshot-3.png
@@ -22,6 +24,9 @@ export const SHOWCASE_MEDIA_BASE = "https://onboarding-media.imbueminds.com/show
 
 /** The one-line description of an app not published yet, until it has its own. */
 export const COMING_SOON_SUMMARY = "Coming soon.";
+
+/** The longest a one-line description may be. */
+export const SUMMARY_MAX_LENGTH = 80;
 
 /** How many screenshots an app may have; the page tries each name in turn and leaves out the ones not uploaded. */
 export const SCREENSHOT_SLOTS = 3;
@@ -63,7 +68,7 @@ export interface ShowcaseApp {
   author: string;
   /** The template repository it is published from; "" while it is not published yet. */
   repositoryUrl: string;
-  /** The one-line description: the card's text and the pop-over's lead. */
+  /** The one-line description, 80 characters at most: the card's text and the pop-over's lead. */
   summary: string;
   /** Optional two or three lines more, for the pop-over; "" for none. */
   description: string;
@@ -110,10 +115,9 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Studio Town",
     author: "mangonomnom",
     repositoryUrl: "https://github.com/mangonomnom/studio-town",
-    summary:
-      "Your apps as a hand-drawn floating island town, with a little avatar of you that answers in speech bubbles " +
-      "and keeps a memory book.",
-    description: "",
+    summary: "Your apps as a hand-drawn island town, with a little you who talks back.",
+    description:
+      "Your apps as a hand-drawn floating island town, with a little avatar of you that answers in speech bubbles and keeps a memory book.",
     tags: ["Fun", "Creativity"],
     connectsTo: [],
   },
@@ -122,8 +126,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Apartment Hunt",
     author: "Gabriel",
     repositoryUrl: "https://github.com/gnguralnick/apartment-hunt",
-    summary: "Aggregate, filter, score, and map SF rental listings from many landlord sites.",
-    description: "",
+    summary: "Gather, score and map SF rental listings from many landlord sites.",
+    description: "Aggregate, filter, score, and map SF rental listings from many landlord sites.",
     tags: ["Organization"],
     connectsTo: [],
   },
@@ -132,8 +136,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Talk to Write",
     author: "Kanjun",
     repositoryUrl: "https://github.com/kanjun/talk-to-write",
-    summary: "Think through your writing, speak your ideas, and review edits in your own voice.",
-    description: "",
+    summary: "Speak your ideas, think through your writing, and review edits by voice.",
+    description: "Think through your writing, speak your ideas, and review edits in your own voice.",
     tags: ["Creativity", "Productivity"],
     connectsTo: [],
   },
@@ -142,10 +146,9 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Zenbox",
     author: "pseay",
     repositoryUrl: "https://github.com/imbue-ai/zenbox-mind-template",
-    summary:
-      "A 3D zen-garden web view of your unread Slack messages, where each unread message is a potted plant that " +
-      "wilts with age.",
-    description: "",
+    summary: "A 3D zen garden of your unread Slack, where each message is a wilting plant.",
+    description:
+      "A 3D zen-garden web view of your unread Slack messages, where each unread message is a potted plant that wilts with age.",
     tags: ["Wellness", "Work"],
     connectsTo: ["Slack"],
   },
@@ -154,10 +157,9 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "People CRM",
     author: "Matt",
     repositoryUrl: "https://github.com/matthewboulos/people-crm",
-    summary:
-      "A personal relationship view across your meetings and email, kept fresh by a daily sync of Google " +
-      "Calendar, Gmail and Contacts.",
-    description: "",
+    summary: "Everyone you meet and email, kept fresh from your calendar and inbox.",
+    description:
+      "A personal relationship view across your meetings and email, kept fresh by a daily sync of Google Calendar, Gmail and Contacts.",
     tags: ["Work", "Organization"],
     connectsTo: ["Gmail", "Google Calendar", "Google Contacts"],
   },
@@ -166,8 +168,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Alive Maps",
     author: "Maja",
     repositoryUrl: "https://github.com/majawilbrink/alive-maps",
-    summary: "Walking routes that favor greenery, views, and street life within your extra-time budget.",
-    description: "",
+    summary: "Walking routes past greenery, views and street life, in the time you have.",
+    description: "Walking routes that favor greenery, views, and street life within your extra-time budget.",
     tags: ["Wellness", "Fun"],
     connectsTo: [],
   },
@@ -176,10 +178,9 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Personal CRM",
     author: "Kanjun",
     repositoryUrl: "https://github.com/kanjun/personal-crm",
-    summary:
-      "Everyone you've interacted with, pulled from your email, calendar, contacts and messages into one " +
-      "searchable people list with full history.",
-    description: "",
+    summary: "Everyone you've talked to, from email, calendar and messages, in one list.",
+    description:
+      "Everyone you've interacted with, pulled from your email, calendar, contacts and messages into one searchable people list with full history.",
     tags: ["Organization"],
     connectsTo: ["Gmail", "Google Calendar", "Google Contacts", "Messages"],
   },
@@ -188,10 +189,9 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Contract Tracker",
     author: "Nick",
     repositoryUrl: "https://github.com/nicholasgjokaj-star/contract-tracker",
-    summary:
-      "Upload contracts, let Claude extract the key terms, then organize, search and tag them, with optional " +
-      "Dropbox and Notion sync.",
-    description: "",
+    summary: "Upload contracts, let Claude pull out the key terms, then search and tag.",
+    description:
+      "Upload contracts, let Claude extract the key terms, then organize, search and tag them, with optional Dropbox and Notion sync.",
     tags: ["Work", "Finance"],
     connectsTo: ["Dropbox", "Notion"],
   },
@@ -200,10 +200,9 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "What's Next",
     author: "Jean",
     repositoryUrl: "https://github.com/jean-imbue/whats-next",
-    summary:
-      "Reads your Slack, meeting notes, Notion, Google Docs and calendar and tells you the one thing to do next, " +
-      "with a short todo list you check off.",
-    description: "",
+    summary: "Reads your Slack, docs and calendar, and tells you the one thing to do next.",
+    description:
+      "Reads your Slack, meeting notes, Notion, Google Docs and calendar and tells you the one thing to do next, with a short todo list you check off.",
     tags: ["Productivity", "Work"],
     connectsTo: ["Slack", "Notion", "Google Docs", "Google Calendar"],
   },
@@ -212,10 +211,9 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Relay",
     author: "Rose",
     repositoryUrl: "https://github.com/roseshannon/relay",
-    summary:
-      "Keyboard-first unified inbox for Gmail and Slack, with plain-English sorting rules and AI-drafted replies " +
-      "in your own voice.",
-    description: "",
+    summary: "A keyboard-first inbox for Gmail and Slack, with replies drafted in your voice.",
+    description:
+      "Keyboard-first unified inbox for Gmail and Slack, with plain-English sorting rules and AI-drafted replies in your own voice.",
     tags: ["Productivity", "Collaboration"],
     connectsTo: ["Gmail", "Slack"],
   },
@@ -276,7 +274,11 @@ export function showcaseMediaUrl(slug: string, file: string): string {
 }
 
 export function demoUrl(app: ShowcaseApp): string {
-  return showcaseMediaUrl(app.slug, "demo.gif");
+  return showcaseMediaUrl(app.slug, "demo.mp4");
+}
+
+export function demoPosterUrl(app: ShowcaseApp): string {
+  return showcaseMediaUrl(app.slug, "demo-poster.jpg");
 }
 
 /** Every screenshot name the app may have, in order; the page leaves out the ones not uploaded. */

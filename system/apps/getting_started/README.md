@@ -8,8 +8,9 @@ of vertical reels that flips to the next slide on its own every few seconds (hol
 pointer is over it, focus is inside it or a reel plays, and never with reduced motion), each slide
 showing its title, category tags and description; and "Featured", a row of category filters
 ("Everything (n)" then Productivity, Fun, Organization, Wellness, Creativity, Finance,
-Collaboration and Work) over a grid of pale green cards (the 16:9 demo, a serif title, its tags and
-a one-line description), with a "See more" link under it to https://imbue.com/inspirations. Any
+Collaboration and Work) over a grid of pale green cards (a still of the 16:9 demo with a play
+button, which plays the muted, looping demo while the pointer is over the card; a serif title; its
+tags; and a one-line description of 80 characters at most), with a "See more" link under it to https://imbue.com/inspirations. Any
 card pops the app's details over the page (`TemplatePopover`, on the shared modal: the demo and
 screenshots on the left with a strip of thumbnails; the title, tags, descriptions, "Connects to",
 what it needs, and "Make it mine" (`/use-template <repository>`) as a split button whose menu
@@ -19,8 +20,8 @@ coming). It closes by its X, Escape or the backdrop.
 The apps, their text and their reels are listed in `frontend/src/views/showcaseApps.ts`. Their media
 live in the onboarding media bucket (R2), one folder per app named by its slug, with fixed file
 names, so an upload appears on the next load and a placeholder stands in until then:
-`https://onboarding-media.imbueminds.com/showcase/<slug>/` holds `demo.gif` (16:9, looping, no
-sound), `screenshot-1.png` to `screenshot-3.png` (any not uploaded are left out), and, for an app
+`https://onboarding-media.imbueminds.com/showcase/<slug>/` holds `demo-poster.jpg` (the still) and
+`demo.mp4` (16:9, H.264, no sound), `screenshot-1.png` to `screenshot-3.png` (any not uploaded are left out), and, for an app
 whose entry has a `reel`, `reel.mp4` (vertical) and `reel-poster.jpg`. The page's server admits
 images and video from that origin (`SHOWCASE_MEDIA_ORIGIN` in `pages.py`). The template catalog is
 read only for what each app's template needs. Every action starts a chat through one contract

@@ -65,7 +65,7 @@ describe("the app pop-over", () => {
 
   it("leads with the demo, and the strip switches to a screenshot and leaves out the ones not uploaded", () => {
     const { root } = render(showcaseAppRecord("relay"));
-    expect(mainPicture(root)).toBe(`${MEDIA}/demo.gif`);
+    expect(mainPicture(root)).toBe(`${MEDIA}/demo-poster.jpg`);
     const thumbs = () => Array.from(root.querySelectorAll<HTMLElement>(".getting-started-media-thumb"));
     expect(thumbs()).toHaveLength(4);
 
