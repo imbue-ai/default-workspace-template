@@ -118,8 +118,9 @@ Read `references/repairs.md` and work through the briefing's `problems`, each
 by its kind, then its `weekly_note`. Record each problem's outcome before you
 go on to the next.
 
-A repair is a change like any other: commit it, and when it touched an app, a
-service or a skill, Step 6 hardens that creation afterwards.
+A repair is a change like any other: commit it. When it touched an app, a
+service or a skill, that creation is owed a harden pass: Step 6 runs it when
+this run has that step, and a later night's check hands it out otherwise.
 
 ## Step 4: Resume a pass left in flight
 
