@@ -123,7 +123,7 @@ export interface ViewportWatch {
   onResize(listener: () => void): () => void;
 }
 
-/** A scrollbar coming or going is not a change of width. */
+/** Widths this close are the same width: the browser rounds the page's size to whole pixels. */
 const SAME_WIDTH_TOLERANCE_PX = 2;
 
 /**

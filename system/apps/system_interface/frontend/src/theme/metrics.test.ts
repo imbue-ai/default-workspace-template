@@ -308,7 +308,7 @@ describe("followRenderModes", () => {
     expect(page.viewport.listenerCount()).toBe(0);
   });
 
-  it("isHeightOnlyShrink is a shorter page at the same width, scrollbar or not", () => {
+  it("isHeightOnlyShrink is a shorter page at the same width, give or take a rounded pixel", () => {
     expect(isHeightOnlyShrink({ width: 980, height: 816 }, { width: 980, height: 440 })).toBe(true);
     expect(isHeightOnlyShrink({ width: 980, height: 816 }, { width: 981, height: 440 })).toBe(true);
     expect(isHeightOnlyShrink({ width: 980, height: 816 }, { width: 816, height: 440 })).toBe(false);
