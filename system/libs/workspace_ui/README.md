@@ -91,7 +91,10 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   details", the surface's own way out (`action`: "Try again", "Start",
   "Reload") and `FailureRemedies`. Page-sized it is `emptyState`'s sibling,
   centred in the space it fills; `inline: true` is the same inside a section,
-  a sidebar, a column or a dialog body, left-aligned at caption size.
+  a sidebar, a column or a dialog body, left-aligned at caption size; in a
+  container under 280px wide its buttons stack full width and their words
+  wrap. `fillsWindow: true` is for a page whose only content is the state:
+  it is as tall as the window and centred in it.
   `onInverse: true` draws it on the inverse surface (a dark cover): the
   sentence in `content-inverse`, See details in the inverse colours, and the
   remedies as `ghost-inverse` buttons, the surface's own way out staying the
@@ -143,7 +146,8 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   the same module's `mountFailureState`, which the page kit
   (`/_static/workspace_theme.css`) styles, in a `<script type="module">` (a
   dynamic `import()` works too: the shell greets a page again when it
-  connects, even after its frame's `load`). A page built with this library
+  connects, even after its frame's `load`); the page kit draws its See
+  details with the library's chevron. A page built with this library
   that draws plain DOM (the Screen's overlay) mounts `FailureState` with
   `m.mount` instead, never `m.render`: its ask button clears "Asking an
   agent…" with `m.redraw()`, which reaches only roots set up with `m.mount`.
@@ -156,6 +160,7 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   failed = mountFailureState(document.getElementById("failed"), connection, {
     failure: { message: "The terminal couldn't start.", details: output, isHelpOwed: true },
     action: { label: "Try again", onclick: () => location.reload() },
+    fillsWindow: true,
   });
   ```
 

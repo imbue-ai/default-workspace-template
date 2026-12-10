@@ -307,7 +307,8 @@
   /* ---- Layers ------------------------------------------------------------------------------------------ */
   --layer-content: 1;
   --layer-floating: 100; /* above the windows: bubbles, drawers, sheets */
-  --layer-overlay: 10000; /* modals, lightbox, toasts */
-  --layer-popover: 10001; /* menus, dropdowns, cards from the tray */
-  --layer-tooltip: 10002;
+  --layer-overlay: 10000; /* modals, lightbox */
+  --layer-toast: 10001; /* toasts, above an open dialog so the one its Save raised can be used */
+  --layer-popover: 10002; /* menus, dropdowns, cards from the tray */
+  --layer-tooltip: 10003;
 }

@@ -108,6 +108,7 @@ def test_the_page_kit_files_are_served_from_the_shells_build_and_nothing_else_is
     kit.mkdir()
     (kit / "workspace_theme.js").write_text("/* kit */")
     (kit / "workspace_theme.css").write_text(":root {}")
+    (kit / "app_contract.js").write_text("/* the contract */")
     (kit / "context_menu.js").write_text("/* not the kit */")
     client = create_app(static_directory, shell_static_directory=kit).test_client()
 
@@ -115,6 +116,7 @@ def test_the_page_kit_files_are_served_from_the_shells_build_and_nothing_else_is
     assert script.status_code == 200 and script.mimetype == "text/javascript"
     assert script.get_data(as_text=True) == "/* kit */"
     assert client.get("/_static/workspace_theme.css").mimetype == "text/css"
+    assert client.get("/_static/app_contract.js").get_data(as_text=True) == "/* the contract */"
     assert client.get("/_static/context_menu.js").status_code == 404
     assert (
         create_app(static_directory, shell_static_directory=tmp_path / "unbuilt")

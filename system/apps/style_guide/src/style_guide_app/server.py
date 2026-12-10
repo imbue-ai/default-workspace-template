@@ -30,8 +30,6 @@ from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.failure_pages import WORKSPACE_FRONTEND_BUILD
 from app_manifest.failure_pages import not_built_page_response
-from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
 from imbue.app_sdk.api_schema import RouteModels
 from imbue.app_sdk.api_schema import RouteTable
@@ -64,6 +62,8 @@ SHELL_STATIC_MODULES_DIR: Final[Path] = Path("system/apps/system_interface/imbue
 PAGE_KIT_FILES: Final[dict[str, str]] = {
     "workspace_theme.js": "text/javascript",
     "workspace_theme.css": "text/css",
+    # The app contract module, whose mountFailureState the sample and the not-built page draw the failure state with.
+    "app_contract.js": "text/javascript",
 }
 
 HTTP_NOT_FOUND: Final[int] = 404
@@ -76,7 +76,6 @@ ROUTE_TABLE: RouteTable = {
         reason="a plain-HTML page wearing the page kit, which the catalog frames"
     ),
     ("GET", "/_static/{filename}"): SchemalessRoute(reason="one file of the page kit the shell builds"),
-    ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the app contract module, a JavaScript file"),
     **THEME_STATIC_ROUTE_TABLE,
 }
 
@@ -126,14 +125,6 @@ def create_app(static_directory: Path, shell_static_directory: Path = SHELL_STAT
         response = send_file(path.absolute(), mimetype=mimetype)
         response.headers["Cache-Control"] = "no-cache"
         return response
-
-    @app.get(APP_CONTRACT_ROUTE)
-    def app_contract() -> ResponseReturnValue:
-        """The app contract module, which the page served while the style guide is not built asks an agent with."""
-        path = shell_static_directory / SHELL_APP_CONTRACT_PATH.name
-        if not path.is_file():
-            abort(HTTP_NOT_FOUND)
-        return send_file(path.absolute(), mimetype="text/javascript")
 
     @app.get(HEALTH_PATH)
     def health() -> ResponseReturnValue:
