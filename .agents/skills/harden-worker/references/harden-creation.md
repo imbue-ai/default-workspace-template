@@ -75,8 +75,8 @@ for someone who has not seen the work:
   restructuring and sturdier failure handling are `nothing`. A behaviour or
   storage change is "not asked for" unless the user's own request called for
   it.
-- `Decisions made:` lists the choices the reporting rule for a `question` had
-  you make yourself.
+- `Decisions made:` lists the choices the reporting rule for a `question` has
+  you name there.
 - `Retention:` names every limit you added on how much or how long a store
   keeps. The lead checks it against what the store holds now.
 - `Removes existing records:` names content the user already has that is gone
