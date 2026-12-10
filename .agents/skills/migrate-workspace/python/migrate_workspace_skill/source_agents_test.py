@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 
 import pytest
+from imbue.chat.agent_manager import APP_OWNED_LABEL_KEYS
+from imbue.chat.auto_open import AUTO_OPEN_LABELS
 
 from migrate_workspace_skill import migrate_workspace, source_agents
 from migrate_workspace_skill.testing import put_a_local_ssh_on_path
@@ -30,6 +32,15 @@ def test_role_labels_are_the_carried_labels_no_chat_app_create_sets() -> None:
             "assistant": "true",
         }
     ) == {"assistant": "true"}
+
+
+def test_the_label_sets_cover_the_chat_apps_auto_open_and_create_labels() -> None:
+    # A recreated chat carrying an auto-open label would pop open on the user's screen, and an
+    # app-owned label read as a role label would send the worker after a create template.
+    assert set(AUTO_OPEN_LABELS) <= source_agents.LABELS_NOT_CARRIED
+    assert APP_OWNED_LABEL_KEYS <= (
+        source_agents.LABELS_NOT_CARRIED | source_agents.CHAT_CREATE_LABELS
+    )
 
 
 def test_resolve_agent_sessions_maps_history_ids_to_files_in_order() -> None:
