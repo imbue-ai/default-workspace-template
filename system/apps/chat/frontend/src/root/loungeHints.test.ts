@@ -38,10 +38,10 @@ function mountRow(chatId: string, parent: HTMLElement = document.body): HTMLButt
   return row;
 }
 
-function mountNewChatButton(): HTMLButtonElement {
+function mountNewChatButton(parent: HTMLElement = document.body): HTMLButtonElement {
   const button = document.createElement("button");
   button.className = "chat-rail-new";
-  document.body.appendChild(button);
+  parent.appendChild(button);
   return button;
 }
 
@@ -225,6 +225,49 @@ describe("the hint at the Lounge's row", () => {
     await draw(hint);
     expect(hintTexts()).toEqual([LOUNGE_ROW_HINT_TEXT]);
     expect(hasSeenLoungeHint("row")).toBe(true);
+  });
+
+  it("waits for a New chat coach mark that is on its way to the drawer it opened", async () => {
+    // The phone layout: the ask opens the drawer and draws the root before the mark is placed at its button.
+    const hint = makeHint();
+    const revealList = (): void => {
+      const drawer = document.createElement("div");
+      document.body.appendChild(drawer);
+      mountNewChatButton(drawer);
+      mountRow(LOUNGE_ID, drawer);
+      hint.afterDraw();
+    };
+
+    await showNewChatCoachMark(revealList);
+    await draw(hint);
+    expect(hintTexts()).toEqual([NEW_CHAT_COACH_TEXT]);
+    expect(hasSeenLoungeHint("row")).toBe(false);
+
+    pressGotIt();
+    await draw(hint);
+    expect(hintTexts()).toEqual([LOUNGE_ROW_HINT_TEXT]);
+    expect(hasSeenLoungeHint("row")).toBe(true);
+  });
+
+  it("waits for a New chat coach mark asked for while its own row's drawer still slides", async () => {
+    const drawer = document.createElement("div");
+    document.body.appendChild(drawer);
+    mountNewChatButton(drawer);
+    mountRow(LOUNGE_ID, drawer);
+    // One slide, which both marks wait for.
+    let endSlide: () => void = () => undefined;
+    const slide = { finished: new Promise<void>((resolve) => (endSlide = resolve)) } as unknown as Animation;
+    drawer.getAnimations = () => [slide];
+    const hint = makeHint();
+    await draw(hint);
+
+    const asked = showNewChatCoachMark(() => undefined);
+    endSlide();
+    await asked;
+    await draw(hint);
+
+    expect(hintTexts()).toEqual([NEW_CHAT_COACH_TEXT]);
+    expect(hasSeenLoungeHint("row")).toBe(false);
   });
 
   it("gives way to a New chat coach mark asked for while it is up, having been seen", async () => {

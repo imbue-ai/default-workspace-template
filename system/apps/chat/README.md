@@ -2058,8 +2058,9 @@ page's (`views/LoungeHint.ts`), at its composer the first time the Lounge is on 
 mark does, and when something is typed or a message is sent. A Lounge opened before its row's
 hint was shown (a click on a person in the tray) gets the composer's hint alone, which
 records the row's as seen. Neither takes the place of a coach mark that is up (the New chat
-button's, the send button's); it waits for that one to go and is recorded only once it is
-shown, while a mark the user asks for takes its place.
+button's, the send button's), nor the row's that of a New chat mark still on its way (in the
+phone layout that one opens the drawer first); it waits for that one to go and is recorded
+only once it is shown, while a mark the user asks for takes its place.
 
 The tray's feed (`tray_feed.py`, sections 6.4 and 6.5): every message a person or a
 visiting agent sends (the send route, an intake's send, a room's first message once it has

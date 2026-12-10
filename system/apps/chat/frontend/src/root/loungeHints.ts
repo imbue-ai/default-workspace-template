@@ -5,15 +5,16 @@
  *
  * Shown once per browser (``models/loungeHints.ts``), and only where the row can be seen: it waits for the shell to
  * show the root, for a dialog over the root to go, and in the phone layout for the user to open the list's drawer,
- * which it never opens itself. It never takes another coach mark's place, and waits for that one to go; one asked
- * for while it is up takes its place, as any mark does. A Lounge that is the chat on screen is explained at its
- * composer instead, by its own page (``views/LoungeHint.ts``), which records this hint as seen too.
+ * which it never opens itself. It never takes another coach mark's place, one that is up or one still on its way to
+ * the New chat button (in the phone layout that one opens the drawer this hint's row is in), and waits for that one
+ * to go; one asked for while it is up takes its place, as any mark does. A Lounge that is the chat on screen is
+ * explained at its composer instead, by its own page (``views/LoungeHint.ts``), which records this hint as seen too.
  */
 
 import { isCoachMarkUp, showCoachMark } from "@imbue/workspace-ui/src/components/CoachMark";
 import type { CoachMarkHandle } from "@imbue/workspace-ui/src/components/CoachMark";
 import { hasSeenLoungeHint, markLoungeHintSeen } from "../models/loungeHints";
-import { whenAtRest } from "./newChatCoachMark";
+import { isNewChatCoachMarkOnItsWay, whenAtRest } from "./newChatCoachMark";
 
 export const LOUNGE_ROW_HINT_TEXT =
   "The Lounge is a room for chatting with the other people in this workspace. " +
@@ -43,7 +44,8 @@ export function makeLoungeRowHint(deps: LoungeRowHintDeps, root: ParentNode = do
 
   /** The Lounge's row when the hint is owed and can be seen there now, else null. */
   function rowToPointAt(): HTMLElement | null {
-    if (hasSeenLoungeHint("row") || isCoachMarkUp() || !deps.isRootInView()) return null;
+    if (hasSeenLoungeHint("row") || isCoachMarkUp() || isNewChatCoachMarkOnItsWay()) return null;
+    if (!deps.isRootInView()) return null;
     const loungeChatId = deps.loungeChatId();
     if (loungeChatId === null || loungeChatId === deps.shownChatId()) return null;
     for (const row of root.querySelectorAll<HTMLElement>(RAIL_ROW_SELECTOR)) {

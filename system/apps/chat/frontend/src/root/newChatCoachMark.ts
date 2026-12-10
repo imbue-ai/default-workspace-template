@@ -33,18 +33,33 @@ export async function whenAtRest(element: HTMLElement): Promise<void> {
   await Promise.allSettled(running);
 }
 
+// The marks asked for and not yet placed: each waits for its button to come to rest.
+let marksOnTheirWay = 0;
+
+/** Whether a mark was asked for at the New chat button and is still to be placed: what a mark nobody asked for
+ *  checks, beside whether one is up, before it shows where this one is about to. */
+export function isNewChatCoachMarkOnItsWay(): boolean {
+  return marksOnTheirWay > 0;
+}
+
 /**
  * Point the coach mark at the New chat button. ``revealList`` puts the chat list on screen where it is not (the
  * phone layout's drawer), drawn by the time it returns; the mark waits for the drawer's slide to end, so it is
  * placed at where the button comes to rest.
  */
 export async function showNewChatCoachMark(revealList: () => void, root: ParentNode = document): Promise<void> {
-  revealList();
-  const button = root.querySelector<HTMLElement>(NEW_CHAT_BUTTON_SELECTOR);
-  if (button === null) return;
-  await whenAtRest(button);
-  if (!button.isConnected) return;
-  showCoachMark({ anchor: button, text: NEW_CHAT_COACH_TEXT, pulseClass: NEW_CHAT_PULSE_CLASS });
+  // Before the list is revealed: revealing it draws the root, which is when a mark nobody asked for looks.
+  marksOnTheirWay += 1;
+  try {
+    revealList();
+    const button = root.querySelector<HTMLElement>(NEW_CHAT_BUTTON_SELECTOR);
+    if (button === null) return;
+    await whenAtRest(button);
+    if (!button.isConnected) return;
+    showCoachMark({ anchor: button, text: NEW_CHAT_COACH_TEXT, pulseClass: NEW_CHAT_PULSE_CLASS });
+  } finally {
+    marksOnTheirWay -= 1;
+  }
 }
 
 /** The pointer the root's path asked for, held back while the shell has the root's window hidden. */
