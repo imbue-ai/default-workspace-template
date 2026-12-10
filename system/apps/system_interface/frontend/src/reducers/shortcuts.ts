@@ -72,13 +72,20 @@ export function nextDesktopName(desktops: readonly Pick<Desktop, "name" | "id">[
 }
 
 /** Where a shortcut added with no cell goes: the first cell in reading order over the current grid
- *  that no shortcut draws in. */
+ *  that no shortcut is placed in, counting an internal app's undrawn shortcut, which keeps its cell
+ *  for when it is drawn again. */
 export function cellForAddedShortcut(desktop: Desktop, dimensions: GridDimensions): GridCell {
   return firstFreeCellInReadingOrder(drawnCells(placeShortcuts(desktop.shortcuts, dimensions)), dimensions.columns);
 }
 
 export function isShortcutOf(shortcut: DesktopShortcut, app: string, launch: string): boolean {
   return shortcut.target.app === app && shortcut.target.launch === launch;
+}
+
+/** The desktop's shortcuts that are drawn: all but those of an internal app, which no surface offers to open. An app
+ *  the page does not know yet keeps its shortcut, drawn as connecting. */
+export function drawnShortcutsOf(state: DesktopState, desktop: Desktop): DesktopShortcut[] {
+  return desktop.shortcuts.filter((shortcut) => appByName(state, shortcut.target.app)?.internal !== true);
 }
 
 /** The desktop's shortcut of ``(app, launch)``; a desktop holds at most one. */
