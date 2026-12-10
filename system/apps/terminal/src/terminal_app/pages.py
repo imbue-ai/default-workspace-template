@@ -151,8 +151,8 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   iframe { display: block; flex: 1 1 0; min-height: 0; width: 100%; border: 0; }
   #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; color: var(--color-content-inverse-subtle); }
   /* Why the terminal ended, in place of the frame and ttyd's own "Connection Closed": the shared failure state, on
-     the page's surface it is drawn for. */
-  #ended { display: flex; flex: 1 1 0; align-items: center; justify-content: center; padding: 24px; background: var(--color-surface); }
+     the terminal's dark surround. */
+  #ended { display: flex; flex: 1 1 0; align-items: center; justify-content: center; padding: 24px; }
   /* The phone's key strip: the keys a soft keyboard lacks, under the terminal and so above the keyboard. Each key is
      a touch target on the inverse surface. */
   #keys { display: none; flex: none; gap: 6px; padding: 6px; background: var(--color-surface-inverse); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -269,6 +269,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     empty.hidden = true;
     const details = detail === "" ? null : detail;
     shownEnding = {
+      onInverse: true,
       failure: { message: ending.message, details, isHelpOwed: ending.isHelpOwed },
       request: ending.isHelpOwed ? { whatFailed: ending.whatFailed(), details } : undefined,
       action:
