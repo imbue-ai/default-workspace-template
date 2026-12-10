@@ -247,7 +247,9 @@ stderr names here and re-run the same command. On `2`, the branch cannot be
 applied again as it is: have the worker merge this checkout's `HEAD` into its
 branch, revert the rollback commit the apply left there, fix what failed, and
 report `done` again. On `3`, escalate to the user with the paths the stderr
-names.
+names. Whatever goes back to the worker goes by `create_worker.py reply` as
+in Step 7; then re-arm the poll and end your turn: its next `done` brings you
+back here.
 
 Then read `references/verifying.md` and work through it: the checklist (each
 app opens on the user's own data, each skill is stamped and loads, the data
