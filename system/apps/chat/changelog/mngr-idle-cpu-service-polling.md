@@ -4,7 +4,7 @@ The chat app wakes less while nothing is happening, with nothing a person sees a
 
 - The reply-draft publisher still reads a looked-at chat's draft every 0.3 seconds, but with no chat looked at it waits for a chat stream to open, a presence report or a watcher to start (at most two seconds) instead of waking three times a second.
 
-- A Claude chat's once-a-second refresh reads `claude_session_id_history` only when the file changed or names a session with no file yet (about 1.2 ms of CPU per refresh down to 0.7 ms on this host's agents).
+- A Claude chat's once-a-second refresh reads `claude_session_id_history` only when the file changed or names a session with no file yet (measured on one workspace's Claude agents: about 1.2 ms of CPU per refresh down to 0.7 ms).
 
 - File watches are scheduled for changes only, so reads under a watched folder, such as each watcher listing its subagents folder every second, no longer wake every watcher's watch threads (nine idle Claude watchers: 0.014-0.017 cores down to about 0.010).
 
