@@ -994,7 +994,8 @@ goes at once, without a fade, as it starts to play. The chat's start suggestions
 welcome (`isWelcomeComingIn`, which `chatStrips` reads): from the draw that finds the welcome chat
 with nobody having spoken in it until the character has come to rest, about eight seconds in, the
 line above the composer stays empty and nothing floats over the transcript, and no answered
-reply's line is drawn under the welcome; then the set rises in as any set does. The welcome is
+reply's line is drawn under the welcome, nor the one saying when its last message was; then the
+set rises in as any set does. The welcome is
 marked played in the page's `localStorage` as it starts, so a reload in the middle of it, or any
 later visit, shows it as it ends, and so does another page of the browser that was still waiting
 to play it, which reads the mark on each draw until it plays; reduced motion skips it, and a
@@ -2075,7 +2076,8 @@ calls are never the agent's. The status line is the stretch's last piece on the 
 whenever it shows; the done mark sits just under the stretch. Under the latest message of
 a chat that is not working, a line says when that message was, from either side and by
 the transcript's own time ("Last message 3 days ago", the exact time on hover); it hides
-while a turn runs, during a switch, and while a message is on its way. A command a person
+while a turn runs, during a switch, while a message is on its way, and while the first-run
+welcome comes in. A command a person
 runs in bash mode (`!ls`) and its output are theirs, not the agent's: they stand on the
 person's side and end the stretch (display `person_chip`). The reply the agent is still
 writing, and a switch the transcript does not show yet, end the last stretch while it is
