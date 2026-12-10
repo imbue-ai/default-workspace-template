@@ -88,6 +88,12 @@ def _register_client(app: Flask, client_id: str, desktop_id: str = "home") -> "q
     return client_queue
 
 
+def _collect_themes_changed(client_queue: "queue.Queue[str | None]", changed: list[dict[str, Any]]) -> bool:
+    """Add the ``themes_changed`` messages a connected window has been sent to ``changed``; whether it holds any."""
+    changed.extend(message for message in drain_messages(client_queue) if message["type"] == "themes_changed")
+    return len(changed) > 0
+
+
 def _record_client(app: Flask, client_id: str, desktop_id: str = "home") -> None:
     """A client the shell has a record of but that is not connected."""
     _shell(app).clients.record_report(
@@ -3640,8 +3646,10 @@ def test_a_workspace_colour_studio_announces_is_kept_served_and_broadcast(client
     assert before["workspace_color"] == "3-default"
     assert {theme["id"]: theme["workspace_color"] for theme in before["themes"]} == {"standard": True, "paper": True}
     assert answered.status_code == 200 and answered.get_json() == {"is_started": True}
-    changed = [message for message in drain_messages(client_queue) if message["type"] == "themes_changed"]
-    assert changed and changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
+    # The keeper stores the colour and then announces it, so the record can be read before the message is sent.
+    changed: list[dict[str, Any]] = []
+    wait_for(lambda: _collect_themes_changed(client_queue, changed), timeout=5.0)
+    assert changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
     sheet = client.get("/_static/workspace_color.css?v=1-0b292b")
     assert sheet.status_code == 200 and "  --color-key-primary: #0b292b;\n" in sheet.get_data(as_text=True)
 
