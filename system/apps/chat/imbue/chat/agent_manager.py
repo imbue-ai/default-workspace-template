@@ -144,6 +144,7 @@ from imbue.chat.first_run_tree import write_first_run_tree_step
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.agent_file_poll import AgentFilePoller
+from imbue.chat.harnesses.agent_file_poll import AgentFilePollerGroup
 from imbue.chat.harnesses.binding import is_rebind_supported
 from imbue.chat.harnesses.binding import resolve_binding
 from imbue.chat.harnesses.codex.live_user_turns import drop_live_user_turns
@@ -1641,6 +1642,8 @@ class AgentManager:
     # The poller over the account index, whichever process writes it: every page is told the account list changed, so
     # a chat whose account was removed elsewhere shows it at once rather than on its next send.
     _accounts_index_poller: AgentFilePoller
+    # The thread the four pollers above run their passes on, one after another.
+    _file_pollers: AgentFilePollerGroup
     # Reads each chat's background-task markers; None (tests that need none) reads no tasks.
     _background_tasks: BackgroundTaskReader | None
     # Per chat, its live background tasks as the poller last read them; a chat with none has no
@@ -1892,6 +1895,15 @@ class AgentManager:
             on_file_changed=manager._on_compacting_marker_changed,
             thread_name="compacting-marker-poll",
         )
+        manager._file_pollers = AgentFilePollerGroup.build(
+            [
+                manager._background_tasks_poller,
+                manager._accounts_index_poller,
+                manager._model_state_poller,
+                manager._compacting_marker_poller,
+            ],
+            thread_name="agent-file-poll",
+        )
         manager._compaction_pending_by_agent = {}
         manager._compaction_cause_by_agent = {}
         manager._compaction_cause_seen_at_by_agent = {}
@@ -2014,10 +2026,7 @@ class AgentManager:
         self._auto_open.start()
         self._seed_oom_prioritizer()
         self._oom_prioritizer.start()
-        self._background_tasks_poller.start()
-        self._accounts_index_poller.start()
-        self._model_state_poller.start()
-        self._compacting_marker_poller.start()
+        self._file_pollers.start()
         if not self._is_secondary:
             self._autocompactor.start()
         self._start_session_sweep()
@@ -2036,10 +2045,7 @@ class AgentManager:
         self._imbue_studio_notifications.shutdown()
         self._autocompactor.stop()
         self._auto_open.stop()
-        self._background_tasks_poller.stop()
-        self._accounts_index_poller.stop()
-        self._model_state_poller.stop()
-        self._compacting_marker_poller.stop()
+        self._file_pollers.stop()
 
         self._session_sweep_stop.set()
         if self._session_sweep_thread is not None:

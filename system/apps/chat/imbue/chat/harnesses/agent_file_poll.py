@@ -17,6 +17,9 @@ remembered stamp. Consequences:
 What a stamp cannot see -- a background-task marker going stale because its process died, which
 touches no file -- is ``on_pass_complete``'s to catch: it runs after every pass.
 
+Several pollers can share one thread through :class:`AgentFilePollerGroup`, which runs their passes one after
+another each interval, so an idle app wakes once a second rather than once per poller.
+
 The callback must be cheap and idempotent for spurious invocations (the manager's
 recomputes are no-op-guarded), exactly like ``PathWatcher.on_change``.
 """
@@ -28,6 +31,7 @@ import stat
 import threading
 from collections.abc import Callable
 from collections.abc import Mapping
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
@@ -100,8 +104,11 @@ class AgentFilePoller:
         """Run one pass: re-list the paths, stat each, fire the callback per change, then ``on_pass_complete``.
 
         Public so tests (and any caller that wants an immediate reconciliation) can drive
-        a pass without the thread.
+        a pass without the thread. A pass that fails is logged, and the next one starts over.
         """
+        self._call_guarded(self._poll_paths, "the pass failed")
+
+    def _poll_paths(self) -> None:
         path_by_agent = self._list_paths()
 
         # Forget agents that are no longer listed, so one that reappears later is
@@ -134,6 +141,54 @@ class AgentFilePoller:
     def _run(self) -> None:
         while not self._stop_event.wait(timeout=self._poll_interval_seconds):
             self.poll_once()
+
+
+class AgentFilePollerGroup:
+    """Runs several pollers' passes on one thread, one after another each interval."""
+
+    _pollers: tuple[AgentFilePoller, ...]
+    _thread_name: str
+    _poll_interval_seconds: float
+    _stop_event: threading.Event
+    _thread: threading.Thread | None
+
+    @classmethod
+    def build(
+        cls,
+        pollers: Sequence[AgentFilePoller],
+        thread_name: str,
+        poll_interval_seconds: float = AGENT_FILE_POLL_INTERVAL_SECONDS,
+    ) -> "AgentFilePollerGroup":
+        self = cls.__new__(cls)
+        self._pollers = tuple(pollers)
+        self._thread_name = thread_name
+        self._poll_interval_seconds = poll_interval_seconds
+        self._stop_event = threading.Event()
+        self._thread = None
+        return self
+
+    def start(self) -> None:
+        """Run every poller's first pass now, then poll on one background thread. Idempotent."""
+        if self._thread is not None:
+            return
+        self._poll_all()
+        self._thread = threading.Thread(target=self._run, daemon=True, name=self._thread_name)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Stop polling. Idempotent; safe if ``start`` never ran."""
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5.0)
+            self._thread = None
+
+    def _poll_all(self) -> None:
+        for poller in self._pollers:
+            poller.poll_once()
+
+    def _run(self) -> None:
+        while not self._stop_event.wait(timeout=self._poll_interval_seconds):
+            self._poll_all()
 
 
 def _read_file_stamp(path: Path) -> _FileStamp:
