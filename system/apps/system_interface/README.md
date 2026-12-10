@@ -220,12 +220,15 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   front, as it shows, and ask that window's page where the control is
   (`shell:locate-tour-target`, which the app contract answers with
   `shell:tour-target`) as it shows and every 400 ms while it is up. The card
-  points at the control and rings it; until the page answers, or while the
-  window is not on screen, it stands beside the window, or over its right
-  edge when the window leaves no room, and rings the window. The page records the tour as finished as its last card shows and
-  when Exit is pressed, and the owner's page does so for a record that reads
-  seen with nothing to resume, when it is a page the tour could begin on (the
-  desktop layout, not a pulled-out window). As the last card shows, and when
+  points at the control and rings it. Until the page says where the control
+  is, and while the window is behind the windows in front of it, the card
+  stands beside the window, or over its right edge when the window leaves no
+  room, and rings the window; with the window not drawn on the desktop
+  (minimized, or pulled out), the avatar says the card and nothing is ringed.
+  The page records the tour as finished as its last card shows and when Exit
+  is pressed, and the owner's page does so for a record that reads seen with
+  nothing to resume, when it is a page the tour could begin on (the desktop
+  layout, not a pulled-out window). As the last card shows, and when
   Exit is pressed on a card before it, the page writes the record and
   then relays `onboarding:show-checklist` to whichever app registered it, so
   the checklist reads its tour item done. The page places nothing itself: the
@@ -236,9 +239,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
   The last card and the exit badge stand above the launcher field, their
   arrow at it, which puts them over the checklist window while they are up.
-  The shell holds the message's type, never an app's name, nothing happens when no
-  app registered it, and a relay that fails is logged to the console with no
-  notice.
+  The shell holds the message's type, never an app's name, nothing happens
+  when no app registered it, and a relay that fails is logged to the console
+  with no notice.
 - A window's height drawn to its page's
   (`shell:content-height {height, width}`, the page's content height in CSS
   pixels and the width it measured it at, which a page sends with the
