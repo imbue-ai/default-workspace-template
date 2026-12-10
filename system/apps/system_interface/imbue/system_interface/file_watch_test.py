@@ -52,8 +52,8 @@ def test_a_watch_is_scheduled_for_mutations_alone_and_wakes_on_one(
     start_watch: Callable[[Path, Callable[[], None]], BaseObserver | None],
     make_change: Callable[[Path], None],
 ) -> None:
-    """Scheduled for the mutation events alone, so a read of the watched folder (the chat app lists each chat's marker
-    folder every second) wakes nothing, while a change still does."""
+    """Scheduled for the mutation events alone, so a read of the watched folder wakes nothing, while a change still
+    does."""
     fired = threading.Event()
     observer = start_watch(tmp_path, fired.set)
     assert observer is not None

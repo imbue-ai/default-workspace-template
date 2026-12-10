@@ -400,8 +400,7 @@ class ChatAppState(MutableModel):
         self._reply_draft_publisher.start()
 
     def wake_reply_draft_publisher(self) -> None:
-        """Something that can bring a chat into view happened: a stream opened, a presence report, a watcher
-        started."""
+        """Something that can bring a chat into view happened."""
         if self._reply_draft_publisher is not None:
             self._reply_draft_publisher.wake()
 

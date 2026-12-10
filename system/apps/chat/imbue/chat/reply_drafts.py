@@ -40,8 +40,8 @@ REPLY_DRAFT_EVENT_TYPE: Final[str] = "assistant_draft"
 # How often a looked-at chat's draft is re-read. Each read of a turn in flight is one tmux capture.
 REPLY_DRAFT_POLL_INTERVAL_SECONDS: Final[float] = 0.3
 
-# How often the looked-at chats are listed while none is: what can bring one into view (a stream opening, a
-# presence report, a watcher starting) wakes the publisher at once, so this only bounds a way it does not cover.
+# How often the looked-at chats are listed while none is. What can bring one into view wakes the publisher at once,
+# so this only bounds a way that does not.
 REPLY_DRAFT_IDLE_INTERVAL_SECONDS: Final[float] = 2.0
 
 _CAPTURE_TIMEOUT_SECONDS: Final[float] = 5.0
