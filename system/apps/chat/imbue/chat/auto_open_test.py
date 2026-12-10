@@ -302,7 +302,7 @@ def test_the_flush_thread_delivers_a_chat_owed_while_it_idled_with_nothing_owed(
     assert shell.shows == [_shown("chat-1", "c1")]
 
 
-def test_the_flush_thread_keeps_retrying_a_chat_owed_from_a_previous_run_until_a_client_arrives(
+def test_the_flush_thread_delivers_a_chat_owed_from_a_previous_run_to_a_client_that_arrives_later(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "ledger.json"
