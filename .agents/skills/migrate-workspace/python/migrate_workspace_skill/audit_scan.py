@@ -1,4 +1,4 @@
-"""Finding the call sites in migrated files that need a second look.
+"""Finding the call sites in the old workspace's files that need a second look.
 
 Holds the ``audit-scan`` subcommand.
 """

@@ -169,9 +169,16 @@ def cmd_copy_data(args: argparse.Namespace) -> int:
         clear_runs_in_flight(local_repo_root, copied)
     # A file kept here differs from the source's by more than its timestamp only
     # when its checksum does. The quick check narrows the files to checksum, so
-    # the source is not read end to end.
+    # the source is not read end to end. A file the copy just brought was not
+    # kept, though it differs once the copy has cleared what it named of the old
+    # machine.
     compare = [*shared, "--dry-run", "--existing"]
-    candidates = _itemized_files_to_transfer(_run_data_rsync([*compare, *endpoints]))
+    brought = set(copied)
+    candidates = [
+        path
+        for path in _itemized_files_to_transfer(_run_data_rsync([*compare, *endpoints]))
+        if path not in brought
+    ]
     kept_here = (
         _itemized_files_to_transfer(
             _run_data_rsync([*compare, "--checksum", *endpoints], candidates)

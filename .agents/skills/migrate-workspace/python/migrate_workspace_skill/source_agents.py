@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Mapping, NamedTuple, Sequence
 
 from migrate_workspace_skill.checkpoints import cached, emit
@@ -33,6 +33,11 @@ ACCOUNT_LABEL = "account"
 # The harnesses whose sessions this flow can enumerate and adopt.
 HARNESS_CLAUDE = "claude"
 HARNESS_CODEX = "codex"
+
+# Where the chat app keeps one folder per signed-in provider account; a chat's
+# transcripts sit under its account's folder, and a recreated chat is bound to
+# the same folder here.
+DEFAULT_ACCOUNTS_DIR = "/home/user/.minds/accounts"
 
 
 class SourceAgent(NamedTuple):
@@ -211,6 +216,32 @@ def resolve_codex_session(
     return (), ()
 
 
+# ``--accounts-dir`` is ``<home>/.minds/accounts``, so it names the source's home.
+_ACCOUNTS_DIR_UNDER_HOME = (".minds", "accounts")
+
+
+def _source_home(accounts_dir: str) -> str:
+    """The source's home, from its accounts folder; ``""`` for one not at ``<home>/.minds/accounts``."""
+    path = PurePosixPath(accounts_dir)
+    if path.parts[-2:] != _ACCOUNTS_DIR_UNDER_HOME:
+        return ""
+    return str(path.parent.parent)
+
+
+def _work_dir_under_home(work_dir: str, home: str, resolved_home: str) -> str:
+    """``work_dir`` under ``home`` where mngr recorded it under the path ``home`` resolves to.
+
+    A workspace's home is a link to its volume (``/home/user`` to ``/mngr-vol/home``), and mngr records the
+    folder an agent worked in by its resolved path. Under the home, it reads as the checkout's path the rest of
+    the pass uses.
+    """
+    if not home or not resolved_home or resolved_home == home:
+        return work_dir
+    if work_dir == resolved_home or work_dir.startswith(resolved_home + "/"):
+        return home + work_dir[len(resolved_home) :]
+    return work_dir
+
+
 def cmd_list_agents(args: argparse.Namespace) -> int:
     if cached(args, "agents.json"):
         return 0
@@ -222,6 +253,7 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
     target = ssh_target(args)
     host_dir = args.host_dir
     accounts_dir = args.accounts_dir
+    home = _source_home(accounts_dir)
     # Claude files a chat's sessions under the config dir it runs with: the
     # account's folder on a current source, the primary agent's state dir on an
     # older one, so both trees are walked. Codex keeps each agent's rollouts
@@ -236,11 +268,19 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
         f"echo '---'; find {shell_quote(host_dir)} -path '*/plugin/codex/home/sessions/*' "
         "-name 'rollout-*.jsonl' 2>/dev/null; "
         f"echo '---'; find {shell_quote(host_dir)} "
-        f"-path {shell_quote('*/' + str(ROOM_TRANSCRIPT_RELATIVE_PATH))} 2>/dev/null",
+        f"-path {shell_quote('*/' + str(ROOM_TRANSCRIPT_RELATIVE_PATH))} 2>/dev/null; "
+        "echo '---'; "
+        + (f"readlink -f {shell_quote(home)} 2>/dev/null" if home else "true"),
     )
-    live_names, preserved_names, session_paths, rollout_paths, room_paths = (
-        split_sections(listing, 5)
-    )
+    (
+        live_names,
+        preserved_names,
+        session_paths,
+        rollout_paths,
+        room_paths,
+        resolved_home_lines,
+    ) = split_sections(listing, 6)
+    resolved_home = resolved_home_lines[0] if resolved_home_lines else ""
     read_targets: list[str] = []
     for parent, entries in (("agents", live_names), ("preserved", preserved_names)):
         for entry in entries:
@@ -307,7 +347,7 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
                     is_preserved=is_preserved,
                     harness=record.harness,
                     account_id=record.labels.get(ACCOUNT_LABEL, ""),
-                    work_dir=record.work_dir,
+                    work_dir=_work_dir_under_home(record.work_dir, home, resolved_home),
                     session_files=session_files,
                     unresolved_session_ids=unresolved,
                     excluded_because=excluded_because,
