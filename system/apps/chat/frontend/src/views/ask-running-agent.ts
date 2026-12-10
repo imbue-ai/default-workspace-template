@@ -1,11 +1,13 @@
 /**
  * "Ask an agent to fix this" for a chat that cannot start. What stopped it may be the workspace itself (a full disk,
  * no memory left), which a new chat would meet too, so the task goes straight to a chat whose agent already exists,
- * through the chat app's own send route rather than through the shell.
+ * through the chat app's own send route rather than through the shell. The shell never sees that ask, so a refused
+ * one is told here, in a toast, as the shell tells one of its own.
  */
 
-import { CHANGE_NOT_ANSWERED_SENTENCE, assistRequest } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellConnection, StartOptions, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+import { CHANGE_NOT_ANSWERED_SENTENCE, DRAFT_ASK_LABEL, assistRequest } from "@imbue/workspace-ui/src/app_contract";
+import type { ShellConnection, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+import { toastChatFailure } from "../chatToasts";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { getChatById, getChats, getMainChatId } from "../models/Chats";
 import type { ProvisionalChat } from "../models/Chats";
@@ -54,11 +56,19 @@ function describeAskFailure(error: unknown, targetChatId: string): FailureLines 
   return { ...lines, details: lines.details === null ? null : `Asking ${asked}:\n${lines.details}` };
 }
 
-async function sendAsk(targetChatId: string, text: string): Promise<StartOutcome> {
+async function sendAsk(targetChatId: string, request: string): Promise<StartOutcome> {
   try {
-    await sendMessage(targetChatId, text, mintMessageId());
+    await sendMessage(targetChatId, assistRequest(request), mintMessageId());
   } catch (error) {
     const lines = describeAskFailure(error, targetChatId);
+    // A refusal that owes help offers the same request as a draft and, through the toasts, a bug report; one that
+    // owes none (an agent waiting on its terminal) is only asked again.
+    toastChatFailure(lines, {
+      isAgentWithheld: true,
+      actions: lines.isHelpOwed
+        ? [{ label: DRAFT_ASK_LABEL, run: () => void draftThroughShell(request), keepsToast: true }]
+        : [],
+    });
     return {
       isOpened: false,
       failure: { message: plainFailureSentence(lines), details: lines.details, isHelpOwed: lines.isHelpOwed },
@@ -70,9 +80,9 @@ async function sendAsk(targetChatId: string, text: string): Promise<StartOutcome
 
 /** A refused ask's request left unsent in a chat's message box, which only the shell can do; it writes the assist
  *  command in front of the request itself. */
-function draftThroughShell(text: string, options: StartOptions | undefined): Promise<StartOutcome> {
+function draftThroughShell(text: string): Promise<StartOutcome> {
   const shell = getShellConnection();
-  if (shell !== null) return shell.askAgent(text, options, "draft");
+  if (shell !== null) return shell.askAgent(text, "draft");
   return Promise.resolve({
     isOpened: false,
     failure: { message: CHANGE_NOT_ANSWERED_SENTENCE, details: null, isHelpOwed: false },
@@ -89,8 +99,7 @@ export function askConnectionToChat(
   return {
     // The send route carries the ask, so it can be made with or without a shell framing the page.
     hasShell: () => true,
-    askAgent: (text, options, delivery) =>
-      delivery === "draft" ? draftThroughShell(text, options) : sendAsk(targetChatId, assistRequest(text)),
+    askAgent: (text, delivery) => (delivery === "draft" ? draftThroughShell(text) : sendAsk(targetChatId, text)),
     canReportBug: () => getShellConnection()?.canReportBug() ?? false,
     reportBug: (failure) => getShellConnection()?.reportBug(failure),
   };

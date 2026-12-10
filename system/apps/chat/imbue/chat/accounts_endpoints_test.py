@@ -125,7 +125,7 @@ def test_pinning_and_unpinning_the_default_through_the_row_route() -> None:
     first_id, _ = mint_account_dir()
     commit_account(first_id, "anthropic", "Anthropic")
     second_id, _ = mint_account_dir()
-    commit_account(second_id, "google", "Google")
+    commit_account(second_id, "google", "Gemini")
     with _client() as client:
         assert client.patch(f"/api/accounts/{first_id}", json={"is_default": True}).status_code == 200
         assert client.get("/api/accounts").get_json()["default"] == first_id

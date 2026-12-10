@@ -106,11 +106,7 @@ export function renderNotYetRealBubble(bubble: NotYetRealBubble, run: PendingBub
     renderUserBubble(author, renderUserBubbleContent(cls.body), { isContinued }),
     bubble.isUnconfirmed === true
       ? m("div", { class: "mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1" }, [
-          m(
-            "span",
-            { class: "outgoing-message-unconfirmed text-(length:--font-size-helper) text-warning" },
-            UNCONFIRMED_CAPTION,
-          ),
+          m("span", { class: "outgoing-message-unconfirmed type-caption text-content-warning" }, UNCONFIRMED_CAPTION),
           bubble.onCheckInSourceView === undefined
             ? null
             : m(

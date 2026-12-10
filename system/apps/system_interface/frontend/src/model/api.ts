@@ -3,12 +3,13 @@
  * them: every function posts or fetches one route and answers the parsed record, throwing an
  * ``HttpError`` (the shared library's reading of the refusal, or of no answer) when it fails. A
  * placements save refused as stale throws ``StalePlacementsSaveError`` so the caller can refetch
- * rather than retry.
+ * rather than retry, and a launch no app took throws ``LaunchNotTakenError`` so the caller can ask again.
  */
 
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { HttpError, getJson, postJson } from "@imbue/workspace-ui/src/models/http";
 import {
+  parseBrowserClient,
   parseClientArrival,
   parseAvatarCatalog,
   parseClientRecord,
@@ -45,9 +46,31 @@ import type {
 import { parseThemeCatalog, type ThemeCatalog } from "./themes";
 
 const HTTP_CONFLICT = 409;
+const HTTP_BAD_GATEWAY = 502;
 
 /** The shell refused a placements save because the stored layout is newer than the one it was based on. */
 export class StalePlacementsSaveError extends Error {}
+
+/** A launch failed before any app took it, so nothing was started: asking again later may pass, and cannot run
+ *  the launch twice. */
+export class LaunchNotTakenError extends HttpError {}
+
+// The shell's details for a launch that failed before its app took it (``shell/launches.py``, ``shell/state.py``):
+// the app was not listening, could not be woken, or answered 503, its "not ready yet". A timeout, a dropped
+// connection, and every other answer of the app's can follow the app acting on the launch, so none of them is here.
+const APP_NOT_READY_DETAILS: readonly RegExp[] = [
+  /could not be reached for the launch: .*Connection refused/,
+  /could not be brought up for the launch/,
+  /answered the launch with 503 /,
+];
+
+/** Whether a failed launch request is one no app took. The launch route carries no id to tell a repeat by, so a
+ *  failure that leaves this in doubt is not one. */
+function isLaunchNotTaken(error: HttpError): boolean {
+  // No answer at all, or a gateway's bare answer, which carries no reason of the shell's: a shell that is not up.
+  if (error.failure.cause === "not_answered") return true;
+  return error.status === HTTP_BAD_GATEWAY && APP_NOT_READY_DETAILS.some((detail) => detail.test(error.message));
+}
 
 function desktopUrl(desktopId: string, suffix: string = ""): string {
   return apiUrl(`/api/desktops/${encodeURIComponent(desktopId)}${suffix}`);
@@ -290,7 +313,8 @@ export interface LaunchOutcome {
 }
 
 /** Run a launch path for this client (post-launch-paths plan section 5.3): the shell resolves the page (built for a
- *  GET launch path, asked of the app for a POST one) and opens or navigates a window there. */
+ *  GET launch path, asked of the app for a POST one) and opens or navigates a window there. Throws
+ *  ``LaunchNotTakenError`` when the launch failed before any app took it. */
 export async function launch(desktopId: string, request: LaunchRequest): Promise<LaunchOutcome> {
   const target: Record<string, unknown> = { kind: request.target.kind };
   if (request.target.kind === "window") {
@@ -307,6 +331,9 @@ export async function launch(desktopId: string, request: LaunchRequest): Promise
     client_id: request.clientId,
     target,
     minimized: request.isMinimized,
+  }).catch((error: unknown) => {
+    if (error instanceof HttpError && isLaunchNotTaken(error)) throw new LaunchNotTakenError(error.failure);
+    throw error;
   });
   return { window: parseWindow(data.window), path: data.path, isNew: data.is_new === true };
 }
@@ -369,11 +396,17 @@ export async function savePlacements(desktopId: string, request: PlacementsSaveR
   return data.updated_at ?? null;
 }
 
-/** Tell the shell this client's page has loaded; it answers the desktop to land on (a first-time user's is seeded). */
-export async function arriveClient(clientId: string): Promise<ClientArrival> {
+/** Tell the shell a page has loaded in this browser; it answers the client the browser is for whoever is signed in,
+ *  and the desktop to land on (a first-time user's is seeded). */
+export async function arriveBrowser(browserId: string): Promise<ClientArrival> {
   return parseClientArrival(
-    await postJson<unknown>(apiUrl(`/api/clients/${encodeURIComponent(clientId)}/arrive`), {}),
+    await postJson<unknown>(apiUrl(`/api/browsers/${encodeURIComponent(browserId)}/arrive`), {}),
   );
+}
+
+/** The client this browser is for whoever is signed in, which the shell answers without recording an arrival. */
+export async function fetchClientOfBrowser(browserId: string): Promise<string> {
+  return parseBrowserClient(await getJson(apiUrl(`/api/browsers/${encodeURIComponent(browserId)}/client`)));
 }
 
 /** The desktops, the apps, and the clients in one read: what a page boots from once it has arrived. */
@@ -468,6 +501,12 @@ export function avatarSourceUrl(design: string): string {
  *  ``apps_updated`` pushes that follow carry the result. */
 export async function quitApp(appName: string): Promise<void> {
   await postJson<void>(apiUrl(`/api/apps/${encodeURIComponent(appName)}/quit`), {});
+}
+
+/** Ask the shell to reread the workspace colour label (Imbue Studio said it changed to `hex`, which the shell wears at
+ *  once and waits for the label to say); a change comes back to every window as `themes_changed`. */
+export async function refreshWorkspaceColor(hex: string | null): Promise<void> {
+  await postJson<unknown>(apiUrl("/api/workspace-color/refresh"), { hex });
 }
 
 /** Ask the shell to deliver a message this client's page received, from the Imbue Studio chrome or from an app's frame

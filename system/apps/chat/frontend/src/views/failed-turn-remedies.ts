@@ -11,13 +11,8 @@ import { isSubagentPage } from "../document-meta";
 import { getChatById } from "../models/Chats";
 import type { AssistantMessageEvent } from "../models/Response";
 import { mintMessageId, sendMessage } from "../models/Response";
-import {
-  DECLINED_COMPACT_TITLE,
-  declinedCompactSentence,
-  describeCompactFailure,
-  isDeclinedCompact,
-} from "./composer-failures";
-import { raiseFailureNotice, startNewChatInPlaceOf } from "./MessageInput";
+import { declinedCompactLines, describeCompactFailure, isDeclinedCompact } from "./composer-failures";
+import { raiseFailureNotice, startReplacementChat } from "./MessageInput";
 import { SWITCH_PROVIDER_LABEL, chooseProviderToSwitchChat } from "./provider-switch";
 
 type FailedTurnRemedy = "switch_provider" | "shorten_conversation";
@@ -54,14 +49,9 @@ async function compactConversation(chatId: string): Promise<void> {
     await sendCompact(chatId);
   } catch (error) {
     if (isDeclinedCompact(error)) {
-      raiseFailureNotice(chatId, {
-        title: DECLINED_COMPACT_TITLE,
-        describe: (declined) => ({ body: [declinedCompactSentence(declined)], details: null, isHelpOwed: false }),
-        error,
-      });
+      raiseFailureNotice(chatId, { describe: declinedCompactLines, error, tone: "neutral" });
     } else {
       raiseFailureNotice(chatId, {
-        title: "Couldn't compact this conversation",
         describe: describeCompactFailure,
         error,
         // One nothing answered may be compacting already.
@@ -93,11 +83,11 @@ export function renderFailedTurnRemedies(event: AssistantMessageEvent, chatId: s
   const isCompactOnItsWay = compactSendsInFlight.has(chatId);
   return m(
     "div",
-    { class: "message-api-error-remedies mt-[0.6em] flex flex-wrap gap-2" },
+    { class: "message-api-error-remedies mt-2 flex flex-wrap gap-2" },
     remedy === "switch_provider"
       ? m(Button, { sm: true, onclick: () => chooseProviderToSwitchChat(chatId) }, SWITCH_PROVIDER_LABEL)
       : [
-          m(Button, { sm: true, onclick: () => startNewChatInPlaceOf(chatId) }, "Start a new chat"),
+          m(Button, { sm: true, onclick: () => startReplacementChat() }, "Start a new chat"),
           m(
             Button,
             { sm: true, disabled: isCompactOnItsWay, onclick: () => void compactConversation(chatId) },

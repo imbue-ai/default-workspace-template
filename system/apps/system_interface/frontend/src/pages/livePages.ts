@@ -64,7 +64,12 @@ import {
   coachCardPlaceOf,
   reportedFailureOf,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { AskDelivery, ShellCoachCardPlace, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+import type {
+  AskDelivery,
+  ShellCoachCardPlace,
+  ShownFailure,
+  StartOutcome,
+} from "@imbue/workspace-ui/src/app_contract";
 import { DEFAULT_WHAT_FAILED, fallbackSentence } from "@imbue/workspace-ui/src/models/failure";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { viewportRect } from "../geometry/frames";
@@ -73,6 +78,7 @@ import { isPageCovered } from "../geometry/occlusion";
 import type { FrontWindow } from "../geometry/occlusion";
 import { OVERVIEW_PAGE_Z_INDEX, windowPageZIndex } from "../geometry/stacking";
 import { windowPageUrl } from "../model/pageUrl";
+import { workspaceColorFor } from "../model/themes";
 import { notePageInput } from "../model/Presence";
 import type { AppRecord, Desktop, WindowRecord } from "../model/records";
 import { navigationsToFollow } from "../reducers/following";
@@ -149,12 +155,19 @@ export const WATCHER_RAISE_HOLD_TICKS = 3;
 const PARKED_TRANSFORM = "translateX(-100000px)";
 
 /** The `shell:theme` payload (workspace-themes plan section 5.3): a theme the shell wears without remembering it
- *  is a preview, which the page wears without remembering either. */
+ *  is a preview, which the page wears without remembering either. `workspaceColor` is the revision of the workspace
+ *  colour's keys the theme wears, "" when it takes none, null before the catalog has named one. */
 function themeMessage(
   theme: ThemeRef,
   isRemembered: boolean,
-): { readonly theme: string; readonly revision: string; readonly isPreview: boolean } {
-  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered };
+  workspaceColor: string | null,
+): {
+  readonly theme: string;
+  readonly revision: string;
+  readonly isPreview: boolean;
+  readonly workspaceColor: string | null;
+} {
+  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered, workspaceColor };
 }
 
 /** Stops the started layer hearing theme changes: the newest layer takes this seat, as it takes the store's
@@ -323,7 +336,20 @@ export class LivePagesLayer implements PageDriver {
     this.host.tabIndex = -1;
     this.store.setPageDriver(this);
     stopFollowingTheme?.();
-    const stopFollowing = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    const stopFollowingPageTheme = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    // The workspace colour can change while the theme stays (a colour picked in Imbue Studio arrives in a new
+    // catalog): every page is told again when the keys it would be sent change.
+    let sentWorkspaceColors = this.workspaceColorsSent();
+    const stopFollowingWorkspaceColor = this.store.onShownThemeChanged(() => {
+      const workspaceColors = this.workspaceColorsSent();
+      if (workspaceColors === sentWorkspaceColors) return;
+      sentWorkspaceColors = workspaceColors;
+      this.sendTheme(currentTheme(), isCurrentThemeRemembered());
+    });
+    const stopFollowing = (): void => {
+      stopFollowingPageTheme();
+      stopFollowingWorkspaceColor();
+    };
     stopFollowingTheme = stopFollowing;
     // The window loses focus when it lands in a frame: for a page that binds no contract, the one sign a person
     // reached its window (the app-usage-signals spec, section 6.4).
@@ -424,10 +450,22 @@ export class LivePagesLayer implements PageDriver {
     }
   }
 
-  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off. */
+  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off;
+   *  and the workspace colour's keys that theme wears. */
   private themeMessageFor(page: LivePage, theme: ThemeRef, isRemembered: boolean): ReturnType<typeof themeMessage> {
     const isThemingOff = appByName(this.store.getState(), page.app)?.theming === "off";
-    return themeMessage(isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme, isRemembered);
+    const sent = isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme;
+    return themeMessage(sent, isRemembered, workspaceColorFor(this.store.getThemeCatalog(), sent.id));
+  }
+
+  /** The workspace colour revisions pages are sent now: for the theme the shell wears, and for the standard one an
+   *  app whose theming is off is sent. */
+  private workspaceColorsSent(): string {
+    const catalog = this.store.getThemeCatalog();
+    return JSON.stringify([
+      workspaceColorFor(catalog, currentTheme().id),
+      workspaceColorFor(catalog, STANDARD_THEME_ID),
+    ]);
   }
 
   /** Reload a page at its window's stored path (the page may have moved since it was first pointed). */
@@ -923,7 +961,7 @@ export class LivePagesLayer implements PageDriver {
     // A surface while the page loads, under the chrome (whose content box is transparent) and over the
     // wallpaper; the bottom corners follow the chrome's rounding. Clipped, not hidden: a hidden box is a scroll
     // container, which the page's own scrollIntoView would scroll.
-    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} bg-page`;
+    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} bg-surface`;
     const frame = document.createElement("iframe");
     frame.setAttribute(LIVE_PAGE_ATTRIBUTE, window.id);
     frame.setAttribute("sandbox", PAGE_FRAME_SANDBOX);
@@ -1175,32 +1213,47 @@ export class LivePagesLayer implements PageDriver {
    *  active desktop (a page can only be pressed there), and the page is answered with
    *  ``shell:start-with-text-result``; the frame has to be one the shell created. */
   private takeStartWithText(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
-    this.startAndAnswer(frame, payload, SHELL_START_WITH_TEXT, SHELL_START_WITH_TEXT_RESULT, (text) =>
-      this.store.startWithText(text),
+    this.startAndAnswer(
+      frame,
+      payload,
+      SHELL_START_WITH_TEXT,
+      SHELL_START_WITH_TEXT_RESULT,
+      (text) => this.store.startWithText(text),
+      (failure) => this.store.showStartFailure(failure),
     );
   }
 
   /** ``shell:ask-agent {text, requestId, delivery?}`` from a page ("Ask an agent to fix this"): the text is sent to
    *  the chat about the app of the page's window, shown beside that window (or where ``delivery`` says), and the page
-   *  is answered with ``shell:ask-agent-result``. */
+   *  is answered with ``shell:ask-agent-result``. A refused ask is toasted with its own remedies
+   *  (``showAskFailure``); a draft that could not be made is told as it is. */
   private takeAskAgent(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const windowId = this.pageOfFrame(frame)?.windowId ?? null;
     const delivery: AskDelivery =
       payload.delivery === "main-chat" || payload.delivery === "draft" ? payload.delivery : "app-chat";
-    this.startAndAnswer(frame, payload, SHELL_ASK_AGENT, SHELL_ASK_AGENT_RESULT, (text) =>
-      this.store.askAgent(text, windowId, delivery),
+    this.startAndAnswer(
+      frame,
+      payload,
+      SHELL_ASK_AGENT,
+      SHELL_ASK_AGENT_RESULT,
+      (text) => this.store.askAgent(text, windowId, delivery),
+      (failure, text) =>
+        delivery === "draft"
+          ? this.store.showStartFailure(failure)
+          : this.store.showAskFailure(failure, text, windowId),
     );
   }
 
   /** Run ``start`` with a page's text and answer the page with ``resultType`` once the window opened or the start
    *  failed; a start that throws is answered with the fallback, so the page's button never stays pending. A failure
-   *  is toasted too unless the request says ``showsOutcome``: a page that drops the answer still has it told. */
+   *  is the shell's to tell (``tell``): no page draws it. */
   private startAndAnswer(
     frame: HTMLIFrameElement,
     payload: Record<string, unknown>,
     type: string,
     resultType: string,
     start: (text: string) => Promise<StartOutcome>,
+    tell: (failure: ShownFailure, text: string) => void,
   ): void {
     const text = this.textFromPage(frame, payload, type);
     if (text === null) return;
@@ -1223,7 +1276,7 @@ export class LivePagesLayer implements PageDriver {
       })
       .then((outcome) => {
         sendToChildFrame(frame, resultType, { requestId, ...outcome });
-        if (!outcome.isOpened && payload.showsOutcome !== true) this.store.showStartFailure(outcome.failure);
+        if (!outcome.isOpened) tell(outcome.failure, text);
       });
   }
 

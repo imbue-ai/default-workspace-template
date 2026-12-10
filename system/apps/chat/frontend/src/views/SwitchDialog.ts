@@ -15,9 +15,11 @@
  */
 
 import m from "mithril";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
-import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { getShellConnection } from "../shellConnection";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { Failure } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
@@ -45,10 +47,10 @@ import { getEventsForChat, isTranscriptLoaded, mintMessageId, whenTranscriptLoad
 import { startChatOnAccount } from "../shell";
 import { harnessLabel } from "./harness-labels";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
-import { raiseFailureNotice, raiseNewChatFailure, restoreComposerDraft, takeComposerDraft } from "./MessageInput";
+import { raiseFailureNotice, restoreComposerDraft, takeComposerDraft } from "./MessageInput";
+import { toastNewChatFailure } from "../chatToasts";
 import type { TakenComposerDraft } from "./MessageInput";
 import { hasUserTurn } from "./turn-grouping";
-import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 
 /** The value of the model select's first row: no pick, so the target harness's default on a handoff and the
  *  agent's own model on a rebind. */
@@ -145,7 +147,6 @@ export async function switchToRoom(chatId: string): Promise<void> {
     await switchChat(chatId, "", "", mintMessageId(), null, "room");
   } catch (error) {
     raiseFailureNotice(chatId, {
-      title: "Couldn't make this chat a room",
       describe: (failed) => plainFailureLines(failed, "This chat couldn't be made a room"),
       error,
     });
@@ -160,7 +161,6 @@ export async function launchAwaitingChatAsRoom(chatId: string): Promise<void> {
     await launchChat(chatId, "", "", "room");
   } catch (error) {
     raiseFailureNotice(chatId, {
-      title: "Couldn't make a room",
       describe: (failed) => plainFailureLines(failed, "The room couldn't be made"),
       error,
     });
@@ -174,11 +174,10 @@ async function switchFreshChat(chatId: string, target: ProviderAccount): Promise
     await switchChat(chatId, target.id, "", mintMessageId());
   } catch (error) {
     raiseFailureNotice(chatId, {
-      title: `Couldn't switch to ${target.label}`,
       describe: (failure) => describeSwitchFailure(failure, target.label, false),
       error,
       ...(isRefusedForNewChat(error)
-        ? { action: { label: "Start a new chat", run: () => void startNewChatWithDraft(chatId, target.id, null) } }
+        ? { action: { label: "Start a new chat", onclick: () => void startNewChatWithDraft(chatId, target.id, null) } }
         : { retry: () => switchChat(chatId, target.id, "", mintMessageId()).then(() => undefined) }),
     });
   }
@@ -201,6 +200,11 @@ export function openSwitchDialog(chatId: string, target: ProviderAccount): void 
     fast: armedPick?.identity.fast ?? false,
     isBusy: false,
   };
+  loadModelOptions(chatId, target);
+}
+
+/** Read ``target``'s models into the open dialog, which is still the one for ``chatId`` and ``target``. */
+function loadModelOptions(chatId: string, target: ProviderAccount): void {
   m.redraw();
   void fetchAccountModelOptions(target.id)
     .then((options) => {
@@ -261,86 +265,75 @@ function renderPicker(dialog: OpenDialog): m.Children {
   const whenNothingIsPicked =
     dialog.kind === "rebind" ? `${harness} keeps its current model` : `${harness} starts on its default model`;
   if (dialog.options === null) {
-    return m(
-      "p",
-      { class: "switch-dialog-loading text-(length:--font-size-helper) text-secondary" },
-      "Loading models…",
-    );
+    return m("p", { class: "switch-dialog-loading type-caption text-content-subtle" }, "Loading models…");
   }
   if (dialog.optionsError !== null) {
     const fallback =
       dialog.kind === "rebind"
         ? `${harness} will keep its current model`
         : `${harness} will start on its default model`;
-    return m("div", { class: "switch-dialog-models-failed text-(length:--font-size-helper) text-secondary" }, [
-      m(
-        "p",
-        `${failureSentence(dialog.optionsError, "Couldn't load the list of models").message} ` +
+    return m(FailureState, {
+      connection: getShellConnection(),
+      failure: {
+        message:
+          `${failureSentence(dialog.optionsError, "Couldn't load the list of models").message} ` +
           `${fallback}, and you can change it once it's running.`,
-      ),
-      m(SeeDetails, { details: dialog.optionsError.details }),
-    ]);
+        details: dialog.optionsError.details,
+        isHelpOwed: false,
+      },
+      action: {
+        label: "Try again",
+        onclick: () => {
+          dialog.options = null;
+          dialog.optionsError = null;
+          loadModelOptions(dialog.chatId, dialog.target);
+        },
+      },
+      inline: true,
+      extra: "switch-dialog-models-failed mb-4",
+    });
   }
   if (dialog.options.length === 0) {
     return m(
       "p",
-      { class: "switch-dialog-no-models text-(length:--font-size-helper) text-secondary" },
+      { class: "switch-dialog-no-models type-caption text-content-subtle" },
       `${whenNothingIsPicked}; you can change it once it is running.`,
     );
   }
   const option = chosenOption(dialog);
   const shownEfforts = option === null ? [] : option.efforts.filter((effort) => effort.in_picker);
   return m("div", { class: "switch-dialog-picker mb-4 flex flex-wrap items-center gap-2" }, [
-    m(
-      "select",
-      {
-        class: inputClass({ extra: "switch-dialog-model" }),
-        ...partAttrs("select"),
-        "aria-label": "Model",
-        value: dialog.modelId,
-        onchange: (event: Event) => {
-          dialog.modelId = (event.target as HTMLSelectElement).value;
-          const chosen = chosenOption(dialog);
-          dialog.effort = chosen === null ? null : startingEffort(chosen);
-          dialog.fast = false;
-        },
-      },
-      [
-        m(
-          "option",
-          { value: DEFAULT_MODEL_VALUE, selected: dialog.modelId === DEFAULT_MODEL_VALUE },
-          dialog.kind === "rebind" ? "Keep the current model" : "Default model",
-        ),
-        ...dialog.options.map((candidate) =>
-          m("option", { value: candidate.id, selected: candidate.id === dialog.modelId }, candidate.label),
-        ),
+    m(Dropdown<string>, {
+      "aria-label": "Model",
+      placeholder: "Model",
+      extra: "switch-dialog-model",
+      value: dialog.modelId,
+      options: [
+        { value: DEFAULT_MODEL_VALUE, label: dialog.kind === "rebind" ? "Keep the current model" : "Default model" },
+        ...dialog.options.map((candidate) => ({ value: candidate.id, label: candidate.label })),
       ],
-    ),
+      onSelect: (modelId) => {
+        dialog.modelId = modelId;
+        const chosen = chosenOption(dialog);
+        dialog.effort = chosen === null ? null : startingEffort(chosen);
+        dialog.fast = false;
+      },
+    }),
     shownEfforts.length > 1
-      ? m(
-          "select",
-          {
-            class: inputClass({ extra: "switch-dialog-effort" }),
-            ...partAttrs("select"),
-            "aria-label": "Reasoning effort",
-            value: dialog.effort ?? "",
-            onchange: (event: Event) => {
-              dialog.effort = (event.target as HTMLSelectElement).value;
-            },
+      ? m(Dropdown<string>, {
+          "aria-label": "Reasoning effort",
+          placeholder: "Reasoning effort",
+          extra: "switch-dialog-effort",
+          value: dialog.effort,
+          options: shownEfforts.map((effort) => ({ value: effort.level, label: capitalizeEffort(effort.level) })),
+          onSelect: (level) => {
+            dialog.effort = level;
           },
-          shownEfforts.map((effort) =>
-            m(
-              "option",
-              { value: effort.level, selected: effort.level === dialog.effort },
-              capitalizeEffort(effort.level),
-            ),
-          ),
-        )
+        })
       : null,
     option !== null && option.supports_fast
-      ? m("label", { class: "switch-dialog-fast flex items-center gap-1.5 text-(length:--font-size-helper)" }, [
-          m("input", {
-            type: "checkbox",
+      ? m("label", { class: "switch-dialog-fast flex items-center gap-2 type-body" }, [
+          m(Checkbox, {
             checked: dialog.fast,
             onchange: (event: Event) => {
               dialog.fast = (event.target as HTMLInputElement).checked;
@@ -393,7 +386,7 @@ export async function startNewChatWithDraft(
   try {
     await startWith(draft);
   } catch (error) {
-    raiseNewChatFailure(chatId, error, async () => {
+    toastNewChatFailure(error, async () => {
       const again = await takeComposerDraft(chatId);
       if (again !== null) await startWith(again);
     });

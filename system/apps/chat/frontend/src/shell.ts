@@ -39,7 +39,13 @@ import {
 import type { ChatPageEmbedApi } from "./embedApi";
 import { setCompactFromRoot } from "./compactLayout";
 import { rootPathFor } from "./root/selection";
-import { focusComposer, prependToComposer, setComposerHint, stopDictationWhenHidden } from "./views/MessageInput";
+import {
+  focusComposer,
+  prependToComposer,
+  raiseFailureNotice,
+  setComposerHint,
+  stopDictationWhenHidden,
+} from "./views/MessageInput";
 import { mirrorParentTheme, wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 
 /** The path of a sub-agent view: the chat, the agent whose session it is, and the session. */
@@ -203,7 +209,8 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     onHandshake,
     onShown,
     onHidden,
-    onTheme: (theme, revision, isPreview) => void wearThemeFromMessage({ theme, revision, isPreview }),
+    onTheme: (theme, revision, isPreview, workspaceColor) =>
+      void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
     onKeybindingsChanged: () => void refreshKeybindings(),
   });
   setShellConnection(connection);
@@ -223,6 +230,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
       shown: onShown,
       hidden: onHidden,
       prependDraft: (text) => prependToComposer(chatId, text),
+      tellFailure: (failure) => raiseFailureNotice(chatId, { describe: () => failure, error: null }),
       hintComposer: (hint) => setComposerHint(chatId, hint),
       setCompact: (isCompact) => {
         setCompactFromRoot(isCompact);

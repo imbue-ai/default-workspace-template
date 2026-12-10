@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => {
     outgoingAfterOwnTurn: [] as (boolean | undefined)[],
     // Whether the transcript load 404'd, and whether the chat app has sent its chat list yet.
     isConversationNotFound: false,
+    // Whether the latest transcript read said part of the chat's history was deleted.
+    isHistoryMissing: false,
     isTranscriptLoaded: false,
     reportChatOnScreenOnce: vi.fn(),
     isChatListReceived: true,
@@ -93,6 +95,7 @@ vi.mock("../models/Response", () => ({
   getRenderVersion: () => 0,
   getTotalEventCount: () => 0,
   isConversationNotFound: () => mocks.isConversationNotFound,
+  isHistoryMissing: () => mocks.isHistoryMissing,
   isTranscriptLoaded: () => mocks.isTranscriptLoaded,
   noteLoadedArrivals: mocks.noteLoadedArrivals,
   sendMessage: mocks.sendMessage,
@@ -145,10 +148,11 @@ vi.mock("./FastModeNotice", () => ({ FastModeNotice: { view: () => null } }));
 import type { ChatSnapshot } from "../models/Chats";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { ChatPanel } from "./ChatPanel";
-import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
-import type { FailureRemediesAttrs } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { chatToasts } from "../chatToasts";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { FailureRemedies, FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import type { FailureRemediesAttrs } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { ChatSuggestions } from "./ChatSuggestions";
 import { MESSAGE_LIST_CLASS } from "./conversation-rows";
@@ -185,12 +189,30 @@ function findButton(node: unknown, extra: string): AnyVnode | undefined {
   return flatten(node).find((vnode) => vnode.attrs?.extra === extra);
 }
 
-/** What each "See details" in the tree holds. */
+/** The page's in-page failure state, as the page hands it to the shared ``FailureState``. */
+function failureState(node: unknown):
+  | {
+      failure: { message: string; details: string | null; isHelpOwed: boolean };
+      action?: { label: string; onclick: () => void } | null;
+    }
+  | undefined {
+  return flatten(node).find((vnode) => vnode.tag === FailureState)?.attrs as never;
+}
+
+/** The failure state's own action, when it reads ``label``, as a button the tests can press. */
+function pageAction(node: unknown, label: string): AnyVnode | undefined {
+  const action = failureState(node)?.action;
+  return action?.label === label ? { attrs: { onclick: action.onclick } } : undefined;
+}
+
+/** What each "See details" in the tree holds, the failure state's included. */
 function detailsShown(node: unknown): string {
-  return flatten(node)
-    .filter((vnode) => vnode.tag === SeeDetails)
-    .map((vnode) => String(vnode.attrs?.details ?? ""))
-    .join("\n");
+  return [
+    ...flatten(node)
+      .filter((vnode) => vnode.tag === SeeDetails)
+      .map((vnode) => String(vnode.attrs?.details ?? "")),
+    failureState(node)?.failure.details ?? "",
+  ].join("\n");
 }
 
 function click(button: AnyVnode | undefined): void {
@@ -272,6 +294,7 @@ function bubbleListOf(tree: unknown): AnyVnode | undefined {
 describe("ChatPanel over a provisional chat", () => {
   beforeEach(() => {
     mocks.isConversationNotFound = false;
+    mocks.isHistoryMissing = false;
     mocks.isChatListReceived = true;
     mocks.launchChat.mockReset();
     mocks.launchChat.mockImplementation(async () => ({}));
@@ -312,12 +335,33 @@ describe("ChatPanel over a provisional chat", () => {
     expect(bubbleListOf(started)?.attrs).toEqual(bubbleListOf(starting)?.attrs);
   });
 
+  it("says an empty chat whose history was deleted lost its messages, not that it is ready", () => {
+    mocks.chat = chatSnapshotFixture(AGENT_ID);
+    mocks.isHistoryMissing = true;
+
+    const tree = mountPanel()();
+
+    expect(renderedText(tree)).not.toContain("Your chat is ready.");
+    expect(renderedText(tree)).toContain("no longer available");
+    expect(findByClass(tree, "message-list-history-missing")).toBeTruthy();
+  });
+
   it("shows the status row instead of the ready line in an empty chat whose agent is busy", () => {
     mocks.chat = chatSnapshotFixture(AGENT_ID, { active_agent: { activity_state: "COMPACTING" } });
 
     const tree = mountPanel()();
 
     expect(renderedText(tree)).not.toContain("Your chat is ready.");
+    expect(bubbleListOf(tree)?.children).toEqual([expect.objectContaining({ key: "turn-status" })]);
+  });
+
+  it("keeps saying an empty chat's history was deleted while its agent is busy", () => {
+    mocks.chat = chatSnapshotFixture(AGENT_ID, { active_agent: { activity_state: "COMPACTING" } });
+    mocks.isHistoryMissing = true;
+
+    const tree = mountPanel()();
+
+    expect(renderedText(tree)).toContain("no longer available");
     expect(bubbleListOf(tree)?.children).toEqual([expect.objectContaining({ key: "turn-status" })]);
   });
 
@@ -401,12 +445,12 @@ describe("ChatPanel over a provisional chat", () => {
     const tree = render();
 
     expect(findByClass(tree, "message-list-create-failed")).toBeTruthy();
-    expect(renderedText(tree)).toContain(
-      "The agent for this chat couldn't be started. Try again, or switch to another provider.",
+    expect(failureState(tree)?.failure.message).toBe(
+      "This chat's agent couldn't be started. Try again, or switch to another provider.",
     );
     expect(renderedText(tree)).not.toContain("mngr create exited with code 1");
     expect(detailsShown(tree)).toContain("mngr create exited with code 1");
-    click(findButton(tree, "message-list-create-retry"));
+    click(pageAction(tree, "Try again"));
     await flushAsync();
     expect(mocks.launchChat).toHaveBeenCalledWith(AGENT_ID, "acct-1");
   });
@@ -425,9 +469,9 @@ describe("ChatPanel over a provisional chat", () => {
     failed("", "No provider account is signed in for this workspace.");
     const tree = mountPanel()();
 
-    expect(renderedText(tree)).toContain("Sign in to a provider to start this chat.");
-    expect(findButton(tree, "message-list-create-retry")).toBeUndefined();
-    expect(findButton(tree, "message-list-choose-provider")).toBeTruthy();
+    expect(failureState(tree)?.failure.message).toBe("Sign in to a provider to start this chat.");
+    expect(pageAction(tree, "Try again")).toBeUndefined();
+    expect(pageAction(tree, "Choose a provider")).toBeTruthy();
   });
 
   it("retries a failed create on the account a new chat would start on once the record's was signed out", async () => {
@@ -435,7 +479,7 @@ describe("ChatPanel over a provisional chat", () => {
     mocks.accountIds = ["acct-live"];
     mocks.selectedAccountId = "acct-live";
 
-    click(findButton(mountPanel()(), "message-list-create-retry"));
+    click(pageAction(mountPanel()(), "Try again"));
     await flushAsync();
 
     expect(mocks.launchChat).toHaveBeenCalledWith(AGENT_ID, "acct-live");
@@ -447,7 +491,7 @@ describe("ChatPanel over a provisional chat", () => {
     mocks.accountIds = [];
     mocks.selectedAccountId = null;
 
-    click(findButton(mountPanel()(), "message-list-create-retry"));
+    click(pageAction(mountPanel()(), "Try again"));
     await flushAsync();
 
     expect(mocks.launchChat).not.toHaveBeenCalled();
@@ -457,58 +501,48 @@ describe("ChatPanel over a provisional chat", () => {
     expect(mocks.launchChat).toHaveBeenCalledWith(AGENT_ID, "acct-new");
   });
 
-  it("shows a refused relaunch's reason beside the create's, and forgets it once the chat is being created", async () => {
+  it("tells a refused relaunch in a lasting toast naming the chat, and draws nothing under the page's buttons", async () => {
     failed("acct-1", "mngr create exited with code 1");
     mocks.launchChat.mockImplementationOnce(async () => {
       throw new Error("account acct-1 is on a lane this build does not have");
     });
     const render = mountPanel();
-    click(findButton(render(), "message-list-create-retry"));
+    click(pageAction(render(), "Try again"));
     await flushAsync();
 
     const refused = render();
-
-    expect(detailsShown(refused)).toContain("mngr create exited with code 1");
-    expect(renderedText(refused)).toContain("This chat couldn't be started. Try again.");
-    expect(detailsShown(refused)).toContain("account acct-1 is on a lane this build does not have");
-    // The refused relaunch is the page's own failure again, so it gets no remedies beside the page's, which carry
-    // its details.
-    const remedies = flatten(refused).filter((vnode) => vnode.tag === FailureRemedies);
-    expect(remedies.map((vnode) => (vnode.attrs as unknown as FailureRemediesAttrs).failure.details)).toEqual([
-      expect.stringMatching(/mngr create exited with code 1[\s\S]*is on a lane this build does not have/),
-    ]);
-
-    mocks.proto = {
-      chat_id: AGENT_ID,
-      name: "Chat 1",
-      account_id: "acct-1",
-      phase: "creating",
-      error: null,
-      is_seeded: false,
-      held_sends: [],
-    };
-    render();
-    failed("acct-1", "mngr create exited with code 2");
-    const tree = render();
-
-    expect(detailsShown(tree)).toContain("mngr create exited with code 2");
-    expect(detailsShown(tree)).not.toContain("is on a lane this build does not have");
+    expect(renderedText(refused)).not.toContain("Couldn't start");
+    expect(detailsShown(refused)).not.toContain("is on a lane this build does not have");
+    const [toast] = chatToasts.current();
+    expect(toast!.message).toBe(`Couldn't start "Chat 1". Try again.`);
+    expect(toast!.isLasting).toBe(true);
+    expect(toast!.details).toContain("account acct-1 is on a lane this build does not have");
+    expect(toast!.actions.map((action) => action.label)).toEqual(["Try again"]);
+    chatToasts.dismiss(toast!.id);
   });
 
   describe("the ways out of a failed create beyond trying again", () => {
     afterEach(unmountViews);
 
-    /** What the page's remedies for the failed create are drawn from; undefined when the page offers none. */
+    /** What the failure state's remedies are drawn from; undefined when the page offers none. */
     function pageRemedies(tree: unknown): FailureRemediesAttrs | undefined {
-      const remedies = flatten(tree).find((vnode) => vnode.tag === FailureRemedies);
-      return remedies === undefined ? undefined : (remedies.attrs as unknown as FailureRemediesAttrs);
+      const state = flatten(tree).find((vnode) => vnode.tag === FailureState)?.attrs as unknown as
+        FailureRemediesAttrs | undefined;
+      return state === undefined || !state.failure.isHelpOwed ? undefined : state;
     }
 
     /** The page's "Ask an agent to fix this", mounted so it can be pressed; null when the page offers none. */
     function mountAskButton(tree: unknown): HTMLElement | null {
       const remedies = pageRemedies(tree);
       if (remedies === undefined || remedies.isAgentWithheld === true) return null;
-      return mountView(() => m(FailureRemedies, remedies));
+      return mountView(() =>
+        m(FailureRemedies, {
+          connection: remedies.connection,
+          failure: remedies.failure,
+          request: remedies.request,
+          isAgentWithheld: remedies.isAgentWithheld,
+        }),
+      );
     }
 
     /** Press the mounted button and let the page draw what the press changed. */
@@ -571,7 +605,7 @@ describe("ChatPanel over a provisional chat", () => {
 
       expect(mocks.openChatPage).toHaveBeenCalledExactlyOnceWith("chat-main");
       expect(button.textContent).toBe("Ask an agent to fix this");
-      expect(ask.querySelector(".ask-agent-failure")).toBeNull();
+      expect(chatToasts.current()).toEqual([]);
     });
 
     it("asks the agent chat messaged last when the workspace has no main agent chat", async () => {
@@ -597,12 +631,13 @@ describe("ChatPanel over a provisional chat", () => {
 
       expect(pageRemedies(tree)).toMatchObject({
         isAgentWithheld: true,
-        failure: { message: 'The chat "Chat 1" couldn\'t be started', isHelpOwed: true },
+        failure: { isHelpOwed: true },
+        request: { whatFailed: 'The chat "Chat 1" couldn\'t be started' },
       });
       expect(findButton(tree, "message-list-switch-provider")).toBeTruthy();
     });
 
-    it("says under the button that the chat it asked could not be asked, with the reason behind See details", async () => {
+    it("tells a refused ask of the other chat in a toast naming that chat, with the reason behind See details", async () => {
       mocks.chats = [chatSnapshotFixture("chat-main", { title: "Main chat" })];
       mocks.mainChatId = "chat-main";
       failed("acct-1", "mngr create exited with code 1");
@@ -621,94 +656,39 @@ describe("ChatPanel over a provisional chat", () => {
       const ask = mountAskButton(mountPanel()())!;
       press(ask);
       await flushAsync();
-      m.redraw.sync();
 
-      expect(ask.querySelector(".ask-agent-failure-message")?.textContent).toBe(
+      const [toast] = chatToasts.current();
+      expect(toast!.message).toBe(
         'Couldn\'t ask "Main chat". The agent is waiting on something in its terminal. Answer it there and try again.',
       );
-      expect(ask.querySelector(".ask-agent-failure .see-details-text")?.textContent).toBe(
+      expect(toast!.details).toBe(
         'Asking "Main chat":\nHTTP 500\n' +
           "A dialog (a permission prompt) is open in the agent's terminal. Clear it there.",
       );
+      // A refusal the person clears in that chat owes no help, so nothing but asking again is offered.
+      expect(toast!.actions).toEqual([]);
+      expect(toast!.isHelpOwed).toBe(false);
       expect(mocks.openChatPage).not.toHaveBeenCalled();
-      expect(ask.querySelector("button")?.textContent).toBe("Ask an agent to fix this");
+      chatToasts.dismiss(toast!.id);
     });
 
-    it("tells a refused ask at the end of the page, under every button", async () => {
+    it("offers the refused ask as a draft, and a bug report, when the refusal owes help", async () => {
       mocks.chats = [chatSnapshotFixture("chat-main")];
       mocks.mainChatId = "chat-main";
       failed("acct-1", "mngr create exited with code 1");
       mocks.sendMessage.mockRejectedValueOnce(
         Object.assign(new Error("{}"), { code: 500, response: { detail: "mngr message exited 1" } }),
       );
-      const render = mountPanel();
-      const page = mountView(() => render() as m.Children);
 
-      page.querySelector<HTMLButtonElement>(".ask-agent-to-fix")!.click();
+      press(mountAskButton(mountPanel()())!);
       await flushAsync();
-      m.redraw.sync();
 
-      const refusedAsk = page.querySelector(".message-list-create-failed .ask-agent-failure")!;
-      const pageButtons = [...page.querySelectorAll(".message-list-create-failed button")].filter(
-        (button) => !refusedAsk.contains(button),
-      );
-      expect(pageButtons.map((button) => button.textContent)).toContain("Remove this chat");
-      expect(
-        pageButtons.every(
-          (button) => (button.compareDocumentPosition(refusedAsk) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-        ),
-      ).toBe(true);
-      // The refused ask owes help, so the same request can be left as a draft instead.
-      expect(refusedAsk.querySelector(".draft-ask")?.textContent).toBe("Draft it in a chat");
-    });
-
-    it.each([
-      { outcome: "sent", error: null, offeredAfter: [] },
-      {
-        outcome: "refused",
-        error: Object.assign(new Error("{}"), { code: 500, response: { detail: "mngr message exited 1" } }),
-        offeredAfter: ["Draft it in a chat"],
-      },
-    ])("lets no way out be pressed while an ask is pending, and every one again once it is $outcome", async (ask) => {
-      mocks.chats = [chatSnapshotFixture("chat-main")];
-      mocks.mainChatId = "chat-main";
-      failed("acct-1", "mngr create exited with code 1");
-      let settle: () => void = () => undefined;
-      mocks.sendMessage.mockImplementationOnce(
-        () =>
-          new Promise<string>((resolve, reject) => {
-            settle = () => (ask.error === null ? resolve("ok") : reject(ask.error));
-          }),
-      );
-      const render = mountPanel();
-      const page = mountView(() => render() as m.Children);
-      const buttons = (): [string | null, boolean][] =>
-        [...page.querySelectorAll<HTMLButtonElement>(".message-list-create-failed button")].map((button) => [
-          button.textContent,
-          button.disabled,
-        ]);
-
-      page.querySelector<HTMLButtonElement>(".ask-agent-to-fix")!.click();
-      m.redraw.sync();
-
-      expect(buttons()).toEqual([
-        ["Try again", true],
-        ["Switch provider", true],
-        ["Remove this chat", true],
-        ["Asking an agent…", true],
-      ]);
-
-      settle();
-      await flushAsync();
-      m.redraw.sync();
-
-      expect(buttons()).toEqual([
-        ["Try again", false],
-        ["Switch provider", false],
-        ["Remove this chat", false],
-        ["Ask an agent to fix this", false],
-        ...ask.offeredAfter.map((label): [string, boolean] => [label, false]),
-      ]);
+      const [toast] = chatToasts.current();
+      expect(toast!.isLasting).toBe(true);
+      expect(toast!.isHelpOwed).toBe(true);
+      expect(toast!.isAgentOffered).toBe(false);
+      expect(toast!.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
+      chatToasts.dismiss(toast!.id);
     });
   });
 });
@@ -741,9 +721,9 @@ describe("ChatPanel over a transcript that 404'd", () => {
   it("says a chat the app does not list is no longer here, and offers a new one", () => {
     const tree = mountPanel()();
 
-    expect(renderedText(tree)).toContain("This chat is no longer here.");
+    expect(failureState(tree)?.failure.message).toBe("This chat is no longer here.");
     expect(renderedText(tree)).not.toContain("Claude session");
-    expect(findButton(tree, "message-list-new-chat")).toBeTruthy();
+    expect(pageAction(tree, "Start a new chat")).toBeTruthy();
   });
 
   it("offers to start a listed chat whose agent is stopped and has nothing to show", async () => {
@@ -752,8 +732,8 @@ describe("ChatPanel over a transcript that 404'd", () => {
 
     const tree = render();
 
-    expect(renderedText(tree)).toContain("This chat has nothing to show yet -- its agent isn't running.");
-    click(findButton(tree, "message-list-start-chat"));
+    expect(failureState(tree)?.failure.message).toBe("This chat has nothing to show yet -- its agent isn't running.");
+    click(pageAction(tree, "Start this chat"));
     await flushAsync();
     expect(mocks.startChat).toHaveBeenCalledWith(AGENT_ID);
   });
@@ -784,6 +764,7 @@ describe("ChatPanel over a transcript that 404'd", () => {
 describe("ChatPanel over a seeded chat", () => {
   beforeEach(() => {
     mocks.isConversationNotFound = false;
+    mocks.isHistoryMissing = false;
     mocks.isChatListReceived = true;
     mocks.fetchEvents.mockClear();
     mocks.loadSnapshotWithStream.mockClear();
@@ -882,7 +863,7 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
     mocks.loadState = { phase: "idle", error: null };
   });
 
-  it("says the workspace didn't answer for a load nothing answered, with Refresh", () => {
+  it("draws a load nothing answered as the shared in-page failure state, with Try again", () => {
     mocks.loadState = {
       phase: "error",
       error: describeRequestFailure(Object.assign(new Error("Request timed out"), { code: 0 }), "read"),
@@ -890,10 +871,13 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
 
     const tree = mountPanel()();
 
-    expect(renderedText(findByClass(tree, "message-list-error-text")).trim()).toBe(
-      "The workspace didn't answer. Try again in a moment.",
-    );
-    expect(findButton(tree, "message-list-reload")).toBeTruthy();
+    const state = flatten(tree).find((vnode) => vnode.tag === FailureState);
+    expect(state?.attrs?.failure).toEqual({
+      message: "The workspace didn't answer. Try again in a moment.",
+      details: expect.any(String),
+      isHelpOwed: false,
+    });
+    expect(pageAction(tree, "Try again")).toBeTruthy();
     expect(renderedText(tree)).not.toContain("Error:");
   });
 
@@ -908,11 +892,8 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
 
     const tree = mountPanel()();
 
-    expect(renderedText(findByClass(tree, "message-list-error-text")).trim()).toBe(
-      "This conversation couldn't be loaded. Try again.",
-    );
-    const details = flatten(tree).find((vnode) => vnode.tag === SeeDetails);
-    expect(details?.attrs?.details).toContain("transcript file is unreadable");
+    expect(failureState(tree)?.failure.message).toBe("This conversation couldn't be loaded. Try again.");
+    expect(detailsShown(tree)).toContain("transcript file is unreadable");
   });
 });
 

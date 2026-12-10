@@ -62,7 +62,9 @@ import m from "mithril";
 import { closeProviderChooser, isProviderChooserOpen, openProviderChooser } from "../models/Providers";
 import type { ProviderChooserIntent, UnpickableReason } from "../models/Providers";
 import {
+  ADD_ANOTHER_AI_TITLE,
   MAX_SIGN_IN_PORT_DRAWS,
+  MULTIPLE_SUBSCRIPTIONS_LINE,
   PASTE_STEP_LABEL,
   ProviderChooserModal,
   openReauthTab,
@@ -188,6 +190,34 @@ describe("the provider chooser", () => {
     expect(fromElsewhere.firstElementChild?.classList.contains("modal-overlay")).toBe(true);
   });
 
+  it("is the first run's Add another AI once an account is connected there: the lanes alone, under a word on using several", () => {
+    state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
+    const root = document.createElement("div");
+    m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
+
+    expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe(ADD_ANOTHER_AI_TITLE);
+    expect(root.textContent).toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
+    expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+    // The page lists the accounts, so the dialog does not list them again.
+    expect(root.textContent).not.toContain("Signed in");
+    expect(root.textContent).not.toContain("Anthropic (Claude Code)");
+  });
+
+  it("keeps its own lane list and title with nothing connected on the first run's page, and anywhere else", () => {
+    const firstRunEmpty = document.createElement("div");
+    m.render(firstRunEmpty, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
+    state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
+    const elsewhere = document.createElement("div");
+    m.render(elsewhere, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+
+    for (const root of [firstRunEmpty, elsewhere]) {
+      expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe("Pick your AI provider");
+      expect(root.textContent).not.toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
+      expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+    }
+    expect(elsewhere.textContent).toContain("Signed in");
+  });
+
   it("renders a spinner before the lanes arrive", () => {
     state.loaded = false;
     expect(render()).toContain("Loading providers");
@@ -276,10 +306,10 @@ describe("the provider chooser", () => {
   });
 
   it("renders every lane in one list without throwing", () => {
-    state.lanes = [lane(), PI_KEY_LANE, lane({ id: "google", provider_name: "Google", harness: "antigravity" })];
+    state.lanes = [lane(), PI_KEY_LANE, lane({ id: "google", provider_name: "Gemini", harness: "antigravity" })];
     const text = render();
     expect(text).toContain("Anthropic");
-    expect(text).toContain("Google");
+    expect(text).toContain("Gemini");
     expect(text).toContain("API key");
   });
 
@@ -316,7 +346,7 @@ describe("a provider list that cannot be loaded", () => {
     for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
-  it("offers Try again under the hook the e2e runner presses, and loads the list again", async () => {
+  it("draws the shared in-page failure state, whose Try again loads the list again", async () => {
     state.loaded = false;
     loadLanesAndAccountsWithRetry.mockRejectedValueOnce(new Error("Service Unavailable"));
     const root = document.createElement("div");
@@ -325,8 +355,10 @@ describe("a provider list that cannot be loaded", () => {
     await settled();
     draw();
 
-    const retry = root.querySelector("[data-e2e=retry-providers]");
-    expect(root.textContent).toContain("Could not load providers");
+    const retry = root.querySelector(".provider-load-failed .failure-state-action");
+    expect(root.querySelector(".provider-load-failed .failure-state-message")?.textContent).toBe(
+      "Couldn't load the list of providers. Try again.",
+    );
     expect(retry?.textContent).toBe("Try again");
 
     state.loaded = true;
@@ -335,7 +367,7 @@ describe("a provider list that cannot be loaded", () => {
     draw();
 
     expect(loadLanesAndAccountsWithRetry).toHaveBeenCalledTimes(2);
-    expect(root.querySelector("[data-e2e=retry-providers]")).toBeNull();
+    expect(root.querySelector(".provider-load-failed")).toBeNull();
     expect(root.querySelector("[data-e2e=lane-anthropic]")).not.toBeNull();
   });
 });
@@ -1218,7 +1250,7 @@ describe("a failure on the chooser's screens", () => {
     expect(root.querySelector(".see-details-text")?.textContent).toContain("Internal server error: boom");
     (root.querySelector(".report-bug") as HTMLElement).click();
     expect(shell.posted("shell:report-bug")).toHaveLength(1);
-    (root.querySelector("[data-e2e=retry-providers]") as HTMLButtonElement).click();
+    (root.querySelector(".provider-load-failed .failure-state-action") as HTMLButtonElement).click();
     await settled();
     draw();
     expect(loadLanesAndAccountsWithRetry).toHaveBeenCalledTimes(2);
@@ -1237,22 +1269,6 @@ describe("a failure on the chooser's screens", () => {
     const tryAgain = [...root.querySelectorAll("button")].find((button) => button.textContent === "Try again");
     expect(tryAgain).toBeDefined();
     expect(scrollingBodyOf(root).contains(tryAgain!)).toBe(false);
-  });
-
-  it("keeps the failed provider list's buttons out of the scrolling body too", async () => {
-    state.loaded = false;
-    loadLanesAndAccountsWithRetry.mockRejectedValue(rejection(500, { detail: "a long reason" }));
-    const shell = framePageInShell(true);
-
-    const { root } = await mounted();
-
-    const tryAgain = root.querySelector("[data-e2e=retry-providers]");
-    const reportBug = root.querySelector(".report-bug");
-    expect(tryAgain).not.toBeNull();
-    expect(reportBug).not.toBeNull();
-    expect(scrollingBodyOf(root).contains(tryAgain)).toBe(false);
-    expect(scrollingBodyOf(root).contains(reportBug)).toBe(false);
-    shell.release();
   });
 
   it("says the workspace didn't answer when the provider list got a gateway answer", async () => {

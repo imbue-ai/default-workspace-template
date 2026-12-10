@@ -152,7 +152,7 @@ def test_a_theme_s_rules_leave_the_wrapper_page_as_it_is(
 
     assert unthemed == {
         "background": "rgb(43, 43, 43)",
-        "color": "rgb(221, 221, 221)",
+        "color": "rgb(255, 253, 250)",
         "font": "system-ui, sans-serif",
     }
     assert wrapper.evaluate(_WRAPPER_BODY_STYLE) == unthemed

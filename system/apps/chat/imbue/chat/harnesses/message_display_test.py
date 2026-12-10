@@ -18,14 +18,17 @@ from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
 from imbue.chat.harnesses.message_display import BROWSER_FLEET_TAG
 from imbue.chat.harnesses.message_display import HANDOFF_SUMMARY_COMMAND
+from imbue.chat.harnesses.message_display import RETIRED_BROWSER_FLEET_TAG
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
 from imbue.chat.harnesses.message_display import SecretResolutionVerdict
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_NOTE_TAG
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_OUTCOME_LANDED
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_OUTCOME_NOT_LANDED
 from imbue.chat.harnesses.message_display import classify_user_message
+from imbue.chat.harnesses.message_display import format_cloud_connections_notice
 from imbue.chat.harnesses.message_display import format_secret_resolution_notice
 from imbue.chat.harnesses.message_display import is_non_turn_tail
+from imbue.chat.harnesses.message_display import is_spoken_turn
 from imbue.chat.harnesses.message_display import split_background_task_reports
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 
@@ -43,13 +46,20 @@ def test_stop_hook_feedback_is_a_chip() -> None:
     assert decision.display_label == "Stop hook feedback"
 
 
-def test_browser_fleet_nudge_is_a_chip_with_the_sentinel_stripped() -> None:
+# A transcript keeps the text a nudge was sent with, so one from before the command was renamed
+# still carries the old tag.
+@pytest.mark.parametrize("tag", [BROWSER_FLEET_TAG, RETIRED_BROWSER_FLEET_TAG])
+def test_browser_fleet_nudge_is_a_chip_with_the_sentinel_stripped(tag: str) -> None:
     inner = "Browser foo-1 was handed back to you. Re-run `state foo-1`."
-    decision = classify_user_message(f"<{BROWSER_FLEET_TAG}>{inner}</{BROWSER_FLEET_TAG}>")
+    decision = classify_user_message(f"<{tag}>{inner}</{tag}>")
     assert decision is not None
     assert decision.display is DisplayKind.CHIP
     assert decision.display_label == "Browser fleet"
     assert decision.display_body == inner
+
+
+def test_a_nudge_whose_closing_tag_is_the_other_name_is_not_a_chip() -> None:
+    assert classify_user_message(f"<{BROWSER_FLEET_TAG}>Browser foo-1 is free</{RETIRED_BROWSER_FLEET_TAG}>") is None
 
 
 def test_a_seeded_chats_first_send_shows_the_words_and_hides_the_context_it_carries() -> None:
@@ -67,6 +77,52 @@ def test_a_seeded_chats_first_send_keeps_the_attachment_block_its_bubble_renders
     assert decision is not None
     assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
     assert decision.display_body == "here you go\n\nSee attachment here: ![a](/uploads/1/a.png)"
+
+
+def test_a_request_verdict_that_carried_a_seeds_context_is_still_a_verdict() -> None:
+    """A first send that was a slash command leaves the seed for the next delivery, which can be a notice the
+    desktop sent: the page writes it onto its request's card, never as the user's words."""
+    notice = (
+        "Your cross-workspace permission request was granted (List and read workspaces) for all workspaces. "
+        "(resolution: granted, request_id: 03bf6adc890a41f88b57b8d65cbf89ae)"
+    )
+    decision = classify_user_message(f"{_SEED_BLOCK}\n{notice}")
+    assert decision is not None
+    assert (decision.display, decision.resolution, decision.request_id) == (
+        DisplayKind.PERMISSION_RESOLUTION,
+        "granted",
+        "03bf6adc890a41f88b57b8d65cbf89ae",
+    )
+
+
+def test_a_chip_that_carried_a_seeds_context_shows_only_what_followed_the_context() -> None:
+    decision = classify_user_message(f"{_SEED_BLOCK}\nStop hook feedback:\nlint failed, fix it")
+    assert decision is not None
+    assert (decision.display, decision.display_label) == (DisplayKind.CHIP, "Stop hook feedback")
+    assert decision.display_body == "Stop hook feedback:\nlint failed, fix it"
+
+
+@pytest.mark.parametrize(
+    ("message", "is_spoken"),
+    [
+        ("please rebase onto main", True),
+        ("[from: Alex] can you look at this?", True),
+        (
+            "Your permission request for Linear was granted for account 'a@b.c' with the following permissions: any. "
+            "(resolution: granted, request_id: 9e01822c7a084f82bc6eced85fad4ce1)",
+            False,
+        ),
+        (
+            f"<{BACKGROUND_TASK_REPORT_TAG}>\n<summary>Back up this workspace (finished)</summary>\nExit code: 0\n"
+            f"</{BACKGROUND_TASK_REPORT_TAG}>",
+            False,
+        ),
+        ("<bash-input>ls</bash-input>", False),
+    ],
+    ids=["words", "another-persons-words", "verdict", "background-report", "bash-mode"],
+)
+def test_only_someones_own_words_are_a_spoken_turn(message: str, is_spoken: bool) -> None:
+    assert is_spoken_turn(message) is is_spoken
 
 
 def test_a_context_block_with_nothing_after_it_is_left_to_render_whole() -> None:
@@ -377,6 +433,18 @@ def test_permission_resolution_reads_the_machine_tag_first() -> None:
     assert display is not None
     assert display.display == DisplayKind.PERMISSION_RESOLUTION
     assert display.resolution == "denied"
+    assert display.request_id == "evt-9"
+
+
+def test_the_cloud_connections_notice_is_a_resolution_of_the_request_it_names() -> None:
+    """The chat app's own notice draws no row and marks the card of the request it was offered on, as a verdict of
+    its own rather than a grant or a denial."""
+    notice = format_cloud_connections_notice("OpenAI", "evt-9")
+    assert "cloud MCP connections of their OpenAI account" in notice
+    display = classify_user_message(notice)
+    assert display is not None
+    assert display.display == DisplayKind.PERMISSION_RESOLUTION
+    assert display.resolution == "cloud_connections"
     assert display.request_id == "evt-9"
 
 

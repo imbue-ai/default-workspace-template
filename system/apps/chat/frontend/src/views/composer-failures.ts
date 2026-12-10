@@ -69,17 +69,19 @@ export function describeSendFailure(error: unknown): FailureLines {
 // while it is busy or stopped.
 const DECLINED_COMPACT_KINDS: ReadonlySet<string | null> = new Set(["nothing_to_compact", "compact_unavailable"]);
 
-export const DECLINED_COMPACT_TITLE = "/compact wasn't sent";
-
 /** Whether the server declined to run a /compact: sending it again at once cannot change that, so it is told as a
  *  declined command rather than as a failure. */
 export function isDeclinedCompact(error: unknown): boolean {
   return DECLINED_COMPACT_KINDS.has(describeRequestFailure(error).kind);
 }
 
-/** Why a declined /compact was not run, in the server's words. */
-export function declinedCompactSentence(error: unknown): string {
-  return failureSentence(describeRequestFailure(error)).message;
+/** A declined /compact: that it was not sent, then why, in the server's words. */
+export function declinedCompactLines(error: unknown): FailureLines {
+  return {
+    body: ["/compact wasn't sent.", failureSentence(describeRequestFailure(error)).message],
+    details: null,
+    isHelpOwed: false,
+  };
 }
 
 /** A /compact sent for the user (the transcript's Compact) that was refused or got no answer. */

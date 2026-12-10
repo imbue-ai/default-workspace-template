@@ -8,8 +8,9 @@
  */
 
 import m from "mithril";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { getChatById } from "../models/Chats";
@@ -19,11 +20,10 @@ import { getAccounts } from "../models/Providers";
 import type { ProviderAccount } from "../models/Providers";
 import { startChatOnAccount } from "../shell";
 import { getShellConnection } from "../shellConnection";
-import { raiseNewChatFailure } from "./MessageInput";
+import { toastNewChatFailure } from "../chatToasts";
 import { harnessLabel } from "./harness-labels";
 import { plainFailureLines, plainFailureSentence, shownFailureOfLines } from "./failure-lines";
 import type { FailureLines } from "./failure-lines";
-import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 
 /** The accounts a failed switch may be retried on: any for a handoff, the agent's own harness and lane for a rebind. */
 export function retryableAccounts(chat: ChatSnapshot, handoff: HandoffState): ProviderAccount[] {
@@ -83,41 +83,30 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
       return m(
         "div",
         {
-          class:
-            "handoff-failed-notice mx-auto mb-3 flex w-full max-w-(--width-message-column) flex-col gap-2 " +
-            "rounded-lg border border-danger-border bg-danger-surface p-3",
+          class: `${bannerClass("handoff-failed-notice", "danger", { block: true })} mx-auto mb-3 w-full max-w-(--width-message-column)`,
           role: "alert",
         },
-        [
-          m("p", { class: "handoff-failed-title type-label text-danger" }, title),
+        m("div", { class: "flex flex-col gap-2 py-1" }, [
+          m("p", { class: "handoff-failed-title type-label" }, title),
           m(
             "p",
-            { class: "handoff-failed-reason text-(length:--font-size-helper) text-primary" },
+            { class: "handoff-failed-reason type-caption" },
             handoff.failed_step === "model"
-              ? `${harness} is running, but the model you picked couldn't be set on it.`
-              : `Imbue Studio couldn't start this chat on ${harness}. Try again, or start a new chat.`,
+              ? `${harness} is running, on another model than the one you picked. Try again, or start a new chat instead.`
+              : "Try again, or start a new chat instead.",
           ),
-          m("div", { class: "text-secondary" }, m(SeeDetails, { details: handoff.error })),
+          m("div", { class: "type-caption" }, m(SeeDetails, { details: handoff.error })),
           m("div", { class: "flex flex-wrap items-center gap-2" }, [
-            m(
-              "select",
-              {
-                class: inputClass({ extra: "handoff-retry-account" }),
-                ...partAttrs("select"),
-                "aria-label": "Account to try",
-                value: selectedId,
-                onchange: (event: Event) => {
-                  chosenAccountId = (event.target as HTMLSelectElement).value;
-                },
+            m(Dropdown<string>, {
+              "aria-label": "Account to try",
+              placeholder: "Account to try",
+              extra: "handoff-retry-account",
+              value: selectedId,
+              options: accounts.map((account) => ({ value: account.id, label: account.label })),
+              onSelect: (accountId) => {
+                chosenAccountId = accountId;
               },
-              accounts.map((account) =>
-                m(
-                  "option",
-                  { value: account.id, key: account.id, selected: account.id === selectedId },
-                  account.label,
-                ),
-              ),
-            ),
+            }),
             m(
               Button,
               {
@@ -137,7 +126,7 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
                 readonly: isRetrying,
                 onclick: () => {
                   const startNewChat = (): Promise<void> => startChatOnAccount(chosenAccountId ?? failedTargetId);
-                  startNewChat().catch((error: unknown) => raiseNewChatFailure(chatId, error, startNewChat));
+                  startNewChat().catch((error: unknown) => toastNewChatFailure(error, startNewChat));
                 },
               },
               "Start a new chat instead",
@@ -145,8 +134,12 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
           ]),
           retryError !== null
             ? m("div", { class: "flex flex-col gap-1" }, [
-                m("p", { class: "handoff-retry-error text-sm text-danger" }, plainFailureSentence(retryError)),
-                m("div", { class: "text-secondary" }, m(SeeDetails, { details: retryError.details })),
+                m(
+                  "p",
+                  { class: "handoff-retry-error type-body text-content-danger" },
+                  plainFailureSentence(retryError),
+                ),
+                m("div", { class: "type-caption" }, m(SeeDetails, { details: retryError.details })),
                 retryError.isHelpOwed
                   ? m(
                       "div",
@@ -160,7 +153,7 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
                   : null,
               ])
             : null,
-        ],
+        ]),
       );
     },
   };

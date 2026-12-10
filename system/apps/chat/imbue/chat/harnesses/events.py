@@ -118,3 +118,9 @@ class DisplayKind(StrEnum):
     # reports a harness flushed from its queue into the same turn). The baseline bubble, drawn from
     # ``display_body`` -- the user's own words -- rather than the whole content.
     PROMPT_WITH_CONTEXT = "prompt_with_context"
+
+    @property
+    def is_in_turn(self) -> bool:
+        """Whether a user message of this kind sits inside the turn it arrives in rather than opening one; the
+        frontend's ``KIND_SPEC`` marks the same kinds ``boundary: false``."""
+        return self in (DisplayKind.HIDDEN, DisplayKind.SKILL_EXPANSION, DisplayKind.STATUS)

@@ -592,7 +592,12 @@ def preflight(
     The boot keeps its state and presence folders in a scratch directory of its own:
     the shell resolves its default ones against its working directory, the app's
     folder here, and writes into them as it starts, which would leave files in the
-    tree for the next apply to refuse as uncommitted changes."""
+    tree for the next apply to refuse as uncommitted changes.
+
+    It boots as a preview, the shell's mode for running beside the live one. A shell
+    that is not a preview registers itself as it starts: here that would put the
+    throwaway port in the live registry, and it reads its manifest from the repo
+    root, which this boot does not run from, so the boot would fail."""
     port = find_free_port()
     with tempfile.TemporaryDirectory(prefix="shell-preflight-") as scratch:
         return _preflight_boot(
@@ -602,6 +607,7 @@ def preflight(
                 str(Path(scratch) / "state"),
                 "--presence-dir",
                 str(Path(scratch) / "presence"),
+                "--preview",
             ],
             cwd=repo_root / SYSTEM_INTERFACE_DIR,
             env_overrides={
