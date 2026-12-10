@@ -41,7 +41,7 @@ three things running:
    The gateway, caddy and the relays share one read of the registry: a
    registry that cannot be read or parsed keeps the last good read, and until
    there has been one every address gets "This page isn't available right
-   now. Try again in a moment." (503) with a "Try again" button.
+   now" (503: "Try again in a moment.") with a "Try again" button.
    A registered service whose backend caddy cannot reach (crashed, stopped
    and not yet parked by the shell, released by the shell and not yet bound
    by the app, or timing out: any 5xx caddy raises) gets a separate
@@ -154,17 +154,17 @@ refusal, and logs every denial (never the token) to the service's stderr:
   of this workspace's origins; anything else lands on the shell). Anyone else
   is sent through the broker exactly once more, on a nonce the gateway records
   as the retry, with the "Continue as" step already confirmed. If that retry
-  fails too, the visitor sees **"Sign-in link expired"** (403: "This sign-in
-  link was already used or has expired. Open the workspace link again.") --
-  never a redirect loop. Nonces stay single-use throughout.
+  fails too, the visitor sees **"Sign-in link expired"** (403: "It may
+  already have been used. Open the workspace link again.") -- never a
+  redirect loop. Nonces stay single-use throughout.
 - A missing or malformed grants file is **"Sharing is misconfigured"** (503),
   telling the visitor the owner must fix the workspace's sharing settings.
   `/_auth/verify` answers the same way for a non-owner mid-session; the owner
   is never grant-checked, so they still get in.
-- A verified account with no grant is **"Not shared with you"** (403: "This
-  page hasn't been shared with your account (name@example.com). Ask the
-  person who shared it to give you access, then reload this page.", naming the
-  signed-in account's email). So is one whose only grants are
+- A verified account with no grant is **"Not shared with you"** (403:
+  "You're signed in as name@example.com. Ask the person who shared this page
+  to give you access, then reload it.", naming the signed-in account's
+  email). So is one whose only grants are
   per-service grants on internal apps (see "Grants") or on apps not
   registered, since those admit it nowhere, and, on any later request, a
   session with no grant for the app it is opening. The page has a Reload
@@ -182,13 +182,12 @@ refusal, and logs every denial (never the token) to the service's stderr:
   a browser posts the form from an app's origin with `Origin: null`.
 - A request from another site that the Origin policy refuses (a cross-site
   form post, say) is **"This page can't be opened from another site"** (403:
-  "For your security, this workspace doesn't accept requests sent from other
-  websites. Open the page directly instead."), with an "Open this page" button
-  that loads the same address with a plain GET.
+  "This is for your security. Open the page directly instead."), with an
+  "Open this page" button that loads the same address with a plain GET.
 - An address that is not one of this workspace's origins (an old or mistyped
   link, an app whose registration was removed) is **"Nothing shared here"**
-  (403: "Nothing is shared at this address right now. Check the link with the
-  person who sent it."), before any session check.
+  (403: "Check the link with the person who sent it."), before any session
+  check.
 
 ## When the stack cannot come up
 
