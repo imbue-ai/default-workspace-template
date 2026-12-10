@@ -4994,9 +4994,9 @@ def test_the_launcher_opens_the_onboarding_checklist_at_the_bottom_left(tmp_path
 def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list_as_the_drag_ends(
     tmp_path: Path, page: Page
 ) -> None:
-    """The checklist's page says its height once, and the desktop fits nothing during a drag. A height said while
-    the window's right edge is dragged in, as a label wraps onto a second line, is applied when the drag ends, so
-    the window still shows the whole list."""
+    """A window under a drag is drawn as the drag has it. A height the checklist's page says while the window's
+    right edge is dragged in, as a label wraps onto a second line, is drawn once the drag ends, so the window still
+    shows the whole list."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         checklist_id = _open_the_checklist_from_the_launcher(page, server)
@@ -5267,8 +5267,8 @@ def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour
         expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
 
 
-# How long the checklist is watched, once its page has loaded again, for a fit that must not come: the page says its
-# size in the frame its list is laid out in, and the desktop fits a window at most 200 ms after its last fit.
+# How long the checklist is watched, once its page has loaded again, for a change of height that must not come: the
+# page says its size in the frame its list is laid out in, and the desktop draws a size on its next redraw.
 _REFIT_WATCH_MS = 1000
 
 
