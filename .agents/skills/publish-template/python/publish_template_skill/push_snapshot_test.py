@@ -18,6 +18,7 @@ from publish_template_skill.publish_testing import (
     write_finished_template,
 )
 from publish_template_skill.push_snapshot import hint_for_push_failure
+from publish_template_skill.snapshot_ledger import LEDGER_PATH, write_starter
 
 _SCRIPT = Path(__file__).resolve().parent / "push_snapshot.py"
 _GATEWAY = "http://gateway.invalid"
@@ -51,6 +52,7 @@ class _Publish:
         git(self.worktree, "commit", "-qm", "raw assembly")
         self.intermediate = git(self.worktree, "rev-parse", "HEAD")
         (self.worktree / "system/apps/demo/config.py").write_text("CHANNEL = None\n")
+        write_starter(self.worktree)
         write_finished_template(self.worktree, "[Open](https://github.com/octo/demo)\n")
         git(self.worktree, "add", "-A")
         git(self.worktree, "commit", "-qm", "generalize and finish the manifest")
@@ -184,6 +186,24 @@ def test_a_failing_pre_push_gate_stops_the_push(publish: _Publish) -> None:
     assert publish.remote_main() == ""
 
 
+@pytest.mark.parametrize("contents", [None, b"private workspace history\n"])
+def test_missing_or_private_ledger_stops_the_push(
+    publish: _Publish, contents: bytes | None
+) -> None:
+    ledger = publish.worktree / LEDGER_PATH
+    if contents is None:
+        ledger.unlink()
+    else:
+        ledger.write_bytes(contents)
+    git(publish.worktree, "commit", "-qam", "Change the published ledger")
+
+    completed = publish.push()
+
+    assert completed.returncode == 1
+    assert "must hold the empty starter" in completed.stderr
+    assert publish.remote_main() == ""
+
+
 def test_a_parent_that_does_not_resolve_is_refused(publish: _Publish) -> None:
     completed = publish.push(parent="0" * 40)
 
@@ -206,6 +226,37 @@ def test_an_update_fast_forwards_and_tags_the_new_version(publish: _Publish) -> 
     new_tip = publish.remote_main()
     assert git(publish.remote, "rev-parse", f"{new_tip}^") == published_tip
     assert git(publish.remote, "rev-parse", "template/demo/v2^{commit}") == new_tip
+
+
+def test_update_repairs_an_older_published_tip_without_a_ledger(
+    publish: _Publish,
+) -> None:
+    ledger = publish.worktree / LEDGER_PATH
+    starter = ledger.read_bytes()
+    ledger.unlink()
+    git(publish.worktree, "commit", "-qam", "Older template without a ledger")
+    git(publish.worktree, "push", str(publish.remote), "HEAD:refs/heads/main")
+    older_tip = publish.remote_main()
+
+    (publish.worktree / "system/apps/demo/main.py").write_text("x = 2\n")
+    subprocess.run(
+        [sys.executable, str(_SCRIPT.with_name("snapshot_ledger.py")), "."],
+        cwd=publish.worktree,
+        check=True,
+    )
+    git(publish.worktree, "add", "-A")
+    git(publish.worktree, "commit", "-qm", "Update the demo")
+    completed = publish.push(parent=older_tip)
+
+    assert completed.returncode == 0, completed.stderr
+    published = publish.remote_main()
+    assert git(publish.remote, "rev-parse", f"{published}^") == older_tip
+    assert (
+        subprocess.check_output(
+            ["git", "show", f"{published}:{LEDGER_PATH}"], cwd=publish.remote
+        )
+        == starter
+    )
 
 
 def test_a_published_main_that_moved_is_never_overwritten(publish: _Publish) -> None:

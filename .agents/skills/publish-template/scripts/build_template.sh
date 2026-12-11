@@ -10,7 +10,7 @@
 #
 # The dev `create-new-mind-repo` recipe is NOT available in the VM, so this is
 # self-contained. It does the assembly + secret scan + manifest/thumbnail +
-# README rewrite + version-history removal + boot smoke-check + single commit.
+# README rewrite + empty version history + boot smoke-check + single commit.
 # It does NOT create the
 # GitHub repo or push, and it deliberately leaves two things unfinished for the
 # worker to complete before reporting done: the manifest's FILL-IN blocks (real
@@ -293,6 +293,11 @@ if [ ! -f "$SCHEMA_MODULE" ]; then
 fi
 cp "$SCHEMA_MODULE" "$SCAN_TOOLS_DIR/python/"
 
+# The reset can remove the current ledger writer. Capture its empty starter
+# independently of the source workspace's ledger and the selected base.
+PYTHONPATH="$REPO/.agents/skills/update-self/python" python3 -B \
+    "$PACKAGE_DIR/snapshot_ledger.py" "$SCAN_TOOLS_DIR"
+
 # Stage the manifest this publish will OVERRIDE, before the reset removes it.
 # Its identity plus [origin] become the newest lineage entry, and its own
 # lineage carries through ahead of that. Any v1 slug-named manifests are NOT
@@ -410,14 +415,9 @@ stage_snapshot() {
     done
 }
 
-# If the assembled tree is identical to BASE_REF's tree, there is nothing to
-# publish. Compare via git: stage everything, then diff the index tree against
-# BASE_REF's tree. (This runs before the manifest/thumbnail/README writes, which
-# would themselves create a diff.)
+# The generated ledger and manifests cannot make an otherwise empty publish.
 stage_snapshot
-ASSEMBLED_TREE="$(git write-tree)"
-BASE_TREE="$(git rev-parse "${BASE_REF}^{tree}")"
-if [ "$ASSEMBLED_TREE" = "$BASE_TREE" ]; then
+if git diff --cached --quiet "$BASE_REF" -- . ':(exclude)docs/VERSION_HISTORY.md'; then
     echo "build_template.sh: nothing to publish -- the selected apps/features add nothing beyond the base" >&2
     exit 3
 fi
@@ -771,19 +771,15 @@ machine-readable half (recipe, requirements, and the environment it needs
 installed) in [\`${MANIFEST_TOML}\`](${MANIFEST_TOML}).
 README_EOF
 
-# 8.5 remove the version history so it never ships in a template
-
-# docs/VERSION_HISTORY.md is WORKSPACE-only, never part of a template: it records
-# where an agent came from and every template it has published (slugs, repo
-# URLs, source commits). None of that belongs in a published template -- and the
-# template base can carry the shipped starter copy of it -- so drop it from the
-# snapshot entirely. An agent created from this template
-# grows its OWN ledger when it first runs update-self or publishes (update-self
-# and publish-template write the starter on demand if the file is absent), so
-# nothing is lost by omitting it here. `rm -f` is safe whether or not the base
-# tree carried the file. This runs AFTER the no-diff guard so it can never make
-# an empty include set look like it had something to publish.
+# 8.5 give the adopting workspace its own empty version history
+if [ -L docs ]; then
+    echo "build_template.sh: docs must be a directory in the snapshot" >&2
+    exit 1
+fi
+mkdir -p docs
 rm -f docs/VERSION_HISTORY.md
+cp "$SCAN_TOOLS_DIR/docs/VERSION_HISTORY.md" docs/VERSION_HISTORY.md
+git add -f -- docs/VERSION_HISTORY.md
 
 # 9. boot smoke-check WITHOUT side effects, then single commit
 

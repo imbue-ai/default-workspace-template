@@ -17,7 +17,8 @@ In order, and stopping at the first failure with nothing pushed:
      pushed: its intermediate commits hold the pre-cleanup states (a value a
      published-version modification removed, the raw assembly), and only the
      final tree may leave the machine;
-  4. it is pushed to `main` as a fast-forward, never forced. A rejection means
+  4. the commit must carry the canonical empty ledger blob, then it is pushed
+     to `main` as a fast-forward, never forced. A rejection means
      the published `main` moved since the parent was read, and someone else's
      work is there.
 
@@ -42,6 +43,7 @@ from pathlib import Path
 
 from github_sync.repositories import hint_for_push_failure
 
+from publish_template_skill.snapshot_ledger import LEDGER_PATH, STARTER_BYTES
 from publish_template_skill.validate_template import main as validate_template
 
 
@@ -160,6 +162,21 @@ def main(argv: list[str] | None = None) -> int:
         if gate_status != 0:
             raise PushSnapshotError("the pre-push gate failed (see above)")
         snapshot = mint_snapshot(worktree, args.parent, args.message)
+        starter_blob = (
+            subprocess.check_output(
+                ["git", "hash-object", "--stdin"],
+                input=STARTER_BYTES,
+                cwd=worktree,
+            )
+            .decode()
+            .strip()
+        )
+        if _git(worktree, "ls-tree", snapshot, "--", str(LEDGER_PATH)) != (
+            f"100644 blob {starter_blob}\t{LEDGER_PATH}"
+        ):
+            raise PushSnapshotError(
+                f"{LEDGER_PATH} must hold the empty starter in the snapshot"
+            )
         _push(worktree, args.repo, f"{snapshot}:refs/heads/main")
     except PushSnapshotError as e:
         print(f"push_snapshot: {e}", file=sys.stderr)
