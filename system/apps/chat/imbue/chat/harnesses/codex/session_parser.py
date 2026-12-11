@@ -413,7 +413,7 @@ def _turn_error_event(
     """
     tag = _codex_error_tag(payload.get("error"))
     is_auth = tag == _CODEX_UNAUTHORIZED_TAG or is_auth_error_text(detail)
-    api_error_kind = None if is_auth else (_CODEX_ERROR_KINDS.get(str(tag)) or classify_api_error(detail))
+    api_error_kind = None if is_auth else (_CODEX_ERROR_KINDS.get(tag) or classify_api_error(detail))
     return {
         "timestamp": timestamp,
         "type": "assistant_message",
