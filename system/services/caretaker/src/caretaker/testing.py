@@ -20,6 +20,8 @@ from caretaker.quiet_hours import QuietHours
 from caretaker.state import FindingKind
 from chat_background_tasks.markers import MARKER_ROOT_ENV
 from imbue.imbue_common.primitives import NonEmptyStr
+from oom_priority.owners import AGENTS_ROUTE
+from routines.mock_http_server_test import FakeHttpServer
 
 # 03:00 UTC on a Thursday: inside the default quiet hours of a workspace that records no timezone.
 TEST_NOW: Final[datetime] = datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc)
@@ -111,3 +113,11 @@ def stand_in_mngr(directory: Path, listing: list[dict[str, object]] | None) -> d
 def mngr_agent(agent_id: str, name: str, state: str, labels: dict[str, str]) -> dict[str, object]:
     """One agent as ``mngr list --format jsonl`` prints it, as far as the Caretaker reads it."""
     return {"id": agent_id, "name": name, "state": state, "labels": labels}
+
+
+def serve_chat_app(repo_root: Path, http_server: FakeHttpServer, agents: list[dict[str, object]]) -> None:
+    """Register the chat app at ``http_server`` in the workspace's app registry, listing ``agents``."""
+    registry = repo_root / "data" / ".state" / "apps.toml"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
+    http_server.answer("GET", AGENTS_ROUTE, (200, {"agents": agents}))

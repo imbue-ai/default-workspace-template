@@ -43,12 +43,12 @@ from caretaker.state import PassStatus
 from caretaker.testing import TEST_NOW
 from caretaker.testing import make_finding
 from caretaker.testing import mngr_agent
+from caretaker.testing import serve_chat_app
 from caretaker.testing import stand_in_mngr
 from caretaker.testing import write_ticket
 from caretaker.tickets import AgentStanding
 from imbue.imbue_common.primitives import NonEmptyStr
 from oom_priority.app_registry import ENV_APPS_FILE
-from oom_priority.owners import AGENTS_ROUTE
 from oom_priority.testing import chat_app_agent
 from routines.data_types import RoutineRow
 from routines.mock_http_server_test import FakeHttpServer
@@ -508,22 +508,14 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
     # mngr could not observe that agent, so nobody can tell.
     assert _run_cli("in-turn", "unseen").output.strip() == TurnStanding.UNKNOWN
 
-    registry = caretaker_workspace / "data" / ".state" / "apps.toml"
-    registry.parent.mkdir(parents=True, exist_ok=True)
-    registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
-    http_server.answer(
-        "GET",
-        AGENTS_ROUTE,
-        (
-            200,
-            {
-                "agents": [
-                    chat_app_agent("agent-trip", name="trip", state="RUNNING", is_busy=True),
-                    # Waiting on its own worker: busy, but between turns, so its lease is not waited out.
-                    chat_app_agent("agent-inbox", name="inbox", state="WAITING", is_busy=True),
-                ]
-            },
-        ),
+    serve_chat_app(
+        caretaker_workspace,
+        http_server,
+        [
+            chat_app_agent("agent-trip", name="trip", state="RUNNING", is_busy=True),
+            # Waiting on its own worker: busy, but between turns, so its lease is not waited out.
+            chat_app_agent("agent-inbox", name="inbox", state="WAITING", is_busy=True),
+        ],
     )
 
     assert _run_cli("in-turn", "trip").output.strip() == TurnStanding.IN_TURN
