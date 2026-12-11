@@ -54,6 +54,10 @@ from inline_snapshot import snapshot
 from vendor_testing import resolves_into_vendor
 from workspace_bare_scripts import user_packages
 
+# A scan of the whole tree reads every file the user's apps and skills add as well, in a
+# workspace whose disk and CPU other agents share.
+_WHOLE_TREE_TIMEOUT = pytest.mark.timeout(60)
+
 _SUPERVISORD_DIR = REPO_ROOT / "system"
 _MNGR_SETTINGS = REPO_ROOT / ".mngr" / "settings.toml"
 
@@ -288,7 +292,12 @@ def _argv_runs_plain_uv_run(elements: list[ast.expr]) -> bool:
 
 
 def _python_plain_uv_runs(source: str) -> list[tuple[int, str]]:
-    """Every ``(line number, text)`` in Python source whose string or argv literal holds a plain ``uv run``."""
+    """Every ``(line number, text)`` in Python source whose string or argv literal holds a plain ``uv run``.
+
+    Source that never spells ``uv`` holds neither, so it is not parsed.
+    """
+    if "uv" not in source:
+        return []
     found: list[tuple[int, str]] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -476,7 +485,7 @@ def test_a_planted_uv_run_window_is_caught_at_any_depth(tmp_path: Path) -> None:
     ]
 
 
-@pytest.mark.timeout(60)
+@_WHOLE_TREE_TIMEOUT
 def test_no_plain_uv_run_in_agent_facing_files() -> None:
     offenders = [
         f"{relative}: {line.strip()}"
@@ -490,7 +499,7 @@ def test_no_plain_uv_run_in_agent_facing_files() -> None:
     )
 
 
-@pytest.mark.timeout(60)
+@_WHOLE_TREE_TIMEOUT
 def test_every_deliberate_sync_exception_still_matches_a_line() -> None:
     violations = _plain_uv_run_violations()
     stale = [
@@ -539,6 +548,7 @@ def test_the_python_scan_catches_strings_and_argv_and_skips_comparisons() -> Non
     assert [number for number, _ in _python_plain_uv_runs(source)] == [1, 2, 5]
 
 
+@_WHOLE_TREE_TIMEOUT
 def test_scanning_skips_records_and_tests_but_reaches_living_contracts() -> None:
     scanned = {str(path.relative_to(REPO_ROOT)) for path in _scanned_files()}
 
@@ -711,6 +721,7 @@ def _python3_violations(files: list[Path], repo_root: Path) -> list[str]:
     ]
 
 
+@_WHOLE_TREE_TIMEOUT
 def test_python3_invocations_name_bare_entry_points() -> None:
     offenders = _python3_violations(
         _scanned_files(_PYTHON3_SCANNED_SUFFIXES), REPO_ROOT
@@ -789,6 +800,7 @@ def test_a_script_only_an_earlier_release_ships_passes_where_its_cleanup_line_na
     ]
 
 
+@_WHOLE_TREE_TIMEOUT
 def test_uv_run_invocations_name_scripts_that_exist() -> None:
     offenders = [
         f"{path.relative_to(REPO_ROOT)}: uv run {written}"
@@ -1151,6 +1163,7 @@ Never edit this test to let a site through.
 """
 
 
+@_WHOLE_TREE_TIMEOUT
 def test_prevent_sys_path_edits() -> None:
     sites = _import_path_sites(REPO_ROOT)
     assert not _sys_path_editors(sites), (
@@ -1303,10 +1316,12 @@ def _file_relative_path(node: ast.expr, file: Path) -> Path | None:
     return None
 
 
-def _sys_path_insert_targets(source: str, file: Path) -> list[tuple[int, Path | None]]:
+def _sys_path_insert_targets(
+    tree: ast.AST, file: Path
+) -> list[tuple[int, Path | None]]:
     """``(line, directory)`` for each ``sys.path.insert``/``append``; None where it cannot be read."""
     targets: list[tuple[int, Path | None]] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(tree):
         if not (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -1339,9 +1354,12 @@ def _sys_path_edits_outside_the_bare_search_paths(
     offenders: list[str] = []
     for relative in _tracked_python_files(repo_root):
         source = (repo_root / relative).read_text()
+        if not _may_edit_import_path(source):
+            continue
+        tree = ast.parse(source)
         outside = [
             (line, target)
-            for line, target in _sys_path_insert_targets(source, repo_root / relative)
+            for line, target in _sys_path_insert_targets(tree, repo_root / relative)
             if target not in resolved_allowed
         ]
         if not outside:
@@ -1353,7 +1371,7 @@ def _sys_path_edits_outside_the_bare_search_paths(
                 relative,
                 source.splitlines(),
                 [line for line, _ in outside],
-                _statement_spans(ast.parse(source)),
+                _statement_spans(tree),
                 _IMPORT_PATH_MARKER,
             )
             if _lets_an_edit_leave_the_bare_search_paths(site, runs_bare)
@@ -1366,7 +1384,7 @@ def _sys_path_edits_outside_the_bare_search_paths(
     return offenders
 
 
-@pytest.mark.timeout(60)
+@_WHOLE_TREE_TIMEOUT
 def test_sys_path_edits_only_add_a_bare_search_path() -> None:
     offenders = _sys_path_edits_outside_the_bare_search_paths(
         REPO_ROOT, BARE_SEARCH_PATHS
@@ -1469,6 +1487,7 @@ def _path_loading_sites(repo_root: Path) -> list[str]:
     ]
 
 
+@_WHOLE_TREE_TIMEOUT
 def test_prevent_loading_modules_by_file_path() -> None:
     sites = _path_loading_sites(REPO_ROOT)
     assert len(sites) <= snapshot(7), (
@@ -1535,6 +1554,7 @@ def _root_venv_runs_of_user_scripts(
     return found
 
 
+@_WHOLE_TREE_TIMEOUT
 def test_no_one_off_runs_a_user_packages_command_from_the_root_venv() -> None:
     assert _root_venv_runs_of_user_scripts(REPO_ROOT, _scanned_files()) == []
 
@@ -1574,8 +1594,17 @@ class _OwnPrograms(NamedTuple):
     packages: frozenset[str]
     commands: frozenset[str]
 
+    def may_be_named_in(self, source: str) -> bool:
+        """Whether ``source`` holds a literal a launch is read from: a string or f-string part ending
+        in ``.py``, or ``-m`` or a command as a whole string. Source with none of them is not parsed."""
+        words = "|".join(re.escape(word) for word in sorted({"-m", *self.commands}))
+        return re.search(rf"\.py['\"{{]|['\"](?:{words})['\"]", source) is not None
+
 
 def _own_programs(repo_root: Path) -> _OwnPrograms:
+    """The workspace's own runnable modules, packages and console-script commands.
+
+    A module that never spells ``__main__`` has no main guard, so it is not parsed."""
     commands: set[str] = set()
     for relative in _tracked_paths(repo_root, "*pyproject.toml"):
         project = tomllib.loads((repo_root / relative).read_text()).get("project", {})
@@ -1585,6 +1614,7 @@ def _own_programs(repo_root: Path) -> _OwnPrograms:
             relative
             for relative in _tracked_paths(repo_root, "*.py")
             if not is_test_file(Path(relative))
+            and "__main__" in (repo_root / relative).read_text(errors="replace")
             and is_entry_module(repo_root / relative)
         ),
         packages=frozenset(
@@ -1685,7 +1715,9 @@ def _command_word(words: list[object]) -> str | None:
     return command if isinstance(command, str) else None
 
 
-def _names_own_program(node: ast.expr, programs: _OwnPrograms) -> bool:
+def _names_own_program(
+    node: ast.expr, programs: _OwnPrograms, callables: frozenset[str]
+) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return _names_own_script(node.value, programs.scripts, is_path_part=False)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
@@ -1703,9 +1735,12 @@ def _names_own_program(node: ast.expr, programs: _OwnPrograms) -> bool:
         return _names_own_script(
             node.args[0].value, programs.scripts, is_path_part=True
         )
-    # A list or tuple holding another is a record (a route table's row), not a command line.
+    # A list or tuple holding another, or a function or class, is a record (a route or method
+    # table's row), not a command line.
     if isinstance(node, (ast.List, ast.Tuple)) and not any(
-        isinstance(element, (ast.List, ast.Tuple)) for element in node.elts
+        isinstance(element, (ast.List, ast.Tuple, ast.Lambda))
+        or (isinstance(element, ast.Name) and element.id in callables)
+        for element in node.elts
     ):
         words: list[object] = [
             element.value if isinstance(element, ast.Constant) else None
@@ -1746,6 +1781,11 @@ _FILE_ONLY_METHODS = frozenset(
 
 
 def _program_launch_lines(tree: ast.AST, programs: _OwnPrograms) -> list[int]:
+    callables = frozenset(
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    )
     file_only = {
         id(part)
         for node in ast.walk(tree)
@@ -1760,7 +1800,7 @@ def _program_launch_lines(tree: ast.AST, programs: _OwnPrograms) -> list[int]:
             for node in ast.walk(tree)
             if isinstance(node, ast.expr)
             and id(node) not in file_only
-            and _names_own_program(node, programs)
+            and _names_own_program(node, programs, callables)
         }
     )
 
@@ -1778,13 +1818,16 @@ def _launch_sites_in(
     scripts matched: a file naming itself (a usage hint it prints) is not calling other
     workspace code."""
     source = (repo_root / relative).read_text()
+    if not programs.may_be_named_in(source):
+        return []
     tree = ast.parse(source)
     others = programs._replace(scripts=programs.scripts - {relative})
+    flagged = _program_launch_lines(tree, others)
     return _sites(
         relative,
         source.splitlines(),
-        _program_launch_lines(tree, others),
-        _statement_spans(tree),
+        flagged,
+        _statement_spans(tree) if flagged else [],
         _OWN_PROCESS_MARKER,
     )
 
@@ -1815,7 +1858,7 @@ add in your report. Never edit this test to let a site through.
 """
 
 
-@pytest.mark.timeout(60)
+@_WHOLE_TREE_TIMEOUT
 def test_prevent_running_the_workspaces_own_code_as_a_process() -> None:
     sites = _program_launch_sites(REPO_ROOT)
     assert not sites, (
@@ -1863,7 +1906,7 @@ def _marker_problems(repo_root: Path) -> list[str]:
     return problems
 
 
-@pytest.mark.timeout(60)
+@_WHOLE_TREE_TIMEOUT
 def test_every_marker_keeps_a_site_for_a_named_reason() -> None:
     assert _marker_problems(REPO_ROOT) == []
 
@@ -1908,11 +1951,26 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
                 'subprocess.run(["uv", *GLOBAL_OPTIONS, "run", "tool-cmd"])',
                 'subprocess.run(["timeout", "60", "tool-cmd"])',
                 'subprocess.run(["uv", "run", "-p", "3.12", "tool-cmd"])',
+                "def get_tool(): pass",
+                'METHODS = [("tool-cmd", get_tool)]',
+                'HANDLERS = [("tool-cmd", lambda: None)]',
+                'subprocess.run(["tool-cmd", TOOL])',
             ]
         )
     )
     (package / "caller_test.py").write_text(
         'import subprocess, sys\nsubprocess.run([sys.executable, "pkg/tool.py"])\n'
+    )
+    # No literal ending in ``.py``: only the ``-m`` and the command reach the parse.
+    (package / "runner.py").write_text(
+        "import subprocess, sys\n"
+        'subprocess.run(["tool-cmd"])\n'
+        'subprocess.run([sys.executable, "-m", "pkg.tool"])\n'
+    )
+    # The path is an f-string's literal part, so ``.py`` is followed by ``{``, not a quote.
+    (package / "formatted.py").write_text(
+        "import subprocess, sys\n"
+        'subprocess.run([sys.executable, f"pkg/tool.py{SUFFIX}"])\n'
     )
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
@@ -1934,6 +1992,10 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
         "pkg/caller.py:25",
         "pkg/caller.py:26",
         "pkg/caller.py:27",
+        "pkg/caller.py:31",
+        "pkg/formatted.py:2",
+        "pkg/runner.py:2",
+        "pkg/runner.py:3",
     ]
 
 

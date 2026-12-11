@@ -276,14 +276,13 @@ go live by the creation's type as it says, with what a new creation adds:
 - **skill**: after the `uv sync --all-packages --frozen` a skill with a
   `python/` project needs, read and follow
   `references/post-crystallize-migration.md` before declaring crystallize
-  done -- point consumers at the installed skill path, delete the stale runtime
-  dir, pick up any breaking renames the worker introduced, restart any caching
-  service, and close the ticket recorded in
-  `data/.tasks/harden/crystallize-$NAME/ticket_id.txt`. Commit consumer changes
-  as a separate commit.
+  done: it points consumers at the installed skill (an app imports it as
+  `.agents/shared/references/apps/code.md`, "Running a skill", says), adapts
+  them to the worker's renames, and closes the ticket in
+  `data/.tasks/harden/crystallize-$NAME/ticket_id.txt`.
 - **app**: refresh its window so the user sees the merged build, then close
   the ticket.
 - **service**: restart its programs, then close the ticket.
 
-Then tell the user what changed, as `harden-lead.md` ("Telling the user
-what changed") says.
+Read `harden-lead.md` ("Telling the user what changed") before you tell the
+user anything.

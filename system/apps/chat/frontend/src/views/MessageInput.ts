@@ -395,6 +395,13 @@ export function focusComposer(): boolean {
   return true;
 }
 
+/** Put the keyboard in the page's composer when no gesture in the page asked for it (the chat root handing the page
+ *  the keyboard). On a touch device the box is left alone, since focusing it raises a keyboard nobody asked for;
+ *  false then, and when there is no composer to take it. */
+export function focusComposerUnasked(): boolean {
+  return pageDeviceClass() === "desktop" && focusComposer();
+}
+
 /** Hand ``block`` back to ``chatId``'s composer (prepended above any draft), from a sibling view or from outside
  *  the page. An element reference in it is attached as a file first, and only the prompt naming it goes in the
  *  text (``stageElementReferences``). Delivered text comes back without the dictation notes its messages carried:
@@ -2486,6 +2493,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                       "px-1 py-1 type-body text-content focus:outline-none " +
                       "placeholder:text-content-subtlest group-data-stacked/row:col-span-3 group-data-stacked/row:col-start-1 " +
                       "disabled:cursor-not-allowed disabled:opacity-disabled",
+                    // A name of its own, so a screen reader does not call the composer by whatever its placeholder says.
+                    "aria-label": "Message",
                     // A switch off a room holds the message like any switch, so its wording comes first.
                     placeholder:
                       isSwitchInTheWay && handoff !== null

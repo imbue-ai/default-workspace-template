@@ -8,7 +8,9 @@ GitHub repo and points `origin` at it.
 Once enabled, three pieces work together:
 
 1. **The service** (`github-sync run`, supervised as
-   `[program:github-sync]`): a wiring + visibility watchdog. Every 60 seconds
+   `[program:github-sync]`, whose program file is `github-sync.conf` beside
+   this README; the skill copies it into `system/supervisord.conf.d/`): a
+   wiring + visibility watchdog. Every 60 seconds
    it re-applies the git wiring (self-healing a gateway URL whose
    reverse-tunneled port changed across restarts) and periodically re-verifies
    the sync repo is still **private**, mirroring the answer to a status file
