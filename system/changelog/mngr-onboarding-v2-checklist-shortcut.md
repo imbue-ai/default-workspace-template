@@ -1,1 +1,1 @@
-The desktop interface contracts and the apps index describe the onboarding checklist's desktop shortcut and its launcher rank, 12, right after the chat's; the built-in manifest test holds every built-in to seeding its shortcuts.
+The desktop interface contracts and the apps index describe the onboarding checklist's desktop shortcut and its launcher rank, 12, right after the chat's, and the workspace app model's contracts list that rank among the built-ins'; the built-in manifest test holds every built-in to seeding its shortcuts.
