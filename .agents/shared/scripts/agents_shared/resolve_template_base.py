@@ -28,7 +28,7 @@ Usage (cwd = the repo, or pass ``--repo``):
 
 Prints the resolved sha on stdout and exits 0; exits 1 with a message on
 stderr when HEAD's first-parent history has no marker, and 2 when git could
-not read that history at all. Only the 1 means "this repo has no marker", so
+not read HEAD's history at all. Only the 1 means "this repo has no marker", so
 only the 1 may be answered with a caller's own fallback.
 
 To apply either rule to a repo read some other way (such as over SSH), give
@@ -186,8 +186,8 @@ def find_template_base(git: Callable[[Sequence[str]], str]) -> str | None:
     """Return the template base named by the newest marker in force, or None without one.
 
     ``git`` runs ``git`` in the repo with the arguments it is given and returns
-    its output. It is called twice: for HEAD's first-parent history, then for
-    what that history's merges brought in.
+    its output. It is called for HEAD's first-parent history and, when that
+    holds a marker, for what that history's merges brought in.
     """
     line = _parse_log(git(FIRST_PARENT_LOG_ARGS))
     merged_in_log_args = _merged_in_log_args(line)
