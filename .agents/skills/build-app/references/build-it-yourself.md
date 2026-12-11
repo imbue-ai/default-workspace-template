@@ -38,8 +38,9 @@ frame, or open it, while some of it works and some does not.
 A worker's build you took over goes real with `app_build.py go-real`, as
 `leading-the-build.md` (beside this file, "Going real") says. After a
 design-first yes, delete the sketch's two scripts (and its copy of the user's
-data, if it has one) and commit, take the sketch's frame down, then restart the app, check that its page loads cleanly
-on the real routes, and open its window beside the chat:
+data, if it has one) and commit, take the sketch's frame down, then restart
+the app, check that its page loads cleanly on the real routes, and open its
+window beside the chat:
 
 ```bash
 ASSETS=system/apps/<package>/src/<package>/assets
@@ -49,8 +50,8 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart
 ```
 
 - A wrapped server has no sketch's scripts and no frame: leave out all but
-  the last call, and check it without `--loads-cleanly`, which holds a page of the
-  app's own to the routes it calls.
+  the last call, and check it without `--loads-cleanly`, which holds a page
+  of the app's own to the routes it calls.
 - `.agents/shared/references/apps/verify.md` has the last call's other
   forms (an app already on screen is refreshed, not opened), the manual
   checks, and the window commands after a check done another way. Always
