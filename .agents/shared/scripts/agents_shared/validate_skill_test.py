@@ -36,8 +36,7 @@ build-backend = "uv_build"
 """
 )
 
-# The shape skills had before uv's own build backend, which the ones a workspace already
-# built keep.
+# The shape skills had before uv's own build backend.
 _HATCHLING_PYPROJECT = (
     _PROJECT_TABLE
     + """
@@ -195,10 +194,6 @@ def test_a_project_not_named_for_the_skill_is_invalid(tmp_path: Path) -> None:
             ),
             "['src/my_skill_skill']",
         ),
-        (
-            _HATCHLING_PYPROJECT.format(project="my-skill-skill", package="helpers"),
-            "['helpers']",
-        ),
     ],
 )
 def test_a_package_not_named_for_the_skill_is_invalid(
@@ -212,12 +207,15 @@ def test_a_package_not_named_for_the_skill_is_invalid(
     assert "'my_skill_skill'" in error
 
 
-def test_a_skill_built_with_hatchling_is_still_valid(tmp_path: Path) -> None:
+def test_a_skill_built_with_another_backend_is_invalid(tmp_path: Path) -> None:
     skill = _write_skill(tmp_path, "my-skill", include_scripts=True)
     (skill / "python" / "pyproject.toml").write_text(
         _HATCHLING_PYPROJECT.format(project="my-skill-skill", package="my_skill_skill")
     )
-    assert validate_skill.validate(skill) is None
+    error = validate_skill.validate(skill)
+    assert error is not None
+    assert "builds with 'hatchling.build'" in error
+    assert 'build-backend = "uv_build"' in error
 
 
 def test_a_shell_only_scripts_dir_needs_no_python_project(tmp_path: Path) -> None:
