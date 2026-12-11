@@ -2994,7 +2994,9 @@ def test_destroy_leaves_a_worktree_it_must_not_remove(
     work_dir = repo if case == "main checkout" else worktree
     records = [_agent_record(root, "STOPPED", work_dir=str(work_dir))]
     if case == "shared work dir":
-        records.append(_agent_record(f"{root}-reviewer", "WAITING", work_dir=str(worktree)))
+        records.append(
+            _agent_record(f"{root}-reviewer", "WAITING", work_dir=str(worktree))
+        )
     runner = _real_git_runner(repo, _listing(*records))
     if case == "destroy failed":
         runner.respond(("mngr", "destroy", root), _StubResult(returncode=1))

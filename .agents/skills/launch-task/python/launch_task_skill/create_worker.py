@@ -2186,8 +2186,9 @@ def destroy(
     ``launch`` was given a ``--branch`` spec; ``read_worker_branch`` reports
     whichever it is, but only while the agent still exists -- so read it before
     destroying. A worktree a successful ``mngr destroy`` left registered is
-    removed after it (``_remove_worktree_destroy_left``). Every step is best-effort; one outcome line per agent, and ``0``
-    only if every agent was destroyed.
+    removed after it (``_remove_worktree_destroy_left``). Every step is
+    best-effort; one outcome line per agent, and ``0`` only if every agent was
+    destroyed.
     """
     runner = runner or Runner()
     records = _agent_records(runner)
