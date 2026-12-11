@@ -38,6 +38,7 @@ from workspace_update_control.control import (
 from workspace_update_control.dispatcher import (
     UPDATE_PROGRAM_SCHEMA,
     AgentEnvironment,
+    is_same_recurrence,
     pending_dispatched_chat,
     read_json_object,
     run_started_at,
@@ -51,11 +52,13 @@ from workspace_update_control.installed_version import (
 )
 from workspace_update_control.protocol import (
     DISMISSALS_FILE_PATH,
+    DISPATCH_RECURRENCE_ID_FIELD,
     INSTALLED_VERSION_FILE_PATH,
     LAST_DISPATCH_FILE_PATH,
     OUTCOME_ALREADY_ARMED,
     OUTCOME_ARMED,
     RUN_RECORD_PATH,
+    RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
     SKIPPED_TARGET_FILE_PATH,
 )
@@ -72,10 +75,11 @@ _INSTALLED_VERSION_MAX_AGE_SECONDS: Final[float] = 60 * 60
 
 
 class LastDispatch(NamedTuple):
-    """The update chat last created: what it aimed at, and its name."""
+    """The update chat last created: what it aimed at, its name, and the recurrence it started ('' for none)."""
 
     target_ref: str
     chat_agent_name: str
+    recurrence_id: str
 
 
 class ArmingFacts(NamedTuple):
@@ -87,8 +91,9 @@ class ArmingFacts(NamedTuple):
     is_run_in_flight: bool
     # The last run's verdict as the user still sees it: '' once they dismissed it, or when there is none.
     shown_verdict: str
-    # The chat of the run the verdict is of.
+    # The chat of the run the verdict is of, and its recurrence ('' for a run outside a recurring chat).
     run_chat_agent_name: str
+    run_recurrence_id: str
     # The version the user skipped for this workspace; '' when they skipped none.
     skipped_target_ref: str
     last_dispatch: LastDispatch | None
@@ -100,6 +105,15 @@ def _is_version_held_back(facts: ArmingFacts, target_ref: str) -> bool:
     return facts.skipped_target_ref == target_ref or (
         facts.last_dispatch is not None and facts.last_dispatch.target_ref == target_ref
     )
+
+
+def _is_last_dispatchs_run(facts: ArmingFacts, last_dispatch: LastDispatch) -> bool:
+    """Whether the run the verdict is of is the last dispatch's: by their recurrence ids when both have one, else
+    by name."""
+    is_same = is_same_recurrence(facts.run_recurrence_id, last_dispatch.recurrence_id)
+    if is_same is not None:
+        return is_same
+    return last_dispatch.chat_agent_name == facts.run_chat_agent_name
 
 
 def should_auto_arm(
@@ -126,8 +140,7 @@ def should_auto_arm(
     last_dispatch = facts.last_dispatch
     if facts.shown_verdict in _FAILURE_VERDICTS and (
         # A failure the last dispatch did not make says nothing of what it aimed at.
-        last_dispatch is None
-        or last_dispatch.chat_agent_name != facts.run_chat_agent_name
+        last_dispatch is None or not _is_last_dispatchs_run(facts, last_dispatch)
     ):
         return False
     return is_update_offered()
@@ -186,10 +199,12 @@ def read_arming_facts(is_enabled: bool, now: float) -> ArmingFacts:
         or pending_dispatched_chat(run, None, now) is not None,
         shown_verdict=shown_verdict(run, read_json_object(DISMISSALS_FILE_PATH)),
         run_chat_agent_name=str((run or {}).get("chat_agent_name") or ""),
+        run_recurrence_id=str((run or {}).get(RUN_RECORD_RECURRENCE_ID_FIELD) or ""),
         skipped_target_ref=_read_skipped_target_ref(),
         last_dispatch=LastDispatch(
             target_ref=str(dispatch.get("target_ref") or ""),
             chat_agent_name=str(dispatch.get("chat_agent_name") or ""),
+            recurrence_id=str(dispatch.get(DISPATCH_RECURRENCE_ID_FIELD) or ""),
         )
         if dispatch is not None
         else None,
@@ -386,7 +401,10 @@ def tick_self_arming(
     if answer.get("outcome") != OUTCOME_ARMED:
         # Said in the minute the channel's version was read, which comes once an hour, and not in each of the
         # minutes between. A schedule that stands says so itself where it is found.
-        if answer.get("outcome") != OUTCOME_ALREADY_ARMED and is_channel_read_this_minute:
+        if (
+            answer.get("outcome") != OUTCOME_ALREADY_ARMED
+            and is_channel_read_this_minute
+        ):
             write_log_line(
                 "did not arm the update to %s for the workspace itself: %s (%s)"
                 % (target_ref, answer.get("outcome"), answer.get("detail"))

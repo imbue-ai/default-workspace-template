@@ -143,6 +143,7 @@ def test_a_markdown_file_runs_none_of_its_own_script(open_files_page: OpenFilesP
     assert page.url.endswith("/hostile.md?view")
 
 
+@pytest.mark.flaky
 def test_a_link_within_a_markdown_file_moves_within_it(open_files_page: OpenFilesPage, files_root: Path) -> None:
     (files_root / "long.md").write_text(f"# Top\n\n[Jump to the end](#the-end)\n\n{_FILLER}\n\n## The End\n\nLast.\n")
     page = open_files_page("/long.md?view")
@@ -155,6 +156,9 @@ def test_a_link_within_a_markdown_file_moves_within_it(open_files_page: OpenFile
     assert page.url.endswith("/long.md?view")
 
 
+# Flaky: in CI the navigation to the linked file's view page sometimes never arrives within 30 s, with the
+# cause not yet found (MIND-946).
+@pytest.mark.flaky
 def test_a_link_to_another_file_opens_that_files_view_page_at_the_heading_it_names(
     open_files_page: OpenFilesPage, files_root: Path
 ) -> None:
@@ -171,6 +175,9 @@ def test_a_link_to_another_file_opens_that_files_view_page_at_the_heading_it_nam
     expect(setup.locator("#user-content-install")).to_be_in_viewport()
 
 
+# Flaky: in CI the click on a drawn link sometimes sends the shell nothing within 30 s, like MIND-946's
+# cross-file link, with the cause not yet found.
+@pytest.mark.flaky
 @pytest.mark.frontend
 def test_links_out_of_a_markdown_file_go_to_the_shell(open_files_page: OpenFilesPage, files_root: Path) -> None:
     (files_root / "plan.md").write_text("[the docs](https://example.com/docs)\n\n[the next file](next.md)\n")

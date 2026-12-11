@@ -1,0 +1,1 @@
+Test-only: the library's import checks read the installed distributions' metadata once instead of once for each source file. `test_the_librarys_code_imports_only_its_direct_dependencies` ran past its ten seconds in a busy workspace, which failed the template's suites in the minds 0.11.5 staging rehearsal.

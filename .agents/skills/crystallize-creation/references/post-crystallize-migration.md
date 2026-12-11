@@ -40,9 +40,9 @@ crystallized skill path. The standard switch is:
 
 | Old reference                                                  | New reference                                            |
 | -------------------------------------------------------------- | -------------------------------------------------------- |
-| `data/.tasks/fetch-process-show/<slug>/fetch.py`                     | `.agents/skills/<name>/python/<name_with_underscores>_skill/run.py` |
+| `data/.tasks/fetch-process-show/<slug>/fetch.py` in a doc, a routine or a command you run | `uv run --no-sync .agents/skills/<name>/python/<name_with_underscores>_skill/run.py` |
 | `data/.tasks/fetch-process-show/<slug>/sample.json`                  | run the skill with `--output <path>` to regenerate       |
-| Inline import of the fetch script                              | `from <name_with_underscores>_skill.<module> import ...`, with `<name>-skill` added to the consumer's own `pyproject.toml` dependencies (an app runs from its own environment) and `<name>-skill = { workspace = true }` to the root `pyproject.toml`'s `[tool.uv.sources]`, then `uv lock`, or `subprocess.run(["uv", "run", "--no-sync", ".agents/skills/<name>/scripts/run.py", ...])` |
+| The fetch script run or imported from code (an app's route, a service) | `from <name_with_underscores>_skill.<module> import ...`, never the skill run as a process; an app declares the package as `.agents/shared/references/apps/code.md` ("Running a skill") says |
 
 If a consumer has explicit fallback logic (e.g. "use the skill if
 installed, else use the runtime path"), that fallback can stay until

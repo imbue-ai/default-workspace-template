@@ -101,8 +101,9 @@ and rendered-page rules. App specifics:
 
 - A user-built app is a standalone uv project
   (`.agents/shared/references/running-python.md`, "User packages are standalone
-  projects"): the worktree's setup syncs its venv from its own lock (`uv sync
-  --locked` in its directory does it again), and a new dependency is `uv add
+  projects"): your worktree links its venv and leaves it empty, so fill it
+  from the app's own lock once, with `uv sync --locked` in its directory,
+  before anything runs from it; a new dependency is `uv add
   ...` **in its directory**, committing its own `pyproject.toml` and `uv.lock`,
   never the root's. A built-in app is a root workspace member: a fresh worktree
   has no root `.venv`, so run `uv sync --all-packages` once before any `uv run`,
@@ -118,7 +119,7 @@ and rendered-page rules. App specifics:
   run from their own directories):
 
   ```bash
-  (cd system/apps/<package> && uv run --no-sync pytest)   # a user-built app, plus test_<package>_ratchets.py
+  (cd system/apps/<package> && uv sync --locked && uv run --no-sync pytest)   # a user-built app, plus test_<package>_ratchets.py
   uv run --no-sync pytest system/apps/<package>           # a built-in app
   ```
 
@@ -138,11 +139,34 @@ and rendered-page rules. App specifics:
   app's references into the suites that exercise them (a referenced
   skill's tests run when the app's surface moves), along with everything else
   the change reaches.
+- An app that fetches its own data has a fetch entry point inside its
+  package. It is part of the app and of this pass: give it tests, with
+  fixtures for what the source answers. Move it into a skill of its own only
+  when something other than the app needs to run it. It captures all
+  reasonable fields of each record in the calls it already makes, and
+  paginates when the ask needs it, with no extra call just to gather more.
+  When it turns batches of raw records that keep arriving and overlap into a
+  store, build that by following the `data-pipeline-builder` skill, with its
+  modules and their tests in the app's package.
 
 ## Working in isolation
 
 Beyond the live-instance rules in `web-frontend-testing.md`: do not run `workspace-layout
 open` / `refresh` / `list` against the served tree.
+
+To run the app from your own checkout, whatever the app, boot a private
+instance of it from the root of that checkout:
+
+```bash
+PREVIEW=.agents/skills/update-app/python/update_app_skill/preview_app.py
+URL=$(uv run --no-sync $PREVIEW up --app <name> --worktree . --private)
+uv run --no-sync $PREVIEW refresh --app <name>      # after a further edit
+uv run --no-sync $PREVIEW down --app <name>         # when you are finished
+```
+
+It runs over a scratch copy of the app's data, with no window and nothing
+registered, and `up` and `refresh` return once it answers. Never start the
+app's module on a spare port by hand.
 
 ## Stored data that changes shape
 

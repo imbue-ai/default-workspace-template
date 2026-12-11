@@ -31,41 +31,38 @@ import shutil
 import threading
 import uuid
 from collections.abc import Generator
-from collections.abc import Sequence
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
 from typing import Final
 
+from ai_integration import account_index
+from ai_integration.account_index import ACCOUNTS_RELATIVE_PATH
+from ai_integration.account_index import Account
+from ai_integration.account_index import AccountIndex
+from ai_integration.account_index import INDEX_FILENAME
+from ai_integration.account_index import INDEX_VERSION
+from ai_integration.account_index import UnreadableAccountIndexError
+from ai_integration.account_index import choose_default_account
+from ai_integration.account_index import number_accounts
+from ai_integration.account_index import parse_account_index
+from ai_integration.account_index import read_account_index
 from loguru import logger as _loguru_logger
-from pydantic import ValidationError
 
 from imbue.chat.create_defaults import CreateDefaults
 from imbue.chat.create_defaults import create_defaults_path
 from imbue.chat.create_defaults import write_create_defaults
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import LaneNotFoundError
-from imbue.chat.harnesses.lanes import account_label
 from imbue.chat.harnesses.lanes import get_lane
-from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.mngr.utils.file_utils import atomic_write
 
 logger = _loguru_logger
 
-# Bumped when the on-disk shape changes. Code that finds a higher version than it knows
-# should refuse rather than guess -- without this there is no way for an older build (a
-# revert, a rolled-back workspace) to tell "no accounts yet" from "accounts it cannot read".
-# A version-1 index has no `default_account`.
-INDEX_VERSION: Final = 2
-
-_INDEX_FILENAME: Final = "index.json"
 # When the account last finished a sign-in, kept in the account's folder rather than the index so
 # the index's shape (and an older build's reading of it) is unchanged.
 SIGNED_IN_AT_FILENAME: Final = ".signed_in_at"
-_ACCOUNTS_RELATIVE_PATH: Final = (".minds", "accounts")
-
-_ACCOUNTS_ROOT_ENV_VAR: Final = "MINDS_ACCOUNTS_ROOT"
 
 _INDEX_THREAD_LOCK = threading.Lock()
 _LOCK_FILENAME: Final = "index.lock"
@@ -104,43 +101,6 @@ class UnknownAccountError(AccountError):
     """An id names no account in the index: it was signed out (deleted), or never existed."""
 
 
-class Account(FrozenModel):
-    """One signed-in provider account.
-
-    `id` IS the folder name. Deriving it from the lane and a sequence number would put
-    identity back on disk -- and would force a choice, on delete, between renumbering every
-    stored reference and leaving gaps. A random id makes delete "drop the row and remove the
-    folder" and nothing else.
-    """
-
-    id: str
-    # Which (AI provider + harness) pairing this account signs into. Immutable: re-signing
-    # into a folder may change *which* account it holds, never which harness runs it.
-    lane: str
-    # 1-based, per lane, for display only. Never reused -- see `_next_seq`.
-    seq: int
-    # The provider noun shown to the user. Equal to the lane's provider name except on the
-    # bring-your-own-key lane, where it is the key provider the user picked, so two keys
-    # read "OpenRouter (Pi)" and "Groq (Pi)" rather than "API key (Pi)" and "API key (Pi) 2".
-    display: str
-    # What the user renamed this account to, or "" for the provider's own name. Kept separate
-    # from `display` rather than overwriting it: the harness still has to be able to say which
-    # provider a folder actually holds, and a row called "work" no longer could.
-    name: str = ""
-
-
-class AccountIndex(FrozenModel):
-    version: int = INDEX_VERSION
-    accounts: tuple[Account, ...] = ()
-    # The account a new chat uses when none is named and nothing is pinned. Updated on every
-    # chat create.
-    mru: str | None = None
-    # The account pinned as the one a new chat launches on; None falls back to the mru. The
-    # user sets it, and so does the first sign-in of a first run (`commit_account`); no later
-    # sign-in and no launch moves it.
-    default_account: str | None = None
-
-
 def accounts_root(home: Path | None = None) -> Path:
     """Where account folders live. Never under /tmp -- codex refuses a home there.
 
@@ -150,11 +110,8 @@ def accounts_root(home: Path | None = None) -> Path:
     writes into the developer's own store -- which is not a hypothetical, it happened.
     """
     if home is not None:
-        return home.joinpath(*_ACCOUNTS_RELATIVE_PATH)
-    override = os.environ.get(_ACCOUNTS_ROOT_ENV_VAR, "").strip()
-    if override:
-        return Path(override)
-    return Path.home().joinpath(*_ACCOUNTS_RELATIVE_PATH)
+        return home.joinpath(*ACCOUNTS_RELATIVE_PATH)
+    return account_index.accounts_root()
 
 
 def account_dir(account_id: str, home: Path | None = None) -> Path:
@@ -175,49 +132,27 @@ def stamp_signed_in(account_id: str, home: Path | None = None) -> None:
 
 
 def index_path(home: Path | None = None) -> Path:
-    return accounts_root(home) / _INDEX_FILENAME
+    return accounts_root(home) / INDEX_FILENAME
 
 
 def read_index(home: Path | None = None) -> AccountIndex:
-    """Read the index, treating absence as empty and refusing a future version."""
-    path = index_path(home)
-    if not path.exists():
-        return AccountIndex()
+    """Read the index, treating absence as empty and refusing a future version.
+
+    An index that cannot be read whole raises ``AccountError``, the error boot degrades on; any
+    other error would restart the chat forever with no UI from which to remove the account.
+    """
     try:
-        text = path.read_text()
-    except OSError as e:
-        raise AccountError(f"account index at {path} is unreadable: {e}") from e
-    return parse_index(text, path)
+        return read_account_index(accounts_root(home))
+    except UnreadableAccountIndexError as e:
+        raise AccountError(str(e)) from e
 
 
 def parse_index(text: str, path: Path) -> AccountIndex:
-    """Parse the text of the index at ``path``, refusing a future version or a shape this build does not read."""
+    """Parse the text of the index at ``path``, refusing it as ``read_index`` refuses an index it cannot read whole."""
     try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as e:
-        raise AccountError(f"account index at {path} is unreadable: {e}") from e
-    if not isinstance(payload, dict):
-        raise AccountError(f"account index at {path} is not an object: {type(payload).__name__}")
-    version = payload.get("version", 0)
-    # `.get`'s default only covers an ABSENT key, so `{"version": null}` yields None and
-    # `None > int` raises TypeError -- which boot does not catch (it catches AccountError), so
-    # supervisord restarts forever. A string version does the same. Validated before comparing.
-    if not isinstance(version, int) or isinstance(version, bool):
-        raise AccountError(f"account index at {path} has a non-numeric version: {version!r}")
-    if version > INDEX_VERSION:
-        raise AccountError(
-            f"account index at {path} is version {version}, but this build understands "
-            f"{INDEX_VERSION}. Refusing to read it rather than silently dropping accounts."
-        )
-    try:
-        return AccountIndex.model_validate(payload)
-    except ValidationError as e:
-        # `FrozenModel` forbids extra keys, so an index written by a build that added a field
-        # without bumping INDEX_VERSION lands here -- the exact case the version field exists
-        # to catch. Raised as AccountError because that is what boot degrades on; a bare
-        # ValidationError escapes the guard and supervisord restarts forever with no UI, and
-        # therefore no way to delete the offending account.
-        raise AccountError(f"account index at {path} is not readable: {e}") from e
+        return parse_account_index(text, path)
+    except UnreadableAccountIndexError as e:
+        raise AccountError(str(e)) from e
 
 
 def _write_index(index: AccountIndex, home: Path | None = None) -> None:
@@ -246,25 +181,6 @@ def harness_for(account: Account) -> HarnessType | None:
     except LaneNotFoundError:
         logger.warning("Account {} names unknown lane {}", account.id, account.lane)
         return None
-
-
-def choose_default_account(index: AccountIndex) -> Account | None:
-    """The account a launch that names none runs on, or None when no usable account exists.
-
-    The pinned default, else the most recently used account, else the oldest -- which is the
-    same rule the picker shows (`Providers.ts`, `getSelectedAccount`). It matters that the two
-    agree: every launch without an explicit account lands here, and a disagreement means two
-    chats started seconds apart run on different providers with nothing saying so. A pin on a
-    lane this build lacks is skipped rather than refused: the user can still chat, and the
-    picker shows the same fallback.
-    """
-    usable = [a for a in index.accounts if harness_for(a) is not None]
-    if not usable:
-        return None
-    pinned = next((a for a in usable if a.id == index.default_account), None)
-    if pinned is not None:
-        return pinned
-    return next((a for a in usable if a.id == index.mru), usable[0])
 
 
 def create_defaults_for(index: AccountIndex, home: Path | None = None) -> CreateDefaults | None:
@@ -537,44 +453,6 @@ def rename_account(account_id: str, name: str, home: Path | None = None) -> Acco
             raise AccountError(f"no such account: {account_id}")
         _write_index(index.model_copy_update(to_update(index.field_ref().accounts, tuple(rows))), home)
     return renamed
-
-
-class NumberedAccount(FrozenModel):
-    """An account as the picker shows it: numbered among the accounts that read the same, with its harness."""
-
-    account: Account
-    harness: HarnessType
-    # The provider noun, or the user's own name for the account when it has one.
-    display: str
-    # 1-based among the accounts sharing ``display`` and ``harness``, in index order.
-    number: int
-
-    @property
-    def label(self) -> str:
-        return account_label(self.display, self.harness, self.number)
-
-
-def number_accounts(rows: Sequence[Account]) -> list[NumberedAccount]:
-    """Number the accounts the way every surface shows them; an account on a lane this build lacks is left out.
-
-    The stored ``seq`` counts per lane, but a label names a provider and a harness, and those
-    do not line up: two lanes run on pi and can both mint an OpenRouter account, so lane
-    numbering gives two rows reading "OpenRouter (Pi)" with nothing between them, while a lane
-    that offers many providers numbers its only Groq account "Groq 2" because an OpenRouter one
-    came first. A renamed account is numbered under the name the user gave it, since that is
-    what the row reads.
-    """
-    shown: dict[tuple[str, str], int] = {}
-    numbered: list[NumberedAccount] = []
-    for account in rows:
-        harness = harness_for(account)
-        if harness is None:
-            continue
-        display = account.name if account.name != "" else account.display
-        key = (display, harness.value)
-        shown[key] = shown.get(key, 0) + 1
-        numbered.append(NumberedAccount(account=account, harness=harness, display=display, number=shown[key]))
-    return numbered
 
 
 def account_label_for(account_id: str, home: Path | None = None) -> str:

@@ -2,7 +2,9 @@
 
 Read this when you need to change something `scaffold_flask_lib.py` wrote other
 than the app's routes (its dependencies, how its program runs, a credential),
-or when the scaffolder or the app's start fails. `<package>` is the app's name
+or when the scaffolder or the app's start fails. `app_build.py start` runs the
+scaffolder with `--start` and takes its other flags as they are; a design-first
+ask runs the scaffolder itself, as below. `<package>` is the app's name
 with underscores for hyphens.
 
 ## Contents
@@ -35,8 +37,15 @@ generates its supervisord program file.
 
 Required:
 
-- `--name`: the app's name, to step 2's naming rule in SKILL.md. Registering
-  the app also refuses a name that another app, a program in
+- `--name`: the app's name. Kebab-case: lowercase letters and digits with
+  single hyphens, starting with a letter, at most 32 characters. It seeds the
+  hostname label of the app's origin, so it must not start with `host-` or
+  `agent-` (workspace hostname coordinates) or be `localhost`, `auth` or
+  `machine` (the workspace's machine row), nor the first label of a
+  standalone service (`share`, `app`, `owner`, `vm`, `host`, `env`, `agent`,
+  `github`), which would claim that service as its sidecar, nor a name the
+  template uses (`system-interface`, `terminal`, `bootstrap` and the like).
+  Registering the app also refuses a name that another app, a program in
   `system/supervisord.conf` or any `system/supervisord.conf.d/*.conf`, or a
   console script already holds. And the name must not be another app's name
   with a hyphen and more after it, nor may another app's name be this one
