@@ -1203,9 +1203,15 @@ def go_real(
         _report_failed_swap(app_name, repo_root, removal, runner)
         return code
     # With no sketch left to show it, the sketch's copy of the user's data goes too.
-    shutil.rmtree(
-        repo_root / scaffold_flask_lib.sketch_data_path(app_name), ignore_errors=True
-    )
+    sketch_data = repo_root / scaffold_flask_lib.sketch_data_path(app_name)
+    if sketch_data.exists():
+        try:
+            shutil.rmtree(sketch_data)
+        except OSError as exc:
+            sys.stderr.write(
+                f"app build: could not delete the sketch's copy of the user's data ({exc}); "
+                f"delete {sketch_data} by hand.\n"
+            )
     for show in (runner.take_frame_down, runner.open_window):
         code = show(app_name, repo_root)
         if code != 0:
