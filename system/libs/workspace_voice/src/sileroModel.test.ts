@@ -43,6 +43,11 @@ function speechFrames(): Float32Array[] {
 }
 
 describe("the voice detector's model on the speech runtime", () => {
+  it("imports the very onnxruntime-web transformers.js does", () => {
+    const fromTransformers = createRequire(require.resolve("@huggingface/transformers")).resolve("onnxruntime-web");
+    expect(require.resolve("onnxruntime-web")).toBe(fromTransformers);
+  });
+
   it("hears speech as speech and silence as silence, each detector on its own state", async () => {
     const requested: string[] = [];
     const base = assetBase();
