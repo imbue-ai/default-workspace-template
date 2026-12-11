@@ -365,3 +365,11 @@ def test_a_restart_waits_for_each_program_to_start_and_goes_on_past_one_that_did
 
     assert started == [("notes", True), ("notes-indexer", True), ("notes-mailer", True)]
     assert failure == "notes-indexer: supervisord refused startProcess: SPAWN_ERROR: notes-indexer"
+
+
+def test_a_restart_stops_at_a_supervisord_it_cannot_reach(tmp_path: Path) -> None:
+    failure = WorkspaceRuntime(repo_root=tmp_path).restart_programs(["notes", "notes-indexer"])
+
+    assert failure is not None
+    assert failure.startswith("notes: cannot reach supervisord at ")
+    assert "notes-indexer" not in failure

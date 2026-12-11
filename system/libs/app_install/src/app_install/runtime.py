@@ -41,6 +41,7 @@ from github_sync.repositories import make_repository_public
 from github_sync.repositories import set_repository_topics
 from host_backup.cli import has_recent_backup
 from supervisord_client.errors import SupervisorError
+from supervisord_client.errors import SupervisorUnreachableError
 from supervisord_client.rpc import restart_program
 from supervisord_client.rpc import supervisor_socket_path
 from supervisord_client.rpc import update_programs
@@ -274,6 +275,10 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
                 restart_program(
                     program, wait_for_start=True, socket_path=socket_path, timeout=_SUPERVISORD_CALL_TIMEOUT_SECONDS
                 )
+            except SupervisorUnreachableError as e:
+                # The next program would wait on the same supervisord.
+                failures.append(f"{program}: {e}")
+                break
             except SupervisorError as e:
                 failures.append(f"{program}: {e}")
         return "; ".join(failures) if failures else None
