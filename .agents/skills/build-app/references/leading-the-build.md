@@ -91,11 +91,15 @@ failure to act on.
   and says how. Merge nothing. Adjust the sketch to it when it shows there
   (after the user's yes, only your prepared page, leaving the window
   finalizing), and arm the wait again. If the departure is wrong for the
-  user, say so with `amend`.
+  user, say so with `amend`. It is not news for the user: write them nothing
+  for it unless what they see changed.
 - **`spend-estimate`** (a milestone): the real processing is metered, and the
   worker measured it on the sample. Merge nothing. Ask the user at once, as
   one question with the estimate for the use they asked for, even while they
-  are looking at the sketch. Until they answer, the app is held. On their yes,
+  are looking at the sketch. Say what it draws on as the estimate does: money
+  on an API key, or with no key the plan's credit, which is no charge. Ask
+  once, and do not repeat the question while it waits. Until they answer, the
+  app is held. On their yes,
   run the full set yourself once the real app is live, with the fetch command
   the worker's `done` report names, from this checkout: the worker's own
   checkout holds none of the app's data. On a no, `amend` the contract to what
@@ -137,14 +141,15 @@ time: never wire the page there.
    `.agents/shared/references/apps/api-schema.md`. Commit.
 4. Check the joined app on a private copy, as
    `.agents/shared/references/apps/verify.md` ("From a worktree: a private
-   instance") gives, run from the workspace's root with `--worktree
-   data/.tasks/build-app/<name>/side`. Run a check script of your own from
-   the workspace's root too: `uv run` inside the side checkout builds an
-   empty environment there. Load the page and use what the user
-   asked for: it reads its real data and every control does what it says.
-   The copy is of the live app's data, so an app that fetches its data has
-   none of it there yet: check it on what the copy holds, and check its real
-   data after the swap.
+   instance") gives, with `--worktree data/.tasks/build-app/<name>/side`.
+   Unlike a worker's worktree, the side checkout has no environment of its
+   own: run those commands, and any check script of yours, from the
+   workspace's root, never from inside it. Load the page and use what the
+   user asked for: it reads its real data and every control does what it
+   says. The copy is of the live app's data, so an app that fetches its data
+   has none of it there yet: check it on what the copy holds, and check its
+   real data after the swap. To give the copy records, add them through the
+   private instance's own routes, never by writing into the live app's data.
 5. Record the check: `APP_BUILD side --app <name> --checked`. A change to the
    side checkout after it needs the check and this call again.
 
