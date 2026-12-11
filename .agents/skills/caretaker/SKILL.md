@@ -35,8 +35,9 @@ it -- so every run starts from that file, never from memory.
   decide whether to wake you tomorrow, and what you leave unrecorded either
   wakes you again or is lost.
 - **Only what is on disk carries over.** Each run starts with an empty
-  conversation: every run is a new agent in your chat. If you are interrupted, record what is done and stop: a pass
-  left in flight is resumed by the next run.
+  conversation: every run is a new agent in your chat. If you are interrupted,
+  record what is done and stop: a pass left in flight is resumed by the next
+  run.
 - **When the user tells you something in this chat** (their answer, different
   hours, to stop, to start again), read `references/introduction.md`
   ("Recording an answer") before you reply. When they ask you to send the
