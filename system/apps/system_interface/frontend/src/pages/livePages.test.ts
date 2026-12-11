@@ -29,6 +29,7 @@ import {
   SHELL_AGENT_WORKING,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_CONTENT_HEIGHT,
+  SHELL_START_TOUR,
   SHELL_THEME,
   SHELL_START_WITH_TEXT,
 } from "@imbue/workspace-ui/src/app_contract";
@@ -82,15 +83,21 @@ let coachCards: [string, ShellCoachCardPlace][] = [];
 /** What the layers said, each time they said it, of whether any page has an agent working in it. */
 let pagesAgentWorking: boolean[] = [];
 /** What the layers said, each time they said it, of whether any page says the workspace's first conversation is
- *  still following its script, and whether a page's own report brought the answer. */
-let pagesFirstConversation: { isPending: boolean; isSaidByPage: boolean }[] = [];
+ *  still following its script, whether a page's own report brought the answer, and whether any page says that
+ *  conversation asked for the tour. */
+let pagesFirstConversation: { isPending: boolean; isSaidByPage: boolean; isTourAsked: boolean }[] = [];
+/** How many times a page asked the layer to start the tour. */
+let tourStarts = 0;
 const PAGE_OPTIONS: LivePagesOptions = {
   host: "127.0.0.1:8000",
   protocol: "http:",
   showCoachCard: (text, place) => coachCards.push([text, place]),
   notePagesAgentWorking: (isWorking) => pagesAgentWorking.push(isWorking),
-  notePagesFirstConversationPending: (isPending, isSaidByPage) =>
-    pagesFirstConversation.push({ isPending, isSaidByPage }),
+  notePagesFirstConversationPending: (isPending, isSaidByPage, isTourAsked) =>
+    pagesFirstConversation.push({ isPending, isSaidByPage, isTourAsked }),
+  startTour: () => {
+    tourStarts += 1;
+  },
 };
 /** Longer than the schedule the shell posts a raised window's page its focus grants over. */
 const FOCUS_GRANT_SCHEDULE_MS = 2000;
@@ -160,7 +167,8 @@ function lastToldOfPages(): boolean | undefined {
   return pagesAgentWorking[pagesAgentWorking.length - 1];
 }
 
-function lastToldOfFirstConversation(): { isPending: boolean; isSaidByPage: boolean } | undefined {
+function lastToldOfFirstConversation():
+  { isPending: boolean; isSaidByPage: boolean; isTourAsked: boolean } | undefined {
   return pagesFirstConversation[pagesFirstConversation.length - 1];
 }
 
@@ -280,6 +288,7 @@ beforeEach(async () => {
   coachCards = [];
   pagesAgentWorking = [];
   pagesFirstConversation = [];
+  tourStarts = 0;
   layer = new LivePagesLayer(host, store, PAGE_OPTIONS);
   layer.start();
   await store.start(NO_LINK);
@@ -1541,7 +1550,7 @@ describe("the contract", () => {
     store.restoreWindow("win-2");
     layer.reconcile();
     // A layer starts from no page having said anything, which is no page's word.
-    expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false }]);
+    expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false, isTourAsked: false }]);
 
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: true });
     // The same word again changes nothing, and is not passed on.
@@ -1551,10 +1560,22 @@ describe("the contract", () => {
     messageFromPage("win-2", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
 
     expect(pagesFirstConversation.slice(1)).toEqual([
-      { isPending: true, isSaidByPage: true },
-      { isPending: true, isSaidByPage: true },
-      { isPending: true, isSaidByPage: true },
-      { isPending: false, isSaidByPage: true },
+      { isPending: true, isSaidByPage: true, isTourAsked: false },
+      { isPending: true, isSaidByPage: true, isTourAsked: false },
+      { isPending: true, isSaidByPage: true, isTourAsked: false },
+      { isPending: false, isSaidByPage: true, isTourAsked: false },
+    ]);
+  });
+
+  it("passes on a page's first word that the conversation is over, and that word once more after its frame loads again", () => {
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+    load("win-1");
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+
+    expect(pagesFirstConversation.slice(1)).toEqual([
+      { isPending: false, isSaidByPage: true, isTourAsked: false },
+      { isPending: false, isSaidByPage: true, isTourAsked: false },
     ]);
   });
 
@@ -1573,7 +1594,7 @@ describe("the contract", () => {
     await store.closeWindow("win-1");
     layer.reconcile();
 
-    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false, isTourAsked: false });
   });
 
   it("drops it when the page's frame loads again, before greeting the fresh page, which says it again", () => {
@@ -1586,24 +1607,43 @@ describe("the contract", () => {
 
     load("win-1");
 
-    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false, isTourAsked: false });
     expect(toldBeforeGreeting).toEqual([false]);
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: true });
-    expect(lastToldOfFirstConversation()).toEqual({ isPending: true, isSaidByPage: true });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: true, isSaidByPage: true, isTourAsked: false });
   });
 
   it("drops it when the layer stops, and a layer that replaces another starts from no page holding", () => {
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: true });
 
     new LivePagesLayer(document.createElement("div"), store, PAGE_OPTIONS).start();
-    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false, isTourAsked: false });
 
     pagesFirstConversation = [];
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
     // The replaced layer no longer hears its pages.
     expect(pagesFirstConversation).toEqual([]);
     layer.stop();
-    expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false }]);
+    expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false, isTourAsked: false }]);
+  });
+
+  it("passes on that a page's first conversation asked for the tour, until that page's word is dropped", () => {
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: true, isTourAsked: true });
+
+    // A page that leaves the flag out (an older one) says the tour was not asked for.
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: true, isTourAsked: false });
+
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true });
+    load("win-1");
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false, isTourAsked: false });
+  });
+
+  it("starts the tour for a page's shell:start-tour", () => {
+    messageFromPage("win-1", { type: SHELL_START_TOUR });
+
+    expect(tourStarts).toBe(1);
   });
 
   function firstWindowRect(): { y: number; height: number } {

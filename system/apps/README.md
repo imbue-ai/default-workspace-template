@@ -26,14 +26,16 @@ Built-in apps:
   ordinary window, where any app opens, from its shortcut or the launcher, or
   when the first conversation's "See what Studio can do" opens it. Served on
   port 8030 by the `getting-started` package.
-- `onboarding_checklist/` - The Onboarding checklist: the four things worth
-  trying in a new workspace on one small page, the done ones checked (read
-  from the `onboarding_activity` library, `system/libs/onboarding_activity/`),
-  each showing where it is when clicked, or for connecting data asking the
-  agent for help. In the launcher, with no desktop
-  shortcut (`seeds_shortcuts = false`); the desktop's tour opens it as it ends,
-  by the message type its manifest registers. Served on port 8070 by the
-  `onboarding-checklist` package; it stores nothing.
+- `onboarding_checklist/` - The Onboarding checklist: the five things worth
+  trying in a new workspace on one small page, the done ones checked and
+  crossed off (read from the `onboarding_activity` library,
+  `system/libs/onboarding_activity/`), each showing where it is when clicked,
+  or for connecting data asking the agent for help, or starting the desktop's
+  tour. In the launcher, with no desktop shortcut (`seeds_shortcuts = false`);
+  the shell opens it on the agent's first work and as the tour ends, by the
+  message type its manifest registers, and its window first shows at the
+  bottom-left of the desktop, where its manifest's `[window]` table says.
+  Served on port 8070 by the `onboarding-checklist` package; it stores nothing.
 - `terminal/` - The terminal (ttyd over the web), including its named
   persistent sessions; a Python package with two entry points: `terminal-app`
   serves the wrapper pages (each frames one session's ttyd page) over the

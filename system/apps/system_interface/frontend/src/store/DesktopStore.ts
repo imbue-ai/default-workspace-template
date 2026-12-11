@@ -202,9 +202,6 @@ export type SwitchCause = "user" | "landing" | "follow";
 // writing the detach itself: the main window's shell writes it as the window leaves, and that save is on its
 // way while the solo shell boots, so a first load that beats it is followed by the broadcast within this.
 const SOLO_HEAL_GRACE_MS = 1000;
-/** How many times the layout is read for a window the shell just showed before the wait for a read of its own is
- *  given up: each further read is one a broadcast's read displaced. */
-const HELD_LAYOUT_READ_ATTEMPTS = 3;
 /** How long the launcher's field keeps asking for a launch no app has taken yet: a workspace that was just started
  *  draws its desktop before every app can take one. */
 export const LAUNCHER_SEND_BUDGET_MS = 60_000;
@@ -554,8 +551,8 @@ export class DesktopStore {
    *  client, and a viewer of the desktop, draws the page at its own backdrop. */
   private readonly contentSizeByWindowId = new Map<string, PixelSize>();
   private readonly chromeHeightByWindowId = new Map<string, number>();
-  /** The fitted windows whose height a person set: drawn at their frame's height until their page's content changes
-   *  or the shell places them afresh. */
+  /** The fitted windows whose height a person set: drawn at their frame's height until their page's content
+   *  changes. */
   private readonly heightsSetByHand = new Set<string>();
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
@@ -2169,37 +2166,19 @@ export class DesktopStore {
     return this.deps.api.relayEmbedderMessage(type, this.deps.clientId, payload, sender);
   }
 
-  /** Send the apps registered for ``type`` a message of the shell's own, and put each window a ``show`` handler
-   *  answered it with at ``frame``: normal, shown, and on top of the stack, with no other window touched. The shell
-   *  names no app: whichever registered the type takes the message. Nothing happens when none did, in a preview
-   *  shell (whose backend refuses the relay), or in a solo shell (which leaves the desktop's arrangement to the
-   *  client's main window). Nobody asked for the page by hand, so a relay that fails is logged and the user is
-   *  told nothing. */
-  async showRegisteredPageAt(type: string, frame: Frame): Promise<void> {
+  /** Send the apps registered for ``type`` a message of the shell's own. The shell puts what a ``show`` handler shows
+   *  for it on this client's screen as it does any window it opens or raises for this client (a new one where its
+   *  app says its windows first open, on top), so this places nothing itself. The shell names no app: whichever
+   *  registered the type takes the message. Nothing happens when none did, in a preview shell (whose backend refuses
+   *  the relay), or in a solo shell (which leaves the desktop's arrangement to the client's main window). Nobody
+   *  asked for the page by hand, so a relay that fails is logged and the user is told nothing. */
+  async showRegisteredPage(type: string): Promise<void> {
     if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
-    let relay: MessageRelay;
     try {
-      relay = await this.relayMessage({ type }, SHELL_SENDER);
+      await this.relayMessage({ type }, SHELL_SENDER);
     } catch (error) {
       console.warn(`[si] could not show the page registered for ${type}`, error);
-      return;
     }
-    for (const delivery of relay.deliveries) {
-      if (delivery.window_id !== null) await this.placeShownWindow(delivery.window_id, frame);
-    }
-  }
-
-  /** Put a window the shell just showed this client at ``frame``. The show wrote the window's placement, so the
-   *  shell's desktops and layout are taken first: a frame set over the layout from before the show would be
-   *  refused as stale when saved, and thrown away by the read the show's broadcast starts. A window the show found
-   *  on another desktop is left as it is placed there. Placed afresh, a window whose app fits it to its page takes
-   *  its page's height again, over a height a person set. */
-  private async placeShownWindow(windowId: string, frame: Frame): Promise<void> {
-    if (findWindow(this.state, windowId) === null) await this.refreshInventory();
-    if (!(await this.readLayoutUntilHeld())) return;
-    if (findWindow(this.state, windowId)?.desktop.id !== this.state.activeDesktopId) return;
-    this.heightsSetByHand.delete(windowId);
-    this.dispatch({ type: "window_frame_set", windowId, frame });
   }
 
   /** The page of a window whose app declares ``fits_content_height`` said how tall its content is, in pixels, at
@@ -2243,19 +2222,6 @@ export class DesktopStore {
       this.chromeHeightByWindowId.delete(windowId);
       this.heightsSetByHand.delete(windowId);
     }
-  }
-
-  /** Read the shell's layout, again while another read that began meanwhile (a broadcast's) has taken its place:
-   *  a read is dropped when a later one began, and what that later one brings would land over a change made in
-   *  between. Answers whether a read made here is the one this window holds. */
-  private async readLayoutUntilHeld(): Promise<boolean> {
-    for (let attempt = 0; attempt < HELD_LAYOUT_READ_ATTEMPTS; attempt += 1) {
-      const read = this.refetchLayout();
-      const sequence = this.layoutFetchSequence;
-      await read;
-      if (sequence === this.layoutFetchSequence) return true;
-    }
-    return false;
   }
 
   /** Open a link where it belongs in this workspace: a file in Files (``open:file``), a local URL on an

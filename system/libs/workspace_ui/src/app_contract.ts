@@ -91,11 +91,18 @@ export const SHELL_OPEN_LINK = "shell:open-link";
  *  shell covers the desktop with that page, and takes the cover down when it stops being owed. */
 export const SHELL_FIRST_RUN_PROVIDER_STEP = "shell:first-run-provider-step";
 
-/** App to shell: whether the workspace's first conversation is still following its script (the chat app's word for
- *  it), sent once the page knows and when that changes. The shell keeps each page's last report and drops it when the
- *  page goes away or loads again, so a page that is greeted says it again; while any page says yes, the shell's
- *  show-around tour neither begins nor resumes by itself. */
+/** App to shell: whether the workspace's first conversation is still following its script, and whether it ended
+ *  asking to see what Studio can do (the chat app's word for both), sent once the page knows and when either
+ *  changes. The shell keeps each page's last report and drops it when the page goes away or loads again, so a page
+ *  that is greeted says it again; while any page says the conversation is under way, the shell shows nothing by
+ *  itself on the agent's work (neither the onboarding checklist nor its show-around tour), and once it is over, a
+ *  conversation that asked to see what Studio can do has the shell run its tour where it would otherwise put the
+ *  checklist on screen. */
 export const SHELL_FIRST_CONVERSATION_STEP = "shell:first-conversation-step";
+
+/** App to shell: run the show-around tour from its first card, whether or not it has run before, as the launcher's
+ *  "Show me around" does. */
+export const SHELL_START_TOUR = "shell:start-tour";
 
 /** App to shell: the height in CSS pixels the page's content needs and the width it measured that height at
  *  (``{height, width}``), sent by ``reportContentHeight`` once greeted and whenever either changes. The shell draws
@@ -293,8 +300,11 @@ export interface ShellConnection {
   agentWorking(isWorking: boolean): void;
   /** Say whether the first run's provider page is still owed to this workspace's owner. */
   firstRunProviderStep(isPending: boolean): void;
-  /** Say whether the workspace's first conversation is still following its script. */
-  firstConversationStep(isPending: boolean): void;
+  /** Say whether the workspace's first conversation is still following its script, and whether it ended asking to
+   *  see what Studio can do. */
+  firstConversationStep(isPending: boolean, isTourAsked: boolean): void;
+  /** Ask the shell to run its show-around tour from the first card. */
+  startTour(): void;
   /** Keep the shell told how tall ``content`` is (``SHELL_CONTENT_HEIGHT``) until the page disconnects, so the page of
    *  a window whose app declares ``fits_content_height`` is drawn as tall as its content, the window's chrome added.
    *  ``content`` holds all of the page's content at its own height: never an element sized to the window, whose
@@ -633,7 +643,9 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     showCoachCard: (text: string, place: ShellCoachCardPlace) => send(SHELL_SHOW_COACH_CARD, { text, ...place }),
     agentWorking: (isWorking: boolean) => send(SHELL_AGENT_WORKING, { isWorking }),
     firstRunProviderStep: (isPending: boolean) => send(SHELL_FIRST_RUN_PROVIDER_STEP, { isPending }),
-    firstConversationStep: (isPending: boolean) => send(SHELL_FIRST_CONVERSATION_STEP, { isPending }),
+    firstConversationStep: (isPending: boolean, isTourAsked: boolean) =>
+      send(SHELL_FIRST_CONVERSATION_STEP, { isPending, isTourAsked }),
+    startTour: () => send(SHELL_START_TOUR, {}),
     reportContentHeight,
     sendMessage: (type: string, fields: Readonly<Record<string, unknown>>) =>
       send(SHELL_MESSAGE, { message: { ...fields, type } }),

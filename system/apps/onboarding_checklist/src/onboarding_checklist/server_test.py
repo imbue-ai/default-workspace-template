@@ -74,16 +74,17 @@ def test_health_reports_a_built_page(client: FlaskClient) -> None:
     assert client.get("/api/health").get_json() == {"status": "ok", "is_frontend_built": True}
 
 
-def test_the_items_route_answers_the_four_items_in_order_none_done_on_a_new_workspace(client: FlaskClient) -> None:
+def test_the_items_route_answers_the_five_items_in_order_none_done_on_a_new_workspace(client: FlaskClient) -> None:
     response = client.get("/api/items")
 
     assert response.status_code == 200
     assert response.get_json() == {
         "items": [
-            {"id": "new_chat", "label": "Work in parallel by starting a new chat", "is_done": False},
-            {"id": "phone_access", "label": "Access Studio from your phone", "is_done": False},
+            {"id": "tour", "label": "Take a quick tour", "is_done": False},
             {"id": "build_app", "label": "Build an app", "is_done": False},
-            {"id": "connect_data", "label": "Connect some data", "is_done": False},
+            {"id": "connect_data", "label": "Connect your data", "is_done": False},
+            {"id": "phone_access", "label": "Access Studio on mobile", "is_done": False},
+            {"id": "new_chat", "label": "Work in parallel", "is_done": False},
         ]
     }
 
@@ -98,10 +99,11 @@ def test_the_items_route_reads_what_is_done_again_on_every_request(
 
     assert done() == ["build_app"]
     mark(Marker.SECOND_CHAT_STARTED, marker_directory)
-    assert done() == ["new_chat", "build_app"]
+    assert done() == ["build_app", "new_chat"]
     mark(Marker.PHONE_LAYOUT_USED, marker_directory)
     mark(Marker.PERMISSION_REQUEST_FILED, marker_directory)
-    assert done() == ["new_chat", "phone_access", "build_app", "connect_data"]
+    mark(Marker.TOUR_FINISHED, marker_directory)
+    assert done() == ["tour", "build_app", "connect_data", "phone_access", "new_chat"]
 
 
 def test_the_items_route_answers_an_item_whose_marker_cannot_be_read_as_not_done(
@@ -113,7 +115,7 @@ def test_the_items_route_answers_an_item_whose_marker_cannot_be_read_as_not_done
     response = _client(static_directory, not_a_directory).get("/api/items")
 
     assert response.status_code == 200
-    assert [item["is_done"] for item in response.get_json()["items"]] == [False, False, False, False]
+    assert [item["is_done"] for item in response.get_json()["items"]] == [False, False, False, False, False]
 
 
 def test_the_items_route_answers_a_visitor_as_it_answers_the_owner(client: FlaskClient) -> None:
@@ -122,7 +124,7 @@ def test_the_items_route_answers_a_visitor_as_it_answers_the_owner(client: Flask
     response = client.get("/api/items", headers={"X-Imbue-Identity": visitor})
 
     assert response.status_code == 200
-    assert len(response.get_json()["items"]) == 4
+    assert len(response.get_json()["items"]) == 5
 
 
 def test_the_contract_module_is_served_from_this_origin_once_the_shell_has_built_it(

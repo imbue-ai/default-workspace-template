@@ -23,22 +23,56 @@ def test_a_new_workspaces_tour_record_defaults_to_unseen_and_round_trips(tmp_pat
     (tmp_path / OFFER_TOUR_FILENAME).touch()
     store = TourStore(state_directory=tmp_path)
     assert store.read() == UNSEEN_TOUR
-    store.write(TourProgress(is_seen=True, resume_index=4))
-    assert store.read() == TourProgress(is_seen=True, resume_index=4)
+    store.write(TourProgress(is_seen=True, resume_card_id="connect"))
+    assert store.read() == TourProgress(is_seen=True, resume_card_id="connect")
     assert json.loads((tmp_path / TOUR_FILENAME).read_text()) == {
         "version": 1,
         "is_seen": True,
-        "resume_index": 4,
+        "resume_card_id": "connect",
         "is_finished": False,
+        "is_checklist_offered": True,
     }
-    store.write(TourProgress(is_seen=True, resume_index=None))
-    assert store.read() == TourProgress(is_seen=True, resume_index=None)
+    store.write(TourProgress(is_seen=True, resume_card_id=None))
+    assert store.read() == TourProgress(is_seen=True, resume_card_id=None)
 
 
-def test_a_record_written_before_the_resume_index_reads_with_nothing_to_resume(tmp_path: Path) -> None:
+def test_a_record_written_before_the_resume_card_reads_with_nothing_to_resume(tmp_path: Path) -> None:
     store = TourStore(state_directory=tmp_path)
     (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True}))
-    assert store.read() == TourProgress(is_seen=True, resume_index=None)
+    assert store.read() == TourProgress(is_seen=True, resume_card_id=None)
+
+
+@pytest.mark.parametrize(
+    ("resume_index", "resume_card_id"),
+    [
+        (0, "intro"),
+        # The chat window's card, since dropped, resumes at the card after it, as does that card's own position.
+        (3, "apps"),
+        (4, "apps"),
+        (5, "connect"),
+        (12, "done"),
+        (13, None),
+        (None, None),
+    ],
+)
+def test_a_record_that_says_where_to_resume_by_position_resumes_at_the_card_that_position_held(
+    tmp_path: Path, resume_index: int | None, resume_card_id: str | None
+) -> None:
+    store = TourStore(state_directory=tmp_path)
+    (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_index": resume_index}))
+
+    assert store.read() == TourProgress(is_seen=True, resume_card_id=resume_card_id)
+
+
+def test_a_record_that_names_its_card_resumes_there_whatever_position_it_also_holds(tmp_path: Path) -> None:
+    store = TourStore(state_directory=tmp_path)
+    (tmp_path / TOUR_FILENAME).write_text(
+        json.dumps({"version": 1, "is_seen": True, "resume_card_id": "share", "resume_index": 0})
+    )
+
+    assert store.read() == TourProgress(is_seen=True, resume_card_id="share")
+    store.write(store.read())
+    assert "resume_index" not in json.loads((tmp_path / TOUR_FILENAME).read_text())
 
 
 def test_a_workspace_not_marked_new_reads_as_having_seen_the_tour_unless_a_record_says_otherwise(
@@ -48,8 +82,8 @@ def test_a_workspace_not_marked_new_reads_as_having_seen_the_tour_unless_a_recor
     assert store.read() == UNOFFERED_TOUR
     (tmp_path / TOUR_FILENAME).write_text("{not json")
     assert store.read() == UNOFFERED_TOUR
-    # A stored record wins over the default, even one that asks for the tour again.
-    store.write(TourProgress(is_seen=False, resume_index=None))
+    # A stored record wins over the default, even one that asks for the checklist and the tour again.
+    store.write(UNSEEN_TOUR)
     assert store.read() == UNSEEN_TOUR
 
 
@@ -64,33 +98,55 @@ def test_an_unreadable_or_foreign_tour_record_reads_as_unseen_in_a_new_workspace
     assert store.read() == UNSEEN_TOUR
     (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_index": -1}))
     assert store.read() == UNSEEN_TOUR
+    (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_card_id": ""}))
+    assert store.read() == UNSEEN_TOUR
+
+
+def test_a_new_workspace_has_the_checklist_still_to_offer_and_records_that_it_was(tmp_path: Path) -> None:
+    (tmp_path / OFFER_TOUR_FILENAME).touch()
+    store = TourStore(state_directory=tmp_path)
+    assert not store.read().is_checklist_offered
+
+    store.write(TourProgress(is_seen=False, resume_card_id=None, is_checklist_offered=True))
+
+    assert store.read() == TourProgress(is_seen=False, resume_card_id=None, is_checklist_offered=True)
+    assert json.loads((tmp_path / TOUR_FILENAME).read_text())["is_checklist_offered"] is True
+
+
+def test_a_record_written_before_the_checklist_flag_reads_as_offered(tmp_path: Path) -> None:
+    (tmp_path / OFFER_TOUR_FILENAME).touch()
+    store = TourStore(state_directory=tmp_path)
+    (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_card_id": "intro"}))
+
+    assert store.read().is_checklist_offered
+    assert UNOFFERED_TOUR.is_checklist_offered
 
 
 def test_a_record_written_before_the_finished_flag_reads_as_not_finished(tmp_path: Path) -> None:
     store = TourStore(state_directory=tmp_path)
-    (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_index": None}))
-    assert store.read() == TourProgress(is_seen=True, resume_index=None, is_finished=False)
+    (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_card_id": None}))
+    assert store.read() == TourProgress(is_seen=True, resume_card_id=None, is_finished=False)
     assert not UNSEEN_TOUR.is_finished and not UNOFFERED_TOUR.is_finished
 
 
 def test_a_finished_record_round_trips_and_sets_the_marker_on_every_such_write(tmp_path: Path) -> None:
     store = TourStore(state_directory=tmp_path)
 
-    store.write(TourProgress(is_seen=True, resume_index=2))
-    store.write(TourProgress(is_seen=True, resume_index=None))
+    store.write(TourProgress(is_seen=True, resume_card_id="workspace"))
+    store.write(TourProgress(is_seen=True, resume_card_id=None))
 
     # Seen, and even seen with nothing to resume, is not finished until the page says so.
     assert not is_marked(Marker.TOUR_FINISHED)
 
-    store.write(TourProgress(is_seen=True, resume_index=None, is_finished=True))
+    store.write(TourProgress(is_seen=True, resume_card_id=None, is_finished=True))
 
-    assert store.read() == TourProgress(is_seen=True, resume_index=None, is_finished=True)
+    assert store.read() == TourProgress(is_seen=True, resume_card_id=None, is_finished=True)
     assert json.loads((tmp_path / TOUR_FILENAME).read_text())["is_finished"] is True
     assert is_marked(Marker.TOUR_FINISHED)
     long_ago = time.time() - 3600
     os.utime(Path(os.environ[MARKER_DIR_ENV]) / Marker.TOUR_FINISHED.value, (long_ago, long_ago))
 
-    store.write(TourProgress(is_seen=True, resume_index=None, is_finished=True))
+    store.write(TourProgress(is_seen=True, resume_card_id=None, is_finished=True))
 
     marked_again_at = marked_at(Marker.TOUR_FINISHED)
     assert marked_again_at is not None and marked_again_at.timestamp() > long_ago + 1800
@@ -98,9 +154,9 @@ def test_a_finished_record_round_trips_and_sets_the_marker_on_every_such_write(t
 
 def test_the_marker_outlives_a_record_that_asks_for_the_tour_again(tmp_path: Path) -> None:
     store = TourStore(state_directory=tmp_path)
-    store.write(TourProgress(is_seen=True, resume_index=None, is_finished=True))
+    store.write(TourProgress(is_seen=True, resume_card_id=None, is_finished=True))
 
-    store.write(TourProgress(is_seen=False, resume_index=None))
+    store.write(UNSEEN_TOUR)
 
     assert store.read() == UNSEEN_TOUR
     assert is_marked(Marker.TOUR_FINISHED)
@@ -115,6 +171,6 @@ def test_a_marker_that_cannot_be_written_does_not_fail_the_write(
     monkeypatch.setenv(MARKER_DIR_ENV, str(blocked))
     store = TourStore(state_directory=tmp_path / "state")
 
-    store.write(TourProgress(is_seen=True, resume_index=None, is_finished=True))
+    store.write(TourProgress(is_seen=True, resume_card_id=None, is_finished=True))
 
-    assert store.read() == TourProgress(is_seen=True, resume_index=None, is_finished=True)
+    assert store.read() == TourProgress(is_seen=True, resume_card_id=None, is_finished=True)

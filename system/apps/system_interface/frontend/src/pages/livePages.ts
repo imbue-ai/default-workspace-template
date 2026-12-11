@@ -57,6 +57,7 @@ import {
   SHELL_SHOW_COACH_CARD,
   SHELL_KEYBINDINGS_CHANGED,
   SHELL_THEME,
+  SHELL_START_TOUR,
   SHELL_START_WITH_TEXT,
   coachCardPlaceOf,
 } from "@imbue/workspace-ui/src/app_contract";
@@ -197,9 +198,10 @@ interface LivePage {
   greetedIsViewing: boolean;
   /** Whether the page's last ``shell:agent-working`` since its load said an agent is working in it. */
   isAgentWorking: boolean;
-  /** Whether the page's last ``shell:first-conversation-step`` since its load said the workspace's first
-   *  conversation is still following its script. */
-  isFirstConversationPending: boolean;
+  /** The page's last ``shell:first-conversation-step`` since its load: whether the workspace's first conversation
+   *  is still following its script, and whether that conversation asked for the tour. Null while it has said none,
+   *  which is not the same as saying the conversation is over. */
+  firstConversationStep: { readonly isPending: boolean; readonly isTourAsked: boolean } | null;
   lastSentVisibility: boolean | null;
   /** Whether the page is hidden because its app is stopped; it reloads once the app runs again. */
   isHeldForStop: boolean;
@@ -237,9 +239,16 @@ export interface LivePagesOptions {
    *  page's report changes, when a page that said so loads again or goes away, and when the layer starts or stops. */
   readonly notePagesAgentWorking: (isWorking: boolean) => void;
   /** Told whether the last ``shell:first-conversation-step`` of any page the layer holds says the workspace's first
-   *  conversation is still following its script, at the same moments. ``isSaidByPage`` is whether a page's own
-   *  report brought the answer, rather than a report dropped with its page. */
-  readonly notePagesFirstConversationPending: (isPending: boolean, isSaidByPage: boolean) => void;
+   *  conversation is still following its script, and whether any says it asked for the tour, at the same moments.
+   *  ``isSaidByPage`` is whether a page's own report brought the answer, rather than a report dropped with its
+   *  page. */
+  readonly notePagesFirstConversationPending: (
+    isPending: boolean,
+    isSaidByPage: boolean,
+    isTourAsked: boolean,
+  ) => void;
+  /** Starts the show-around tour from its first card (``shell:start-tour``). */
+  readonly startTour: () => void;
 }
 
 /** The phone's pages: the shown window's, and the ones it keeps beside it. */
@@ -320,6 +329,7 @@ export class LivePagesLayer implements PageDriver {
     setChildFrameMessageHandler(SHELL_FIRST_CONVERSATION_STEP, (frame, payload) =>
       this.takeFirstConversationStep(frame, payload),
     );
+    setChildFrameMessageHandler(SHELL_START_TOUR, (frame) => this.takeStartTour(frame));
     setChildFrameMessageHandler(SHELL_CONTENT_HEIGHT, (frame, payload) => this.takeContentHeight(frame, payload));
     // The newest layer takes these seats too: whatever the pages of a layer it replaces said went with them.
     this.tellPagesAgentWorking();
@@ -993,7 +1003,7 @@ export class LivePagesLayer implements PageDriver {
       greetedDesktopId: null,
       greetedIsViewing: false,
       isAgentWorking: false,
-      isFirstConversationPending: false,
+      firstConversationStep: null,
       lastSentVisibility: null,
       isHeldForStop: false,
       isHidden: true,
@@ -1304,28 +1314,44 @@ export class LivePagesLayer implements PageDriver {
     this.options.notePagesAgentWorking([...this.pages.values()].some((page) => page.isAgentWorking));
   }
 
-  /** ``shell:first-conversation-step {isPending}`` from a page: whether the workspace's first conversation is still
-   *  following its script, kept as the page's last word until it loads again or goes away, so a page that is gone
-   *  never holds the tour. The frame has to be one the shell created; a message that carries no boolean is dropped. */
+  /** ``shell:first-conversation-step {isPending, isTourAsked}`` from a page: whether the workspace's first
+   *  conversation is still following its script, and whether it ended asking to see what Studio can do, kept as the
+   *  page's last word until it loads again or goes away, so a page that is gone never holds the checklist or the
+   *  tour back. A page's first word since its load is passed on whatever it says, since the tour waits to hear one;
+   *  the same word again is not. The frame has to be one the shell created; a message whose ``isPending`` is not a
+   *  boolean is dropped, and one with no ``isTourAsked`` (an older page) says the tour was not asked for. */
   private takeFirstConversationStep(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     const isPending = payload.isPending;
-    if (page === undefined || typeof isPending !== "boolean" || page.isFirstConversationPending === isPending) return;
-    page.isFirstConversationPending = isPending;
+    if (page === undefined || typeof isPending !== "boolean") return;
+    const isTourAsked = payload.isTourAsked === true;
+    const said = page.firstConversationStep;
+    if (said !== null && said.isPending === isPending && said.isTourAsked === isTourAsked) return;
+    page.firstConversationStep = { isPending, isTourAsked };
     this.tellPagesFirstConversationPending(true);
   }
 
   private forgetFirstConversationStep(page: LivePage): void {
-    if (!page.isFirstConversationPending) return;
-    page.isFirstConversationPending = false;
+    const said = page.firstConversationStep;
+    page.firstConversationStep = null;
+    if (said === null || (!said.isPending && !said.isTourAsked)) return;
     this.tellPagesFirstConversationPending(false);
   }
 
   private tellPagesFirstConversationPending(isSaidByPage: boolean): void {
+    const steps = [...this.pages.values()].map((page) => page.firstConversationStep);
     this.options.notePagesFirstConversationPending(
-      [...this.pages.values()].some((page) => page.isFirstConversationPending),
+      steps.some((step) => step?.isPending === true),
       isSaidByPage,
+      steps.some((step) => step?.isTourAsked === true),
     );
+  }
+
+  /** ``shell:start-tour`` from a page: the show-around tour starts from its first card. The frame has to be one the
+   *  shell created. */
+  private takeStartTour(frame: HTMLIFrameElement): void {
+    if (this.pageOfFrame(frame) === undefined) return;
+    this.options.startTour();
   }
 
   private noteChromeHeight(windowId: string, contentBox: HostRect): void {

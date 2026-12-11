@@ -15,6 +15,7 @@ import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   SHELL_AGENT_WORKING,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_START_TOUR,
   SHELL_SHOW_COACH_CARD,
 } from "@imbue/workspace-ui/src/app_contract";
 import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
@@ -1657,10 +1658,13 @@ describe("a page's word that the workspace's first conversation is following its
     initEmbedderRelay();
     const heard = vi.spyOn(tour, "noteFirstConversationPending");
     const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
-    for (const isPending of [true, false]) {
+    for (const [isPending, isTourAsked] of [
+      [true, false],
+      [false, true],
+    ]) {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending },
+          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending, isTourAsked },
           source: frame.contentWindow,
           origin: window.location.origin,
         }),
@@ -1668,9 +1672,54 @@ describe("a page's word that the workspace's first conversation is following its
     }
 
     expect(heard.mock.calls).toEqual([
-      [true, true],
-      [false, true],
+      [true, true, false],
+      [false, true, true],
     ]);
+  });
+
+  /** Post win-1's page's ``shell:start-tour`` to the shell. */
+  function askToStartTour(): void {
+    initEmbedderRelay();
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: SHELL_START_TOUR },
+        source: frame.contentWindow,
+        origin: window.location.origin,
+      }),
+    );
+  }
+
+  it("starts the tour for a page's shell:start-tour", () => {
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a page's shell:start-tour in a solo shell, which draws no tour", async () => {
+    unmountViews();
+    await mountApp({ isDetached: true, soloWindowId: "win-1" });
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+
+  it("ignores a page's shell:start-tour in the phone layout, which draws no tour either", () => {
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    store.showOnPhone({ kind: "window", windowId: "win-1" });
+    m.redraw.sync();
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
   });
 });
 

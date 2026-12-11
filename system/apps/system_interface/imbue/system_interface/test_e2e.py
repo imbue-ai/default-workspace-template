@@ -3336,7 +3336,8 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
     chooser, choosing a design changes every open window, and "Design your own..." drafts the design prompt into
     this client's pinned window, which declares a launch path that takes a draft, rather than opening a chat."""
     with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
-        # A new workspace: the bootstrap marked it on its first boot, so the tour may start by itself.
+        # A new workspace: the bootstrap marked it on its first boot, so the onboarding checklist may come up by
+        # itself.
         server.state_dir.mkdir(parents=True, exist_ok=True)
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
         _land(page, server)
@@ -3352,20 +3353,19 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
         _write_agent_events(server.agent_events_path, "RUNNING")
         expect(entry).to_have_attribute("data-mood", "working", timeout=15000)
         expect(entry).to_have_attribute("data-stale", "false")
-        # The agent's first stretch of work starts the show-around tour, whose intro card pops out of the avatar.
-        tour_card = page.locator("[data-tour-card]")
-        expect(tour_card).to_have_attribute("data-tour-card", "intro", timeout=10000)
+        # The agent's first stretch of work has the shell put the onboarding checklist up, not start the tour. No app
+        # here registers the checklist's message, so the workspace only records that it was put up, and no page here
+        # speaks of a first conversation, so the shell first waits out the time it gives one to.
+        wait_for(
+            lambda: _get_json(f"{server.base_url}/api/tour")["is_checklist_offered"] is True,
+            timeout=25.0,
+            poll_interval=0.1,
+            error_message="the shell never recorded that it put the checklist up",
+        )
+        expect(page.locator("[data-tour-card]")).to_have_count(0)
+        assert _get_json(f"{server.base_url}/api/tour")["is_seen"] is False
         _write_agent_events(server.agent_events_path, "STOPPED")
         expect(entry).to_have_attribute("data-mood", "idle", timeout=15000)
-        # The reply interrupts the tour rather than closing it: the card stays until it is left, which leaves the
-        # badge at the launcher, and Got it clears the desktop for the rest.
-        expect(tour_card).to_have_attribute("data-tour-card", "intro")
-        page.locator("[data-tour-exit]").click()
-        expect(page.locator("[data-tour-badge]")).to_be_visible(timeout=5000)
-        page.locator("[data-tour-next]").click()
-        expect(page.locator("[data-tour-badge]")).to_have_count(0)
-        tour = _get_json(f"{server.base_url}/api/tour")
-        assert (tour["is_seen"], tour["resume_index"]) == (True, None)
 
         with _second_client(page, server) as other:
             other_entry = _pinned_entry(other)
