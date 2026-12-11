@@ -305,8 +305,8 @@ def finish_wait(reading: UpdateReading, waited: timedelta, harden_until: datetim
             _problem(
                 _SCHEDULE_KEY,
                 "NOT_STARTED",
-                f"An update was due to start when quiet hours opened, but {int(waited.total_seconds() // 60)} "
-                "minutes later it had not: the update dispatcher may not be running",
+                f"An update was due to start, but after the check waited {int(waited.total_seconds() // 60)} "
+                "minutes it had not: the update dispatcher may not be running",
             ),
         )
     elif reading.standing is UpdateStanding.UNDER_WAY:
