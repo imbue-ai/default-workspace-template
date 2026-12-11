@@ -55,9 +55,9 @@ When the cause is something only the user can do (an expired or missing
 connection, a sign-in, a choice the routine is waiting on), it is `failed`:
 say plainly in the summary what they need to do.
 
-A routine found with fingerprint `SUCCEEDS_WITH_FAILURES` reports success on
-every run while its log says the work failed; the finding quotes those lines
-and names the run's log. Repair it the same way, and check afterwards that a
+A routine found with fingerprint `SUCCEEDS_WITH_FAILURES` keeps reporting
+success while its log says the work failed, run after run; the finding quotes
+those lines and names the run's log. Repair it the same way, and check afterwards that a
 run both succeeds and leaves no such lines. When the command is right to carry
 on past the failure but should not report success, make it exit non-zero.
 
