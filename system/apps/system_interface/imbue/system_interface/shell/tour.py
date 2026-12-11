@@ -91,9 +91,9 @@ class _TourDocument(TourProgress):
     """The whole of ``tour.json``: the progress under a format version."""
 
     version: int = Field(description="The file format version")
-    # Every record written before minds-v0.11.5 holds this key, as null when nothing waited to resume, and a finished
-    # record is never written again. The document forbids unknown keys, so without the field such a record would read
-    # as unusable, and a workspace marked new would offer the checklist and the tour again.
+    # Every record written before minds-v0.11.5 holds this key, as null when nothing waited to resume, and nothing
+    # rewrites a finished record unless the tour is run again. The document forbids unknown keys, so without the field
+    # such a record would read as unusable, and a workspace marked new would offer the checklist and the tour again.
     resume_index: int | None = Field(
         default=None,
         ge=0,
