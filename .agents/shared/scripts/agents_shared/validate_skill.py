@@ -340,7 +340,9 @@ def _built_packages(config: dict[str, Any]) -> list[str]:
     )
     if isinstance(module_names, str):
         module_names = [module_names]
-    return [str(PurePosixPath(module_root, module_name)) for module_name in module_names]
+    return [
+        str(PurePosixPath(module_root, module_name)) for module_name in module_names
+    ]
 
 
 def _validate_python_project(skill_dir: Path, skill_name: str) -> str | None:
@@ -385,7 +387,7 @@ def _validate_python_project(skill_dir: Path, skill_name: str) -> str | None:
     if packages != [expected_package]:
         return (
             f"{pyproject} builds the packages {packages!r}; it must build exactly "
-            f"[{expected_package!r}] (`[tool.uv.build-backend] module-root = \"\"`)"
+            f'[{expected_package!r}] (`[tool.uv.build-backend] module-root = ""`)'
         )
     if not (project_dir / expected_package / "__init__.py").is_file():
         return f"{project_dir / expected_package / '__init__.py'} is missing"

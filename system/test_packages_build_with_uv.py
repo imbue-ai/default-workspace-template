@@ -20,16 +20,15 @@ import tomllib
 from pathlib import Path
 
 from agents_shared import validate_skill
-from app_manifest.records import AppOrigin
-from app_manifest.records import app_directory_prefix
-from app_manifest.records import load_all_records
+from app_manifest.records import AppOrigin, app_directory_prefix, load_all_records
 from workspace_bare_scripts import user_packages
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SETUP_SYSTEM_PATH = _REPO_ROOT / "system" / "scripts" / "setup_system.sh"
 _SCAFFOLD_PATHS = (
-    _REPO_ROOT / ".agents" / "shared" / "scripts" / "agents_shared" / "scaffold_skill.py",
-    _REPO_ROOT / ".agents" / "skills" / "build-app" / "python" / "build_app_skill" / "scaffold_flask_lib.py",
+    _REPO_ROOT / ".agents/shared/scripts/agents_shared/scaffold_skill.py",
+    _REPO_ROOT
+    / ".agents/skills/build-app/python/build_app_skill/scaffold_flask_lib.py",
 )
 _MIGRATION_REFERENCE = ".agents/shared/references/python-packaging-migration.md"
 
@@ -48,7 +47,9 @@ def _uv_versions_a_workspace_runs() -> tuple[str, str]:
     the one a new workspace is built with."""
     root_uv = tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text())["tool"]["uv"]
     required = _REQUIRED_UV_PATTERN.fullmatch(root_uv["required-version"])
-    assert required is not None, "the root required-version is no longer a bare `>=<version>`"
+    assert required is not None, (
+        "the root required-version is no longer a bare `>=<version>`"
+    )
     pinned = _PINNED_UV_PATTERN.search(_SETUP_SYSTEM_PATH.read_text())
     assert pinned is not None, f"no UV_VERSION default in {_SETUP_SYSTEM_PATH}"
     return required.group(1), pinned.group(1)
@@ -76,14 +77,20 @@ def _package_directories() -> list[Path]:
     return directories
 
 
-def _requirement_problem(requirements: list[str], oldest_uv: str, pinned_uv: str) -> str | None:
+def _requirement_problem(
+    requirements: list[str], oldest_uv: str, pinned_uv: str
+) -> str | None:
     """Why some uv a workspace may run would not take ``requirements`` as its own backend, or
     ``None`` when each would."""
     if len(requirements) != 1:
-        return f"requires {requirements!r} where exactly one uv_build requirement belongs"
+        return (
+            f"requires {requirements!r} where exactly one uv_build requirement belongs"
+        )
     bounds = _UV_BUILD_BOUNDS_PATTERN.fullmatch(requirements[0])
     if bounds is None:
-        return f"requires {requirements[0]!r}, not the `uv_build>=<oldest>,<<upper>` shape"
+        return (
+            f"requires {requirements[0]!r}, not the `uv_build>=<oldest>,<<upper>` shape"
+        )
     lowest, upper = bounds.groups()
     left_out = [
         version
@@ -106,16 +113,22 @@ def test_every_package_is_built_by_uv_itself() -> None:
             continue
         where = pyproject.relative_to(_REPO_ROOT)
         if build_system.get("build-backend") != "uv_build":
-            problems.append(f"{where} builds with {build_system.get('build-backend')!r}")
+            problems.append(
+                f"{where} builds with {build_system.get('build-backend')!r}"
+            )
             continue
-        problem = _requirement_problem(build_system.get("requires", []), oldest_uv, pinned_uv)
+        problem = _requirement_problem(
+            build_system.get("requires", []), oldest_uv, pinned_uv
+        )
         if problem is not None:
             problems.append(f"{where} {problem}")
     for scaffold in _SCAFFOLD_PATHS:
         scaffolded = _SCAFFOLDED_REQUIREMENT_PATTERN.findall(scaffold.read_text())
         problem = _requirement_problem(scaffolded, oldest_uv, pinned_uv)
         if problem is not None:
-            problems.append(f"{scaffold.relative_to(_REPO_ROOT)}, in the pyproject.toml it writes, {problem}")
+            problems.append(
+                f"{scaffold.relative_to(_REPO_ROOT)}, in the pyproject.toml it writes, {problem}"
+            )
 
     assert not problems, (
         "These packages are not built by uv itself, so every new checkout (each worker "
