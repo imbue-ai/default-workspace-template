@@ -15,7 +15,7 @@ import {
   uploadFilesToComposer,
   waitForComposerUploads,
 } from "../models/ComposerAttachments";
-import { openDictationMicrophone } from "../models/dictationMicrophone";
+import { createDictationDetector, openDictationMicrophone } from "../models/dictationRoot";
 import { isLongPaste, isPastedTextFileName } from "../models/pastedText";
 import type { ComposerAttachment } from "../models/ComposerAttachments";
 import { messageTextKey, readComposerDraft, takeComposerDraftChange } from "../models/ComposerDraft";
@@ -828,7 +828,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           m.redraw();
         },
       },
-      { ...defaultDictationDeps(), getStream: () => openDictationMicrophone() },
+      {
+        ...defaultDictationDeps(),
+        getStream: () => openDictationMicrophone(),
+        createDetector: (options) => createDictationDetector(options),
+      },
     );
     return dictation;
   }

@@ -1,16 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
 import { MICROPHONE_CONSTRAINTS } from "@imbue/workspace-voice/src/microphone";
 import type { ChatRootEmbedApi } from "../embedApi";
-import { openDictationMicrophone } from "./dictationMicrophone";
+import type { SpeechDetector, SpeechDetectorOptions } from "@imbue/workspace-voice/src/speechDetector";
+import { createDictationDetector, openDictationMicrophone } from "./dictationRoot";
 
 const STREAM = { id: "stream" } as unknown as MediaStream;
 
-function rootWith(openMicrophone: ChatRootEmbedApi["openMicrophone"]): ChatRootEmbedApi {
+const DETECTOR: SpeechDetector = { start: async () => undefined, release: async () => undefined };
+const DETECTOR_OPTIONS = { assetBase: "/assets/voice/" } as unknown as SpeechDetectorOptions;
+
+function rootWith(
+  openMicrophone: ChatRootEmbedApi["openMicrophone"],
+  createSpeechDetector: ChatRootEmbedApi["createSpeechDetector"] = vi.fn(async () => DETECTOR),
+): ChatRootEmbedApi {
   return {
     takeTranscriptSnapshot: () => null,
     chooseProviderForFirstSend: () => undefined,
     showNewChatCoachMark: () => undefined,
     openMicrophone,
+    createSpeechDetector,
   };
 }
 
@@ -42,5 +50,30 @@ describe("the microphone a composer's dictation listens on", () => {
       throw denied;
     });
     await expect(openDictationMicrophone(rootWith(openMicrophone), { getUserMedia: vi.fn() })).rejects.toBe(denied);
+  });
+});
+
+describe("the voice detector a composer's dictation listens through", () => {
+  it("is created by the chat root framing the page, for this page, so the page loads no runtime of its own", async () => {
+    const createSpeechDetector = vi.fn(async () => DETECTOR);
+    const createOwn = vi.fn(async () => DETECTOR);
+    const root = rootWith(vi.fn(), createSpeechDetector);
+    const page = { name: "this-page" };
+    vi.stubGlobal("window", page);
+    try {
+      await expect(createDictationDetector(DETECTOR_OPTIONS, root, createOwn)).resolves.toBe(DETECTOR);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(createSpeechDetector).toHaveBeenCalledWith(DETECTOR_OPTIONS, page);
+    expect(createOwn).not.toHaveBeenCalled();
+  });
+
+  it("is created by the page itself where no chat root frames it, or the root predates creating one", async () => {
+    const createOwn = vi.fn(async () => DETECTOR);
+    await expect(createDictationDetector(DETECTOR_OPTIONS, null, createOwn)).resolves.toBe(DETECTOR);
+    const olderRoot = { ...rootWith(vi.fn()), createSpeechDetector: undefined } as unknown as ChatRootEmbedApi;
+    await expect(createDictationDetector(DETECTOR_OPTIONS, olderRoot, createOwn)).resolves.toBe(DETECTOR);
+    expect(createOwn).toHaveBeenCalledTimes(2);
   });
 });

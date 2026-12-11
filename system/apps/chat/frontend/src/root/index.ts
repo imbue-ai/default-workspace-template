@@ -115,6 +115,7 @@ import {
 import type { SlotFill } from "./selection";
 import { prependToComposer, setComposerHint } from "../views/MessageInput";
 import { wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
+import { createRootDictation } from "./rootDictation";
 
 const ROOT_TITLE = "Chats";
 
@@ -125,6 +126,8 @@ let isRootShown = true;
 let pool: InnerFramePool | null = null;
 let relay: InnerFrameRelay | null = null;
 const transcripts = new TranscriptPrefetch(requestTailEvents, (chatId) => getChatById(chatId) !== undefined);
+// The microphone and voice detector every framed chat page dictates on.
+const rootDictation = createRootDictation();
 // The intake the root's URL named and has not yet applied or given up (waiting for the chats, fetched, offered
 // through the picker); null otherwise. While one is pending the shell holds the window at the token path it put it
 // at, and the root reports no other location, so a reload or another client finds the token too.
@@ -543,7 +546,10 @@ const ChatRoot: m.Component = {
             class: "chat-root-frames absolute inset-0",
             // The frames are the pool's DOM, not mithril's: never reconciled.
             oncreate: ({ dom }: m.VnodeDOM) => {
-              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetAgentWorking(inner));
+              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => {
+                relay?.forgetAgentWorking(inner);
+                rootDictation.releasePage(inner);
+              });
               pool.setCompact(isCompact);
               if (handshake !== null) pool.setHandshake(handshake);
               pool.setRootShown(isRootShown);
@@ -740,7 +746,8 @@ function bootstrap(): void {
     takeTranscriptSnapshot: (chatId) => transcripts.take(chatId),
     chooseProviderForFirstSend: () => firstSendChooser.open(),
     showNewChatCoachMark: () => void showNewChatCoachMark(revealChatList),
-    openMicrophone: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+    openMicrophone: (constraints) => rootDictation.openMicrophone(constraints),
+    createSpeechDetector: (options, page) => rootDictation.createSpeechDetector(options, page),
   };
   selectedChatId = selectionFromSearch(window.location.search);
   isDrawerOpen = selectedChatId === null;

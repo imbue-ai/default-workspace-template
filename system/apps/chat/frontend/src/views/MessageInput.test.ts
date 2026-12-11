@@ -92,6 +92,7 @@ const mocks = vi.hoisted(() => {
     framingRoot: null as {
       chooseProviderForFirstSend: ReturnType<typeof vi.fn>;
       openMicrophone?: ReturnType<typeof vi.fn>;
+      createSpeechDetector?: ReturnType<typeof vi.fn>;
     } | null,
     // Resolved at once by default: the agent exists. A test of a chat still being created
     // swaps in a deferred promise.
@@ -139,7 +140,10 @@ const mocks = vi.hoisted(() => {
       dispose: ReturnType<typeof vi.fn>;
     },
     // What the composer handed its dictation to reach the microphone and the engine with.
-    dictationDeps: null as null | { getStream(): Promise<MediaStream> },
+    dictationDeps: null as null | {
+      getStream(): Promise<MediaStream>;
+      createDetector(options: unknown): Promise<unknown>;
+    },
     dictationEvents: null as null | {
       onStateChange(state: string): void;
       onLevel(level: number): void;
@@ -3363,13 +3367,21 @@ describe("MessageInput dictation", () => {
     expect(deviceClassesAskedAs()).toEqual(["desktop"]);
   });
 
-  it("has the chat root framing the page open the microphone, so switching chats does not ask for it again", async () => {
+  it("has the chat root framing the page open the microphone and the voice detector, so switching chats asks for neither again", async () => {
     const stream = { id: "root-stream" } as unknown as MediaStream;
-    mocks.framingRoot = { chooseProviderForFirstSend: vi.fn(), openMicrophone: vi.fn(async () => stream) };
+    const detector = { start: vi.fn(), release: vi.fn() };
+    mocks.framingRoot = {
+      chooseProviderForFirstSend: vi.fn(),
+      openMicrophone: vi.fn(async () => stream),
+      createSpeechDetector: vi.fn(async () => detector),
+    };
     try {
       startDictating(composer().render);
       await expect(mocks.dictationDeps!.getStream()).resolves.toBe(stream);
       expect(mocks.framingRoot.openMicrophone).toHaveBeenCalledWith(MICROPHONE_CONSTRAINTS);
+      const options = { assetBase: "/assets/voice/" };
+      await expect(mocks.dictationDeps!.createDetector(options)).resolves.toBe(detector);
+      expect(mocks.framingRoot.createSpeechDetector).toHaveBeenCalledWith(options, window);
     } finally {
       mocks.framingRoot = null;
     }
