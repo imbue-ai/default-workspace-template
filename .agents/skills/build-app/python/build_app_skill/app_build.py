@@ -39,7 +39,8 @@ lead checked the joined app as the side checkout now holds it.
 the side checkout into the live one, restarts the app and checks it answers, takes the
 sketch's frame down, opens the app's own window, and removes the worker, its branches
 and the side checkout. It refuses, changing nothing, unless ``side --checked`` recorded
-the commit the side checkout is at.
+the commit the side checkout is at and that commit holds every change the live checkout
+made to the app.
 
 ``stop`` drops the build: the worker and every branch the build made are destroyed with
 their work, the side checkout is removed, and the record of changed requirements goes
@@ -62,8 +63,8 @@ Exit codes:
     0  Success.
     2  Refused before anything changed: a missing contract or staged-scripts directory, a
        build already or not yet recorded for the app, sketch edits not committed, a side
-       checkout that is not checked (``go-real``) or not clean or not joined
-       (``side --checked``).
+       checkout that is not checked or lacks a later sketch commit (``go-real``) or not
+       clean or not joined (``side --checked``).
     Any other code is that of the command that failed (the scaffold, git, the worker
     launcher, the app's restart), whose own output says why.
 """
@@ -829,6 +830,24 @@ def go_real(
         return _refuse(
             f"the sketch of {app_name} has changes that are not committed; commit "
             "them, run `side` to bring them into the side checkout, and check it again."
+        )
+    unjoined = runner.run(
+        [
+            "git",
+            "diff",
+            "--quiet",
+            f"{record.checked_commit}...HEAD",
+            "--",
+            *_app_paths(app_name),
+        ],
+        cwd=str(repo_root),
+        check=False,
+    )
+    if unjoined.returncode != 0:
+        return _refuse(
+            f"the live checkout changed {app_name} after the side checkout took it in; "
+            "run `side` to bring the change in, check the app there again, and run "
+            "`side --checked`."
         )
 
     # Best-effort: the user may have closed the sketch's window, or the frame may be down already.

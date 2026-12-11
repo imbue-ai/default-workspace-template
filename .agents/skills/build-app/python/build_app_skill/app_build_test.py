@@ -516,6 +516,38 @@ def test_go_real_refuses_a_side_checkout_that_was_not_checked_as_it_stands(
     assert "side --checked" in capsys.readouterr().err
 
 
+def test_go_real_refuses_a_sketch_commit_the_checked_side_checkout_lacks(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A round committed to the sketch after the check would reach the real app unchecked."""
+    runner = _BuildRunner(repo)
+    _joined_and_checked(repo, tmp_path, runner)
+    (repo / "system" / "apps" / "inbox_status" / "runner.py").write_text(
+        "PAGE = 'sketch, round 2'\n"
+    )
+    _git(repo, "commit", "-q", "-am", "sketch round 2")
+    live_head = _git(repo, "rev-parse", "HEAD")
+    runner.calls.clear()
+
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+    assert runner.calls == []
+    assert _git(repo, "rev-parse", "HEAD") == live_head
+    assert "run `side`" in capsys.readouterr().err
+
+    # Another chat's commit elsewhere in the workspace does not hold the swap back.
+    (repo / "notes.md").write_text("unrelated\n")
+    _git(repo, "add", "notes.md")
+    _git(repo, "commit", "-q", "-m", "unrelated")
+    assert app_build.side(_APP, repo, runner=runner) == 0
+    assert app_build.mark_side_checked(_APP, repo, runner=runner) == 0
+    (repo / "README.md").write_text("another chat\n")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-q", "-m", "another chat")
+
+    assert app_build.go_real(_APP, repo, runner=runner) == 0
+    assert (repo / "system" / "apps" / "inbox_status" / "api.py").is_file()
+
+
 def test_a_side_checkout_cannot_be_recorded_as_checked_before_the_workers_build_is_in_it(
     repo: Path, tmp_path: Path
 ) -> None:

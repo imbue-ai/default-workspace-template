@@ -165,8 +165,10 @@ delete), or when its spend question is unanswered. Every other app is not.
   Go real when they press the button or say so in the chat. A change asked for
   meanwhile goes into the sketch and into the side checkout, where you build
   it yourself, the worker having finished (`amend` then only records it):
-  show the round (`MOCK_FRAME rebuilding`, then `up`), check the side checkout
-  again, record the check, and run `ready-to-switch` again.
+  show the round (`MOCK_FRAME rebuilding`, then `up`), run `APP_BUILD side`
+  to take the sketch's commit in (keeping your wired page where they meet),
+  check the side checkout again, record the check, and run `ready-to-switch`
+  again. `go-real` refuses a sketch commit the side checkout lacks.
 
 The swap happens between turns. When the worker's `done` arrives while you
 are answering the user, finish that answer first.
