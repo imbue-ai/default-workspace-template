@@ -320,6 +320,42 @@ sketch: backend, page wiring, a check, and the window opened.
 A fresh Opus chat took 99 seconds from the ask to the sketch on screen, with
 the scaffold committed at 31 seconds.
 
+### The whole flow, with a worker behind the sketch
+
+Nine asks in one newly created dev workspace, one run each, the chat and the
+worker on Opus 5.5, as the branch stood when each ran. Times are from the ask.
+The worker's first action came 48 to 89 seconds after the ask, before the
+sketch, in every run that started one.
+
+| Ask | What happened after the sketch | Sketch on screen | Real app on screen |
+|---|---|---|---|
+| Habit tracker | No reply | 96 s | 4 min 25 s |
+| Packing checklist | No reply | 130 s | 6 min 2 s |
+| Reading list | A reply adding a stored field, sent to the worker | 118 s | 6 min 1 s |
+| Tip calculator | "Looks good" 21 seconds after the sketch | 109 s | 3 min 36 s |
+| Hacker News dashboard with summaries | Held on the spend question | 128 s | Ready at 9 min 8 s; on screen 9.6 s after "Use the real app" |
+| Workout log, then "a meal planner instead" | Build dropped, a new one started | 117 s | 8 min 34 s (6 min 19 s from the redirect) |
+| Houseplant tracker | "Never mind" | about 193 s | Dropped: nothing left behind |
+| Sleep tracker | A reply changing the main screen, sent to the worker | about 172 s | 8 min 8 s |
+
+The ninth ask named something the workspace already had, so the chat changed
+that app behind a preview instead.
+
+- The sketch arrives about as fast as before (99 seconds for a chat with no
+  worker, above), with the worker launched first.
+- A chat that builds the whole app itself after a yes had it on screen about
+  70 seconds later. With a worker the real app arrives 2 to 4 minutes after
+  the sketch when the user says nothing: the worker's report came 1.5 to 3
+  minutes after the sketch, and the join, the check and the swap took another
+  1 to 2. What the worker buys is that the app arrives without the yes, not
+  that it arrives sooner after one.
+- The last two rows ran while a hardening worker from an earlier run was
+  working in the same workspace.
+- Replacing the worker (`relaunch`) never ran: one redirect was to another app
+  altogether, and the chat judged the other a change the worker could take.
+- No run was made on main in the same workspace, so there is no before and
+  after from one machine, and the dashboard has one run.
+
 ## Caveats
 
 - **One harness.** Only Claude chats are identifiable. Other harnesses may
