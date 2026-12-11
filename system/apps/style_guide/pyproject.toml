@@ -31,16 +31,8 @@ dev = [
 style-guide-app = "style_guide_app.server:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build]
-artifacts = [
-    "src/style_guide_app/static/**",
-]
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/style_guide_app"]
+requires = ["uv_build>=0.13.4,<0.14"]
+build-backend = "uv_build"
 
 [tool.ruff]
 line-length = 119

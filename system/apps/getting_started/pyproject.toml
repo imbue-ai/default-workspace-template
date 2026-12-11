@@ -36,16 +36,8 @@ dev = [
 getting-started = "getting_started.main:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build]
-artifacts = [
-    "src/getting_started/static/**",
-]
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/getting_started"]
+requires = ["uv_build>=0.13.4,<0.14"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 timeout_func_only = true

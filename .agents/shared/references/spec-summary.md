@@ -157,7 +157,7 @@ workspace (the `.agents/skills/*/python` glob), so its dependencies resolve in
 the one workspace lock and its package installs into the root venv:
 
 - `python/pyproject.toml` names the project `<name>-skill` and its package
-  `<name_with_underscores>_skill`, built with hatchling:
+  `<name_with_underscores>_skill`, built with uv's own build backend:
   ```toml
   [project]
   name = "<name>-skill"
@@ -166,12 +166,18 @@ the one workspace lock and its package installs into the root venv:
   dependencies = ["rich>=13"]
 
   [build-system]
-  requires = ["hatchling"]
-  build-backend = "hatchling.build"
+  requires = ["uv_build>=0.13.4,<0.14"]
+  build-backend = "uv_build"
 
-  [tool.hatch.build.targets.wheel]
-  packages = ["<name_with_underscores>_skill"]
+  [tool.uv.build-backend]
+  module-root = ""
   ```
+  The backend builds the package named for the project, and `module-root = ""`
+  is what makes it look beside `pyproject.toml` (its default is `src/`). uv
+  builds such a project itself, in milliseconds; any other backend costs every
+  new checkout (a worker's worktree, an update) a build process per project. A
+  skill built earlier with hatchling
+  (`[tool.hatch.build.targets.wheel] packages`) stays valid.
   Never leave a `python/` dir without its `pyproject.toml`: uv refuses a
   member directory without one, and that breaks every `uv` command in the
   workspace. A skill whose `scripts/` holds only shell scripts needs no
