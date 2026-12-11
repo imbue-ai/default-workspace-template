@@ -1168,7 +1168,7 @@ def go_real(
     # The app is on screen, so the build is over whatever removing its worker comes to.
     with build_locked(app_name, repo_root):
         (repo_root / record_path(app_name)).unlink(missing_ok=True)
-    return _remove_worker_and_branches(
+    code = _remove_worker_and_branches(
         app_name,
         repo_root,
         record.generation,
@@ -1176,6 +1176,15 @@ def go_real(
         runner,
         discard=False,
     )
+    if code != 0:
+        sys.stderr.write(
+            f"app build: the swap is done, and only removing the build's worker "
+            f"({worker_name(app_name, record.generation)}) or its branches failed "
+            "(see above). Do not run `go-real` again: remove what is left with "
+            "`create_worker.py destroy --name <worker> --delete-branches` and "
+            "`git branch -D <branch>`.\n"
+        )
+    return code
 
 
 def stop(app_name: str, repo_root: Path, *, runner: Runner) -> int:

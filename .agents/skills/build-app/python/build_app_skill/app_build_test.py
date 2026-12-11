@@ -907,6 +907,20 @@ def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_wind
     assert _branches(repo) == ["main"]
 
 
+def test_a_worker_that_cannot_be_removed_after_the_swap_leaves_the_real_app_on_screen(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = _BuildRunner(repo, codes={(_CREATE_WORKER, "destroy"): 1})
+    _built(repo, runner)
+
+    assert app_build.go_real(_APP, repo, runner=runner) == 1
+
+    assert runner.commands(_OPEN_WINDOW) == [[_OPEN_WINDOW, _APP]]
+    assert build_record.read_record(_APP, repo) is None
+    said = capsys.readouterr().err
+    assert "the swap is done" in said and "Do not run `go-real` again" in said
+
+
 def test_an_app_the_lead_built_itself_behind_its_sketch_goes_real_the_same_way(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
