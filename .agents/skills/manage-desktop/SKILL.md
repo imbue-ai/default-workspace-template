@@ -169,6 +169,10 @@ manifest's `[window]` table (a small companion panel, the onboarding checklist
 for one): such a window is never snapped, maximized, or made fullscreen. Give
 it a `--frame` instead.
 
+A window whose app declares `fits_content_height = true` is drawn at its
+page's content height, its frame's bottom edge kept, so `place --frame` sets
+its height only once the user has resized it (until the content changes).
+
 `navigate` sets the window's path as if its page had reported it, and the
 page follows; on a window whose `scope` is `independent` (the chat's pinned
 root window) it moves the target client's page alone. `refresh` reloads the

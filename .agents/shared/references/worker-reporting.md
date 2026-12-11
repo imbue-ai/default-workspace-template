@@ -112,10 +112,12 @@ Whatever `name:` values your worker SKILL.md and operation reference list,
 may stop mid-flight and ask its lead, on every operation. Use it for what you
 cannot go on without and cannot find in your task file or the repo.
 
-A choice between options is rarely that. Pick the option you would recommend,
-carry on, and name the choice and the alternative on your `done` report's
-`Decisions made:` line, so it can be changed afterwards. Ask about a choice
-only when:
+A choice between options is rarely that. Pick the option you would recommend
+and carry on. When the user could see the choice in what the work does, shows
+or keeps, or would want it the other way, name it and the alternative on your
+`done` report's `Decisions made:` line, so it can be changed afterwards. A
+choice about how the work is built (code layout, a library, which call fetches
+the data) is not named there. Ask about a choice only when:
 
 - choosing wrong cannot be put back later (data lost, something sent, money
   spent); or
@@ -230,15 +232,15 @@ shapes are shared:
 
 ```
 Committed on branch `<branch-name>`. Ready to merge.
-- Decisions made: <none, or each choice you made in place of asking, with the alternative>
+- Decisions made: <none, or each choice the user could see or would want reversed, with the alternative>
 ```
 
 For verify-only flows (no new worker commits), substitute "Verified on branch
 `<branch-name>`. Ready to merge." and optionally add: "No follow-up commits
 needed; the substantive change is already on the branch from the live commit."
 
-`Decisions made:` lists the choices this file's rule for a `question` had you
-make yourself, so that each can still be changed. A flow whose guide gives
+`Decisions made:` lists the choices this file's rule for a `question` has you
+name there, so that each can still be changed. A flow whose guide gives
 `done` a body of its own names them in that body too.
 
 ### `name: stuck`

@@ -1,9 +1,9 @@
-"""The Onboarding checklist app: one page at ``/`` listing the four onboarding items, and the route it reads them
-from.
+"""The Onboarding checklist app: one page at ``/`` listing the onboarding items, and the route it reads them from.
 
 The page is a build of ``frontend/`` (one of the npm workspace's frontends). It reads ``/api/items`` for the items
-and whether each is done, and a click on an entry shows that item's pointer through the shell that frames the
-page. The app stores nothing: what is done is the workspace's onboarding markers and its app registry.
+and whether each is done, and a click on an entry starts the tour, for the tour's item, or shows that item's
+pointer, through the shell that frames the page. The app stores nothing: what is done is the workspace's
+onboarding markers and its app registry.
 
 - Listen address: bind ``HOST`` and ``PORT``, which default to the loopback address and this app's assigned port
   but honor ``ONBOARDING_CHECKLIST_HOST`` and ``ONBOARDING_CHECKLIST_PORT``, so a preview can boot on a spare port
@@ -54,7 +54,8 @@ PORT: Final[int] = int(os.environ.get("ONBOARDING_CHECKLIST_PORT", "8070"))
 
 APP_DISPLAY_NAME: Final[str] = "Onboarding checklist"
 APP_DESCRIPTION: Final[str] = (
-    "The four things worth trying in a new workspace, the done ones checked; a click on one shows where it is."
+    "The five things worth trying in a new workspace, the done ones checked and crossed off; a click on one shows "
+    "where it is, or starts the tour."
 )
 STATIC_DIR: Final[Path] = Path(__file__).parent / "static"
 PAGE_DOCUMENT_FILENAME: Final[str] = "index.html"
@@ -121,7 +122,7 @@ def create_app(
 
     @app.get(ITEMS_PATH)
     def items() -> ResponseReturnValue:
-        """The four onboarding items in order, each with whether the workspace's owner has done it."""
+        """The onboarding items in order, each with whether the workspace's owner has done it."""
         return model_response(ItemsResponse(items=tuple(read_items())))
 
     @app.get(APP_CONTRACT_ROUTE)

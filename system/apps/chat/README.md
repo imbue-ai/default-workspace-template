@@ -1107,22 +1107,23 @@ way.
 
 New-chat suggestions are things worth trying in Studio that this workspace's owner has not done
 yet, offered on a chat nobody has spoken in (`new_chat_suggestions.py`). They are the
-workspace's four onboarding items, whose order, labels and rule for when one is done are kept
-in `system/libs/onboarding_activity` (`items.py`). Each is an action suggestion, offered until
-its item is done:
+workspace's onboarding items, whose order, labels and rule for when one is done are kept in
+`system/libs/onboarding_activity` (`items.py`), but for the first, "Take a quick tour", which
+the onboarding checklist and the launcher offer instead. Each is an action suggestion, offered
+until its item is done:
 
 | Id | Label | Action | Done when |
 |---|---|---|---|
-| `new_chat` | Work in parallel by starting a new chat | `new_chat_coach` | `second_chat_started` is set |
-| `phone_access` | Access Studio from your phone | `phone_access` | `phone_layout_used` is set |
 | `build_app` | Build an app | `build_app_coach` | the registry holds an app the user built |
-| `connect_data` | Connect some data | `connect_data_request` | `permission_request_filed` is set |
+| `connect_data` | Connect your data | `connect_data_request` | `permission_request_filed` is set |
+| `phone_access` | Access Studio on mobile | `phone_access` | `phone_layout_used` is set |
+| `new_chat` | Work in parallel | `new_chat_coach` | `second_chat_started` is set |
 
 `build_app` is also held back while a build may be under way, which is while
 `app_build_started` was last set within the past hour. The onboarding checklist app
-(`system/apps/onboarding_checklist`) shows the same four items from the same library. A click
-on its `new_chat` entry reaches the same coach mark from outside the chat: the checklist sends
-`onboarding:show-new-chat-pointer` through the shell, which posts it to
+(`system/apps/onboarding_checklist`) shows the same items, the tour first, from the same
+library. A click on its `new_chat` entry reaches the same coach mark from outside the chat: the
+checklist sends `onboarding:show-new-chat-pointer` through the shell, which posts it to
 `POST /api/show-new-chat-pointer` (`new_chat_pointer.py`), and the chat app has the shell bring
 the chat root forward at `/?open=new-chat-pointer`, which the root reads as an ask to draw the
 mark at its New chat button and drops from the path it reports, keeping the chat it shows.
@@ -1159,10 +1160,17 @@ suggestion that is offered, in the table's order, each as
 `{"suggestion_id", "label", "action", "is_recommended": false}`. The list is empty when none is
 offered here at all, which is when any of these holds: the requester is not the workspace's
 owner (`X-Imbue-Identity`; a request with no header is the owner's); new-chat suggestions are
-switched off; `tour_finished` is not set; or `chat_id` names the first-run chat while its
-tree's step is not `done`. `chat_id` may be left out or name a chat the app does not know yet,
-and then no tree holds anything back. The route answers every suggestion that is offered and
-leaves it to the page to drop the ones it cannot carry out and to decide how many to draw.
+switched off; the workspace's first conversation is still following its tree
+(`AgentManager.get_first_conversation_state`, below) and the tour has not finished
+(`tour_finished` is not set, or cannot be read); or `chat_id` names the first-run chat while
+its tree's step is not `done`. So the owner is offered them once the tour has finished or the
+first conversation has left its tree, whichever comes first. The first conversation's end is
+when the shell puts the onboarding checklist up, which offers the same things to try; an owner
+whose tour finished while the first-run chat sat unanswered is offered them in every other
+chat. `chat_id` may be left out or name a chat the app does not know yet: such a chat has no
+tree of its own, and is held back only as every chat is. The route answers every suggestion
+that is offered and leaves it to the page to drop the ones it cannot carry out and to decide
+how many to draw.
 
 The page draws them as one strip (`frontend/src/models/NewChatSuggestions.ts`,
 `views/NewChatStrip.ts`), named "Things to try" to a screen reader. It is there on a chat
@@ -1211,7 +1219,7 @@ its first send. That is what lets the chat app count each as a chat a person sta
 script's create names none.
 
 A marker or a registry that cannot be read counts against the suggestions that read it, so
-nothing is offered rather than everything: an unreadable `tour_finished` closes the whole gate.
+nothing is offered rather than everything: an unreadable marker directory offers nothing.
 A marker that cannot be written is logged, and the request or the transcript read that noticed
 the fact goes on as it would have; the suggestion it would have retired may then be offered
 again.
@@ -1252,31 +1260,41 @@ shell `isWorking: true` while any page it holds says so and `false` once none do
 changes and again when the shell greets the root while one does. A page whose frame is
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
 still works does not read as stopped, and one deleted mid-turn leaves nothing behind. The
-shell's show-around tour begins on the message, since the avatar's status is prompt only for a
-harness that reports its activity to mngr.
+shell puts the onboarding checklist up (or begins its show-around tour) on the message, since the
+avatar's status is prompt only for a harness that reports its activity to mngr.
 
 ## Telling the shell the first conversation is under way
 
-The shell's tour does not begin while a new workspace's first conversation is still following
-its tree (`first_run_tree.py`), so the user is not shown around on top of the scripted first
-replies. The chat app holds the one fact (`AgentManager.is_first_conversation_pending`): true
-exactly while a chat it lists is a first-run chat whose step is not `done`, by the same reading
-of the step as everywhere else (a chat with no step file is at `start` until its first agent
-joins it). A workspace with no first-run chat, or one whose first-run chat was deleted, has
-none. Every `chats_updated` push carries it as `is_first_conversation_pending`, so a page learns
-it as it connects, and the message that moves the tree to `done` pushes the chat list at once
-rather than leaving the news to the next change of a chat.
+The shell shows nothing by itself on the agent's work (neither the onboarding checklist nor
+its tour) while a new workspace's first conversation is still following its tree
+(`first_run_tree.py`), so nothing comes up on top of the scripted first replies. The chat app
+holds the fact (`AgentManager.get_first_conversation_state`): pending exactly while a chat it
+lists is a first-run chat whose step is not `done`, by the same reading of the step as
+everywhere else (a chat with no step file is at `start` until its first agent joins it). A
+workspace with no first-run chat, or one whose first-run chat was deleted, has none. Every
+`chats_updated` push carries it as `is_first_conversation_pending`, so a page learns it as it
+connects, and the message that moves the tree to `done` pushes the chat list at once rather
+than leaving the news to the next change of a chat.
 
-The chat root passes it to the shell (`frontend/src/root/firstConversationReport.ts`) as
-`shell:first-conversation-step {isPending}`: once its first chat list has arrived, each time
-the answer changes, and again when a shell greets it. The root sends it, not a chat page,
-since the root is loaded whichever chat is on screen. The shell keeps the root's word until
-its frame loads again or goes, and starts the tour as the conversation ends when a reply is
-already under way, else with the next reply. A shell that frames no chat root (its chat
-window not shown since the shell's page loaded) hears nothing, and holds nothing. With "Describe what you want to make" or "See
-what Studio can do" as the first pick the tree is done at that message, and the tour begins
-with its reply; with "Get ideas for what to make" it waits until an idea is picked, or
-anything but "More ideas" is said, at the list of ideas.
+The tree file also records whether the message that ended it was the first pick "See what
+Studio can do", clicked or typed (`FirstRunTree.is_tour_asked`), and every `chats_updated`
+push carries that as `is_tour_asked_by_first_conversation`, read with the same call: true
+while a chat the app lists is a first-run chat whose tree says so.
+
+The chat root passes both to the shell (`frontend/src/root/firstConversationReport.ts`) as
+`shell:first-conversation-step {isPending, isTourAsked}`: once its first chat list has
+arrived, each time either changes, and again when a shell greets it. The root sends it, not a
+chat page, since the root is loaded whichever chat is on screen. The shell keeps the root's
+word until its frame loads again or goes, and acts as the conversation ends when a reply is
+already under way, else with the next reply: it runs its show-around tour when the
+conversation asked for it, and otherwise puts the onboarding checklist up. A shell brings up
+neither until a root has spoken, so one that loads while an agent works does not take a
+conversation its root has yet to speak of for one that is over; a shell that frames no chat
+root (its chat window not shown since the shell's page loaded) hears nothing, and stops waiting
+after 10 seconds. With "Describe what you want to make" or "See what Studio can do" as the first
+pick the tree is done at that message, and the checklist or the tour comes up with its reply;
+with "Get ideas for what to make" it waits until an idea is picked, or anything but "More
+ideas" is said, at the list of ideas.
 
 ## Chat names
 
