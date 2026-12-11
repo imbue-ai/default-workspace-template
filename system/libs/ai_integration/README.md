@@ -1,6 +1,6 @@
 # ai_integration
 
-Calls a model from code on one of the workspace's signed-in AI accounts: Anthropic, OpenAI, Google, Opencode Go, OpenRouter, or a key added through the API key option.
+Calls a model from code on one of the workspace's signed-in AI accounts: Anthropic, OpenAI, Gemini, Opencode Go, OpenRouter, or a key added through the API key option.
 The `use-ai-integration` skill is the guide to using it: which account a call runs on, what each account type supports, and how calls are billed.
 
 | Module | What it holds |

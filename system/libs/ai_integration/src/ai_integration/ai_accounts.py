@@ -435,7 +435,7 @@ def _read_openai_credential(account: AIAccount) -> AICredential:
 def _read_google_credential(account: AIAccount) -> AICredential:
     if not (account.account_dir / _AGY_OAUTH_TOKEN_RELATIVE_PATH).is_file():
         raise NoUsableAccountError(
-            f"The Google account {account.label} is signed out; sign in to it again."
+            f"The Gemini account {account.label} is signed out; sign in to it again."
         )
     return AICredential(
         kind=AICredentialKind.GOOGLE_SIGN_IN,

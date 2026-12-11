@@ -860,7 +860,7 @@ def test_google_sign_in_is_a_subscription_credential(tmp_path: Path) -> None:
 def test_google_account_without_its_token_is_signed_out(tmp_path: Path) -> None:
     account = _account(tmp_path, AIProvider.GOOGLE)
 
-    with pytest.raises(NoUsableAccountError, match="Google account Mine is signed out"):
+    with pytest.raises(NoUsableAccountError, match="Gemini account Mine is signed out"):
         read_ai_credential(
             account, anthropic_snapshot_path=str(tmp_path / "unused.env")
         )

@@ -6,7 +6,7 @@ folder. SKILL.md has the summary table.
 
 - [Anthropic](#anthropic)
 - [OpenAI](#openai)
-- [Google sign-in](#google-sign-in)
+- [Gemini (Google sign-in)](#gemini-google-sign-in)
 - [Opencode Go, OpenRouter, and keys added through the API key option](#opencode-go-openrouter-and-keys-added-through-the-api-key-option)
 
 ## Anthropic
@@ -37,7 +37,7 @@ folder. SKILL.md has the summary table.
 - `run_task()` on either runs `codex exec` in `cwd` with codex's own sandbox
   off (`danger-full-access`).
 
-## Google sign-in
+## Gemini (Google sign-in)
 
 `agy` (the Antigravity CLI) in print mode, with `HOME` set to the account
 folder and its self-updater off. The prompt goes on standard input; agy has no

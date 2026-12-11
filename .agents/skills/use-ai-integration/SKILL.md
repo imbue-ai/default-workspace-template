@@ -1,6 +1,6 @@
 ---
 name: use-ai-integration
-description: Use when writing or reasoning about code that calls an AI model -- an AI-driven app or service, an AI integration, or a skill's scripted [ai-script] step. Covers the library that calls any of the workspace's signed-in AI accounts (Anthropic, OpenAI, Google, Opencode Go, OpenRouter, API keys), which account a call uses, what each account type supports from code, the three scenarios (one-shot completion, one-shot agentic task, full agent), and the cost and usage-limit model.
+description: Use when writing or reasoning about code that calls an AI model -- an AI-driven app or service, an AI integration, or a skill's scripted [ai-script] step. Covers the library that calls any of the workspace's signed-in AI accounts (Anthropic, OpenAI, Gemini, Opencode Go, OpenRouter, API keys), which account a call uses, what each account type supports from code, the three scenarios (one-shot completion, one-shot agentic task, full agent), and the cost and usage-limit model.
 metadata:
   author: imbue
 ---
@@ -61,7 +61,7 @@ cannot call a Grok account: the default passes over one, and a call naming one
 raises `UnsupportedProviderError`.
 
 To stay on one provider, pass it: `provider="openai"` (or `anthropic`,
-`google`, `opencode-go`, `openrouter`, `api-key`) runs on the pinned default
+`google` for Gemini, `opencode-go`, `openrouter`, `api-key`) runs on the pinned default
 if it is one of that provider's accounts, else the most recently used if it
 is, else the provider's oldest. A provider can hold a plan sign-in and a key
 (Anthropic, OpenAI), and `api-key` holds keys of different vendors: to keep one
@@ -83,12 +83,12 @@ uv run --no-sync python -c "from ai_integration.ai import list_providers; [print
 | Anthropic: Console sign-in | `claude -p`, no tools | `claude -p` | yes | per token |
 | OpenAI: ChatGPT plan | `codex exec`, an agent | `codex exec` | -- | the plan's usage limits |
 | OpenAI: API key | litellm, no tools | `codex exec` on the key | `complete()` only | per token |
-| Google sign-in | `agy`, an agent | `agy` | -- | the plan's usage limits |
+| Gemini: Google sign-in | `agy`, an agent | `agy` | -- | the plan's usage limits |
 | Opencode Go | `pi`, no tools | `pi` | -- | the subscription |
 | OpenRouter, or a key added through the API key option | `pi`, no tools | `pi` | yes | per token |
 
 On a ChatGPT or Google sign-in a completion is an agent turn that can still
-read files (and, on Google, fetch web pages), so untrusted text (emails, web
+read files (and, on Gemini, fetch web pages), so untrusted text (emails, web
 pages, other people's messages) goes to an account whose `complete()` has no
 tools: Anthropic or a `pi` provider (`provider=`), or an OpenAI key
 (`account=`).
