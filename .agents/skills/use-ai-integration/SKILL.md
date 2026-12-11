@@ -18,7 +18,7 @@ through the vendor's own CLI (`claude -p`, `codex exec`, `agy`, `pi`) on a
 sign-in or key, and through litellm on an Anthropic or OpenAI API key. Never
 hand-roll a litellm or CLI call: the library picks the account and its
 credential, keeps the child process from being mistaken for the agent that
-started it, and reports how the call was billed.
+started it, keeps no transcript of the call, and reports how it was billed.
 
 ## Contents
 
@@ -51,6 +51,10 @@ needs. Pick the weakest -- it is cheaper, faster, and simpler.
    error-triggered only, never an autonomous loop**, with a tightly-scoped task.
 
 ## Which account a call uses
+
+An app or skill passes `provider=` (or `account=`, to keep one particular key)
+from a named constant at the top of the file, so the account it calls is
+chosen on purpose and in plain sight.
 
 With neither `account` nor `provider`, a call runs on the workspace's default
 account: the pinned default, else the most recently used, else the oldest. The
@@ -142,11 +146,9 @@ print(result.text, result.billing, result.usage)
   reports no token counts; check it before reading its fields.
 - **One prompt, no streaming**: put a conversation's earlier turns in the
   prompt text; the answer arrives whole.
-- **The model is set in the code**: a top-of-file constant plus a `--model`
-  override, independent of the chat's `/model`. Code that sets a model id also
-  passes `provider=`, so the provider cannot change under it, or `account=`
-  where the provider holds several kinds of account (above). Each account
-  type's default for `None` is in providers.md.
+- **The model is set in the code**: a top-of-file constant beside the
+  provider's, plus a `--model` override, independent of the chat's `/model`.
+  Each account type's default for `None` is in providers.md.
 - **Calls are synchronous.** Once a few items give good results, run a batch on
   a `concurrent.futures.ThreadPoolExecutor`: dozens of workers on an API key
   through litellm, but a few on a CLI account (`claude -p`, `codex`, `agy`,
