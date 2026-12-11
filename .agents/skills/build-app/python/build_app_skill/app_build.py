@@ -75,6 +75,7 @@ import argparse
 import datetime
 import json
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -392,6 +393,18 @@ def _write_task_and_arm_wait(
     )
 
 
+def _remove_earlier_worker_directories(app_name: str, repo_root: Path) -> None:
+    """Delete the task and reports of an earlier app of the same name's workers, whose ``done`` would read as
+    the new worker's."""
+    builds = repo_root / build_directory(app_name)
+    if not builds.is_dir():
+        return
+    first = worker_name(app_name, 1)
+    for child in builds.iterdir():
+        if child.is_dir() and (child.name == first or child.name.startswith(f"{first}-")):
+            shutil.rmtree(child)
+
+
 def start(
     app_name: str,
     contract: Path,
@@ -442,6 +455,7 @@ def start(
             )
             return code
 
+    _remove_earlier_worker_directories(app_name, repo_root)
     _write_whole(repo_root / contract_path(app_name), contract_text)
     # A new app has no changed requirements; a file here is an earlier app's of the same name.
     (repo_root / changed_requirements_path(app_name)).unlink(missing_ok=True)

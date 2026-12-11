@@ -386,6 +386,19 @@ def test_a_change_after_the_worker_finished_is_recorded_for_the_lead_to_build(
     assert app_build.read_changed_requirements(_APP, repo) == ["Add a done flag."]
 
 
+def test_an_earlier_app_of_the_same_names_finished_worker_does_not_finish_the_new_build(
+    repo: Path,
+) -> None:
+    """A removed app's build left its worker's reports behind; the new worker must still be sent changes."""
+    _worker_reports_done(repo)
+    runner = _BuildRunner(repo)
+    _launched(repo, runner)
+
+    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+
+    assert len(runner.commands(_CREATE_WORKER, "reply")) == 1
+
+
 def test_a_build_stopped_while_its_worker_was_being_created_leaves_no_worker_behind(
     repo: Path,
 ) -> None:
