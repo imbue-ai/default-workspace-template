@@ -1069,8 +1069,8 @@ def launch(
             "uncommitted changes. The worker is created from a committed branch "
             "tip (this checkout's HEAD, or the branch `--branch` names), so "
             "uncommitted changes never reach it. Commit your changes -- do NOT "
-            "stash (stashed work "
-            "gets lost during multi-agent coordination) -- then relaunch. "
+            "stash (stashed work gets lost during multi-agent coordination) -- "
+            "then relaunch. "
             "Files the user left unsaved are committed too, unchanged and in a "
             "commit of their own, which keeps them exactly as they are. Never "
             "hide a change from git to get past this check.",
