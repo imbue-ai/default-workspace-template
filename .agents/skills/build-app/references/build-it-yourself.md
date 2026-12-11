@@ -47,7 +47,9 @@ uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py d
 uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<text on the page>" --loads-cleanly --screenshot /tmp/app.png --open
 ```
 
-- With no frame up (a wrapped server), the second call does nothing.
+- A wrapped server has no sketch's scripts and no frame: leave out the first
+  two calls, and check it without `--loads-cleanly`, which holds a page of the
+  app's own to the routes it calls.
 - `.agents/shared/references/apps/verify.md` has the third call's other
   forms (an app already on screen is refreshed, not opened), the manual
   checks, and the window commands after a check done another way. Always
