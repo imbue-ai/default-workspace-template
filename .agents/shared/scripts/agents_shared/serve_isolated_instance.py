@@ -1509,6 +1509,33 @@ def up(
 
 # The key under which a frame's state records what it was booted with.
 FRAME_STATE_KEY = "frame"
+# The key under which a frame's state records its wrapper's argv, which a re-frame compares to tell
+# an unchanged frame from a changed one.
+WRAPPER_ARGS_STATE_KEY = "wrapper_args"
+
+
+def _unchanged_live_wrapper_port(
+    previous: dict, wrapper_args: Sequence[str], runner: Runner, http: HttpClient
+) -> int | None:
+    """The port of the wrapper ``previous`` records when it was booted with ``wrapper_args`` and is still up and
+    answering; None when the frame must be booted again.
+
+    A state from before the argv was recorded, a pid a restart handed to another process, or a
+    wrapper that does not answer all read as changed.
+    """
+    port = previous.get("wrapper_port")
+    pids = previous.get("pids") or []
+    if (
+        previous.get(WRAPPER_ARGS_STATE_KEY) != list(wrapper_args)
+        or port is None
+        or not pids
+    ):
+        return None
+    ours = _pids_still_ours(previous, runner)
+    if ours != pids or not all(runner.process_group_alive(pid) for pid in ours):
+        return None
+    probe = http.get(f"http://{LOOPBACK_HOST}:{int(port)}/", timeout=5.0)
+    return int(port) if probe.is_healthy else None
 
 
 class FrameRecord(NamedTuple):
@@ -1592,10 +1619,13 @@ def frame(
     and registered as ``frame_service_name`` under its window title (internal for a
     UI sketch, as ``up``'s sketch wrapper is: kept off the launcher, the desktop and
     every share surface, and opened only by name), and the inner service's
-    registration is left alone. Re-running it (a changed page, say) re-boots the
-    wrapper on the port it had, so its registration -- and the origin an open window
-    shows it at -- stays put; when another process has taken that port, the wrapper
-    boots on a fresh one and its row is re-pointed there. ``down`` with the same
+    registration is left alone. Re-running it with nothing changed (after the framed
+    app restarts) leaves a wrapper that is still up and answering as it is, since a
+    restart of it would show an open window the shell's "not running" placeholder
+    until the shell next probes it. Re-running it with something changed (a changed
+    page, say) re-boots the wrapper on the port it had, so its registration -- and the
+    origin an open window shows it at -- stays put; when another process has taken
+    that port, the wrapper boots on a fresh one and its row is re-pointed there. ``down`` with the same
     ``name`` kills the wrapper and deregisters it, and never touches the inner service.
 
     Returns 1 on failure. A failed boot is torn down, a re-frame's row deregistered
@@ -1613,6 +1643,9 @@ def frame(
     if refuses_registering_from_a_worktree(repo_root, "frame", ""):
         return 1
     state_path = _state_path(repo_root, name)
+    wrapper_args = _wrapper_args(
+        repo_root, name, inner_service, title, inner_path, kind, chat_id
+    )
     previous_port: int | None = None
     has_row = False
     is_reframe = state_path.exists()
@@ -1622,6 +1655,26 @@ def frame(
         except (json.JSONDecodeError, OSError) as exc:
             sys.stderr.write(f"error: could not read frame state {state_path}: {exc}\n")
             return 1
+        live_port = _unchanged_live_wrapper_port(previous, wrapper_args, runner, http)
+        if live_port is not None:
+            try:
+                _register_service(
+                    registry,
+                    repo_root,
+                    frame_service_name,
+                    live_port,
+                    "forward_port register (frame)",
+                    internal=kind is FrameKind.MOCK,
+                    display_name=frame_window_title(kind, title),
+                )
+            except InstanceError as exc:
+                sys.stderr.write(f"frame: {exc}\n")
+                return 1
+            sys.stderr.write(
+                f"frame up: '{frame_service_name}' already frames '{inner_service}' "
+                f"unchanged (wrapper on port {live_port}); left it running.\n"
+            )
+            return 0
         survivors = _teardown(
             repo_root,
             runner,
@@ -1651,9 +1704,6 @@ def frame(
     state_dir = _state_dir(repo_root, name)
     wrapper_log_path = state_dir / WRAPPER_LOG_FILENAME
     state_dir.mkdir(parents=True, exist_ok=True)
-    wrapper_args = _wrapper_args(
-        repo_root, name, inner_service, title, inner_path, kind, chat_id
-    )
     record = FrameRecord(
         inner_service=inner_service,
         frame_service_name=frame_service_name,
@@ -1696,6 +1746,7 @@ def frame(
             "pid_starts": [runner.process_start_time(pid) for pid in pids],
             "services": services,
             "wrapper_log": str(wrapper_log_path),
+            WRAPPER_ARGS_STATE_KEY: wrapper_args,
             FRAME_STATE_KEY: record._asdict(),
         }
         state_path.write_text(json.dumps(state, indent=2))

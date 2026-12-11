@@ -2263,6 +2263,62 @@ def test_reframing_reboots_the_wrapper_on_its_port_without_deregistering_it(
     assert state["pids"] == [spawner.detached_pids[1]]
 
 
+def test_reframing_with_nothing_changed_leaves_a_live_wrapper_running(
+    tmp_path: Path,
+) -> None:
+    """The framed app's restart re-frames it unchanged; a re-boot of a wrapper an open
+    window shows would make the shell show its "not running" placeholder there."""
+    runner = _RecordingRunner()
+    registry = _RecordingRegistry()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, registry=registry, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+    state_before = mod._state_path(tmp_path, _FRAME_NAME).read_text()
+
+    code = _frame(tmp_path, runner=runner, registry=registry, spawner=spawner)
+
+    assert code == 0
+    assert not runner.killed_pgroup(wrapper_pid)
+    assert spawner.detached_pids == [wrapper_pid]
+    assert registry.removed == []
+    assert registry.registered[-1] == registry.registered[0]
+    assert mod._state_path(tmp_path, _FRAME_NAME).read_text() == state_before
+
+
+@pytest.mark.parametrize(
+    ("is_alive", "status"),
+    [(False, 200), (True, None)],
+    ids=["wrapper-gone", "wrapper-not-answering"],
+)
+def test_reframing_with_nothing_changed_reboots_a_wrapper_that_is_not_serving(
+    tmp_path: Path, is_alive: bool, status: int | None
+) -> None:
+    # A wrapper that is up dies once killed, as a real one does.
+    runner = _SigtermProofRunner()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    if is_alive:
+        runner.alive_pids.add(wrapper_pid)
+    first_port = _wrapper_arg(spawner.detached_spawns[0], "--port")
+
+    probes: list[str] = []
+
+    def first_probe_unanswered(url: str) -> int | None:
+        # The re-frame's own check of the old wrapper; the re-booted one then answers.
+        probes.append(url)
+        return status if len(probes) == 1 else 200
+
+    code = _frame(
+        tmp_path, runner=runner, spawner=spawner, http=_FakeHttp(first_probe_unanswered)
+    )
+
+    assert code == 0
+    assert len(spawner.detached_spawns) == 2
+    assert _wrapper_arg(spawner.detached_spawns[1], "--port") == first_port
+
+
 def test_a_reframe_whose_port_another_server_took_moves_to_a_fresh_one(
     tmp_path: Path,
 ) -> None:
