@@ -632,8 +632,9 @@ def test_a_spent_plan_is_a_usage_limit_not_an_auth_failure() -> None:
 
 def test_a_credential_codex_could_not_refresh_is_an_auth_failure() -> None:
     """The error a real codex rollout recorded when its sign-in could not be refreshed. The
-    wording matches nothing in the auth vocabulary; the tag says it."""
-    events = parse_lines(
+    wording matches nothing in the auth vocabulary; the tag says it, and the turn's marker
+    agrees with its failure."""
+    failure, marker = parse_lines(
         _task_complete(
             {
                 "message": "Your access token could not be refreshed. Please log out and sign in again.",
@@ -642,7 +643,7 @@ def test_a_credential_codex_could_not_refresh_is_an_auth_failure() -> None:
         ),
         {},
     )
-    assert (events[0]["is_auth_error"], events[0]["is_api_error"]) == (True, False)
+    assert (failure["is_auth_error"], failure["is_api_error"], marker["is_auth_error"]) == (True, False, True)
 
 
 def test_a_clean_turn_still_yields_only_its_marker() -> None:

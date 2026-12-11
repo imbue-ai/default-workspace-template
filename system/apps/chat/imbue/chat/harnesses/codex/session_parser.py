@@ -770,11 +770,12 @@ def parse_lines(
             detail = error.get("message", "") if isinstance(error, dict) else ""
             if not detail:
                 return [marker]
+            error_event = _turn_error_event(event_id, timestamp, detail, payload, turn_state)
             marker["error_text"] = detail
-            marker["is_auth_error"] = is_auth_error_text(detail)
+            marker["is_auth_error"] = error_event["is_auth_error"]
             # Surfaced as an assistant message ordered BEFORE the marker, so the transcript
             # reads in the order things happened: the failure, then the turn ending.
-            return [_turn_error_event(event_id, timestamp, detail, payload, turn_state), marker]
+            return [error_event, marker]
         return []
 
     if outer != "response_item":
