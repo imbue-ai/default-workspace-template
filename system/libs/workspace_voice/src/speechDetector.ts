@@ -178,8 +178,9 @@ export async function createSpeechDetector(
       isReleased = true;
       disconnect?.();
       if (stream !== null) for (const track of stream.getTracks()) track.stop();
-      connection.close();
       await audioContext.close().catch(() => undefined);
+      // Last: in the chat root the connection is a framed page's, which may be gone.
+      connection.close();
     },
   };
 }
