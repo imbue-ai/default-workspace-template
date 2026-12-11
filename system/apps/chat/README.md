@@ -113,11 +113,11 @@ observe`, its own supervised service) writes, and serves:
   chat document, the built `chat.html` with the chat's ids, its kind
   (`system-interface-chat-kind`), whether it is the welcome chat, the one a
   first-run workspace opened on, with nothing yet answered to its welcome
-  (`system-interface-chat-welcome`), the workspace
-  hostname, and the origin label of the terminal's pty (the terminal app's while
-  no pty is registered) in meta tags. The kind is what a page goes by until the
-  chat list reaches it, the welcome tag is the page's only word on its chat being
-  the welcome chat with its welcome to come, and a subagent view's document says of its chat what the
+  (`system-interface-chat-welcome`), the workspace hostname, and the origin
+  label of the terminal's pty (the terminal app's while no pty is registered) in
+  meta tags. The kind is what a page goes by until the chat list reaches it, the
+  welcome tag is the page's only word on its chat being the welcome chat with
+  its welcome to come, and a subagent view's document says of its chat what the
   chat's own does. Every chat page reports its path and the chat's title to the
   shell.
 - Every `/api/chats/<chat-id>/...` route (events, streams, sends, model choice,
@@ -1208,31 +1208,32 @@ no answer within a second) it slides straight back up to the face beside the fir
 out, where the chat's own picture fades in as it fades out. Either way the welcome is left drawn
 exactly as a later page draws it. From the first time the chat is drawn on screen with its welcome
 still to play (before the transcript has loaded, and while the welcome waits for the provider page)
-until the shell takes its character to fly or the welcome is over, the page holds the floating avatar
-out of sight (`shell:avatar-hold`), and a flight keeps it out of sight until the character lands as
-it, so the avatar is never seen in its corner before the character flies into it. The character is the shared library's (`@imbue/workspace-ui/src/character/`), in the desktop
-character's colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the
-workspace colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn
-in the box the stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the
-welcome's messages keep their places unseen until they come in, and its name, picture and line are
-held back the same way. The page knows that it shows the welcome chat, with nothing yet answered to
-its welcome, from its own document (`isWelcomeUnanswered`, `document-meta.ts`, which the chat app
-writes from the chat's first-run mark and tree), so the welcome is held from the first draw of its
+until the shell takes its character to fly or the welcome is over, the page holds the floating
+avatar out of sight (`shell:avatar-hold`), and a flight keeps it out of sight until the character
+lands as it, so the avatar is never seen in its corner before the character flies into it. The
+character is the shared library's (`@imbue/workspace-ui/src/character/`), in the desktop character's
+colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the workspace
+colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn in the box the
+stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the welcome's
+messages keep their places unseen until they come in, and its name, picture and line are held back
+the same way. The page knows that it shows the welcome chat, with nothing yet answered to its
+welcome, from its own document (`isWelcomeUnanswered`, `document-meta.ts`, which the chat app writes
+from the chat's first-run mark and tree), so the welcome is held from the first draw of its
 transcript, whether or not the chat list has reached the page, and a browser that never saw the
-welcome holds nothing in a chat whose welcome was answered elsewhere. A welcome still waiting to play is drawn unseen as well until the page has read its
-accounts and while the chat is off screen. Past that it is drawn whole while it waits on the
-provider page, which covers the owner's chat and nobody else's (a viewer who is not the owner, a
-preview and a visit to the chat's own address read the welcome meanwhile), and what it holds back
-goes at once, without a fade, as it starts to play. The chat's start suggestions wait behind the
-welcome (`isWelcomeComingIn`, which `chatStrips` reads): from the draw that finds the welcome chat
-with nobody having spoken in it until the welcome is over and the character gone, about eight
-seconds in (nine when it flies into the avatar), the line above the composer stays empty and
-nothing floats over the transcript, and no answered reply's line is drawn under the welcome, nor
-the one saying when its last message was; then the set rises in as any set does. The welcome is
-marked played in the page's `localStorage` as it starts, so a reload in the middle of it, or any
-later visit, shows it as it ends, and so does another page of the browser that was still waiting
-to play it, which reads the mark on each draw until it plays; reduced motion skips it, and a
-message sent while it plays ends it at once.
+welcome holds nothing in a chat whose welcome was answered elsewhere. A welcome still waiting to
+play is drawn unseen as well until the page has read its accounts and while the chat is off screen.
+Past that it is drawn whole while it waits on the provider page, which covers the owner's chat and
+nobody else's (a viewer who is not the owner, a preview and a visit to the chat's own address read
+the welcome meanwhile), and what it holds back goes at once, without a fade, as it starts to play.
+The chat's start suggestions wait behind the welcome (`isWelcomeComingIn`, which `chatStrips`
+reads): from the draw that finds the welcome chat with nobody having spoken in it until the welcome
+is over and the character gone, about eight seconds in (nine when it flies into the avatar), the
+line above the composer stays empty and nothing floats over the transcript, and no answered reply's
+line is drawn under the welcome, nor the one saying when its last message was; then the set rises in
+as any set does. The welcome is marked played in the page's `localStorage` as it starts, so a reload
+in the middle of it, or any later visit, shows it as it ends, and so does another page of the
+browser that was still waiting to play it, which reads the mark on each draw until it plays; reduced
+motion skips it, and a message sent while it plays ends it at once.
 
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,
