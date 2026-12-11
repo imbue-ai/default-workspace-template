@@ -6,7 +6,7 @@ script is the lead's side of that build. Every command names the app; the worker
 name, its task file and its reports follow from it.
 
 ``start`` scaffolds the app (``scaffold_flask_lib.py``, unchanged, with ``--start``),
-commits what the scaffold wrote, writes the worker's task from the contract, and arms
+writes the worker's task from the contract, commits what the scaffold wrote, and arms
 ``wait`` in the background, which launches the worker and then waits for its first
 report. It returns as soon as that is armed, so the lead draws the sketch while the
 worker is being created. The worker is created from the committed scaffold alone, so
@@ -404,17 +404,14 @@ def _task_text(app_name: str, record: BuildRecord, contract: str) -> str:
     )
 
 
-def _write_task_and_arm_wait(
-    app_name: str, repo_root: Path, record: BuildRecord, runner: Runner
-) -> int:
-    """Write the current worker's task from the build's contract, record the build, and arm ``wait``."""
+def _write_task_and_record(app_name: str, repo_root: Path, record: BuildRecord) -> None:
+    """Write the current worker's task from the build's contract, and record the build."""
     contract = (repo_root / contract_path(app_name)).read_text()
     write_whole(
         repo_root / _task_file(app_name, record.generation),
         _task_text(app_name, record, contract),
     )
     write_record(app_name, repo_root, record)
-    return runner.arm_wait(app_name)
 
 
 def _remove_earlier_worker_directories(app_name: str, repo_root: Path) -> None:
@@ -458,6 +455,20 @@ def start(
     # The name was free, so anything left under it is an earlier app's: a new app has no changed requirements.
     _remove_earlier_worker_directories(app_name, repo_root)
     (repo_root / changed_requirements_path(app_name)).unlink(missing_ok=True)
+    write_whole(repo_root / contract_path(app_name), contract_text)
+    # Recorded before the commit, so a build whose commit fails keeps all it was given for `relaunch`.
+    _write_task_and_record(
+        app_name,
+        repo_root,
+        BuildRecord(
+            generation=1,
+            reference_branches=tuple(reference_branches),
+            staged_scripts=staged_scripts,
+            worker_agent_id=None,
+            changes_delivered=0,
+            checked_commit=None,
+        ),
+    )
     paths = _app_paths(app_name)
     for argv in (
         ["git", "add", "--", *paths],
@@ -476,20 +487,11 @@ def start(
             sys.stderr.write(
                 f"app build: could not commit the scaffolded app ({' '.join(argv[:2])} "
                 f"exited {code}), so no worker was started. Commit it, then run "
-                f"`relaunch --app {app_name} --contract {contract}`.\n"
+                f"`relaunch --app {app_name}`.\n"
             )
             return code
 
-    write_whole(repo_root / contract_path(app_name), contract_text)
-    record = BuildRecord(
-        generation=1,
-        reference_branches=tuple(reference_branches),
-        staged_scripts=staged_scripts,
-        worker_agent_id=None,
-        changes_delivered=0,
-        checked_commit=None,
-    )
-    code = _write_task_and_arm_wait(app_name, repo_root, record, runner)
+    code = runner.arm_wait(app_name)
     if code == 0:
         sys.stdout.write(
             f"app build: {app_name} is scaffolded and committed, and its real build is "
@@ -631,7 +633,8 @@ def relaunch(
     record = record._replace(
         changes_delivered=len(read_changed_requirements(app_name, repo_root))
     )
-    return _write_task_and_arm_wait(app_name, repo_root, record, runner)
+    _write_task_and_record(app_name, repo_root, record)
+    return runner.arm_wait(app_name)
 
 
 def _has_reported_done(app_name: str, repo_root: Path, record: BuildRecord) -> bool:
