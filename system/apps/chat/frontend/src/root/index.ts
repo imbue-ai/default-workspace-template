@@ -126,7 +126,6 @@ let isRootShown = true;
 let pool: InnerFramePool | null = null;
 let relay: InnerFrameRelay | null = null;
 const transcripts = new TranscriptPrefetch(requestTailEvents, (chatId) => getChatById(chatId) !== undefined);
-// The microphone and voice detector every framed chat page dictates on.
 const rootDictation = createRootDictation();
 // The intake the root's URL named and has not yet applied or given up (waiting for the chats, fetched, offered
 // through the picker); null otherwise. While one is pending the shell holds the window at the token path it put it
