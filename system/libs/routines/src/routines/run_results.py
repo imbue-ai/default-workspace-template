@@ -91,7 +91,8 @@ def take_failure_report(paths: RoutinesPaths, routine_id: RoutineId) -> FailureR
         return None
     try:
         report = FailureReport.model_validate_json(path.read_text(encoding="utf-8"))
-    except ValueError:
+    except (OSError, ValueError) as e:
+        logger.warning("Ignoring the failure report of {}: {}", routine_id, e)
         report = None
     path.unlink(missing_ok=True)
     return report

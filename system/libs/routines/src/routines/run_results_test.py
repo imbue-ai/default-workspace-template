@@ -61,6 +61,15 @@ def test_a_chats_report_goes_to_the_routine_whose_chat_it_is(paths: RoutinesPath
     assert take_failure_report(paths, RoutineId("inbox-digest")) is None
 
 
+def test_a_failure_report_that_does_not_parse_is_dropped_so_it_cannot_fail_a_later_wake(paths: RoutinesPaths) -> None:
+    report_path = paths.failure_report_path(DIGEST)
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text("{not json")
+
+    assert take_failure_report(paths, DIGEST) is None
+    assert not report_path.exists()
+
+
 @pytest.mark.parametrize("chat_id", ["", "agent-of-an-ordinary-chat"])
 def test_a_report_from_outside_any_routine_run_or_routine_chat_is_refused(
     paths: RoutinesPaths, states: FileStateStore, chat_id: str
