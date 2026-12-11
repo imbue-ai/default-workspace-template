@@ -119,10 +119,11 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
   "sk-..."}`) is called through litellm by `complete()` and through `codex exec`
   by `run_task()`. A ChatGPT sign-in is only ever used by `codex exec`, with
   `CODEX_HOME` set to the account folder; the library never reads its tokens.
-- **Google.** The account folder is agy's home; its sign-in is
-  `.gemini/antigravity-cli/antigravity-oauth-token` there, and an account
-  without it is signed out. `agy` runs with `HOME` set to the folder,
-  `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and without the variables that would
+- **Google.** The account folder's sign-in is
+  `.gemini/antigravity-cli/antigravity-oauth-token`, and an account without it
+  is signed out. `agy` runs with `HOME` set to a temporary folder holding only
+  a link to that file (providers.md), `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and
+  without the variables that would
   sign it in some other way or route it elsewhere: Gemini and Google API keys
   (`GEMINI_API_KEY`, `GOOGLE_API_KEY`), Google Cloud default credentials
   (`GOOGLE_APPLICATION_CREDENTIALS`, `AGY_ADC_AUTH`, `CLOUDSDK_*`), Vertex and
