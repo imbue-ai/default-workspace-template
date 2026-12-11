@@ -337,8 +337,8 @@ worktree, previewed it to the user, and handed you the branch at approval.
 What differs for you:
 
 - **Build every bundle at the npm workspace root** (`uv run --no-sync
-  app-manifest ensure-frontends`), never one frontend alone: the shell's, the chat's, and the
-  Getting Started app's bundles are built from the shared
+  app-manifest ensure-frontends`), never one frontend alone: the shell's, the
+  chat's, and the Getting Started app's bundles are built from the shared
   `system/libs/workspace_ui/` library, and the apply installs the bundles you
   built only when it is given all three. Report each `static/` path in your
   `done` body, so the lead can pass them to the apply.
