@@ -1213,8 +1213,8 @@ _RECORD_THE_WELCOMES_END_JS = """
 def test_the_first_run_welcomes_character_goes_straight_back_and_is_gone_before_the_suggestions_come_in(
     tmp_path: Path, page: Page
 ) -> None:
-    """After the welcome's last message the character goes back to the face beside the first message without rising
-    past it, and the transcript holds still under it. The start suggestions come in only once it has gone; the
+    """With no avatar floating over the desktop to fly into, after the welcome's last message the character goes back
+    to the face beside the first message without rising past it, and the transcript holds still under it. The start suggestions come in only once it has gone; the
     transcript, kept at its end, then makes room for them in one move up, never coming back down."""
     with running_workspace(tmp_path) as server:
         main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
@@ -1242,6 +1242,109 @@ def test_the_first_run_welcomes_character_goes_straight_back_and_is_gone_before_
         assert heights[0] - heights[-1] > 100, "the recording did not start with the character beside the last message"
         assert min(heights) >= heights[-1] - 0.5, "the character rose past the face it went back to"
         _assert_the_welcome_is_drawn_whole(_chat(page, main_chat_id))
+
+
+# Run in the shell's document while a first-run chat's welcome plays: records on every frame, in epoch milliseconds,
+# the box of the character flying into the floating avatar (null while none is), whether the floating avatar is out
+# of sight, and the avatar's box, until 600ms after a flight has landed, into ``window.__avatarFlight``.
+_RECORD_THE_AVATARS_FLIGHT_JS = """
+() => {
+  window.__avatarFlight = null;
+  const frames = [];
+  let landedAt = null;
+  const boxOf = (element) => {
+    if (element === null) return null;
+    const box = element.getBoundingClientRect();
+    return { x: box.x, y: box.y, width: box.width, height: box.height };
+  };
+  const step = (now) => {
+    const flier = document.querySelector('[data-avatar-flight]');
+    const entry = document.querySelector('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]');
+    frames.push({
+      at: Date.now(),
+      flier: boxOf(flier),
+      isAvatarHidden: entry !== null && getComputedStyle(entry).visibility === 'hidden',
+      avatar: boxOf(entry === null ? null : entry.querySelector('[data-avatar-kind="character"]')),
+    });
+    if (flier === null && landedAt === null && frames.some((recorded) => recorded.flier !== null)) landedAt = now;
+    if (landedAt !== null && now - landedAt > 600) {
+      window.__avatarFlight = frames;
+      return;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+"""
+
+# Run in a chat page whose welcome's character is on screen: records, on every frame it is still seen, when that was
+# (epoch milliseconds) and its box in the page, into ``window.__welcomeCharacterLastSeen``.
+_RECORD_WHERE_THE_WELCOMES_CHARACTER_WAS_LAST_SEEN_JS = """
+() => {
+  window.__welcomeCharacterLastSeen = null;
+  const step = () => {
+    const character = document.querySelector('[data-welcome-character]');
+    if (character === null) return;
+    if (getComputedStyle(character).visibility !== 'hidden') {
+      const box = character.getBoundingClientRect();
+      window.__welcomeCharacterLastSeen = {
+        at: Date.now(),
+        box: { x: box.x, y: box.y, width: box.width, height: box.height },
+      };
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+"""
+
+
+def _assert_boxes_match(actual: Mapping[str, float], expected: Mapping[str, float], tolerance: float, what: str) -> None:
+    for key in ("x", "y", "width", "height"):
+        assert abs(actual[key] - expected[key]) <= tolerance, f"{what}: {actual} is not {expected}"
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcomes_character_flies_out_of_the_chat_into_the_floating_avatar(
+    tmp_path: Path, page: Page
+) -> None:
+    """On a desktop whose avatar floats over the windows as the agent's character, the avatar stays out of sight
+    while the first-run chat's welcome plays. After the last message the chat stops drawing its character as the
+    desktop draws one in the same spot, which flies into the avatar; the avatar shows again once it has landed, and
+    the welcome is left drawn whole, the chat's picture beside its first message."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        chat = _chat(page, main_chat_id)
+        frame = _wait_for_the_welcomes_messages(page, main_chat_id)
+        expect(chat.locator("[data-welcome-character]")).to_have_css("visibility", "visible", timeout=15000)
+        page.evaluate(_RECORD_THE_AVATARS_FLIGHT_JS)
+        frame.evaluate(_RECORD_WHERE_THE_WELCOMES_CHARACTER_WAS_LAST_SEEN_JS)
+
+        page.wait_for_function("() => window.__avatarFlight !== null", timeout=30000)
+        frames = page.evaluate("() => window.__avatarFlight")
+        flown = [index for index, recorded in enumerate(frames) if recorded["flier"] is not None]
+        assert flown, "the desktop never flew the character"
+        assert all(recorded["isAvatarHidden"] for recorded in frames[: flown[-1] + 1]), (
+            "the avatar showed while the welcome's character was still in the chat or on its way"
+        )
+        assert not frames[-1]["isAvatarHidden"], "the avatar did not show once the character landed"
+        landed = frames[-1]["avatar"]
+        _assert_boxes_match(frames[flown[-1]]["flier"], landed, 2, "the flight did not end on the avatar")
+
+        # The chat's character was last seen where the flight set off from, in the shell's viewport.
+        last_seen = frame.evaluate("() => window.__welcomeCharacterLastSeen")
+        inner_frame = _box(_chat_root(page).locator(f'iframe.chat-root-frame[data-chat-id="{main_chat_id}"]'))
+        set_off_from = {
+            "x": inner_frame["left"] + last_seen["box"]["x"],
+            "y": inner_frame["top"] + last_seen["box"]["y"],
+            "width": last_seen["box"]["width"],
+            "height": last_seen["box"]["height"],
+        }
+        _assert_boxes_match(frames[flown[0]]["flier"], set_off_from, 3, "the flight did not set off from the chat")
+        assert abs(last_seen["at"] - frames[flown[0]]["at"]) <= 150, (
+            "the chat's character was not let go of as the desktop's took off"
+        )
+        _assert_the_welcome_is_drawn_whole(chat)
 
 
 # Installed before the chat page's scripts run: once the welcome's character first shows, records whether a message
