@@ -103,10 +103,12 @@ observe`, its own supervised service) writes, and serves:
   (`frontend/src/embedApi.ts`), and through `frontend/src/root/relay.ts`, the
   one module the embed ratchet allows, hands them the shell's handshake and
   forwards their `minds:`, `shell:focused`, `shell:open`, `shell:draft-text`,
-  `shell:message`, and `shell:open-link` messages, and passes the desktop
-  app's answers to them (`minds:provider-sign-in-ack`,
-  `minds:permission-resolutions`) back down. Their `shell:agent-working` it keeps, and sends
-  the shell one of its own for all of them (see "Telling the shell a reply is under way").
+  `shell:message`, and `shell:open-link` messages, and their `shell:avatar-flight` with its
+  box put in the root's own viewport, and passes the desktop app's answers to them
+  (`minds:provider-sign-in-ack`, `minds:permission-resolutions`) and the shell's
+  `shell:avatar-flight-taken` back down. Their `shell:agent-working` and `shell:avatar-hold` it
+  keeps, and sends the shell one of each of its own for all of them (see "Telling the shell a
+  reply is under way").
 - `GET /<chat-id>` (and `/<chat-id>.<agent-id>.<session-id>` for a subagent view): the
   chat document, the built `chat.html` with the chat's ids, its kind
   (`system-interface-chat-kind`), whether it is the welcome chat, the one a
@@ -979,9 +981,16 @@ out, and for a page visited directly in a visible document). The character appea
 the middle of what the chat shows, jumps, and is carried over an arc into the face beside the
 welcome's first message; each message then fades in whole as the character lands beside it, the
 next one gliding it down a beat after the last could be read, and the agent's name comes in on its
-first landing. After the last message it slides straight back up to the face beside the first,
-easing in and out, where the chat's own picture fades in as it fades out, which leaves the welcome
-drawn exactly as a later page draws it. The character is the shared library's
+first landing. A beat after the last message it leaves. In a desktop shell whose avatar floats over
+the windows as the agent's character, the page asks the shell to fly it there (`askAvatarFlight`,
+`shell.ts`: `shell:avatar-flight` with the box it draws the character's body in), and on a yes stops
+drawing its own at once while the shell draws one in the same spot and flies it into the avatar;
+the chat's own picture beside the first message fades in as it lands. Otherwise (no shell, a no, or
+no answer within a second) it slides straight back up to the face beside the first, easing in and
+out, where the chat's own picture fades in as it fades out. Either way the welcome is left drawn
+exactly as a later page draws it. From its start until its character has flown or the welcome is
+over, the page holds the floating avatar out of sight (`shell:avatar-hold`), so the workspace never
+shows the character twice. The character is the shared library's
 (`@imbue/workspace-ui/src/character/`), in the desktop
 character's colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the
 workspace colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn
@@ -997,7 +1006,7 @@ preview and a visit to the chat's own address read the welcome meanwhile), and w
 goes at once, without a fade, as it starts to play. The chat's start suggestions wait behind the
 welcome (`isWelcomeComingIn`, which `chatStrips` reads): from the draw that finds the welcome chat
 with nobody having spoken in it until the welcome is over and the character gone, about eight
-seconds in, the line above the composer stays empty and nothing floats over the transcript, and
+seconds in (nine when it flies into the avatar), the line above the composer stays empty and nothing floats over the transcript, and
 no answered reply's line is drawn under the welcome, nor the one saying when its last message
 was; then the set rises in as any set does. The welcome is
 marked played in the page's `localStorage` as it starts, so a reload in the middle of it, or any
@@ -1257,7 +1266,7 @@ showing the chat. While the page cannot tell, the chat or its transcript not hav
 it says nothing new. A chat whose agent is stopped, or whose create or switch to another agent
 failed, has no reply on its way, so no turn is under way in it until a message is sent. The
 shell hears every page the chat root frames as the root, so the root does not pass the message
-on: it keeps each page's last word (`frontend/src/root/agentWorkingReports.ts`) and tells the
+on: it keeps each page's last word (`frontend/src/root/pageReports.ts`) and tells the
 shell `isWorking: true` while any page it holds says so and `false` once none does, when that
 changes and again when the shell greets the root while one does. A page whose frame is
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
