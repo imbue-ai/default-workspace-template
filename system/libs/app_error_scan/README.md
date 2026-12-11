@@ -31,7 +31,7 @@ rather than parsing that report.
   one log.
 - `routine_health.survey_routines(service)` returns a `RoutineSurvey`: each
   routine that is Failing, Overdue, Broken or waiting on the user, and each one
-  switched on whose latest run succeeded while its log has matching lines
+  still scheduled whose latest run succeeded while its log has matching lines
   (`latest_success_failures`), with its latest run's log lines and a `RunTally`
   of its recent runs (finished, succeeded, succeeded with matching lines, and
   succeeded with no log left, since the runner prunes old runs);

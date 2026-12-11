@@ -9,6 +9,7 @@ from app_error_scan.testing import (
     run_routine,
     start_run_in_flight,
 )
+from routines.data_types import RoutineDefinition
 from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId, RunId
 from routines.service import RoutinesService
@@ -147,7 +148,7 @@ def test_a_finished_runs_last_line_counts_without_a_trailing_newline(
     ]
 
 
-def test_a_routine_switched_off_is_not_flagged_for_the_failures_its_last_run_logged(
+def test_a_routine_that_will_not_run_again_is_not_flagged_for_the_failures_its_last_run_logged(
     routines_service: RoutinesService,
 ) -> None:
     add_command_routine(
@@ -157,7 +158,19 @@ def test_a_routine_switched_off_is_not_flagged_for_the_failures_its_last_run_log
         "-c",
         'echo "error: gmail token expired"',
     )
+    routines_service.add(
+        RoutineId("move-old-receipts"),
+        RoutineDefinition.model_validate(
+            {
+                "title": "Move old receipts",
+                "what": "Moves last year's receipts once.",
+                "once": "2026-11-03T15:00",
+                "command": ["sh", "-c", 'echo "skipped 2 receipts"'],
+            }
+        ),
+    )
     run_routine(routines_service, "receipts-sync")
+    run_routine(routines_service, "move-old-receipts")
     routines_service.set_enabled(RoutineId("receipts-sync"), False)
 
     assert survey_routines(routines_service).problems == ()

@@ -16,6 +16,10 @@ from routines.primitives import RoutineHealth, RoutineId, RunId, RunOutcome
 from routines.service import RoutinesService, build_service
 
 RUN_LOG_LINE_COUNT: Final[int] = 10
+# Routines that will not run again on their own: switched off, or a one-time routine whose run succeeded.
+_SETTLED_HEALTHS: Final[frozenset[RoutineHealth]] = frozenset(
+    (RoutineHealth.OFF, RoutineHealth.DONE)
+)
 
 
 def workspace_routines_service(
@@ -85,7 +89,7 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
     listing = service.listing()
     problems: list[RoutineProblem] = []
     for row in listing.routines:
-        if row.health is RoutineHealth.OFF:
+        if row.health in _SETTLED_HEALTHS:
             continue
         state = service.states.read(row.routine_id)
         success_failures = _latest_success_failures(service, row.routine_id, state)
@@ -114,7 +118,7 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
 
 
 def survey_routines(service: RoutinesService) -> RoutineSurvey:
-    """Every routine that is Failing, Overdue, Broken or waiting on the user, and every one switched on whose
+    """Every routine that is Failing, Overdue, Broken or waiting on the user, and every one still scheduled whose
     latest run succeeded while its log reports failures, with its latest run's last log lines and how its recent
     runs ended; raises SurveyPartError when the routines cannot be read."""
     try:
