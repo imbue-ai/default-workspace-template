@@ -134,11 +134,19 @@ def _read_from_mngr(repo_root: Path, environ: Mapping[str, str]) -> tuple[Listed
         return None
     chats_with_tasks = frozenset(live_tasks_by_chat(marker_root(environ, repo_root)))
     agents = parse_mngr_listing(completed.stdout, chats_with_tasks)
-    if not agents and completed.returncode != 0:
+    if completed.returncode == 0:
+        return agents
+    if not agents:
         logger.warning(
             "mngr could not list the agents either: it exited {}: {}", completed.returncode, completed.stderr
         )
         return None
+    logger.warning(
+        "mngr listed {} agents but exited {}, so some may be missing: {}",
+        len(agents),
+        completed.returncode,
+        completed.stderr,
+    )
     return agents
 
 
