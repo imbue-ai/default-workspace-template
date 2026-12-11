@@ -51,7 +51,6 @@ from agents_shared.preview_frame import (
 )
 from agents_shared.testing import (
     RecordingChatSender,
-    StubAvatars,
     StubChatActivity,
     add_linked_worktree,
     answering_gets_on_loopback,
@@ -2187,12 +2186,13 @@ def _frame(
     spawner: _FakeSpawner | None = None,
     inner_path: str = "/",
     chat_id: str | None = None,
+    frame_service_name: str = _FRAME_NAME,
 ) -> int:
     return mod.frame(
         _FRAME_NAME,
         tmp_path,
         inner_service="inbox",
-        frame_service_name=_FRAME_NAME,
+        frame_service_name=frame_service_name,
         title="Inbox",
         kind=FrameKind.MOCK,
         inner_path=inner_path,
@@ -2280,6 +2280,156 @@ def test_reframing_reboots_the_wrapper_on_its_port_without_deregistering_it(
     assert registry.removed == []
     state = json.loads(mod._state_path(tmp_path, _FRAME_NAME).read_text())
     assert state["pids"] == [spawner.detached_pids[1]]
+
+
+def test_reframing_with_nothing_changed_leaves_a_live_wrapper_running(
+    tmp_path: Path,
+) -> None:
+    """The framed app's restart re-frames it unchanged; a re-boot of a wrapper an open
+    window shows would make the shell show its "not running" placeholder there."""
+    runner = _RecordingRunner()
+    registry = _RecordingRegistry()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, registry=registry, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+    state_before = mod._state_path(tmp_path, _FRAME_NAME).read_text()
+
+    code = _frame(tmp_path, runner=runner, registry=registry, spawner=spawner)
+
+    assert code == 0
+    assert not runner.killed_pgroup(wrapper_pid)
+    assert spawner.detached_pids == [wrapper_pid]
+    assert registry.removed == []
+    assert registry.registered[-1] == registry.registered[0]
+    assert mod._state_path(tmp_path, _FRAME_NAME).read_text() == state_before
+
+
+def test_reframing_with_nothing_changed_whose_row_is_refused_leaves_the_frame_as_it_was(
+    tmp_path: Path,
+) -> None:
+    runner = _RecordingRunner()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+    state_before = mod._state_path(tmp_path, _FRAME_NAME).read_text()
+    registry = _RecordingRegistry(refused=frozenset({_FRAME_NAME}))
+
+    code = _frame(tmp_path, runner=runner, registry=registry, spawner=spawner)
+
+    assert code == 1
+    assert not runner.killed_pgroup(wrapper_pid)
+    assert spawner.detached_pids == [wrapper_pid]
+    assert registry.removed == []
+    assert mod._state_path(tmp_path, _FRAME_NAME).read_text() == state_before
+
+
+@pytest.mark.parametrize(
+    ("is_alive", "status"),
+    [(False, 200), (True, None)],
+    ids=["wrapper-gone", "wrapper-not-answering"],
+)
+def test_reframing_with_nothing_changed_reboots_a_wrapper_that_is_not_serving(
+    tmp_path: Path, is_alive: bool, status: int | None
+) -> None:
+    # A wrapper that is up dies once killed, as a real one does.
+    runner = _SigtermProofRunner()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    if is_alive:
+        runner.alive_pids.add(wrapper_pid)
+    first_port = _wrapper_arg(spawner.detached_spawns[0], "--port")
+
+    probes: list[str] = []
+
+    def first_probe_unanswered(url: str) -> int | None:
+        # The re-frame's own check of the old wrapper; the re-booted one then answers.
+        probes.append(url)
+        return status if len(probes) == 1 else 200
+
+    code = _frame(
+        tmp_path, runner=runner, spawner=spawner, http=_FakeHttp(first_probe_unanswered)
+    )
+
+    assert code == 0
+    assert wrapper_pid not in runner.alive_pids
+    assert len(spawner.detached_spawns) == 2
+    assert _wrapper_arg(spawner.detached_spawns[1], "--port") == first_port
+
+
+def test_reframing_reboots_a_live_wrapper_whose_state_predates_its_recorded_argv(
+    tmp_path: Path,
+) -> None:
+    """A frame left up across the update that began recording the argv cannot be
+    told unchanged, so it is booted again where it was."""
+    runner = _SigtermProofRunner()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+    state_path = mod._state_path(tmp_path, _FRAME_NAME)
+    state = json.loads(state_path.read_text())
+    del state[mod.WRAPPER_ARGS_STATE_KEY]
+    state_path.write_text(json.dumps(state))
+
+    code = _frame(tmp_path, runner=runner, spawner=spawner)
+
+    assert code == 0
+    assert runner.killed_pgroup(wrapper_pid)
+    first_argv, second_argv = spawner.detached_spawns
+    assert _wrapper_arg(second_argv, "--port") == _wrapper_arg(first_argv, "--port")
+
+
+def test_reframing_boots_a_new_wrapper_when_its_pid_is_another_process_now(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After a restart the recorded pid can be an unrelated live process: it is left
+    alone, said once, and a wrapper is booted in its place."""
+    runner = _RecordingRunner()
+    spawner = _FakeSpawner()
+    runner.start_times[spawner.detached_pid] = "before the restart"
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [old_pid] = spawner.detached_pids
+    runner.alive_pids.add(old_pid)
+    runner.start_times[old_pid] = "after the restart"
+    capsys.readouterr()
+
+    code = _frame(tmp_path, runner=runner, spawner=spawner)
+
+    assert code == 0
+    assert not runner.killed_pgroup(old_pid)
+    assert len(spawner.detached_spawns) == 2
+    assert capsys.readouterr().err.count(f"pid {old_pid} is no longer") == 1
+
+
+def test_reframing_under_another_service_name_reboots_a_live_wrapper(
+    tmp_path: Path,
+) -> None:
+    """Left running, the wrapper would be registered under the new name while its state
+    still named the old one, so ``down`` would leave the new row behind."""
+    runner = _SigtermProofRunner()
+    registry = _RecordingRegistry()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, registry=registry, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+
+    code = _frame(
+        tmp_path,
+        runner=runner,
+        registry=registry,
+        spawner=spawner,
+        frame_service_name="inbox-preview",
+    )
+
+    assert code == 0
+    assert runner.killed_pgroup(wrapper_pid)
+    assert len(spawner.detached_spawns) == 2
+    state = json.loads(mod._state_path(tmp_path, _FRAME_NAME).read_text())
+    assert "inbox-preview" in state["services"]
+    assert state[mod.FRAME_STATE_KEY]["frame_service_name"] == "inbox-preview"
 
 
 def test_a_reframe_whose_port_another_server_took_moves_to_a_fresh_one(
@@ -2591,7 +2741,6 @@ def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
         "inbox",
         phase_record=record,
         is_chat_busy=chats,
-        avatars=StubAvatars("jelly-cat"),
     ) as url:
         ready = _frame_state(url)
         write_phase_record(record, _rebuilding("chat-b"))
@@ -2610,18 +2759,12 @@ def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
     assert ready == {
         "phase": "ready",
         "working_chat_id": None,
-        "avatar_design": None,
         "inner_label": _registered_label(apps_file, "inbox"),
         "inner_path": "/",
     }
-    assert (
-        rebuilding["phase"],
-        rebuilding["working_chat_id"],
-        rebuilding["avatar_design"],
-    ) == (
+    assert (rebuilding["phase"], rebuilding["working_chat_id"]) == (
         "rebuilding",
         "chat-b",
-        "jelly-cat",
     )
     assert (stopped["phase"], stopped["working_chat_id"]) == (
         "rebuild-stopped",
@@ -2663,15 +2806,10 @@ def test_a_finalizing_frame_stops_only_once_neither_the_lead_nor_the_worker_is_b
         "inbox",
         phase_record=record,
         is_chat_busy=chats,
-        avatars=StubAvatars("jelly-cat"),
     ) as url:
         state = _frame_state(url)
 
-    assert (state["phase"], state["working_chat_id"], state["avatar_design"]) == (
-        phase,
-        "chat-a",
-        "jelly-cat",
-    )
+    assert (state["phase"], state["working_chat_id"]) == (phase, "chat-a")
 
 
 def test_a_finalizing_frame_with_no_worker_follows_the_lead_alone(
@@ -2688,7 +2826,6 @@ def test_a_finalizing_frame_with_no_worker_follows_the_lead_alone(
         "inbox",
         phase_record=record,
         is_chat_busy=chats,
-        avatars=StubAvatars("jelly-cat"),
     ) as url:
         going = _frame_state(url)
         chats.busy_by_chat["chat-a"] = False
@@ -2711,15 +2848,10 @@ def test_a_frame_whose_real_app_is_ready_shows_its_page_and_asks_no_chat(
         "inbox",
         phase_record=record,
         is_chat_busy=chats,
-        avatars=StubAvatars("jelly-cat"),
     ) as url:
         state = _frame_state(url)
 
-    assert (state["phase"], state["working_chat_id"], state["avatar_design"]) == (
-        "real-app-ready",
-        None,
-        None,
-    )
+    assert (state["phase"], state["working_chat_id"]) == ("real-app-ready", None)
     assert chats.asked == []
 
 
@@ -2757,7 +2889,6 @@ def test_the_frame_page_starts_in_the_phase_it_is_opened_during(
         "inbox",
         phase_record=record,
         is_chat_busy=StubChatActivity({"chat-b": True}),
-        avatars=StubAvatars("jelly-cat"),
     ) as url:
         with urllib.request.urlopen(url) as response:
             page = response.read().decode("utf-8")
@@ -2767,7 +2898,6 @@ def test_the_frame_page_starts_in_the_phase_it_is_opened_during(
     assert json.loads(json.loads(match.group(1))) == {
         "phase": "rebuilding",
         "working_chat_id": "chat-b",
-        "avatar_design": "jelly-cat",
     }
 
 
@@ -2809,57 +2939,3 @@ def test_the_busy_reader_asks_the_registered_chat_app_about_that_chat(
     assert answers == (True, False, False)
     assert set(requested_paths) == {"/api/agents?tracked=true"}
     assert is_busy("chat-a") is None
-
-
-def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
-    tmp_path: Path,
-) -> None:
-    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"/>'
-    listing: dict[str, object] = {
-        "designs": [{"id": "imbue-character"}, {"id": "jelly-cat"}, {"id": "owl"}],
-        "selected": "jelly-cat",
-        "default": "owl",
-    }
-
-    def shell_answer(path: str) -> tuple[bytes, str]:
-        if path == "/api/avatars":
-            return json.dumps(listing).encode(), "application/json"
-        return svg.encode(), "image/svg+xml"
-
-    apps_file = _registry_framing_inbox(tmp_path)
-    with answering_gets_on_loopback(shell_answer) as (shell_url, requested_paths):
-        avatars = wrapper_mod.ShellAvatars(shell_url)
-        selected = avatars.selected_design()
-        with running_wrapper(apps_file, "inbox", avatars=avatars) as url:
-            with urllib.request.urlopen(
-                url + "_avatar/jelly-cat.svg?mood=working"
-            ) as response:
-                image = response.read().decode("utf-8")
-                image_headers = response.headers
-            refused = [
-                _wrapper_error(url + path)[0]
-                for path in (
-                    "_avatar/..%2Fapi.svg?mood=working",
-                    "_avatar/jelly-cat.svg?mood=angry",
-                )
-            ]
-        # A selected design since removed from the catalog gives way to the listing's default.
-        listing["selected"] = "removed-design"
-        selected_once_removed = avatars.selected_design()
-
-    assert selected == "jelly-cat"
-    assert selected_once_removed == "owl"
-    assert image == svg
-    assert image_headers.get_content_type() == "image/svg+xml"
-    assert "sandbox" in image_headers["Content-Security-Policy"]
-    assert refused == [404, 404]
-    assert requested_paths == [
-        "/api/avatars",
-        "/api/avatars/jelly-cat/image.svg?mood=working",
-        "/api/avatars",
-    ]
-    # With no shell to ask, the frame draws the character, the workspace's default.
-    assert (
-        wrapper_mod.ShellAvatars("http://127.0.0.1:9").selected_design()
-        == "imbue-character"
-    )

@@ -18,15 +18,16 @@ next registration from its manifest alone, which its program makes on every star
 ``status`` says whether a frame is up, since no app list shows a framed app.
 
 The frame records its page and chat, so ``refresh`` needs only the app's name: while a
-frame is up it boots the frame again as recorded, hides the app again, and reloads the
-mock window, which is what puts everything back after the app restarts (run it after
-every ``verify_app.py --restart``, in the same call) or the workspace reboots; with no
-frame up it reloads the app's own windows. ``up`` without ``--path`` keeps the current
-page too. ``rebuilding`` keeps the mock window up but puts the workspace's avatar and
+frame is up it frames the app again as recorded (booting the frame again only when it
+is not still up and answering), hides the app again, and reloads the mock window, which
+is what puts everything back after the app restarts (run it after every
+``verify_app.py --restart``, in the same call) or the workspace reboots; with no frame
+up it reloads the app's own windows. ``up`` without ``--path`` keeps the current
+page too. ``rebuilding`` keeps the mock window up but puts a loading animation and
 "Rebuilding based on your feedback" in place of the sketch and its buttons, so the user
 never sees a sketch half-way through a change; ``refresh`` leaves that showing, and
 ``up --open`` ends it, the window loading the next round in place (or opening, if the
-user closed it). ``finalizing`` puts the avatar and "Finalizing your app" there instead,
+user closed it). ``finalizing`` puts the animation and "Finalizing your app" there instead,
 for the time between the user accepting the sketch and the real app opening; it lasts
 while the chat that ran it, or the worker building the app behind the sketch, is busy,
 and says it stopped once neither is. ``ready-to-switch`` keeps the sketch on screen with
@@ -86,7 +87,7 @@ FRAMED_APP_OVERRIDES: forward_port.ManifestOverrides = {
     "internal": True,
     "stop_when_no_windows": False,
 }
-# The phases whose window shows the avatar in the sketch's place, so a reload of it would show nothing new.
+# The phases whose window shows a loading animation in the sketch's place, so a reload of it would show nothing new.
 _PHASES_IN_THE_SKETCHS_PLACE = (RecordedPhase.REBUILDING, RecordedPhase.FINALIZING)
 
 
@@ -354,10 +355,11 @@ def up(
 def refresh(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> int:
     """Reload what the user sees of the app: its mock frame while one is up, else its own windows.
 
-    With a frame up, the frame is booted again with its recorded page and chat and the
-    app hidden again, so this is also what puts both back after the app restarts or the
-    workspace reboots. A rebuild or a finalizing stays on screen and its window is not
-    reloaded: the window loads the sketch again once ``up`` ends it.
+    With a frame up, the app is framed again with its recorded page and chat (the frame
+    booted again only when it is not still up and answering) and hidden again, so this
+    is also what puts both back after the app restarts or the workspace reboots. A
+    rebuild or a finalizing stays on screen and its window is not reloaded: the window
+    loads the sketch again once ``up`` ends it.
     """
     recorded = frames.recorded(app_name, repo_root)
     if recorded is None:
@@ -386,7 +388,7 @@ def rebuilding(
 ) -> int:
     """Show the mock window as being rebuilt by the chat ``caller_chat_id``, until ``up`` shows the next round.
 
-    The window stays up, with the workspace's avatar in the sketch's place and
+    The window stays up, with a loading animation in the sketch's place and
     "Rebuilding based on your feedback" in its buttons' place; once that chat goes
     idle before ``up``, it says the rebuild stopped.
     """
@@ -408,7 +410,7 @@ def finalizing(
 ) -> int:
     """Show the mock window as finalizing the app the user accepted, until ``down`` (or ``up``, for another round).
 
-    The window stays up, with the workspace's avatar in the sketch's place and
+    The window stays up, with a loading animation in the sketch's place and
     "Finalizing your app" in its buttons' place, while the chat ``caller_chat_id`` or
     the worker ``worker_agent_id`` (the one building the real app, when there is one)
     is busy; once neither is, it says the work stopped.
@@ -519,8 +521,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     rebuilding_parser = subparsers.add_parser(
         "rebuilding",
-        help="Before you change the sketch: keep the mock window up but show the avatar "
-        "and 'Rebuilding based on your feedback' in place of the sketch and its buttons, "
+        help="Before you change the sketch: keep the mock window up but show a loading "
+        "animation and 'Rebuilding based on your feedback' in place of the sketch and its buttons, "
         "until `up --open` shows the next round.",
     )
     rebuilding_parser.add_argument(
@@ -530,7 +532,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     finalizing_parser = subparsers.add_parser(
         "finalizing",
         help="The user accepted the sketch and the real app is not on screen yet: keep the "
-        "mock window up but show the avatar and 'Finalizing your app' in place of the "
+        "mock window up but show a loading animation and 'Finalizing your app' in place of the "
         "sketch and its buttons, until `down`.",
     )
     finalizing_parser.add_argument(

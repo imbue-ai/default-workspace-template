@@ -235,7 +235,7 @@ live surface; name that gap when you report the pass.
 **Each subsequent round: show the rebuild, refresh in place, end the rebuild.**
 The preview stays up the whole pass -- same process record, same ports, same
 registrations, same window. Show the rebuild first, so the user is not watching
-a half-built round land: the window keeps its place, with the avatar working in
+a half-built round land: the window keeps its place, with a loading animation in
 the app's place and "Rebuilding based on your feedback" in place of its
 answers.
 

@@ -21,17 +21,14 @@ from agents_shared.preview_frame import (
     FrameKind,
 )
 from agents_shared.preview_wrapper_server import (
-    AVATAR_PATH_PREFIX,
     CONFIRM_PATH,
     FRAME_STATE_PATH,
     SWITCH_PATH,
     ChatBusyReader,
     ChatSender,
-    ShellAvatars,
     build_wrapper_html,
     chat_busy_reader_through_chat_app,
     chat_sender_through_chat_app,
-    is_design_id,
     read_frame_state,
     registered_origin_label,
 )
@@ -44,14 +41,7 @@ PAGE_KIT_DIRECTORY: Final[Path] = Path(
 PAGE_KIT_MIMETYPES: Final[dict[str, str]] = {
     "workspace_theme.css": "text/css",
     "workspace_theme.js": "text/javascript",
-    # Not part of the kit, but built beside it: the character the page draws during a rebuild.
-    "workspace_character.js": "text/javascript",
 }
-AVATAR_MOODS: Final[frozenset[str]] = frozenset({"idle", "working"})
-# What the shell sends an avatar image with: an image that can reach nothing and run nothing.
-AVATAR_CONTENT_SECURITY_POLICY: Final[str] = (
-    "default-src 'none'; style-src 'unsafe-inline'; sandbox"
-)
 HTTP_OK: Final[int] = 200
 HTTP_FORBIDDEN: Final[int] = 403
 HTTP_NOT_FOUND: Final[int] = 404
@@ -69,12 +59,11 @@ def create_app(
     send_to_chat: ChatSender | None = None,
     phase_record: Path | None = None,
     is_chat_busy: ChatBusyReader | None = None,
-    avatars: ShellAvatars | None = None,
 ) -> Flask:
     """The frame's server: its page, its state, its answers, and the design system's files from its own origin.
 
     ``send_to_chat`` defaults to a send through the chat app registered in ``apps_file``, and
-    ``is_chat_busy`` to a question to it; ``avatars`` to the shell's. ``phase_record`` is
+    ``is_chat_busy`` to a question to it. ``phase_record`` is
     where the frame's phase is recorded (None: the frame only ever shows its page and answers).
     The page kit and the themes are read relative to the working directory, the repo root.
     """
@@ -88,7 +77,6 @@ def create_app(
         if is_chat_busy is not None
         else chat_busy_reader_through_chat_app(apps_file)
     )
-    shell_avatars = avatars if avatars is not None else ShellAvatars()
     confirm_message = FRAME_COPY_BY_KIND[kind].confirm_message
     app = Flask("preview_wrapper_app", static_folder=None)
     register_workspace_theme_route(app)
@@ -122,7 +110,7 @@ def create_app(
             inner_path=inner_path,
             kind=kind,
             chat_id=chat_id,
-            state=read_frame_state(phase_record, busy_reader, shell_avatars),
+            state=read_frame_state(phase_record, busy_reader),
         )
         return Response(page_html, mimetype="text/html")
 
@@ -133,26 +121,11 @@ def create_app(
         inner_label = inner_label_or_refusal()
         if isinstance(inner_label, Response):
             return inner_label
-        state = read_frame_state(phase_record, busy_reader, shell_avatars)
+        state = read_frame_state(phase_record, busy_reader)
         response = jsonify(
             **state.to_json(), inner_label=inner_label, inner_path=inner_path
         )
         response.headers["Cache-Control"] = "no-store"
-        return response
-
-    @app.get(f"{AVATAR_PATH_PREFIX}<design_id>.svg")
-    def avatar_image(design_id: str) -> Response:
-        """An avatar design's image wearing the asked mood, as the shell serves it, from this page's own origin."""
-        mood = request.args.get("mood", "working")
-        if not is_design_id(design_id) or mood not in AVATAR_MOODS:
-            abort(HTTP_NOT_FOUND)
-        image = shell_avatars.design_image(design_id, mood)
-        if image is None:
-            abort(HTTP_BAD_GATEWAY)
-        response = Response(image, mimetype="image/svg+xml")
-        response.headers["Content-Security-Policy"] = AVATAR_CONTENT_SECURITY_POLICY
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "no-cache"
         return response
 
     def answer_chat(message: str) -> tuple[dict[str, str], int]:
@@ -187,7 +160,7 @@ def create_app(
 
     @app.get("/_static/<filename>")
     def page_kit_file(filename: str) -> Response:
-        """The page kit's script or stylesheet, or the character script, as the shell's build wrote it."""
+        """The page kit's script or stylesheet, as the shell's build wrote it."""
         mimetype = PAGE_KIT_MIMETYPES.get(filename)
         path = PAGE_KIT_DIRECTORY / filename
         if mimetype is None or not path.is_file():

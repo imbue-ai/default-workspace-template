@@ -1,1 +1,1 @@
-The design-system docs say how a plain-HTML page draws the workspace's character (`/_static/workspace_character.js`). The shared agent scripts depend on `chat-background-tasks`, which a preview's window uses to tell whether the chat rebuilding it is still working.
+The shared agent scripts depend on `chat-background-tasks`, which a preview's window uses to tell whether the chat rebuilding it is still working.

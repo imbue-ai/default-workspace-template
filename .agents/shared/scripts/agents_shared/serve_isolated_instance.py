@@ -82,7 +82,7 @@ registrations, and the user's window all stay put.
 
 ``rebuilding`` records that the agent is changing what a frame shows in answer to
 the user's feedback, as the chat it runs in (``MINDS_CHAT_ID``, else
-``MNGR_AGENT_ID``): the frame's window stays up, showing the workspace's avatar
+``MNGR_AGENT_ID``): the frame's window stays up, showing a loading animation
 and "Rebuilding based on your feedback" in place of the framed page and its
 answers, or that the rebuild stopped once that chat goes idle first. ``refresh``
 leaves it showing, so the agent can check the rebuilt instance on its own port
@@ -1512,6 +1512,39 @@ def up(
 
 # The key under which a frame's state records what it was booted with.
 FRAME_STATE_KEY = "frame"
+# The key under which a frame's state records its wrapper's argv, which a re-frame compares to tell
+# an unchanged frame from a changed one.
+WRAPPER_ARGS_STATE_KEY = "wrapper_args"
+
+
+def _unchanged_live_wrapper_port(
+    previous: dict,
+    ours: Sequence[int],
+    wrapper_args: Sequence[str],
+    record: FrameRecord,
+    runner: Runner,
+    http: HttpClient,
+) -> int | None:
+    """The port of the wrapper ``previous`` records when it was booted with ``wrapper_args`` as ``record`` and is
+    still up and answering; None when the frame must be booted again.
+
+    ``ours`` is what ``_pids_still_ours`` keeps of ``previous``'s pids. A state from before the argv
+    was recorded, a pid a restart handed to another process, or a wrapper that does not answer all
+    read as changed.
+    """
+    port = previous.get("wrapper_port")
+    pids = previous.get("pids") or []
+    if (
+        previous.get(WRAPPER_ARGS_STATE_KEY) != list(wrapper_args)
+        or previous.get(FRAME_STATE_KEY) != record._asdict()
+        or port is None
+        or not pids
+    ):
+        return None
+    if list(ours) != pids or not all(runner.process_group_alive(pid) for pid in ours):
+        return None
+    probe = http.get(f"http://{LOOPBACK_HOST}:{int(port)}/", timeout=5.0)
+    return int(port) if probe.is_healthy else None
 
 
 class FrameRecord(NamedTuple):
@@ -1595,18 +1628,23 @@ def frame(
     and registered as ``frame_service_name`` under its window title (internal for a
     UI sketch, as ``up``'s sketch wrapper is: kept off the launcher, the desktop and
     every share surface, and opened only by name), and the inner service's
-    registration is left alone. Re-running it (a changed page, say) re-boots the
-    wrapper on the port it had, so its registration -- and the origin an open window
-    shows it at -- stays put; when another process has taken that port, the wrapper
-    boots on a fresh one and its row is re-pointed there. ``down`` with the same
-    ``name`` kills the wrapper and deregisters it, and never touches the inner service.
+    registration is left alone. Re-running it with nothing changed (after the framed
+    app restarts) leaves a wrapper that is still up and answering as it is, since a
+    restart of it would show an open window the shell's "not running" placeholder
+    until the shell next probes it. Re-running it with something changed (a changed
+    page, say) re-boots the wrapper on the port it had, so its registration -- and the
+    origin an open window shows it at -- stays put; when another process has taken
+    that port, the wrapper boots on a fresh one and its row is re-pointed there.
+    ``down`` with the same ``name`` kills the wrapper and deregisters it, and never
+    touches the inner service.
 
     Returns 1 on failure. A failed boot is torn down, a re-frame's row deregistered
     with it; a failed re-frame keeps only its record (``read_frame``), so a later
     call can boot it again on a fresh port without being told its page. An inner
     path without a leading ``/``, a ``repo_root`` that is a linked git worktree, an
     unreadable state file, or a previous wrapper that survives SIGKILL is refused
-    before anything changes, leaving a previous frame as it was.
+    before anything changes, leaving a previous frame as it was; so is an unchanged
+    frame left running whose row could not be registered again.
     """
     if not inner_path.startswith("/"):
         sys.stderr.write(
@@ -1616,6 +1654,17 @@ def frame(
     if refuses_registering_from_a_worktree(repo_root, "frame", ""):
         return 1
     state_path = _state_path(repo_root, name)
+    wrapper_args = _wrapper_args(
+        repo_root, name, inner_service, title, inner_path, kind, chat_id
+    )
+    record = FrameRecord(
+        inner_service=inner_service,
+        frame_service_name=frame_service_name,
+        title=title,
+        kind=kind,
+        inner_path=inner_path,
+        chat_id=chat_id,
+    )
     previous_port: int | None = None
     has_row = False
     is_reframe = state_path.exists()
@@ -1625,11 +1674,34 @@ def frame(
         except (json.JSONDecodeError, OSError) as exc:
             sys.stderr.write(f"error: could not read frame state {state_path}: {exc}\n")
             return 1
+        ours = _pids_still_ours(previous, runner)
+        live_port = _unchanged_live_wrapper_port(
+            previous, ours, wrapper_args, record, runner, http
+        )
+        if live_port is not None:
+            try:
+                _register_service(
+                    registry,
+                    repo_root,
+                    frame_service_name,
+                    live_port,
+                    "forward_port register (frame)",
+                    internal=kind is FrameKind.MOCK,
+                    display_name=frame_window_title(kind, title),
+                )
+            except InstanceError as exc:
+                sys.stderr.write(f"frame: {exc}\n")
+                return 1
+            sys.stderr.write(
+                f"frame up: '{frame_service_name}' already frames '{inner_service}' "
+                f"unchanged (wrapper on port {live_port}); left it running.\n"
+            )
+            return 0
         survivors = _teardown(
             repo_root,
             runner,
             registry,
-            pids=_pids_still_ours(previous, runner),
+            pids=ours,
             services=[],
             sleeper=sleeper,
         )
@@ -1654,17 +1726,6 @@ def frame(
     state_dir = _state_dir(repo_root, name)
     wrapper_log_path = state_dir / WRAPPER_LOG_FILENAME
     state_dir.mkdir(parents=True, exist_ok=True)
-    wrapper_args = _wrapper_args(
-        repo_root, name, inner_service, title, inner_path, kind, chat_id
-    )
-    record = FrameRecord(
-        inner_service=inner_service,
-        frame_service_name=frame_service_name,
-        title=title,
-        kind=kind,
-        inner_path=inner_path,
-        chat_id=chat_id,
-    )
     pids: list[int] = []
     # Counted as registered from the start when re-framing a frame that had a port: its
     # row is already there, and a failed re-boot must not leave it routing at a dead port.
@@ -1699,6 +1760,7 @@ def frame(
             "pid_starts": [runner.process_start_time(pid) for pid in pids],
             "services": services,
             "wrapper_log": str(wrapper_log_path),
+            WRAPPER_ARGS_STATE_KEY: wrapper_args,
             FRAME_STATE_KEY: record._asdict(),
         }
         state_path.write_text(json.dumps(state, indent=2))
@@ -2027,7 +2089,7 @@ def record_phase(name: str, repo_root: Path, record: PhaseRecord) -> int:
 def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
     """Record that what the frame of instance ``name`` shows is being rebuilt by the chat ``chat_id``.
 
-    The frame's page puts the avatar and "Rebuilding based on your feedback" in place of
+    The frame's page puts a loading animation and "Rebuilding based on your feedback" in place of
     the framed page and its answers until ``clear_phase``, and shows the rebuild as
     stopped once ``chat_id`` goes idle before then. Returns as ``record_phase`` does.
     """
@@ -2220,8 +2282,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     rebuilding_parser = subparsers.add_parser(
         "rebuilding",
-        help="Show the instance's frame as being rebuilt (the avatar and 'Rebuilding "
-        "based on your feedback' in place of the page and its answers) until 'rebuilt'.",
+        help="Show the instance's frame as being rebuilt (a loading animation and "
+        "'Rebuilding based on your feedback' in place of the page and its answers) until 'rebuilt'.",
     )
     rebuilding_parser.add_argument(
         "--name", required=True, help="The name passed to 'up'."

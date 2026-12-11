@@ -89,8 +89,8 @@ class RecordedPhase(StrEnum):
 
 
 class FramePhase(StrEnum):
-    """What a frame shows: the framed page with its answers, the avatar in the page's place while an agent works
-    on what comes next, or the page with the one answer that swaps the real app in."""
+    """What a frame shows: the framed page with its answers, a loading animation in the page's place while an agent
+    works on what comes next, or the page with the one answer that swaps the real app in."""
 
     READY = "ready"
     REBUILDING = "rebuilding"

@@ -22,7 +22,6 @@ from agents_shared.preview_wrapper_server import (
     ChatBusyReader,
     ChatSender,
     ChatSendResult,
-    ShellAvatars,
     registered_origin_label,
 )
 
@@ -91,23 +90,6 @@ class StubChatActivity:
         return self.busy_by_chat.get(chat_id)
 
 
-class StubAvatars(ShellAvatars):
-    """Stands in for the shell's avatar: ``design`` is the one chosen, and ``image`` is every design's image."""
-
-    def __init__(self, design: str, image: str | None = None) -> None:
-        super().__init__(shell_url="http://127.0.0.1:9")
-        self.design = design
-        self.image = image
-        self.images_asked: list[tuple[str, str]] = []
-
-    def selected_design(self) -> str:
-        return self.design
-
-    def design_image(self, design_id: str, mood: str) -> str | None:
-        self.images_asked.append((design_id, mood))
-        return self.image
-
-
 @contextlib.contextmanager
 def running_wrapper(
     apps_file: Path,
@@ -118,7 +100,6 @@ def running_wrapper(
     send_to_chat: ChatSender | None = None,
     phase_record: Path | None = None,
     is_chat_busy: ChatBusyReader | None = None,
-    avatars: ShellAvatars | None = None,
 ) -> Generator[str]:
     """A frame's wrapper server showing "Inbox" on a free loopback port, yielding its URL; shut down on exit."""
     app = preview_wrapper_app.create_app(
@@ -130,7 +111,6 @@ def running_wrapper(
         send_to_chat=send_to_chat,
         phase_record=phase_record,
         is_chat_busy=is_chat_busy,
-        avatars=avatars,
     )
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -154,7 +134,6 @@ def opened_frame_page(
     send_to_chat: ChatSender | None = None,
     phase_record: Path | None = None,
     is_chat_busy: ChatBusyReader | None = None,
-    avatars: ShellAvatars | None = None,
 ) -> Generator[Page]:
     """The real frame page, opened in ``context``, framing a service whose requests ``serve_framed_page`` answers.
 
@@ -175,7 +154,6 @@ def opened_frame_page(
         send_to_chat=send_to_chat,
         phase_record=phase_record,
         is_chat_busy=is_chat_busy,
-        avatars=avatars,
     ) as url:
         port = urlsplit(url).port
         inner_origin = f"http://{label}.localhost:{port}"

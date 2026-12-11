@@ -6,7 +6,7 @@ A new app is built for real from the start, by a background worker, while the ch
 
 - An app that would act on the user's real accounts, or whose spend question is unanswered, is held: it is prepared in the side checkout and replaces the sketch only on the user's word.
 
-- The sketch's window has two more states. `mock_frame.py finalizing` shows the avatar working and "Finalizing your app" between the user's yes and the real app opening, and says the work stopped once neither the chat nor the worker is busy. `mock_frame.py ready-to-switch` keeps the sketch with "Ready when you are" and a "Use the real app" button for a held app. The sketch's accept button says "Looks good".
+- The sketch's window has two more states. `mock_frame.py finalizing` shows a loading animation and "Finalizing your app" between the user's yes and the real app opening, and says the work stopped once neither the chat nor the worker is busy. `mock_frame.py ready-to-switch` keeps the sketch with "Ready when you are" and a "Use the real app" button for a held app. The sketch's accept button says "Looks good".
 
 - `after-a-sketch.md` is rewritten around three cases: a sketch with the real thing being built behind it (every change goes into the sketch at once), one with nothing behind it (a yes builds, a small change gets "build for real or keep sketching?", a big change gets another sketch), and a preview of a change to an existing app (unchanged).
 

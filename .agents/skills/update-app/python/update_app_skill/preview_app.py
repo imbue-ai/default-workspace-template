@@ -35,8 +35,8 @@ from wherever it runs, and prints that loopback URL on stdout in place of the ap
 name; its data copies and secrets still come from the live checkout. ``refresh``
 re-boots the inner process in place after a rebuild, leaving the ports, the wrapper,
 the registrations, and the window untouched. ``rebuilding``, run as feedback arrives
-and before the worktree changes, keeps the preview's window up with the workspace's
-avatar and "Rebuilding based on your feedback" in place of the app and its answers
+and before the worktree changes, keeps the preview's window up with a loading
+animation and "Rebuilding based on your feedback" in place of the app and its answers
 (or, once the chat that ran it goes idle first, says the rebuild stopped); ``refresh``
 leaves that showing, so the round can be checked on the preview's own port first, and
 ``rebuilt`` ends it, the same window loading the rebuilt preview. ``down`` tears the preview down together
@@ -454,7 +454,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     rebuilding_parser = subparsers.add_parser(
         "rebuilding",
         help="Before you change the worktree for the user's feedback: keep the preview's "
-        "window up but show the avatar and 'Rebuilding based on your feedback' in place "
+        "window up but show a loading animation and 'Rebuilding based on your feedback' in place "
         "of the app and its answers, until 'rebuilt'.",
     )
     rebuilding_parser.add_argument(

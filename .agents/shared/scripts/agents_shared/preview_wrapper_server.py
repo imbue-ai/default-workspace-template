@@ -22,8 +22,8 @@ answers with a callout by the click. How a send went is a toast over the stage.
 A frame's phase record (``preview_frame.PhaseRecord``) puts something else in
 the window, which stays up throughout. While the agent rebuilds what the frame
 shows in answer to the user's feedback, or finalizes the app the user accepted
-a sketch of, the page puts the workspace's avatar, working, in the framed
-page's place and a line ("Rebuilding based on your feedback", "Finalizing your
+a sketch of, the page puts a loading animation (``loading_animation.svg``)
+in the framed page's place and a line ("Rebuilding based on your feedback", "Finalizing your
 app") in the answers' place. Once the real app is ready behind a sketch and
 waits for the user's word, the page keeps the sketch and puts "Ready when you
 are" and a "Use the real app" button in the answers' place; the button sends
@@ -81,9 +81,6 @@ from chat_background_tasks.listing import (
     get_json,
 )
 from workspace_bare_scripts import message_chat
-from workspace_layout.errors import ShellUnreachableError
-from workspace_layout.shell_url import shell_base_url
-from workspace_layout.transport import HTTP_SUCCESS_RANGE, exchange_with_shell
 
 from agents_shared.preview_frame import (
     FRAME_COPY_BY_KIND,
@@ -102,15 +99,10 @@ from agents_shared.preview_frame import (
 CONFIRM_PATH: Final[str] = "/api/confirm"
 SWITCH_PATH: Final[str] = "/api/switch"
 FRAME_STATE_PATH: Final[str] = "/api/frame-state"
-# Where the page draws an avatar design other than the character, by its design id and mood.
-AVATAR_PATH_PREFIX: Final[str] = "/_avatar/"
-# The design the shell draws as a live rig rather than serving as an image: the page draws it with the
-# ``<imbue-character>`` element (``workspace_character.js``), and it is the design when the shell cannot say.
-IMBUE_CHARACTER_DESIGN_ID: Final[str] = "imbue-character"
-# How long the frame waits on the shell for the avatar: the page asks again a second later.
-_SHELL_TIMEOUT_SECONDS: Final[float] = 3.0
-# A catalog id as the shell mints them (``DesignId``): what may be put into the shell's URL.
-_DESIGN_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"[a-z][a-z0-9-]{0,47}")
+# Inlined into the page rather than loaded as an image, so its strokes take the colour of the text around it.
+LOADING_ANIMATION_SVG: Final[str] = (
+    Path(__file__).with_name("loading_animation.svg").read_text().strip()
+)
 
 
 class ChatSendResult(NamedTuple):
@@ -181,78 +173,16 @@ def chat_busy_reader_through_chat_app(apps_file: Path) -> ChatBusyReader:
     return is_busy
 
 
-class ShellAvatars:
-    """The workspace's avatar, as the shell at ``shell_url`` serves it: which design is chosen, and its images."""
-
-    def __init__(self, shell_url: str | None = None) -> None:
-        self.shell_url = shell_url if shell_url is not None else shell_base_url()
-
-    def selected_design(self) -> str:
-        """The design the workspace shows: the selected one, else the listing's default once the selected one is gone
-        from the catalog; the character, as the shell draws it, when the shell cannot say."""
-        try:
-            status, answer = exchange_with_shell(
-                "GET", f"{self.shell_url}/api/avatars", None, _SHELL_TIMEOUT_SECONDS
-            )
-        except ShellUnreachableError as exc:
-            sys.stderr.write(f"frame state: could not read the avatar: {exc}\n")
-            return IMBUE_CHARACTER_DESIGN_ID
-        if status not in HTTP_SUCCESS_RANGE or not isinstance(answer, dict):
-            sys.stderr.write(
-                f"frame state: the shell answered HTTP {status} without a listing of the avatars\n"
-            )
-            return IMBUE_CHARACTER_DESIGN_ID
-        designs = answer.get("designs")
-        listed_ids = {
-            design.get("id")
-            for design in (designs if isinstance(designs, list) else [])
-            if isinstance(design, dict)
-        }
-        for candidate in (answer.get("selected"), answer.get("default")):
-            if is_design_id(candidate) and candidate in listed_ids:
-                return str(candidate)
-        return IMBUE_CHARACTER_DESIGN_ID
-
-    def design_image(self, design_id: str, mood: str) -> str | None:
-        """The design's SVG image wearing ``mood``, or None when the shell does not serve it."""
-        try:
-            status, answer = exchange_with_shell(
-                "GET",
-                f"{self.shell_url}/api/avatars/{design_id}/image.svg?mood={mood}",
-                None,
-                _SHELL_TIMEOUT_SECONDS,
-            )
-        except ShellUnreachableError as exc:
-            sys.stderr.write(f"frame: could not read avatar {design_id}: {exc}\n")
-            return None
-        if status not in HTTP_SUCCESS_RANGE or not isinstance(answer, str):
-            sys.stderr.write(
-                f"frame: the shell answered HTTP {status} without an image of avatar {design_id}\n"
-            )
-            return None
-        return answer
-
-
-def is_design_id(value: object) -> bool:
-    return isinstance(value, str) and _DESIGN_ID_PATTERN.fullmatch(value) is not None
-
-
 class FrameState(NamedTuple):
     """What the frame shows now, besides where its framed page is."""
 
     phase: FramePhase
     # The chat whose work is in progress or stopped: the one the stopped state's button brings forward.
     working_chat_id: str | None
-    # The avatar design drawn in the framed page's place while an agent works; None while the page shows.
-    avatar_design: str | None
 
     def to_json(self) -> dict[str, str | None]:
         """The state as the page reads it, both the one it starts as and each one it polls."""
-        return {
-            "phase": self.phase.value,
-            "working_chat_id": self.working_chat_id,
-            "avatar_design": self.avatar_design,
-        }
+        return {"phase": self.phase.value, "working_chat_id": self.working_chat_id}
 
 
 # What the page says in its answers' place in each phase that has no answers.
@@ -272,7 +202,6 @@ _STOPPED_PHASES: Final[tuple[FramePhase, ...]] = (
 def read_frame_state(
     phase_record: Path | None,
     is_chat_busy: ChatBusyReader,
-    avatars: ShellAvatars,
 ) -> FrameState:
     """The frame's phase from its record at ``phase_record`` and the busy state of the agents doing the work.
 
@@ -281,15 +210,11 @@ def read_frame_state(
     """
     record = read_phase_record(phase_record) if phase_record is not None else None
     if record is None:
-        return FrameState(FramePhase.READY, working_chat_id=None, avatar_design=None)
+        return FrameState(FramePhase.READY, working_chat_id=None)
     if record.phase is RecordedPhase.REAL_APP_READY:
-        return FrameState(
-            FramePhase.REAL_APP_READY, working_chat_id=None, avatar_design=None
-        )
+        return FrameState(FramePhase.REAL_APP_READY, working_chat_id=None)
     return FrameState(
-        _working_phase(record, is_chat_busy),
-        working_chat_id=record.chat_id,
-        avatar_design=avatars.selected_design(),
+        _working_phase(record, is_chat_busy), working_chat_id=record.chat_id
     )
 
 
@@ -348,9 +273,7 @@ def build_wrapper_html(
     inner_path: str = "/",
     kind: FrameKind = FrameKind.CHANGE,
     chat_id: str | None = None,
-    state: FrameState = FrameState(
-        FramePhase.READY, working_chat_id=None, avatar_design=None
-    ),
+    state: FrameState = FrameState(FramePhase.READY, working_chat_id=None),
 ) -> str:
     """Build the frame page embedding the service at origin label ``inner_label`` in an iframe.
 
@@ -389,8 +312,6 @@ def build_wrapper_html(
     confirm_path_literal = json.dumps(CONFIRM_PATH)
     switch_path_literal = json.dumps(SWITCH_PATH)
     frame_state_path_literal = json.dumps(FRAME_STATE_PATH)
-    avatar_path_literal = json.dumps(AVATAR_PATH_PREFIX)
-    character_literal = json.dumps(IMBUE_CHARACTER_DESIGN_ID)
     ready_phase_literal = json.dumps(FramePhase.READY.value)
     switch_phase_literal = json.dumps(FramePhase.REAL_APP_READY.value)
     stopped_phases_literal = json.dumps([phase.value for phase in _STOPPED_PHASES])
@@ -427,16 +348,16 @@ def build_wrapper_html(
       background: var(--color-surface);
     }}
     .stage-frame {{ display: block; width: 100%; height: 100%; border: 0; }}
-    /* While an agent works on what comes next, the avatar takes the framed page's place, over the whole stage, on
-       the frame's own colour. */
+    /* While an agent works on what comes next, the loading animation takes the framed page's place, over the whole
+       stage, on the frame's own colour. */
     .stage:has(> .working:not([hidden])) {{ background: var(--color-surface-warning); }}
     .working {{
       position: absolute; inset: 0;
       display: flex; align-items: center; justify-content: center;
+      color: var(--color-content-on-warning);
     }}
     .working[hidden] {{ display: none; }}
-    .working-avatar {{ width: 96px; height: 96px; }}
-    .working-avatar img {{ display: block; width: 100%; height: 100%; }}
+    .working-animation {{ width: 120px; height: 120px; }}
     .toast {{
       position: absolute; left: 50%; bottom: 12px; translate: -50% 0;
       box-sizing: border-box; width: max-content; max-width: calc(100% - 24px);
@@ -472,12 +393,11 @@ def build_wrapper_html(
   }}
 </style>
 <script src="/_static/workspace_theme.js"></script>
-<script src="/_static/workspace_character.js" defer></script>
 </head>
 <body>
   <div class="stage">
     <iframe class="stage-frame" id="preview-frame" title="{safe_window_title}"></iframe>
-    <div class="working" id="working-panel" hidden><div class="working-avatar" id="working-avatar" aria-hidden="true"></div></div>
+    <div class="working" id="working-panel" hidden><div class="working-animation">{LOADING_ANIMATION_SVG}</div></div>
     <div class="toast" id="frame-toast" role="status" aria-live="polite" hidden></div>
   </div>{answers_html}
   <div class="phase-status" id="phase-status" role="status" aria-live="polite" hidden><span class="type-body" id="phase-text"></span><button type="button" data-variant="ghost" id="open-chat" hidden>Open the chat</button><button type="button" data-variant="primary" id="switch" hidden>{html.escape(SWITCH_LABEL)}</button></div>
@@ -604,16 +524,15 @@ def build_wrapper_html(
       }});
     }});
 
-    // The frame's phase. While an agent works on what comes next (a rebuild, finalizing the app), the avatar,
-    // working, stands in the framed page's place and the phase's line in the answers' place; once that agent
-    // went idle first, the avatar rests and a button leads back to its chat. Once the real app is ready behind
-    // a sketch, the sketch stays and the one answer that swaps it in stands in the answers' place. When the page
-    // shows again after work, it loads again in place and is shown once it has loaded.
+    // The frame's phase. While an agent works on what comes next (a rebuild, finalizing the app), the loading
+    // animation stands in the framed page's place and the phase's line in the answers' place; once that agent
+    // went idle first, the animation is held still and a button leads back to its chat. Once the real app is
+    // ready behind a sketch, the sketch stays and the one answer that swaps it in stands in the answers' place.
+    // When the page shows again after work, it loads again in place and is shown once it has loaded.
     var workingPanel = document.getElementById("working-panel");
-    var workingAvatar = document.getElementById("working-avatar");
+    var workingAnimation = workingPanel.querySelector(".loading-animation");
     var phaseStatus = document.getElementById("phase-status");
     var phaseText = document.getElementById("phase-text");
-    var characterDesign = {character_literal};
     var readyPhase = {ready_phase_literal};
     var switchPhase = {switch_phase_literal};
     var stoppedPhases = {stopped_phases_literal};
@@ -622,28 +541,8 @@ def build_wrapper_html(
     var shownTarget = null;
     var workingChatId = null;
     var isRevealPending = false;
-    var drawnAvatar = null;
     function showsPage(phase) {{
       return phase === readyPhase || phase === switchPhase;
-    }}
-    function drawAvatar(design, mood) {{
-      var key = design + " " + mood;
-      if (key === drawnAvatar) return;
-      drawnAvatar = key;
-      var drawn = workingAvatar.firstElementChild;
-      if (design === characterDesign) {{
-        if (drawn === null || drawn.localName !== "imbue-character") {{
-          drawn = document.createElement("imbue-character");
-          drawn.setAttribute("size", "96");
-          workingAvatar.replaceChildren(drawn);
-        }}
-        drawn.setAttribute("mood", mood);
-        return;
-      }}
-      var image = document.createElement("img");
-      image.alt = "";
-      image.src = {avatar_path_literal} + encodeURIComponent(design) + ".svg?mood=" + mood;
-      workingAvatar.replaceChildren(image);
     }}
     // What stands under the stage in ``phase``: the answers, or the phase's line with the button it offers.
     function showBar(phase) {{
@@ -664,8 +563,7 @@ def build_wrapper_html(
       isRevealPending = false;
       shownTarget = null;
       workingChatId = state.working_chat_id;
-      var isStopped = stoppedPhases.indexOf(state.phase) !== -1;
-      drawAvatar(state.avatar_design || characterDesign, isStopped ? "idle" : "working");
+      workingAnimation.toggleAttribute("data-still", stoppedPhases.indexOf(state.phase) !== -1);
       workingPanel.hidden = false;
       showBar(state.phase);
     }}
@@ -682,9 +580,6 @@ def build_wrapper_html(
     }}
     function reveal() {{
       isRevealPending = false;
-      // Removing the character stops its frame loop, which runs as long as it is in the page.
-      workingAvatar.replaceChildren();
-      drawnAvatar = null;
       workingPanel.hidden = true;
       showBar(shownPhase);
     }}
@@ -847,7 +742,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="Where the frame's phase is recorded while it shows anything but the framed "
-        "page with its answers: a rebuild or a finalizing (the avatar and a line in their "
+        "page with its answers: a rebuild or a finalizing (a loading animation and a line in their "
         "place), or a real app ready behind a sketch (the sketch, with 'Use the real app').",
     )
     args = parser.parse_args(argv)

@@ -41,8 +41,8 @@ says when the real app goes live.
 | The real app is ready but waits for the user's word | `MOCK_FRAME ready-to-switch --app <name>` |
 | The real app is going live | `MOCK_FRAME down --app <name>` |
 
-- `rebuilding` keeps the frame's window up but puts the workspace's avatar,
-  working, in the sketch's place and "Rebuilding based on your feedback" in
+- `rebuilding` keeps the frame's window up but puts a loading animation in
+  the sketch's place and "Rebuilding based on your feedback" in
   place of its buttons, so the user never sees a sketch half-way through a
   change. Never close the window between rounds. If your chat goes idle before
   the next `up` (you ended the turn, or were stopped), the window says the
@@ -55,7 +55,7 @@ says when the real app goes live.
 - `refresh` re-frames the app as it was and reloads the frame's window; during
   a rebuild or a finalizing it leaves that showing. With no frame up, it
   reloads the app's own windows.
-- `finalizing` puts the avatar, working, in the sketch's place and
+- `finalizing` puts a loading animation in the sketch's place and
   "Finalizing your app" in place of its buttons. It lasts while your chat, or
   the worker building the app behind the sketch, is busy; once neither is,
   the window says the work stopped.
@@ -76,8 +76,8 @@ real app opening.
 | State | What the window shows |
 |---|---|
 | Ready | The sketch, with "Looks good" and "Request changes" |
-| Rebuilding | The avatar working, and "Rebuilding based on your feedback" |
-| Finalizing | The avatar working, and "Finalizing your app" |
+| Rebuilding | A loading animation, and "Rebuilding based on your feedback" |
+| Finalizing | A loading animation, and "Finalizing your app" |
 | Real app ready, held | The sketch, with "Ready when you are" and a button "Use the real app" |
 | Stopped | That the rebuild or the finalizing stopped, with a button back to the chat |
 
