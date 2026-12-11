@@ -8,6 +8,7 @@ check from inside targets the local port directly.
 ## Contents
 
 - The one call: `verify_app.py`
+- From a worktree: a private instance
 - Manual checks
 
 ## The one call: `verify_app.py`
@@ -55,6 +56,40 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
 - When a changed API route needs exercising, append one `curl` of it to the
   same tool call.
 
+## From a worktree: a private instance
+
+`verify_app.py` checks the app the workspace serves, which runs the live
+checkout's code. From any other checkout (a worker's worktree, an editing
+pass's) check that checkout's own code instead: one call boots the app from it
+on a free port, over a scratch copy of the app's live data, with no window and
+nothing registered, and prints the instance's URL.
+
+```bash
+PREVIEW=.agents/skills/update-app/python/update_app_skill/preview_app.py
+URL=$(uv run --no-sync $PREVIEW up --app <name> --worktree . --private)
+curl -s "$URL/api/..."                              # drive it: curl, or Playwright at "$URL"
+uv run --no-sync $PREVIEW refresh --app <name>      # after a further edit: restarts it on the same port
+uv run --no-sync $PREVIEW down --app <name>         # when you are finished
+```
+
+- Run all three from the root of the checkout whose code you are checking;
+  `--worktree .` names it.
+- `up` and `refresh` return once the instance answers its health path, so the
+  next command needs no retry and no sleep. `up` takes a few seconds: it syncs
+  the app's venv in that checkout first (a user-built app's own, which a
+  worker's worktree starts with empty) and then boots it. `refresh` takes about
+  two.
+- The instance writes to its copy, which `down` deletes, so a check may add,
+  change and remove records freely. Calls the app makes to anything outside
+  the workspace are real.
+- Never hand-roll this (start the app's module on a spare port, then find and
+  kill its process): that is the same instance with the port, the data copy
+  and the teardown left to you, and a teardown that misses the process leaves
+  the call waiting on it.
+
+A preview the user opens, sibling previews and the rules for the data copy are
+in `.agents/skills/update-app/references/verify-against-a-copy.md`.
+
 ## Manual checks
 
 Use these when `verify_app.py` does not tell you what is wrong.
@@ -69,10 +104,11 @@ The app's name must appear with the URL you expect. If it is missing,
 `forward_port.py` was not run or failed.
 
 **Curl with retries.** Retry the connection instead of sleeping, so the check
-answers at once:
+answers as soon as the app does (`--retry-delay` takes whole seconds; a
+fraction makes curl exit 2 without asking):
 
 ```bash
-curl --retry 20 --retry-connrefused --retry-delay 0.1 -sf http://127.0.0.1:<port>/ -o /dev/null -w "%{http_code}\n"
+curl --retry 20 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:<port>/ -o /dev/null -w "%{http_code}\n"
 ```
 
 `<port>` is the port in the app's `forward_port.py --url` (see
