@@ -185,7 +185,7 @@ def perform_check(
     rest, and a check that waited may start passes until ``harden_until`` even once quiet hours have closed.
     """
     quiet_hours = read_quiet_hours()
-    is_inside_quiet_hours = is_harden_time(quiet_hours, update.harden_until, now)
+    is_harden_time_now = is_harden_time(quiet_hours, update.harden_until, now)
     rows = service.listing().routines
     is_routine_enabled = any(row.routine_id == routine_id and row.is_enabled for row in rows)
     listing = read_listing()
@@ -202,7 +202,7 @@ def perform_check(
                 (*findings, *update.problems),
                 hardening,
                 quiet_hours,
-                is_inside_quiet_hours,
+                is_harden_time_now,
                 is_routine_enabled,
                 read_stale_state(repo_root, now, listing),
                 update,
