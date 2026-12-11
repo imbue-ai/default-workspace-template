@@ -167,7 +167,7 @@ def _format_routines(routines: RoutineSurvey | None) -> list[str]:
         if problem.latest_success_failures is not None:
             failures = problem.latest_success_failures
             lines.append(
-                f"    its latest run succeeded, but its log reports failures "
+                f"    its latest finished run succeeded, but its log reports failures "
                 f"({failures.path}, {failures.total_lines:,} lines):"
             )
             lines.extend(_format_groups(failures, "      "))

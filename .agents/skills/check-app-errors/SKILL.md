@@ -38,8 +38,8 @@ the last lines of every log changed in the last day (newest first: a
 crash usually just wrote to the top one), and the routines that need attention
 with how many of their recent runs succeeded and the end of their last finished
 run's log (the run in flight's when it waits on the user or none has finished).
-A routine whose latest run succeeded while its log reports errors or failures is
-listed too, with those lines.
+A routine whose latest finished run succeeded while its log reports errors or
+failures is listed too, with those lines.
 
 `--service <name>` narrows the error lines and tails to one program's logs,
 after you changed it; the name `supervisorctl status` prints works, and an
@@ -93,9 +93,9 @@ unreadable). The other parts' results above it still stand. A wrong
   success line after it) is broken, not flaky, and so is a scheduled job with no
   recent sign of success.
 - **A job that succeeds without doing its work.** A routine listed with "its
-  latest run succeeded, but its log reports failures" exits 0 while its work
-  fails, which the status alone never shows; the report counts how many recent
-  successes logged failures. A `RUNNING` service whose every cycle logs a
+  latest finished run succeeded, but its log reports failures" exits 0 while
+  its work fails, which the status alone never shows; the report counts how
+  many recent successes logged failures. A `RUNNING` service whose every cycle logs a
   failure is the same. Judge from the lines whether the work got done: one that
   never does is a problem, named by the line that says why.
 - **A recent tail.** A word list cannot be complete, so read each tail and ask

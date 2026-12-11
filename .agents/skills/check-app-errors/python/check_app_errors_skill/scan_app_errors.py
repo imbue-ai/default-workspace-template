@@ -23,8 +23,8 @@ Four parts, each printed as a section of one report:
    library (the data ``routines list`` prints), with its health detail, how many of its
    recent runs succeeded, and the end of its last finished run's log (the run in
    flight's when it waits on the user or none has finished); one that has run and never
-   succeeded is flagged. So is one switched on whose latest run succeeded while its log
-   reports errors or failures, with those lines.
+   succeeded is flagged. So is one switched on whose latest finished run succeeded while
+   its log reports errors or failures, with those lines.
 
 Usage:
 

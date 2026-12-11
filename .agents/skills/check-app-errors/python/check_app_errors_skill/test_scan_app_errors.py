@@ -92,7 +92,7 @@ def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
         " Recent finished runs: 2 of 2 succeeded; 2 of those logged failures."
     )
     assert report_lines[receipts_index + 1].startswith(
-        "    its latest run succeeded, but its log reports failures ("
+        "    its latest finished run succeeded, but its log reports failures ("
     )
     assert (
         report_lines[receipts_index + 2]
