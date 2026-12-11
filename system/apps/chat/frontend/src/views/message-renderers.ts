@@ -455,7 +455,7 @@ export function renderSubagentCard(
 const RESEND_ACTION_CLASS = `message-auth-recovered-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`;
 
 /** A failed sign-in turn whose account has since been signed in again, wherever that happened: one
- *  neutral line in place of the red failure, and the message it failed on to send again while the
+ *  neutral line in place of the failure card, and the message it failed on to send again while the
  *  turn is still the chat's newest. The provider's own text stays one click away. */
 function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text: string): m.Vnode {
   const prompts = messagesToSendAgain(getEventsForChat(chatId), event);
