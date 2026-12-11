@@ -8,6 +8,9 @@ and to start it again *without* waiting, and readiness is then read from the
 port itself (usually well under a second) while the program's state is watched
 so a crash on start fails the call at once with the stderr log. ``--open`` and
 ``--refresh`` surface the verified page to the user through ``workspace-layout``.
+``--loads-cleanly`` renders the page and fails on a script error or on a request
+to the app that fails while the page loads, which is how a page wired to routes
+the app does not serve as the page expects is caught without a hand-written check.
 
 Usage:
     uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name-or-port>
@@ -15,6 +18,7 @@ Usage:
     uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name-or-port> --screenshot /tmp/mock.png
     uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "Add a task" --screenshot /tmp/mock.png --open
     uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "Add a task" --refresh
+    uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "Add a task" --loads-cleanly
 """
 
 import argparse
@@ -305,14 +309,28 @@ def _poll_http(
     )
 
 
+# How long a page is given to go quiet once it has loaded. A page that keeps a connection open (a stream, a
+# socket, a poll) never does, and is judged on what it had asked for by then.
+_SETTLE_TIMEOUT_SECONDS = 5.0
+
+
 def _run_playwright_check(
     url: str,
     marker: str | None,
     screenshot_path: Path | None,
     timeout: float,
+    is_checking_load: bool = False,
 ) -> None:
-    """Run headless Playwright check with fast launch flags and domcontentloaded."""
+    """Render the page in a headless browser and check the marker is in it.
+
+    Without ``is_checking_load`` the page is read as soon as its markup is parsed. With it, the page is
+    given until its requests have gone quiet, and the call fails when a script raised or a request to the
+    app's own origin was answered with an error meanwhile.
+    """
     try:
+        from playwright.sync_api import Error as PlaywrightError
+        from playwright.sync_api import Response as PageResponse
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
         from playwright.sync_api import sync_playwright
     except ImportError:
         sys.exit(
@@ -336,7 +354,40 @@ def _run_playwright_check(
             headless=True,
         )
         page = browser.new_page()
-        page.goto(url, wait_until="domcontentloaded", timeout=int(timeout * 1000))
+        problems: list[str] = []
+        origin = urllib.parse.urlsplit(url).netloc
+
+        def note_script_error(error: PlaywrightError) -> None:
+            problems.append(f"a script raised: {error}")
+
+        def note_failed_request(response: PageResponse) -> None:
+            asked = urllib.parse.urlsplit(response.url)
+            if asked.netloc == origin and response.status >= 400:
+                problems.append(
+                    f"{response.request.method} {asked.path} answered {response.status}"
+                )
+
+        if is_checking_load:
+            page.on("pageerror", note_script_error)
+            page.on("response", note_failed_request)
+        page.goto(
+            url,
+            wait_until="load" if is_checking_load else "domcontentloaded",
+            timeout=int(timeout * 1000),
+        )
+        if is_checking_load:
+            try:
+                page.wait_for_load_state(
+                    "networkidle", timeout=int(_SETTLE_TIMEOUT_SECONDS * 1000)
+                )
+            except PlaywrightTimeoutError:
+                pass
+            if problems:
+                browser.close()
+                sys.exit(
+                    "error: the page did not load cleanly:\n"
+                    + "\n".join(f"  {problem}" for problem in problems)
+                )
 
         content = page.content()
         if marker and marker not in content:
@@ -390,6 +441,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="restart the app's supervisord program first, without waiting out its startsecs window (app name only)",
     )
+    parser.add_argument(
+        "--loads-cleanly",
+        action="store_true",
+        help="render the page in a browser and fail on a script error, or a request to the app that "
+        "fails, while it loads; the marker is then looked for in the page as rendered",
+    )
     surface = parser.add_mutually_exclusive_group()
     surface.add_argument(
         "--open",
@@ -402,36 +459,66 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="after the checks pass, reload the app's open windows",
     )
     args = parser.parse_args(argv)
+    check_app(
+        args.target,
+        marker=args.marker,
+        screenshot=Path(args.screenshot) if args.screenshot else None,
+        path=args.path,
+        timeout=args.timeout,
+        poll_interval=args.poll_interval,
+        is_waiting_for_reload=args.wait_reload,
+        is_restarting=args.restart,
+        is_checking_load=args.loads_cleanly,
+        surface="open" if args.open else "refresh" if args.refresh else None,
+    )
 
+
+def check_app(
+    target: str,
+    *,
+    marker: str | None = None,
+    screenshot: Path | None = None,
+    path: str = "/",
+    timeout: float = 5.0,
+    poll_interval: float = 0.05,
+    is_waiting_for_reload: bool = False,
+    is_restarting: bool = False,
+    is_checking_load: bool = False,
+    surface: str | None = None,
+) -> None:
+    """Check the app ``target`` names (a name, a port or a URL) as the command line describes, optionally
+    restarting it first and showing it after (``surface`` is ``"open"`` or ``"refresh"``). Exits, with the
+    reason, when a check fails."""
     repo_root = _find_repo_root()
-    port, app_name, runner_path = _resolve_target(args.target, repo_root)
-    if (args.restart or args.open or args.refresh) and app_name is None:
+    port, app_name, runner_path = _resolve_target(target, repo_root)
+    if (is_restarting or surface is not None) and app_name is None:
         sys.exit(
             "error: --restart, --open and --refresh need the app's name, not a port or URL"
         )
-    timeout = effective_timeout(args.timeout, args.restart)
+    timeout = effective_timeout(timeout, is_restarting)
 
     t0 = time.time()
 
     # 0. Restart without the startsecs wait; the port poll below is the readiness check.
     abort_check = None
-    if args.restart:
+    if is_restarting:
         assert app_name is not None
         abort_check = _restart_program(app_name, supervisor_socket_path())
 
     # 1. Reload verification if applicable (a fresh restart needs none)
-    if (args.wait_reload or runner_path) and not args.restart:
+    if (is_waiting_for_reload or runner_path) and not is_restarting:
         _poll_health_for_reload(
-            port, runner_path, timeout=min(timeout, 3.0), interval=args.poll_interval
+            port, runner_path, timeout=min(timeout, 3.0), interval=poll_interval
         )
 
-    # 2. HTTP polling & marker check
-    url = f"http://127.0.0.1:{port}{args.path}"
+    # 2. HTTP polling & marker check. A page checked as it loads is searched for the marker once rendered,
+    # where text its script draws is too.
+    url = f"http://127.0.0.1:{port}{path}"
     status_code, body = _poll_http(
         url,
-        args.marker,
+        None if is_checking_load else marker,
         timeout=timeout,
-        interval=args.poll_interval,
+        interval=poll_interval,
         abort_check=abort_check,
     )
     t_http = time.time()
@@ -440,31 +527,34 @@ def main(argv: Sequence[str] | None = None) -> None:
         if failure is not None:
             sys.exit(f"error: {failure}")
 
-    screenshot_path = Path(args.screenshot).resolve() if args.screenshot else None
+    screenshot_path = screenshot.resolve() if screenshot else None
 
     # 3. Playwright render & screenshot if requested
-    restarted = "restarted and " if args.restart else ""
-    if screenshot_path:
-        _run_playwright_check(url, args.marker, screenshot_path, timeout=timeout)
+    restarted = "restarted and " if is_restarting else ""
+    if screenshot_path or is_checking_load:
+        _run_playwright_check(
+            url, marker, screenshot_path, timeout, is_checking_load=is_checking_load
+        )
         t_shot = time.time()
+        rendered = "full render + screenshot" if screenshot_path else "loaded cleanly"
         print(
-            f"OK: {url} {restarted}responding (HTTP {status_code}) in {t_http - t0:.2f}s (full render + screenshot in {t_shot - t0:.2f}s)"
+            f"OK: {url} {restarted}responding (HTTP {status_code}) in {t_http - t0:.2f}s ({rendered} in {t_shot - t0:.2f}s)"
         )
     else:
         print(
             f"OK: {url} {restarted}responding (HTTP {status_code}) in {t_http - t0:.2f}s"
         )
 
-    if args.marker:
-        print(f"Marker confirmed: {args.marker!r}")
+    if marker:
+        print(f"Marker confirmed: {marker!r}")
 
     # 4. Surface the verified page
-    if args.open or args.refresh:
+    if surface is not None:
         assert app_name is not None
         context = context_from_environment()
         _surface(
             app_name,
-            "open" if args.open else "refresh",
+            surface,
             context._replace(apps_file=repo_root / context.apps_file),
         )
 
