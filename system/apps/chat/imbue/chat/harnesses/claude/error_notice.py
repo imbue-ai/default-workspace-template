@@ -22,11 +22,18 @@ if the agent had said them, rather than as the failed turn they are.
 
 A kind this module does not name still renders as a failure; it just gets no
 kind-specific wording, which is the right way for the set to grow.
+
+``error: "rate_limit"`` covers both a transient throttle and a plan that has run out. Claude
+Code tells them apart in a second field, ``apiError``, which it sets to
+``"usage_limit_reached"`` only on the latter (its 429 handler, 2.1.328) -- the field that
+earns the usage-limit kind and, with it, the offer to switch provider.
 """
 
 from typing import Any
+from typing import Final
 
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
+from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
 from imbue.chat.harnesses.error_patterns import kind_for_status
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -52,6 +59,9 @@ _KIND_BY_CLAUDE_ERROR: dict[str, str] = {
     "invalid_request": "invalid_request",
     "model_not_found": "not_found",
 }
+
+
+_USAGE_LIMIT_API_ERROR: Final[str] = "usage_limit_reached"
 
 
 class ErrorNotice(FrozenModel):
@@ -100,6 +110,8 @@ def classify_error_notice(raw: dict[str, Any], text: str) -> ErrorNotice:
     # precedence rule.)
     if claude_kind in _AUTH_ERROR_KINDS or is_auth_error_text(text):
         return ErrorNotice(is_auth_error=True)
+    if raw.get("apiError") == _USAGE_LIMIT_API_ERROR:
+        return ErrorNotice(is_api_error=True, api_error_kind=USAGE_LIMIT_KIND)
     kind = kind_for_status(status) or _KIND_BY_CLAUDE_ERROR.get(claude_kind) or classify_api_error(text)
     if kind is None and raw.get("isApiErrorMessage") is not True:
         return _NO_ERROR

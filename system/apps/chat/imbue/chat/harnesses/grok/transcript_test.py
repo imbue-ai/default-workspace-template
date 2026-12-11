@@ -402,9 +402,9 @@ def test_a_turn_that_failed_because_the_credential_was_rejected_reads_as_an_auth
     assert failure["stop_reason"] == "authentication_failed"
 
 
-def test_a_turn_that_hit_the_usage_limit_reads_as_a_rate_limit_error_with_groks_message() -> None:
+def test_a_turn_that_hit_the_usage_limit_reads_as_a_usage_limit_error_with_groks_message() -> None:
     """The shape a real Grok Build 2.0.13 account wrote once its usage ran out: no user line and no reply, only
-    the turn's end."""
+    the turn's end. Grok calls it `rate_limit`, as it does a throttle; its details say the plan ran out."""
     usage_limit_text = "You've hit your usage limit Get Cursor Pro for more Agent usage, unlimited Tab, and more."
     record = step_record(
         "prompt-1-turn-end",
@@ -417,10 +417,23 @@ def test_a_turn_that_hit_the_usage_limit_reads_as_a_rate_limit_error_with_groks_
     assert (failure["type"], failure["text"]) == ("assistant_message", usage_limit_text)
     assert (failure["is_api_error"], failure["api_error_kind"], failure["is_auth_error"]) == (
         True,
-        "rate_limit",
+        "usage_limit",
         False,
     )
     assert failure["is_provider_fault"] is False
+
+
+def test_a_throttled_turn_stays_a_rate_limit_error() -> None:
+    """A 429 whose details say nothing of the plan, as grok wrote against mngr's stub model."""
+    record = step_record(
+        "prompt-1-turn-end",
+        "agent",
+        extra={"prompt_id": "prompt-1", "finish_reason": "rate_limit", "error_details": "STUB_ERROR_429"},
+    )
+
+    (failure,) = parse_records([record])
+
+    assert (failure["is_api_error"], failure["api_error_kind"]) == (True, "rate_limit")
 
 
 def test_a_failure_grok_gave_no_details_for_reads_as_groks_name_for_the_error() -> None:

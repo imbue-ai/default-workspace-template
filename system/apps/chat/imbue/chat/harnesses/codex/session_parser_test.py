@@ -600,25 +600,51 @@ def test_a_failed_turn_surfaces_its_reason_as_a_message() -> None:
 
 
 def test_a_failed_turn_classifies_off_the_structured_tag() -> None:
-    """The tag survives codex rewording its prose; the prose does not."""
+    """The tag survives codex rewording its prose; the prose does not. codex writes a tag
+    without fields as a bare string."""
     events = parse_lines(
-        _task_complete({"message": "the model is busy", "codex_error_info": {"type": "server_error"}}), {}
+        _task_complete({"message": "the model is busy", "codex_error_info": "server_overloaded"}), {}
     )
     failure = events[0]
-    assert failure["api_error_kind"] == "api_error"
+    assert failure["api_error_kind"] == "overloaded"
     assert failure["is_provider_fault"] is True
 
 
-def test_a_spent_quota_is_an_auth_failure_not_a_provider_fault() -> None:
-    """Not an authentication failure in the HTTP sense, but the only way forward is different
-    credentials -- which is exactly what the auth subtext offers."""
+def test_a_spent_plan_is_a_usage_limit_not_an_auth_failure() -> None:
+    """codex's own wording for a spent ChatGPT plan (0.169.0), under its own tag: the plan lifts
+    on its own, so it offers a switch of provider rather than a sign-in."""
     events = parse_lines(
-        _task_complete({"message": "you have hit your usage_limit_exceeded", "codex_error_info": {"type": "quota"}}),
+        _task_complete(
+            {
+                "message": "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+                "https://chatgpt.com/settings/usage to purchase more credits or try again at 5:00 PM.",
+                "codex_error_info": "usage_limit_exceeded",
+            }
+        ),
         {},
     )
     failure = events[0]
-    assert failure["is_auth_error"] is True
-    assert failure["is_api_error"] is False
+    assert (failure["is_api_error"], failure["api_error_kind"], failure["is_auth_error"]) == (
+        True,
+        "usage_limit",
+        False,
+    )
+    assert failure["is_provider_fault"] is False
+
+
+def test_a_credential_codex_could_not_refresh_is_an_auth_failure() -> None:
+    """The error a real codex rollout recorded when its sign-in could not be refreshed. The
+    wording matches nothing in the auth vocabulary; the tag says it."""
+    events = parse_lines(
+        _task_complete(
+            {
+                "message": "Your access token could not be refreshed. Please log out and sign in again.",
+                "codex_error_info": "unauthorized",
+            }
+        ),
+        {},
+    )
+    assert (events[0]["is_auth_error"], events[0]["is_api_error"]) == (True, False)
 
 
 def test_a_clean_turn_still_yields_only_its_marker() -> None:

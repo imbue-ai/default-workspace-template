@@ -55,11 +55,10 @@ _SOURCES: Final[tuple[str, ...]] = (
     r"organization has been disabled",
     # Exhausted ENTITLEMENT rather than a rejected credential, and deliberately in the same
     # family. Neither is an authentication failure in the HTTP sense -- Anthropic reports
-    # exhausted third-party usage as a 400 `invalid_request_error`, codex reports a spent quota
-    # as `usage_limit_exceeded` -- but the only way forward for both is different credentials,
-    # which is exactly what the subtext offers.
+    # exhausted third-party usage as a 400 `invalid_request_error` -- but the only way forward
+    # for both is different credentials, which is exactly what the subtext offers. A plan's
+    # usage limit is not here: it lifts on its own, so it is `error_patterns`' usage-limit kind.
     r"credit balance is too low",
-    r"usage_limit_exceeded",
     r"exceeded your current quota",
     # LiteLLM proxy rejections. The Imbue sign-in mode routes claude through a proxy with a
     # per-key rolling budget; exhausting it is the same dead end.

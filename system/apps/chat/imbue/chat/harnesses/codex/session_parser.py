@@ -67,6 +67,7 @@ from imbue.chat.harnesses.codex.tool_labels import shell_command
 from imbue.chat.harnesses.codex.tool_labels import shell_commands
 from imbue.chat.harnesses.codex.tool_labels import tool_labels
 from imbue.chat.harnesses.codex.tool_labels import yielded_cell_id
+from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
 from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.event_images import EventImage
@@ -105,18 +106,20 @@ SETTINGS_CHANGED_SINCE_TURN_KEY: Final[str] = "settings_changed_since_turn"
 # steer) inside the running turn, after the message that opened it.
 _TURN_USER_MESSAGE_IDS_KEY: Final[str] = "turn_user_message_ids"
 
-# codex's own `codex_error_info.type` tags, mapped to the shared kind vocabulary. Preferred over
-# reading the prose: the tag is the part that survives codex rewording its messages. Quota
-# exhaustion is deliberately absent -- `usage_limit_exceeded` belongs to the auth family, whose
-# recovery is different credentials, and `auth_errors` claims it before this table is consulted.
+# codex's own `codex_error_info` tags (its `CodexErrorInfo` enum, 0.169.0), mapped to the shared
+# kind vocabulary. Preferred over reading the prose: the tag is the part that survives codex
+# rewording its messages. codex files a spent plan, a spent API quota and a plan without codex
+# all under `usage_limit_exceeded`.
 _CODEX_ERROR_KINDS: Final[dict[str, str]] = {
-    "server_error": "api_error",
     "internal_server_error": "api_error",
     "rate_limit_exceeded": "rate_limit",
-    "rate_limit": "rate_limit",
-    "overloaded": "overloaded",
+    "server_overloaded": "overloaded",
     "context_window_exceeded": "request_too_large",
+    "model_not_found": "not_found",
+    "usage_limit_exceeded": USAGE_LIMIT_KIND,
 }
+# The tag codex gives a credential it could not use or refresh.
+_CODEX_UNAUTHORIZED_TAG: Final[str] = "unauthorized"
 
 
 def _join_output_text(content: Any) -> str:
@@ -384,6 +387,16 @@ def _assistant_event(
     }
 
 
+def _codex_error_tag(error: Any) -> str:
+    """The tag of a turn error's ``codex_error_info``, or "" when it has none we read.
+
+    serde writes a variant without fields as a bare string (``"usage_limit_exceeded"``), and one
+    with fields as a one-key object, none of which the kind table names.
+    """
+    info = error.get("codex_error_info") if isinstance(error, dict) else None
+    return info if isinstance(info, str) else ""
+
+
 def _turn_error_event(
     marker_event_id: str,
     timestamp: str,
@@ -398,10 +411,8 @@ def _turn_error_event(
     messages. Auth wins either way: `classify_api_error` yields to the auth vocabulary, so a
     message never carries both subtexts.
     """
-    error = payload.get("error")
-    info = error.get("codex_error_info") if isinstance(error, dict) else None
-    tag = info.get("type", "") if isinstance(info, dict) else ""
-    is_auth = is_auth_error_text(detail) or is_auth_error_text(str(tag))
+    tag = _codex_error_tag(payload.get("error"))
+    is_auth = tag == _CODEX_UNAUTHORIZED_TAG or is_auth_error_text(detail)
     api_error_kind = None if is_auth else (_CODEX_ERROR_KINDS.get(str(tag)) or classify_api_error(detail))
     return {
         "timestamp": timestamp,
