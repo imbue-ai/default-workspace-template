@@ -213,8 +213,9 @@ A command may write `$ROUTINES_RUN_DIR/result.json` with a one-line
 `summary` (shown in the list) and `links` for the run page. A command whose
 work failed exits non-zero; one that carries on past the failure (it keeps its
 last good copy, say) runs `uv run --no-sync routines report-failure "<one line
-why>"` before it exits 0, so the run is recorded as failed and not as a
-success that changed nothing.
+why>"` as its last step before it exits 0, so the run is recorded as failed
+and not as a success that changed nothing. It adds to `result.json`, so a
+command that writes that file writes it first.
 
 `$ROUTINES_TRIGGER` says what started a command's run: `scheduled` or
 `manual` (Run now in the app, or `routines run`), so a job can behave
