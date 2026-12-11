@@ -9,13 +9,15 @@ dependencies = [
     "app-error-scan",
     # Which creations a harden pass still owes, and the markers that say so.
     "app-manifest",
+    # The background tasks each chat waits on, which say who is busy when the chat app cannot.
+    "chat-background-tasks",
     "click>=8.1",
     # The disk as the workspace can use it, a cloud machine's quota included.
     "disk-headroom",
     "imbue-common",
     "loguru>=0.7",
     # Who is at work: each agent as the chat app lists it (busy, archived, its lifecycle), which a ticket's holder
-    # and worker are looked up in.
+    # and worker are looked up in; mngr and the background-task markers answer when it cannot.
     "oom-priority",
     "pydantic>=2.0",
     # The other routines' health, this routine's own switch and time of day, and the wake of its chat.
@@ -63,6 +65,7 @@ known-first-party = [
     "caretaker",
     "app_error_scan",
     "app_manifest",
+    "chat_background_tasks",
     "routines",
     "workspace_update_control",
     "workspace_layout",

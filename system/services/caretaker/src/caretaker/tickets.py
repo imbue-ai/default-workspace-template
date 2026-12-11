@@ -20,12 +20,12 @@ from pydantic import Field
 
 from app_manifest.hardening import TicketFile
 from app_manifest.hardening import read_ticket_file
+from caretaker.agents import ListedAgent
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
-from oom_priority.owners import AgentFacts
 
 TICKETS_DIRECTORY: Final[Path] = Path("data/.tickets")
 TASKS_DIRECTORY: Final[Path] = Path("data/.tasks")
@@ -70,7 +70,7 @@ class AgentStanding(UpperCaseStrEnum):
     ARCHIVED = auto()
     # Not listed under that name.
     GONE = auto()
-    # The listing could not be read, so nothing is known: treated as busy.
+    # Neither the chat app nor mngr could list the agents, so nothing is known: treated as busy.
     UNKNOWN = auto()
 
 
@@ -101,7 +101,7 @@ class StaleTicket(FrozenModel):
 
     @property
     def is_standing_unknown(self) -> bool:
-        """Whether its holder or worker could not be looked up, the listing being unreadable."""
+        """Whether its holder or worker could not be looked up, no listing being readable."""
         return AgentStanding.UNKNOWN in (self.holder_standing, self.worker_standing)
 
 
@@ -217,8 +217,8 @@ class StaleState(FrozenModel):
 
 
 @pure
-def standing_of(name: str, agents: Sequence[AgentFacts] | None) -> AgentStanding:
-    """Where the agent called ``name`` stands in the chat app's listing, or UNKNOWN when it could not be read."""
+def standing_of(name: str, agents: Sequence[ListedAgent] | None) -> AgentStanding:
+    """Where the agent called ``name`` stands among ``agents``, or UNKNOWN when they could not be listed."""
     if agents is None:
         return AgentStanding.UNKNOWN
     named = [agent for agent in agents if agent.name == name]
@@ -232,7 +232,7 @@ def standing_of(name: str, agents: Sequence[AgentFacts] | None) -> AgentStanding
 
 
 @pure
-def with_standings(tickets: Sequence[StaleTicket], agents: Sequence[AgentFacts] | None) -> tuple[StaleTicket, ...]:
+def with_standings(tickets: Sequence[StaleTicket], agents: Sequence[ListedAgent] | None) -> tuple[StaleTicket, ...]:
     """The tickets with where each one's holder and worker stand."""
     return tuple(
         ticket.model_copy_update(

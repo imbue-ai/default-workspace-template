@@ -19,11 +19,16 @@ from app_manifest.testing import merge_branch
 from app_manifest.testing import run_git
 from app_manifest.testing import write_app_manifest
 from app_manifest.testing import write_app_record
+from caretaker.agents import AgentListing
+from caretaker.agents import ListedAgent
 from caretaker.check import Briefing
 from caretaker.check import CheckDecision
 from caretaker.check import WEEKLY_NOTE_EVERY
 from caretaker.check import WakeReason
 from caretaker.cli import CARETAKER_ROUTINE_ID
+from caretaker.cli import IN_TURN
+from caretaker.cli import IN_TURN_UNKNOWN
+from caretaker.cli import NOT_IN_TURN
 from caretaker.cli import caretaker
 from caretaker.cli import find_next_pass
 from caretaker.cli import forget_unheard_wake
@@ -39,8 +44,11 @@ from caretaker.state import FindingStatus
 from caretaker.state import PassStatus
 from caretaker.testing import TEST_NOW
 from caretaker.testing import make_finding
+from caretaker.testing import mngr_agent
+from caretaker.testing import stand_in_mngr
 from caretaker.testing import write_ticket
 from caretaker.tickets import AgentStanding
+from imbue.imbue_common.primitives import NonEmptyStr
 from oom_priority.app_registry import ENV_APPS_FILE
 from oom_priority.owners import AGENTS_ROUTE
 from oom_priority.testing import chat_app_agent
@@ -53,6 +61,8 @@ from workspace_update_control.settings import take_update_settings
 from workspace_update_control.testing import update_settings_document
 
 _CRASHED_SERVICE = make_finding("service:notes", FindingKind.SERVICE, "FATAL")
+# The chat app lists no agents, as in a workspace where nobody is at work.
+_NOBODY = AgentListing(agents=(), chat_app_problem=None)
 
 
 def _run_cli(*arguments: str) -> Result:
@@ -77,6 +87,7 @@ def _check(root: Path, findings: Sequence[Finding], after: timedelta) -> bool:
         CaretakerStateStore(repo_root=root),
         CARETAKER_ROUTINE_ID,
         read_findings,
+        lambda: _NOBODY,
         TEST_NOW + after,
     )
     return decision.is_waking
@@ -314,7 +325,13 @@ def test_a_wake_that_never_reached_the_chat_is_decided_again_at_the_next_check(c
         return GatheredFindings(findings=(_CRASHED_SERVICE,), log_positions=())
 
     decision, state_before = perform_check(
-        caretaker_workspace, _service(caretaker_workspace), store, CARETAKER_ROUTINE_ID, read_findings, TEST_NOW
+        caretaker_workspace,
+        _service(caretaker_workspace),
+        store,
+        CARETAKER_ROUTINE_ID,
+        read_findings,
+        lambda: _NOBODY,
+        TEST_NOW,
     )
     assert decision.briefing.reasons == (WakeReason.INTRODUCTION,)
 
@@ -330,6 +347,7 @@ def test_a_wake_that_never_reached_the_chat_is_decided_again_at_the_next_check(c
         store,
         CARETAKER_ROUTINE_ID,
         read_findings,
+        lambda: _NOBODY,
         TEST_NOW + timedelta(days=8),
     )
     assert decision.briefing.reasons == (WakeReason.UNANSWERED_REMINDER,)
@@ -362,6 +380,7 @@ def test_the_log_scan_moves_on_only_when_a_weekly_note_goes_out(caretaker_worksp
             store,
             CARETAKER_ROUTINE_ID,
             read_findings,
+            lambda: _NOBODY,
             TEST_NOW + after,
         )
 
@@ -403,18 +422,11 @@ def test_built_in_issues_wait_in_the_pending_report_until_it_is_sent(caretaker_w
     assert json.loads(_run_cli("report", "show").output) == []
 
 
-def _serve_chat_app(root: Path, http_server: FakeHttpServer, agents: list[dict[str, object]]) -> None:
-    """Register the chat app at the fake server, listing ``agents``."""
-    registry = root / "data" / ".state" / "apps.toml"
-    registry.parent.mkdir(parents=True, exist_ok=True)
-    registry.write_text(f'[[apps]]\nname = "chat"\nprogram = "chat"\nurl = "{http_server.url}"\n')
-    http_server.answer("GET", AGENTS_ROUTE, (200, {"agents": agents}))
+def _agent(name: str, state: str, is_busy: bool, is_archived: bool) -> ListedAgent:
+    return ListedAgent(name=NonEmptyStr(name), state=state, is_busy=is_busy, is_archived=is_archived)
 
 
-def test_each_stale_tickets_holder_and_worker_is_looked_up_in_the_chat_apps_listing(
-    caretaker_workspace: Path, http_server: FakeHttpServer, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv(ENV_APPS_FILE, raising=False)
+def test_each_stale_tickets_holder_and_worker_is_looked_up_among_the_listed_agents(caretaker_workspace: Path) -> None:
     tickets = caretaker_workspace / "data" / ".tickets"
     two_days_ago = TEST_NOW - timedelta(days=2)
     write_ticket(tickets, "wor-1", "editing service notes", "in_progress", two_days_ago, "assignee: trip\n", "")
@@ -430,18 +442,14 @@ def test_each_stale_tickets_holder_and_worker_is_looked_up_in_the_chat_apps_list
         "Worker: update-weather",
     )
     write_ticket(tickets, "wor-5", "Fix the digest", "open", two_days_ago, "", "")
-    _serve_chat_app(
-        caretaker_workspace,
-        http_server,
-        [
-            # Busy waiting on its own background task is still busy: it will come back to its lease.
-            chat_app_agent("agent-trip", name="trip", state="WAITING", is_busy=True),
-            chat_app_agent("agent-inbox", name="inbox", state="WAITING"),
-            chat_app_agent("agent-w1", name="crystallize-news", state="STOPPED", kind="worker", is_archived=True),
-        ],
+    agents = (
+        # Busy waiting on its own background task is still busy: it will come back to its lease.
+        _agent("trip", "WAITING", True, False),
+        _agent("inbox", "WAITING", False, False),
+        _agent("crystallize-news", "STOPPED", False, True),
     )
 
-    stale = read_stale_state(caretaker_workspace, TEST_NOW)
+    stale = read_stale_state(caretaker_workspace, TEST_NOW, agents)
 
     assert [(ticket.ticket_id, ticket.holder_standing, ticket.worker_standing) for ticket in stale.tickets] == [
         ("wor-1", AgentStanding.BUSY, None),
@@ -451,29 +459,72 @@ def test_each_stale_tickets_holder_and_worker_is_looked_up_in_the_chat_apps_list
         ("wor-5", None, None),
     ]
 
-    # With no chat app to ask, nothing is known about anyone, which the Caretaker reads as busy.
-    (caretaker_workspace / "data" / ".state" / "apps.toml").unlink()
-    unknown = read_stale_state(caretaker_workspace, TEST_NOW)
+    # With nobody able to list the agents, nothing is known about anyone, which the Caretaker reads as busy.
+    unknown = read_stale_state(caretaker_workspace, TEST_NOW, None)
     assert {ticket.holder_standing for ticket in unknown.tickets if ticket.holder} == {AgentStanding.UNKNOWN}
 
 
-def test_in_turn_answers_from_the_agents_lifecycle_not_its_busy_verdict(
+def test_a_chat_app_that_cannot_list_the_agents_is_a_problem_the_check_wakes_the_caretaker_for(
+    caretaker_workspace: Path,
+) -> None:
+    _start(caretaker_workspace)
+    assert _check(caretaker_workspace, (), timedelta(0))
+    assert _run_cli("consent", "yes").exit_code == 0
+    store = CaretakerStateStore(repo_root=caretaker_workspace)
+
+    def check(findings: tuple[Finding, ...], after: timedelta) -> CheckDecision:
+        return perform_check(
+            caretaker_workspace,
+            _service(caretaker_workspace),
+            store,
+            CARETAKER_ROUTINE_ID,
+            lambda rows, weekly_note_since, log_positions: GatheredFindings(findings=findings, log_positions=()),
+            lambda: AgentListing(agents=(), chat_app_problem="the chat app answered 503"),
+            TEST_NOW + after,
+        )[0]
+
+    unreadable = check((), timedelta(days=1))
+    assert [problem.key for problem in unreadable.briefing.problems] == ["chat-app:agent-listing"]
+
+    # A chat app whose program is down is that service's problem, which says more.
+    chat_down = make_finding("service:chat", FindingKind.SERVICE, "FATAL")
+    assert [problem.key for problem in check((chat_down,), timedelta(days=2)).briefing.problems] == ["service:chat"]
+
+
+def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell(
     caretaker_workspace: Path, http_server: FakeHttpServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(ENV_APPS_FILE, raising=False)
-    # No chat app registered yet: nothing is known, so a wait goes on.
-    unknown = _run_cli("in-turn", "trip")
-    assert unknown.exit_code == 0, unknown.output
-    _serve_chat_app(
-        caretaker_workspace,
-        http_server,
-        [
-            chat_app_agent("agent-trip", name="trip", state="RUNNING", is_busy=True),
-            # Waiting on its own worker: busy, but between turns, so its lease is not waited out.
-            chat_app_agent("agent-inbox", name="inbox", state="WAITING", is_busy=True),
-        ],
+    # No chat app registered and mngr broken: nobody can tell.
+    for key, value in stand_in_mngr(caretaker_workspace / "broken-mngr", None).items():
+        monkeypatch.setenv(key, value)
+    assert _run_cli("in-turn", "trip").output.strip() == IN_TURN_UNKNOWN
+
+    # No chat app, but mngr answers.
+    for key, value in stand_in_mngr(
+        caretaker_workspace / "mngr", [mngr_agent("agent-trip", "trip", "RUNNING", {})]
+    ).items():
+        monkeypatch.setenv(key, value)
+    assert _run_cli("in-turn", "trip").output.strip() == IN_TURN
+
+    registry = caretaker_workspace / "data" / ".state" / "apps.toml"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
+    http_server.answer(
+        "GET",
+        AGENTS_ROUTE,
+        (
+            200,
+            {
+                "agents": [
+                    chat_app_agent("agent-trip", name="trip", state="RUNNING", is_busy=True),
+                    # Waiting on its own worker: busy, but between turns, so its lease is not waited out.
+                    chat_app_agent("agent-inbox", name="inbox", state="WAITING", is_busy=True),
+                ]
+            },
+        ),
     )
 
-    assert _run_cli("in-turn", "trip").exit_code == 0
-    assert _run_cli("in-turn", "inbox").exit_code == 1
-    assert _run_cli("in-turn", "gone").exit_code == 1
+    assert _run_cli("in-turn", "trip").output.strip() == IN_TURN
+    assert _run_cli("in-turn", "inbox").output.strip() == NOT_IN_TURN
+    assert _run_cli("in-turn", "gone").output.strip() == NOT_IN_TURN

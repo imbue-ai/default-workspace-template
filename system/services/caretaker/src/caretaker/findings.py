@@ -26,6 +26,7 @@ from app_error_scan.log_scan import survey_logs
 from app_error_scan.program_states import SUPERVISOR_CONF_DIR
 from app_error_scan.program_states import read_expected_exit_codes
 from app_error_scan.program_states import survey_programs
+from caretaker.agents import AgentListing
 from caretaker.state import FindingKind
 from disk_headroom.space import DiskSpace
 from disk_headroom.space import read_disk_space
@@ -48,6 +49,8 @@ _ROUTINE_HEALTH_NEEDING_ATTENTION: Final[frozenset[RoutineHealth]] = frozenset(
 _BAD_SERVICE_STATES: Final[frozenset[ProcessState]] = frozenset(
     (ProcessState.FATAL, ProcessState.BACKOFF, ProcessState.EXITED)
 )
+# The chat app's program, whose service finding already covers a chat app that cannot list the agents.
+_CHAT_SERVICE_KEY: Final[str] = "service:chat"
 # How many of the error lines the weekly note's finding quotes.
 _QUOTED_ERROR_LINES: Final[int] = 5
 # A fuller disk within the same band is the same problem; one that crosses into the next is a worse one.
@@ -118,6 +121,22 @@ def find_disk_findings(space: DiskSpace, threshold_percent: int) -> tuple[Findin
             kind=FindingKind.DISK,
             summary=NonEmptyStr(f"The disk is {used_percent}% full"),
             fingerprint=str(used_percent // _DISK_BAND_PERCENT * _DISK_BAND_PERCENT),
+        ),
+    )
+
+
+@pure
+def find_agent_listing_findings(listing: AgentListing, findings: Sequence[Finding]) -> tuple[Finding, ...]:
+    """The chat app, when it could not list the agents. A chat app whose program is down is already a service
+    finding, which says more."""
+    if listing.chat_app_problem is None or any(finding.key == _CHAT_SERVICE_KEY for finding in findings):
+        return ()
+    return (
+        Finding(
+            key=NonEmptyStr("chat-app:agent-listing"),
+            kind=FindingKind.AGENT_LISTING,
+            summary=NonEmptyStr(f"The chat app could not list the agents: {listing.chat_app_problem}"),
+            fingerprint="UNREADABLE",
         ),
     )
 

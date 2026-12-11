@@ -22,7 +22,9 @@ worker has gone since.
 
 ## Who is at work right now
 
-The check looked each holder and worker up in the chat app's agent listing:
+The check looked each holder and worker up in the chat app's agent listing,
+or, when the chat app could not answer, in `mngr list` and the background-task
+markers:
 
 - **`BUSY`**: it will carry on by itself, with a turn in flight or a
   background task it is waiting on. Never touch a ticket whose holder is busy.
@@ -31,7 +33,7 @@ The check looked each holder and worker up in the chat app's agent listing:
   retired is renamed, so its name finds the chat's new agent and stands as
   that agent does.
 - **`GONE`**: no agent has that name.
-- **`UNKNOWN`**: the listing could not be read. Treat it as busy; the ticket
+- **`UNKNOWN`**: neither could list the agents. Treat it as busy; the ticket
   comes up again the next night.
 
 ## Leases and pass tickets

@@ -9,6 +9,7 @@ record the outcome before the next one. The `weekly_note` entries come last.
 - Recording an outcome
 - A routine that needs attention
 - A service in a bad state
+- The chat app cannot list the agents
 - A nearly full disk
 - The weekly note
 - What a repair may not do
@@ -70,6 +71,20 @@ Then:
 A program that comes back and stays up after a restart is resolved. One that
 crashes again has a cause to fix: fix it when it is in something the
 workspace built, and restart once more.
+
+## The chat app cannot list the agents
+
+Kind `AGENT_LISTING`, key `chat-app:agent-listing`: the chat app's program is
+up, but `GET /api/agents?tracked=true` did not answer with the agents, so the
+check fell back on `mngr list` to say who is at work. Its summary says why.
+Use the `check-app-errors` skill (`--service chat`) to read the chat app's
+logs. A `503` that says the agent list is not known yet means it is still
+reading its first one: look again in a few minutes. Otherwise restart and
+check it in one call, `uv run --no-sync
+system/scripts/workspace_scripts/verify_app.py chat --restart`. The chat app is
+built in: a cause in its code goes into the pending report with `caretaker
+report add`, as `references/tickets.md` says for a built-in defect, and is
+never fixed here.
 
 ## A nearly full disk
 

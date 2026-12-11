@@ -1,0 +1,139 @@
+"""Who is at work: every agent as the chat app lists it, or, when the chat app cannot, as mngr and the background-task
+markers say.
+
+The chat app is the authority: it also knows a turn the observe stream has not caught up with, and a turn that is
+closing. Without it, an agent is busy when mngr says it is running a turn or waiting on its background work, or a
+marker names a live task of its chat, which is what the chat app reads too.
+"""
+
+import json
+import subprocess
+from collections.abc import Mapping
+from collections.abc import Set
+from pathlib import Path
+from typing import Final
+
+from loguru import logger
+from pydantic import Field
+
+from chat_background_tasks.markers import live_tasks_by_chat
+from chat_background_tasks.markers import marker_root
+from chat_background_tasks.markers import safe_name
+from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.primitives import NonEmptyStr
+from imbue.imbue_common.pure import pure
+from oom_priority.owners import OwnerUnreadableError
+from oom_priority.owners import read_agents
+from oom_priority.owners import resolve_chat_app_url
+
+# The lifecycle state of an agent with a turn in flight, and of one between turns that waits on its own background
+# work.
+IN_A_TURN_STATE: Final[str] = "RUNNING"
+_WAITING_ON_BACKGROUND_STATE: Final[str] = "RUNNING_BACKGROUND"
+_MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
+    "uv",
+    "run",
+    "--no-sync",
+    "mngr",
+    "list",
+    "--provider",
+    "local",
+    "--on-error",
+    "continue",
+    "--format",
+    "jsonl",
+)
+_MNGR_LIST_TIMEOUT_SECONDS: Final[float] = 60.0
+
+
+class ListedAgent(FrozenModel):
+    """One agent, as far as who is at work goes."""
+
+    name: NonEmptyStr = Field(description="Its mngr name, which a ticket's holder and a pass's worker are")
+    state: str = Field(description="Its lifecycle state")
+    is_busy: bool = Field(description="Whether it will carry on by itself: a turn in flight, or background work")
+    is_archived: bool = Field(description="Whether it carries a non-empty archived_at label")
+
+
+class AgentListing(FrozenModel):
+    """Every agent, and why the chat app could not list them when it could not."""
+
+    agents: tuple[ListedAgent, ...] | None = Field(
+        description="Every agent; None when neither the chat app nor mngr could list them"
+    )
+    chat_app_problem: str | None = Field(description="Why the chat app could not list them; None when it did")
+
+
+def read_agent_listing(repo_root: Path, environ: Mapping[str, str]) -> AgentListing:
+    """Every agent as the chat app lists it, else as mngr and the background-task markers say."""
+    try:
+        listed = read_agents(resolve_chat_app_url(repo_root))
+    except OwnerUnreadableError as e:
+        logger.warning("The chat app could not list the agents, so mngr is asked instead: {}", e)
+        return AgentListing(agents=_read_from_mngr(repo_root, environ), chat_app_problem=str(e))
+    return AgentListing(
+        agents=tuple(
+            ListedAgent(
+                name=NonEmptyStr(agent.name), state=agent.state, is_busy=agent.is_busy, is_archived=agent.is_archived
+            )
+            for agent in listed
+        ),
+        chat_app_problem=None,
+    )
+
+
+def _read_from_mngr(repo_root: Path, environ: Mapping[str, str]) -> tuple[ListedAgent, ...] | None:
+    """The agents mngr lists, or None, with a warning, when it cannot list any. With ``--on-error continue`` it
+    lists every agent it could and exits non-zero for the rest, so a non-zero exit is a failure only when it listed
+    none."""
+    try:
+        completed = subprocess.run(
+            _MNGR_LIST_ARGV,
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=_MNGR_LIST_TIMEOUT_SECONDS,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            env=dict(environ),
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        logger.warning("mngr could not list the agents either: {}", e)
+        return None
+    chats_with_tasks = frozenset(live_tasks_by_chat(marker_root(environ, repo_root)))
+    agents = parse_mngr_listing(completed.stdout, chats_with_tasks)
+    if not agents and completed.returncode != 0:
+        logger.warning(
+            "mngr could not list the agents either: it exited {}: {}", completed.returncode, completed.stderr
+        )
+        return None
+    return agents
+
+
+@pure
+def parse_mngr_listing(stdout: str, chats_with_tasks: Set[str]) -> tuple[ListedAgent, ...]:
+    """The agents in ``mngr list --format jsonl``'s output; a line that is not an agent is skipped.
+    ``chats_with_tasks`` names, as the markers' folders do, the chats with a live background task."""
+    agents: list[ListedAgent] = []
+    for line in stdout.splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        name, state, agent_id, labels = (record.get(key) for key in ("name", "state", "id", "labels"))
+        if not isinstance(name, str) or not name or not isinstance(state, str) or not isinstance(agent_id, str):
+            continue
+        labels = labels if isinstance(labels, dict) else {}
+        chat_id = labels.get("chat_id") or agent_id
+        agents.append(
+            ListedAgent(
+                name=NonEmptyStr(name),
+                state=state,
+                is_busy=state in (IN_A_TURN_STATE, _WAITING_ON_BACKGROUND_STATE)
+                or safe_name(str(chat_id)) in chats_with_tasks,
+                is_archived=bool(labels.get("archived_at")),
+            )
+        )
+    return tuple(agents)

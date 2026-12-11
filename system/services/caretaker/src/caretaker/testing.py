@@ -1,5 +1,6 @@
 """What the package's tests build: findings, a creation's standing, and a workspace the check can run in."""
 
+import json
 import os
 from datetime import datetime
 from datetime import timezone
@@ -17,6 +18,7 @@ from app_manifest.testing import write_repo_file
 from caretaker.findings import Finding
 from caretaker.quiet_hours import QuietHours
 from caretaker.state import FindingKind
+from chat_background_tasks.markers import MARKER_ROOT_ENV
 from imbue.imbue_common.primitives import NonEmptyStr
 
 # 03:00 UTC on a Thursday: inside the default quiet hours of a workspace that records no timezone.
@@ -86,3 +88,26 @@ def write_ticket(
     path.write_text(f"---\nid: {ticket_id}\nstatus: {status}\ntype: task\n{extra_fields}---\n# {title}\n\n{body}\n")
     os.utime(path, (changed_at.timestamp(), changed_at.timestamp()))
     return path
+
+
+def stand_in_mngr(directory: Path, listing: list[dict[str, object]] | None) -> dict[str, str]:
+    """The environment of a workspace whose ``uv run mngr list --format jsonl`` prints ``listing``, or, with None,
+    fails as a broken mngr does, with the background-task markers read from a folder of its own under
+    ``directory``."""
+    directory.mkdir(parents=True, exist_ok=True)
+    stand_in = directory / "uv"
+    if listing is None:
+        stand_in.write_text("#!/bin/sh\necho 'mngr is broken' >&2\nexit 1\n")
+    else:
+        lines = "\n".join(json.dumps(record) for record in listing)
+        stand_in.write_text(f"#!/bin/sh\ncat <<'EOF'\n{lines}\nEOF\n")
+    stand_in.chmod(0o755)
+    return {
+        "PATH": f"{directory}{os.pathsep}{os.environ.get('PATH', '')}",
+        MARKER_ROOT_ENV: str(directory / "markers"),
+    }
+
+
+def mngr_agent(agent_id: str, name: str, state: str, labels: dict[str, str]) -> dict[str, object]:
+    """One agent as ``mngr list --format jsonl`` prints it, as far as the Caretaker reads it."""
+    return {"id": agent_id, "name": name, "state": state, "labels": labels}

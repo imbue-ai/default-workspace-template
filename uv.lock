@@ -578,6 +578,7 @@ source = { editable = "system/services/caretaker" }
 dependencies = [
     { name = "app-error-scan" },
     { name = "app-manifest" },
+    { name = "chat-background-tasks" },
     { name = "click" },
     { name = "disk-headroom" },
     { name = "imbue-common" },
@@ -600,6 +601,7 @@ dev = [
 requires-dist = [
     { name = "app-error-scan", editable = "system/libs/app_error_scan" },
     { name = "app-manifest", editable = "system/libs/app_manifest" },
+    { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
     { name = "click", specifier = ">=8.1" },
     { name = "disk-headroom", editable = "system/libs/disk_headroom" },
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=6c7fb906737c49aa6ed5a3c649d95675beaf6e8d" },

@@ -22,6 +22,10 @@ from app_manifest.hardening import HardenPass
 from app_manifest.hardening import HardeningStatus
 from app_manifest.hardening import backfill_markers
 from app_manifest.hardening import compute_hardening_status
+from caretaker.agents import AgentListing
+from caretaker.agents import IN_A_TURN_STATE
+from caretaker.agents import ListedAgent
+from caretaker.agents import read_agent_listing
 from caretaker.announce import announce_question
 from caretaker.check import CheckDecision
 from caretaker.check import decide
@@ -30,6 +34,7 @@ from caretaker.check import select_passes
 from caretaker.errors import CaretakerError
 from caretaker.errors import UnknownRecordError
 from caretaker.findings import GatheredFindings
+from caretaker.findings import find_agent_listing_findings
 from caretaker.findings import gather_findings
 from caretaker.quiet_hours import QuietHours
 from caretaker.quiet_hours import is_inside
@@ -52,10 +57,6 @@ from imbue.imbue_common.logging import setup_logging
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
-from oom_priority.owners import AgentFacts
-from oom_priority.owners import OwnerUnreadableError
-from oom_priority.owners import read_agents
-from oom_priority.owners import resolve_chat_app_url
 from routines.cli import wake_routine_chat
 from routines.data_types import RoutineRow
 from routines.data_types import RunResult
@@ -77,8 +78,11 @@ CARETAKER_ROUTINE_ID: Final[RoutineId] = RoutineId("caretaker")
 CARETAKER_SKILL: Final[str] = "caretaker"
 # The weekly note's first one looks back this far.
 _FIRST_WEEKLY_NOTE_SPAN: Final[timedelta] = timedelta(days=7)
-# The lifecycle state of an agent with a turn in flight.
-_IN_A_TURN_STATE: Final[str] = "RUNNING"
+
+# What `caretaker in-turn` prints.
+IN_TURN: Final[str] = "IN_TURN"
+NOT_IN_TURN: Final[str] = "NOT_IN_TURN"
+IN_TURN_UNKNOWN: Final[str] = "UNKNOWN"
 JSON_FORMAT: Final[str] = "json"
 TEXT_FORMAT: Final[str] = "text"
 
@@ -161,6 +165,7 @@ def perform_check(
     store: CaretakerStateStore,
     routine_id: RoutineId,
     read_findings: Callable[[Sequence[RoutineRow], datetime, Sequence[LogPosition]], GatheredFindings],
+    read_listing: Callable[[], AgentListing],
     now: datetime,
 ) -> tuple[CheckDecision, CaretakerState]:
     """Run the check once: read what is wrong and what is owed, decide, and store the state and, when the
@@ -168,6 +173,7 @@ def perform_check(
 
     ``read_findings`` is given the routines as listed, the moment the weekly note counts from and where the
     last note's log scan stopped. A weekly note that goes out moves that point to where this scan stopped.
+    ``read_listing`` says who is at work, for the stale tickets' holders and workers.
     Answers the decision with the state as it was before, which a wake that never reaches the chat is put
     back to.
     """
@@ -175,21 +181,23 @@ def perform_check(
     is_inside_quiet_hours = is_inside(quiet_hours, now)
     rows = service.listing().routines
     is_routine_enabled = any(row.routine_id == routine_id and row.is_enabled for row in rows)
+    listing = read_listing()
     with store.locked():
         state = backfill_markers_once(repo_root, store.read(), now)
         gathered = read_findings(rows, state.last_digest_at or now - _FIRST_WEEKLY_NOTE_SPAN, state.log_positions)
         # Only a user who said yes, or who turned the routine back on after a no, is owed harden passes.
         is_looking_after = state.consent is True or (state.consent is False and is_routine_enabled)
         hardening = read_hardening(repo_root) if is_looking_after else None
+        findings = (*gathered.findings, *find_agent_listing_findings(listing, gathered.findings))
         decision = record_note_scan(
             decide(
                 state,
-                gathered.findings,
+                findings,
                 hardening,
                 quiet_hours,
                 is_inside_quiet_hours,
                 is_routine_enabled,
-                read_stale_state(repo_root, now),
+                read_stale_state(repo_root, now, listing.agents),
                 now,
             ),
             state,
@@ -206,21 +214,11 @@ def perform_check(
     return decision, state_before
 
 
-def read_listed_agents(repo_root: Path) -> tuple[AgentFacts, ...] | None:
-    """Every agent as the chat app lists it; None, with a warning, when the listing cannot be read."""
-    try:
-        return tuple(read_agents(resolve_chat_app_url(repo_root)))
-    except OwnerUnreadableError as e:
-        logger.warning("Could not read the chat app's agent listing: {}", e)
-        return None
-
-
-def read_stale_state(repo_root: Path, now: datetime) -> StaleState:
-    """The tickets left alone for a while, with where each one's holder and worker stand, and the leftover report
-    files in the workspace."""
-    tickets = find_stale_tickets(repo_root / TICKETS_DIRECTORY, now)
+def read_stale_state(repo_root: Path, now: datetime, agents: Sequence[ListedAgent] | None) -> StaleState:
+    """The tickets left alone for a while, with where each one's holder and worker stand among ``agents`` (None
+    when nobody could list them), and the leftover report files in the workspace."""
     return StaleState(
-        tickets=with_standings(tickets, read_listed_agents(repo_root) if tickets else ()),
+        tickets=with_standings(find_stale_tickets(repo_root / TICKETS_DIRECTORY, now), agents),
         reports=find_leftover_reports(repo_root),
     )
 
@@ -281,6 +279,7 @@ def check_command() -> None:
                 weekly_note_since,
                 log_positions,
             ),
+            lambda: read_agent_listing(repo_root, os.environ),
             _now(),
         )
     except (CaretakerError, RoutinesError) as e:
@@ -496,17 +495,16 @@ def pass_command(slug: str, outcome: str, creations: tuple[str, ...], worker_nam
 @caretaker.command("in-turn")
 @click.argument("name")
 def in_turn_command(name: str) -> None:
-    """Exit 0 while the agent called NAME has a turn in flight, and 1 when it does not. When the chat app's listing
-    cannot be read nothing is known, and it exits 0, so a wait goes on rather than acting on a guess."""
-    agents = read_listed_agents(_repo_root())
+    """Print IN_TURN while the agent called NAME has a turn in flight, NOT_IN_TURN when it does not, and UNKNOWN
+    when neither the chat app nor mngr could list the agents. A chat only waiting on its own worker is between
+    turns."""
+    agents = read_agent_listing(_repo_root(), os.environ).agents
     if agents is None:
-        click.echo(f"Cannot tell whether {name} is in a turn; counting it as one.")
-        return
-    if any(agent.name == name and agent.state == _IN_A_TURN_STATE for agent in agents):
-        click.echo(f"{name} is in a turn.")
-        return
-    click.echo(f"{name} is not in a turn.")
-    sys.exit(1)
+        click.echo(IN_TURN_UNKNOWN)
+    elif any(agent.name == name and agent.state == IN_A_TURN_STATE for agent in agents):
+        click.echo(IN_TURN)
+    else:
+        click.echo(NOT_IN_TURN)
 
 
 @caretaker.group("report")

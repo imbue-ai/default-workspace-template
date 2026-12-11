@@ -38,6 +38,8 @@ class FindingKind(UpperCaseStrEnum):
     DISK = auto()
     LOG_ERRORS = auto()
     MEMORY_STOPS = auto()
+    # The chat app is up but could not say who is at work.
+    AGENT_LISTING = auto()
 
 
 class FindingStatus(UpperCaseStrEnum):
