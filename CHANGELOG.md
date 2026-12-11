@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.5] - 2026-12-11
+
+The workspace side of Imbue Studio 0.11.5. A new app is built for real by a background worker while you look at its sketch, and takes the sketch's place when it is ready. Chats can recur: every update runs in one Updates chat and each routine run is a new recurrence of its chat. A nightly Caretaker looks after routines, services and updates in the workspace's quiet hours, with your consent. A new workspace offers an onboarding checklist that starts with a redesigned tour, code in the workspace can call a model on any signed-in account through one library, and the workspace's machine moves to doorway 0.1.2, which signing in to GitHub through the Imbue Studio GitHub app needs.
+
 ### Added
 
 - Added: Recurring chats: a workspace program starts the next run of a chat in place under a key (`POST /api/recurring-chats/<key>/recurrences`, `message_chat.py --recurrence-key`). Each run is a fresh agent under a "Recurrence N" divider, and `tk` steps and tickets carry its `recurrence_id`. An idle recurring chat is first in the OOM kill order.
@@ -39,6 +43,8 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: Every picture of the imbue character the shell serves (avatar still, chat picture, home-screen icon) is drawn in the workspace colour.
 - Changed: `fetch-process-show` no longer starts a pipeline worker: `build-app`'s worker turns the staged fetch scripts into a resumable fetch entry point inside the app, and a metered step runs on the full set only once the user agrees to the sample's estimate.
 - Changed: `after-a-sketch.md` is rewritten around whether a real build is running behind the sketch. Crystallize passes on an app get the requirements that changed after its build started, and the nightly Caretaker skips harden passes on apps still shown as sketches.
+- Changed: The template names doorway 0.1.2 (`system/config/doorway.toml`), so a workspace's update moves its machine from 0.1.1 to 0.1.2 before it changes anything in the workspace. Doorway 0.1.2 loads latchkey 3.32.0, which signing in to GitHub through the Imbue Studio GitHub app needs.
+- Changed: mngr is pinned to its `minds-v0.11.5` release, the one the 0.11.5 desktop app ships.
 
 ### Removed
 
