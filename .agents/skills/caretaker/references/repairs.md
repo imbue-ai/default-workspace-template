@@ -57,9 +57,10 @@ say plainly in the summary what they need to do.
 
 A routine found with fingerprint `SUCCEEDS_WITH_FAILURES` keeps reporting
 success while its log says the work failed, run after run; the finding quotes
-those lines and names the run's log. Repair it the same way, and check afterwards that a
-run both succeeds and leaves no such lines. When the command is right to carry
-on past the failure but should not report success, make it exit non-zero.
+those lines and names the run's log. Repair it the same way, and check
+afterwards that a run both succeeds and leaves no such lines. A command that
+is right to carry on past the failure must still end its run as failed, not
+as a success: exiting non-zero once it is done does that.
 
 ## An update that did not go through
 
