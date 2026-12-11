@@ -835,6 +835,14 @@ def _count_done_reports(app_name: str, repo_root: Path, generation: int) -> int:
     return len(list(consumed.glob("*-status-done*")))
 
 
+def _say_nothing_to_act_on(name: str) -> None:
+    """What a wait whose worker no longer builds the app says as it ends, so its exit 0 is not read as a report."""
+    sys.stdout.write(
+        f"app build: the worker this waited on ({name}) was replaced, or its build "
+        "stopped or taken over. There is nothing to act on.\n"
+    )
+
+
 def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
     """Launch the app's current worker unless it is launched, send it what it is owed, then block on its next
     report and print it."""
@@ -866,6 +874,7 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
         )
         if launched is None or launched.generation != generation:
             # The build was stopped, or its worker replaced, while this one was being created.
+            _say_nothing_to_act_on(name)
             return runner.destroy_worker(
                 name, delete_branches=True, discard_unmerged=True
             )
@@ -876,7 +885,7 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
         if code != 0:
             return code
         if record is None or record.generation != generation or record.is_taken_over:
-            # Stopped, replaced or taken over meanwhile: this wait has no worker left to report.
+            _say_nothing_to_act_on(name)
             return 0
         if record.is_contract_delivered:
             break
@@ -900,10 +909,7 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
     done_before = _count_done_reports(app_name, repo_root, generation)
     code = runner.await_worker(name, task_file, is_still_wanted)
     if code is None:
-        sys.stdout.write(
-            f"app build: the worker this waited on ({name}) was replaced, or its build "
-            "stopped or taken over. There is nothing to act on.\n"
-        )
+        _say_nothing_to_act_on(name)
         return 0
     if code == 0 and _count_done_reports(app_name, repo_root, generation) > done_before:
         update_record(

@@ -465,6 +465,26 @@ def test_a_build_started_while_its_worker_waits_sends_the_app_and_contract_once(
     assert len(runner.commands(_CREATE_WORKER, "await")) == 1
 
 
+def test_a_build_stopped_while_its_wait_waits_for_the_contract_ends_the_wait_saying_so(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The wait's exit code and output are what the lead reads; an exit 0 with nothing printed reads as a report
+    that never came."""
+
+    class _StoppedWhileWaiting(_BuildRunner):
+        def sleep(self, seconds: float) -> None:
+            super().sleep(seconds)
+            assert app_build.stop(_APP, self.repo, runner=_BuildRunner(self.repo)) == 0
+
+    runner = _StoppedWhileWaiting(repo)
+    _launched(repo, runner)
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+
+    assert "There is nothing to act on." in capsys.readouterr().out
+    assert runner.commands(_CREATE_WORKER, "await") == []
+
+
 def test_a_worker_left_without_its_app_is_not_awaited_and_the_wait_says_what_is_missing(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
