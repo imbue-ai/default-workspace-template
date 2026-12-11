@@ -1065,7 +1065,8 @@ def main(argv: Sequence[str] | None = None, run: Run = run_subprocess) -> int:
         help="the root uv.lock the package ran on (from before the update's merge) to seed its lock",
     )
     relock_parser = commands.add_parser(
-        "relock", help="relock a standalone user package and align its pins"
+        "relock",
+        help="relock a standalone user package, or every one with --all, and align its pins",
     )
     relock_target = relock_parser.add_mutually_exclusive_group(required=True)
     relock_target.add_argument("package", nargs="?")
