@@ -205,6 +205,8 @@ await ask("DELETE", "/api/books/1");
 await ask("DELETE", "/api/books/9");
 await ask("GET", "/api/books");
 await ask("GET", "/api/shelves");
+const passedOn = await fetch(new Request("/api/shelves", { method: "POST", body: '{"name": "Hall"}' }));
+answers.push([passedOn.status, await passedOn.json()]);
 document.getElementById("answers").textContent = JSON.stringify(answers);
 </script>
 </body></html>"""
@@ -227,7 +229,11 @@ def test_a_sketchs_script_answers_the_routes_it_names_and_leaves_every_other_req
             route.fulfill(
                 status=200,
                 content_type="application/json",
-                body='{"served_by": "the app"}',
+                body=json.dumps(
+                    {"served_by": "the app"}
+                    if route.request.method == "GET"
+                    else {"received": route.request.post_data}
+                ),
             )
         else:
             route.fulfill(
@@ -248,6 +254,8 @@ def test_a_sketchs_script_answers_the_routes_it_names_and_leaves_every_other_req
             [404, {"detail": "no such book"}],
             [200, {"books": [{"id": "2", "title": "Emma"}]}],
             [200, {"served_by": "the app"}],
+            # A request made with a Request object reaches the app with its body.
+            [200, {"received": '{"name": "Hall"}'}],
         ]
     finally:
         context.close()

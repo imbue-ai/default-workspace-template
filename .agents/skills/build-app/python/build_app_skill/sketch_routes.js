@@ -43,7 +43,7 @@ export function answerRoutes(routes) {
   window.fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
-    if (url.origin !== location.origin) return fetchFromTheApp(input, init);
+    if (url.origin !== location.origin) return fetchFromTheApp(request);
     for (const route of table) {
       const match = route.method === request.method ? route.path.exec(url.pathname) : null;
       if (match === null) continue;
@@ -54,6 +54,7 @@ export function answerRoutes(routes) {
       if (value === undefined) return new Response(null, { status });
       return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
     }
-    return fetchFromTheApp(input, init);
+    // The copy, not `input`: building it took the body of a Request passed in.
+    return fetchFromTheApp(request);
   };
 }
