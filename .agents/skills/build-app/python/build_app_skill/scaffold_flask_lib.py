@@ -873,6 +873,15 @@ answerRoutes({{}});
 """
 
 
+def sketch_data_path(name: str) -> Path:
+    """Where a sketch of the app ``name`` keeps its copy of the user's own data (a fetched sample), relative to
+    the repo root: beside the page's files, where the page can load it, and ignored by git."""
+    package = _kebab_to_snake(name)
+    return (
+        Path("system") / "apps" / package / "src" / package / "assets" / "sketch-data"
+    )
+
+
 def sketch_script_paths(name: str) -> tuple[Path, Path]:
     """The two files that make the app ``name`` a sketch, relative to the repo root: deleting them leaves the
     page talking to the app's real routes."""
@@ -960,6 +969,9 @@ cov.xml
 # A frontend's packages and its build
 node_modules/
 frontend-dist/
+
+# A sketch's copy of the user's own data
+sketch-data/
 
 # Secret values and machine files
 .env

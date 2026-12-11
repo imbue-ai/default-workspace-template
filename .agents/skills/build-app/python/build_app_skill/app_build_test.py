@@ -235,7 +235,7 @@ def repo(tmp_path: Path) -> Path:
     """A workspace checkout with one commit, ``data/`` ignored as the workspace ignores it."""
     checkout = tmp_path / "workspace"
     checkout.mkdir()
-    (checkout / ".gitignore").write_text("data/\n")
+    (checkout / ".gitignore").write_text("data/\nsketch-data/\n")
     _git(checkout, "init", "-q", "-b", "main")
     _git(checkout, "add", "-A")
     _git(checkout, "commit", "-q", "-m", "workspace")
@@ -908,6 +908,10 @@ def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_wind
         "ROUTES = ['/', '/api/items']\n",
     )
     _lead_commits(repo, _ASSETS / "page.html", "<h1>Inbox</h1><ul id=items></ul>\n")
+    # The sketch showed a sample of the user's own data, which git never holds.
+    sample = repo / _ASSETS / "sketch-data" / "sample.json"
+    sample.parent.mkdir()
+    sample.write_text("{}")
     runner.calls.clear()
 
     code = app_build.go_real(_APP, repo, marker="Inbox", runner=runner)
@@ -924,6 +928,7 @@ def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_wind
     assert (repo / _RUNNER_PY).read_text() == "ROUTES = ['/', '/api/items']\n"
     assert (repo / _ASSETS / "page.html").read_text().startswith("<h1>Inbox</h1>")
     assert sorted(path.name for path in (repo / _ASSETS).iterdir()) == ["page.html"]
+    assert "sample.json" not in _git(repo, "log", "--all", "--name-only", "--format=")
     assert _git(repo, "status", "--porcelain") == ""
     # The build is over at once, so a change from here on is only recorded; the worker goes behind the caller.
     assert build_record.read_record(_APP, repo) is None

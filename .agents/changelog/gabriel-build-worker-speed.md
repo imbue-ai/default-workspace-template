@@ -2,6 +2,8 @@ A new app's real version now takes its sketch's place sooner, and the chat does 
 
 - The sketch's page is the real page. `build-app` has the chat draw the page in the app's own files (`assets/page.html`, `page.css`, `page.js`) against the routes the contract names, and a sketch-only script (`assets/sketch.js`) answers those routes from made-up data until the real ones exist. The page is no longer rewritten when the worker finishes.
 
+- A sketch's copy of the user's fetched sample is no longer committed. It goes in `assets/sketch-data/`, which git ignores and `go-real` deletes.
+
 - The contract is exact. `the-contract.md` has the chat state each route's status and the shape of what it answers, and `build-worker.md` has the worker build it to the letter and report only what could not be built as written. A crystallize pass may revise an app's routes, with the page's calls, when the quick build left them oddly organised.
 
 - The worker starts sooner. `app_build.py launch` starts it as soon as the app has a name, before the app exists, so it is created and has read its guides by the time `app_build.py start` scaffolds the app and gives the build its contract. A worker whose launch failed partway is destroyed with the build.

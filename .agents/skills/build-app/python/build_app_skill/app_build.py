@@ -1202,6 +1202,10 @@ def go_real(
     if code != 0:
         _report_failed_swap(app_name, repo_root, removal, runner)
         return code
+    # With no sketch left to show it, the sketch's copy of the user's data goes too.
+    shutil.rmtree(
+        repo_root / scaffold_flask_lib.sketch_data_path(app_name), ignore_errors=True
+    )
     for show in (runner.take_frame_down, runner.open_window):
         code = show(app_name, repo_root)
         if code != 0:

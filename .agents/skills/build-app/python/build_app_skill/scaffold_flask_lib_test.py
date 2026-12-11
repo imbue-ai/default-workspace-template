@@ -310,6 +310,7 @@ def test_scaffold_authors_only_its_own_files(
 
 # What an app's directory collects as the app is run, tested and given a frontend.
 _LEFT_BEHIND = (
+    "src/news/assets/sketch-data/sample.json",
     ".venv/bin/python",
     ".venv-preview/bin/python",
     "src/news/__pycache__/runner.cpython-312.pyc",
