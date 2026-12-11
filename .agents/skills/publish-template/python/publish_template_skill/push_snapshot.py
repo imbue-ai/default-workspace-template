@@ -43,7 +43,7 @@ from pathlib import Path
 
 from github_sync.repositories import hint_for_push_failure
 
-from publish_template_skill.snapshot_ledger import LEDGER_PATH, STARTER_BYTES
+from publish_template_skill.snapshot_ledger import LEDGER_PATH, starter_bytes
 from publish_template_skill.validate_template import main as validate_template
 
 
@@ -165,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         starter_blob = (
             subprocess.check_output(
                 ["git", "hash-object", "--stdin"],
-                input=STARTER_BYTES,
+                input=starter_bytes(worktree, snapshot),
                 cwd=worktree,
             )
             .decode()

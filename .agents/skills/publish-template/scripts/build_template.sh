@@ -293,10 +293,8 @@ if [ ! -f "$SCHEMA_MODULE" ]; then
 fi
 cp "$SCHEMA_MODULE" "$SCAN_TOOLS_DIR/python/"
 
-# The reset can remove the current ledger writer. Capture its empty starter
-# independently of the source workspace's ledger and the selected base.
-PYTHONPATH="$REPO/.agents/skills/update-self/python" python3 -B \
-    "$PACKAGE_DIR/snapshot_ledger.py" "$SCAN_TOOLS_DIR"
+# Keep the publisher's starter available for bases that predate the ledger writer.
+cp -R "$REPO/.agents/skills/update-self/python/update_self_skill" "$SCAN_TOOLS_DIR/python/"
 
 # Stage the manifest this publish will OVERRIDE, before the reset removes it.
 # Its identity plus [origin] become the newest lineage entry, and its own
@@ -772,13 +770,8 @@ installed) in [\`${MANIFEST_TOML}\`](${MANIFEST_TOML}).
 README_EOF
 
 # 8.5 give the adopting workspace its own empty version history
-if [ -L docs ]; then
-    echo "build_template.sh: docs must be a directory in the snapshot" >&2
-    exit 1
-fi
-mkdir -p docs
-rm -f docs/VERSION_HISTORY.md
-cp "$SCAN_TOOLS_DIR/docs/VERSION_HISTORY.md" docs/VERSION_HISTORY.md
+PYTHONPATH="$SCAN_TOOLS_DIR/python" python3 -B \
+    "$SCAN_TOOLS_DIR/python/$TOOL_PACKAGE/snapshot_ledger.py" . "$(git write-tree)"
 git add -f -- docs/VERSION_HISTORY.md
 
 # 9. boot smoke-check WITHOUT side effects, then single commit

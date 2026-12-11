@@ -417,7 +417,8 @@ the bundle is pushed to the worker. The task body directs the worker to:
    writer in the worker's throwaway worktree after the overlay and scan. It also
    restores the file on tips published without a starter:
    ```bash
-   uv run --no-sync --project /home/user/workspace "$PT/../python/publish_template_skill/snapshot_ledger.py" .
+   git add -A
+   uv run --no-sync --project /home/user/workspace "$PT/../python/publish_template_skill/snapshot_ledger.py" . "$(git write-tree)"
    git add -f -- docs/VERSION_HISTORY.md
    ```
 

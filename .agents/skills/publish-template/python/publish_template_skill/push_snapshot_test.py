@@ -52,7 +52,7 @@ class _Publish:
         git(self.worktree, "commit", "-qm", "raw assembly")
         self.intermediate = git(self.worktree, "rev-parse", "HEAD")
         (self.worktree / "system/apps/demo/config.py").write_text("CHANNEL = None\n")
-        write_starter(self.worktree)
+        write_starter(self.worktree, self.base)
         write_finished_template(self.worktree, "[Open](https://github.com/octo/demo)\n")
         git(self.worktree, "add", "-A")
         git(self.worktree, "commit", "-qm", "generalize and finish the manifest")
@@ -232,15 +232,25 @@ def test_update_repairs_an_older_published_tip_without_a_ledger(
     publish: _Publish,
 ) -> None:
     ledger = publish.worktree / LEDGER_PATH
-    starter = ledger.read_bytes()
+    starter = ledger.read_bytes().replace(
+        b"this agent has adopted", b"this mind has adopted"
+    )
+    assert b"this mind has adopted" in starter
     ledger.unlink()
-    git(publish.worktree, "commit", "-qam", "Older template without a ledger")
+    writer = publish.worktree / ".agents/skills/update-self/scripts/update_ledger.py"
+    writer.parent.mkdir(parents=True)
+    writer.write_text(
+        f"_VERSION_HISTORY_STARTER = {starter.decode()!r}\n"
+        "raise AssertionError('publishing executed snapshot code')\n"
+    )
+    git(publish.worktree, "add", "-A")
+    git(publish.worktree, "commit", "-qm", "Older template without a ledger")
     git(publish.worktree, "push", str(publish.remote), "HEAD:refs/heads/main")
     older_tip = publish.remote_main()
 
     (publish.worktree / "system/apps/demo/main.py").write_text("x = 2\n")
     subprocess.run(
-        [sys.executable, str(_SCRIPT.with_name("snapshot_ledger.py")), "."],
+        [sys.executable, str(_SCRIPT.with_name("snapshot_ledger.py")), ".", older_tip],
         cwd=publish.worktree,
         check=True,
     )
