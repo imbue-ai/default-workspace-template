@@ -503,11 +503,12 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         watcher_class=CodexSessionWatcher,
         loader_class=CodexTranscriptLoader,
         # The dot is a latch on the transcript's turn markers (task_started/task_complete in the
-        # rollout); the mngr lifecycle is deliberately NOT consulted -- it is polled, hence laggy
-        # and unreliable for codex (see harnesses/codex/activity.py). (The old design drove the dot
-        # from the ledger's turn/started..turn/completed app-server events, but codex no longer
-        # emits those, only thread/status/changed, so the dot got stuck. The ledger stays as the
-        # queue/message-lifecycle authority; it does not drive the dot.)
+        # rollout), with mngr's `active` marker standing in for a turn the transcript has not shown
+        # the tracker; the mngr lifecycle is deliberately NOT consulted -- it is polled, hence laggy
+        # and unreliable for codex (see harnesses/codex/activity.py). The ledger stays the
+        # queue/message-lifecycle authority and does not drive the dot: its turn/started and
+        # turn/completed frames reach it only while its connection is up and subscribed, and a
+        # missed turn/completed would leave the dot lit.
         tracker_class=CodexActivityTracker,
         process_started_marker_filename=CodexActivityTracker.marker_filename,
         binding_class=CodexAccountBinding,

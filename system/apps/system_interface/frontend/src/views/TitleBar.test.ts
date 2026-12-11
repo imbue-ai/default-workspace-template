@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { appRecord } from "../testing/records";
 import { previewTitleParts, shareLookOf, TitleBar, type ShareFitting, type TitleBarAttrs } from "./TitleBar";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 
 afterEach(unmountViews);
 
@@ -50,10 +51,12 @@ const SHORT_TITLE = "Chat";
 const LONG_TITLE = "Quarterly planning for the team";
 const VERY_LONG_TITLE = "Quarterly planning notes for the whole team, with the budget and the hiring plan";
 
-const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
-const NO_MAXIMIZE_APP = appRecord("docs", { window: { title_bar: "standard", can_maximize: false } });
-const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
-const PREVIEW_APP = appRecord("inbox-sketch", { window: { title_bar: "preview", can_maximize: true } });
+const COMPACT_APP = appRecord("checklist", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } });
+const NO_MAXIMIZE_APP = appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } });
+const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", {
+  window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false },
+});
+const PREVIEW_APP = appRecord("inbox-sketch", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "preview" } });
 
 /** Share offered on a bar of this width, on a desktop client. */
 function shareOn(barWidth: number): TitleBarAttrs["share"] {

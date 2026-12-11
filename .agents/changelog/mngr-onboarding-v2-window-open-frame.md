@@ -1,0 +1,1 @@
+The apps manifest reference describes the `opens_at`, `open_width` and `open_height` window settings: where (along the cascade, or in the backdrop's bottom-left corner) and at what size a window of the app first opens.

@@ -1,8 +1,8 @@
 /**
- * The coach mark at the chat list's New chat button, which a chat page asks the root for (its "Work in parallel by
- * starting a new chat" suggestion), and so does another app's page, through the chat app, by the path the shell
- * points the root at (``open=new-chat-pointer``): the button is the root's, so only the root can point at it. The
- * button pulses while the mark is up. In the phone layout the list is in a drawer, which opens first.
+ * The coach mark at the chat list's New chat button, which a chat page asks the root for (its "Work in parallel"
+ * suggestion), and so does another app's page, through the chat app, by the path the shell points the root at
+ * (``open=new-chat-pointer``): the button is the root's, so only the root can point at it. The button pulses while
+ * the mark is up. In the phone layout the list is in a drawer, which opens first.
  */
 
 import { showCoachMark } from "@imbue/workspace-ui/src/components/CoachMark";

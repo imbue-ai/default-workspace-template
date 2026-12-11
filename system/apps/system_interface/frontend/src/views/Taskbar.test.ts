@@ -4,6 +4,7 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetPresenceForTesting } from "../model/Presence";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   appRecord,
   avatarStateRecord,
@@ -168,7 +169,7 @@ describe("Taskbar", () => {
   });
 
   it("draws a preview frame's entry with the dashed outline its title bar wears, and an app's with its icon", () => {
-    const sketch = appRecord("inbox-sketch", { window: { title_bar: "preview", can_maximize: true } });
+    const sketch = appRecord("inbox-sketch", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "preview" } });
     const taskbar = render({
       entries: [
         {

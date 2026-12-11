@@ -1,8 +1,9 @@
 /**
  * Where a tour card sits, as a pure function of what it points at (the new-onboarding spec, section 2.6): popped
  * out of the avatar with its bottom-left corner at the avatar's top-right; beside a target the shell draws (below,
- * above, right, or left, whichever has room) with an arrow; or at the top edge under the Imbue Studio chrome's
- * control, arrow up, when the card is about the chrome. Everything is clamped into the viewport.
+ * above, right, or left, whichever has room) with an arrow, or up and to its right with none; or at the top edge
+ * under the Imbue Studio chrome's control, arrow up, when the card is about the chrome. Everything is clamped into
+ * the viewport.
  */
 
 import { placePopover, type PopoverSide } from "@imbue/workspace-ui/src/components/popover";
@@ -61,6 +62,16 @@ export function placeByAvatar(avatar: Box | null, card: Size, viewport: Size): T
 export function placeBeside(target: Box, card: Size, viewport: Size): TourPlacement {
   const placed = placePopover(target, card, viewport, { gap: TOUR_GAP, margin: TOUR_EDGE, arrowInset: 16 });
   return { left: placed.left, top: placed.top, arrow: { side: placed.side, offset: placed.arrowOffset } };
+}
+
+/** Up and to the right of a target, with no arrow: the card's left edge a gap past the target's right end and its
+ *  bottom edge a gap above the target's top, so it stands over neither the target's row nor what is above the
+ *  target. Where the card does not fit there, beside the target as ``placeBeside`` has it. */
+export function placeUpAndRightOf(target: Box, card: Size, viewport: Size): TourPlacement {
+  const left = target.left + target.width + TOUR_GAP;
+  const top = target.top - TOUR_GAP - card.height;
+  const isFitting = left + card.width <= viewport.width - TOUR_EDGE && top >= TOUR_EDGE;
+  return isFitting ? { left, top, arrow: null } : placeBeside(target, card, viewport);
 }
 
 /** Under the chrome: at the top edge, on the side the control is on, arrow up. */

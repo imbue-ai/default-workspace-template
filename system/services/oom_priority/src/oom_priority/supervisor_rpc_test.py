@@ -4,6 +4,8 @@ import configparser
 import xmlrpc.client
 from pathlib import Path
 
+import pytest
+
 from oom_priority import supervisor_rpc
 from oom_priority.testing import fake_supervisord
 
@@ -19,6 +21,19 @@ def test_running_programs_are_read_from_the_supervisor_socket() -> None:
         assert supervisor_rpc.supervised_pids(sock) == {"budget": 40, "chat": 25}
         # No supervisord to ask: no programs, and no error.
         assert supervisor_rpc.supervised_pids(sock.with_name("missing.sock")) == {}
+
+
+def test_every_programs_info_is_read_and_an_unreachable_supervisord_raises() -> None:
+    programs = [
+        {"name": "budget", "statename": "FATAL", "exitstatus": 1, "spawnerr": ""},
+        {"name": "chat", "statename": "RUNNING", "exitstatus": 0, "spawnerr": ""},
+    ]
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
+        assert supervisor_rpc.all_process_info(sock) == programs
+        with pytest.raises(
+            supervisor_rpc.SupervisorUnreachableError, match="missing.sock"
+        ):
+            supervisor_rpc.all_process_info(sock.with_name("missing.sock"))
 
 
 def test_the_supervisor_socket_is_the_one_the_workspace_configures() -> None:

@@ -5,9 +5,9 @@
  * names, or popped out of the avatar as the tour's own avatar cards are. One fixed box over the desktop: the avatar
  * and the card's words, its bullets, a picture or a link when the card has one, and a footer with Exit walkthrough,
  * Go back, and Next (Done on the last card). Where it sits comes from ``model/tourPlacement``: beside the shell's
- * own target when the card has one, popped out of the avatar otherwise, and under the Imbue Studio chrome for a
- * card about one of its controls. Targets move (a window opens, the avatar is dragged), so the card measures again
- * on every redraw, on resize, and on a short interval.
+ * own target when the card has one (up and to the right of the launcher field), popped out of the avatar
+ * otherwise, and under the Imbue Studio chrome for a card about one of its controls. Targets move (a window opens,
+ * the avatar is dragged), so the card measures again on every redraw, on resize, and on a short interval.
  * Markers the tests use: ``data-tour-card``, ``data-tour-badge``, ``data-tour-paused``, ``data-tour-coach``,
  * ``data-tour-exit``, ``data-tour-back``, ``data-tour-next``, ``data-tour-link``.
  */
@@ -17,7 +17,7 @@ import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { popoverArrowClass, popoverArrowStyle, popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
 import { avatarImageUrl } from "../model/api";
 import type { TourController, TourState } from "../model/tour";
-import type { ChromeAnchor, CoachPlace, TourCard as TourCardRecord } from "../model/tourCards";
+import type { ChromeAnchor, CoachPlace, TourCard as TourCardRecord, TourTarget } from "../model/tourCards";
 import {
   COACH_CARD_BUTTON_LABEL,
   TOUR_EXIT_BADGE_BUTTON_LABEL,
@@ -27,7 +27,7 @@ import {
   tourTargetSelectors,
 } from "../model/tourCards";
 import type { Box, Size, TourPlacement } from "../model/tourPlacement";
-import { placeBeside, placeByAvatar, placeUnderChrome } from "../model/tourPlacement";
+import { placeBeside, placeByAvatar, placeUnderChrome, placeUpAndRightOf } from "../model/tourPlacement";
 
 const CARD_WIDTH_PX = 360;
 const IMAGE_CARD_WIDTH_PX = 440;
@@ -109,15 +109,26 @@ export function placeCard(
   const avatar = findTargetBox(root, tourTargetSelectors("avatar"));
   if (typeof subject === "object" && "coachPlace" in subject) return placeByAvatar(avatar, cardSize, viewport);
   if (subject === "paused") return placeByAvatar(avatar, cardSize, viewport);
-  if (subject === "badge") {
-    const launcher = findTargetBox(root, tourTargetSelectors("launcher"));
-    return launcher === null ? placeByAvatar(avatar, cardSize, viewport) : placeBeside(launcher, cardSize, viewport);
-  }
+  if (subject === "badge") return placeAtTarget("launcher", avatar, cardSize, root, viewport);
   const card = subject;
   if (card.chromeAnchor !== null) return placeUnderChrome(chromeSideOf(card.chromeAnchor), cardSize, viewport);
   if (card.target === null || card.target === "avatar") return placeByAvatar(avatar, cardSize, viewport);
-  const target = findTargetBox(root, tourTargetSelectors(card.target));
-  return target === null ? placeByAvatar(avatar, cardSize, viewport) : placeBeside(target, cardSize, viewport);
+  return placeAtTarget(card.target, avatar, cardSize, root, viewport);
+}
+
+/** Beside the shell's own ``target``, or out of the avatar when it is not drawn. A card at the launcher goes up and
+ *  to the right of the field: the taskbar's entries stand beside the field and take the user's clicks, and the
+ *  onboarding checklist stands above it at the end of the tour. */
+function placeAtTarget(
+  target: Exclude<TourTarget, "avatar">,
+  avatar: Box | null,
+  cardSize: Size,
+  root: ParentNode,
+  viewport: Size,
+): TourPlacement {
+  const box = findTargetBox(root, tourTargetSelectors(target));
+  if (box === null) return placeByAvatar(avatar, cardSize, viewport);
+  return target === "launcher" ? placeUpAndRightOf(box, cardSize, viewport) : placeBeside(box, cardSize, viewport);
 }
 
 /** What the box shows in place of a card: where it goes, what it says, the label of its one button, and what the
