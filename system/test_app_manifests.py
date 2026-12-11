@@ -465,11 +465,11 @@ def test_a_tree_with_no_app_records_has_no_installed_app(tmp_path: Path) -> None
 )
 def test_every_convention_doc_the_scope_file_names_exists(convention_path: str) -> None:
     # The scope file points every review pass at these; a renamed doc would otherwise
-    # send them to nothing without a test noticing. A doc that links into the mngr assets
-    # is there once they are fetched (an npm build or test, or the apply, fetches them), so
-    # what is checked is that the fetch brings it, not whether this checkout ran one.
+    # send them to nothing without a test noticing. A doc that links into mngr assets this
+    # checkout never fetched (an npm build or test, or the apply, fetches them) is checked
+    # against what the fetch brings instead.
     path = _REPO_ROOT / convention_path
-    if path.is_symlink():
+    if path.is_symlink() and not path.exists():
         target = Path(os.path.normpath(path.parent / os.readlink(path)))
         if target.is_relative_to(_MNGR_ASSETS_DIR):
             asset = target.relative_to(_MNGR_ASSETS_DIR).as_posix()

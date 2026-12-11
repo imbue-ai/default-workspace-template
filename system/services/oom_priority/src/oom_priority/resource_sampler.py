@@ -15,6 +15,10 @@ program it runs under. A snapshot of the largest holders is recorded every ten m
 so a slow leak shows as one holder climbing, and a memory stretch (memory held above 85%
 for a minute) records its holders when it opens and at its peak.
 
+The walk also names every process, so each round hands the names to the browser band's
+raise (``bands.raise_chromium_into_browser_band``): the one thing here that writes, an
+``oom_score_adj`` for every Chromium below that band, whoever launched it.
+
 Stdlib-only (see ``paths``), beyond the stdlib-only ``supervisord_client``: the
 ``resource_sampler`` supervisord program runs this under a plain ``python3``.
 """

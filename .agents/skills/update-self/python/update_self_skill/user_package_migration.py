@@ -27,13 +27,15 @@ writes today, keeping the versions it runs on:
 5. its program line links its venv, syncs its own project ``--locked`` and execs from its
    own ``.venv/bin``, and each one-off of its commands written in a tracked agent-facing
    file names its project (``uv run --no-sync --project <package> <command>``);
-6. it is locked, every package the root sources from git that it declares directly is held
-   to the root's pin, and its venv is linked and synced.
+6. its own git sources of a repository the root pins are moved to the root's source, it is
+   locked, every package the root sources from git that it declares directly is held to the
+   root's pin, and its venv is linked and synced.
 
 A step that fails puts every file the migration wrote back as it was, so the package can be
 migrated again once the cause is fixed. ``--dry-run`` prints what it would change and
 changes nothing. ``relock`` re-runs step 6's
-lock and pin alignment, for a package whose shared libraries or mngr pin moved.
+alignment and lock for a package whose shared libraries or mngr pin moved; ``relock --all``
+does it for every user package, libraries before the packages that take them by path.
 
 Run from the repo root as update-self's ``user-package-migration`` command:
 ``uv run --no-sync user-package-migration migrate system/apps/<package> --dry-run``.
