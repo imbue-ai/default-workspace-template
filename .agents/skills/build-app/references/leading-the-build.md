@@ -194,8 +194,8 @@ yourself and do not ask the user:
 2. `APP_BUILD side --app <name> --with-worker` joins whatever the worker
    committed to the side checkout.
 3. Finish the routes, the storage and the fetch there to the contract, as
-   `build-it-yourself.md` (beside this file) says, then go on from step 3 of
-   "Joining the build".
+   `build-it-yourself.md` (beside this file, "Build it") says, then go on from
+   step 3 of "Joining the build".
 
 ## When the launch fails
 
