@@ -101,8 +101,8 @@ For a skill with Python in `.agents/skills/<name>/scripts/` (package name
 plus `_skill`; a skill whose `scripts/` holds only shell scripts needs none of this):
 
 1. Create `.agents/skills/<name>/python/pyproject.toml` in the shape
-   `spec-summary.md` ("Packaging") shows: project `<name>-skill`, hatchling,
-   `packages = ["<name_with_underscores>_skill"]`. Its `dependencies` are the
+   `spec-summary.md` ("Packaging") shows: project `<name>-skill`, uv's build
+   backend, `module-root = ""`. Its `dependencies` are the
    union of the scripts' PEP 723 `# /// script` headers; delete those headers.
 2. Move every module into `python/<name_with_underscores>_skill/` (with an empty
    `__init__.py`), tests included. A script keeps its own

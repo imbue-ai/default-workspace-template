@@ -984,8 +984,8 @@ _HOUSE_ICON = (
 )
 
 
-def _import_scaffolded_runner(tmp_path: Path, icon: str = _HOUSE_ICON) -> ModuleType:
-    """Write a scaffolded app into ``tmp_path`` with ``icon`` and import its runner."""
+def _write_scaffolded_runner(tmp_path: Path, icon: str = _HOUSE_ICON) -> Path:
+    """Write a scaffolded app into ``tmp_path`` with ``icon``; returns its runner's path."""
     lib_dir = scaffold_flask_lib._write_lib(
         tmp_path,
         "inbox-status",
@@ -996,13 +996,75 @@ def _import_scaffolded_runner(tmp_path: Path, icon: str = _HOUSE_ICON) -> Module
         None,
         [],
     )
-    spec = importlib.util.spec_from_file_location(
-        "scaffolded_runner", lib_dir / "src/inbox_status/runner.py"
-    )
+    return lib_dir / "src/inbox_status/runner.py"
+
+
+def _import_runner(runner_path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location("scaffolded_runner", runner_path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _import_scaffolded_runner(tmp_path: Path, icon: str = _HOUSE_ICON) -> ModuleType:
+    """Write a scaffolded app into ``tmp_path`` with ``icon`` and import its runner."""
+    return _import_runner(_write_scaffolded_runner(tmp_path, icon))
+
+
+_ROUTE_GUIDE = _REPO_ROOT / ".agents" / "shared" / "references" / "apps" / "api-schema.md"
+_TABLE_OPENING = "ROUTE_TABLE: RouteTable = {\n"
+# What the guide leaves to the app: where its notes are kept.
+_NOTE_STORE = (
+    "_NOTES = {}\n\n\n"
+    "def save_note(note):\n    _NOTES[note.id] = note\n\n\n"
+    "def load_note(note_id):\n    return _NOTES.get(note_id)\n\n\n"
+)
+
+
+def test_the_route_guides_worked_route_runs_as_written_in_a_scaffolded_runner(
+    tmp_path: Path,
+) -> None:
+    """The guide's example is what an agent copies for its first JSON route, so it is put
+    into a scaffolded runner the way the guide lays it out (models above the table, its two
+    entries in the table, views below) and each answer it promises is asked for."""
+    guide = _ROUTE_GUIDE.read_text()
+    section = guide.split("## A worked route\n", 1)[1].split("\n## ", 1)[0]
+    (example,) = re.findall(r"```python\n(.*?)```", section, re.DOTALL)
+    models, rest = example.split(_TABLE_OPENING)
+    table_body, views = rest.split("\n}\n", 1)
+    entries = "".join(
+        line + "\n" for line in table_body.splitlines() if line.startswith('    ("')
+    )
+    assert entries.count("RouteModels(") == 2
+    runner_path = _write_scaffolded_runner(tmp_path)
+    scaffolded = runner_path.read_text()
+    assert scaffolded.count(_TABLE_OPENING) == 1
+    above_table, below_table = scaffolded.split(_TABLE_OPENING)
+    runner_path.write_text(
+        above_table + models + _NOTE_STORE + _TABLE_OPENING + entries + below_table + views
+    )
+
+    client = _import_runner(runner_path).app.test_client()
+
+    added = client.post("/api/notes", data='{"text": " milk "}')
+    assert added.status_code == 201
+    note = added.get_json()
+    assert note["text"] == "milk"
+    assert client.get(f"/api/notes/{note['id']}").get_json() == note
+    blank = client.post("/api/notes", data='{"text": "  "}')
+    assert (blank.status_code, blank.get_json()) == (400, {"detail": "a note needs some text"})
+    unreadable = {
+        body: client.post("/api/notes", data=body).get_json() for body in ("{}", "milk")
+    }
+    assert unreadable == {
+        "{}": {"detail": "field 'text': Field required"},
+        "milk": {"detail": "the request body must be a JSON object"},
+    }
+    unknown = client.get("/api/notes/nope")
+    assert (unknown.status_code, unknown.get_json()) == (404, {"detail": "there is no note nope"})
+    document = client.get("/api/schema").get_json()
+    assert {"/api/notes", "/api/notes/{note_id}", "/health"} <= set(document["paths"])
 
 
 def test_the_runner_serves_the_shell_modules_and_nothing_else(

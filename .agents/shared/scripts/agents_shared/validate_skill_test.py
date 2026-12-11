@@ -16,13 +16,31 @@ from agents_shared import validate_skill
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
-_PYPROJECT = """\
+_PROJECT_TABLE = """\
 [project]
 name = "{project}"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = []
+"""
 
+_PYPROJECT = (
+    _PROJECT_TABLE
+    + """
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+{backend_settings}
+"""
+)
+
+# The shape skills had before uv's own build backend, which the ones a workspace already
+# built keep.
+_HATCHLING_PYPROJECT = (
+    _PROJECT_TABLE
+    + """
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -30,6 +48,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["{package}"]
 """
+)
+
+_FLAT_LAYOUT = 'module-root = ""'
 
 
 _ENTRY_MODULE = (
@@ -80,7 +101,9 @@ def _write_skill(
             "def helper() -> None:\n    pass\n"
         )
         (project / "pyproject.toml").write_text(
-            _PYPROJECT.format(project=f"{name}-skill", package=package)
+            _PYPROJECT.format(
+                project=f"{name}-skill", backend_settings=_FLAT_LAYOUT
+            )
         )
         (skill / "scripts").mkdir()
         (skill / "scripts" / "run.py").write_text(f"from {package} import cli\n")
@@ -148,21 +171,53 @@ def test_scripts_without_a_pyproject_are_invalid(tmp_path: Path) -> None:
 def test_a_project_not_named_for_the_skill_is_invalid(tmp_path: Path) -> None:
     skill = _write_skill(tmp_path, "my-skill", include_scripts=True)
     (skill / "python" / "pyproject.toml").write_text(
-        _PYPROJECT.format(project="my-scripts", package="my_skill_skill")
+        _PYPROJECT.format(project="my-scripts", backend_settings=_FLAT_LAYOUT)
     )
     error = validate_skill.validate(skill)
     assert error is not None
     assert "'my-skill-skill'" in error
 
 
-def test_a_package_not_named_for_the_skill_is_invalid(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("pyproject", "built"),
+    [
+        (
+            _PYPROJECT.format(
+                project="my-skill-skill",
+                backend_settings=_FLAT_LAYOUT + '\nmodule-name = "helpers"',
+            ),
+            "['helpers']",
+        ),
+        # With no module-root, uv's backend looks for the package under src/.
+        (
+            _PYPROJECT.format(
+                project="my-skill-skill", backend_settings="namespace = false"
+            ),
+            "['src/my_skill_skill']",
+        ),
+        (
+            _HATCHLING_PYPROJECT.format(project="my-skill-skill", package="helpers"),
+            "['helpers']",
+        ),
+    ],
+)
+def test_a_package_not_named_for_the_skill_is_invalid(
+    tmp_path: Path, pyproject: str, built: str
+) -> None:
     skill = _write_skill(tmp_path, "my-skill", include_scripts=True)
-    (skill / "python" / "pyproject.toml").write_text(
-        _PYPROJECT.format(project="my-skill-skill", package="helpers")
-    )
+    (skill / "python" / "pyproject.toml").write_text(pyproject)
     error = validate_skill.validate(skill)
     assert error is not None
+    assert f"builds the packages {built}" in error
     assert "'my_skill_skill'" in error
+
+
+def test_a_skill_built_with_hatchling_is_still_valid(tmp_path: Path) -> None:
+    skill = _write_skill(tmp_path, "my-skill", include_scripts=True)
+    (skill / "python" / "pyproject.toml").write_text(
+        _HATCHLING_PYPROJECT.format(project="my-skill-skill", package="my_skill_skill")
+    )
+    assert validate_skill.validate(skill) is None
 
 
 def test_a_shell_only_scripts_dir_needs_no_python_project(tmp_path: Path) -> None:

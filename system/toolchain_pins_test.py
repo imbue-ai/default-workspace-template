@@ -136,3 +136,97 @@ def test_harness_version_pin_matches_the_baked_binary_and_only_warns(
         f"{pin_variable} in {pin_script.name}"
     )
     assert agent_config.get("version_mismatch") == "WARN"
+
+
+_UV_BUILD_BOUNDS_PATTERN = re.compile(r"uv_build>=(\d+(?:\.\d+)*),<(\d+(?:\.\d+)*)")
+_REQUIRED_UV_PATTERN = re.compile(r">=(\d+(?:\.\d+)*)")
+_SKILL_SCAFFOLD_PATH = (
+    _REPO_ROOT / ".agents" / "shared" / "scripts" / "agents_shared" / "scaffold_skill.py"
+)
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _root_uv_settings() -> dict[str, Any]:
+    return tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text())["tool"]["uv"]
+
+
+def _oldest_uv_a_workspace_runs() -> str:
+    """The floor of the root ``required-version``: a workspace keeps the uv its image was
+    built with, so any uv from there up may be the one syncing this tree."""
+    required = _REQUIRED_UV_PATTERN.fullmatch(_root_uv_settings()["required-version"])
+    assert required is not None, "the root required-version is no longer a bare `>=<version>`"
+    return required.group(1)
+
+
+def _workspace_member_pyprojects() -> tuple[list[Path], list[Path]]:
+    """The root workspace's ``pyproject.toml`` files: those of the members it names one by
+    one (all built-in), and those a glob matches (the skills, the user's among them)."""
+    named: list[Path] = []
+    globbed: list[Path] = []
+    for member in _root_uv_settings()["workspace"]["members"]:
+        if "*" in member:
+            globbed.extend(sorted(_REPO_ROOT.glob(f"{member}/pyproject.toml")))
+        else:
+            named.append(_REPO_ROOT / member / "pyproject.toml")
+    return named, globbed
+
+
+def _uv_build_problem(site: Path, requirements: list[str], oldest_uv: str, pinned_uv: str) -> str | None:
+    """Why some uv a workspace may run would not build ``site``'s project itself, or ``None``
+    when each would."""
+    where = site.relative_to(_REPO_ROOT)
+    uv_build = [requirement for requirement in requirements if requirement.startswith("uv_build")]
+    if len(uv_build) != 1:
+        return f"{where} names {uv_build!r} where exactly one uv_build requirement belongs"
+    bounds = _UV_BUILD_BOUNDS_PATTERN.fullmatch(uv_build[0])
+    if bounds is None:
+        return f"{where} requires {uv_build[0]!r}, not the `uv_build>=<oldest>,<<upper>` shape"
+    lowest, upper = bounds.groups()
+    left_out = [
+        version
+        for version in (oldest_uv, pinned_uv)
+        if not _version_key(lowest) <= _version_key(version) < _version_key(upper)
+    ]
+    if left_out:
+        return f"{where} requires {uv_build[0]!r}, which leaves out uv {' and '.join(left_out)}"
+    return None
+
+
+def test_workspace_members_are_built_by_every_uv_a_workspace_runs() -> None:
+    """uv builds a project itself, in milliseconds, only when the project's backend is uv's
+    own and its ``uv_build`` requirement admits the running uv. Otherwise every new checkout
+    (a worker's worktree, an update's fresh environment) starts a build process for that
+    project, about a third of a second each under gVisor. The running uv is the pinned one
+    in a new workspace and anything back to the root ``required-version`` in an older one."""
+    oldest_uv = _oldest_uv_a_workspace_runs()
+    pinned_uv = _setup_system_default("UV_VERSION")
+    named, globbed = _workspace_member_pyprojects()
+    problems: list[str] = []
+    for pyproject in [*named, *globbed]:
+        build_system = tomllib.loads(pyproject.read_text()).get("build-system")
+        if build_system is None:
+            continue
+        if build_system.get("build-backend") == "uv_build":
+            problem = _uv_build_problem(pyproject, build_system.get("requires", []), oldest_uv, pinned_uv)
+            if problem is not None:
+                problems.append(problem)
+        elif pyproject in named:
+            problems.append(
+                f"{pyproject.relative_to(_REPO_ROOT)} builds with "
+                f"{build_system.get('build-backend')!r}, not uv_build"
+            )
+    scaffolded = re.findall(r'requires = \["(uv_build[^"]*)"\]', _SKILL_SCAFFOLD_PATH.read_text())
+    problem = _uv_build_problem(_SKILL_SCAFFOLD_PATH, scaffolded, oldest_uv, pinned_uv)
+    if problem is not None:
+        problems.append(problem)
+
+    assert not problems, (
+        "\n".join(problems)
+        + f'\nGive each one `build-backend = "uv_build"` and `requires = ["uv_build>={oldest_uv},<1"]`: '
+        f"bounds that take in both the root required-version ({oldest_uv}) and UV_VERSION {pinned_uv} "
+        f"(from {_SETUP_SYSTEM_PATH.name}). `.agents/shared/references/spec-summary.md` (Packaging) "
+        "shows a skill's whole file."
+    )
