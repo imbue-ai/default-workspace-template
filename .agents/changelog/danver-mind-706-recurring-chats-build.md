@@ -18,4 +18,4 @@
 
 The Caretaker's skill no longer tells its agent to show its own chat window after its introduction or its hello, as the chat app raises a recurring chat's window itself at every recurrence. It and the `manage-routines` skill say that each run of a routine is a new agent in the routine's one chat, carrying nothing of the earlier runs but what they wrote to disk, where they said the runner clears the chat with `/clear`.
 
-`migrate-workspace` recreates a source agent without its `recurrence_id` and `recurrence_seq` labels, which tie it to the source workspace's recurring chat, as its chat's `chat_id` and `chat_seq` do, and leaves the chat app's `recurring_chats.json` behind with its other files that name the source's chats by id.
+`migrate-workspace` does not copy a chat's `recurrence_id` and `recurrence_seq` labels onto the agent it recreates, as they tie it to the old workspace's recurrence. Its data copy also leaves the chat app's `recurring_chats.json` behind, with its other files that name the source's chats by id.
