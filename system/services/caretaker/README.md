@@ -157,6 +157,6 @@ an off a user chose then is kept in the routine's state, where it outranks the
 definition's on-by-default. `caretaker reset-old-switch`, which the boot runs,
 puts that off back to the default when the nightly Caretaker has never run in
 the workspace (there is no `state.json`), so the introduction asks the user as
-in any other workspace. An off from the nightly Caretaker's time, a no
-included, is kept. It acts once per workspace (`old_switch_reset_done` beside
+in any other workspace. An off chosen once the nightly Caretaker has run, a
+no included, is kept. It acts once per workspace (`old_switch_reset_done` beside
 the state), so an off chosen after it is never touched.
