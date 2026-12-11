@@ -315,6 +315,46 @@ def test_reverting_the_merge_of_a_reverting_branch_puts_the_update_back(
     assert _resolve(repo).stdout.strip() == upstream
 
 
+def test_merging_a_reverting_branch_again_after_its_merge_was_reverted_keeps_the_update(
+    tmp_path: Path,
+) -> None:
+    """Git does not re-apply a revert a reverted merge already brought in, so the update stays."""
+    repo, template, _ = _new_workspace(tmp_path)
+    upstream = _merge_update(repo, template, "0.0.2", "system/release_two.py")
+    _merge_a_branch_that_reverts(repo, _git(repo, "rev-parse", "HEAD"))
+    _git(repo, "revert", "--no-edit", "-m", "1", "HEAD")
+    _git(repo, "checkout", "-q", "rollback/release-two")
+    _commit(repo, "system/apps/demo/main.py", "Build the app")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "--no-ff", "rollback/release-two", "-m", "Merge again")
+
+    assert (
+        "system/release_two.py"
+        in _git(repo, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+    )
+    assert _resolve(repo).stdout.strip() == upstream
+
+
+def test_a_revert_reverted_on_another_branch_merged_in_together_keeps_the_update(
+    tmp_path: Path,
+) -> None:
+    """The re-revert's branch merges the revert's branch, so the walk meets the revert first."""
+    repo, template, _ = _new_workspace(tmp_path)
+    upstream = _merge_update(repo, template, "0.0.2", "system/release_two.py")
+    _git(repo, "checkout", "-q", "-b", "undo")
+    _git(repo, "revert", "--no-edit", "-m", "1", "main")
+    _git(repo, "checkout", "-q", "-b", "redo")
+    _git(repo, "revert", "--no-edit", "HEAD")
+    _git(repo, "checkout", "-q", "undo")
+    _commit(repo, "system/apps/demo/main.py", "Build the app")
+    _git(repo, "checkout", "-q", "redo")
+    _git(repo, "merge", "-q", "--no-ff", "undo", "-m", "Merge branch 'undo'")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "--no-ff", "redo", "-m", "Merge branch 'redo'")
+
+    assert _resolve(repo).stdout.strip() == upstream
+
+
 def _log(*commits: tuple[str, str, str]) -> Callable[[Sequence[str]], str]:
     """A ``git`` over a linear history, newest first, from (sha, parents, subject)."""
     log = "".join(
