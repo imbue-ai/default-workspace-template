@@ -23,8 +23,9 @@ from app_manifest.hardening import HardeningStatus
 from app_manifest.hardening import backfill_markers
 from app_manifest.hardening import compute_hardening_status
 from caretaker.agents import AgentListing
-from caretaker.agents import IN_A_TURN_STATE
+from caretaker.agents import IN_A_TURN_STATES
 from caretaker.agents import ListedAgent
+from caretaker.agents import UNOBSERVED_STATE
 from caretaker.agents import read_agent_listing
 from caretaker.announce import announce_question
 from caretaker.check import CheckDecision
@@ -496,13 +497,14 @@ def pass_command(slug: str, outcome: str, creations: tuple[str, ...], worker_nam
 @click.argument("name")
 def in_turn_command(name: str) -> None:
     """Print IN_TURN while the agent called NAME has a turn in flight, NOT_IN_TURN when it does not, and UNKNOWN
-    when neither the chat app nor mngr could list the agents. A chat only waiting on its own worker is between
-    turns."""
+    when neither the chat app nor mngr could list the agents or its state could not be observed. A chat only waiting
+    on its own worker is between turns."""
     agents = read_agent_listing(_repo_root(), os.environ).agents
-    if agents is None:
-        click.echo(IN_TURN_UNKNOWN)
-    elif any(agent.name == name and agent.state == IN_A_TURN_STATE for agent in agents):
+    states = None if agents is None else {agent.state for agent in agents if agent.name == name}
+    if states is not None and states & IN_A_TURN_STATES:
         click.echo(IN_TURN)
+    elif states is None or UNOBSERVED_STATE in states:
+        click.echo(IN_TURN_UNKNOWN)
     else:
         click.echo(NOT_IN_TURN)
 

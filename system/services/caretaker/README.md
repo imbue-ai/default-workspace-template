@@ -103,7 +103,7 @@ The agent never edits the state file. It runs:
 - `caretaker in-turn <name>`: prints `IN_TURN` while that agent has a turn in
   flight, `NOT_IN_TURN` when it does not (a chat only waiting on its own
   worker is between turns), and `UNKNOWN` when neither the chat app nor mngr
-  can list the agents.
+  can list the agents or that agent's state could not be observed.
 - `caretaker report add --title <title> --details <details> [--ticket <id>]... [--file <path>]...`,
   `caretaker report show`, `caretaker report sent`: the built-in issues
   gathered for one report to Imbue, which goes out only when the user asks;

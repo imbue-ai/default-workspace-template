@@ -502,10 +502,13 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
 
     # No chat app, but mngr answers.
     for key, value in stand_in_mngr(
-        caretaker_workspace / "mngr", [mngr_agent("agent-trip", "trip", "RUNNING", {})]
+        caretaker_workspace / "mngr",
+        [mngr_agent("agent-trip", "trip", "RUNNING", {}), mngr_agent("agent-unseen", "unseen", "UNKNOWN", {})],
     ).items():
         monkeypatch.setenv(key, value)
     assert _run_cli("in-turn", "trip").output.strip() == IN_TURN
+    # mngr could not observe that agent, so nobody can tell.
+    assert _run_cli("in-turn", "unseen").output.strip() == IN_TURN_UNKNOWN
 
     registry = caretaker_workspace / "data" / ".state" / "apps.toml"
     registry.parent.mkdir(parents=True, exist_ok=True)

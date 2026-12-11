@@ -3,7 +3,8 @@ markers say.
 
 The chat app is the authority: it also knows a turn the observe stream has not caught up with, and a turn that is
 closing. Without it, an agent is busy when mngr says it is running a turn or waiting on its background work, or a
-marker names a live task of its chat, which is what the chat app reads too.
+marker names a live task of its chat, which is what the chat app reads too; one mngr could not observe counts as
+busy, since nothing says it is not.
 """
 
 import json
@@ -26,10 +27,14 @@ from oom_priority.owners import OwnerUnreadableError
 from oom_priority.owners import read_agents
 from oom_priority.owners import resolve_chat_app_url
 
-# The lifecycle state of an agent with a turn in flight, and of one between turns that waits on its own background
-# work.
-IN_A_TURN_STATE: Final[str] = "RUNNING"
+# The lifecycle states of an agent with a turn in flight, as the chat app reads them: mngr cannot tell the turns of
+# an agent of a type it has no config for from its running.
+IN_A_TURN_STATES: Final[frozenset[str]] = frozenset({"RUNNING", "RUNNING_UNKNOWN_AGENT_TYPE"})
+# The lifecycle state of an agent between turns that waits on its own background work.
 _WAITING_ON_BACKGROUND_STATE: Final[str] = "RUNNING_BACKGROUND"
+# The lifecycle state of an agent mngr could not observe, which says nothing either way.
+UNOBSERVED_STATE: Final[str] = "UNKNOWN"
+_BUSY_STATES: Final[frozenset[str]] = IN_A_TURN_STATES | {_WAITING_ON_BACKGROUND_STATE, UNOBSERVED_STATE}
 _MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
     "uv",
     "run",
@@ -131,8 +136,7 @@ def parse_mngr_listing(stdout: str, chats_with_tasks: Set[str]) -> tuple[ListedA
             ListedAgent(
                 name=NonEmptyStr(name),
                 state=state,
-                is_busy=state in (IN_A_TURN_STATE, _WAITING_ON_BACKGROUND_STATE)
-                or safe_name(str(chat_id)) in chats_with_tasks,
+                is_busy=state in _BUSY_STATES or safe_name(str(chat_id)) in chats_with_tasks,
                 is_archived=bool(labels.get("archived_at")),
             )
         )
