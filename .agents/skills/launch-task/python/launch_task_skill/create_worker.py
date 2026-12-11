@@ -245,7 +245,7 @@ _DEFAULT_POLL_INTERVAL = "5s"
 # Distinct exit code for an await that timed out without the report appearing,
 # matching coreutils ``timeout``'s convention so the prose's mental model
 # carries over.
-_AWAIT_TIMEOUT_RC = 124
+AWAIT_TIMEOUT_RC = 124
 # Distinct exit code for an await that stopped early because the worker's own
 # agent was shed by the OOM daemon (so it will never report until revived).
 # Separate from the timeout code so the lead can tell "paused for memory" apart
@@ -1693,7 +1693,7 @@ def await_report(
     handed over that soon after it lands and the listing runs no more often.
 
     Returns 0 after writing the report contents to ``out`` (default stdout);
-    returns ``_AWAIT_TIMEOUT_RC`` if the deadline passes first, leaving a note
+    returns ``AWAIT_TIMEOUT_RC`` if the deadline passes first, leaving a note
     on stderr so the caller diagnoses worker liveness per lead-proxy/liveness.md rather
     than treating the timeout as a terminal failure.
 
@@ -1819,7 +1819,7 @@ def await_report(
                 f"per lead-proxy/liveness.md before invoking the failure flow",
                 file=sys.stderr,
             )
-            return _AWAIT_TIMEOUT_RC
+            return AWAIT_TIMEOUT_RC
         if report_check_interval_seconds is None:
             sleeper(poll_interval_seconds)
             continue

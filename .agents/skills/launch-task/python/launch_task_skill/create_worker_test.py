@@ -1801,7 +1801,7 @@ def test_await_times_out_when_report_never_appears(
         out=out,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
     assert "timed out" in capsys.readouterr().err
 
@@ -3758,7 +3758,7 @@ def test_launch_sync_timeout_keeps_worker_alive(tmp_path: Path) -> None:
         result_path=result_json,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert _destroy_argvs(runner) == []
     # The idle poll goes through the injected runner, not a real `mngr list`.
     assert any(c.argv[:2] == ["mngr", "list"] for c in runner.calls)
@@ -4375,7 +4375,7 @@ def test_await_archived_milestone_makes_its_redelivery_inert(tmp_path: Path) -> 
         out=out,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
     # The archive is untouched by the re-delivery.
     assert sorted(p.name for p in (report.parent / "consumed").iterdir()) == [
@@ -4434,7 +4434,7 @@ def test_await_skips_a_milestone_whose_basename_is_already_consumed(
         out=out,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
 
 
@@ -4488,7 +4488,7 @@ def test_await_ignores_milestones_when_the_watch_is_disabled(tmp_path: Path) -> 
         watch_milestones=False,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
     assert milestone.is_file()
 

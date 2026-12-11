@@ -238,7 +238,7 @@ class Runner:
     ) -> int | None:
         """Block on the worker's next report and print it, as ``create_worker.py await`` does; None once
         ``is_still_wanted`` says nothing waits on this worker any more."""
-        code = create_worker._AWAIT_TIMEOUT_RC
+        code = create_worker.AWAIT_TIMEOUT_RC
         said = io.StringIO()
         for _ in range(_AWAIT_SLICES):
             # What a slice says when it times out is said once, by the last one.
@@ -257,7 +257,7 @@ class Runner:
                         _REPORT_CHECK_INTERVAL,
                     ]
                 )
-            if code != create_worker._AWAIT_TIMEOUT_RC:
+            if code != create_worker.AWAIT_TIMEOUT_RC:
                 break
             if not is_still_wanted():
                 return None
