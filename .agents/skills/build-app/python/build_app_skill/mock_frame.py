@@ -336,9 +336,11 @@ def up(
         return code
     frames.clear_phase(app_name, repo_root)
     if surface is None:
-        sys.stderr.write(
-            f"mock frame up: open it with `uv run --no-sync workspace-layout open {frame_name(app_name)} --beside`.\n"
-        )
+        # A window already showing the frame loads the round in place, so there is nothing left to open.
+        if not layout.windows_of(frame_name(app_name)):
+            sys.stderr.write(
+                f"mock frame up: open it with `uv run --no-sync workspace-layout open {frame_name(app_name)} --beside`.\n"
+            )
         return 0
     if surface == "refresh":
         return _run_layout(layout, ["refresh", "--app", frame_name(app_name)])
