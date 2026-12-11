@@ -57,7 +57,7 @@ Required:
 - `--description`: the manifest's `description`; SKILL.md's step 3 says what
   to write. The visiting-agent primer shows it, the app's API document carries
   it, and it becomes the `pyproject.toml` description.
-- `--icon-file`: the icon drawn in step 2 (`.svg` only). It is copied to
+- `--icon-file`: the icon drawn in step 3 (`.svg` only). It is copied to
   `system/apps/<package>/icon.svg`, named by the manifest, and registered on
   every start.
 
