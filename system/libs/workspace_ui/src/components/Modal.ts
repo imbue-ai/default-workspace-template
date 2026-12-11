@@ -37,7 +37,7 @@ const MODAL_OVERLAY_BASE =
 export const MODAL_OVERLAY_CLASS = `${MODAL_OVERLAY_BASE} bg-scrim`;
 
 export const MODAL_CARD_CLASS =
-  "modal-card w-[420px] max-w-[90vw] p-6 bg-surface-overlay border border-border rounded-xl shadow-overlay " +
+  "modal-card w-[420px] max-w-[90vw] px-6 pt-5 pb-6 bg-surface-overlay border border-border rounded-xl shadow-overlay " +
   "animate-[modal-card-in_var(--duration-slow)_var(--ease-emphasized)]";
 
 export const MODAL_HEADER_CLASS = "modal-header mb-4 flex items-center gap-2";

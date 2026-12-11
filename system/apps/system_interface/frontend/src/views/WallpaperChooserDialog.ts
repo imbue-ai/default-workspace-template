@@ -177,10 +177,10 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
             m(Button, { variant: "primary", extra: "wallpaper-chooser-done", onclick: attrs.onClose }, "Done"),
           ],
         },
-        [
-          m("div", { class: "@container mb-3" }, wallpaperPicker(attrs)),
+        m("div", { class: "mb-6" }, [
+          m("div", { class: "@container" }, wallpaperPicker(attrs)),
           error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
-        ],
+        ]),
       );
     },
   };

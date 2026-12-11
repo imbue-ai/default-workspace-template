@@ -158,7 +158,7 @@ export function AvatarChooserDialog(): m.Component<AvatarChooserDialogAttrs> {
             "Done",
           ),
         },
-        [
+        m("div", { class: "mb-6" }, [
           designGrid(attrs),
           // Only a design the catalog lists has an original to fetch.
           selected === undefined
@@ -182,7 +182,7 @@ export function AvatarChooserDialog(): m.Component<AvatarChooserDialogAttrs> {
                 },
                 "Original SVG",
               ),
-        ],
+        ]),
       );
     },
   };

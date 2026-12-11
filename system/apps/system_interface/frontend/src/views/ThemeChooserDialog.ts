@@ -278,7 +278,10 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
             ),
           ],
         },
-        [themeRow(attrs), error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null],
+        m("div", { class: "mb-6" }, [
+          themeRow(attrs),
+          error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
+        ]),
       );
     },
   };
