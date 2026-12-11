@@ -15,11 +15,11 @@ so all of these take the ``--ssh-*`` options):
 
 ``baseline-diff``
     Resolve the source's own template base -- named by the NEWEST first-parent
-    template-state marker (an ``update-self:`` merge's upstream parent, or the
-    ``Initial workspace commit``) -- and diff the source's checked-out tree
-    against it. That yields what the user authored in that workspace and
-    excludes template-version drift by construction. No resolvable base means no
-    automation.
+    template-state marker nothing later undid (an ``update-self:`` merge's
+    upstream parent, or the ``Initial workspace commit``) -- and diff the
+    source's checked-out tree against it. That yields what the user authored
+    in that workspace and excludes template-version drift by construction. No
+    resolvable base means no automation.
 
 ``list-agents``
     Enumerate the source's agents from ``<host_dir>/agents/*/data.json`` and

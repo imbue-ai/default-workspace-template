@@ -15,7 +15,9 @@ merged nothing from upstream, so it is not a marker. Neither is a commit a
 later one undid, and that is in force: a ``git revert`` of it (how an update is
 undone by hand), or an update rollback (``Roll back update apply (restore to
 <sha>)``, which the apply writes when it rolls an update back) of the stretch
-of history it is in. The base is then the marker before it.
+of history it is in. The base is then the marker before it. A revert counts
+from the first-parent commit that holds it or merged it in, so one made on a
+branch of its own undoes the update once that branch is merged.
 
 ``--origin`` prints the workspace's own creation commit instead -- see
 :func:`find_workspace_origin`.
@@ -29,9 +31,10 @@ stderr when HEAD's first-parent history has no marker, and 2 when git could
 not read that history at all. Only the 1 means "this repo has no marker", so
 only the 1 may be answered with a caller's own fallback.
 
-To apply either rule to a log read some other way (such as over SSH), run
-``git`` with :data:`FIRST_PARENT_LOG_ARGS` and pass its output to
-:func:`find_template_base` or :func:`find_workspace_origin`.
+To apply either rule to a repo read some other way (such as over SSH), give
+:func:`find_template_base` a function that runs ``git`` there, or run ``git``
+with :data:`FIRST_PARENT_LOG_ARGS` and pass its output to
+:func:`find_workspace_origin`.
 """
 
 from __future__ import annotations
@@ -40,18 +43,14 @@ import argparse
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple, Sequence
 
 # One NUL-terminated record per commit (``-z``), since a body spans lines, with
 # its fields split by the unit separator, which no subject or body holds.
-FIRST_PARENT_LOG_ARGS = (
-    "log",
-    "--first-parent",
-    "-z",
-    "--format=%H%x1f%P%x1f%s%x1f%b",
-    "HEAD",
-)
+_LOG_FORMAT_ARGS = ("-z", "--format=%H%x1f%P%x1f%s%x1f%b")
+FIRST_PARENT_LOG_ARGS = ("log", "--first-parent", *_LOG_FORMAT_ARGS, "HEAD")
 
 _INITIAL_WORKSPACE_COMMIT_SUBJECT = "Initial workspace commit"
 _UPDATE_SELF_SUBJECT_PREFIX = "update-self:"
@@ -75,9 +74,9 @@ class _Commit(NamedTuple):
     body: str
 
 
-def _parse_first_parent_log(first_parent_log: str) -> list[_Commit]:
+def _parse_log(log: str) -> list[_Commit]:
     commits = []
-    for record in first_parent_log.split("\0"):
+    for record in log.split("\0"):
         if not record.strip():
             continue
         sha, parents, subject, body = record.strip("\n").split("\x1f", 3)
@@ -85,12 +84,78 @@ def _parse_first_parent_log(first_parent_log: str) -> list[_Commit]:
     return commits
 
 
-def _commits_in_force(commits: Sequence[_Commit]) -> list[_Commit]:
+def _is_marker(commit: _Commit) -> bool:
+    return commit.subject == _INITIAL_WORKSPACE_COMMIT_SUBJECT or (
+        commit.subject.startswith(_UPDATE_SELF_SUBJECT_PREFIX)
+        and len(commit.parents) == 2
+    )
+
+
+def _base_of(marker: _Commit) -> str:
+    if marker.subject == _INITIAL_WORKSPACE_COMMIT_SUBJECT:
+        return marker.sha
+    return marker.parents[1]
+
+
+def _merged_in_log_args(line: Sequence[_Commit]) -> tuple[str, ...] | None:
+    """The ``git`` arguments that list this workspace's own history, branches it merged included.
+
+    None when the first-parent ``line`` holds no marker. The upstream template's
+    history is left out by excluding the base of every marker down to the
+    workspace's creation: it is most of what HEAD reaches, and nothing in it
+    undoes a commit of this workspace.
+    """
+    bases = []
+    for commit in line:
+        if not _is_marker(commit):
+            continue
+        bases.append(_base_of(commit))
+        if commit.subject == _INITIAL_WORKSPACE_COMMIT_SUBJECT:
+            break
+    if not bases:
+        return None
+    # The line's own tip, not HEAD, which may have moved since the line was read.
+    excluded = (f"^{base}" for base in bases)
+    return ("log", "--topo-order", *_LOG_FORMAT_ARGS, line[0].sha, *excluded)
+
+
+def _merged_in(
+    line: Sequence[_Commit], history: Sequence[_Commit]
+) -> dict[str, list[_Commit]]:
+    """For each commit of the first-parent ``line``, the commits it merged in, newest first.
+
+    A commit belongs to the oldest merge that reaches it: that is where it took
+    effect. ``history`` is newest first with every commit ahead of its parents.
+    """
+    by_sha = {commit.sha: commit for commit in history}
+    order = {commit.sha: index for index, commit in enumerate(history)}
+    seen = {commit.sha for commit in line}
+    merged_in: dict[str, list[_Commit]] = {}
+    for commit in reversed(line):
+        pending = list(commit.parents[1:])
+        merged = []
+        while pending:
+            sha = pending.pop()
+            if sha in seen or sha not in by_sha:
+                continue
+            seen.add(sha)
+            merged.append(by_sha[sha])
+            pending.extend(by_sha[sha].parents)
+        if merged:
+            merged_in[commit.sha] = sorted(merged, key=lambda one: order[one.sha])
+    return merged_in
+
+
+def _commits_in_force(
+    commits: Sequence[_Commit], merged_in: dict[str, list[_Commit]]
+) -> list[_Commit]:
     """The commits of a newest-first first-parent log that nothing later undid.
 
     A commit is undone by a revert of it, or by a rollback whose restore point
     is older than it, provided that revert or rollback is in force itself:
-    reverting a revert, or a rollback, puts what it undid back.
+    reverting a revert, or a rollback, puts what it undid back. A revert on a
+    branch is in force once a commit in force merged it in (``merged_in``), so
+    reverting that merge puts back what the branch undid.
     """
     reverted: set[str] = set()
     restore_to: str | None = None
@@ -102,7 +167,9 @@ def _commits_in_force(commits: Sequence[_Commit]) -> list[_Commit]:
             restore_to = None
         if commit.sha in reverted:
             continue
-        reverted.update(_REVERTS_COMMIT.findall(commit.body))
+        for held in (commit, *merged_in.get(commit.sha, ())):
+            if held.sha not in reverted:
+                reverted.update(_REVERTS_COMMIT.findall(held.body))
         rollback = _ROLLBACK_SUBJECT.match(commit.subject)
         # A rollback whose restore point is not on this line undid something
         # this log cannot place, so nothing is skipped for it.
@@ -115,20 +182,21 @@ def _commits_in_force(commits: Sequence[_Commit]) -> list[_Commit]:
     return in_force
 
 
-def find_template_base(first_parent_log: str) -> str | None:
+def find_template_base(git: Callable[[Sequence[str]], str]) -> str | None:
     """Return the template base named by the newest marker in force, or None without one.
 
-    ``first_parent_log`` is the output of ``git`` with
-    :data:`FIRST_PARENT_LOG_ARGS`, newest first.
+    ``git`` runs ``git`` in the repo with the arguments it is given and returns
+    its output. It is called twice: for HEAD's first-parent history, then for
+    what that history's merges brought in.
     """
-    for commit in _commits_in_force(_parse_first_parent_log(first_parent_log)):
-        if commit.subject == _INITIAL_WORKSPACE_COMMIT_SUBJECT:
-            return commit.sha
-        if (
-            commit.subject.startswith(_UPDATE_SELF_SUBJECT_PREFIX)
-            and len(commit.parents) == 2
-        ):
-            return commit.parents[1]
+    line = _parse_log(git(FIRST_PARENT_LOG_ARGS))
+    merged_in_log_args = _merged_in_log_args(line)
+    if merged_in_log_args is None:
+        return None
+    merged_in = _merged_in(line, _parse_log(git(merged_in_log_args)))
+    for commit in _commits_in_force(line, merged_in):
+        if _is_marker(commit):
+            return _base_of(commit)
     return None
 
 
@@ -144,9 +212,10 @@ def find_workspace_origin(first_parent_log: str) -> str | None:
     treating one as the boundary of the workspace's own work rejects every
     legitimate template base.
 
-    ``first_parent_log`` is as for :func:`find_template_base`.
+    ``first_parent_log`` is the output of ``git`` with
+    :data:`FIRST_PARENT_LOG_ARGS`, newest first.
     """
-    for commit in _parse_first_parent_log(first_parent_log):
+    for commit in _parse_log(first_parent_log):
         if commit.subject == _INITIAL_WORKSPACE_COMMIT_SUBJECT:
             return commit.sha
     return None
@@ -161,34 +230,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="print the workspace's own creation commit instead of its template base",
     )
     args = parser.parse_args(argv)
-    # stderr is left alone rather than captured: when git itself fails (not a
-    # repo, unborn HEAD) its own message is the only thing that says why, and
-    # the caller is an agent reading this script's stderr.
-    log = subprocess.run(
-        ["git", "-C", str(args.repo), *FIRST_PARENT_LOG_ARGS],
-        check=False,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    if log.returncode != 0:
+
+    def git(git_args: Sequence[str]) -> str:
+        # stderr is left alone rather than captured: when git itself fails (not
+        # a repo, unborn HEAD) its own message is the only thing that says why,
+        # and the caller is an agent reading this script's stderr.
+        return subprocess.run(
+            ["git", "-C", str(args.repo), *git_args],
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+        ).stdout
+
+    try:
+        if args.origin:
+            resolved = find_workspace_origin(git(FIRST_PARENT_LOG_ARGS))
+            missing = "no 'Initial workspace commit' on HEAD's first-parent history"
+        else:
+            resolved = find_template_base(git)
+            missing = (
+                "no 'Initial workspace commit' or 'update-self:' merge on HEAD's "
+                "first-parent history"
+            )
+    except subprocess.CalledProcessError as failure:
         # Its own status, never the no-marker 1: the callers answer that one by
         # falling back to the first-parent root, which is a wrong base here
         # rather than a missing one.
         print(
-            f"resolve_template_base.py: git could not read HEAD's first-parent "
-            f"history in {args.repo} (exit {log.returncode}, see above)",
+            f"resolve_template_base.py: git could not read HEAD's history in "
+            f"{args.repo} (exit {failure.returncode}, see above)",
             file=sys.stderr,
         )
         return 2
-    if args.origin:
-        resolved = find_workspace_origin(log.stdout)
-        missing = "no 'Initial workspace commit' on HEAD's first-parent history"
-    else:
-        resolved = find_template_base(log.stdout)
-        missing = (
-            "no 'Initial workspace commit' or 'update-self:' merge on HEAD's "
-            "first-parent history"
-        )
     if resolved is None:
         print(f"resolve_template_base.py: {missing}", file=sys.stderr)
         return 1

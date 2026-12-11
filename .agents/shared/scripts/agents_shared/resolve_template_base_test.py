@@ -8,6 +8,7 @@ write and assert on the content the resolved base carries. The
 
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from agents_shared import resolve_template_base
@@ -267,11 +268,59 @@ def test_an_earlier_update_still_in_force_is_the_base(tmp_path: Path) -> None:
     assert _resolve(repo).stdout.strip() == two
 
 
-def _log(*commits: tuple[str, str, str]) -> str:
-    """A newest-first log in :data:`FIRST_PARENT_LOG_ARGS`'s format, from (sha, parents, subject)."""
-    return "".join(
+def _merge_a_branch_that_reverts(repo: Path, merge: str) -> None:
+    """Undo ``merge`` on a branch of its own and merge that branch, as an agent asked to roll an update back does."""
+    _git(repo, "checkout", "-q", "-b", "rollback/release-two")
+    _git(repo, "revert", "--no-edit", "-m", "1", merge)
+    _git(repo, "checkout", "-q", "main")
+    _git(
+        repo,
+        "merge",
+        "-q",
+        "--no-ff",
+        "rollback/release-two",
+        "-m",
+        "Merge branch 'rollback/release-two'",
+    )
+
+
+def test_a_revert_merged_in_from_a_branch_leaves_the_workspace_on_the_base_before_it(
+    tmp_path: Path,
+) -> None:
+    repo, template, initial = _new_workspace(tmp_path)
+    _merge_update(repo, template, "0.0.2", "system/release_two.py")
+    merge = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "system/apps/demo/main.py", "Build the app")
+    _merge_a_branch_that_reverts(repo, merge)
+
+    completed = _resolve(repo)
+
+    assert completed.returncode == 0, completed.stderr
+    base = completed.stdout.strip()
+    assert base == initial
+    assert (
+        "system/release_two.py"
+        not in _git(repo, "ls-tree", "-r", "--name-only", base).splitlines()
+    )
+
+
+def test_reverting_the_merge_of_a_reverting_branch_puts_the_update_back(
+    tmp_path: Path,
+) -> None:
+    repo, template, _ = _new_workspace(tmp_path)
+    upstream = _merge_update(repo, template, "0.0.2", "system/release_two.py")
+    _merge_a_branch_that_reverts(repo, _git(repo, "rev-parse", "HEAD"))
+    _git(repo, "revert", "--no-edit", "-m", "1", "HEAD")
+
+    assert _resolve(repo).stdout.strip() == upstream
+
+
+def _log(*commits: tuple[str, str, str]) -> Callable[[Sequence[str]], str]:
+    """A ``git`` over a linear history, newest first, from (sha, parents, subject)."""
+    log = "".join(
         f"{sha}\x1f{parents}\x1f{subject}\x1f\0" for sha, parents, subject in commits
     )
+    return lambda git_args: log
 
 
 def test_find_template_base_takes_the_newest_marker() -> None:
@@ -296,7 +345,7 @@ def test_find_template_base_takes_the_newest_marker() -> None:
 
 
 def test_find_template_base_returns_none_without_a_marker() -> None:
-    assert resolve_template_base.find_template_base("") is None
+    assert resolve_template_base.find_template_base(_log()) is None
     assert (
         resolve_template_base.find_template_base(
             _log(("aaa1111", "", "Initial commit"))
