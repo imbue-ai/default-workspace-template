@@ -7,10 +7,7 @@ import pytest
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import BACKGROUND_LIFECYCLE_STATE
 from imbue.chat.activity_state import RUNNING_LIFECYCLE_STATES
-from imbue.chat.activity_state import STARTING_LIFECYCLE_STATE
 from imbue.chat.activity_state import WAITING_LIFECYCLE_STATE
-from imbue.chat.activity_state import is_harness_process_absent
-from imbue.chat.activity_state import is_lifecycle_alive
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import is_non_turn_tail_event
 from imbue.chat.activity_state import is_transcript_tail_stale
@@ -31,30 +28,6 @@ def test_an_agent_carrying_work_past_its_turn_is_alive_but_not_running() -> None
     assert is_lifecycle_dead(BACKGROUND_LIFECYCLE_STATE) is False
     assert resolve_is_turn_in_flight(BACKGROUND_LIFECYCLE_STATE, is_active_marker_present=False) is False
     assert BACKGROUND_LIFECYCLE_STATE not in RUNNING_LIFECYCLE_STATES
-
-
-def test_an_agent_being_started_is_neither_dead_nor_alive_and_runs_no_harness() -> None:
-    """A send to it waits for the start rather than reviving it, and nothing reads a turn into it."""
-    assert is_lifecycle_dead(STARTING_LIFECYCLE_STATE) is False
-    assert is_lifecycle_alive(STARTING_LIFECYCLE_STATE) is False
-    assert is_harness_process_absent(STARTING_LIFECYCLE_STATE) is True
-
-
-@pytest.mark.parametrize(
-    ("lifecycle_state", "is_alive", "is_absent"),
-    [
-        pytest.param("RUNNING", True, False, id="running"),
-        pytest.param("WAITING", True, False, id="waiting"),
-        pytest.param("RUNNING_BACKGROUND", True, False, id="running_background"),
-        pytest.param("STOPPED", False, True, id="stopped"),
-        pytest.param("DONE", False, True, id="done"),
-        pytest.param("UNKNOWN", False, False, id="unknown"),
-    ],
-)
-def test_alive_and_absent_split_every_reading_but_the_unobservable_one(
-    lifecycle_state: str, is_alive: bool, is_absent: bool
-) -> None:
-    assert (is_lifecycle_alive(lifecycle_state), is_harness_process_absent(lifecycle_state)) == (is_alive, is_absent)
 
 
 @pytest.mark.frontend

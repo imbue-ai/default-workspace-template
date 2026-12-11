@@ -49,9 +49,7 @@ from imbue.chat.activity_state import BACKGROUND_LIFECYCLE_STATE
 from imbue.chat.activity_state import CompactionCause
 from imbue.chat.activity_state import EXITED_LIFECYCLE_STATE
 from imbue.chat.activity_state import RUNNING_LIFECYCLE_STATES
-from imbue.chat.activity_state import STARTING_LIFECYCLE_STATE
 from imbue.chat.activity_state import WAITING_LIFECYCLE_STATE
-from imbue.chat.activity_state import is_harness_process_absent
 from imbue.chat.activity_state import is_lifecycle_alive
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import is_turn_cut_off
@@ -6426,15 +6424,17 @@ class AgentManager:
     def note_agent_alive(self, agent_id: str) -> None:
         """Record that this server just started ``agent_id``, without waiting for observe.
 
-        mngr's start returns once the agent's process is up, a moment before the observe stream
-        reports it. So after this server itself starts an agent (the start endpoint, or a send
-        reviving a not-ready one), this flips a tracked state that still says no process runs
-        (dead or STARTING) to WAITING and broadcasts; the observe stream stays the authority and
-        overwrites on its next event (the same direct-injection precedent as a successful create).
+        The observe stream notices a death instantly (a pidfd watcher on the live process)
+        but a REVIVAL only on its five-minute full snapshot -- a stopped agent has no pid to
+        watch. So after this server itself starts an agent (the start endpoint, or a send
+        reviving a not-ready one), the tracked state would stay dead for minutes while the
+        agent is demonstrably up. This flips a positively-dead tracked state to WAITING and
+        broadcasts; the observe stream stays the authority and overwrites on its next event
+        (the same direct-injection precedent as a successful create).
         """
         with self._lock:
             agent_state = self._agents.get(agent_id)
-            if agent_state is None or not is_harness_process_absent(agent_state.state):
+            if agent_state is None or not is_lifecycle_dead(agent_state.state):
                 return
             self._agents[agent_id] = agent_state.model_copy_update(to_update(agent_state.field_ref().state, "WAITING"))
         self._broadcast_chats_updated()
@@ -8488,13 +8488,6 @@ class AgentManager:
             if is_lifecycle_dead(details_by_id[agent_id].state.value)
             and not is_lifecycle_dead(before_details[agent_id].state.value)
         }
-        # Agents whose running harness a start is replacing: their process is gone, though they never read dead.
-        restarted_ids = {
-            agent_id
-            for agent_id in state_changed_ids
-            if details_by_id[agent_id].state.value == STARTING_LIFECYCLE_STATE
-            and is_lifecycle_alive(before_details[agent_id].state.value)
-        }
 
         new_agents: dict[str, AgentStateItem] = {}
         new_matches: dict[str, AgentMatch] = {}
@@ -8619,11 +8612,6 @@ class AgentManager:
         # is False so the single broadcast below stays authoritative.
         with self._lock:
             recompute_ids = [agent_id for agent_id in state_changed_ids if agent_id in self._activity_tracked_agents]
-            restarted_sessions = [
-                self._session_by_agent[agent_id] for agent_id in restarted_ids if agent_id in self._session_by_agent
-            ]
-        for restarted_session in restarted_sessions:
-            restarted_session.on_lifecycle_dead()
         for agent_id in recompute_ids:
             self._recompute_activity_state(agent_id, broadcast_on_change=False)
 
@@ -9716,7 +9704,7 @@ class AgentManager:
                 is_compaction_run_as_turn=tracker.is_compaction_run_as_turn,
             )
             is_cause_changed = False
-            if compaction_cause is not None and not is_harness_process_absent(agent_state.state):
+            if compaction_cause is not None and not is_lifecycle_dead(agent_state.state):
                 new_state = ActivityState.COMPACTING
                 is_cause_changed = self._compaction_cause_by_agent.get(agent_id) is not compaction_cause
                 self._compaction_cause_by_agent[agent_id] = compaction_cause
@@ -9745,7 +9733,7 @@ class AgentManager:
             is_turn_closing = (
                 is_active_marker_present
                 and new_state == ActivityState.IDLE
-                and not is_harness_process_absent(agent_state.state)
+                and not is_lifecycle_dead(agent_state.state)
             )
             # The queued-message backstop is LEVEL-triggered, not edge-triggered: an
             # IDLE agent's harness queue is about to drain, so a queued survivor while

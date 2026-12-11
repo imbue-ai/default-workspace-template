@@ -225,7 +225,7 @@ class GrokOutbox:
         return lifecycle_state is not None and self._is_turn_in_flight(lifecycle_state)
 
     def is_free(self) -> bool:
-        """Whether mngr reports grok alive with no turn running; an untracked, unobservable or starting agent is not."""
+        """Whether mngr reports grok alive with no turn running; an untracked or unobservable agent is not."""
         lifecycle_state = self._lifecycle_state()
         return (
             lifecycle_state is not None

@@ -791,7 +791,7 @@ def busy_agents(agent_environment: AgentEnvironment) -> BusyAgents:
 
 
 def _is_agent_busy(agent: Mapping[str, str] | None, busy: BusyAgents) -> bool:
-    """Running, starting, or waiting on a background task that will resume it."""
+    """Running, being created, or waiting on a background task that will resume it."""
     if agent is None or is_agent_ended(agent):
         return False
     if agent.get("state") in (

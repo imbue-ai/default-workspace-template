@@ -65,7 +65,7 @@ class GrokHarnessSession(FileHarnessSession):
 
     def send(self, text: str, message_id: str, is_resent_when_unsure: bool = True) -> SendOutcome:
         """Type the message when mngr reports grok free, hold it while a turn runs, and otherwise give it to mngr's
-        own send, which starts a stopped grok and waits out one being started."""
+        own send, which starts a stopped grok and waits out one being created."""
         lifecycle_state = self._deps.read_lifecycle_state()
         if lifecycle_state is None or not is_lifecycle_alive(lifecycle_state):
             return super().send(text, message_id, is_resent_when_unsure)

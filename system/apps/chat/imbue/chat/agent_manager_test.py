@@ -172,7 +172,6 @@ from imbue.chat.harnesses.model import ModelIdentity
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.harnesses.session import FileHarnessSession
 from imbue.chat.harnesses.session import SendOutcome
-from imbue.chat.harnesses.session import SessionDeps
 from imbue.chat.harnesses.session_watcher import TranscriptReader
 from imbue.chat.main_chat import MAIN_CHAT_FILENAME
 from imbue.chat.main_chat import MAIN_CHAT_INTRODUCTION
@@ -7144,7 +7143,9 @@ def test_a_stopped_chat_read_after_its_stop_is_released_at_the_next_observe_even
 
 def test_note_agent_alive_flips_a_dead_state_to_waiting(agent_manager: AgentManager) -> None:
     """After this server starts an agent itself, the tracked state reflects the revival
-    before the observe stream reports it."""
+    immediately: the observe stream only notices a revival on its five-minute full
+    snapshot (a stopped agent has no pid to watch), which left the chat reading dead
+    for minutes while the agent was demonstrably up."""
     _seed_agent(agent_manager, "revived", state="DONE")
     agent_manager.note_agent_alive("revived")
     revived = agent_manager.get_agent_by_id("revived")
@@ -7153,10 +7154,10 @@ def test_note_agent_alive_flips_a_dead_state_to_waiting(agent_manager: AgentMana
     assert agent_manager.is_agent_alive("revived")
 
 
-def test_note_agent_alive_corrects_only_a_state_with_no_process(agent_manager: AgentManager) -> None:
-    """Only a state that says no process runs (dead or STARTING) is corrected: RUNNING must not be
-    demoted to WAITING (the fold would lose a turn in flight), UNKNOWN is non-evidence, and an
-    untracked id is not something to invent a record for."""
+def test_note_agent_alive_leaves_live_and_unknown_states_alone(agent_manager: AgentManager) -> None:
+    """Only a positively-dead state is corrected: RUNNING must not be demoted to WAITING
+    (the fold would lose a turn in flight), UNKNOWN is non-evidence, and an untracked id
+    is not something to invent a record for."""
     _seed_agent(agent_manager, "busy", state="RUNNING")
     agent_manager.note_agent_alive("busy")
     busy = agent_manager.get_agent_by_id("busy")
@@ -7168,12 +7169,6 @@ def test_note_agent_alive_corrects_only_a_state_with_no_process(agent_manager: A
     unseen = agent_manager.get_agent_by_id("unseen")
     assert unseen is not None
     assert unseen.state == "UNKNOWN"
-
-    _seed_agent(agent_manager, "starting", state="STARTING")
-    agent_manager.note_agent_alive("starting")
-    started = agent_manager.get_agent_by_id("starting")
-    assert started is not None
-    assert started.state == "WAITING"
 
     agent_manager.note_agent_alive("never-tracked")
     assert agent_manager.get_agent_by_id("never-tracked") is None
@@ -10254,7 +10249,7 @@ def _observe_lifecycle(manager: AgentManager, agent_id: MngrAgentId, state: Agen
     )
 
 
-def test_an_agent_mngr_is_starting_is_listed_starting_and_reads_idle(agent_manager: AgentManager) -> None:
+def test_an_agent_being_created_is_listed_starting_and_reads_idle(agent_manager: AgentManager) -> None:
     agent_id = MngrAgentId()
 
     _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.STARTING)
@@ -10273,50 +10268,14 @@ def test_a_new_agent_read_stopped_is_listed_stopped_at_once(agent_manager: Agent
     assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.STOPPED
 
 
-@pytest.mark.parametrize("harness", [HarnessType.CLAUDE, HarnessType.CODEX])
-def test_a_turn_marker_an_earlier_process_left_reads_idle_while_the_agent_starts(
-    agent_manager: AgentManager, tmp_path: Path, harness: HarnessType
+def test_a_new_agents_first_turn_under_a_starting_reading_reads_working(
+    agent_manager: AgentManager, tmp_path: Path
 ) -> None:
-    """A starting agent runs no harness yet, so a turn marker the previous process left does not make it work."""
-    state_dir = tmp_path / "agents" / "agent-1"
-    state_dir.mkdir(parents=True)
-    _seed_agent(agent_manager, "agent-1", harness=harness, state="RUNNING")
-    agent_manager._ensure_activity_tracking("agent-1")
-    (state_dir / "active").touch()
-
-    _seed_agent(agent_manager, "agent-1", harness=harness, state="STARTING")
-    agent_manager._recompute_activity_state("agent-1", broadcast_on_change=False)
-
-    assert _shown_status(agent_manager) is ChatStatus.IDLE
-
-
-class _ReapCountingSession(FileHarnessSession):
-    reap_count: int
-
-    @classmethod
-    def build(cls, deps: SessionDeps) -> "_ReapCountingSession":
-        self = cls.__new__(cls)
-        self._init_file_session(deps)
-        self.reap_count = 0
-        return self
-
-    def on_lifecycle_dead(self) -> None:
-        self.reap_count += 1
-
-
-def test_a_restart_reaps_the_session_of_the_harness_it_replaced_once(agent_manager: AgentManager) -> None:
-    """A restart reads alive, then STARTING, never dead, so the edge into STARTING is what says the process went."""
     agent_id = MngrAgentId()
-    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.WAITING)
-    session = _ReapCountingSession.build(agent_manager._build_session(str(agent_id), HarnessType.CLAUDE)._deps)
-    with agent_manager._lock:
-        agent_manager._session_by_agent[str(agent_id)] = session
-
+    _turn_in_flight(agent_manager, tmp_path, str(agent_id))
     _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.STARTING)
-    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.STARTING)
-    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.WAITING)
-
-    assert session.reap_count == 1
+    agent_manager._recompute_activity_state(str(agent_id), broadcast_on_change=False)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.WORKING
 
 
 def test_a_new_turn_forgets_the_interrupted_one(agent_manager: AgentManager, tmp_path: Path) -> None:
@@ -16380,8 +16339,8 @@ def test_a_keyed_chat_whose_first_call_is_still_starting_its_agent_is_not_an_idl
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
     """The kill order's first place is for a recurring chat between recurrences. While its key's first call is in
-    flight, the agent it creates reads idle (a dead reading of an agent never seen alive is no evidence), and a kill
-    then would fail the call."""
+    flight, the agent it creates reads idle (mngr reads it STARTING while its create runs), and a kill then would
+    fail the call."""
     agent_id = MngrAgentId()
     chat_id = ChatId(str(agent_id))
     pointer_store = InMemoryRecurringChatsStore(
@@ -16389,7 +16348,7 @@ def test_a_keyed_chat_whose_first_call_is_still_starting_its_agent_is_not_an_idl
     )
     manager = AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats", recurring_chats_store=pointer_store)
     try:
-        _observe_lifecycle(manager, agent_id, AgentLifecycleState.STOPPED, datetime.now(timezone.utc))
+        _observe_lifecycle(manager, agent_id, AgentLifecycleState.STARTING)
         status = _shown_status(manager, chat_id)
         idle_recurring_chat_ids = manager.list_idle_recurring_chat_ids()
     finally:

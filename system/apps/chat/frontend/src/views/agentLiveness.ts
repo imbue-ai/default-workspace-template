@@ -22,7 +22,7 @@ const ALIVE_STATES: ReadonlySet<string> = new Set([
 /** True iff ``state`` POSITIVELY says the agent process is dead.
 
  * UNKNOWN means the observer could not look (non-evidence, the agent may be running fine), and
- * STARTING means a mngr create or start is bringing the agent up, so neither is "dead" for
+ * STARTING means a mngr create is bringing the agent up, so neither is "dead" for
  * anything that acts on death -- the same carve-outs the backend's ``is_lifecycle_dead`` makes. */
 export function isAgentProcessDead(state: string): boolean {
   return !ALIVE_STATES.has(state) && state !== "UNKNOWN" && state !== "STARTING";
