@@ -1,1 +1,0 @@
-Comment-only: `caretaker_check.sh` now says that the routines library starts each run of the Caretaker in a new recurrence of its chat, which the chat app creates on the first run, where it said the library clears the chat on later runs. No behavior change.
