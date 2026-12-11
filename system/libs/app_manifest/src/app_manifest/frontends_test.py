@@ -78,6 +78,22 @@ def _fetch_mngr_assets(repo_root: Path) -> None:
     write_repo_file(repo_root, _MNGR_ASSETS_MARKER, "abc123 def456\n")
 
 
+def _installed_checkout(tmp_path: Path) -> Path:
+    """A checkout of the workspace holding a finished install of its lockfile."""
+    checkout = tmp_path / "workspace"
+    _write_workspace(checkout, "1.0.0")
+    _install(checkout, "1.0.0")
+    return checkout
+
+
+def _built_checkout(tmp_path: Path) -> Path:
+    """An installed checkout whose bundle was built and stamped after the mngr assets were fetched."""
+    checkout = _installed_checkout(tmp_path)
+    _fetch_mngr_assets(checkout)
+    _stamp_bundle(checkout)
+    return checkout
+
+
 class _RecordingNpm:
     """Records the npm commands; ``prebuild`` fetches the mngr assets when they are missing and the build stamps
     the bundle, as the real scripts do."""
@@ -103,9 +119,7 @@ def _worktree(main_checkout: Path, tmp_path: Path) -> Path:
 def test_a_worktree_links_the_main_checkouts_install_and_builds_once(tmp_path: Path) -> None:
     # A worker's fresh worktree has no install; the checkout it was made from has one of the same
     # lockfile, so linking it costs no npm ci, and the second run (a catch-up's) does nothing at all.
-    main_checkout = tmp_path / "workspace"
-    _write_workspace(main_checkout, "1.0.0")
-    _install(main_checkout, "1.0.0")
+    main_checkout = _installed_checkout(tmp_path)
     worktree = _worktree(main_checkout, tmp_path)
     npm = _RecordingNpm(worktree)
 
@@ -130,9 +144,7 @@ def test_an_npm_install_in_a_linked_worktree_leaves_the_main_checkouts_record_of
 ) -> None:
     # npm rewrites its record of the install in place after every ``npm install``; were the two checkouts to
     # share it, a dependency added in the worktree would read as installed in the main checkout too.
-    main_checkout = tmp_path / "workspace"
-    _write_workspace(main_checkout, "1.0.0")
-    _install(main_checkout, "1.0.0")
+    main_checkout = _installed_checkout(tmp_path)
     worktree = _worktree(main_checkout, tmp_path)
     assert ensure_frontends(worktree, _RecordingNpm(worktree)).install == InstallAction.LINKED
 
@@ -144,9 +156,7 @@ def test_an_npm_install_in_a_linked_worktree_leaves_the_main_checkouts_record_of
 
 def test_a_linked_install_leaves_none_of_the_worktrees_own_nested_packages(tmp_path: Path) -> None:
     # What a killed npm ci left nested under a frontend would shadow the hoisted package the link brings.
-    main_checkout = tmp_path / "workspace"
-    _write_workspace(main_checkout, "1.0.0")
-    _install(main_checkout, "1.0.0")
+    main_checkout = _installed_checkout(tmp_path)
     shutil.rmtree(main_checkout / "system/apps/notes/frontend/node_modules")
     worktree = _worktree(main_checkout, tmp_path)
     write_repo_file(worktree, "system/apps/notes/frontend/node_modules/left-pad/index.js", "module.exports = 0;\n")
@@ -159,9 +169,7 @@ def test_a_linked_install_leaves_none_of_the_worktrees_own_nested_packages(tmp_p
 
 
 def test_a_worktree_whose_lockfile_moved_installs_its_own(tmp_path: Path) -> None:
-    main_checkout = tmp_path / "workspace"
-    _write_workspace(main_checkout, "1.0.0")
-    _install(main_checkout, "1.0.0")
+    main_checkout = _installed_checkout(tmp_path)
     worktree = _worktree(main_checkout, tmp_path)
     write_repo_file(worktree, "system/package-lock.json", _lockfile("2.0.0"))
     commit_everything(worktree, "the update moves left-pad")
@@ -176,11 +184,7 @@ def test_a_worktree_whose_lockfile_moved_installs_its_own(tmp_path: Path) -> Non
 
 def test_an_uncommitted_frontend_change_rebuilds_a_bundle_whose_stamp_still_matches(tmp_path: Path) -> None:
     # The stamp names committed trees, so an edit not yet committed is invisible to it.
-    repo_root = tmp_path / "workspace"
-    _write_workspace(repo_root, "1.0.0")
-    _install(repo_root, "1.0.0")
-    _fetch_mngr_assets(repo_root)
-    _stamp_bundle(repo_root)
+    repo_root = _built_checkout(tmp_path)
     npm = _RecordingNpm(repo_root)
     assert ensure_frontends(repo_root, npm).rebuilt_packages == ()
 
@@ -195,11 +199,7 @@ def test_an_uncommitted_frontend_change_rebuilds_a_bundle_whose_stamp_still_matc
 def test_mngr_assets_fetched_after_the_build_rebuild_a_bundle_whose_stamp_still_matches(tmp_path: Path) -> None:
     # The bundles embed the mngr assets (the embed contract) and the stamp names only the frontend's own trees, so
     # a merge that moved only the mngr pin, which the next fetch follows, would otherwise leave a stale bundle.
-    repo_root = tmp_path / "workspace"
-    _write_workspace(repo_root, "1.0.0")
-    _install(repo_root, "1.0.0")
-    _fetch_mngr_assets(repo_root)
-    _stamp_bundle(repo_root)
+    repo_root = _built_checkout(tmp_path)
     stamp = repo_root / "system" / _STAMP
     os.utime(stamp, (stamp.stat().st_atime, stamp.stat().st_mtime - 60))
     npm = _RecordingNpm(repo_root)
