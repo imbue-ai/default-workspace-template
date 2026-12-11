@@ -1,0 +1,1 @@
+On a "This Mac" (Lima) workspace, the unit that restarts the workspace's services after a VM reboot now starts them with `HOME=/home/user`, root's home in the workspace, instead of `/root`, so the services and every chat they start resolve `~` inside the persistent home tree.

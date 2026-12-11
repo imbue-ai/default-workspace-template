@@ -40,7 +40,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-Environment=HOME=/root
+Environment=HOME=/home/user
 ExecStart=/bin/bash -lc 'exec $START_SCRIPT'
 UNIT
 
