@@ -34,7 +34,6 @@ import {
   FRAME_FOCUS_REQUEST,
   ShellContractError,
   TOUR_TARGET_ATTRIBUTE,
-  avatarFlightBoxOf,
   boxInFramingViewport,
   coachCardPlaceOf,
   connectToShell,
@@ -276,7 +275,7 @@ describe("connectToShell", () => {
     connection.agentWorking(true);
     connection.agentWorking(false);
     connection.avatarHold(true);
-    connection.avatarFlight({ x: 12.5, y: 40, width: 19.2, height: 19.2 });
+    connection.avatarFlight({ left: 12.5, top: 40, width: 19.2, height: 19.2 });
     connection.firstConversationStep(true, false);
     connection.firstConversationStep(false, true);
     connection.startTour();
@@ -294,7 +293,7 @@ describe("connectToShell", () => {
       [{ type: SHELL_AGENT_WORKING, isWorking: true }, "*"],
       [{ type: SHELL_AGENT_WORKING, isWorking: false }, "*"],
       [{ type: SHELL_AVATAR_HOLD, isHeld: true }, "*"],
-      [{ type: SHELL_AVATAR_FLIGHT, x: 12.5, y: 40, width: 19.2, height: 19.2 }, "*"],
+      [{ type: SHELL_AVATAR_FLIGHT, box: { left: 12.5, top: 40, width: 19.2, height: 19.2 } }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true, isTourAsked: false }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true }, "*"],
       [{ type: SHELL_START_TOUR }, "*"],
@@ -859,26 +858,6 @@ describe("the place a coach card names", () => {
   });
 });
 
-describe("the box an avatar flight carries", () => {
-  it("is the four numbers it carries", () => {
-    expect(avatarFlightBoxOf({ x: -4, y: 0, width: 19.2, height: 20 })).toEqual({
-      x: -4,
-      y: 0,
-      width: 19.2,
-      height: 20,
-    });
-  });
-
-  it("is none for a payload missing a number, carrying one that is not finite, or an empty size", () => {
-    expect(avatarFlightBoxOf({ x: 1, y: 2, width: 3 })).toBeNull();
-    expect(avatarFlightBoxOf({ x: "1", y: 2, width: 3, height: 4 })).toBeNull();
-    expect(avatarFlightBoxOf({ x: Number.NaN, y: 2, width: 3, height: 4 })).toBeNull();
-    expect(avatarFlightBoxOf({ x: 1, y: Number.POSITIVE_INFINITY, width: 3, height: 4 })).toBeNull();
-    expect(avatarFlightBoxOf({ x: 1, y: 2, width: 0, height: 4 })).toBeNull();
-    expect(avatarFlightBoxOf({ x: 1, y: 2, width: 3, height: -4 })).toBeNull();
-  });
-});
-
 describe("a box put in the framing document's viewport", () => {
   /** A frame laid out ``layout`` wide and tall, drawn at ``drawn`` in the document's viewport, with ``border``. */
   function frameAt(
@@ -899,9 +878,9 @@ describe("a box put in the framing document's viewport", () => {
   it("is offset by where the frame is drawn, past its border", () => {
     const frame = frameAt({ left: 300, top: 120, width: 600, height: 400 }, { width: 600, height: 400 }, 2);
 
-    expect(boxInFramingViewport({ x: 10, y: 20, width: 19.2, height: 19.2 }, frame)).toEqual({
-      x: 312,
-      y: 142,
+    expect(boxInFramingViewport({ left: 10, top: 20, width: 19.2, height: 19.2 }, frame)).toEqual({
+      left: 312,
+      top: 142,
       width: 19.2,
       height: 19.2,
     });
@@ -910,9 +889,9 @@ describe("a box put in the framing document's viewport", () => {
   it("is scaled as the frame is drawn, as an overview tile draws a page at half its size", () => {
     const frame = frameAt({ left: 100, top: 50, width: 300, height: 200 }, { width: 600, height: 400 });
 
-    expect(boxInFramingViewport({ x: 40, y: 60, width: 20, height: 20 }, frame)).toEqual({
-      x: 120,
-      y: 80,
+    expect(boxInFramingViewport({ left: 40, top: 60, width: 20, height: 20 }, frame)).toEqual({
+      left: 120,
+      top: 80,
       width: 10,
       height: 10,
     });
@@ -921,9 +900,9 @@ describe("a box put in the framing document's viewport", () => {
   it("is only offset for a frame that is not laid out", () => {
     const frame = frameAt({ left: 0, top: 0, width: 0, height: 0 }, { width: 0, height: 0 });
 
-    expect(boxInFramingViewport({ x: 40, y: 60, width: 20, height: 20 }, frame)).toEqual({
-      x: 40,
-      y: 60,
+    expect(boxInFramingViewport({ left: 40, top: 60, width: 20, height: 20 }, frame)).toEqual({
+      left: 40,
+      top: 60,
       width: 20,
       height: 20,
     });

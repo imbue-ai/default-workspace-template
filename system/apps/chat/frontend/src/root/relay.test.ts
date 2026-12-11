@@ -349,10 +349,10 @@ describe("a page's avatar flight", () => {
   it("goes up with its box put in the root's viewport, by where the page's frame is drawn", () => {
     const { parent, inner, answers } = rootWithFrameAt({ left: 280, top: 48, width: 720, height: 600 });
 
-    deliver({ type: "shell:avatar-flight", x: 32, y: 120, width: 19.2, height: 19.2 }, inner);
+    deliver({ type: "shell:avatar-flight", box: { left: 32, top: 120, width: 19.2, height: 19.2 } }, inner);
 
     expect(parent.postMessage.mock.calls).toEqual([
-      [{ type: "shell:avatar-flight", x: 312, y: 168, width: 19.2, height: 19.2 }, "*"],
+      [{ type: "shell:avatar-flight", box: { left: 312, top: 168, width: 19.2, height: 19.2 } }, "*"],
     ]);
     expect(answers).toEqual([]);
   });
@@ -360,7 +360,7 @@ describe("a page's avatar flight", () => {
   it("is answered no at once when it carries no box, and never reaches the shell", () => {
     const { parent, inner, answers } = rootWithFrameAt({ left: 280, top: 48, width: 720, height: 600 });
 
-    deliver({ type: "shell:avatar-flight", x: 32, y: 120, width: 0, height: 19.2 }, inner);
+    deliver({ type: "shell:avatar-flight", box: { left: 32, top: 120, width: 0, height: 19.2 } }, inner);
 
     expect(answers).toEqual([{ type: "shell:avatar-flight-taken", isTaken: false }]);
     expect(parent.postMessage).not.toHaveBeenCalled();

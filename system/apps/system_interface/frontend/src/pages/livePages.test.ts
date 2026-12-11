@@ -39,7 +39,7 @@ import {
   SHELL_THEME,
   SHELL_START_WITH_TEXT,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellCoachCardPlace, ViewportBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
 import { BOTTOM_RIGHT_QUARTER_FRAME } from "../geometry/frames";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { pendingInputReportsForTesting, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
@@ -97,7 +97,7 @@ let tourStarts = 0;
 /** What the layers said, each time they said it, of whether any page holds the avatar out of sight. */
 let pagesAvatarHeld: boolean[] = [];
 /** The flights the pages asked the layer for, from boxes in the shell's viewport; and whether the layer takes them. */
-let avatarFlights: ViewportBox[] = [];
+let avatarFlights: PageBox[] = [];
 let isAvatarFlightTaken = true;
 /** What the pages said of where their controls for the tour are: the window, the control, and its box or null. */
 let tourTargets: [string, string, unknown][] = [];
@@ -156,8 +156,8 @@ function wrapperOf(windowId: string): HTMLElement {
   return frameOf(windowId).parentElement as HTMLElement;
 }
 
-/** Draw ``windowId``'s frame at ``rect`` on the viewport, laid out ``layoutWidth`` wide (wider than ``rect`` when the
- *  frame is drawn scaled down, as in an overview tile). */
+/** Draw ``windowId``'s frame at ``rect`` on the viewport, laid out ``layoutWidth`` wide and as tall in proportion
+ *  (larger than ``rect`` when the frame is drawn scaled down, as in an overview tile). */
 function drawFrameAt(
   windowId: string,
   rect: { left: number; top: number; width: number; height: number },
@@ -166,6 +166,8 @@ function drawFrameAt(
   const frame = frameOf(windowId);
   frame.getBoundingClientRect = () => rect as DOMRect;
   Object.defineProperty(frame, "offsetWidth", { configurable: true, get: () => layoutWidth });
+  const layoutHeight = rect.width > 0 ? (rect.height * layoutWidth) / rect.width : 0;
+  Object.defineProperty(frame, "offsetHeight", { configurable: true, get: () => layoutHeight });
 }
 
 /** Whether a page is parked out of the browser's rendering: moved out of the viewport and invisible. */
@@ -734,7 +736,7 @@ describe("covered pages", () => {
     layer.reconcile();
     const spy = spyOnFrame("win-1");
 
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, x: 20, y: 300, width: 48, height: 48 });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
 
     expect(avatarFlights).toEqual([]);
     expect(flightAnswersSeen(spy)).toEqual([false]);
@@ -1665,9 +1667,9 @@ describe("the contract", () => {
     frameOf("win-1").getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
     const spy = spyOnFrame("win-1");
 
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, x: 20, y: 300, width: 48, height: 48 });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
 
-    expect(avatarFlights).toEqual([{ x: 120, y: 360, width: 48, height: 48 }]);
+    expect(avatarFlights).toEqual([{ left: 120, top: 360, width: 48, height: 48 }]);
     expect(flightAnswersSeen(spy)).toEqual([true]);
   });
 
@@ -1675,7 +1677,7 @@ describe("the contract", () => {
     isAvatarFlightTaken = false;
     const spy = spyOnFrame("win-1");
 
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, x: 20, y: 300, width: 48, height: 48 });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
 
     expect(avatarFlights).toHaveLength(1);
     expect(flightAnswersSeen(spy)).toEqual([false]);
@@ -1683,13 +1685,13 @@ describe("the contract", () => {
 
   it("tells the page no, flying nothing, for a box that is not one or a page that is not shown", () => {
     const spy = spyOnFrame("win-1");
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, x: 20, y: 300, width: 0, height: 48 });
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, x: "20", y: 300, width: 48, height: 48 });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 0, height: 48 } });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: "20", top: 300, width: 48, height: 48 } });
     messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT });
 
     store.minimizeWindow("win-1");
     layer.reconcile();
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, x: 20, y: 300, width: 48, height: 48 });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
 
     expect(avatarFlights).toEqual([]);
     expect(flightAnswersSeen(spy)).toEqual([false, false, false, false]);

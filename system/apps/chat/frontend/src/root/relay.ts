@@ -57,8 +57,8 @@ import {
   SHELL_MESSAGE,
   SHELL_OPEN,
   SHELL_OPEN_LINK,
-  avatarFlightBoxOf,
   boxInFramingViewport,
+  pageBoxOf,
 } from "@imbue/workspace-ui/src/app_contract";
 import type { ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import { PERMISSION_RESOLUTIONS, PROVIDER_SIGN_IN_ACK } from "@imbue/workspace-ui/src/embed";
@@ -162,13 +162,13 @@ function frameOf(inner: MessageEventSource): HTMLIFrameElement | null {
 /** Pass an inner page's ``shell:avatar-flight`` up to the shell, its box put in the root's own viewport; answer the
  *  page no at once when there is no box, or no frame to put it by. */
 function forwardAvatarFlight(inner: Window, data: Record<string, unknown>): void {
-  const box = avatarFlightBoxOf(data);
+  const box = pageBoxOf(data.box);
   const frame = frameOf(inner);
   if (box === null || frame === null) {
     inner.postMessage({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: false }, "*");
     return;
   }
-  window.parent.postMessage({ type: SHELL_AVATAR_FLIGHT, ...boxInFramingViewport(box, frame) }, "*");
+  window.parent.postMessage({ type: SHELL_AVATAR_FLIGHT, box: boxInFramingViewport(box, frame) }, "*");
 }
 
 /**

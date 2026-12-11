@@ -674,7 +674,7 @@ workspace's avatar, docked in the tray by default -- between the tray and a spot
 floating above the windows, and opens the avatar chooser. While a page says it
 draws the agent's character itself (`shell:avatar-hold {isHeld}`, kept and
 dropped per page like `shell:agent-working`), the floating avatar keeps its
-place unseen. A page's `shell:avatar-flight {x, y, width, height}` (the chat's
+place unseen. A page's `shell:avatar-flight {box}` (the chat's
 first-run welcome ending) has the shell draw the character over the desktop
 where the page drew it and fly it into the floating avatar, which lands with a
 small squash (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`). The

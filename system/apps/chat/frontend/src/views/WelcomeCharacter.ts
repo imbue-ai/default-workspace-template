@@ -7,7 +7,7 @@
  * (``onLeave``), so the shell can draw it there and fly it off; once the shell has, it is not drawn here.
  */
 
-import type { ViewportBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
 import { STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/appearance";
 import { ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import m from "mithril";
@@ -47,7 +47,7 @@ export interface WelcomeCharacterAttrs {
   readonly stage: WelcomeStage;
   /** Told once, as the character is told to leave, the box its resting body is drawn in (the page's viewport); null
    *  while it is not drawn at all (its frame is hidden). */
-  readonly onLeave: (box: ViewportBox | null) => void;
+  readonly onLeave: (box: PageBox | null) => void;
 }
 
 function transformOf(spot: Spot): string {
@@ -84,10 +84,10 @@ function drawnSpot(element: HTMLElement): Spot | null {
 }
 
 /** The box `element` is drawn in, in the page's viewport; null while it is drawn nowhere. */
-function drawnBox(element: HTMLElement): ViewportBox | null {
+function drawnBox(element: HTMLElement): PageBox | null {
   const box = element.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0) return null;
-  return { x: box.left, y: box.top, width: box.width, height: box.height };
+  return { left: box.left, top: box.top, width: box.width, height: box.height };
 }
 
 /** The top of an arc from `from` to `to`: halfway across, lifted above the higher end. */

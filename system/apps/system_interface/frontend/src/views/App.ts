@@ -11,7 +11,6 @@
 
 import m from "mithril";
 import { AVATAR_FLIGHT_MS } from "@imbue/workspace-ui/src/app_contract";
-import type { ViewportBox } from "@imbue/workspace-ui/src/app_contract";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
@@ -501,14 +500,20 @@ export function App(): m.Component<AppAttrs> {
    * agent's character and ``from`` is on screen: drawn at once where the page drew it, so the page can stop drawing
    * its own, and landed as the avatar ``AVATAR_FLIGHT_MS`` later. Whether it took the flight: one at a time.
    */
-  function flyAvatarFrom(from: ViewportBox): boolean {
+  function flyAvatarFrom(from: PageBox): boolean {
     if (avatarFlight !== null) return false;
     const target = document.querySelector(FLOATING_CHARACTER_SELECTOR)?.getBoundingClientRect();
     if (target === undefined || target.width <= 0 || target.height <= 0) return false;
     const isOnScreen =
-      from.x + from.width > 0 && from.y + from.height > 0 && from.x < window.innerWidth && from.y < window.innerHeight;
+      from.left + from.width > 0 &&
+      from.top + from.height > 0 &&
+      from.left < window.innerWidth &&
+      from.top < window.innerHeight;
     if (!isOnScreen) return false;
-    avatarFlight = { from, to: { x: target.left, y: target.top, width: target.width, height: target.height } };
+    avatarFlight = {
+      from: { x: from.left, y: from.top, width: from.width, height: from.height },
+      to: { x: target.left, y: target.top, width: target.width, height: target.height },
+    };
     m.redraw.sync();
     avatarFlightTimer = setTimeout(() => {
       avatarFlightTimer = null;

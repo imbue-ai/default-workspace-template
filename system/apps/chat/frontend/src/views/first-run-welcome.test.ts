@@ -335,7 +335,7 @@ describe("staging the welcome's stretch", () => {
 });
 
 describe("what the page tells the shell of the welcome", () => {
-  const BOX = { x: 32, y: 222, width: 19.2, height: 19.2 };
+  const BOX = { left: 32, top: 222, width: 19.2, height: 19.2 };
 
   /** What the page last told the shell of holding the avatar; null before it told anything. */
   function lastHold(): boolean | null {

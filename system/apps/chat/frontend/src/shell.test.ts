@@ -545,7 +545,7 @@ describe("what the page tells and asks the shell of the welcome's character", ()
   });
 
   describe("asking the shell to fly the character", () => {
-    const BOX = { x: 32, y: 120, width: 19.2, height: 19.2 };
+    const BOX = { left: 32, top: 120, width: 19.2, height: 19.2 };
 
     afterEach(() => {
       vi.useRealTimers();
@@ -563,7 +563,7 @@ describe("what the page tells and asks the shell of the welcome's character", ()
 
       expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
         type: "shell:avatar-flight",
-        ...BOX,
+        box: BOX,
       });
       expect(answers).toEqual([true]);
     });

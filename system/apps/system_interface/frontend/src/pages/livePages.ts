@@ -67,12 +67,11 @@ import {
   SHELL_LOCATE_TOUR_TARGET,
   SHELL_TOUR_TARGET,
   SHELL_TOUR_TARGETS,
-  avatarFlightBoxOf,
   boxInFramingViewport,
   coachCardPlaceOf,
   pageBoxOf,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { PageBox, ShellCoachCardPlace, ShellTourTarget, ViewportBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox, ShellCoachCardPlace, ShellTourTarget } from "@imbue/workspace-ui/src/app_contract";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { viewportRect } from "../geometry/frames";
 import type { PixelRect } from "../geometry/frames";
@@ -256,7 +255,7 @@ export interface LivePagesOptions {
   readonly notePagesAvatarHeld: (isHeld: boolean) => void;
   /** Flies the agent's character a page draws in ``from`` (the shell's viewport pixels) into the avatar
    *  (``shell:avatar-flight``); whether it took the flight. */
-  readonly flyAvatar: (from: ViewportBox) => boolean;
+  readonly flyAvatar: (from: PageBox) => boolean;
   /** Told whether the last ``shell:first-conversation-step`` of any page the layer holds says the workspace's first
    *  conversation is still following its script, and whether any says it asked for the tour, at the same moments.
    *  ``isSaidByPage`` is whether a page's own report brought the answer, rather than a report dropped with its
@@ -445,13 +444,7 @@ export class LivePagesLayer implements PageDriver {
     const page = this.pages.get(windowId);
     if (page === undefined || page.isHidden || page.isCovered || page.frame.offsetWidth === 0) return null;
     const frameBox = page.frame.getBoundingClientRect();
-    const scale = frameBox.width / page.frame.offsetWidth;
-    const onScreen = {
-      left: frameBox.left + box.left * scale,
-      top: frameBox.top + box.top * scale,
-      width: box.width * scale,
-      height: box.height * scale,
-    };
+    const onScreen = boxInFramingViewport(box, page.frame);
     const isInsideFrame =
       onScreen.left >= frameBox.left &&
       onScreen.top >= frameBox.top &&
@@ -1402,14 +1395,14 @@ export class LivePagesLayer implements PageDriver {
     this.options.notePagesAvatarHeld([...this.pages.values()].some((page) => page.isAvatarHeld));
   }
 
-  /** ``shell:avatar-flight {x, y, width, height}`` from a page: the character it draws in that box of its viewport
+  /** ``shell:avatar-flight {box}`` from a page: the character it draws in that box of its viewport
    *  flies into the avatar, put in the shell's viewport by where the page's frame is drawn. The page is told whether
    *  the flight was taken: no for a page that is not shown or that a window in front covers, a box that is not one,
    *  and a flight ``flyAvatar`` does not take. The frame has to be one the shell created. */
   private takeAvatarFlight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     if (page === undefined) return;
-    const box = avatarFlightBoxOf(payload);
+    const box = pageBoxOf(payload.box);
     const isTaken =
       box !== null &&
       this.isShown(page) &&

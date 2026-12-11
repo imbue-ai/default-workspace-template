@@ -26,7 +26,7 @@ import {
   setEmbedderMessageHandler,
 } from "@imbue/workspace-ui/src/embed";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellConnection, ShellHandshake, ViewportBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox, ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import {
   currentPresenceState,
@@ -127,7 +127,7 @@ let takeAvatarFlightAnswer: ((isTaken: boolean) => void) | null = null;
  * ``onAnswer`` whether it took the flight: no at once where no shell frames the page, and no when none answers in
  * time. An answer that comes after that is dropped.
  */
-export function askAvatarFlight(box: ViewportBox, onAnswer: (isTaken: boolean) => void): void {
+export function askAvatarFlight(box: PageBox, onAnswer: (isTaken: boolean) => void): void {
   if (connection === null || !connection.hasShell()) {
     onAnswer(false);
     return;

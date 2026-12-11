@@ -3,7 +3,7 @@ import "@imbue/workspace-ui/src/testing/dom";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import type { ViewportBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
 import { openingStage, stageAfter } from "../models/FirstRunWelcome";
 import type { WelcomeMove, WelcomeStage } from "../models/FirstRunWelcome";
 import { WelcomeCharacter } from "./WelcomeCharacter";
@@ -24,7 +24,7 @@ let fade: { cancel: ReturnType<typeof vi.fn> };
 let scroller: HTMLElement;
 let box: HTMLElement;
 let stage: WelcomeStage;
-let onLeave: Mock<(box: ViewportBox | null) => void>;
+let onLeave: Mock<(box: PageBox | null) => void>;
 
 function rect(top: number, width = 0): DOMRect {
   return { top, left: 0, width, height: 0, bottom: top, right: width, x: 0, y: top } as DOMRect;
@@ -264,7 +264,7 @@ describe("the welcome's character", () => {
     m.redraw.sync();
     m.redraw.sync();
 
-    expect(onLeave.mock.calls).toEqual([[{ x: 2.4, y: 222.4, width: 19.2, height: 19.2 }]]);
+    expect(onLeave.mock.calls).toEqual([[{ left: 2.4, top: 222.4, width: 19.2, height: 19.2 }]]);
   });
 
   it("says it is drawn nowhere when it leaves from a frame that is not laid out", () => {

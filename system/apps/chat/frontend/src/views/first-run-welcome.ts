@@ -9,7 +9,7 @@
  * character leaves, the page asks the shell to fly it into the avatar (``shell.ts``).
  */
 
-import type { ViewportBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
 import m from "mithril";
 import { isWelcomeChat } from "../document-meta";
 import {
@@ -87,7 +87,7 @@ function decideWelcome(chatId: string, isOnScreen: boolean): void {
 /** The welcome's character leaves from `box`: flown into the workspace's avatar when the shell takes it, else slid back
  *  to the face beside the first message. Only the first word on where it stands counts (``claimWelcomeDeparture``),
  *  so the shell is asked once, and never after the welcome has sent the character back itself. */
-function leaveWelcome(chatId: string, box: ViewportBox | null): void {
+function leaveWelcome(chatId: string, box: PageBox | null): void {
   if (!claimWelcomeDeparture(chatId)) return;
   if (box === null) departWelcome(chatId, "slide");
   else askAvatarFlight(box, (isTaken) => departWelcome(chatId, isTaken ? "fly" : "slide"));
