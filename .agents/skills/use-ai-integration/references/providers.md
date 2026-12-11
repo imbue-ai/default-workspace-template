@@ -43,11 +43,12 @@ folder. SKILL.md has the summary table.
 set to a new temporary folder that holds only a link to the account's sign-in
 (`.gemini/antigravity-cli/antigravity-oauth-token`). agy writes its token in
 place, so a token refresh reaches the account through the link. The folder is
-deleted when the call ends, however it ends, with everything agy saved there
-(the conversation, its subagents' conversations, the conversation index, the
-logs), so a Gemini call leaves nothing behind. The prompt goes on standard
-input; agy has no system-prompt option, so `system` (or `instructions`) leads
-the prompt.
+deleted when the call ends, however it ends, with everything agy saved under
+it (the conversation, its subagents' conversations, the conversation index, the
+logs). Nothing carries over between calls: agy downloads its browser into its
+home on first use, so a `run_task()` that drives a browser downloads it on
+every call. The prompt goes on standard input; agy has no system-prompt option,
+so `system` (or `instructions`) leads the prompt.
 
 - `complete()` runs from an empty directory with session settings that pin
   agy's Default mode and ask for approval of every command and file edit, which
