@@ -154,6 +154,43 @@ def test_complete_leads_the_prompt_with_the_instructions_on_the_accounts_own_cod
     assert {"OPENAI_API_KEY", "CODEX_API_KEY"} & set(env) == set()
 
 
+def test_complete_sends_codex_to_the_endpoint_the_accounts_config_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
+    (account_dir / "config.toml").write_text(
+        'cli_auth_credentials_store = "file"\nopenai_base_url = "http://127.0.0.1:4000/v1"\n'
+    )
+    log_path = put_stand_in_cli_on_path(tmp_path, "codex", _ANSWERING_BODY, monkeypatch)
+
+    answer = _name_a_chat(account_dir)
+
+    assert answer == "Rome trip: plan five days"
+    assert log_path.read_text() == (
+        'exec --model gpt-6-luna -c model_reasoning_effort="low" -c openai_base_url="http://127.0.0.1:4000/v1" '
+        "--ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check --sandbox read-only --color never "
+        "--json -\n"
+    )
+
+
+def test_complete_logs_an_accounts_config_that_cannot_be_read_and_answers_without_an_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
+) -> None:
+    account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
+    (account_dir / "config.toml").write_text("openai_base_url = \n")
+    log_path = put_stand_in_cli_on_path(tmp_path, "codex", _ANSWERING_BODY, monkeypatch)
+
+    answer = _name_a_chat(account_dir)
+
+    assert answer == "Rome trip: plan five days"
+    assert "openai_base_url" not in log_path.read_text()
+    assert any(
+        record.startswith(f"WARNING Calling the codex account at {account_dir} without an endpoint")
+        and "cannot be read" in record
+        for record in loguru_records
+    )
+
+
 def test_complete_falls_back_to_the_default_model_when_the_chosen_one_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
