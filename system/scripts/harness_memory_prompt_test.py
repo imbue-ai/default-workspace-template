@@ -24,10 +24,6 @@ def _harness_prompt(agent_type: str) -> str:
     return "\n".join(_AGENT_TYPES[agent_type].get("append_system_prompt__extend", []))
 
 
-def test_non_claude_harnesses_are_found() -> None:
-    assert "codex" in _NON_CLAUDE_HARNESSES
-
-
 def _memory_paragraph(agent_type: str) -> str:
     paragraphs = [
         paragraph
@@ -39,6 +35,10 @@ def _memory_paragraph(agent_type: str) -> str:
         f"{_MEMORY_PARAGRAPH_PREFIX!r}; it needs exactly one"
     )
     return paragraphs[0]
+
+
+def test_non_claude_harnesses_are_found() -> None:
+    assert "codex" in _NON_CLAUDE_HARNESSES
 
 
 @pytest.mark.parametrize("agent_type", _NON_CLAUDE_HARNESSES)
