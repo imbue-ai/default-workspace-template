@@ -58,7 +58,8 @@ is the one surface that uses it.
   every 32 ms frame and marking utterances. The page keeps the microphone,
   vad-web's audio worklet and its frame logic; the model scores each frame in
   the engine worker (`src/sileroModel.ts`), on the speech model's own ONNX
-  Runtime, so dictation starts one WebAssembly runtime, not two. The worker
+  Runtime, so dictation starts one WebAssembly runtime, not two; both models
+  set that runtime up through `src/speechRuntime.ts`. The worker
   caps that runtime's shared memory (`src/wasmMemory.ts`), which would
   otherwise reserve 4 GB of address space, more than an iPhone page has to
   spare after a reload or two.
