@@ -759,10 +759,11 @@ def _sync_path_refusal(
 
     A path outside the repo has no repo-relative form, so ``_repo_relative_path``
     hands back the absolute path and it is refused here too: it names no place
-    inside the worker's worktree. The one case this cannot judge is an absolute path with no repo
-    root resolved (``git rev-parse`` failed, i.e. a launch from outside a git
-    checkout), where there is nothing to be relative *to*; it passes rather than
-    guessing, and ``mngr create`` refuses that situation on its own anyway.
+    inside the worker's worktree. The one case this cannot judge is an absolute
+    path with no repo root resolved (``git rev-parse`` failed, i.e. a launch
+    from outside a git checkout), where there is nothing to be relative *to*; it
+    passes rather than guessing, and ``mngr create`` refuses that situation on
+    its own anyway.
     """
     rel = _repo_relative_path(source_dir, toplevel)
     if Path(rel).is_absolute():
