@@ -1,8 +1,8 @@
 """Tests for ``app_build.py``.
 
 The build runs in a real git checkout under ``tmp_path``, since what the commands do to
-it (what is committed before the worker starts, what the side checkout holds, what a
-dropped build leaves behind) is the behavior that matters. The workspace's own code the
+it (what is committed before the worker starts, what going real merges and removes, what
+a dropped build leaves behind) is the behavior that matters. The workspace's own code the
 script calls (the scaffold, the worker launcher, the sketch's frame, the app's restart)
 is stood in for by a runner that records each call and does to the checkout the little
 the real one would that the script relies on: the scaffold writes the app's files, the
@@ -32,8 +32,12 @@ _SCAFFOLD = "scaffold"
 _ARM_WAIT = "arm-wait"
 _CREATE_WORKER = "create-worker"
 _MOCK_FRAME = "mock-frame"
-_RESTART = "restart-and-check"
+_RESTART_AND_CHECK = "restart-and-check"
+_RESTART = "restart"
 _OPEN_WINDOW = "open-window"
+_TIDY_LATER = "tidy-later"
+_ASSETS = Path("system/apps/inbox_status/src/inbox_status/assets")
+_RUNNER_PY = Path("system/apps/inbox_status/src/inbox_status/runner.py")
 
 
 def _git_env() -> dict[str, str]:
@@ -62,11 +66,15 @@ def _git(checkout: Path, *args: str) -> str:
 @dataclass
 class _BuildRunner(app_build.Runner):
     """Runs git for real, and records every call to the workspace's own code as a list of words, answering it
-    from ``codes`` (keyed by words the call contains, the longest match winning; 0 otherwise)."""
+    from ``codes`` (keyed by words the call contains, the longest match winning; 0 otherwise). Each ``await``
+    hands over the next of ``reports`` (a ``done``, or any other report's name), a ``done`` when none is left.
+    Time passes only as the script sleeps."""
 
     repo: Path
     codes: dict[tuple[str, ...], int] = field(default_factory=dict)
+    reports: list[str] = field(default_factory=list)
     calls: list[list[str]] = field(default_factory=list)
+    now: float = 0.0
 
     def run(self, argv: Sequence[str], **kwargs):
         assert argv[0] == "git", argv
@@ -103,7 +111,7 @@ class _BuildRunner(app_build.Runner):
             [_CREATE_WORKER, "await", "--name", name, "--task-file", str(task_file)]
         )
 
-    def reply_to_worker(self, task_file: Path, message: str) -> int:
+    def send_to_worker(self, task_file: Path, message: str) -> int:
         return self._called(
             [_CREATE_WORKER, "reply", "--task-file", str(task_file), "-m", message]
         )
@@ -130,17 +138,47 @@ class _BuildRunner(app_build.Runner):
 
     def restart_and_check(self, app_name: str, marker: str | None) -> int:
         return self._called(
-            [_RESTART, app_name, *(["--marker", marker] if marker is not None else [])]
+            [
+                _RESTART_AND_CHECK,
+                app_name,
+                *(["--marker", marker] if marker is not None else []),
+            ]
         )
+
+    def restart(self, app_name: str) -> int:
+        return self._called([_RESTART, app_name])
 
     def open_window(self, app_name: str, repo_root: Path) -> int:
         return self._called([_OPEN_WINDOW, app_name])
 
+    def tidy_later(
+        self, app_name: str, generation: int, has_worker: bool, repo_root: Path
+    ) -> None:
+        self._called(
+            [
+                _TIDY_LATER,
+                app_name,
+                str(generation),
+                *(["--has-worker"] if has_worker else []),
+            ]
+        )
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def clock(self) -> float:
+        return self.now
+
     def _stand_in_for(self, argv: list[str]) -> None:
         if _SCAFFOLD in argv:
-            app_dir = self.repo / "system" / "apps" / "inbox_status"
-            app_dir.mkdir(parents=True)
-            (app_dir / "runner.py").write_text("PAGE = 'placeholder'\n")
+            assets = self.repo / _ASSETS
+            assets.mkdir(parents=True)
+            (self.repo / _RUNNER_PY).write_text("ROUTES = ['/']\n")
+            (assets / "page.html").write_text("<h1>inbox</h1>\n")
+            (assets / "sketch.js").write_text("answerRoutes({});\n")
+            (assets / "sketch_routes.js").write_text(
+                "export function answerRoutes() {}\n"
+            )
             for generated in ("system/config/apps", "system/supervisord.conf.d"):
                 (self.repo / generated).mkdir(parents=True, exist_ok=True)
             (self.repo / "system/config/apps/inbox-status.toml").write_text(
@@ -157,6 +195,15 @@ class _BuildRunner(app_build.Runner):
                 )
             )
             _git(self.repo, "branch", f"mngr/{argv[argv.index('--name') + 1]}", "HEAD")
+        elif _CREATE_WORKER in argv and "await" in argv:
+            report = self.reports.pop(0) if self.reports else "done"
+            task = Path(argv[argv.index("--task-file") + 1])
+            consumed = self.repo / task.parent / "reports" / "consumed"
+            consumed.mkdir(parents=True, exist_ok=True)
+            kind = "status" if report == "done" else "milestone"
+            (
+                consumed / f"{len(list(consumed.iterdir())):04d}-{kind}-{report}.md"
+            ).write_text(f"{report}\n")
         elif _CREATE_WORKER in argv and "destroy" in argv:
             if "--delete-branches" in argv:
                 _git(
@@ -166,6 +213,10 @@ class _BuildRunner(app_build.Runner):
     def commands(self, *words: str) -> list[list[str]]:
         """The recorded commands containing every one of ``words``."""
         return [argv for argv in self.calls if all(word in argv for word in words)]
+
+    def messages(self) -> list[str]:
+        """What the worker was sent, in order."""
+        return [argv[-1] for argv in self.commands(_CREATE_WORKER, "reply")]
 
 
 @pytest.fixture
@@ -181,22 +232,25 @@ def repo(tmp_path: Path) -> Path:
 
 
 def _contract(repo: Path, text: str = _CONTRACT) -> Path:
-    path = repo / "data" / "contract.md"
+    path = repo / "data" / "my-contract.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     return path
 
 
 def _started(repo: Path, runner: _BuildRunner) -> None:
-    code = app_build.start(
-        _APP, _contract(repo), ["--description", "inbox"], repo, runner=runner
-    )
-    assert code == 0
+    assert app_build.start(_APP, ["--description", "inbox"], repo, runner=runner) == 0
 
 
-def _launched(repo: Path, runner: _BuildRunner) -> None:
-    """A build whose worker is launched and waited on, as the background ``wait`` leaves it."""
+def _given_its_contract(repo: Path, runner: _BuildRunner) -> None:
     _started(repo, runner)
+    assert app_build.give_contract(_APP, _contract(repo), repo, runner=runner) == 0
+
+
+def _built(repo: Path, runner: _BuildRunner) -> None:
+    """A build whose worker was launched, sent the contract, and has reported ``done``, as the background
+    ``wait`` leaves it."""
+    _given_its_contract(repo, runner)
     assert app_build.wait(_APP, repo, runner=runner) == 0
 
 
@@ -210,27 +264,29 @@ def _task_text(repo: Path, generation: int = 1) -> str:
     return (repo / app_build._task_file(_APP, generation)).read_text()
 
 
-def _worker_commits(repo: Path, tmp_path: Path, branch: str, name: str) -> None:
-    """A commit on the worker's branch adding ``name`` to the app, made in a checkout of its own."""
-    worktree = tmp_path / f"worker-{name}"
+def _worker_commits(
+    repo: Path, tmp_path: Path, branch: str, path: Path, text: str
+) -> None:
+    """A commit on the worker's branch writing ``text`` to ``path``, made in a checkout of its own."""
+    worktree = tmp_path / f"worker-{path.name}"
     _git(repo, "worktree", "add", "-q", str(worktree), branch)
-    (worktree / "system" / "apps" / "inbox_status" / name).write_text("ROUTES = 1\n")
+    (worktree / path).write_text(text)
     _git(worktree, "add", "-A")
-    _git(worktree, "commit", "-q", "-m", f"add {name}")
+    _git(worktree, "commit", "-q", "-m", f"write {path.name}")
     _git(repo, "worktree", "remove", str(worktree))
 
 
-def _worker_reports_done(repo: Path) -> None:
-    consumed = repo / app_build._consumed_reports(_APP, 1)
-    consumed.mkdir(parents=True)
-    (consumed / "20260102T030405Z-status-done.md").write_text("done\n")
+def _lead_commits(repo: Path, path: Path, text: str) -> None:
+    (repo / path).write_text(text)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", f"sketch: {path.name}")
 
 
 def _branches(repo: Path) -> list[str]:
     return _git(repo, "branch", "--format=%(refname:short)").splitlines()
 
 
-def test_start_commits_the_scaffold_before_it_arms_the_wait_for_the_worker(
+def test_start_commits_the_scaffold_before_it_arms_the_wait_and_needs_no_contract_yet(
     repo: Path,
 ) -> None:
     runner = _BuildRunner(repo)
@@ -239,22 +295,24 @@ def test_start_commits_the_scaffold_before_it_arms_the_wait_for_the_worker(
 
     # The worker is created from the committed tip, so the app must be in it before anything is armed.
     assert _git(repo, "status", "--porcelain") == ""
-    assert "system/apps/inbox_status/runner.py" in _git(
-        repo, "show", "--name-only", "--format=", "HEAD"
-    )
+    assert str(_RUNNER_PY) in _git(repo, "show", "--name-only", "--format=", "HEAD")
     assert runner.calls == [
         [_SCAFFOLD, "--name", _APP, "--description", "inbox", "--start"],
         [_ARM_WAIT, _APP],
     ]
-    assert _CONTRACT.strip() in _task_text(repo)
-    assert _record(repo).worker_agent_id is None
+    record = _record(repo)
+    assert (record.worker_agent_id, record.has_contract) == (None, False)
+    # The worker's task says the contract follows, and how to report without reading how.
+    task = _task_text(repo)
+    assert "The contract arrives as your next message." in task
+    assert f"parse_task_frontmatter.py {app_build._task_file(_APP, 1)})" in task
 
 
 def test_a_failed_scaffold_starts_no_build(repo: Path) -> None:
     runner = _BuildRunner(repo, codes={(_SCAFFOLD,): 1})
     head = _git(repo, "rev-parse", "HEAD")
 
-    code = app_build.start(_APP, _contract(repo), [], repo, runner=runner)
+    code = app_build.start(_APP, [], repo, runner=runner)
 
     assert code == 1
     assert len(runner.calls) == 1
@@ -262,29 +320,19 @@ def test_a_failed_scaffold_starts_no_build(repo: Path) -> None:
     assert _git(repo, "rev-parse", "HEAD") == head
 
 
-def test_start_refuses_without_a_contract_before_anything_is_scaffolded(
+def test_a_contract_given_before_the_worker_exists_is_sent_once_it_does_and_only_then_is_it_awaited(
     repo: Path,
 ) -> None:
     runner = _BuildRunner(repo)
-
-    code = app_build.start(_APP, repo / "data" / "missing.md", [], repo, runner=runner)
-
-    assert code == 2
-    assert runner.calls == []
-
-
-def test_wait_launches_the_worker_once_from_the_committed_tip_and_then_awaits_each_report(
-    repo: Path,
-) -> None:
-    runner = _BuildRunner(repo)
-    _started(repo, runner)
+    _given_its_contract(repo, runner)
+    assert runner.messages() == []
     runner.calls.clear()
     task_file = str(app_build._task_file(_APP, 1))
 
     assert app_build.wait(_APP, repo, runner=runner) == 0
     assert app_build.wait(_APP, repo, runner=runner) == 0
 
-    launch, first_await, second_await = runner.calls
+    launch, contract, first_await, second_await = runner.calls
     assert launch == [
         _CREATE_WORKER,
         "launch",
@@ -293,12 +341,71 @@ def test_wait_launches_the_worker_once_from_the_committed_tip_and_then_awaits_ea
         "--task-file",
         task_file,
     ]
+    assert _CONTRACT.strip() in contract[-1]
     assert (
         first_await
         == second_await
         == [_CREATE_WORKER, "await", "--name", _WORKER, "--task-file", task_file]
     )
     assert build_record.worker_agent_id(_APP, repo) == _WORKER_ID
+
+
+def test_a_contract_given_while_the_worker_waits_for_it_is_sent_once(
+    repo: Path,
+) -> None:
+    """The worker is launched and ready before the lead has written the contract: the wait holds off awaiting
+    a report, and the contract reaches the worker exactly once whichever of the two sends it."""
+
+    class _ContractArrivesWhileWaiting(_BuildRunner):
+        def sleep(self, seconds: float) -> None:
+            super().sleep(seconds)
+            if not _record(self.repo).has_contract:
+                assert (
+                    app_build.give_contract(
+                        _APP, _contract(self.repo), self.repo, runner=self
+                    )
+                    == 0
+                )
+
+    runner = _ContractArrivesWhileWaiting(repo)
+    _started(repo, runner)
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+
+    (message,) = runner.messages()
+    assert _CONTRACT.strip() in message
+    assert len(runner.commands(_CREATE_WORKER, "await")) == 1
+
+
+def test_a_worker_left_without_a_contract_is_not_awaited_and_the_wait_says_what_is_missing(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An idle worker with no report reads as a dead one, so the wait must not start watching for a report
+    until the worker has something to build."""
+    runner = _BuildRunner(repo)
+    _started(repo, runner)
+
+    code = app_build.wait(_APP, repo, runner=runner)
+
+    assert code == 2
+    assert runner.commands(_CREATE_WORKER, "await") == []
+    assert f"contract --app {_APP} --file" in capsys.readouterr().err
+    assert build_record.worker_agent_id(_APP, repo) == _WORKER_ID
+
+
+def test_a_build_takes_one_contract_and_a_change_only_after_it(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = _BuildRunner(repo)
+    assert app_build.give_contract(_APP, _contract(repo), repo, runner=runner) == 2
+    _started(repo, runner)
+
+    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 2
+    assert app_build.read_changed_requirements(_APP, repo) == []
+    assert app_build.give_contract(_APP, _contract(repo), repo, runner=runner) == 0
+    assert app_build.give_contract(_APP, _contract(repo), repo, runner=runner) == 2
+
+    assert "relaunch --contract" in capsys.readouterr().err
 
 
 def test_a_launch_keeps_its_commands_progress_out_of_what_wakes_the_chat(
@@ -335,7 +442,7 @@ def test_a_failed_launch_ends_the_wait_with_its_code_and_awaits_nothing(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     runner = _BuildRunner(repo, codes={(_CREATE_WORKER, "launch"): 2})
-    _started(repo, runner)
+    _given_its_contract(repo, runner)
 
     code = app_build.wait(_APP, repo, runner=runner)
 
@@ -348,92 +455,99 @@ def test_a_failed_launch_ends_the_wait_with_its_code_and_awaits_nothing(
 def test_amend_reaches_the_worker_and_is_recorded_for_the_harden_pass(
     repo: Path,
 ) -> None:
-    runner = _BuildRunner(repo)
-    _launched(repo, runner)
+    runner = _BuildRunner(repo, reports=["contract-change"])
+    _built(repo, runner)
+    runner.calls.clear()
 
     code = app_build.amend(
-        _APP, "Each item also stores a due date.", repo, runner=runner
+        _APP, "Each item also has `due`, an optional date.", repo, runner=runner
     )
 
     assert code == 0
-    (reply,) = runner.commands(_CREATE_WORKER, "reply")
-    assert reply[reply.index("--task-file") + 1] == str(app_build._task_file(_APP, 1))
-    assert "Each item also stores a due date." in reply[reply.index("-m") + 1]
+    (message,) = runner.messages()
+    assert "Each item also has `due`, an optional date." in message
+    # The worker has not finished, so the wait that is armed is the one its next report ends.
+    assert runner.commands(_ARM_WAIT) == []
     assert app_build.read_changed_requirements(_APP, repo) == [
-        "Each item also stores a due date."
+        "Each item also has `due`, an optional date."
     ]
-    # The written contract the page is wired against carries the change too.
+    contract = (repo / app_build.contract_path(_APP)).read_text()
+    assert contract.startswith(_CONTRACT)
     assert (
-        "- Each item also stores a due date."
-        in (repo / app_build.contract_path(_APP)).read_text()
+        "## Changes since the build started\n\n- Each item also has `due`" in contract
     )
-
-
-def test_amend_only_records_when_no_worker_is_building_the_app(repo: Path) -> None:
-    """After the real app replaced its sketch there is no worker, and the harden pass still has to learn of it."""
-    runner = _BuildRunner(repo)
-
-    code = app_build.amend(_APP, "Items are shared with the team.", repo, runner=runner)
-
-    assert code == 0
-    assert runner.calls == []
     recorded = json.loads(
         (repo / app_build.changed_requirements_path(_APP)).read_text()
     )
-    assert [entry["change"] for entry in recorded["changes"]] == [
-        "Items are shared with the team."
-    ]
-    assert recorded["app"] == _APP
+    assert recorded[0]["recorded_at"]
 
 
-def test_a_change_made_while_the_worker_is_being_created_is_sent_once_it_exists(
+def test_amend_only_records_when_no_worker_is_building_the_app(repo: Path) -> None:
+    runner = _BuildRunner(repo)
+
+    assert app_build.amend(_APP, "Items are shared.", repo, runner=runner) == 0
+
+    assert runner.calls == []
+    assert app_build.read_changed_requirements(_APP, repo) == ["Items are shared."]
+
+
+def test_a_change_made_before_the_worker_has_the_contract_reaches_it_in_the_contract(
     repo: Path,
 ) -> None:
     runner = _BuildRunner(repo)
-    _started(repo, runner)
+    _given_its_contract(repo, runner)
 
     assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
-    assert runner.commands(_CREATE_WORKER, "reply") == []
-
+    assert runner.messages() == []
     assert app_build.wait(_APP, repo, runner=runner) == 0
-    kinds = [
-        next(word for word in ("launch", "reply", "await") if word in argv)
-        for argv in runner.commands(_CREATE_WORKER)
-    ]
-    assert kinds == ["launch", "reply", "await"]
-    (reply,) = runner.commands(_CREATE_WORKER, "reply")
-    assert "Add a done flag." in reply[reply.index("-m") + 1]
 
-    # Once sent, a change is not sent again by the next wait.
-    assert app_build.wait(_APP, repo, runner=runner) == 0
-    assert len(runner.commands(_CREATE_WORKER, "reply")) == 1
+    (message,) = runner.messages()
+    assert _CONTRACT.strip() in message and "- Add a done flag." in message
+    assert _record(repo).changes_delivered == 1
 
 
-def test_a_change_after_the_worker_finished_is_recorded_for_the_lead_to_build(
+def test_a_change_after_the_worker_finished_goes_back_to_it_and_holds_the_swap_until_it_is_done_again(
     repo: Path,
 ) -> None:
-    """A finished worker that was sent a change would start again with nobody waiting on it."""
     runner = _BuildRunner(repo)
-    _launched(repo, runner)
-    _worker_reports_done(repo)
+    _built(repo, runner)
+    assert _record(repo).is_worker_finished
+    runner.calls.clear()
 
     assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
 
-    assert runner.commands(_CREATE_WORKER, "reply") == []
-    assert app_build.read_changed_requirements(_APP, repo) == ["Add a done flag."]
+    (message,) = runner.messages()
+    assert "report `done` again" in message
+    assert runner.commands(_ARM_WAIT) == [[_ARM_WAIT, _APP]]
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+    assert app_build.go_real(_APP, repo, runner=runner) == 0
+
+
+def test_only_a_done_report_finishes_the_worker(repo: Path) -> None:
+    runner = _BuildRunner(repo, reports=["spend-estimate", "done"])
+    _given_its_contract(repo, runner)
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+    assert not _record(repo).is_worker_finished
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+    assert _record(repo).is_worker_finished
 
 
 def test_an_earlier_app_of_the_same_names_finished_worker_does_not_finish_the_new_build(
     repo: Path,
 ) -> None:
-    """A removed app's build left its worker's reports behind; the new worker must still be sent changes."""
-    _worker_reports_done(repo)
-    runner = _BuildRunner(repo)
-    _launched(repo, runner)
+    """A removed app's build left its worker's reports behind; the new build is not finished by them."""
+    consumed = repo / app_build._consumed_reports(_APP, 1)
+    consumed.mkdir(parents=True)
+    (consumed / "20260102T030405Z-status-done.md").write_text("done\n")
+    runner = _BuildRunner(repo, reports=["contract-change"])
 
-    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+    _built(repo, runner)
 
-    assert len(runner.commands(_CREATE_WORKER, "reply")) == 1
+    assert not _record(repo).is_worker_finished
 
 
 def test_recovering_from_a_failed_scaffold_commit_keeps_what_start_was_given_and_nothing_of_an_earlier_app(
@@ -441,7 +555,6 @@ def test_recovering_from_a_failed_scaffold_commit_keeps_what_start_was_given_and
 ) -> None:
     """``start`` tells the lead to commit the app and ``relaunch``; that build is the one ``start`` was asked
     for, with its staged scripts and earlier work, and inherits nothing from a removed app of the same name."""
-    _worker_reports_done(repo)
     assert (
         app_build.amend(_APP, "Items are shared.", repo, runner=_BuildRunner(repo)) == 0
     )
@@ -454,7 +567,6 @@ def test_recovering_from_a_failed_scaffold_commit_keeps_what_start_was_given_and
 
     code = app_build.start(
         _APP,
-        _contract(repo),
         [],
         repo,
         staged_scripts=staged,
@@ -473,11 +585,9 @@ def test_recovering_from_a_failed_scaffold_commit_keeps_what_start_was_given_and
     task = _task_text(repo, generation=record.generation)
     assert f"source_artifacts_dir: {staged}\n" in task
     assert "`mngr/crystallize-inbox`" in task
-    assert _CONTRACT.strip() in task
     assert runner.commands(_ARM_WAIT) == [[_ARM_WAIT, _APP]]
-    assert not (repo / app_build._consumed_reports(_APP, 1)).exists()
     assert app_build.read_changed_requirements(_APP, repo) == []
-    assert record.changes_delivered == 0
+    assert (record.has_contract, record.changes_delivered) == (False, 0)
 
 
 def test_a_build_stopped_while_its_worker_was_being_created_leaves_no_worker_behind(
@@ -493,7 +603,7 @@ def test_a_build_stopped_while_its_worker_was_being_created_leaves_no_worker_beh
             super()._stand_in_for(argv)
 
     runner = _StoppedDuringLaunch(repo)
-    _started(repo, runner)
+    _given_its_contract(repo, runner)
 
     assert app_build.wait(_APP, repo, runner=runner) == 0
 
@@ -509,31 +619,11 @@ def test_a_build_stopped_while_its_worker_was_being_created_leaves_no_worker_beh
     assert build_record.read_record(_APP, repo) is None
 
 
-def test_what_the_lead_records_while_the_worker_is_being_created_survives_the_launch(
+def test_relaunch_keeps_the_old_workers_branch_and_sends_the_new_worker_the_new_contract(
     repo: Path,
 ) -> None:
-    class _CheckedDuringLaunch(_BuildRunner):
-        def _stand_in_for(self, argv: list[str]) -> None:
-            if "launch" in argv:
-                build_record.write_record(
-                    _APP, repo, _record(repo)._replace(checked_commit="abc123")
-                )
-            super()._stand_in_for(argv)
-
-    runner = _CheckedDuringLaunch(repo)
-    _started(repo, runner)
-
-    assert app_build.wait(_APP, repo, runner=runner) == 0
-
-    record = _record(repo)
-    assert (record.worker_agent_id, record.checked_commit) == (_WORKER_ID, "abc123")
-
-
-def test_relaunch_keeps_the_old_workers_branch_and_names_it_in_the_new_task(
-    repo: Path,
-) -> None:
-    runner = _BuildRunner(repo)
-    _launched(repo, runner)
+    runner = _BuildRunner(repo, reports=["contract-change"])
+    _built(repo, runner)
     assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
     runner.calls.clear()
     new_contract = _contract(repo, "GET /api/boards answers every board.\n")
@@ -550,234 +640,215 @@ def test_relaunch_keeps_the_old_workers_branch_and_names_it_in_the_new_task(
         ("mngr/build-inbox-status",),
         None,
     )
-    new_task = _task_text(repo, generation=2)
-    assert "`mngr/build-inbox-status`" in new_task
-    assert "GET /api/boards answers every board." in new_task
+    assert "`mngr/build-inbox-status`" in _task_text(repo, generation=2)
     assert runner.commands(_ARM_WAIT) == [[_ARM_WAIT, _APP]]
 
-    # The new worker is a new agent under a new name, told nothing the new contract replaced.
+    # The new worker is a new agent under a new name, sent the new contract and nothing it replaced.
     assert app_build.wait(_APP, repo, runner=runner) == 0
     (launch,) = runner.commands(_CREATE_WORKER, "launch")
     assert launch[launch.index("--name") + 1] == "build-inbox-status-2"
-    assert runner.commands(_CREATE_WORKER, "reply") == []
+    (message,) = runner.messages()
+    assert "GET /api/boards answers every board." in message
+    assert "done flag" not in message
 
 
-def test_the_side_checkout_joins_the_workers_build_only_once_it_is_finished(
+def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_window(
     repo: Path, tmp_path: Path
 ) -> None:
     runner = _BuildRunner(repo)
-    _launched(repo, runner)
-    _worker_commits(repo, tmp_path, "mngr/build-inbox-status", "api.py")
-    side = repo / app_build.side_checkout_path(_APP)
-    worker_file = side / "system" / "apps" / "inbox_status" / "api.py"
-
-    assert app_build.side(_APP, repo, runner=runner) == 0
-    assert (side / "system" / "apps" / "inbox_status" / "runner.py").is_file()
-    assert not worker_file.exists()
-
-    _worker_reports_done(repo)
-    assert app_build.side(_APP, repo, runner=runner) == 0
-    assert worker_file.is_file()
-    # The running app keeps serving the sketch: nothing of the worker's reached the live checkout.
-    assert not (repo / "system" / "apps" / "inbox_status" / "api.py").exists()
-
-
-def test_the_side_checkout_refuses_a_sketch_that_is_not_committed(
-    repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    runner = _BuildRunner(repo)
-    _launched(repo, runner)
-    (repo / "system" / "apps" / "inbox_status" / "runner.py").write_text(
-        "PAGE = 'sketch'\n"
+    _built(repo, runner)
+    _worker_commits(
+        repo,
+        tmp_path,
+        "mngr/build-inbox-status",
+        _RUNNER_PY,
+        "ROUTES = ['/', '/api/items']\n",
     )
-
-    assert app_build.side(_APP, repo, runner=runner) == 2
-    assert not (repo / app_build.side_checkout_path(_APP)).exists()
-    assert "commit them first" in capsys.readouterr().err
-
-
-def _joined_and_checked(repo: Path, tmp_path: Path, runner: _BuildRunner) -> None:
-    _launched(repo, runner)
-    _worker_commits(repo, tmp_path, "mngr/build-inbox-status", "api.py")
-    _worker_reports_done(repo)
-    assert app_build.side(_APP, repo, runner=runner) == 0
-    assert app_build.mark_side_checked(_APP, repo, runner=runner) == 0
-
-
-def test_go_real_refuses_a_side_checkout_that_was_not_checked_as_it_stands(
-    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    runner = _BuildRunner(repo)
-    _launched(repo, runner)
-    _worker_commits(repo, tmp_path, "mngr/build-inbox-status", "api.py")
-    _worker_reports_done(repo)
-    assert app_build.side(_APP, repo, runner=runner) == 0
-    live_head = _git(repo, "rev-parse", "HEAD")
-    runner.calls.clear()
-
-    assert app_build.go_real(_APP, repo, runner=runner) == 2
-
-    # Checked, then changed: the check no longer covers what would go live.
-    assert app_build.mark_side_checked(_APP, repo, runner=runner) == 0
-    side = repo / app_build.side_checkout_path(_APP)
-    (side / "system" / "apps" / "inbox_status" / "runner.py").write_text("PAGE = 2\n")
-    assert app_build.go_real(_APP, repo, runner=runner) == 2
-    _git(side, "commit", "-q", "-am", "wire the page")
-    assert app_build.go_real(_APP, repo, runner=runner) == 2
-
-    assert runner.calls == []
-    assert _git(repo, "rev-parse", "HEAD") == live_head
-    assert "side --checked" in capsys.readouterr().err
-
-
-def test_go_real_refuses_a_sketch_commit_the_checked_side_checkout_lacks(
-    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A round committed to the sketch after the check would reach the real app unchecked."""
-    runner = _BuildRunner(repo)
-    _joined_and_checked(repo, tmp_path, runner)
-    (repo / "system" / "apps" / "inbox_status" / "runner.py").write_text(
-        "PAGE = 'sketch, round 2'\n"
-    )
-    _git(repo, "commit", "-q", "-am", "sketch round 2")
-    live_head = _git(repo, "rev-parse", "HEAD")
-    runner.calls.clear()
-
-    assert app_build.go_real(_APP, repo, runner=runner) == 2
-    assert runner.calls == []
-    assert _git(repo, "rev-parse", "HEAD") == live_head
-    assert "run `side`" in capsys.readouterr().err
-
-    # Another chat's commit elsewhere in the workspace does not hold the swap back.
-    (repo / "notes.md").write_text("unrelated\n")
-    _git(repo, "add", "notes.md")
-    _git(repo, "commit", "-q", "-m", "unrelated")
-    assert app_build.side(_APP, repo, runner=runner) == 0
-    assert app_build.mark_side_checked(_APP, repo, runner=runner) == 0
-    (repo / "README.md").write_text("another chat\n")
-    _git(repo, "add", "README.md")
-    _git(repo, "commit", "-q", "-m", "another chat")
-
-    assert app_build.go_real(_APP, repo, runner=runner) == 0
-    assert (repo / "system" / "apps" / "inbox_status" / "api.py").is_file()
-
-
-def test_a_side_checkout_cannot_be_recorded_as_checked_before_the_workers_build_is_in_it(
-    repo: Path, tmp_path: Path
-) -> None:
-    runner = _BuildRunner(repo)
-    _launched(repo, runner)
-    _worker_commits(repo, tmp_path, "mngr/build-inbox-status", "api.py")
-    assert app_build.side(_APP, repo, runner=runner) == 0
-
-    assert app_build.mark_side_checked(_APP, repo, runner=runner) == 2
-    assert _record(repo).checked_commit is None
-
-
-def test_a_build_whose_worker_never_launched_can_be_finished_by_the_lead_and_go_real(
-    repo: Path, tmp_path: Path
-) -> None:
-    """A failed launch leaves no worker branch; the lead's own build must still reach the user."""
-    runner = _BuildRunner(repo, codes={(_CREATE_WORKER, "launch"): 1})
-    _started(repo, runner)
-    assert app_build.wait(_APP, repo, runner=runner) == 1
-
-    assert app_build.side(_APP, repo, with_worker=True, runner=runner) == 0
-    side = repo / app_build.side_checkout_path(_APP)
-    (side / "system" / "apps" / "inbox_status" / "api.py").write_text("ROUTES = 1\n")
-    _git(side, "add", "-A")
-    _git(side, "commit", "-q", "-m", "the lead builds the routes")
-    assert app_build.mark_side_checked(_APP, repo, runner=runner) == 0
-
-    assert app_build.go_real(_APP, repo, runner=runner) == 0
-    assert (repo / "system" / "apps" / "inbox_status" / "api.py").is_file()
-    assert runner.commands(_CREATE_WORKER, "destroy") == []
-    assert build_record.read_record(_APP, repo) is None
-
-
-def test_go_real_applies_the_checked_app_swaps_the_window_and_leaves_no_build_behind(
-    repo: Path, tmp_path: Path
-) -> None:
-    runner = _BuildRunner(repo)
-    _joined_and_checked(repo, tmp_path, runner)
-    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+    _lead_commits(repo, _ASSETS / "page.html", "<h1>Inbox</h1><ul id=items></ul>\n")
     runner.calls.clear()
 
     code = app_build.go_real(_APP, repo, marker="Inbox", runner=runner)
 
     assert code == 0
-    assert (repo / "system" / "apps" / "inbox_status" / "api.py").is_file()
     assert runner.calls == [
         [_MOCK_FRAME, "finalizing", _APP],
-        [_RESTART, _APP, "--marker", "Inbox"],
+        [_RESTART_AND_CHECK, _APP, "--marker", "Inbox"],
         [_MOCK_FRAME, "down", _APP],
         [_OPEN_WINDOW, _APP],
-        [_CREATE_WORKER, "destroy", "--name", _WORKER, "--delete-branches"],
+        [_TIDY_LATER, _APP, "1", "--has-worker"],
     ]
-    assert not (repo / app_build.side_checkout_path(_APP)).exists()
-    assert _branches(repo) == ["main"]
+    # The page is the lead's, the routes the worker's, and nothing of the sketch is left to answer for them.
+    assert (repo / _RUNNER_PY).read_text() == "ROUTES = ['/', '/api/items']\n"
+    assert (repo / _ASSETS / "page.html").read_text().startswith("<h1>Inbox</h1>")
+    assert sorted(path.name for path in (repo / _ASSETS).iterdir()) == ["page.html"]
+    assert _git(repo, "status", "--porcelain") == ""
+    # The build is over at once, so a change from here on is only recorded; the worker goes behind the caller.
     assert build_record.read_record(_APP, repo) is None
-    # The harden pass still learns what changed after the build started.
-    assert app_build.read_changed_requirements(_APP, repo) == ["Add a done flag."]
+    assert "mngr/build-inbox-status" in _branches(repo)
+
+    assert app_build.tidy(_APP, repo, 1, True, runner=runner) == 0
+
+    (destroy,) = runner.commands(_CREATE_WORKER, "destroy")
+    assert destroy[-3:] == ["--name", _WORKER, "--delete-branches"]
+    assert _branches(repo) == ["main"]
 
 
-def test_a_real_app_that_does_not_come_up_keeps_the_sketchs_window_and_the_build_until_it_is_fixed(
+def test_go_real_refuses_before_the_worker_is_done_a_page_not_committed_and_a_control_still_not_built(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = _BuildRunner(repo, reports=["contract-change", "done"])
+    _built(repo, runner)
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+
+    (repo / _ASSETS / "page.html").write_text(
+        "<button data-not-built>Export</button>\n"
+    )
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "sketch")
+    # The sketch's own scripts may say the words; only the page's files are held to them.
+    _lead_commits(repo, _ASSETS / "sketch.js", "// data-not-built\n")
+    head = _git(repo, "rev-parse", "HEAD")
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+
+    assert str(_ASSETS / "page.html") in capsys.readouterr().err
+    assert runner.commands(_RESTART_AND_CHECK) == []
+    assert _git(repo, "rev-parse", "HEAD") == head
+
+
+def test_a_real_app_that_does_not_load_cleanly_gets_its_sketch_back_until_it_is_fixed(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    runner = _BuildRunner(repo, codes={(_RESTART,): 1})
-    _joined_and_checked(repo, tmp_path, runner)
+    runner = _BuildRunner(repo, codes={(_RESTART_AND_CHECK,): 1})
+    _built(repo, runner)
+    _worker_commits(
+        repo,
+        tmp_path,
+        "mngr/build-inbox-status",
+        _RUNNER_PY,
+        "ROUTES = ['/api/items']\n",
+    )
+    runner.calls.clear()
+
+    code = app_build.go_real(_APP, repo, marker="Inbox", runner=runner)
+
+    assert code == 1
+    # The app runs on the sketch's scripts again, so the user's sketch works; the window is left as it was.
+    assert runner.calls == [
+        [_MOCK_FRAME, "finalizing", _APP],
+        [_RESTART_AND_CHECK, _APP, "--marker", "Inbox"],
+        [_RESTART, _APP],
+    ]
+    assert (repo / _ASSETS / "sketch.js").is_file()
+    assert (repo / _ASSETS / "sketch_routes.js").is_file()
+    assert _git(repo, "status", "--porcelain") == ""
+    assert _record(repo).is_worker_finished
+    assert "run `go-real` again" in capsys.readouterr().err
+
+    # The lead fixes it where the worker's routes now are, and the same command finishes the swap.
+    _lead_commits(repo, _ASSETS / "page.html", "<h1>Inbox</h1>\n")
+    runner.codes.clear()
+    assert app_build.go_real(_APP, repo, marker="Inbox", runner=runner) == 0
+    assert (repo / _RUNNER_PY).read_text() == "ROUTES = ['/api/items']\n"
+    assert not (repo / _ASSETS / "sketch.js").exists()
+    assert len(_git(repo, "log", "--merges", "--format=%H").splitlines()) == 1
+
+
+def test_a_build_that_does_not_merge_cleanly_changes_nothing(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = _BuildRunner(repo)
+    _built(repo, runner)
+    _worker_commits(
+        repo,
+        tmp_path,
+        "mngr/build-inbox-status",
+        _RUNNER_PY,
+        "ROUTES = ['/api/items']\n",
+    )
+    _lead_commits(repo, _RUNNER_PY, "ROUTES = ['/', '/fonts']\n")
+    head = _git(repo, "rev-parse", "HEAD")
 
     code = app_build.go_real(_APP, repo, runner=runner)
 
-    assert code == 1
-    assert runner.commands(_MOCK_FRAME, "down") == []
-    assert runner.commands(_CREATE_WORKER, "destroy") == []
-    assert build_record.read_record(_APP, repo) is not None
-    assert "side --checked" in capsys.readouterr().err
-
-    # The fix the message asks for goes live on the next go-real.
-    runner.codes.clear()
-    side = repo / app_build.side_checkout_path(_APP)
-    (side / "system" / "apps" / "inbox_status" / "fix.py").write_text("FIXED = 1\n")
-    _git(side, "add", "-A")
-    _git(side, "commit", "-q", "-m", "fix the start")
-    assert app_build.mark_side_checked(_APP, repo, runner=runner) == 0
-
-    assert app_build.go_real(_APP, repo, runner=runner) == 0
-    assert (repo / "system" / "apps" / "inbox_status" / "fix.py").is_file()
-    assert build_record.read_record(_APP, repo) is None
+    assert code != 0
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert _git(repo, "status", "--porcelain") == ""
+    assert runner.commands(_RESTART_AND_CHECK) == []
+    assert "Merge `mngr/build-inbox-status` yourself" in capsys.readouterr().err
 
 
-def test_stop_leaves_no_worker_branch_or_side_checkout_behind(
+def test_a_worker_that_cannot_finish_is_taken_over_in_the_live_checkout_behind_the_sketch(
     repo: Path, tmp_path: Path
 ) -> None:
-    runner = _BuildRunner(repo)
-    _launched(repo, runner)
-    _worker_commits(repo, tmp_path, "mngr/build-inbox-status", "api.py")
-    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
-    # A second worker, so the first one's branch is kept as its reference.
-    assert app_build.relaunch(_APP, repo, runner=runner) == 0
-    assert app_build.wait(_APP, repo, runner=runner) == 0
-    assert app_build.side(_APP, repo, with_worker=True, runner=runner) == 0
+    runner = _BuildRunner(repo, reports=["contract-change"])
+    _built(repo, runner)
+    _worker_commits(
+        repo,
+        tmp_path,
+        "mngr/build-inbox-status",
+        _RUNNER_PY,
+        "ROUTES = ['/api/half']\n",
+    )
     runner.calls.clear()
 
-    code = app_build.stop(_APP, repo, runner=runner)
+    assert app_build.take_over(_APP, repo, runner=runner) == 0
 
-    assert code == 0
-    assert runner.calls == [
-        [
-            _CREATE_WORKER,
-            "destroy",
-            "--name",
-            "build-inbox-status-2",
-            "--delete-branches",
-            "--discard-unmerged",
-        ]
-    ]
+    (destroy,) = runner.commands(_CREATE_WORKER, "destroy")
+    assert destroy[-2:] == ["--name", _WORKER]
+    assert (repo / _RUNNER_PY).read_text() == "ROUTES = ['/api/half']\n"
+    # The sketch's scripts still answer the page, so the half-built routes are never what the user sees.
+    assert (repo / _ASSETS / "sketch.js").is_file()
+    record = _record(repo)
+    assert (record.is_taken_over, record.worker_agent_id) == (True, None)
+
+    # From here the lead builds: a change is only recorded, and going real waits on no report.
+    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+    assert runner.messages() == []
+    _lead_commits(repo, _RUNNER_PY, "ROUTES = ['/api/items']\n")
+    assert app_build.go_real(_APP, repo, runner=runner) == 0
+    assert runner.commands(_TIDY_LATER) == [[_TIDY_LATER, _APP, "1"]]
+    assert app_build.tidy(_APP, repo, 1, False, runner=runner) == 0
     assert _branches(repo) == ["main"]
-    assert not (repo / app_build.side_checkout_path(_APP)).exists()
-    assert _git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
+
+
+def test_a_build_whose_worker_never_launched_can_be_taken_over_and_go_real(
+    repo: Path,
+) -> None:
+    runner = _BuildRunner(repo, codes={(_CREATE_WORKER, "launch"): 2})
+    _given_its_contract(repo, runner)
+    assert app_build.wait(_APP, repo, runner=runner) == 2
+    runner.calls.clear()
+
+    assert app_build.take_over(_APP, repo, runner=runner) == 0
+    assert runner.commands(_CREATE_WORKER, "destroy") == []
+    _lead_commits(repo, _RUNNER_PY, "ROUTES = ['/api/items']\n")
+
+    assert app_build.go_real(_APP, repo, runner=runner) == 0
+    assert not (repo / _ASSETS / "sketch.js").exists()
+
+
+def test_stop_leaves_no_worker_branch_or_record_behind(repo: Path) -> None:
+    runner = _BuildRunner(repo, reports=["contract-change"])
+    _built(repo, runner)
+    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+    new_contract = _contract(repo, "GET /api/boards answers every board.\n")
+    assert app_build.relaunch(_APP, repo, contract=new_contract, runner=runner) == 0
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+    runner.calls.clear()
+
+    assert app_build.stop(_APP, repo, runner=runner) == 0
+
+    (destroy,) = runner.commands(_CREATE_WORKER, "destroy")
+    assert destroy[-4:] == [
+        "--name",
+        "build-inbox-status-2",
+        "--delete-branches",
+        "--discard-unmerged",
+    ]
+    # The first worker's branch was kept as a reference; a dropped build keeps nothing.
+    assert _branches(repo) == ["main"]
     assert build_record.read_record(_APP, repo) is None
-    assert app_build.read_changed_requirements(_APP, repo) == []
-    # The sketch app itself is the lead's to remove, with the user.
-    assert (repo / "system" / "apps" / "inbox_status" / "runner.py").is_file()
+    assert not (repo / app_build.changed_requirements_path(_APP)).exists()
+    assert app_build.stop(_APP, repo, runner=runner) == 2
