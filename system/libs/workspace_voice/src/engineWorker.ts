@@ -5,6 +5,7 @@
  */
 
 import { loadTransformersEngine } from "./transformersEngine";
+import { capSharedWasmMemory } from "./wasmMemory";
 import type { HostPort } from "./workerHost";
 import { createWorkerHost } from "./workerHost";
 import type { PageMessage } from "./workerProtocol";
@@ -22,6 +23,7 @@ export interface WorkerScopeLike {
   window?: unknown;
 }
 
+capSharedWasmMemory();
 const host = createWorkerHost({ loadEngine: loadTransformersEngine });
 
 function attach(port: ConnectablePort): void {

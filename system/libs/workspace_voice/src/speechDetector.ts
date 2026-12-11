@@ -6,6 +6,7 @@
  */
 
 import type { MicVAD, RealTimeVADOptions } from "@ricky0123/vad-web";
+import { capSharedWasmMemory } from "./wasmMemory";
 
 /** Local-Vocal's endpointing, as Sculptor ships it: speech at probability 0.5, the end counted below 0.35, 800 ms
  *  of such frames ends the utterance, and a segment under 200 ms is a misfire. */
@@ -47,6 +48,7 @@ export interface SpeechDetectorDeps {
 }
 
 async function createVadFromLibrary(options: Partial<RealTimeVADOptions>): Promise<MicVAD> {
+  capSharedWasmMemory();
   // Imported when dictation starts, so the detector and its runtime stay out of the page's first load.
   const { MicVAD } = await import("@ricky0123/vad-web");
   return MicVAD.new(options);
