@@ -33,7 +33,9 @@ address being re-derived downstream:
 
 A fourth label, ``runtime_dir=<repo-relative runtime dir>``, records where the
 worker's task file and reports live, so ``destroy`` can carry a descendant's
-runtime dir upward without opening any task file.
+runtime dir upward without opening any task file, and can tell a worker
+``launch`` made (whose leftover worktree it may remove) from an agent made by
+hand.
 
 Seven subcommands cover the lead-side lifecycle, and one (``report``) the
 worker side:
