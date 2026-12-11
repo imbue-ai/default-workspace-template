@@ -573,7 +573,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     if (isAddingAnother) {
       return [
         m("p", { class: css.LEAD }, MULTIPLE_SUBSCRIPTIONS_LINE),
-        // The page's own tiles, not the rows: the rows' long lines put the last lanes below the fold.
+        // Tiles, not rows, so every lane fits the dialog without a scroll.
         m(
           "div",
           { class: css.LANE_TILE_GRID },

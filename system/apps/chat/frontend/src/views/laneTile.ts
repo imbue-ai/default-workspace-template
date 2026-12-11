@@ -1,7 +1,4 @@
-/**
- * A provider lane as a compact tile: its mark, its name and a short line. The first run's provider page offers its
- * lanes as these, and so does the chooser's "Add another AI" it opens, so every lane fits the dialog without a scroll.
- */
+/** A provider lane as a compact tile: its mark, its name and a short line. */
 
 import m from "mithril";
 
@@ -28,7 +25,7 @@ const TILE_CLASS = cardClass({ interactive: true, extra: "flex items-center gap-
 
 export interface LaneTileAttrs {
   onclick: () => void;
-  /** The hook a test finds the tile by, one per place the tiles are drawn. */
+  /** The hook a test finds the tile by. */
   [hook: `data-${string}`]: string;
 }
 
