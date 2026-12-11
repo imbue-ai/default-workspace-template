@@ -1728,6 +1728,23 @@ def test_shortcut_and_wallpaper_ops_edit_the_target_desktop(client: FlaskClient,
     assert _op(client, "wallpaper", {"wallpaper": None}, requester).get_json()["desktop"]["wallpaper"] is None
 
 
+def test_shortcut_ops_reach_every_desktop_of_the_same_owner(client: FlaskClient, app: Flask) -> None:
+    _register_client(app, "c1", "home")
+    client.post("/api/desktops", json={"name": "Work", "color": "#123456", "glyph": 1})
+    requester = _TERMINAL_REQUESTER
+
+    _op(client, "shortcut_move", {"app": "files", "launch": "open", "cell": {"column": 3, "row": 1}}, requester)
+    terminal = _shell(app).desktops.list_desktops()[0].shortcuts[0].target
+    assert terminal.app == "terminal"
+    _op(client, "shortcut_remove", {"app": "terminal", "launch": str(terminal.launch)}, requester)
+
+    home, work = _shell(app).desktops.list_desktops()
+    assert home.shortcuts == work.shortcuts
+    assert [(str(shortcut.target.app), shortcut.cell.column, shortcut.cell.row) for shortcut in work.shortcuts] == [
+        ("files", 3, 1)
+    ]
+
+
 def test_an_op_with_no_client_to_target_is_a_412(client: FlaskClient) -> None:
     refused = _op(client, "minimize", {"window": "terminal"}, None)
     assert refused.status_code == 412 and "--client" in refused.get_json()["detail"]

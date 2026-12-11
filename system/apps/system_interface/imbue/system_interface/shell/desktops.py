@@ -52,6 +52,7 @@ from imbue.system_interface.shell.desktop_document import with_default_shortcuts
 from imbue.system_interface.shell.desktop_document import with_pinned_windows_ensured
 from imbue.system_interface.shell.desktop_document import with_shortcut
 from imbue.system_interface.shell.desktop_document import with_shortcut_moved
+from imbue.system_interface.shell.desktop_document import with_shortcuts_shared
 from imbue.system_interface.shell.desktop_document import with_window_location
 from imbue.system_interface.shell.desktop_document import with_window_opened
 from imbue.system_interface.shell.desktop_document import without_pin_marks
@@ -289,6 +290,17 @@ def _offered_without_a_record(desktops: Sequence[Desktop], rows: Sequence[Regist
     return first_default_shortcut_targets(rows, frozenset(target.app for target in shortcut_targets_on(desktops)))
 
 
+def _lined_up(desktops: Sequence[Desktop]) -> tuple[Desktop, ...]:
+    """The desktops with each person's holding the shortcuts of their first desktop (``with_shortcuts_shared``),
+    logging every desktop whose differing shortcuts that replaced: desktops from before a person's shortcuts were
+    shared, or ones an older shell edited after a rollback."""
+    lined_up = with_shortcuts_shared(desktops, None)
+    replaced = [before.name for before, after in zip(desktops, lined_up, strict=True) if after is not before]
+    if replaced:
+        logger.info("Gave desktop(s) {} the shortcuts of their owner's first desktop", replaced)
+    return lined_up
+
+
 class DesktopStore(MutableModel):
     """Reads and writes ``desktops.json``, ``desktop_themes.json`` and ``default_shortcuts_offered.json`` under the
     shell's state lock."""
@@ -308,8 +320,13 @@ class DesktopStore(MutableModel):
             self._path(),
         )
 
-    def _write_unlocked(self, document: DesktopsDocument) -> None:
+    def _write_unlocked(self, desktops: Sequence[Desktop]) -> tuple[Desktop, ...]:
+        """Write the desktops, each person's lined up to hold the same shortcuts (``_lined_up``), and answer what was
+        written: the one way to desktops.json, so no writer can leave one person's desktops disagreeing."""
+        written = _lined_up(desktops)
+        document = DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=written)
         write_json_atomic(self._path(), document.model_dump(mode="json"))
+        return written
 
     def _themes_path(self) -> Path:
         return self.state_directory / DESKTOP_THEMES_FILENAME
@@ -392,7 +409,7 @@ class DesktopStore(MutableModel):
         unreadable file lists none (``ensure_default`` seeds one)."""
         with STATE_FILES_LOCK:
             document = self._read_unlocked()
-        return list(document.desktops) if document is not None else []
+        return list(with_shortcuts_shared(document.desktops, None)) if document is not None else []
 
     def ensure_default(self, seed_shortcuts: Callable[[], Sequence[DesktopShortcut]]) -> list[Desktop]:
         """The desktops, after creating the default one when the file holds none (desktop plan section 3.2), with the
@@ -401,26 +418,25 @@ class DesktopStore(MutableModel):
         with STATE_FILES_LOCK:
             document = self._read_unlocked()
             if document is not None and document.desktops:
-                return list(document.desktops)
-            seeded = DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=(default_desktop(seed_shortcuts()),))
-            self._write_offered_unlocked(shortcut_targets_on(seeded.desktops))
+                return list(with_shortcuts_shared(document.desktops, None))
+            seeded = (default_desktop(seed_shortcuts()),)
+            self._write_offered_unlocked(shortcut_targets_on(seeded))
             self._forget_desktop_themes_unlocked(frozenset(self._read_themes_unlocked().theme_by_desktop_id))
-            self._write_unlocked(seeded)
+            written = self._write_unlocked(seeded)
             logger.info(
-                "Created the default desktop {!r} with {} shortcut(s)",
-                DEFAULT_DESKTOP_NAME,
-                len(seeded.desktops[0].shortcuts),
+                "Created the default desktop {!r} with {} shortcut(s)", DEFAULT_DESKTOP_NAME, len(written[0].shortcuts)
             )
-            return list(seeded.desktops)
+            return list(written)
 
     def reconcile_shortcuts_with(self, rows: Sequence[RegistryRow]) -> DesktopsChangeOutcome:
         """The desktops, after every desktop drops the shortcuts of apps no row registers
         (``without_shortcuts_of_unregistered_apps``) and holds each default shortcut not yet offered
         (``with_default_shortcuts_offered``), with the record holding what is offered. Each dropped shortcut's target
         leaves the record, so it is offered again if its app registers again; a default shortcut the user had already
-        taken off every desktop stays offered, so that removal sticks. desktops.json is written only when a desktop
-        changed. A registry with no rows is one nothing has registered in yet, never one every app left, so it drops
-        nothing and leaves the record as it is."""
+        taken off every desktop stays offered, so that removal sticks. Each person's desktops then hold the shortcuts
+        of their first desktop (``with_shortcuts_shared``), which also lines up desktops kept from before a person's
+        shortcuts were shared. desktops.json is written only when a desktop changed. A registry with no rows is one
+        nothing has registered in yet, never one every app left, so it drops nothing and leaves the record as it is."""
         with STATE_FILES_LOCK:
             document = self._read_unlocked()
             desktops = document.desktops if document is not None else ()
@@ -435,10 +451,11 @@ class DesktopStore(MutableModel):
             )
             dropped = shortcut_targets_on(desktops) - shortcut_targets_on(kept)
             offered = offered - dropped
-            reconciled = tuple(with_default_shortcuts_offered(desktop, rows, offered) for desktop in kept)
+            extended = tuple(with_default_shortcuts_offered(desktop, rows, offered) for desktop in kept)
+            reconciled = _lined_up(extended)
             changed_count = sum(1 for after, before in zip(reconciled, desktops, strict=True) if after is not before)
             if changed_count:
-                self._write_unlocked(DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=reconciled))
+                self._write_unlocked(reconciled)
             newly_offered = default_shortcut_targets(rows) - offered
             if rows and offered | newly_offered != recorded:
                 self._write_offered_unlocked(offered | newly_offered)
@@ -468,7 +485,7 @@ class DesktopStore(MutableModel):
             )
             if all(after is before for after, before in zip(ensured, desktops, strict=True)):
                 return DesktopsChangeOutcome(desktops=desktops, is_written=False)
-            self._write_unlocked(DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=ensured))
+            ensured = self._write_unlocked(ensured)
         logger.info("Reconciled the pinned windows of {} desktop(s) for {} pinned app(s)", len(ensured), len(pins))
         return DesktopsChangeOutcome(desktops=ensured, is_written=True)
 
@@ -485,7 +502,7 @@ class DesktopStore(MutableModel):
             adopted = with_visitor_owners(desktops, owner_by_desktop_id)
             is_written = adopted != desktops
             if is_written:
-                self._write_unlocked(DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=adopted))
+                adopted = self._write_unlocked(adopted)
             write_json_atomic(marker_path, {})
         return DesktopsChangeOutcome(desktops=adopted, is_written=is_written)
 
@@ -531,10 +548,10 @@ class DesktopStore(MutableModel):
                 )
             self._record_offered_unlocked(offered_targets, existing_desktops, rows)
             self._forget_desktop_themes_unlocked({desktop.id})
-            self._write_unlocked(
-                DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=(*existing_desktops, desktop))
-            )
-        return desktop
+            # A desktop joining its owner's others holds their shortcuts, as each person's desktops hold the same ones.
+            joined = with_shortcuts_shared((*_lined_up(existing_desktops), desktop), None)
+            written = self._write_unlocked(joined)
+        return written[-1]
 
     def update_settings(self, desktop_id: str, name: str, color: str | None, glyph: int | None) -> Desktop:
         """Rename one desktop, and replace its colour and glyph when given (the desktops phase shows neither; a
@@ -560,7 +577,7 @@ class DesktopStore(MutableModel):
             desktops = document.desktops if document is not None else ()
             reordered = reordered_desktops(desktops, ordered_own_ids, identity)
             if reordered != desktops:
-                self._write_unlocked(DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=reordered))
+                reordered = self._write_unlocked(reordered)
         return list(reordered)
 
     def set_wallpaper(self, desktop_id: str, wallpaper: Wallpaper | None) -> Desktop:
@@ -616,18 +633,21 @@ class DesktopStore(MutableModel):
             remaining = tuple(desktop for desktop in desktops if desktop.id != desktop_id)
             if not remaining:
                 raise LastDesktopError(f"Desktop {doomed.name!r} is the last one and cannot be deleted")
-            self._write_unlocked(DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=remaining))
+            remaining = self._write_unlocked(remaining)
             self._forget_desktop_themes_unlocked({doomed.id})
         return DesktopDeleteOutcome(deleted=doomed, fallback_desktop_id=remaining[0].id)
 
     def set_shortcut(self, desktop_id: str, shortcut: DesktopShortcut) -> Desktop:
-        return self._replace(desktop_id, lambda desktop: with_shortcut(desktop, shortcut))
+        """Put the shortcut on every desktop of this one's owner, as it goes on this one."""
+        return self._replace_shortcuts(desktop_id, lambda desktop: with_shortcut(desktop, shortcut))
 
     def move_shortcut(self, desktop_id: str, app: AppName, launch: LaunchPathId, cell: GridCell) -> Desktop:
-        return self._replace(desktop_id, lambda desktop: with_shortcut_moved(desktop, app, launch, cell))
+        """Move the shortcut, and whatever it displaces, on every desktop of this one's owner."""
+        return self._replace_shortcuts(desktop_id, lambda desktop: with_shortcut_moved(desktop, app, launch, cell))
 
     def remove_shortcut(self, desktop_id: str, app: AppName, launch: LaunchPathId) -> Desktop:
-        return self._replace(desktop_id, lambda desktop: without_shortcut(desktop, app, launch))
+        """Take the shortcut off every desktop of this one's owner."""
+        return self._replace_shortcuts(desktop_id, lambda desktop: without_shortcut(desktop, app, launch))
 
     def open_window(self, desktop_id: str, window: Window) -> Desktop:
         return self._replace(desktop_id, lambda desktop: with_window_opened(desktop, window))
@@ -654,13 +674,30 @@ class DesktopStore(MutableModel):
             edited = transform(current)
             if edited == current:
                 return DesktopChangeOutcome(desktop=current, is_written=False)
-            self._write_unlocked(
-                DesktopsDocument(
-                    version=DESKTOPS_FILE_VERSION,
-                    desktops=tuple(edited if desktop.id == desktop_id else desktop for desktop in desktops),
-                )
+            written = self._write_unlocked(
+                tuple(edited if desktop.id == desktop_id else desktop for desktop in desktops)
             )
-        return DesktopChangeOutcome(desktop=edited, is_written=True)
+        return DesktopChangeOutcome(
+            desktop=next(desktop for desktop in written if desktop.id == desktop_id), is_written=True
+        )
 
     def _replace(self, desktop_id: str, transform: Callable[[Desktop], Desktop]) -> Desktop:
         return self._replace_if_changed(desktop_id, transform).desktop
+
+    def _replace_shortcuts(self, desktop_id: str, transform: Callable[[Desktop], Desktop]) -> Desktop:
+        """Edit one desktop's shortcuts and give its owner's other desktops the result (``with_shortcuts_shared``), so
+        each person's desktops show the same shortcuts in the same cells."""
+        with STATE_FILES_LOCK:
+            document = self._read_unlocked()
+            stored = document.desktops if document is not None else ()
+            # Lined up before the edit, so a person's desktops that still disagree take their first desktop's
+            # shortcuts, not the edited one's.
+            desktops = _lined_up(stored)
+            current = next((desktop for desktop in desktops if desktop.id == desktop_id), None)
+            if current is None:
+                raise DesktopNotFoundError(desktop_id)
+            edited = tuple(transform(desktop) if desktop is current else desktop for desktop in desktops)
+            shared = with_shortcuts_shared(edited, current.id)
+            if shared != stored:
+                shared = self._write_unlocked(shared)
+        return next(desktop for desktop in shared if desktop.id == desktop_id)

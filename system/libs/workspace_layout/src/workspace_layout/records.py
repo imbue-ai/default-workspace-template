@@ -145,7 +145,9 @@ class Desktop(FrozenModel):
     color: str = Field(description="Accent colour as a '#RRGGBB' string")
     glyph: int = Field(description="Index into the frontend's glyph table")
     wallpaper: Wallpaper | None = Field(description="The backdrop image; None draws the theme's default")
-    shortcuts: tuple[DesktopShortcut, ...] = Field(description="At most one per (app, launch), in insertion order")
+    shortcuts: tuple[DesktopShortcut, ...] = Field(
+        description="The same on every desktop of one owner: at most one per (app, launch), in insertion order"
+    )
     windows: tuple[Window, ...] = Field(description="Every window on the desktop, in opening order")
     owner: ParticipantKey | None = Field(
         default=None,
