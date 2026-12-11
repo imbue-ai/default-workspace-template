@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The auth-error note must catch up when the chat lands after the transcript.
+ * The auth-error and usage-limit notes must catch up when the chat lands after the transcript.
  *
  * `message-renderers.test.ts` calls the render functions directly, which is exactly the
  * redraw whose absence was the bug: assistant messages go on screen through the memoized
@@ -27,7 +27,7 @@ vi.mock("./SwitchDialog", () => ({ beginSwitchToAccountId: vi.fn() }));
 
 import m from "mithril";
 
-import { appendEvents } from "../models/Response";
+import { USAGE_LIMIT_KIND, appendEvents } from "../models/Response";
 import type { AssistantMessageEvent, ToolResultEvent } from "../models/Response";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { toggleComposerFragment } from "../models/ComposerDraft";
@@ -74,19 +74,33 @@ beforeEach(() => {
   const previous = document.getElementById("root");
   if (previous !== null) m.mount(previous, null);
   document.body.innerHTML = '<div id="root"></div>';
-  // The transcript's first paint, before the chat list has arrived. The event and its result
-  // map are built ONCE and handed back on every redraw, as the stores hand back the same
-  // objects for an untouched message -- a fresh object each pass would defeat the memo under
-  // test and let these pass against the bug.
-  store.chat = undefined;
-  const event = authErrorEvent();
-  const toolResults = new Map<string, ToolResultEvent>();
-  m.mount(document.getElementById("root") as HTMLElement, {
-    view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1", isStretchHead: false }),
-  });
 });
 
-describe("the auth-error note without a hand-cranked render", () => {
+describe.each([
+  { note: "auth-error", event: authErrorEvent(), reason: "failing" },
+  {
+    note: "usage-limit",
+    event: {
+      ...authErrorEvent(),
+      text: "You've hit your 5-hour limit",
+      is_auth_error: false,
+      api_error_kind: USAGE_LIMIT_KIND,
+    },
+    reason: "limited",
+  },
+])("the $note note without a hand-cranked render", ({ event, reason }) => {
+  beforeEach(() => {
+    // The transcript's first paint, before the chat list has arrived. The event and its result
+    // map are built ONCE and handed back on every redraw, as the stores hand back the same
+    // objects for an untouched message -- a fresh object each pass would defeat the memo under
+    // test and let these pass against the bug.
+    store.chat = undefined;
+    const toolResults = new Map<string, ToolResultEvent>();
+    m.mount(document.getElementById("root") as HTMLElement, {
+      view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1", isStretchHead: false }),
+    });
+  });
+
   it("offers the switch link once the chat list lands", async () => {
     expect(switchLink()).toBeNull();
 
@@ -110,7 +124,7 @@ describe("the auth-error note without a hand-cranked render", () => {
     switchLink()?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await settle();
 
-    expect(getUnpickableAccount()).toEqual({ accountId: "acct-other", reason: "failing" });
+    expect(getUnpickableAccount()).toEqual({ accountId: "acct-other", reason });
   });
 });
 
