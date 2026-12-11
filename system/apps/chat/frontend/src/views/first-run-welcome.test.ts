@@ -402,4 +402,23 @@ describe("what the page tells the shell of the welcome", () => {
     expect(mocks.askAvatarFlight).not.toHaveBeenCalled();
     expect(welcomeStage(CHAT)?.move).toMatchObject({ spot: { kind: "seat", index: 0 }, motion: "slide" });
   });
+
+  it("asks the shell once, whatever else draws the character and says where it leaves", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(cueAt("leave"));
+    leaveFrom(BOX);
+    leaveFrom(BOX);
+    leaveFrom(null);
+
+    expect(mocks.askAvatarFlight).toHaveBeenCalledTimes(1);
+    expect(welcomeStage(CHAT)?.move?.spot).toEqual({ kind: "seat", index: 2 });
+  });
+
+  it("asks nothing once the welcome has sent the character back itself", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(cueAt("depart"));
+    leaveFrom(BOX);
+
+    expect(mocks.askAvatarFlight).not.toHaveBeenCalled();
+  });
 });

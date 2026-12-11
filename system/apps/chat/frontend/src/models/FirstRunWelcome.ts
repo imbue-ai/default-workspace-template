@@ -56,9 +56,9 @@ export interface WelcomeStage {
  *  the first message. */
 export type WelcomeDeparture = "fly" | "slide";
 
-/** One thing that happens in the welcome. `leave` asks how the character goes, and `depart` sends it off that way
- *  (``departWelcome``) unless it has gone already; `fly` hands it to the shell; `end` hands the chat back, which lets
- *  its suggestions rise. */
+/** One thing that happens in the welcome. `leave` asks where the character stands, so a page can say how it goes
+ *  (``claimWelcomeDeparture``), and `depart` sends it off that way (``departWelcome``) when no page has said; `fly`
+ *  hands it to the shell; `end` hands the chat back, which lets its suggestions rise. */
 export type WelcomeCue =
   | { readonly kind: "move"; readonly move: WelcomeMove }
   | { readonly kind: "jump" }
@@ -93,9 +93,9 @@ const HAND_OVER_MS = 200;
 /** From the character landing as the desktop's avatar to the chat's suggestions rising: the prototype's beat, which
  *  leaves the landing to be seen first. */
 const SUGGESTIONS_AFTER_LANDING_MS = 700;
-/** How long the welcome waits, once its character is told to leave, for word of how it goes before it sends it back to
- *  the first message itself: no page that draws the character said where it stands. Longer than a page waits for the
- *  shell's answer to its flight (``shell.ts``). */
+/** How long the welcome waits, once its character is told to leave, for a page to say where it stands before it sends
+ *  it back to the first message itself. A page that has said waits on the shell's answer to its flight instead
+ *  (``shell.ts``), which comes within a second. */
 const DEPARTURE_WAIT_MS = 2000;
 
 const PLAYED_KEY_PREFIX = "first-run-welcome-played:";
@@ -198,8 +198,9 @@ interface WelcomeRun {
   phase: WelcomePhase;
   stage: WelcomeStage | null;
   timers: ReturnType<typeof setTimeout>[];
-  /** Whether the leaving character has been sent off (``departWelcome``). */
-  hasDeparted: boolean;
+  /** Where sending the leaving character off stands: no page has said where it stands yet, one has and is settling
+   *  how it goes (``claimWelcomeDeparture``), or it has been sent off (``departWelcome``). */
+  departure: "unclaimed" | "claimed" | "sent";
 }
 
 const runs = new Map<string, WelcomeRun>();
@@ -241,13 +242,14 @@ export function isAvatarHeldByWelcome(chatId: string): boolean {
 /** Hold the chat's welcome until it can play; one already held, playing or done is left as it is. */
 export function holdWelcome(chatId: string): void {
   if (runs.has(chatId)) return;
-  runs.set(chatId, { phase: "held", stage: null, timers: [], hasDeparted: false });
+  runs.set(chatId, { phase: "held", stage: null, timers: [], departure: "unclaimed" });
 }
 
 function runCue(chatId: string, run: WelcomeRun, cue: WelcomeCue): void {
   if (cue.kind === "end") endWelcome(chatId);
-  else if (cue.kind === "depart") departWelcome(chatId, cue.how);
-  else if (run.stage !== null) {
+  else if (cue.kind === "depart") {
+    if (run.departure === "unclaimed") departWelcome(chatId, cue.how);
+  } else if (run.stage !== null) {
     run.stage = stageAfter(run.stage, cue);
     m.redraw();
   }
@@ -272,12 +274,25 @@ export function playWelcome(chatId: string, eventIds: readonly string[]): void {
   scheduleCues(chatId, run, welcomeTimeline(eventIds.length));
 }
 
+/** Take a page's word on where the leaving character stands, once, so that page alone settles how it goes: true for
+ *  the first word on a playing welcome whose character is leaving; false for a word before it is told to leave, a
+ *  second word (a second drawing of the character), or one after it has been sent off. A claimed character waits for
+ *  ``departWelcome`` rather than being sent back by the welcome itself. */
+export function claimWelcomeDeparture(chatId: string): boolean {
+  const run = runs.get(chatId);
+  if (run === undefined || run.phase !== "playing" || run.stage?.isLeaving !== true) return false;
+  if (run.departure !== "unclaimed") return false;
+  run.departure = "claimed";
+  return true;
+}
+
 /** Send the leaving character off `how` it goes, once: a word on a welcome whose character is not leaving, or has
  *  already gone, is dropped. */
 export function departWelcome(chatId: string, how: WelcomeDeparture): void {
   const run = runs.get(chatId);
-  if (run === undefined || run.phase !== "playing" || run.stage?.isLeaving !== true || run.hasDeparted) return;
-  run.hasDeparted = true;
+  if (run === undefined || run.phase !== "playing" || run.stage?.isLeaving !== true) return;
+  if (run.departure === "sent") return;
+  run.departure = "sent";
   scheduleCues(chatId, run, departureTimeline(how));
 }
 
@@ -287,7 +302,7 @@ export function endWelcome(chatId: string): void {
   markWelcomePlayed(chatId);
   const run = runs.get(chatId);
   if (run === undefined) {
-    runs.set(chatId, { phase: "over", stage: null, timers: [], hasDeparted: false });
+    runs.set(chatId, { phase: "over", stage: null, timers: [], departure: "unclaimed" });
     return;
   }
   if (run.phase === "over") return;

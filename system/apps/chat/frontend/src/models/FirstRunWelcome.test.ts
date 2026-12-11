@@ -2,6 +2,7 @@
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  claimWelcomeDeparture,
   departWelcome,
   departureTimeline,
   endWelcome,
@@ -236,6 +237,29 @@ describe("sending the character off", () => {
     expect(welcomeStage(CHAT)?.move).toMatchObject({ spot: { kind: "seat", index: 0 }, motion: "slide" });
     playTo(cueAt("end"));
     expect(welcomePhase(CHAT)).toBe("over");
+  });
+
+  it("takes one page's word on where it stands, and waits on that page rather than sending it back itself", () => {
+    play();
+    playTo(cueAt("show", 2));
+    expect(claimWelcomeDeparture(CHAT)).toBe(false);
+    playTo(cueAt("leave"));
+    expect(claimWelcomeDeparture(CHAT)).toBe(true);
+    expect(claimWelcomeDeparture(CHAT)).toBe(false);
+
+    playTo(cueAt("depart"));
+    expect(welcomeStage(CHAT)?.move?.spot).toEqual({ kind: "seat", index: 2 });
+    departWelcome(CHAT, "fly");
+    expect(welcomeStage(CHAT)?.isFlown).toBe(true);
+  });
+
+  it("takes no word on where it stands once it has been sent off, or the welcome is over", () => {
+    play();
+    playTo(cueAt("depart"));
+    expect(claimWelcomeDeparture(CHAT)).toBe(false);
+
+    endWelcome(CHAT);
+    expect(claimWelcomeDeparture(CHAT)).toBe(false);
   });
 });
 
