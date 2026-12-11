@@ -173,15 +173,18 @@ def _read_from_mngr(repo_root: Path, environ: Mapping[str, str], chat_app_proble
     return AgentListing(agents=agents, is_complete=False, chat_app_problem=chat_app_problem)
 
 
-@pure
 def parse_mngr_listing(stdout: str, chats_with_tasks: Set[str]) -> tuple[ListedAgent, ...]:
-    """The agents in ``mngr list --format jsonl``'s output; a line that is not an agent is skipped.
-    ``chats_with_tasks`` names, as the markers' folders do, the chats with a live background task."""
+    """The agents in ``mngr list --format jsonl``'s output. A line that is not an agent is one of mngr's error
+    records, logged and skipped. ``chats_with_tasks`` names, as the markers' folders do, the chats with a live
+    background task."""
     agents: list[ListedAgent] = []
     for line in stdout.splitlines():
+        if not line.strip():
+            continue
         try:
             record = _MngrAgentRecord.model_validate_json(line)
         except ValidationError:
+            logger.warning("mngr's listing held a line that is not an agent: {}", line)
             continue
         chat_id = record.labels.get("chat_id") or record.id
         agents.append(
