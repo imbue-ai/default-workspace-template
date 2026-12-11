@@ -164,15 +164,16 @@ def _workspace_member_pyprojects() -> tuple[list[Path], list[Path]]:
 
 def _uv_build_problem(site: Path, requirements: list[str], uv_version: str) -> str | None:
     """Why uv would not build ``site``'s project itself, or ``None`` when it would."""
+    where = site.relative_to(_REPO_ROOT)
     uv_build = [requirement for requirement in requirements if requirement.startswith("uv_build")]
     if len(uv_build) != 1:
-        return f"{site} names {uv_build!r} where exactly one uv_build requirement belongs"
+        return f"{where} names {uv_build!r} where exactly one uv_build requirement belongs"
     bounds = _UV_BUILD_BOUNDS_PATTERN.fullmatch(uv_build[0])
     if bounds is None:
-        return f"{site} requires {uv_build[0]!r}, not the `uv_build>=<lowest>,<<next minor>` shape"
+        return f"{where} requires {uv_build[0]!r}, not the `uv_build>=<lowest>,<<next minor>` shape"
     lowest, upper = bounds.groups()
     if not _version_key(lowest) <= _version_key(uv_version) < _version_key(upper):
-        return f"{site} requires {uv_build[0]!r}, which leaves out uv {uv_version}"
+        return f"{where} requires {uv_build[0]!r}, which leaves out uv {uv_version}"
     return None
 
 
@@ -194,7 +195,8 @@ def test_workspace_members_are_built_by_the_uv_workspaces_run() -> None:
                 problems.append(problem)
         elif pyproject in named:
             problems.append(
-                f"{pyproject} builds with {build_system.get('build-backend')!r}, not uv_build"
+                f"{pyproject.relative_to(_REPO_ROOT)} builds with "
+                f"{build_system.get('build-backend')!r}, not uv_build"
             )
     scaffolded = re.findall(r'requires = \["(uv_build[^"]*)"\]', _SKILL_SCAFFOLD_PATH.read_text())
     problem = _uv_build_problem(_SKILL_SCAFFOLD_PATH, scaffolded, uv_version)

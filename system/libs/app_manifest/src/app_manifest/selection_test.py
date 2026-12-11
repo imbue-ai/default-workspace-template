@@ -669,7 +669,7 @@ def test_a_user_package_runs_its_own_suite_from_its_own_directory(workspace: Pat
     selection = _select(workspace, ["system/services/poller/src/poller/poll.py"])
 
     own = [command for command in selection.commands if command.working_directory == "system/services/poller"]
-    assert [command.argv[:4] for command in own] == [("uv", "run", "--no-sync", "pytest")]
+    assert [command.argv[:4] for command in own] == [("uv", "run", "--locked", "pytest")]
     assert not any(
         "system/services/poller" in argument
         for command in selection.commands
@@ -682,10 +682,10 @@ def test_a_user_package_runs_its_own_suite_from_its_own_directory(workspace: Pat
 @pytest.mark.parametrize(
     ("path", "own_run"),
     [
-        ("system/services/poller/src/poller/poll.py", "(cd system/services/poller && uv run --no-sync pytest -m '')"),
+        ("system/services/poller/src/poller/poll.py", "(cd system/services/poller && uv run --locked pytest -m '')"),
         (
             "system/services/poller/src/poller/poll_browser_test.py",
-            "(cd system/services/poller && uv run --no-sync pytest -m '' src/poller/poll_browser_test.py)",
+            "(cd system/services/poller && uv run --locked pytest -m '' src/poller/poll_browser_test.py)",
         ),
     ],
 )
@@ -714,7 +714,7 @@ def test_a_change_to_a_library_a_user_package_depends_on_runs_the_user_packages_
     selection = _select(workspace, ["system/libs/corelib/src/corelib/core.py"])
 
     own = [command for command in selection.commands if command.working_directory == "system/services/poller"]
-    assert [command.argv[:4] for command in own] == [("uv", "run", "--no-sync", "pytest")]
+    assert [command.argv[:4] for command in own] == [("uv", "run", "--locked", "pytest")]
     assert any(
         "system/services/poller depends on system/libs/corelib" in str(reason.detail) for reason in own[0].reasons
     )
@@ -742,7 +742,24 @@ def test_a_changed_package_with_no_tests_gets_an_import_check_in_its_own_environ
     ]
     assert import_checks == [
         (".", ("uv", "run", "--no-sync", "python", "-c", "import quiet")),
-        ("system/services/poller", ("uv", "run", "--no-sync", "python", "-c", "import poller")),
+        ("system/services/poller", ("uv", "run", "--locked", "python", "-c", "import poller")),
+    ]
+
+
+def test_an_import_check_names_the_module_uvs_build_backend_is_told_to_build(workspace: Path) -> None:
+    # A namespace package: no imbue/__init__.py for a scan of the directory to find.
+    write_repo_file(
+        workspace,
+        "system/libs/widget/pyproject.toml",
+        '[project]\nname = "widget"\n\n[tool.uv.build-backend]\nmodule-root = ""\nmodule-name = "imbue.widget"\n',
+    )
+    write_repo_file(workspace, "system/libs/widget/imbue/widget/__init__.py", "")
+    commit_everything(workspace, "add a namespace member with no tests")
+
+    selection = _select(workspace, ["system/libs/widget/imbue/widget/__init__.py"])
+
+    assert [command.argv for command in selection.commands if command.kind == "import_check"] == [
+        ("uv", "run", "--no-sync", "python", "-c", "import imbue.widget")
     ]
 
 

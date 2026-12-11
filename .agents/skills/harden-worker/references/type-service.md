@@ -32,8 +32,9 @@ solely to support one app lives in that app's folder under
 
 - A user-built service is a standalone uv project
   (`.agents/shared/references/running-python.md`, "User packages are standalone
-  projects"): the worktree's setup syncs its venv from its own lock (`uv sync
-  --locked` in its directory does it again), and a new dependency is `uv add
+  projects"): your worktree links its venv and leaves it empty, so start it
+  with `uv run --locked` (below), which fills the venv from the service's own
+  lock the first time; a new dependency is `uv add
   ...` **in its directory**, committing its own `pyproject.toml` and `uv.lock`,
   never the root's. A built-in service is a root workspace member: a fresh
   worktree has no root `.venv`, so run `uv sync --all-packages` once before any
@@ -41,7 +42,7 @@ solely to support one app lives in that app's folder under
   package and follows the app (`type-app.md`).
 - There is no window and no frontend: test the service's logic directly with unit
   tests in its package, and exercise its entry point with a bounded invocation
-  where feasible -- a user-built service's from its own venv (`uv run --no-sync
+  where feasible -- a user-built service's from its own venv (`uv run --locked
   --project system/services/<package> <name>`), a built-in one's from the root
   venv (`uv run --no-sync <name>`). Never start supervisord, and never
   `supervisorctl` against the served tree from a worktree.
@@ -51,7 +52,7 @@ solely to support one app lives in that app's folder under
   run by path from the repo root collects nothing.
 
   ```bash
-  (cd system/services/<package> && uv run --no-sync pytest)   # a user-built service
+  (cd system/services/<package> && uv run --locked pytest)    # a user-built service
   uv run --no-sync pytest system/services/<package>           # a built-in service
   ```
 

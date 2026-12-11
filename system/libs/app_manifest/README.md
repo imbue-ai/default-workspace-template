@@ -534,7 +534,10 @@ an own-root suite with an npm package beneath it that includes its `browser`
 tests, or its files named on their own (those tests skip when the bundles are
 missing). A user package's run needs no build: it is no npm workspace package,
 so the shared build makes nothing its run uses, and its tests run from its own
-directory, where nothing reads this tree's built modules. An app's pages
+directory, where nothing reads this tree's built modules. Its lines start
+`uv run --locked` where every other line starts `uv run --no-sync`: a worker's
+checkout leaves a user package's venv empty, and `--locked` fills it from the
+package's own lock without ever rewriting that lock. An app's pages
 import the shell's built modules (`_static/app_contract.js` and
 `_static/context_menu.js`, in the shell's gitignored `static/`), so when the
 tree lacks them, as a fresh worktree does, the full root suite and every

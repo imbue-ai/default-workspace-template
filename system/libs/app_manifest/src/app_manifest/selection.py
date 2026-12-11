@@ -139,6 +139,10 @@ _NO_COVERAGE_FLAG: Final[str] = "--no-cov"
 # Every printed command runs its tool from the venv as it is, so running the gate never
 # relocks or syncs the workspace.
 _UV_RUN: Final[tuple[str, ...]] = ("uv", "run", "--no-sync")
+# A user package's own venv is the exception: a worker's checkout links it and leaves it
+# empty, so each of its commands first fills it from the package's own lock, which
+# ``--locked`` refuses to rewrite.
+_USER_PACKAGE_UV_RUN: Final[tuple[str, ...]] = ("uv", "run", "--locked")
 
 # Where a markdown file is agent-run prose rather than documentation: mirrors the update-self
 # change classes (``.agents/skills/update-self/python/update_self_skill/update_classification.py``).
@@ -632,7 +636,7 @@ def _import_request(layout: RepoLayout, path: str, unit: str) -> _ImportRequest 
     )
 
 
-def _import_commands(requests: Sequence[_ImportRequest]) -> list[SuiteCommand]:
+def _import_commands(layout: RepoLayout, requests: Sequence[_ImportRequest]) -> list[SuiteCommand]:
     by_unit: dict[str, list[_ImportRequest]] = defaultdict(list)
     for request in requests:
         by_unit[request.unit].append(request)
@@ -644,7 +648,7 @@ def _import_commands(requests: Sequence[_ImportRequest]) -> list[SuiteCommand]:
             _command(
                 SuiteKind.IMPORT_CHECK,
                 first.root,
-                (*_UV_RUN, "python", "-c", statement),
+                (*_uv_run_in(layout, first.root), "python", "-c", statement),
                 _unique_reasons(by_unit[unit]),
             )
         )
@@ -1014,6 +1018,7 @@ def _pytest_commands(
         own_root_commands.extend(
             _own_root_commands(
                 root,
+                _uv_run_in(layout, root),
                 whole,
                 files,
                 root in layout.coverage_measured_units,
@@ -1023,8 +1028,16 @@ def _pytest_commands(
     return root_commands + own_root_commands
 
 
+def _uv_run_in(layout: RepoLayout, root: str) -> tuple[str, ...]:
+    """How a command run from ``root`` starts: from the root venv as it is, or, in a user
+    package, from that package's own venv, synced from its lock first."""
+    is_user_package = any(str(member.directory) == root for member in layout.user_package_members)
+    return _USER_PACKAGE_UV_RUN if is_user_package else _UV_RUN
+
+
 def _own_root_commands(
     root: str,
+    uv_run: tuple[str, ...],
     whole: Sequence[_PytestRequest],
     files: Sequence[str],
     is_coverage_measured: bool,
@@ -1035,7 +1048,7 @@ def _own_root_commands(
     tests when just a frontend it builds changed, and any files named on their own, all markers
     included; then its split-out type check when a run includes the test it replaces."""
     commands: list[SuiteCommand] = []
-    partial_run = (*_UV_RUN, "pytest", *((_NO_COVERAGE_FLAG,) if is_coverage_measured else ()))
+    partial_run = (*uv_run, "pytest", *((_NO_COVERAGE_FLAG,) if is_coverage_measured else ()))
     scopes = {request.marker_scope for request in whole}
     split_type_check = _SPLIT_TYPE_CHECKS.get(root)
     relative_files = [_relative_to_root(root, file) for file in files]
@@ -1049,11 +1062,11 @@ def _own_root_commands(
     )
     deselect = ("--deselect", split_type_check) if split_type_check is not None and runs_type_check_test else ()
     if MarkerScope.EVERYTHING in scopes:
-        argv = (*_UV_RUN, "pytest", "-m", _ALL_MARKERS_EXPRESSION, *deselect)
+        argv = (*uv_run, "pytest", "-m", _ALL_MARKERS_EXPRESSION, *deselect)
         commands.append(_command(SuiteKind.PYTEST, root, argv, reasons))
-        return [*commands, *_split_type_check_commands(root, deselect, reasons)]
+        return [*commands, *_split_type_check_commands(root, uv_run, deselect, reasons)]
     if MarkerScope.DEFAULT in scopes:
-        commands.append(_command(SuiteKind.PYTEST, root, (*_UV_RUN, "pytest", *deselect), reasons))
+        commands.append(_command(SuiteKind.PYTEST, root, (*uv_run, "pytest", *deselect), reasons))
         if MarkerScope.FRONTEND in scopes:
             # The default run already holds the frontend-marked tests, not the browser ones.
             argv = (*partial_run, "-m", _BROWSER_MARKER, *ignored_files)
@@ -1065,15 +1078,15 @@ def _own_root_commands(
         # A file named on its own runs in full, whatever its markers; a whole run may skip it.
         argv = (*partial_run, "-m", _ALL_MARKERS_EXPRESSION, *deselect, *relative_files)
         commands.append(_command(SuiteKind.PYTEST, root, argv, reasons))
-    return [*commands, *_split_type_check_commands(root, deselect, reasons)]
+    return [*commands, *_split_type_check_commands(root, uv_run, deselect, reasons)]
 
 
 def _split_type_check_commands(
-    root: str, deselect: Sequence[str], reasons: tuple[SelectionReason, ...]
+    root: str, uv_run: tuple[str, ...], deselect: Sequence[str], reasons: tuple[SelectionReason, ...]
 ) -> list[SuiteCommand]:
     if not deselect:
         return []
-    return [_command(SuiteKind.TYPE_CHECK, root, (*_UV_RUN, "ty", "check"), reasons)]
+    return [_command(SuiteKind.TYPE_CHECK, root, (*uv_run, "ty", "check"), reasons)]
 
 
 def _frontend_commands(
@@ -1228,7 +1241,7 @@ def select_tests(
                 _command(SuiteKind.ALWAYS_RUN, ROOT_DIRECTORY, (*_UV_RUN, "pytest", *always_run), root_reasons)
             )
     commands.extend(_pytest_commands(layout, pytest_requests, set(always_run), is_full_root))
-    commands.extend(_import_commands(import_requests))
+    commands.extend(_import_commands(layout, import_requests))
     return SuiteSelection(
         commands=tuple(commands),
         paths=tuple(classified),
