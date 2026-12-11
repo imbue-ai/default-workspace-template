@@ -1515,10 +1515,14 @@ WRAPPER_ARGS_STATE_KEY = "wrapper_args"
 
 
 def _unchanged_live_wrapper_port(
-    previous: dict, wrapper_args: Sequence[str], runner: Runner, http: HttpClient
+    previous: dict,
+    wrapper_args: Sequence[str],
+    record: FrameRecord,
+    runner: Runner,
+    http: HttpClient,
 ) -> int | None:
-    """The port of the wrapper ``previous`` records when it was booted with ``wrapper_args`` and is still up and
-    answering; None when the frame must be booted again.
+    """The port of the wrapper ``previous`` records when it was booted with ``wrapper_args`` as ``record`` and is
+    still up and answering; None when the frame must be booted again.
 
     A state from before the argv was recorded, a pid a restart handed to another process, or a
     wrapper that does not answer all read as changed.
@@ -1527,6 +1531,7 @@ def _unchanged_live_wrapper_port(
     pids = previous.get("pids") or []
     if (
         previous.get(WRAPPER_ARGS_STATE_KEY) != list(wrapper_args)
+        or previous.get(FRAME_STATE_KEY) != record._asdict()
         or port is None
         or not pids
     ):
@@ -1646,6 +1651,14 @@ def frame(
     wrapper_args = _wrapper_args(
         repo_root, name, inner_service, title, inner_path, kind, chat_id
     )
+    record = FrameRecord(
+        inner_service=inner_service,
+        frame_service_name=frame_service_name,
+        title=title,
+        kind=kind,
+        inner_path=inner_path,
+        chat_id=chat_id,
+    )
     previous_port: int | None = None
     has_row = False
     is_reframe = state_path.exists()
@@ -1655,7 +1668,9 @@ def frame(
         except (json.JSONDecodeError, OSError) as exc:
             sys.stderr.write(f"error: could not read frame state {state_path}: {exc}\n")
             return 1
-        live_port = _unchanged_live_wrapper_port(previous, wrapper_args, runner, http)
+        live_port = _unchanged_live_wrapper_port(
+            previous, wrapper_args, record, runner, http
+        )
         if live_port is not None:
             try:
                 _register_service(
@@ -1704,14 +1719,6 @@ def frame(
     state_dir = _state_dir(repo_root, name)
     wrapper_log_path = state_dir / WRAPPER_LOG_FILENAME
     state_dir.mkdir(parents=True, exist_ok=True)
-    record = FrameRecord(
-        inner_service=inner_service,
-        frame_service_name=frame_service_name,
-        title=title,
-        kind=kind,
-        inner_path=inner_path,
-        chat_id=chat_id,
-    )
     pids: list[int] = []
     # Counted as registered from the start when re-framing a frame that had a port: its
     # row is already there, and a failed re-boot must not leave it routing at a dead port.

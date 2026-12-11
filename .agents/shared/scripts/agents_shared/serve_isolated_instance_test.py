@@ -2168,12 +2168,13 @@ def _frame(
     spawner: _FakeSpawner | None = None,
     inner_path: str = "/",
     chat_id: str | None = None,
+    frame_service_name: str = _FRAME_NAME,
 ) -> int:
     return mod.frame(
         _FRAME_NAME,
         tmp_path,
         inner_service="inbox",
-        frame_service_name=_FRAME_NAME,
+        frame_service_name=frame_service_name,
         title="Inbox",
         kind=FrameKind.MOCK,
         inner_path=inner_path,
@@ -2317,6 +2318,34 @@ def test_reframing_with_nothing_changed_reboots_a_wrapper_that_is_not_serving(
     assert code == 0
     assert len(spawner.detached_spawns) == 2
     assert _wrapper_arg(spawner.detached_spawns[1], "--port") == first_port
+
+
+def test_reframing_under_another_service_name_reboots_a_live_wrapper(
+    tmp_path: Path,
+) -> None:
+    """Left running, the wrapper would be registered under the new name while its state
+    still named the old one, so ``down`` would leave the new row behind."""
+    runner = _SigtermProofRunner()
+    registry = _RecordingRegistry()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, registry=registry, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+
+    code = _frame(
+        tmp_path,
+        runner=runner,
+        registry=registry,
+        spawner=spawner,
+        frame_service_name="inbox-preview",
+    )
+
+    assert code == 0
+    assert runner.killed_pgroup(wrapper_pid)
+    assert len(spawner.detached_spawns) == 2
+    state = json.loads(mod._state_path(tmp_path, _FRAME_NAME).read_text())
+    assert "inbox-preview" in state["services"]
+    assert state[mod.FRAME_STATE_KEY]["frame_service_name"] == "inbox-preview"
 
 
 def test_a_reframe_whose_port_another_server_took_moves_to_a_fresh_one(
