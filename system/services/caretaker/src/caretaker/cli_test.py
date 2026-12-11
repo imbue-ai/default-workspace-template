@@ -21,14 +21,12 @@ from app_manifest.testing import write_app_manifest
 from app_manifest.testing import write_app_record
 from caretaker.agents import AgentListing
 from caretaker.agents import ListedAgent
+from caretaker.agents import TurnStanding
 from caretaker.check import Briefing
 from caretaker.check import CheckDecision
 from caretaker.check import WEEKLY_NOTE_EVERY
 from caretaker.check import WakeReason
 from caretaker.cli import CARETAKER_ROUTINE_ID
-from caretaker.cli import IN_TURN
-from caretaker.cli import IN_TURN_UNKNOWN
-from caretaker.cli import NOT_IN_TURN
 from caretaker.cli import caretaker
 from caretaker.cli import find_next_pass
 from caretaker.cli import forget_unheard_wake
@@ -498,7 +496,7 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
     # No chat app registered and mngr broken: nobody can tell.
     for key, value in stand_in_mngr(caretaker_workspace / "broken-mngr", None).items():
         monkeypatch.setenv(key, value)
-    assert _run_cli("in-turn", "trip").output.strip() == IN_TURN_UNKNOWN
+    assert _run_cli("in-turn", "trip").output.strip() == TurnStanding.UNKNOWN
 
     # No chat app, but mngr answers.
     for key, value in stand_in_mngr(
@@ -506,9 +504,9 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
         [mngr_agent("agent-trip", "trip", "RUNNING", {}), mngr_agent("agent-unseen", "unseen", "UNKNOWN", {})],
     ).items():
         monkeypatch.setenv(key, value)
-    assert _run_cli("in-turn", "trip").output.strip() == IN_TURN
+    assert _run_cli("in-turn", "trip").output.strip() == TurnStanding.IN_TURN
     # mngr could not observe that agent, so nobody can tell.
-    assert _run_cli("in-turn", "unseen").output.strip() == IN_TURN_UNKNOWN
+    assert _run_cli("in-turn", "unseen").output.strip() == TurnStanding.UNKNOWN
 
     registry = caretaker_workspace / "data" / ".state" / "apps.toml"
     registry.parent.mkdir(parents=True, exist_ok=True)
@@ -528,6 +526,6 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
         ),
     )
 
-    assert _run_cli("in-turn", "trip").output.strip() == IN_TURN
-    assert _run_cli("in-turn", "inbox").output.strip() == NOT_IN_TURN
-    assert _run_cli("in-turn", "gone").output.strip() == NOT_IN_TURN
+    assert _run_cli("in-turn", "trip").output.strip() == TurnStanding.IN_TURN
+    assert _run_cli("in-turn", "inbox").output.strip() == TurnStanding.NOT_IN_TURN
+    assert _run_cli("in-turn", "gone").output.strip() == TurnStanding.NOT_IN_TURN

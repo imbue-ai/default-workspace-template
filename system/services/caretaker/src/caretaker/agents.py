@@ -10,7 +10,9 @@ busy, since nothing says it is not.
 import json
 import subprocess
 from collections.abc import Mapping
+from collections.abc import Sequence
 from collections.abc import Set
+from enum import auto
 from pathlib import Path
 from typing import Final
 
@@ -20,6 +22,7 @@ from pydantic import Field
 from chat_background_tasks.markers import live_tasks_by_chat
 from chat_background_tasks.markers import marker_root
 from chat_background_tasks.markers import safe_name
+from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
@@ -29,12 +32,12 @@ from oom_priority.owners import resolve_chat_app_url
 
 # The lifecycle states of an agent with a turn in flight, as the chat app reads them: mngr cannot tell the turns of
 # an agent of a type it has no config for from its running.
-IN_A_TURN_STATES: Final[frozenset[str]] = frozenset({"RUNNING", "RUNNING_UNKNOWN_AGENT_TYPE"})
+_IN_A_TURN_STATES: Final[frozenset[str]] = frozenset({"RUNNING", "RUNNING_UNKNOWN_AGENT_TYPE"})
 # The lifecycle state of an agent between turns that waits on its own background work.
 _WAITING_ON_BACKGROUND_STATE: Final[str] = "RUNNING_BACKGROUND"
 # The lifecycle state of an agent mngr could not observe, which says nothing either way.
-UNOBSERVED_STATE: Final[str] = "UNKNOWN"
-_BUSY_STATES: Final[frozenset[str]] = IN_A_TURN_STATES | {_WAITING_ON_BACKGROUND_STATE, UNOBSERVED_STATE}
+_UNOBSERVED_STATE: Final[str] = "UNKNOWN"
+_BUSY_STATES: Final[frozenset[str]] = _IN_A_TURN_STATES | {_WAITING_ON_BACKGROUND_STATE, _UNOBSERVED_STATE}
 _MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
     "uv",
     "run",
@@ -49,6 +52,16 @@ _MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
     "jsonl",
 )
 _MNGR_LIST_TIMEOUT_SECONDS: Final[float] = 60.0
+
+
+class TurnStanding(UpperCaseStrEnum):
+    """Whether an agent has a turn in flight, as ``caretaker in-turn`` prints it."""
+
+    IN_TURN = auto()
+    # Between turns, a chat only waiting on its own worker included.
+    NOT_IN_TURN = auto()
+    # Nobody could list the agents, or its state could not be observed.
+    UNKNOWN = auto()
 
 
 class ListedAgent(FrozenModel):
@@ -67,6 +80,20 @@ class AgentListing(FrozenModel):
         description="Every agent; None when neither the chat app nor mngr could list them"
     )
     chat_app_problem: str | None = Field(description="Why the chat app could not list them; None when it did")
+
+
+@pure
+def turn_standing_of(name: str, agents: Sequence[ListedAgent] | None) -> TurnStanding:
+    """Whether the agent called ``name`` has a turn in flight among ``agents`` (None when they could not be
+    listed)."""
+    if agents is None:
+        return TurnStanding.UNKNOWN
+    states = {agent.state for agent in agents if agent.name == name}
+    if states & _IN_A_TURN_STATES:
+        return TurnStanding.IN_TURN
+    if _UNOBSERVED_STATE in states:
+        return TurnStanding.UNKNOWN
+    return TurnStanding.NOT_IN_TURN
 
 
 def read_agent_listing(repo_root: Path, environ: Mapping[str, str]) -> AgentListing:

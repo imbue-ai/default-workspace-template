@@ -23,10 +23,9 @@ from app_manifest.hardening import HardeningStatus
 from app_manifest.hardening import backfill_markers
 from app_manifest.hardening import compute_hardening_status
 from caretaker.agents import AgentListing
-from caretaker.agents import IN_A_TURN_STATES
 from caretaker.agents import ListedAgent
-from caretaker.agents import UNOBSERVED_STATE
 from caretaker.agents import read_agent_listing
+from caretaker.agents import turn_standing_of
 from caretaker.announce import announce_question
 from caretaker.check import CheckDecision
 from caretaker.check import decide
@@ -79,11 +78,6 @@ CARETAKER_ROUTINE_ID: Final[RoutineId] = RoutineId("caretaker")
 CARETAKER_SKILL: Final[str] = "caretaker"
 # The weekly note's first one looks back this far.
 _FIRST_WEEKLY_NOTE_SPAN: Final[timedelta] = timedelta(days=7)
-
-# What `caretaker in-turn` prints.
-IN_TURN: Final[str] = "IN_TURN"
-NOT_IN_TURN: Final[str] = "NOT_IN_TURN"
-IN_TURN_UNKNOWN: Final[str] = "UNKNOWN"
 JSON_FORMAT: Final[str] = "json"
 TEXT_FORMAT: Final[str] = "text"
 
@@ -499,14 +493,7 @@ def in_turn_command(name: str) -> None:
     """Print IN_TURN while the agent called NAME has a turn in flight, NOT_IN_TURN when it does not, and UNKNOWN
     when neither the chat app nor mngr could list the agents or its state could not be observed. A chat only waiting
     on its own worker is between turns."""
-    agents = read_agent_listing(_repo_root(), os.environ).agents
-    states = None if agents is None else {agent.state for agent in agents if agent.name == name}
-    if states is not None and states & IN_A_TURN_STATES:
-        click.echo(IN_TURN)
-    elif states is None or UNOBSERVED_STATE in states:
-        click.echo(IN_TURN_UNKNOWN)
-    else:
-        click.echo(NOT_IN_TURN)
+    click.echo(turn_standing_of(name, read_agent_listing(_repo_root(), os.environ).agents))
 
 
 @caretaker.group("report")
