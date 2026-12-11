@@ -758,7 +758,8 @@ repeat gets the answer already given.
 A call is refused before anything is touched (`409`, `refused`, with a `reason`
 and a `detail`): `room` for a chat switched into a room; `converging` for a
 chat in a switch (a handoff or a rebind, a failed handoff waiting on the user,
-an interrupt restarting the chat's agent, or another call on the key); `busy` for a chat that is working, in the
+an interrupt or a taken offer of cloud connections restarting the chat's agent, or another call on the key);
+`busy` for a chat that is working, in the
 background or waiting on a permission request, unless the call `interrupt`s
 it; `signed_out`, `account_unavailable` or `no_account` when the account the
 next agent would run on is not signed in (the chat's own, unless the call

@@ -137,6 +137,7 @@ from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
+from imbue.chat.cloud_connections_bridge import RestartRefusedError
 from imbue.chat.compaction_status import compact_command_instructions
 from imbue.chat.compaction_status import is_compact_command
 from imbue.chat.compaction_status import is_context_compacted_event
@@ -936,10 +937,19 @@ class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
             return converging
         return _refuse_queue_action_on_primary(agent_info, "restart")
 
-    def restart(self, chat_id: str, agent_info: AgentInfo) -> str:
-        watcher, restart_process, settle_activity = _interrupt_capabilities(agent_info)
-        with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
-            return restart_drain(agent_info, watcher, restart_process, settle_activity)
+    def restart(self, chat_id: str) -> str:
+        """An interrupt's restart: in flight for the recurrence calls on the chat until it ends, and of the agent the
+        chat has once it is."""
+        agent_manager = get_state().agent_manager
+        with agent_manager.restarting_for_interrupt(ChatId(chat_id)) as switch:
+            if switch is not None:
+                raise RestartRefusedError(_converging_response(switch))
+            agent_info = _find_active_agent(chat_id)
+            if agent_info is None:
+                raise AgentRestartError(f"Chat '{chat_id}' has no agent to restart")
+            watcher, restart_process, settle_activity = _interrupt_capabilities(agent_info)
+            with agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
+                return restart_drain(agent_info, watcher, restart_process, settle_activity)
 
     def send(self, chat_id: str, text: str) -> None:
         message_id = uuid4().hex

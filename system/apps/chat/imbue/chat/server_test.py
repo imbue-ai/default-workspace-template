@@ -110,6 +110,7 @@ from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import write_first_run_tree
+from imbue.chat.harnesses.claude.activity import CLAUDE_STARTUP_READY_MARKER
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
 from imbue.chat.harnesses.codex.ledger import ShoulderTapResult
@@ -1918,6 +1919,7 @@ def test_the_cloud_connections_bridge_sends_through_the_ordinary_send_path(
 
 def test_the_cloud_connections_bridge_restarts_the_agent_and_hands_back_what_was_queued(client: FlaskClient) -> None:
     agent_info = _agent_info()
+    seed_agent_state(state_of(client.application).agent_manager, agent_info.id, name=agent_info.name)
     fake_watcher = _fake_queue_watcher("queued text")
     bridge = state_of(client.application).cloud_connections_bridge
     assert bridge is not None
@@ -1929,7 +1931,7 @@ def test_the_cloud_connections_bridge_restarts_the_agent_and_hands_back_what_was
         client.application.app_context(),
     ):
         assert bridge.refuse_restart(agent_info.id, agent_info) is None
-        block = bridge.restart(agent_info.id, agent_info)
+        block = bridge.restart(agent_info.id)
 
     assert block == "queued text"
     assert mock_run.call_args.kwargs["command"] == ["mngr", "start", agent_info.id, "--restart", "--no-resume"]
@@ -9639,13 +9641,13 @@ class _KeyedIdleChat(FrozenModel):
 
 
 def _keyed_idle_chat(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr_binary: str, account_id: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr_binary: str, account_id: str, **build_arguments: Any
 ) -> _KeyedIdleChat:
     chat_id = ChatId(f"agent-{uuid4().hex}")
     store = _store_pointing_at(chat_id)
     records = InMemoryChatRecordStore()
     client, manager, _store = _recurrence_client(
-        tmp_path, monkeypatch, mngr_binary, store=store, chat_record_store=records
+        tmp_path, monkeypatch, mngr_binary, store=store, chat_record_store=records, **build_arguments
     )
     seed_agent_state(manager, chat_id, name="Morning-digest", state="WAITING", labels={"account": account_id})
     return _KeyedIdleChat(client=client, manager=manager, store=store, records=records, chat_id=chat_id)
@@ -9696,6 +9698,56 @@ def test_a_recurrence_call_while_an_interrupt_restarts_the_chats_agent_is_refuse
     assert chat.records.read(chat.chat_id) is None
     assert mngr.lines() == []
     assert interrupt_statuses == [200]
+
+
+def test_a_recurrence_call_while_taking_the_cloud_connections_offer_restarts_the_chats_agent_is_refused_converging(
+    signed_in_account: str, messenger: RecordingMngrMessenger, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Taking a card's offer of the account's cloud connections restarts the chat's agent, and that restart and a
+    recurrence exclude each other as an interrupt's does. A call let through would end at the refused create."""
+    monkeypatch.delenv("LATCHKEY_GATEWAY", raising=False)
+    mngr = write_scripted_mngr_binary(tmp_path)
+    mngr.refuse("create", "create ")
+    chat = _keyed_idle_chat(tmp_path, monkeypatch, mngr.binary, signed_in_account, messenger=messenger)
+    host_dir = get_host_dir()
+    (host_dir / "env").write_text("ENABLE_CLAUDEAI_MCP_SERVERS=false\n")
+    state_dir = agent_state_dir(host_dir, chat.chat_id)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "env").write_text(f"MNGR_HOST_DIR={host_dir}\n")
+    (state_dir / CLAUDE_STARTUP_READY_MARKER.filename).touch()
+    restart_begun = threading.Event()
+    restart_may_end = threading.Event()
+
+    def held_restart(**_kwargs: Any) -> FinishedProcess:
+        restart_begun.set()
+        restart_may_end.wait(timeout=10)
+        return _restart_ok()
+
+    enable_statuses: list[int] = []
+    enabler = ObservableThread(
+        target=lambda: enable_statuses.append(
+            chat.client.application.test_client()
+            .post(f"/api/chats/{chat.chat_id}/cloud-connections/enable", json={"request_id": "req-7"})
+            .status_code
+        ),
+        name="enabler",
+    )
+    pointer_file_before = chat.store.read()
+    with patch("imbue.chat.server.run_local_command_modern_version", side_effect=held_restart):
+        enabler.start()
+        try:
+            assert restart_begun.wait(timeout=10)
+            response = chat.client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+        finally:
+            restart_may_end.set()
+            enabler.join(timeout=10)
+            chat.manager.stop()
+
+    answer = response.get_json()
+    assert (response.status_code, answer.get("outcome"), answer.get("reason")) == (409, "refused", "converging")
+    assert chat.store.read() == pointer_file_before
+    assert mngr.lines() == []
+    assert enable_statuses == [200]
 
 
 @pytest.mark.parametrize(
