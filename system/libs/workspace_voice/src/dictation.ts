@@ -186,6 +186,8 @@ export function createDictation(
   let lastFrameAt = 0;
   let preRoll: Float32Array[] = [];
   let channel: DictationChannel | null = null;
+  // A failure the detector reported while dictation was still starting, acted on once it is listening.
+  let failureWhileStarting: { error: unknown } | null = null;
 
   const setState = (next: DictationState): void => {
     if (state === next) return;
@@ -322,11 +324,21 @@ export function createDictation(
 
   /** The detector stopped hearing: finish the words already heard, then say why dictation stopped. */
   const detectorFailed = (error: unknown): void => {
+    if (state === "starting") {
+      failureWhileStarting = { error };
+      return;
+    }
     if (state !== "listening") return;
     const run = runId;
     void stop().then(() => {
       if (runId === run) events.onProblem(describeDetectorFailure(error));
     });
+  };
+
+  const takeFailureWhileStarting = (): { error: unknown } | null => {
+    const taken = failureWhileStarting;
+    failureWhileStarting = null;
+    return taken;
   };
 
   const fail = (problem: DictationProblem): void => {
@@ -340,6 +352,7 @@ export function createDictation(
     events.onProblem(null);
     runId += 1;
     const run = runId;
+    failureWhileStarting = null;
     setState("starting");
     try {
       const created = await deps.createDetector({
@@ -376,6 +389,8 @@ export function createDictation(
     lastFrameAt = 0;
     preRoll = [];
     setState("listening");
+    const failure = takeFailureWhileStarting();
+    if (failure !== null) detectorFailed(failure.error);
   };
 
   const stop = async (): Promise<void> => {

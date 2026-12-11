@@ -326,6 +326,22 @@ describe("dictation", () => {
     );
   });
 
+  it("stops and says why when the detector can no longer score frames while dictation is still starting", async () => {
+    const { events, dictation, detector } = harness();
+    const release = holdMicrophone();
+    const starting = dictation.start();
+    await settled();
+    detector().options.onFailure(new Error("The voice detector is not open"));
+    release();
+    await starting;
+    await settled();
+    expect(detector().release).toHaveBeenCalledTimes(1);
+    expect(events.states).toEqual(["starting", "listening", "stopping", "idle"]);
+    expect(events.problems[events.problems.length - 1]).toEqual(
+      describeDetectorFailure(new Error("The voice detector is not open")),
+    );
+  });
+
   it("cancels: drops the words that are not final and keeps the microphone off", async () => {
     const { client, events, dictation, detector, speak } = harness();
     await dictation.start();
