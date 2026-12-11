@@ -661,6 +661,8 @@ def start_update_command() -> None:
         started = start_workspace_update(LIVE_CRON_DIRECTORY, PROC_ROOT)
     except CaretakerError as e:
         _fail(str(e))
+    except OSError as e:
+        _fail(f"The workspace's update could not be started: {e}")
     click.echo(json.dumps(started.model_dump(mode="json"), indent=2))
     attempt_outcome = (started.attempt or {}).get("outcome")
     if started.outcome != OUTCOME_STARTING or attempt_outcome != OUTCOME_CREATED:
