@@ -24,7 +24,8 @@ dependencies = [
     "routines",
     # supervisord's control socket and log directory, which the survey reads.
     "supervisord-client",
-    # Quiet hours: the hours an update may start in, which the nightly check shares.
+    # Quiet hours, which the nightly check shares with updates; the update the check waits out, read as the
+    # shell's update routes read it; and the start `caretaker start-update` makes.
     "workspace-update-control",
     # The chat window the check puts on screen the night the Caretaker asks something.
     "workspace-layout",
