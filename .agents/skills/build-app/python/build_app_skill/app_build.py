@@ -132,7 +132,7 @@ _CONTRACT_POLL_SECONDS: Final[float] = 0.5
 # The wait for a report is made in slices, between which it finds out that its worker was replaced or its build
 # stopped. A slice is long enough for the launcher to see a worker go idle, and the slices together are as long
 # as the launcher's own wait.
-_AWAIT_SLICE: Final[str] = "30s"
+_AWAIT_SLICE_SECONDS: Final[int] = 30
 _AWAIT_SLICES: Final[int] = 60
 # How soon after it lands the worker's report is handed over: the user is waiting on `done`.
 _REPORT_CHECK_INTERVAL: Final[str] = "1s"
@@ -239,10 +239,8 @@ class Runner:
     ) -> int | None:
         """Block on the worker's next report and print it, as ``create_worker.py await`` does; None once
         ``is_still_wanted`` says nothing waits on this worker any more."""
-        code = create_worker.AWAIT_TIMEOUT_RC
-        said = io.StringIO()
         for _ in range(_AWAIT_SLICES):
-            # What a slice says when it times out is said once, by the last one.
+            # A slice's own timeout notice names the slice, not the whole wait, so it is never passed on.
             said = io.StringIO()
             with contextlib.redirect_stderr(said):
                 code = create_worker.main(
@@ -253,17 +251,23 @@ class Runner:
                         "--task-file",
                         str(task_file),
                         "--timeout",
-                        _AWAIT_SLICE,
+                        f"{_AWAIT_SLICE_SECONDS}s",
                         "--report-check-interval",
                         _REPORT_CHECK_INTERVAL,
                     ]
                 )
             if code != create_worker.AWAIT_TIMEOUT_RC:
-                break
+                sys.stderr.write(said.getvalue())
+                return code
             if not is_still_wanted():
                 return None
-        sys.stderr.write(said.getvalue())
-        return code
+        sys.stderr.write(
+            f"app build: no report from {name} in "
+            f"{_AWAIT_SLICES * _AWAIT_SLICE_SECONDS // 60} minutes; the worker may "
+            "still be alive -- diagnose liveness per lead-proxy/liveness.md before "
+            "invoking the failure flow.\n"
+        )
+        return create_worker.AWAIT_TIMEOUT_RC
 
     def send_to_worker(self, task_file: Path, message: str) -> int:
         return create_worker.reply(task_file, message, None)
