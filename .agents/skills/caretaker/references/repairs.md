@@ -77,6 +77,9 @@ they do:
   user's answer in its own chat. Say what it is asking, from its hold detail
   or the verdict's.
 - `update:schedule`, `NEEDS_SIGN_IN`: no AI account is signed in.
+- `update:schedule` or `update:start`, `CHAT_BUSY`: someone was talking in
+  the Updates chat, so the update could not start there. Never interrupt that
+  chat: say the update starts once it is free.
 
 Otherwise find the cause and fix what is the workspace's own:
 
@@ -97,6 +100,11 @@ Otherwise find the cause and fix what is the workspace's own:
   (`DISPATCH_FAILED`), `update:run` (`STALLED`): the update's chat was never
   made or went away. The detail says why; a chat app that is down is repaired
   as a service is.
+- `update:start`, `ALREADY_RUNNING` or `NO_ANSWER`: another start was already
+  on its way, or this one got no answer, so the update may have started
+  anyway. A run in `run.json` that began after the attempt in
+  `last-start.json` means it did: record the problem `resolved`. Otherwise
+  start it again as below; after `NO_ANSWER` the next start repeats the call.
 - `update:run`, `STUCK`, `REFUSED` or `NEEDS_RECREATION`: the run ended
   without updating. Read its verdict detail and its chat for the cause.
 - `update:channel`: the workspace has not read which version is current for a
