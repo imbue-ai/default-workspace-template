@@ -1241,7 +1241,8 @@ export function App(): m.Component<AppAttrs> {
       picker.remove();
       if (files.length === 0) return;
       void drafted
-        .then(() => pages?.attachFiles(target.window.id, files) ?? false)
+        // With no draft landed there is no request for the picture to join.
+        .then((isDrafted) => (isDrafted ? (pages?.attachFiles(target.window.id, files) ?? false) : false))
         .then((isAttached) => {
           if (!isAttached) current.toasts.show(WALLPAPER_NOT_ATTACHED_NOTICE);
           pages?.focusPage(target.window.id);
@@ -1259,10 +1260,16 @@ export function App(): m.Component<AppAttrs> {
       wallpapers,
       // The desktop shows the pick at once, for this viewer, while the shell takes it; a refusal puts its own back.
       onPick: async (wallpaper) => {
+        // A pick made while an earlier one is still on its way is weighed against that one, which the desktop
+        // will have by the time this one is taken.
+        const standing =
+          wallpaperPreview !== null && wallpaperPreview.desktopId === desktop.id
+            ? wallpaperPreview.wallpaper
+            : desktop.wallpaper;
         const preview = { desktopId: desktop.id, wallpaper };
         wallpaperPreview = preview;
         try {
-          if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
+          if (!isSameWallpaper(wallpaper, standing)) await current.setDesktopWallpaper(desktop.id, wallpaper);
         } finally {
           if (wallpaperPreview === preview) wallpaperPreview = null;
         }
@@ -1662,12 +1669,20 @@ export function App(): m.Component<AppAttrs> {
                 backdropArea = created.dom as HTMLElement;
                 observeBackdropSize(current, backdropArea);
                 checkedWallpaper = backdropArea.style.backgroundImage;
+                wallpaperWatch?.stop();
                 wallpaperWatch = watchWallpaper(backdropArea);
                 // The window roots are rendered and re-rendered under here, so the travel is bound
                 // once to the backdrop the events bubble to rather than per window.
                 backdropArea.addEventListener("transitionrun", onWindowTravelStart);
                 backdropArea.addEventListener("transitionend", onWindowTravelEnd);
                 backdropArea.addEventListener("transitioncancel", onWindowTravelEnd);
+              },
+              // The phone layout takes this area away: a watch left on it would read an element off the page.
+              onremove: (removed: m.VnodeDOM) => {
+                if (backdropArea !== removed.dom) return;
+                wallpaperWatch?.stop();
+                wallpaperWatch = null;
+                backdropArea = null;
               },
             },
             [

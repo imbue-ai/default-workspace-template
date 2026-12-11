@@ -6,7 +6,8 @@
  * The reading is taken from what the wallpaper's element actually paints (its computed images over its colour), so a
  * chosen wallpaper, the default one, a theme's, and the workspace colour's are all read the same way. It is taken
  * when the element's painting changes, never on a drag or a resize, and the last one is remembered so a reload wears
- * it at once.
+ * it at once. A remembered reading is only the first paint: the picture is read again once per load, since a file
+ * replaced under the same name paints the same address.
  */
 
 import {
@@ -23,8 +24,8 @@ export const WALLPAPER_INK_ATTRIBUTE = "data-wallpaper-ink";
 export const WALLPAPER_CAST_ATTRIBUTE = "data-wallpaper-cast";
 
 const REMEMBERED_KEY = "si.wallpaperReading";
-/** A computed colour with no opacity, however its channels are written. */
-const CLEAR_COLOR_PATTERN = /[,/]\s*0\)$/;
+/** A computed colour with no opacity: a zero in the alpha place, which an opaque colour's last channel is not. */
+const CLEAR_COLOR_PATTERN = /^rgba\(.*,\s*0\)$|\/\s*0\)$/;
 const URL_PATTERN = /url\((?:"([^"]*)"|'([^']*)'|([^)]*))\)/g;
 
 interface Remembered {
@@ -105,11 +106,16 @@ function read(image: HTMLImageElement | null, color: string): WallpaperReading |
   }
 }
 
+/** Whether a computed colour paints nothing. */
+export function isClearColor(color: string): boolean {
+  return color === "transparent" || CLEAR_COLOR_PATTERN.test(color);
+}
+
 /** The colour that shows where the element's images do not cover: its own, or the nearest one painted behind it. */
 function colorBehind(element: HTMLElement): string {
   for (let current: HTMLElement | null = element; current !== null; current = current.parentElement) {
     const color = getComputedStyle(current).backgroundColor;
-    if (color !== "transparent" && !CLEAR_COLOR_PATTERN.test(color)) return color;
+    if (!isClearColor(color)) return color;
   }
   return "transparent";
 }
@@ -128,8 +134,10 @@ export interface WallpaperWatch {
 export function watchWallpaper(area: HTMLElement, root: HTMLElement = document.documentElement): WallpaperWatch {
   let painting: string | null = null;
   let turn = 0;
+  let isStopped = false;
 
   function check(): void {
+    if (isStopped) return;
     const style = getComputedStyle(area);
     const color = colorBehind(area);
     const next = `${style.backgroundImage} over ${color}`;
@@ -137,13 +145,17 @@ export function watchWallpaper(area: HTMLElement, root: HTMLElement = document.d
     painting = next;
     const mine = ++turn;
     const kept = remembered();
-    if (kept !== null && kept.painting === next) {
-      wear(root, kept.reading);
+    if (kept !== null && kept.painting === next) wear(root, kept.reading);
+    const urls = imageUrlsOf(style.backgroundImage);
+    // A painting with no picture in it that is not a plain colour is a gradient, which cannot be drawn to read.
+    if (urls.length === 0 && style.backgroundImage !== "none") {
+      wear(root, DEFAULT_WALLPAPER_READING);
       return;
     }
-    void firstLoaded(imageUrlsOf(style.backgroundImage)).then((image) => {
-      if (mine !== turn) return;
-      const reading = read(image, color);
+    void firstLoaded(urls).then((image) => {
+      if (mine !== turn || isStopped) return;
+      // A picture that did not load is not what the wallpaper looks like: its reading is not kept.
+      const reading = image === null && urls.length > 0 ? null : read(image, color);
       wear(root, reading ?? DEFAULT_WALLPAPER_READING);
       if (reading !== null) remember({ painting: next, reading });
     });
@@ -160,6 +172,9 @@ export function watchWallpaper(area: HTMLElement, root: HTMLElement = document.d
   check();
   return {
     check,
-    stop: () => document.removeEventListener("load", onLoad, true),
+    stop: () => {
+      isStopped = true;
+      document.removeEventListener("load", onLoad, true);
+    },
   };
 }

@@ -138,6 +138,7 @@ function shortcutContent(
  *  nothing. The lines are read on screen, where a lifted icon is drawn larger, and taken back to the box's
  *  own scale. */
 export function hugWrappedLines(box: HTMLElement): void {
+  redrawOnceFontsLoad();
   const room = box.parentElement?.clientWidth ?? 0;
   const measured = `${box.textContent}|${room}|${document.fonts?.status ?? ""}`;
   if (box.dataset.hugged === measured) return;
@@ -153,6 +154,19 @@ export function hugWrappedLines(box: HTMLElement): void {
   const style = getComputedStyle(box);
   const sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
   box.style.width = `${Math.ceil(widest + sides)}px`;
+}
+
+let isAwaitingFonts = false;
+
+/** A name measured in a stand-in font wraps differently in its own: nothing redraws when the font arrives, so one
+ *  redraw is asked for then, and the names measure again under the new set of fonts. */
+function redrawOnceFontsLoad(): void {
+  if (isAwaitingFonts || document.fonts?.status !== "loading") return;
+  isAwaitingFonts = true;
+  void document.fonts.ready.then(() => {
+    isAwaitingFonts = false;
+    m.redraw();
+  });
 }
 
 /** The hover text a shortcut owes: why it is faint, or nothing when it is ready. */
