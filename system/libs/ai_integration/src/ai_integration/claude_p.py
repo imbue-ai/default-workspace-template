@@ -1,8 +1,5 @@
 """The ``claude -p`` runner behind ``ai_integration.ai`` on an Anthropic sign-in.
 
-``use_ai_integration_skill.claude_p`` re-exports its runner, credential and error names for code in
-the root environment, so those change only by addition.
-
 It is the **keyless** path for an AI-driven service: with an ``ANTHROPIC_API_KEY``,
 ``ai_integration.ai.complete()`` calls litellm with it. With no key, ``claude -p``
 runs on the Claude plan the account is signed in with, and draws on that plan's usage limits.

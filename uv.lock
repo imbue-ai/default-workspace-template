@@ -75,7 +75,6 @@ members = [
     "tk-command-parsing",
     "update-app-skill",
     "update-self-skill",
-    "use-ai-integration-skill",
     "workspace-backup-setup",
     "workspace-backups",
     "workspace-initial-data",
@@ -4839,17 +4838,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/d4/6a/229b3fca37e146bc4
 wheels = [
     { url = "https://files.pythonhosted.org/packages/14/b4/55e951958017b6c6fc5f703dea6d27ec1af4a9714171aadfd83547e001be/urwid-4.0.8-py3-none-any.whl", hash = "sha256:0941d6a4c3c470f7c2ace709e2d62f32f02218076fbe695afa2fb230b0b91441", size = 305959, upload-time = "2026-07-26T11:28:52.709Z" },
 ]
-
-[[package]]
-name = "use-ai-integration-skill"
-version = "0.1.0"
-source = { editable = ".agents/skills/use-ai-integration/python" }
-dependencies = [
-    { name = "ai-integration" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "ai-integration", editable = "system/libs/ai_integration" }]
 
 [[package]]
 name = "watchdog"

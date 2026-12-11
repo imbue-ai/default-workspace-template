@@ -21,12 +21,10 @@ Importing `ai_integration.ai` loads pydantic, imbue-common's model base and the 
 - **A skill** adds `"ai-integration"` to the dependencies in its `python/pyproject.toml`.
 - **Code in the root environment** (a skill's script, a routine) imports it directly.
 
-`use_ai_integration_skill.claude_p` re-exports `ai_integration.claude_p`'s runner, credential and error names (`claude_p_completion`, `claude_p_task`, `read_workspace_ai_credentials`, `ClaudeCLIError` and the rest), for code in the root environment that imports them from the skill's package.
-
 ## Its API only grows
 
 Apps the template never sees, published from one workspace and installed in another, call this library at whatever version their workspace has, and a path dependency carries no version to hold a range of.
-So the public names of `ai_integration.ai`, `ai_integration.data_types` and `ai_integration.errors`, and the names the skill re-exports from `ai_integration.claude_p`, change only by addition: no name, parameter or field is removed or renamed, and a new parameter or field has a default.
+So the public names of `ai_integration.ai`, `ai_integration.data_types` and `ai_integration.errors` change only by addition: no name, parameter or field is removed or renamed, and a new parameter or field has a default.
 `api_surface_test.py` holds the surface as it was frozen and fails on a change that would break a caller, and on a public name added to the three modules without being frozen.
 
 ## The account index

@@ -120,8 +120,7 @@ folder: [references/providers.md](references/providers.md).
   workspace.
 
 New code imports the library rather than copying `claude_p.py`; existing
-copies keep working, and so does code that imports
-`use_ai_integration_skill.claude_p`, which re-exports the library's names.
+copies keep working.
 
 ## Scenario 1: one-shot completion
 

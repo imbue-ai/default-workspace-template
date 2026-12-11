@@ -1,4 +1,4 @@
-"""The public API of ``ai_integration.ai``, ``data_types`` and ``errors``, and the ``claude_p`` names the skill re-exports, keep everything they were frozen with."""
+"""The public API of ``ai_integration.ai``, ``data_types`` and ``errors`` keeps everything it was frozen with."""
 
 import enum
 import inspect
@@ -9,7 +9,6 @@ from typing import Final, NamedTuple
 import pytest
 
 import ai_integration.ai
-import ai_integration.claude_p
 import ai_integration.data_types
 import ai_integration.errors
 
@@ -31,7 +30,7 @@ def _p(name: str, kind: str, has_default: bool = False) -> _Parameter:
     return _Parameter(name, kind, has_default)
 
 
-# Modules whose public functions and classes are all frozen; ai_integration.claude_p freezes only the names the skill re-exports.
+# Modules whose public functions and classes are all frozen.
 _FULLY_FROZEN_MODULES: Final = (
     ai_integration.ai,
     ai_integration.data_types,
@@ -95,56 +94,6 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
             _p("raw", _KEYWORD),
         ),
     },
-    ai_integration.claude_p: {
-        "claude_p_completion": (
-            _p("prompt", _POSITIONAL),
-            _p("system", _KEYWORD),
-            _p("model", _KEYWORD, True),
-            _p("strip_mngr_agent_vars", _KEYWORD, True),
-            _p("account_dir", _KEYWORD, True),
-            _p("timeout_seconds", _KEYWORD, True),
-            _p("is_prompt_text_outside_argv", _KEYWORD, True),
-            _p("max_thinking_tokens", _KEYWORD, True),
-        ),
-        "claude_p_task": (
-            _p("prompt", _POSITIONAL),
-            _p("system", _KEYWORD, True),
-            _p("append_system", _KEYWORD, True),
-            _p("model", _KEYWORD, True),
-            _p("permission_mode", _KEYWORD, True),
-            _p("strip_mngr_agent_vars", _KEYWORD, True),
-            _p("account_dir", _KEYWORD, True),
-            _p("api_credentials", _KEYWORD, True),
-            _p("cwd", _KEYWORD, True),
-            _p("timeout_seconds", _KEYWORD, True),
-            _p("is_prompt_text_outside_argv", _KEYWORD, True),
-        ),
-        "read_workspace_ai_credentials": (
-            _p("snapshot_path", _POSITIONAL, True),
-            _p("account_dir", _KEYWORD, True),
-        ),
-        "write_anthropic_env_snapshot": (
-            _p("snapshot_path", _POSITIONAL, True),
-            _p("account_dir", _KEYWORD, True),
-        ),
-        "ClaudeResult": (
-            _p("text", _POSITIONAL),
-            _p("cost_usd", _POSITIONAL),
-            _p("usage", _POSITIONAL),
-            _p("raw", _POSITIONAL),
-        ),
-        "Usage": (
-            _p("input_tokens", _POSITIONAL),
-            _p("output_tokens", _POSITIONAL),
-            _p("cache_read_tokens", _POSITIONAL, True),
-            _p("cache_write_tokens", _POSITIONAL, True),
-        ),
-        "WorkspaceAICredentials": (
-            _p("api_key", _POSITIONAL),
-            _p("base_url", _POSITIONAL),
-            _p("oauth_token", _POSITIONAL),
-        ),
-    },
 }
 
 # Each public enum's members and their values, which callers pass as strings.
@@ -173,10 +122,6 @@ _FROZEN_ERRORS: Final[Mapping[ModuleType, Mapping[str, frozenset[str]]]] = {
         "ModelRequiredError": frozenset({"AICallError"}),
         "ProviderCallError": frozenset({"AICallError"}),
         "ProviderTimeoutError": frozenset({"AICallError", "TimeoutError"}),
-    },
-    ai_integration.claude_p: {
-        "ClaudeCLIError": frozenset({"RuntimeError"}),
-        "ClaudeCLITimeoutError": frozenset({"ClaudeCLIError", "RuntimeError"}),
     },
 }
 
