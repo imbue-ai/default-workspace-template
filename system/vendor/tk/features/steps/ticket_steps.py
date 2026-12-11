@@ -341,6 +341,17 @@ def step_run_command_as_agent_of_chat(context, command, agent_name, chat_id, rec
     run_with_identity(context, command, identity)
 
 
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" on the created ticket as agent "(?P<agent_name>[^"]+)" of chat "(?P<chat_id>[^"]+)" in recurrence "(?P<recurrence_id>[^"]*)"')
+def step_run_command_on_created_ticket_as_agent_of_chat(context, command, agent_name, chat_id, recurrence_id):
+    """Run a command on the most recently created ticket, its id put right after the subcommand (so
+    ``ticket close 'Done.'`` closes it with that summary), as an agent of the chat ``chat_id`` in the
+    recurrence ``recurrence_id``."""
+    words = command.split(' ', 2)
+    step_run_command_as_agent_of_chat(
+        context, ' '.join([*words[:2], context.last_created_id, *words[2:]]), agent_name, chat_id, recurrence_id
+    )
+
+
 @when(r'I run the shell command "(?P<command>(?:[^"\\]|\\.)+)" as chat "(?P<chat_id>[^"]+)" on agent "(?P<agent_name>[^"]+)"')
 def step_run_shell_command_as_chat(context, command, chat_id, agent_name):
     """Run a whole shell command line, as an agent running a chat."""

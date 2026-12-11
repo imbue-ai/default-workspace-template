@@ -252,13 +252,22 @@ Feature: Step records (turn-bound progress markers)
     Then the command should succeed
     And ticket "tt-step-mine" should have field "status" with value "closed"
 
-  Scenario: An agent of a recurrence starts and closes the recurrence's own step
-    Given a step record exists with ID "tt-step-run" and title "Gather the news" created by "recurrence-agent-r2"
-    When I run "ticket start tt-step-run" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+  Scenario: An agent of a recurrence starts and closes a step it made
+    When I run "ticket create 'Gather the news' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
     Then the command should succeed
-    When I run "ticket close tt-step-run 'Gathered it.'" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    When I run "ticket start" on the created ticket as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
     Then the command should succeed
-    And ticket "tt-step-run" should have field "status" with value "closed"
+    When I run "ticket close 'Gathered it.'" on the created ticket as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the created ticket should have field "status" with value "closed"
+
+  Scenario: An agent of another recurrence of the chat cannot change the recurrence's step
+    When I run "ticket create 'Gather the news' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r1"
+    Then the command should succeed
+    When I run "ticket start" on the created ticket as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should fail
+    And the output should contain "belongs to 'recurrence-agent-r1'"
+    And the created ticket should have field "status" with value "open"
 
   Scenario: A step with no recorded creator can be started by any agent
     Given a step record exists with ID "tt-step-anon" and title "Unstamped step"
