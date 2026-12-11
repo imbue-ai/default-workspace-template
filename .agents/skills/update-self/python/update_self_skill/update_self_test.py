@@ -8620,24 +8620,28 @@ def _restart_stops_runner(
     return runner
 
 
+# supervisorctl names a program in a [group:...] by ``<group>:<program>``.
 _STATUS_BEFORE_RESTART = (
     "vote                             RUNNING   pid 811, uptime 3 days, 2:01:13\n"
-    "screen-xorg                      RUNNING   pid 812, uptime 0:10:00\n"
+    "jobs:poller                      RUNNING   pid 814, uptime 3 days, 2:01:13\n"
+    "screen-stack:screen-xorg         RUNNING   pid 812, uptime 0:10:00\n"
     "nightly                          RUNNING   pid 813, uptime 3 days, 2:01:13\n"
     "idle                             STOPPED   Dec 10 09:00 AM\n"
 )
 _STATUS_AFTER_RESTART = (
     "vote                             STOPPED   Not started\n"
-    "screen-xorg                      STOPPED   Not started\n"
+    "jobs:poller                      STOPPED   Not started\n"
+    "screen-stack:screen-xorg         STOPPED   Not started\n"
     "nightly                          RUNNING   pid 905, uptime 0:00:40\n"
     "idle                             STOPPED   Not started\n"
 )
 
 
 def _write_programs_a_restart_leaves_stopped(repo_root: Path) -> None:
-    """A hand-started program, one the Screen starts on demand, one supervisord starts at
-    boot, and one that was never running."""
+    """Two hand-started programs (one in a group), one the Screen starts on demand, one
+    supervisord starts at boot, and one that was never running."""
     _write_program(repo_root, "vote", autostart=False)
+    _write_program(repo_root, "poller", autostart=False)
     _write_program(repo_root, "screen-xorg", autostart=False)
     _write_program(repo_root, "nightly", autostart=True)
     _write_program(repo_root, "idle", autostart=False)
@@ -8670,10 +8674,11 @@ def test_an_apply_starts_again_a_program_the_restart_left_stopped(
     assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
 
     assert runner.argvs_starting("supervisorctl", "start") == [
-        ["supervisorctl", "start", "vote"]
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
     ]
-    assert is_marker_present_at_start == [False]
-    assert "started vote again" in capsys.readouterr().err
+    assert is_marker_present_at_start == [False, False]
+    assert "started jobs:poller, vote again" in capsys.readouterr().err
 
 
 def test_an_apply_names_a_program_it_could_not_start_again_and_still_lands(
@@ -8703,14 +8708,20 @@ def test_recover_starts_again_what_the_interrupted_apply_found_running(
     _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
     marker = update_apply_contract.read_marker(apply_repo)
     assert marker is not None
-    marker.programs_started_before_restart = ["nightly", "screen-xorg", "vote"]
+    marker.programs_started_before_restart = [
+        "jobs:poller",
+        "nightly",
+        "screen-stack:screen-xorg",
+        "vote",
+    ]
     update_apply_contract.write_marker(marker, apply_repo, now=lambda: 1000.0)
     runner = _restart_stops_runner(apply_repo, "", _STATUS_AFTER_RESTART)
 
     assert _recover(runner, _FakeHttp(_all_healthy), apply_repo) == 0
 
     assert runner.argvs_starting("supervisorctl", "start") == [
-        ["supervisorctl", "start", "vote"]
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
     ]
 
 

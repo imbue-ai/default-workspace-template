@@ -106,9 +106,13 @@ def restore_stopped_programs(
     """Start again each program of ``started_before`` the restart left stopped and
     nothing else will start. Never raises: the workspace has already settled healthy,
     and a program that does not come back is reported, not a reason to roll back."""
-    candidates = (
-        set(started_before) & read_programs_not_started_at_boot(repo_root)
-    ) - read_on_demand_programs(repo_root)
+    restorable = read_programs_not_started_at_boot(repo_root) - read_on_demand_programs(
+        repo_root
+    )
+    # Status names a program in a ``[group:...]`` ``<group>:<program>``; start takes that name too.
+    candidates = {
+        name for name in started_before if name.rpartition(":")[2] in restorable
+    }
     if not candidates:
         return ProgramRestore(started=(), problems=())
     started_now = read_started_programs(repo_root, runner)
