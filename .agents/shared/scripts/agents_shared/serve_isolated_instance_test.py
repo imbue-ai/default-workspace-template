@@ -2316,8 +2316,52 @@ def test_reframing_with_nothing_changed_reboots_a_wrapper_that_is_not_serving(
     )
 
     assert code == 0
+    assert wrapper_pid not in runner.alive_pids
     assert len(spawner.detached_spawns) == 2
     assert _wrapper_arg(spawner.detached_spawns[1], "--port") == first_port
+
+
+def test_reframing_reboots_a_live_wrapper_whose_state_predates_its_recorded_argv(
+    tmp_path: Path,
+) -> None:
+    """A frame left up across the update that began recording the argv cannot be
+    told unchanged, so it is booted again where it was."""
+    runner = _SigtermProofRunner()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+    state_path = mod._state_path(tmp_path, _FRAME_NAME)
+    state = json.loads(state_path.read_text())
+    del state[mod.WRAPPER_ARGS_STATE_KEY]
+    state_path.write_text(json.dumps(state))
+
+    code = _frame(tmp_path, runner=runner, spawner=spawner)
+
+    assert code == 0
+    assert runner.killed_pgroup(wrapper_pid)
+    first_argv, second_argv = spawner.detached_spawns
+    assert _wrapper_arg(second_argv, "--port") == _wrapper_arg(first_argv, "--port")
+
+
+def test_reframing_boots_a_new_wrapper_when_its_pid_is_another_process_now(
+    tmp_path: Path,
+) -> None:
+    """After a restart the recorded pid can be an unrelated live process: it is left
+    alone, and a wrapper is booted in its place."""
+    runner = _RecordingRunner()
+    spawner = _FakeSpawner()
+    runner.start_times[spawner.detached_pid] = "before the restart"
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [old_pid] = spawner.detached_pids
+    runner.alive_pids.add(old_pid)
+    runner.start_times[old_pid] = "after the restart"
+
+    code = _frame(tmp_path, runner=runner, spawner=spawner)
+
+    assert code == 0
+    assert not runner.killed_pgroup(old_pid)
+    assert len(spawner.detached_spawns) == 2
 
 
 def test_reframing_under_another_service_name_reboots_a_live_wrapper(
