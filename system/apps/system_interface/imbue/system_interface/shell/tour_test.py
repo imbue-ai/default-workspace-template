@@ -87,6 +87,16 @@ def test_every_position_an_older_record_holds_resumes_at_a_card_the_page_has(tmp
     assert resumed_card_ids <= card_ids, resumed_card_ids - card_ids
 
 
+def test_a_finished_record_written_before_the_resume_card_reads_as_finished_in_a_new_workspace(tmp_path: Path) -> None:
+    (tmp_path / OFFER_TOUR_FILENAME).touch()
+    store = TourStore(state_directory=tmp_path)
+    (tmp_path / TOUR_FILENAME).write_text(
+        json.dumps({"version": 1, "is_seen": True, "resume_index": None, "is_finished": True})
+    )
+
+    assert store.read() == TourProgress(is_seen=True, resume_card_id=None, is_finished=True)
+
+
 def test_a_record_that_names_its_card_resumes_there_whatever_position_it_also_holds(tmp_path: Path) -> None:
     store = TourStore(state_directory=tmp_path)
     (tmp_path / TOUR_FILENAME).write_text(
