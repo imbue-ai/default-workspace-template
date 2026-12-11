@@ -630,6 +630,20 @@ def test_a_spent_plan_is_a_usage_limit_not_an_auth_failure() -> None:
     assert failure["is_provider_fault"] is False
 
 
+def test_a_tag_with_fields_leaves_the_kind_to_the_prose() -> None:
+    """codex writes a variant with fields as a one-key object, which names no kind of its own."""
+    events = parse_lines(
+        _task_complete(
+            {
+                "message": "You've hit your usage limit. Try again at 5:00 PM.",
+                "codex_error_info": {"response_stream_disconnected": {"http_status_code": 429}},
+            }
+        ),
+        {},
+    )
+    assert (events[0]["is_api_error"], events[0]["api_error_kind"]) == (True, "usage_limit")
+
+
 def test_a_credential_codex_could_not_refresh_is_an_auth_failure() -> None:
     """The error a real codex rollout recorded when its sign-in could not be refreshed. The
     wording matches nothing in the auth vocabulary; the tag says it, and the turn's marker
