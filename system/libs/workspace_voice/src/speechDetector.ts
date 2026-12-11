@@ -104,7 +104,13 @@ export async function createSpeechDetector(
   deps: SpeechDetectorDeps = defaultSpeechDetectorDeps(),
 ): Promise<SpeechDetector> {
   const connection = await options.scorer.openDetector();
-  const audioContext = deps.createAudioContext();
+  let audioContext: AudioContext;
+  try {
+    audioContext = deps.createAudioContext();
+  } catch (error) {
+    connection.close();
+    throw error;
+  }
   let stream: MediaStream | null = null;
   let disconnect: (() => void) | null = null;
   let isReleased = false;

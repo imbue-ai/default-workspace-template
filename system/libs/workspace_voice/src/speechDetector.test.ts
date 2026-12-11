@@ -20,7 +20,7 @@ function frameOf(probability: number): Float32Array {
   return frame;
 }
 
-function harness(options: { contextState?: AudioContextState; openError?: Error } = {}) {
+function harness(options: { contextState?: AudioContextState; openError?: Error; contextError?: Error } = {}) {
   const contexts: FakeAudioContext[] = [];
   const track = { stop: vi.fn() };
   const stream = { getTracks: () => [track] } as unknown as MediaStream;
@@ -37,6 +37,7 @@ function harness(options: { contextState?: AudioContextState; openError?: Error 
   });
   const deps: SpeechDetectorDeps = {
     createAudioContext: () => {
+      if (options.contextError !== undefined) throw options.contextError;
       const context = new FakeAudioContext();
       context.state = options.contextState ?? "running";
       contexts.push(context);
@@ -159,5 +160,11 @@ describe("createSpeechDetector", () => {
     const { deps, detectorOptions, contexts } = harness({ openError: new Error("model missing") });
     await expect(createSpeechDetector(detectorOptions, deps)).rejects.toThrow("model missing");
     expect(contexts).toEqual([]);
+  });
+
+  it("lets the worker's detector go when the audio context cannot be made", async () => {
+    const { deps, detectorOptions, connection } = harness({ contextError: new Error("no audio") });
+    await expect(createSpeechDetector(detectorOptions, deps)).rejects.toThrow("no audio");
+    expect(connection.close).toHaveBeenCalledTimes(1);
   });
 });
