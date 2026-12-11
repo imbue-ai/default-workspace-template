@@ -18,10 +18,11 @@ next registration from its manifest alone, which its program makes on every star
 ``status`` says whether a frame is up, since no app list shows a framed app.
 
 The frame records its page and chat, so ``refresh`` needs only the app's name: while a
-frame is up it boots the frame again as recorded, hides the app again, and reloads the
-mock window, which is what puts everything back after the app restarts (run it after
-every ``verify_app.py --restart``, in the same call) or the workspace reboots; with no
-frame up it reloads the app's own windows. ``up`` without ``--path`` keeps the current
+frame is up it frames the app again as recorded (booting the frame again only when it
+is not still up and answering), hides the app again, and reloads the mock window, which
+is what puts everything back after the app restarts (run it after every
+``verify_app.py --restart``, in the same call) or the workspace reboots; with no frame
+up it reloads the app's own windows. ``up`` without ``--path`` keeps the current
 page too. ``rebuilding`` keeps the mock window up but puts the workspace's avatar and
 "Rebuilding based on your feedback" in place of the sketch and its buttons, so the user
 never sees a sketch half-way through a change; ``refresh`` leaves that showing, and
@@ -342,10 +343,11 @@ def up(
 def refresh(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> int:
     """Reload what the user sees of the app: its mock frame while one is up, else its own windows.
 
-    With a frame up, the frame is booted again with its recorded page and chat and the
-    app hidden again, so this is also what puts both back after the app restarts or the
-    workspace reboots. A rebuild in progress stays on screen and its window is not
-    reloaded: the window loads the sketch again once ``up`` ends the rebuild.
+    With a frame up, the app is framed again with its recorded page and chat (the frame
+    booted again only when it is not still up and answering) and hidden again, so this
+    is also what puts both back after the app restarts or the workspace reboots. A
+    rebuild in progress stays on screen and its window is not reloaded: the window loads
+    the sketch again once ``up`` ends the rebuild.
     """
     recorded = frames.recorded(app_name, repo_root)
     if recorded is None:
