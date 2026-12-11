@@ -193,8 +193,8 @@ user said yes to, before it turned out they want an app): stop it with
 **Single source of truth.** Every surface renders `sample.json` until the
 app's own fetch output replaces it -- never a parallel re-implementation
 (heuristics, regex, a stub classifier). Where the worker's fetch departs from
-the sample's shape, it tells you as it does, and the page is wired to what it
-built.
+the sample's shape, it tells you as it does, and you change the page to what
+it built.
 
 **Surface the raw data and its source from the first version.** Per the
 preserve-and-surface principle, the first surface -- not just the real

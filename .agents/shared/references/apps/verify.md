@@ -30,6 +30,9 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
 
 # Full headless browser render and screenshot (~1.3s):
 uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker "<expected-heading-or-text>" --screenshot /tmp/app_mock.png
+
+# Render the page and fail on a script error, or a request to the app that fails, while it loads:
+uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker "<expected-heading-or-text>" --loads-cleanly
 ```
 
 - `--restart` asks supervisord to stop the program and start it again *without*
@@ -39,6 +42,10 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
   once with the last lines of `/var/log/supervisor/<name>-stderr.log`. Leave it
   out right after `scaffold_flask_lib.py --start`, which already started the
   app.
+- `--loads-cleanly` is the check for a page that gets its data from the app's
+  own routes: it waits for the page's requests to go quiet, and looks for the
+  marker in the page as rendered, where text a script draws is too. Without
+  it the marker must be in the page as the server sends it.
 - `--open` opens the window only after the checks pass, beside the chat that
   asked (`workspace-layout open <name> --beside`; with no chat on that desktop
   `--beside` changes nothing). The open waits a few seconds for a freshly
