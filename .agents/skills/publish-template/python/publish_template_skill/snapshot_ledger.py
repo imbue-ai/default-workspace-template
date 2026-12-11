@@ -10,6 +10,21 @@ from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 LEDGER_PATH = Path("docs/VERSION_HISTORY.md")
 
 
+def _starter_from_skill(root: Path, tree: str) -> bytes:
+    """Older update-self releases specify the docs ledger with a literal heredoc."""
+    skill = ".agents/skills/update-self/SKILL.md"
+    if subprocess.check_output(["git", "ls-tree", tree, "--", skill], cwd=root):
+        source = subprocess.check_output(["git", "show", f"{tree}:{skill}"], cwd=root)
+        header = b"[ -f docs/VERSION_HISTORY.md ] || cat > docs/VERSION_HISTORY.md <<'VERSION_HISTORY_EOF'\n"
+        _, found, after = source.partition(header)
+        if found:
+            starter, end, _ = after.partition(b"\nVERSION_HISTORY_EOF\n")
+            if not end:
+                raise ValueError(f"Unterminated version history starter in {skill}")
+            return starter + b"\n"
+    return VERSION_HISTORY_STARTER.encode("utf-8")
+
+
 def starter_bytes(root: Path, tree: str) -> bytes:
     """Read the snapshot's update-self starter without executing its code."""
     found = subprocess.run(
@@ -29,8 +44,7 @@ def starter_bytes(root: Path, tree: str) -> bytes:
         text=True,
     )
     if found.returncode == 1:
-        # Releases predating the ledger writer have no version-specific starter.
-        return VERSION_HISTORY_STARTER.encode("utf-8")
+        return _starter_from_skill(root, tree)
     found.check_returncode()
     (blob,) = found.stdout.splitlines()
     source = subprocess.check_output(["git", "show", blob], cwd=root)

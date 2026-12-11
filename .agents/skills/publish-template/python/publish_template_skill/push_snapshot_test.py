@@ -228,8 +228,9 @@ def test_an_update_fast_forwards_and_tags_the_new_version(publish: _Publish) -> 
     assert git(publish.remote, "rev-parse", "template/demo/v2^{commit}") == new_tip
 
 
+@pytest.mark.parametrize("writer_path", ["scripts/update_ledger.py", "SKILL.md"])
 def test_update_repairs_an_older_published_tip_without_a_ledger(
-    publish: _Publish,
+    publish: _Publish, writer_path: str
 ) -> None:
     ledger = publish.worktree / LEDGER_PATH
     starter = ledger.read_bytes().replace(
@@ -237,12 +238,20 @@ def test_update_repairs_an_older_published_tip_without_a_ledger(
     )
     assert b"this mind has adopted" in starter
     ledger.unlink()
-    writer = publish.worktree / ".agents/skills/update-self/scripts/update_ledger.py"
+    writer = publish.worktree / ".agents/skills/update-self" / writer_path
     writer.parent.mkdir(parents=True)
-    writer.write_text(
-        f"_VERSION_HISTORY_STARTER = {starter.decode()!r}\n"
-        "raise AssertionError('publishing executed snapshot code')\n"
-    )
+    if writer_path == "SKILL.md":
+        starter = starter.replace(b"Templates", b"Inspirations")
+        writer.write_bytes(
+            b"```bash\n[ -f docs/VERSION_HISTORY.md ] || cat > docs/VERSION_HISTORY.md <<'VERSION_HISTORY_EOF'\n"
+            + starter
+            + b"VERSION_HISTORY_EOF\n```\n"
+        )
+    else:
+        writer.write_text(
+            f"_VERSION_HISTORY_STARTER = {starter.decode()!r}\n"
+            "raise AssertionError('publishing executed snapshot code')\n"
+        )
     git(publish.worktree, "add", "-A")
     git(publish.worktree, "commit", "-qm", "Older template without a ledger")
     git(publish.worktree, "push", str(publish.remote), "HEAD:refs/heads/main")
