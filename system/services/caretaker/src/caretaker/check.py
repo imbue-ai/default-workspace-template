@@ -70,7 +70,7 @@ class Briefing(FrozenModel):
     reasons: tuple[WakeReason, ...] = Field(description="Why the chat was woken")
     consent: bool | None = Field(description="The user's answer so far; null until they give one")
     quiet_hours: QuietHours = Field(description="The quiet hours in force")
-    is_inside_quiet_hours: bool = Field(
+    is_harden_time: bool = Field(
         description="Whether a harden pass may start: the check ran inside quiet hours, or before ``harden_until``"
     )
     update: UpdateNight = Field(
@@ -307,7 +307,7 @@ def decide(
         reasons=tuple(reasons),
         consent=state.consent,
         quiet_hours=quiet_hours,
-        is_inside_quiet_hours=is_harden_time_now,
+        is_harden_time=is_harden_time_now,
         update=update,
         # The introduction says everything the check found; after it, only what is new.
         problems=problems if WakeReason.INTRODUCTION in reasons else new_problems,
@@ -378,7 +378,7 @@ def _empty_briefing(
         reasons=(),
         consent=state.consent,
         quiet_hours=quiet_hours,
-        is_inside_quiet_hours=is_harden_time_now,
+        is_harden_time=is_harden_time_now,
         update=update,
         problems=(),
         known_problems=(),
