@@ -3,11 +3,12 @@
 # watcher and supervisord, start the Screen's stack, and end the sandbox when the claim ends.
 #
 # The connector passes nothing about a user at create (a pooled sandbox has none yet): the sandbox's own id, its
-# region (read later by the sign-in) and the web client's origin. The service starts with no control token digest
-# and the Screen gated with no owner token digest, so neither admits anyone from outside, and their health routes
-# are what the connector's readiness checks read. When the connector claims the sandbox for a user it writes
-# /run/auth-sandbox-claim.json, which auth-sandbox-await-claim installs as the two digest files; the watcher returns
-# at the claim's end, and this script then stops supervisord and exits, which ends the Modal sandbox.
+# region (read later by the sign-in), the web client's origin and, where its tier has one, the callback payload of
+# a sign-in in the owner's own browser (read by the service and the sign-in). The service starts with no control
+# token digest and the Screen gated with no owner token digest, so neither admits anyone from outside, and their
+# health routes are what the connector's readiness checks read. When the connector claims the sandbox for a user it
+# writes /run/auth-sandbox-claim.json, which auth-sandbox-await-claim installs as the two digest files; the watcher
+# returns at the claim's end, and this script then stops supervisord and exits, which ends the Modal sandbox.
 #
 # Installed at /opt/auth-sandbox/boot.sh by auth_sandbox.modal_image_build; its source is
 # system/libs/auth_sandbox/sandbox/boot.sh.

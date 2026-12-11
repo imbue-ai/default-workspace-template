@@ -4,6 +4,10 @@ service that it ended.
 The service starts one sign-in as a program of its own and reads its outcome from a file the program writes as its
 last act. A sign-in has succeeded only when the sandbox's store then holds exactly one account of the service: that
 account is the one the web client carries to the workspace's machine.
+
+A sign-in runs in one of two browsers. The sandbox's is the one the Screen streams. The owner's own is the one the
+web client runs in: latchkey then only builds the authorization address and exchanges the code, and the owner logs
+in where their passwords and passkeys are.
 """
 
 import re
@@ -11,6 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
+from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from imbue.mngr_latchkey.core import (
@@ -23,6 +28,7 @@ from pydantic import Field, JsonValue, ValidationError
 
 from auth_sandbox.errors import (
     LatchkeyCommandError,
+    MissingMaterialError,
     RegistrationRefusedError,
     SignInRequestError,
 )
@@ -36,6 +42,13 @@ _SERVICE_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9_-]*
 _MAX_SERVICE_NAME_LENGTH: Final[int] = 300
 _MAX_ACCOUNT_LENGTH: Final[int] = 300
 _NO_CREDENTIAL_STORED: Final[str] = "latchkey stored no credential"
+
+
+class SignInBrowser(UpperCaseStrEnum):
+    """The browser the owner logs in to the service in."""
+
+    SANDBOX = "SANDBOX"
+    OWN = "OWN"
 
 
 class SignInRequest(FrozenModel):
@@ -54,6 +67,9 @@ class SignInRequest(FrozenModel):
     method: SignInMethod | None = Field(
         description="The way to sign in to the service in place of its own sign-in, or None for its own"
     )
+    browser: SignInBrowser = Field(
+        description="Whether the owner logs in in the sandbox's browser or in their own"
+    )
 
 
 class SignInOutcome(FrozenModel):
@@ -69,10 +85,24 @@ class SignInOutcome(FrozenModel):
 
 
 @pure
-def parse_sign_in_request(document: Mapping[str, object]) -> SignInRequest:
+def offered_sign_in_browsers(
+    callback_payload: str | None,
+) -> tuple[SignInBrowser, ...]:
+    """The browsers a sandbox signs in through: its own always, and the owner's when it was created with what such
+    a sign-in hands latchkey for the authorization request's ``state``."""
+    if callback_payload is None:
+        return (SignInBrowser.SANDBOX,)
+    return (SignInBrowser.SANDBOX, SignInBrowser.OWN)
+
+
+@pure
+def parse_sign_in_request(
+    document: Mapping[str, object], offered_browsers: tuple[SignInBrowser, ...]
+) -> SignInRequest:
     """Parse the body that starts a sign-in; a field it does not know is ignored.
 
-    ``method`` may be left out, by a web client from before the sandbox took one, and is then null.
+    ``method`` and ``browser`` may each be left out, by a web client from before the sandbox took one: the method
+    is then null and the browser the sandbox's.
 
     Raises:
         SignInRequestError: when the object is not that shape, naming the field and never its value.
@@ -100,12 +130,14 @@ def parse_sign_in_request(document: Mapping[str, object]) -> SignInRequest:
     if registration is not None and not isinstance(registration, dict):
         raise SignInRequestError("'registration' must be an object or null")
     method = _parse_method(document.get("method"), service)
+    browser = _parse_browser(document.get("browser"), offered_browsers, method)
     return SignInRequest(
         service=service,
         account=account,
         is_new_account=is_new_account,
         registration=registration,
         method=method,
+        browser=browser,
     )
 
 
@@ -122,6 +154,40 @@ def _parse_method(named: object, service: str) -> SignInMethod | None:
     if isinstance(named, str) and named in {method.value for method in methods}:
         return SignInMethod(named)
     raise SignInRequestError("'method' must be a sign-in method of the service or null")
+
+
+@pure
+def _parse_browser(
+    named: object,
+    offered_browsers: tuple[SignInBrowser, ...],
+    method: SignInMethod | None,
+) -> SignInBrowser:
+    """The browser a request names, which has to be one the sandbox offers.
+
+    A sign-in by a method runs in the sandbox's browser alone: latchkey's sign-in for the owner's own browser takes
+    a service and no method.
+
+    Raises:
+        SignInRequestError: when it is not, naming the field and never its value.
+    """
+    if named is None:
+        return SignInBrowser.SANDBOX
+    if not isinstance(named, str) or named not in {
+        browser.value for browser in SignInBrowser
+    }:
+        raise SignInRequestError(
+            f"'browser' must be {SignInBrowser.SANDBOX.value} or {SignInBrowser.OWN.value}"
+        )
+    browser = SignInBrowser(named)
+    if browser not in offered_browsers:
+        raise SignInRequestError(
+            "'browser' must be one of the sign-in browsers this sandbox offers"
+        )
+    if browser == SignInBrowser.OWN and method is not None:
+        raise SignInRequestError(
+            f"'browser' must be {SignInBrowser.SANDBOX.value} for a sign-in by a method"
+        )
+    return browser
 
 
 @pure
@@ -201,16 +267,20 @@ def run_sign_in(
     latchkey_binary: str,
     environment: Mapping[str, str],
     browser_state_path: Path,
+    callback_payload: str | None,
 ) -> SignInOutcome:
     """Run one browser sign-in against the sandbox's store and say how it ended.
 
     The config merge keeps the template's browser entry. A service the machine registered itself is written into
-    the config first, so latchkey can describe it and sign in to it. A new account's sign-in removes the browser
-    state the session installed before the browser starts.
+    the config first, so latchkey can describe it and sign in to it. A new account's sign-in in the sandbox's
+    browser removes the browser state the session installed before the browser starts. A sign-in in the owner's own
+    browser opens none here, so it removes nothing, and hands latchkey ``callback_payload``.
 
     Raises:
-        MissingMaterialError: when ``latchkey`` itself cannot be run.
-        LatchkeyError: when the sandbox's latchkey config cannot be read as one.
+        MissingMaterialError: when ``latchkey`` itself cannot be run, or a sign-in in the owner's own browser is
+            asked of a sandbox that was created with no payload for one.
+        LatchkeyError: when the sandbox's latchkey config cannot be read as one, or the service is one that cannot
+            be signed in to in the owner's own browser.
     """
     latchkey.initialize()
     if request.registration is not None:
@@ -226,17 +296,28 @@ def run_sign_in(
             f"{request.service} takes typed credentials, which are sent to the workspace's machine and not to a"
             " sign-in browser."
         )
-    if request.is_new_account:
-        browser_state_path.unlink(missing_ok=True)
-    if request.method is not None:
-        is_stored, detail = latchkey.auth_browser_by_method(
-            request.service, request.method
-        )
-    else:
-        is_stored, detail = latchkey.auth_browser(
+    if request.browser == SignInBrowser.OWN:
+        if callback_payload is None:
+            raise MissingMaterialError(
+                "this sandbox was created with no payload for a sign-in in the owner's own browser"
+            )
+        is_stored, detail = latchkey.auth_browser_in_own_browser(
             request.service,
+            callback_payload,
             account_for_browser_sign_in(services_info, request.account),
         )
+    else:
+        if request.is_new_account:
+            browser_state_path.unlink(missing_ok=True)
+        if request.method is not None:
+            is_stored, detail = latchkey.auth_browser_by_method(
+                request.service, request.method
+            )
+        else:
+            is_stored, detail = latchkey.auth_browser(
+                request.service,
+                account_for_browser_sign_in(services_info, request.account),
+            )
     if not is_stored:
         return _failed(detail or _NO_CREDENTIAL_STORED)
     try:

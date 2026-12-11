@@ -128,6 +128,13 @@ class LatchkeyAdapter(SignInLatchkeyInterface):
             service_name, method, is_ephemeral=False, is_system_browser=False
         )
 
+    def auth_browser_in_own_browser(
+        self, service_name: str, state_payload: str, account: str | None
+    ) -> tuple[bool, str]:
+        return self.latchkey.auth_browser_in_own_browser(
+            service_name, state_payload=state_payload, account=account
+        )
+
 
 def _run_to_completion(
     argv: Sequence[str], environment: Mapping[str, str], timeout_seconds: float

@@ -3,6 +3,7 @@
 import configparser
 import os
 import re
+import stat
 import subprocess
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
@@ -16,8 +17,10 @@ from auth_sandbox.image_build import (
     SERVICE_COMMAND,
     SIGN_IN_BROWSER_SOURCE,
     SUPERVISORD_CONF_SOURCE,
+    XDG_OPEN_SHIM_SOURCE,
 )
 from auth_sandbox.primitives import (
+    AUTHORIZATION_URL_FILE_ENV_VAR,
     CHROME_ORIGIN_ENV_VAR,
     CONNECT_INFO_PATH,
     FORTRESS_LAUNCHER_PATH,
@@ -28,9 +31,11 @@ from auth_sandbox.primitives import (
     SCREEN_SERVICE_URL,
     SCREEN_TOKEN_SHA256_FILENAME,
     SERVICE_PORT,
+    SHIMS_DIR,
     SIGN_IN_BROWSER_PATH,
     VENV_DIRNAME,
     WORKSPACE_ROOT,
+    XDG_OPEN_SHIM_NAME,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
@@ -202,6 +207,82 @@ def test_sign_in_browser_script_runs_the_fortress_launcher_with_its_window_at_th
         "set -euo pipefail",
         f'exec {FORTRESS_LAUNCHER_PATH} --window-position=0,0 "$@"',
     ]
+
+
+def _run_the_stand_in(
+    arguments: list[str], environment: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(_REPO_ROOT / XDG_OPEN_SHIM_SOURCE), *arguments],
+        env={
+            **{
+                key: item
+                for key, item in os.environ.items()
+                if not key.startswith("AUTH_SANDBOX_")
+            },
+            **environment,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+
+def test_the_stand_in_for_xdg_open_leaves_its_one_argument_whole_and_private(
+    tmp_path: Path,
+) -> None:
+    script = _REPO_ROOT / XDG_OPEN_SHIM_SOURCE
+    assert os.access(script, os.X_OK)
+    # Latchkey starts the program by this name, and the image installs it in a directory of this name.
+    assert script.name == XDG_OPEN_SHIM_NAME == "xdg-open"
+    assert script.parent.name == SHIMS_DIR.name
+    target = tmp_path / "authorization_url"
+    # An address is given as one argument, whatever a shell would make of it.
+    address = (
+        "https://accounts.example.com/auth?client_id=a b&state=r.p.4512&x=$HOME;`id`"
+    )
+
+    first = _run_the_stand_in([address], {AUTHORIZATION_URL_FILE_ENV_VAR: str(target)})
+
+    assert (first.returncode, first.stdout, first.stderr) == (0, "", "")
+    assert target.read_text() == address
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+    # A second address takes the first one's place, and nothing is left beside the file.
+    second = _run_the_stand_in(
+        ["https://accounts.example.com/auth?state=other.p.4513"],
+        {AUTHORIZATION_URL_FILE_ENV_VAR: str(target)},
+    )
+    assert second.returncode == 0
+    assert target.read_text() == "https://accounts.example.com/auth?state=other.p.4513"
+    assert [path.name for path in tmp_path.iterdir()] == ["authorization_url"]
+
+
+@pytest.mark.parametrize(
+    "arguments", [[], ["https://a.example.com/", "https://b.example.com/"]]
+)
+def test_the_stand_in_for_xdg_open_writes_nothing_unless_it_is_given_one_address(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    target = tmp_path / "authorization_url"
+
+    completed = _run_the_stand_in(
+        arguments, {AUTHORIZATION_URL_FILE_ENV_VAR: str(target)}
+    )
+
+    assert completed.returncode != 0
+    assert "expected the one address to open" in completed.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_stand_in_for_xdg_open_fails_where_nothing_says_where_the_address_goes(
+    tmp_path: Path,
+) -> None:
+    completed = _run_the_stand_in(["https://a.example.com/"], {})
+
+    assert completed.returncode != 0
+    assert AUTHORIZATION_URL_FILE_ENV_VAR in completed.stderr
 
 
 def test_boot_script_turns_off_xfwm4s_compositor_before_the_screen_starts_it() -> None:

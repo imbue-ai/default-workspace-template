@@ -7,6 +7,9 @@ It runs the Screen (the streamed Linux desktop) and latchkey's browser sign-in, 
 The web client frames the Screen, the owner completes the login there, and the tab carries the credential from the sandbox to the workspace's machine.
 The sandbox then ends.
 
+A sandbox that was created with a callback payload also signs in with the owner logging in in their own browser, the one the web client runs in.
+The Screen then shows nothing: latchkey builds the authorization address here, the tab opens it for the owner, and the tab brings the callback back so that latchkey exchanges the code here ("A sign-in in the owner's own browser", below).
+
 This library holds the sandbox's service (the routes the web client drives a sign-in through), the sign-in program the service starts, the claim watcher, the boot script and supervisord configuration, and the steps that build the image.
 Nothing in a sandbox runs a command a caller names.
 
@@ -20,7 +23,7 @@ Its mngr packages stay on the root's pin: `system/scripts/set_mngr_pin.py` moves
 |---|---|---|
 | The connector | Creates the sandbox, waits until it is ready, claims it for one user, destroys it | The create environment, two health probes, the connect-info file and the claim file |
 | The web client | Installs a session, starts and follows one sign-in, reads its result | The service's routes, with the control token |
-| The owner | Logs in to the service in the streamed browser | The Screen in a frame, with the Screen token |
+| The owner | Logs in to the service in the streamed browser, or in their own | The Screen in a frame, with the Screen token; or a tab of their own browser, which the sandbox never sees |
 
 The web client makes three secrets for one sign-in: the key `K` the credential travels under, the control token and the Screen token.
 The connector is given the SHA-256 of each token and never a token or `K`.
@@ -53,6 +56,10 @@ No secrets and nothing about a user, only these variables:
   `us-east` is New York, `eu-west` Dublin, `ap-northeast` Tokyo, and so on by longest prefix; an unknown region gets UTC and US.
   No geo lookup sits on the sign-in's critical path.
 - `AUTH_SANDBOX_ID`: the sandbox's own id, which nothing here reads.
+- `AUTH_SANDBOX_CALLBACK_PAYLOAD` (optional): what a sign-in in the owner's own browser hands latchkey to carry in the authorization request's `state`.
+  It names the web client's callback address for the page the provider redirects to, and nothing about a user.
+  A sandbox created with it offers such sign-ins, and one created without it offers the sandbox's browser alone.
+  The service takes it as it is and checks only that it is at most 1024 characters of the base64url alphabet and `~`; with any other value the service refuses to start, as it does without an origin.
 
 The sign-in reads one more, which the connector does not pass and the tests set: `AUTH_SANDBOX_LATCHKEY_BINARY` names the `latchkey` it runs, the npm global on `PATH` otherwise.
 
@@ -110,9 +117,10 @@ The service never sets a cookie and never allows credentials.
 | Route | Body | Answer |
 |---|---|---|
 | `GET /health` | | 200 and `{"sign_in_methods": {"<service>": ["<method>", ...]}}` once the Screen's health answers 200 over loopback, 503 and `{}` until then; no token |
-| `PUT /session` | The session, below | 200 and `{}` |
-| `POST /sign-in` | `{"service", "account": "<name>" or null, "is_new_account": true or false, "registration": <object> or null, "method": "<method>" or null}` | 202 and `{}` |
-| `GET /sign-in` | | 200 and `{"state", "account": "<name>" or null, "detail": "<reason>" or null}` |
+| `PUT /session` | The session, below | 200 and `{"sign_in_browsers": ["SANDBOX"]}` or `{"sign_in_browsers": ["SANDBOX", "OWN"]}` |
+| `POST /sign-in` | `{"service", "account": "<name>" or null, "is_new_account": true or false, "registration": <object> or null, "method": "<method>" or null, "browser": "SANDBOX" or "OWN"}` | 202 and `{}` |
+| `GET /sign-in` | | 200 and `{"state", "account": "<name>" or null, "detail": "<reason>" or null, "browser": "SANDBOX" or "OWN", "authorization_url": "<address>" or null}` |
+| `POST /sign-in/callback` | `{"parameters": "<a query string>"}` | 200 and `{}` |
 | `POST /sign-in/cancel` | `{}` or nothing | 200 and `{}` |
 | `GET /result` | | 200 and `{"account", "bundle": {"store": "<base64>", "data_format_version": "<base64>"}}` |
 | `GET /browser-state` | | 200 and `{"browser_state": "<base64>" or null}` |
@@ -143,6 +151,9 @@ Sending the session again replaces it: a session with no browser state removes t
 While a sign-in runs the session is refused with `SIGN_IN_RUNNING`, and once one has succeeded with `SIGNED_IN`.
 After a sign-in that failed or was cancelled it is taken, so a retry may send it again.
 
+The answer lists the browsers the sandbox signs in through (`sign_in_browsers`): `SANDBOX` always, and `OWN` when the sandbox was created with a callback payload.
+A sandbox from before it offered a second browser answers `{}`, which a web client reads as `SANDBOX` alone.
+
 ### A sign-in
 
 `POST /sign-in` starts the sign-in program, `auth-sandbox-sign-in`, as a process of its own in a process group of its own, and answers at once.
@@ -159,6 +170,9 @@ After a sign-in that failed or was cancelled it is taken, so a retry may send it
   A method the service does not have is refused.
   A sign-in request ignores a field it does not know, so a sandbox from before `method` would take such a request and run the service's own sign-in.
   `GET /health` therefore lists the methods a sandbox runs, by service (`sign_in_methods`), and the web client names a method only to a sandbox that lists it for the service.
+- `browser` is where the owner logs in: `SANDBOX`, the browser the Screen streams, or `OWN`, the owner's own browser.
+  Left out, or null, it is `SANDBOX`.
+  `OWN` is refused with `BAD_REQUEST`, naming the member, by a sandbox that does not offer it, and together with a `method`: latchkey's sign-in for the owner's own browser takes a service and no method.
 
 `GET /sign-in` answers how the sign-in stands:
 
@@ -171,6 +185,8 @@ After a sign-in that failed or was cancelled it is taken, so a retry may send it
 | `CANCELLED` | The sign-in was ended by `POST /sign-in/cancel` |
 
 `account` is the account's name as latchkey lists it, and the default account of a service that names none is the empty string.
+`browser` is the browser of the sign-in that was last started, and `SANDBOX` before any was.
+`authorization_url` is null for a sign-in in the sandbox's browser, and for one in the owner's own until latchkey has opened the address.
 
 These fail a sign-in: latchkey storing no credential (a login the owner closed, a permission left unticked), a store that then holds no account of the service or more than one, a registration that is refused, a service that takes typed credentials (the web client sends those to the machine itself and never asks a sandbox), a program that could not be started or that ended without saying how.
 
@@ -180,6 +196,36 @@ Without a session it is refused with `NO_SESSION`.
 `POST /sign-in/cancel` ends a running sign-in: the program, its process group, and every process it started, the browser included (Playwright puts the browser in a process group of its own, so each descendant is signalled itself as well).
 Each gets a SIGTERM and three seconds, and what is left is killed.
 In any other state it changes nothing, so it may be sent twice, and a sign-in that succeeded a moment earlier stays succeeded.
+
+### A sign-in in the owner's own browser
+
+A sign-in started with `browser: "OWN"` opens no browser in the sandbox.
+The sign-in program runs latchkey's login for the system's browser, with the sandbox's callback payload in its preparation.
+Latchkey builds the authorization address, starts `xdg-open` with it, and waits for the callback on a loopback server of its own, whose port is the last dot-separated part of the address's `state`.
+
+In the sandbox `xdg-open` is a stand-in, `/opt/auth-sandbox/shims/xdg-open`.
+It writes its one argument to the file `AUTH_SANDBOX_AUTHORIZATION_URL_FILE` names, with mode 0600 and through a rename, and exits 0.
+For such a sign-in the program puts that directory first on its own `PATH` and sets the variable to `/run/auth-sandbox/authorization_url`, so the latchkey it starts runs the script; for a sign-in in the sandbox's browser neither is set.
+The service removes the file before it starts any sign-in, so a second attempt never answers the address of the first.
+
+`GET /sign-in` answers the file's content as `authorization_url`.
+The web client opens that address for the owner in a tab of their own browser.
+The provider redirects that tab to a page Imbue hosts, which reads the payload out of `state` and forwards the callback to the web client, and the web client sends the callback's query to `POST /sign-in/callback`:
+
+1. The service refuses the request with 409 `CALLBACK_NOT_EXPECTED` unless a sign-in in the owner's own browser is `RUNNING` and has an authorization address.
+2. It reads the `state` of that address, and refuses with the same code when the `state` among `parameters` is another, or is missing.
+3. It takes the port from the last dot-separated part of that `state`, which must be digits.
+4. It sends `GET http://localhost:<port>/oauth2callback?<parameters>`, and gives latchkey's server ten seconds to answer.
+5. It answers 200 and `{}` once the server has answered, whatever it answered.
+   A server that does not answer is 409 `CALLBACK_NOT_EXPECTED`: the login has ended.
+
+The port comes from the address the sandbox recorded itself, and never from the request.
+How the sign-in then ended is read from `GET /sign-in`, as for any sign-in: a code latchkey exchanged ends it `SUCCEEDED`, and a refusal of the provider's, or a failed exchange, ends it `FAILED` with latchkey's reason.
+The route may be sent twice: the second finds no sign-in running.
+Cancelling ends latchkey, and with it the loopback server.
+
+The Screen's display stays in the sign-in's environment: latchkey refuses a browser sign-in where it finds no graphical environment, though this one opens no window.
+Such a sign-in removes no browser state, and the keyboard is not moved into any page.
 
 ### The result
 
@@ -202,6 +248,7 @@ A refusal is `{"code", "error", "detail"}`, where `detail` is a string or null.
 | 409 | `SIGN_IN_RUNNING` | A session or a sign-in was sent while a sign-in runs |
 | 409 | `SIGNED_IN` | A session or a sign-in was sent after a sign-in succeeded |
 | 409 | `NOT_SIGNED_IN` | The result or the browser state was asked for before a sign-in succeeded |
+| 409 | `CALLBACK_NOT_EXPECTED` | A callback was sent while no sign-in in the owner's own browser waits for it: none is running, it has no authorization address yet, the callback carries another `state`, or latchkey's server did not answer |
 | 404 | `NOT_FOUND` | A path the service does not serve (after the token) |
 | 405 | `METHOD_NOT_ALLOWED` | A method a route does not take (after the token) |
 | 500 | `INTERNAL_ERROR` | The service failed, such as a store that is missing after a sign-in succeeded |
@@ -210,6 +257,7 @@ A refusal is `{"code", "error", "detail"}`, where `detail` is a string or null.
 
 A body, a token, and `K`.
 The service logs each request's method, path and status, and a failure's kind.
+A callback is a body like any other, and the request that repeats it to latchkey's loopback server is logged nowhere.
 The sign-in program logs latchkey's errors, which never carry the key: `K` reaches latchkey in its environment, never in an argument.
 
 ### What the service keeps in memory
@@ -219,10 +267,12 @@ If supervisord restarts the service, the session's files are still in place but 
 
 ## The sign-in program
 
-`auth-sandbox-sign-in <service> [--account A] [--fresh] [--method M] [--registration-file PATH] --outcome-file PATH [--runtime-dir DIR] [--latchkey-binary PATH]` is what the service starts; nothing else needs to.
+`auth-sandbox-sign-in <service> [--account A] [--fresh] [--method M] [--own-browser] [--registration-file PATH] --outcome-file PATH [--runtime-dir DIR] [--shims-dir DIR] [--latchkey-binary PATH]` is what the service starts; nothing else needs to.
 
 It reads `K` and the fingerprint settings the service wrote, and runs latchkey's browser sign-in on the Screen as the desktop's Approve does (`imbue.mngr_latchkey.core.Latchkey`): minds' part of the config merged in, keeping the template's browser entry, then `auth_browser` with Imbue's Google OAuth client, the MCP redirect pin and the `browser-prepare` fallback.
 With `--method` it runs `auth_browser_by_method` in place of `auth_browser`, in the same browser: for `github`'s `APP` the GitHub app is handed to that one sign-in and never registered with `latchkey auth prepare`.
+With `--own-browser` it runs `auth_browser_in_own_browser` in place of `auth_browser`, with the payload from its environment (`AUTH_SANDBOX_CALLBACK_PAYLOAD`), the stand-in's directory (`--shims-dir`, `/opt/auth-sandbox/shims` in the image) first on its `PATH`, and `AUTH_SANDBOX_AUTHORIZATION_URL_FILE` set.
+It names an account to latchkey by the rule of every sign-in, and exits 3 where the sandbox was created with no payload, the image holds no stand-in, or `auth_browser_in_own_browser` refuses the service as one whose login cannot return through the page Imbue hosts.
 It runs under `K` (`LATCHKEY_ENCRYPTION_KEY`) with `TILION_NO_ACTIVATE=1`, `DISPLAY=:99`, the Screen's `XDG_RUNTIME_DIR` and `PULSE_SERVER`, `LATCHKEY_DISABLE_COUNTING=1`, the launcher's three pins, and no `LATCHKEY_GATEWAY`.
 
 Playwright opens the browser on a blank page, whose address bar takes the keyboard, and navigates it over the DevTools protocol, which leaves the keyboard there; the login page's own field shows its focus ring all the same, so the owner would see two things focused and their first keys would replace the address.
@@ -248,6 +298,7 @@ Everything user-specific lives under `/run/auth-sandbox/` (mode 0700), which die
 | `session_settings.json` | the service, from the session | `{"fingerprint_seed", "timezone"}` for the sign-in's fingerprint |
 | `sign_in_registration.json` | the service, at a sign-in's start | the registration of the service being signed in to, when the request carried one |
 | `sign_in_outcome.json` | the sign-in program | how the last sign-in ended |
+| `authorization_url` | the stand-in for `xdg-open` | the address latchkey opened for a sign-in in the owner's own browser, read by the service per request; removed at every sign-in's start |
 | `latchkey/` | the boot script, the service, then latchkey | the sandbox's `LATCHKEY_DIRECTORY`: `config.json`, `plugins` (a link to the image's `/opt/auth-sandbox/plugins`), and under `K` `browser_state.json.enc`, `credentials.json.enc` and `data-format-version` |
 
 Two files are beside that directory, because the connector may write them before the boot script has made it: `/run/auth-sandbox-claim.json` and `/run/auth-sandbox-connect-info.json`.
@@ -315,11 +366,11 @@ The steps are:
 1. The first-boot seed and the Screen's env.d unit (the stack and Fortress), as the CI image does them.
 2. A check that the image carries the latchkey version `system/scripts/setup_system.sh` pins.
 3. This library installed from its own lock into `/opt/auth-sandbox/venv`, on the workspace venv's Python, and a check that its packages import and accept that latchkey.
-4. The boot script, the sign-in browser script and the supervisord config installed at `/opt/auth-sandbox/`, and a check that the service, the sign-in program and the claim watcher are in the library's environment.
+4. The boot script, the sign-in browser script and the supervisord config installed at `/opt/auth-sandbox/`, the stand-in for `xdg-open` at `/opt/auth-sandbox/shims/xdg-open`, and a check that the service, the sign-in program and the claim watcher are in the library's environment.
 5. The template `config.json` rendered with the sign-in browser script as its browser, and verified with `latchkey ensure-browser --source existing-config`.
 6. The latchkey plugins fetched into `/opt/auth-sandbox/plugins/`, and a check that latchkey describes each service they add (`latchkey services info <service> --offline`) from a directory laid out as the boot script lays one out.
 
-Nothing of a user is in the image, and nothing is linked onto `PATH`.
+Nothing of a user is in the image, and nothing is linked onto `PATH`: the stand-in's directory is on the `PATH` of one program, for one kind of sign-in.
 
 ### Latchkey plugins
 
@@ -370,5 +421,6 @@ uv run --no-sync pytest
 
 - The unit tests run over fakes (`mock_latchkey_test.py`).
 - The service's tests run the sign-in as a real process, `mock_sign_in_program_test.py`: the sign-in program over the fake latchkey, with the same arguments, outcome file and exit codes as the real one.
-- `cli_test.py` runs the real sign-in program against a stand-in `latchkey` executable.
+- `cli_test.py` runs the real sign-in program against a stand-in `latchkey` executable, which for a sign-in in the owner's own browser starts `xdg-open` as latchkey does and so runs the real stand-in script (`sandbox/shims/xdg-open`).
+- A stand-in for latchkey's loopback server (`testing.latchkey_loopback`) takes the callbacks the service hands over.
 - `test_sandbox_with_latchkey.py`, at the library's root with the ratchets, runs the session, the queries and a whole sign-in (all but the browser) against the real `latchkey` on `PATH`, the version `setup_system.sh` pins. It skips when there is none.

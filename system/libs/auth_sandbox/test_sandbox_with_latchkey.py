@@ -216,6 +216,8 @@ def test_what_a_sign_in_leaves_is_a_store_the_sessions_key_opens(
         "state": "SUCCEEDED",
         "account": "me@example.com",
         "detail": None,
+        "browser": "SANDBOX",
+        "authorization_url": None,
     }
 
     result = real_latchkey_client.get(

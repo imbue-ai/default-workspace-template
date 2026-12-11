@@ -1,0 +1,25 @@
+#!/bin/bash
+# A stand-in for xdg-open, for a sign-in in the owner's own browser. Latchkey opens the authorization address of
+# such a sign-in with `xdg-open <address>`, and the browser it is meant for is not in the sandbox: this leaves the
+# address in the file AUTH_SANDBOX_AUTHORIZATION_URL_FILE names, where the sandbox's service reads it and answers
+# it to the web client, which opens it for the owner. The sign-in program puts this script's directory first on its
+# own PATH for such a sign-in alone, so nothing else in the sandbox runs it.
+#
+# The file is written whole or not at all (a temporary file beside it, then a rename) and only its owner can read
+# it: the address carries the `state` latchkey checks a callback against.
+#
+# Installed at /opt/auth-sandbox/shims/xdg-open by auth_sandbox.modal_image_build; its source is
+# system/libs/auth_sandbox/sandbox/shims/xdg-open.
+set -euo pipefail
+
+if (($# != 1)); then
+    echo "xdg-open stand-in: expected the one address to open, got $# arguments" >&2
+    exit 2
+fi
+: "${AUTH_SANDBOX_AUTHORIZATION_URL_FILE:?AUTH_SANDBOX_AUTHORIZATION_URL_FILE must name the file the address is left in}"
+
+umask 077
+temporary="$(mktemp "${AUTH_SANDBOX_AUTHORIZATION_URL_FILE}.XXXXXXXX")"
+trap 'rm -f "$temporary"' EXIT
+printf '%s' "$1" > "$temporary"
+mv -f "$temporary" "$AUTH_SANDBOX_AUTHORIZATION_URL_FILE"

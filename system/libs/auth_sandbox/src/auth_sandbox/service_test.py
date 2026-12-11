@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import socket
 import stat
 
 import httpx2
@@ -17,6 +18,7 @@ from auth_sandbox.mock_latchkey_test import FakeScreenProbe
 from auth_sandbox.mock_sign_in_program_test import (
     CRASH_EXIT_CODE,
     FakeSignInPlan,
+    FakeSignInRecord,
     read_record,
 )
 from auth_sandbox.primitives import CHROME_ORIGIN_ENV_VAR
@@ -29,17 +31,23 @@ from auth_sandbox.service import (
 )
 from auth_sandbox.serving import serve_in_background
 from auth_sandbox.session import SessionSettings, read_session_settings
-from auth_sandbox.sign_in import SignInRequest
+from auth_sandbox.sign_in import SignInBrowser, SignInRequest
 from auth_sandbox.sign_in_session import SandboxSession, SignInState
 from auth_sandbox.testing import (
+    CALLBACK_PAYLOAD,
     CHROME_ORIGIN,
     CONTROL_TOKEN,
     LATCHKEY_KEY,
+    SHIMS_SOURCE_DIR,
     SLACK_LISTING,
     FakeSignInFiles,
+    authorization_state,
+    authorization_url_for,
     bearer,
+    build_service_app,
     claim,
     is_process_gone,
+    latchkey_loopback,
     put_session,
     session_body,
     sign_in_body,
@@ -50,6 +58,7 @@ _TOKEN_ROUTES = (
     ("PUT", "/session"),
     ("POST", "/sign-in"),
     ("GET", "/sign-in"),
+    ("POST", "/sign-in/callback"),
     ("POST", "/sign-in/cancel"),
     ("GET", "/result"),
     ("GET", "/browser-state"),
@@ -84,10 +93,40 @@ def _start(client: FlaskClient, **overrides: object) -> None:
     assert response.get_json() == {}
 
 
+def _start_in_own_browser(
+    client: FlaskClient,
+    files: FakeSignInFiles,
+    authorization_url: str | None,
+    **plan_overrides: object,
+) -> FakeSignInRecord:
+    """Start a sign-in in the owner's own browser whose latchkey opens ``authorization_url``, or none for None, and
+    wait until it has: the login then stands as one that waits for its callback."""
+    files.plan(_plan(files, authorization_url=authorization_url, **plan_overrides))
+    _start(client, browser="OWN")
+    return files.wait_for_the_browser()
+
+
 def _status(client: FlaskClient) -> dict[str, object]:
     response = client.get("/sign-in", headers=bearer(CONTROL_TOKEN))
     assert response.status_code == 200
     return response.get_json()
+
+
+def _stands(
+    state: str,
+    account: str | None = None,
+    detail: str | None = None,
+    browser: str = "SANDBOX",
+    authorization_url: str | None = None,
+) -> dict[str, object]:
+    """How a sign-in stands, as the service answers it: one in the sandbox's browser unless said otherwise."""
+    return {
+        "state": state,
+        "account": account,
+        "detail": detail,
+        "browser": browser,
+        "authorization_url": authorization_url,
+    }
 
 
 def _sign_in_to_the_end(
@@ -103,6 +142,20 @@ def _sign_in_to_the_end(
         files.wait_for_the_browser()
         files.close_the_browser()
     return wait_for_sign_in_to_end(session)
+
+
+def _a_port_nothing_listens_on() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def _deliver(client: FlaskClient, parameters: str) -> TestResponse:
+    return client.post(
+        "/sign-in/callback",
+        json={"parameters": parameters},
+        headers=bearer(CONTROL_TOKEN),
+    )
 
 
 def _refusal_code(response: TestResponse) -> tuple[int, str]:
@@ -294,7 +347,8 @@ def test_put_session_installs_the_key_the_state_and_the_settings_privately(
     )
 
     assert response.status_code == 200
-    assert response.get_json() == {}
+    # A sandbox that was created with no callback payload signs in through its own browser alone.
+    assert response.get_json() == {"sign_in_browsers": ["SANDBOX"]}
     assert sandbox_paths.latchkey_key_path.read_text() == LATCHKEY_KEY + "\n"
     assert sandbox_paths.latchkey_browser_state_path.read_bytes() == _STATE
     assert read_session_settings(
@@ -384,7 +438,7 @@ def test_a_sign_in_without_a_session_is_refused(client: FlaskClient) -> None:
         "/sign-in", json=sign_in_body(), headers=bearer(CONTROL_TOKEN)
     )
     assert _refusal_code(response) == (409, "NO_SESSION")
-    assert _status(client) == {"state": "IDLE", "account": None, "detail": None}
+    assert _status(client) == _stands("IDLE")
 
 
 @pytest.mark.parametrize(
@@ -423,7 +477,7 @@ def test_a_sign_in_runs_while_its_browser_is_open_and_succeeds_with_the_one_acco
     _start(client, account="picked@example.com")
     record = fake_sign_in.wait_for_the_browser()
 
-    assert _status(client) == {"state": "RUNNING", "account": None, "detail": None}
+    assert _status(client) == _stands("RUNNING")
     # The session's state was in place when the browser opened, and its settings pinned the fingerprint.
     assert record.is_browser_state_present is True
     assert record.launcher_timezone == "Europe/Paris"
@@ -432,15 +486,15 @@ def test_a_sign_in_runs_while_its_browser_is_open_and_succeeds_with_the_one_acco
     assert record.registrations == []
     # A service that tells who logged in is not named the account the owner picked.
     assert record.browser_calls == [("slack", None)]
+    # Nothing of a sign-in in the owner's own browser is in this one's environment.
+    assert record.own_browser_calls == []
+    assert record.authorization_url_file is None
+    assert str(SHIMS_SOURCE_DIR) not in record.search_path.split(os.pathsep)
 
     fake_sign_in.close_the_browser()
 
     assert wait_for_sign_in_to_end(sandbox_session) == SignInState.SUCCEEDED
-    assert _status(client) == {
-        "state": "SUCCEEDED",
-        "account": "me@example.com",
-        "detail": None,
-    }
+    assert _status(client) == _stands("SUCCEEDED", account="me@example.com")
 
 
 def test_a_second_sign_in_is_refused_while_one_runs_and_after_one_succeeded(
@@ -489,11 +543,7 @@ def test_a_failed_sign_in_carries_latchkeys_reason_and_a_retry_is_taken(
     )
 
     assert failed == SignInState.FAILED
-    assert _status(client) == {
-        "state": "FAILED",
-        "account": None,
-        "detail": "Login cancelled by the user",
-    }
+    assert _status(client) == _stands("FAILED", detail="Login cancelled by the user")
     assert _refusal_code(client.get("/result", headers=bearer(CONTROL_TOKEN))) == (
         409,
         "NOT_SIGNED_IN",
@@ -506,11 +556,7 @@ def test_a_failed_sign_in_carries_latchkeys_reason_and_a_retry_is_taken(
     )
 
     assert retried == SignInState.SUCCEEDED
-    assert _status(client) == {
-        "state": "SUCCEEDED",
-        "account": "me@example.com",
-        "detail": None,
-    }
+    assert _status(client) == _stands("SUCCEEDED", account="me@example.com")
 
 
 def test_a_sign_in_that_stores_nothing_without_a_reason_still_says_why_it_failed(
@@ -573,7 +619,7 @@ def test_a_registration_that_is_refused_fails_the_sign_in_with_the_reason_and_op
     )
 
     assert wait_for_sign_in_to_end(sandbox_session) == SignInState.FAILED
-    assert _status(client) == {"state": "FAILED", "account": None, "detail": refusal}
+    assert _status(client) == _stands("FAILED", detail=refusal)
     assert read_record(fake_sign_in.record_path) is None
 
 
@@ -697,11 +743,10 @@ def test_a_sign_in_program_that_dies_is_a_sign_in_that_failed(
     _start(client)
 
     assert wait_for_sign_in_to_end(sandbox_session) == SignInState.FAILED
-    assert _status(client) == {
-        "state": "FAILED",
-        "account": None,
-        "detail": f"The sign-in ended without saying how (it exited {CRASH_EXIT_CODE}).",
-    }
+    assert _status(client) == _stands(
+        "FAILED",
+        detail=f"The sign-in ended without saying how (it exited {CRASH_EXIT_CODE}).",
+    )
 
 
 def test_cancelling_ends_the_sign_in_program_and_the_browser_it_launched(
@@ -724,7 +769,7 @@ def test_cancelling_ends_the_sign_in_program_and_the_browser_it_launched(
     assert response.get_json() == {}
     assert is_process_gone(record.program_pid)
     assert is_process_gone(record.browser_pid)
-    assert _status(client) == {"state": "CANCELLED", "account": None, "detail": None}
+    assert _status(client) == _stands("CANCELLED")
 
     again = client.post("/sign-in/cancel", headers=bearer(CONTROL_TOKEN))
     assert again.status_code == 200
@@ -854,6 +899,340 @@ def test_a_result_whose_store_is_missing_is_the_sandboxs_failure(
     )
 
 
+def test_a_sandbox_created_with_a_callback_payload_offers_the_owners_own_browser_too(
+    own_browser_client: FlaskClient,
+) -> None:
+    response = own_browser_client.put(
+        "/session", json=session_body(), headers=bearer(CONTROL_TOKEN)
+    )
+    assert response.status_code == 200
+    assert response.get_json() == {"sign_in_browsers": ["SANDBOX", "OWN"]}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        (
+            {"browser": "OWN"},
+            "'browser' must be one of the sign-in browsers this sandbox offers",
+        ),
+        ({"browser": "MINE"}, "'browser' must be SANDBOX or OWN"),
+        ({"browser": True}, "'browser' must be SANDBOX or OWN"),
+    ],
+)
+def test_a_sandbox_created_with_no_payload_refuses_the_owners_own_browser_and_starts_nothing(
+    client: FlaskClient, overrides: dict[str, object], reason: str
+) -> None:
+    put_session(client)
+    response = client.post(
+        "/sign-in", json=sign_in_body(**overrides), headers=bearer(CONTROL_TOKEN)
+    )
+    assert _refusal_code(response) == (400, "BAD_REQUEST")
+    assert reason in response.get_json()["detail"]
+    assert _status(client) == _stands("IDLE")
+
+
+def test_a_sign_in_by_a_method_is_refused_the_owners_own_browser(
+    own_browser_client: FlaskClient,
+) -> None:
+    put_session(own_browser_client)
+    response = own_browser_client.post(
+        "/sign-in",
+        json=sign_in_body(service="github", method="APP", browser="OWN"),
+        headers=bearer(CONTROL_TOKEN),
+    )
+    assert _refusal_code(response) == (400, "BAD_REQUEST")
+    assert (
+        "'browser' must be SANDBOX for a sign-in by a method"
+        in response.get_json()["detail"]
+    )
+    assert _status(own_browser_client)["state"] == "IDLE"
+
+
+def test_a_sign_in_in_the_owners_own_browser_answers_the_address_once_the_stand_in_wrote_it(
+    own_browser_client: FlaskClient,
+    own_browser_session: SandboxSession,
+    sandbox_paths: SandboxPaths,
+    fake_sign_in: FakeSignInFiles,
+) -> None:
+    address = authorization_url_for(45123)
+    put_session(own_browser_client)
+    record = _start_in_own_browser(own_browser_client, fake_sign_in, address)
+
+    assert _status(own_browser_client) == _stands(
+        "RUNNING", browser="OWN", authorization_url=address
+    )
+    # Latchkey was handed the payload the sandbox was created with, and opened no browser here.
+    assert record.own_browser_calls == [("slack", CALLBACK_PAYLOAD, None)]
+    assert record.browser_calls == []
+    # The stand-in for xdg-open came first on the program's own PATH, and was told where to leave the address.
+    assert record.search_path.split(os.pathsep)[0] == str(SHIMS_SOURCE_DIR)
+    assert record.authorization_url_file == str(sandbox_paths.authorization_url_path)
+    assert sandbox_paths.authorization_url_path.read_text() == address
+    assert stat.S_IMODE(sandbox_paths.authorization_url_path.stat().st_mode) == 0o600
+
+    fake_sign_in.close_the_browser()
+    assert wait_for_sign_in_to_end(own_browser_session) == SignInState.SUCCEEDED
+    assert _status(own_browser_client) == _stands(
+        "SUCCEEDED",
+        account="me@example.com",
+        browser="OWN",
+        authorization_url=address,
+    )
+
+
+def test_a_sign_in_in_the_owners_own_browser_answers_no_address_until_latchkey_has_opened_one(
+    own_browser_client: FlaskClient,
+    own_browser_session: SandboxSession,
+    sandbox_paths: SandboxPaths,
+    fake_sign_in: FakeSignInFiles,
+) -> None:
+    put_session(own_browser_client)
+    _start_in_own_browser(own_browser_client, fake_sign_in, None)
+
+    assert _status(own_browser_client) == _stands("RUNNING", browser="OWN")
+    assert not sandbox_paths.authorization_url_path.exists()
+    assert _refusal_code(
+        _deliver(own_browser_client, f"code=c&state={authorization_state(1)}")
+    ) == (
+        409,
+        "CALLBACK_NOT_EXPECTED",
+    )
+
+
+def test_a_second_sign_in_never_answers_the_address_of_the_first(
+    own_browser_client: FlaskClient,
+    own_browser_session: SandboxSession,
+    sandbox_paths: SandboxPaths,
+    fake_sign_in: FakeSignInFiles,
+) -> None:
+    first_address = authorization_url_for(45123)
+    put_session(own_browser_client)
+    failed = _sign_in_to_the_end(
+        own_browser_client,
+        own_browser_session,
+        fake_sign_in,
+        _plan(
+            fake_sign_in,
+            authorization_url=first_address,
+            is_stored=False,
+            detail="Authorization failed: access_denied",
+        ),
+        browser="OWN",
+    )
+    assert failed == SignInState.FAILED
+    assert sandbox_paths.authorization_url_path.read_text() == first_address
+
+    # The owner tries again, with no second session, and the new login has not opened its address yet.
+    _start_in_own_browser(own_browser_client, fake_sign_in, None, is_stored=False)
+    assert _status(own_browser_client) == _stands("RUNNING", browser="OWN")
+    fake_sign_in.close_the_browser()
+    assert wait_for_sign_in_to_end(own_browser_session) == SignInState.FAILED
+
+    # The file is removed before a sign-in in the sandbox's browser too, which answers none either way.
+    sandbox_paths.authorization_url_path.write_text(first_address)
+    retried = _sign_in_to_the_end(
+        own_browser_client, own_browser_session, fake_sign_in, _plan(fake_sign_in)
+    )
+    assert retried == SignInState.SUCCEEDED
+    assert not sandbox_paths.authorization_url_path.exists()
+    assert _status(own_browser_client) == _stands("SUCCEEDED", account="me@example.com")
+
+
+def test_a_callback_is_handed_to_latchkey_on_the_port_the_recorded_address_names(
+    own_browser_client: FlaskClient,
+    own_browser_session: SandboxSession,
+    fake_sign_in: FakeSignInFiles,
+) -> None:
+    received: list[list[tuple[str, str]]] = []
+    # Latchkey answers a provider's refusal with 400, and the route answers 200 all the same: the callback
+    # reached it, and how the sign-in ended is read from its status.
+    with latchkey_loopback(received, status=400) as port:
+        put_session(own_browser_client)
+        _start_in_own_browser(
+            own_browser_client, fake_sign_in, authorization_url_for(port)
+        )
+
+        delivered = _deliver(
+            own_browser_client,
+            f"error=access_denied&error_description=The+owner+said+no&state={authorization_state(port)}",
+        )
+
+        assert delivered.status_code == 200
+        assert delivered.get_json() == {}
+        assert received == [
+            [
+                ("error", "access_denied"),
+                ("error_description", "The owner said no"),
+                ("state", authorization_state(port)),
+            ]
+        ]
+
+        # The login ends, and a second delivery of the same callback finds no sign-in running.
+        fake_sign_in.close_the_browser()
+        wait_for_sign_in_to_end(own_browser_session)
+        again = _deliver(
+            own_browser_client, f"code=c&state={authorization_state(port)}"
+        )
+        assert _refusal_code(again) == (409, "CALLBACK_NOT_EXPECTED")
+        assert len(received) == 1
+
+
+def test_a_callback_with_another_state_is_refused_and_reaches_nothing(
+    own_browser_client: FlaskClient, fake_sign_in: FakeSignInFiles
+) -> None:
+    received: list[list[tuple[str, str]]] = []
+    with latchkey_loopback(received) as port:
+        put_session(own_browser_client)
+        _start_in_own_browser(
+            own_browser_client, fake_sign_in, authorization_url_for(port)
+        )
+
+        for parameters in (
+            # A state that names the same port, which is where a forged callback would want to go.
+            f"code=c&state=another-state.{CALLBACK_PAYLOAD}.{port}",
+            "code=c",
+            f"code=c&state={authorization_state(port)}0",
+        ):
+            assert _refusal_code(_deliver(own_browser_client, parameters)) == (
+                409,
+                "CALLBACK_NOT_EXPECTED",
+            )
+        assert received == []
+
+
+def test_a_callback_is_refused_when_latchkeys_server_is_gone_or_the_address_names_no_port(
+    own_browser_client: FlaskClient,
+    own_browser_session: SandboxSession,
+    fake_sign_in: FakeSignInFiles,
+) -> None:
+    put_session(own_browser_client)
+    for port in (_a_port_nothing_listens_on(), "not-a-port"):
+        _start_in_own_browser(
+            own_browser_client, fake_sign_in, authorization_url_for(port)
+        )
+
+        refused = _deliver(
+            own_browser_client, f"code=c&state={authorization_state(port)}"
+        )
+
+        assert _refusal_code(refused) == (409, "CALLBACK_NOT_EXPECTED")
+        own_browser_session.cancel_sign_in()
+
+
+def test_a_callback_is_refused_unless_a_sign_in_in_the_owners_own_browser_is_running(
+    own_browser_client: FlaskClient,
+    own_browser_session: SandboxSession,
+    sandbox_paths: SandboxPaths,
+    fake_sign_in: FakeSignInFiles,
+) -> None:
+    received: list[list[tuple[str, str]]] = []
+    with latchkey_loopback(received) as port:
+        callback = f"code=c&state={authorization_state(port)}"
+        put_session(own_browser_client)
+        # Before any sign-in.
+        assert _refusal_code(_deliver(own_browser_client, callback)) == (
+            409,
+            "CALLBACK_NOT_EXPECTED",
+        )
+
+        # While a sign-in runs in the sandbox's browser, whatever address a file holds.
+        fake_sign_in.plan(_plan(fake_sign_in))
+        _start(own_browser_client)
+        fake_sign_in.wait_for_the_browser()
+        sandbox_paths.authorization_url_path.write_text(authorization_url_for(port))
+        assert _status(own_browser_client) == _stands("RUNNING")
+        assert _refusal_code(_deliver(own_browser_client, callback)) == (
+            409,
+            "CALLBACK_NOT_EXPECTED",
+        )
+        own_browser_session.cancel_sign_in()
+
+        # After a sign-in in the owner's own browser was cancelled.
+        _start_in_own_browser(
+            own_browser_client, fake_sign_in, authorization_url_for(port)
+        )
+        own_browser_session.cancel_sign_in()
+        assert _refusal_code(_deliver(own_browser_client, callback)) == (
+            409,
+            "CALLBACK_NOT_EXPECTED",
+        )
+        assert received == []
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"parameters": None}, {"parameters": 7}, {"parameters": ""}]
+)
+def test_a_callback_that_names_no_query_string_is_refused(
+    own_browser_client: FlaskClient, body: dict[str, object]
+) -> None:
+    response = own_browser_client.post(
+        "/sign-in/callback", json=body, headers=bearer(CONTROL_TOKEN)
+    )
+    assert _refusal_code(response) == (400, "BAD_REQUEST")
+    assert "'parameters' must be a query string" in response.get_json()["detail"]
+
+
+def test_no_callback_reaches_a_log(
+    own_browser_session: SandboxSession,
+    sandbox_paths: SandboxPaths,
+    screen_probe: FakeScreenProbe,
+    fake_sign_in: FakeSignInFiles,
+    logged_messages: list[str],
+    caplog: pytest.LogCaptureFixture,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    claim(sandbox_paths, CONTROL_TOKEN)
+    app = build_service_app(
+        own_browser_session, sandbox_paths, screen_probe, CALLBACK_PAYLOAD
+    )
+    caplog.set_level(logging.DEBUG)
+    received: list[list[tuple[str, str]]] = []
+    headers = bearer(CONTROL_TOKEN)
+    with (
+        latchkey_loopback(received) as port,
+        serve_in_background("127.0.0.1", 0, app) as server,
+    ):
+        url = f"http://127.0.0.1:{server.port}"
+        assert (
+            httpx2.put(
+                f"{url}/session", json=session_body(), headers=headers
+            ).status_code
+            == 200
+        )
+        fake_sign_in.plan(
+            _plan(fake_sign_in, authorization_url=authorization_url_for(port))
+        )
+        assert (
+            httpx2.post(
+                f"{url}/sign-in", json=sign_in_body(browser="OWN"), headers=headers
+            ).status_code
+            == 202
+        )
+        fake_sign_in.wait_for_the_browser()
+        for parameters in (
+            f"code=code-marker-83af&state={authorization_state(port)}",
+            "code=refused-marker-5d20&state=state-marker-c7e1.x.1",
+        ):
+            httpx2.post(
+                f"{url}/sign-in/callback",
+                json={"parameters": parameters},
+                headers=headers,
+            )
+        assert len(received) == 1
+
+    captured = capfd.readouterr()
+    logs = "\n".join([*logged_messages, caplog.text, captured.out, captured.err])
+    assert "POST /sign-in/callback" in logs
+    for secret in (
+        "code-marker-83af",
+        "refused-marker-5d20",
+        "state-marker-c7e1",
+        authorization_state(port),
+    ):
+        assert secret not in logs
+
+
 def test_a_sign_in_program_that_cannot_be_started_is_a_sign_in_that_failed(
     sandbox_paths: SandboxPaths,
 ) -> None:
@@ -871,6 +1250,7 @@ def test_a_sign_in_program_that_cannot_be_started_is_a_sign_in_that_failed(
             is_new_account=False,
             registration=None,
             method=None,
+            browser=SignInBrowser.SANDBOX,
         )
     )
 
