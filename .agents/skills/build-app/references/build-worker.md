@@ -116,7 +116,7 @@ Committed on branch `<branch-name>`. Ready to join.
 - Routes: <each route, with what it takes and answers>
 - Departures from the contract: <none, or every one, including those already reported>
 - Fetch: <the command that runs it again, or "none">
-- Metered step: <ran on the sample only | none>
+- Metered step: <none, or "ran on the sample only" with the full set's estimate, as your `spend-estimate` gave it>
 - Decisions made: <none, or each choice the user could see or would want reversed, with the alternative>
 ```
 

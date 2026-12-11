@@ -122,8 +122,11 @@ time: never wire the page there.
 
 ## Joining the build
 
-1. Read the `done` body: its routes, every departure from the contract, and
-   the choices under `Decisions made:`.
+1. Read the `done` body: its routes, every departure from the contract, the
+   choices under `Decisions made:`, and a metered step's estimate. A note the
+   worker wrote just before `done` may never have reached you, and `done`
+   repeats each one. An estimate you have not asked the user about is a
+   `spend-estimate` arriving now: ask at once, and the app is held.
 2. Run `APP_BUILD side --app <name>` (again, if the checkout exists): it
    brings the side checkout up to date with the live one and merges the
    worker's build into it. If a merge stops, settle it in the side checkout,
@@ -135,7 +138,9 @@ time: never wire the page there.
 4. Check the joined app on a private copy, as
    `.agents/shared/references/apps/verify.md` ("From a worktree: a private
    instance") gives, run from the workspace's root with `--worktree
-   data/.tasks/build-app/<name>/side`. Load the page and use what the user
+   data/.tasks/build-app/<name>/side`. Run a check script of your own from
+   the workspace's root too: `uv run` inside the side checkout builds an
+   empty environment there. Load the page and use what the user
    asked for: it reads its real data and every control does what it says.
    The copy is of the live app's data, so an app that fetches its data has
    none of it there yet: check it on what the copy holds, and check its real
