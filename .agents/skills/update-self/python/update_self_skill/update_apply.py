@@ -1629,11 +1629,6 @@ def apply_update(
         # rather than to a recovery that would switch back to it.
         if marker.venv_swap is not None:
             finish_venv_swap(marker.venv_swap)
-        # After the marker: a start can take minutes, and a kill during it must not roll
-        # back an update that already settled healthy.
-        _restart_programs_the_restart_stopped(
-            repo_root, runner, marker.programs_started_before_restart
-        )
         if keep_rollback_point and not name_status:
             # A merge that changed nothing landed no commit: ``rollback_to`` is
             # HEAD, and a record naming it would offer to revert whatever merge
@@ -1686,6 +1681,11 @@ def apply_update(
         if unresolved_frontend_failure is None:
             clear_emergency(repo_root)
         refresh_workspace_view(repo_root, runner)
+        # Last: a start can take minutes, and nothing above waits on these programs. Past
+        # the marker, so a kill during it cannot roll back an update that settled healthy.
+        _restart_programs_the_restart_stopped(
+            repo_root, runner, marker.programs_started_before_restart
+        )
     except ApplyFailed as failed:
         failure = failed
     except Exception as unexpected:

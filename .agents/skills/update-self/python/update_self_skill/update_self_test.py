@@ -2439,9 +2439,7 @@ _QUERY_CORE = {
 }
 
 
-def _write_npm_lockfile(
-    npm_root: Path, packages: Mapping[str, object]
-) -> None:
+def _write_npm_lockfile(npm_root: Path, packages: Mapping[str, object]) -> None:
     (npm_root / "package-lock.json").write_text(
         json.dumps(
             {"lockfileVersion": 3, "packages": {"": {"name": "system"}, **packages}}
@@ -8662,11 +8660,17 @@ def test_an_apply_starts_again_a_program_the_restart_left_stopped(
     runner = _restart_stops_runner(
         apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
     )
-    # A start can take minutes; the marker is already down, so a kill then cannot roll
-    # back an update that settled healthy.
-    is_marker_present_at_start: list[bool] = []
+    # A start can take minutes, so it comes last: the marker is already down (a kill then
+    # cannot roll back an update that settled healthy) and the view already refreshed.
+    refresh = (
+        "uv",
+        "run",
+        "--no-sync",
+        str(apply_repo / update_probes._REFRESH_SCRIPT),
+    )
+    state_at_start: list[tuple[bool, bool]] = []
     runner.on_command = lambda argv: (
-        is_marker_present_at_start.append(_marker_exists(apply_repo))
+        state_at_start.append((_marker_exists(apply_repo), runner.ran(*refresh)))
         if argv[:2] == ["supervisorctl", "start"]
         else None
     )
@@ -8677,7 +8681,7 @@ def test_an_apply_starts_again_a_program_the_restart_left_stopped(
         ["supervisorctl", "start", "jobs:poller"],
         ["supervisorctl", "start", "vote"],
     ]
-    assert is_marker_present_at_start == [False, False]
+    assert state_at_start == [(False, True), (False, True)]
     assert "started jobs:poller, vote again" in capsys.readouterr().err
 
 
