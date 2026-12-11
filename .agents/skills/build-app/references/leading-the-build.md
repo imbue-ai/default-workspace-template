@@ -88,9 +88,10 @@ failure to act on.
 ## The worker's reports
 
 - **`contract-change`** (a milestone): the worker departed from the contract
-  and says how. Merge nothing. Adjust the sketch or your prepared page to it
-  when it shows there, and arm the wait again. If the departure is wrong for
-  the user, say so with `amend`.
+  and says how. Merge nothing. Adjust the sketch to it when it shows there
+  (after the user's yes, only your prepared page, leaving the window
+  finalizing), and arm the wait again. If the departure is wrong for the
+  user, say so with `amend`.
 - **`spend-estimate`** (a milestone): the real processing is metered, and the
   worker measured it on the sample. Merge nothing. Ask the user at once, as
   one question with the estimate for the use they asked for, even while they
