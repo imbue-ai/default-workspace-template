@@ -1299,7 +1299,9 @@ _RECORD_WHERE_THE_WELCOMES_CHARACTER_WAS_LAST_SEEN_JS = """
 """
 
 
-def _assert_boxes_match(actual: Mapping[str, float], expected: Mapping[str, float], tolerance: float, what: str) -> None:
+def _assert_boxes_match(
+    actual: Mapping[str, float], expected: Mapping[str, float], tolerance: float, what: str
+) -> None:
     for key in ("x", "y", "width", "height"):
         assert abs(actual[key] - expected[key]) <= tolerance, f"{what}: {actual} is not {expected}"
 
