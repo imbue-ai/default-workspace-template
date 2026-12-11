@@ -64,9 +64,9 @@ class TourProgress(FrozenModel):
 UNSEEN_TOUR: Final[TourProgress] = TourProgress(is_seen=False, resume_card_id=None, is_checklist_offered=False)
 UNOFFERED_TOUR: Final[TourProgress] = TourProgress(is_seen=True, resume_card_id=None)
 
-# CLEANUP: drop ``_LEGACY_RESUME_CARD_IDS``, ``_TourDocument.resume_index`` and ``_resume_card_id`` around late
-# February 2027, once a tour paused before this release has had time to resume (the write as it resumes drops the
-# position; files written since never hold one).
+# CLEANUP: drop ``_LEGACY_RESUME_CARD_IDS`` and ``_resume_card_id`` around late February 2027, once a tour paused
+# before minds-v0.11.5 has had time to resume (the write as it resumes drops the position). Keep
+# ``_TourDocument.resume_index``, read no more.
 # The card each position of a ``resume_index`` resumes at, counting the cards as they stood before the opening card
 # was folded into the agent's and the chat window's and the apps' cards were dropped. A dropped card's position
 # resumes where this tour goes on after the cards before it, so no card that tour had yet to show is skipped.
@@ -91,6 +91,9 @@ class _TourDocument(TourProgress):
     """The whole of ``tour.json``: the progress under a format version."""
 
     version: int = Field(description="The file format version")
+    # Every record written before minds-v0.11.5 holds this key, as null when nothing waited to resume, and a finished
+    # record is never written again. The document forbids unknown keys, so without the field such a record would read
+    # as unusable, and a workspace marked new would offer the checklist and the tour again.
     resume_index: int | None = Field(
         default=None,
         ge=0,
