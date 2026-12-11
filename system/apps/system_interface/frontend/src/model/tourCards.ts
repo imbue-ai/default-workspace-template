@@ -7,7 +7,6 @@
 
 import type { ShellChromeAnchor, ShellCoachCardPlace, ShellTourTarget } from "@imbue/workspace-ui/src/app_contract";
 import { SHELL_TOUR_TARGETS } from "@imbue/workspace-ui/src/app_contract";
-import { LAUNCHER_PLACEHOLDER } from "./launch";
 
 /** A control in the page of the window the avatar stands for (the agent's chat) a card can point at, which that page
  *  marks and says the place of when the shell asks (``shell:locate-tour-target``). The shell puts the window on
@@ -68,14 +67,6 @@ export interface TourCard {
 }
 
 const ONBOARDING_MEDIA_BASE_URL = "https://onboarding-media.imbueminds.com";
-
-/** The launcher row that runs the tour, and the words it matches. */
-export const TOUR_LAUNCHER_LABEL = "Show me around";
-export const TOUR_LAUNCHER_SEARCH_WORDS: readonly string[] = ["tour", "walkthrough"];
-
-/** How to run the tour again, said at its end: the launcher named by the words its field shows, since nothing on
- *  screen is called "the launcher". */
-const TAKE_THE_TOUR_AGAIN = `click “${LAUNCHER_PLACEHOLDER}” at the bottom of the screen and choose ${TOUR_LAUNCHER_LABEL}`;
 
 function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCard {
   return {
@@ -156,7 +147,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
   card({
     id: "done",
     text:
-      `That’s the tour.\n\nTo take it again, ${TAKE_THE_TOUR_AGAIN}.\n\n` +
+      "That’s the tour.\n\nYou can take it again anytime from the launcher.\n\n" +
       "Click on any of the entries in the onboarding checklist to learn more!",
     target: "launcher",
     buttonLabel: "Done",
@@ -164,7 +155,8 @@ export const TOUR_CARDS: readonly TourCard[] = [
 ];
 
 /** What the exit badge says, by the launcher, when the tour is left early. */
-export const TOUR_EXIT_BADGE_TEXT = `You can take the tour again any time: ${TAKE_THE_TOUR_AGAIN}.`;
+export const TOUR_EXIT_BADGE_TEXT =
+  "You can take the tour again any time: open the launcher and choose Show me around.";
 export const TOUR_EXIT_BADGE_BUTTON_LABEL = "Got it";
 
 /** What the card after an interrupted one says: the agent answered while the tour was on, so it waits. */
@@ -173,6 +165,10 @@ export const TOUR_PAUSED_BUTTON_LABEL = "OK";
 
 /** The one button of a coach card, whose words come from the page that asked for it. */
 export const COACH_CARD_BUTTON_LABEL = "Got it";
+
+/** The launcher row that runs the tour, and the words it matches. */
+export const TOUR_LAUNCHER_LABEL = "Show me around";
+export const TOUR_LAUNCHER_SEARCH_WORDS: readonly string[] = ["tour", "walkthrough"];
 
 /** The selectors, in order of preference, of the shell's own markers a target it draws is found at (contracts.md
  *  section 12). */

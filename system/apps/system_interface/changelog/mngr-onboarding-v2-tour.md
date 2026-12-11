@@ -8,4 +8,4 @@ The show-around tour takes its new look and words.
 
 - A card about a control of the Imbue Studio title bar (the workspace switcher, Share, Settings, Report a bug) stands under that control and points at it, where Imbue Studio says the control is (embed contract v21, once the template's pinned contract has it). With an older Imbue Studio, the card stands where a Mac's title bar draws the control, and the workspace switcher's card sits in the top-left corner without an arrow, since the switcher's place depends on the account's name.
 
-- The tour's last card and its exit badge stand above the launcher field and point at it, over the onboarding checklist's window while they are up. They say how to take the tour again in words that match the screen: click "Open an app or send a message" at the bottom of the screen and choose Show me around.
+- The tour's last card and its exit badge stand above the launcher field and point at it, over the onboarding checklist's window while they are up.

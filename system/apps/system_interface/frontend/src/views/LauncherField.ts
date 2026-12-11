@@ -13,7 +13,6 @@
 
 import type { ChordKeyEvent } from "@imbue/workspace-ui/src/keybindings";
 import { matchesShellKeybinding } from "../model/keybindings";
-import { LAUNCHER_PLACEHOLDER } from "../model/launch";
 import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
@@ -22,6 +21,7 @@ import { fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { isMessageText } from "../reducers/launcherRows";
 import { glyph } from "./glyphs";
 
+export const LAUNCHER_PLACEHOLDER = "Open an app or send a message";
 export const LAUNCHER_SENDING_LABEL = "Sending";
 const FIELD_GLYPH_SIZE = 16;
 /** The field's own emblem: a plus rather than a magnifier, since the field starts things at least as

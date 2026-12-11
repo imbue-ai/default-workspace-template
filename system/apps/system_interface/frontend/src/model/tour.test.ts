@@ -59,7 +59,7 @@ describe("the tour's state machine", () => {
     expect(dismissPause(IDLE_TOUR)).toEqual(IDLE_TOUR);
   });
 
-  it("ships ten cards, each with words, ending on a Done card at the launcher that says how to take it again", () => {
+  it("ships ten cards, each with words, ending on a Done card at the launcher", () => {
     expect(TOUR_CARDS.map((card) => card.id)).toEqual([
       "agent",
       "workspace",
@@ -78,7 +78,7 @@ describe("the tour's state machine", () => {
     expect(last.buttonLabel).toBe("Done");
     expect(last.text.split("\n\n")).toEqual([
       "That’s the tour.",
-      "To take it again, click “Open an app or send a message” at the bottom of the screen and choose Show me around.",
+      "You can take it again anytime from the launcher.",
       "Click on any of the entries in the onboarding checklist to learn more!",
     ]);
     // The cards about controls in the agent's chat point at those controls: the model picker under the composer, and

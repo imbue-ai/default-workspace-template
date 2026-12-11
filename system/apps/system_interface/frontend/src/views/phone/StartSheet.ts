@@ -8,9 +8,8 @@
 import m from "mithril";
 import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_TITLE_CLASS } from "@imbue/workspace-ui/src/components/Modal";
-import { LAUNCHER_PLACEHOLDER } from "../../model/launch";
 import type { LauncherMenuRows, LauncherRow } from "../../reducers/launcherRows";
-import { isLineBreakChord } from "../LauncherField";
+import { LAUNCHER_PLACEHOLDER, isLineBreakChord } from "../LauncherField";
 import { LauncherSections } from "../LauncherMenu";
 import { Sheet } from "./Sheet";
 

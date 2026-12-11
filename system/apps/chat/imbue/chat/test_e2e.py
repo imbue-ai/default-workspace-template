@@ -4689,8 +4689,7 @@ _TOUR_CARD_IDS_BEFORE_THE_LAST = [
 ]
 _TOUR_LAST_CARD_PARAGRAPHS = [
     "That\u2019s the tour.",
-    "To take it again, click \u201cOpen an app or send a message\u201d at the bottom of the screen and choose Show me "
-    "around.",
+    "You can take it again anytime from the launcher.",
     "Click on any of the entries in the onboarding checklist to learn more!",
 ]
 _BUILD_APP_COACH_TEXT = (

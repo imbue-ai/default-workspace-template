@@ -5,7 +5,7 @@ import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TourController } from "../model/tour";
 import type { ChromeAnchor, PageTourTarget, TourCard as TourCardRecord } from "../model/tourCards";
-import { TOUR_PAUSED_TEXT } from "../model/tourCards";
+import { TOUR_EXIT_BADGE_TEXT, TOUR_PAUSED_TEXT } from "../model/tourCards";
 import type { Box } from "../model/tourPlacement";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
 import type { ChromeTargets, PageTargets } from "./TourCard";
@@ -323,11 +323,7 @@ describe("TourCard", () => {
     mountCard(tour);
     press("data-tour-exit");
     expect(card()?.hasAttribute("data-tour-badge")).toBe(true);
-    // It names the launcher by the words its field shows, and the row that runs the tour by its label.
-    expect(card()?.textContent).toContain(
-      "You can take the tour again any time: click “Open an app or send a message” at the bottom of the screen and " +
-        "choose Show me around.",
-    );
+    expect(card()?.textContent).toContain(TOUR_EXIT_BADGE_TEXT);
     expect(highlights).toEqual(["share", null]);
     press("data-tour-next");
     expect(card()).toBeNull();
