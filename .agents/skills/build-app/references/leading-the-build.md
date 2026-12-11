@@ -177,7 +177,13 @@ are answering the user, finish that answer first.
 
 ## After the swap
 
-One message: what the app now does for real, in the user's terms; each choice
+An app that fetches its data opens with none of it: the worker's checkout held
+its own copy. Before you say anything, run the fetch from this checkout with
+the command on the `done` report's `Fetch:` line, and refresh the app's window
+(`uv run --no-sync workspace-layout refresh --app <name>`). A metered fetch
+runs on the full set only once the user has agreed.
+
+Then one message: what the app now does for real, in the user's terms; each choice
 the worker listed under `Decisions made:`, with the alternative on offer; that
 they can still ask for changes; and whether it looks right. Then SKILL.md's
 step 7.
