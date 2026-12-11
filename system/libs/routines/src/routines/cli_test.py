@@ -23,12 +23,14 @@ from routines.migrate import LEGACY_ENV_WRAPPER_PATH
 from routines.migrate import LIVE_CRON_DIR_ENV
 from routines.mock_http_server_test import FakeHttpServer
 from routines.paths import REPO_ROOT_ENV
+from routines.paths import RESULT_FILENAME
 from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId
 from routines.primitives import RunId
 from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import RunWarning
+from routines.run_results import take_failure_report
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
@@ -454,6 +456,36 @@ def test_wake_refuses_a_timeout_that_is_not_a_duration_in_the_commands_words(git
     result = _invoke(git_paths, "wake", "caretaker", "--timeout", "soon")
     assert result.exit_code == 1
     assert "error: 'soon' is not a duration" in result.output
+
+
+def test_report_failure_fails_the_command_run_it_is_in_else_its_routine_chats_wake_and_refuses_elsewhere(
+    git_paths: RoutinesPaths, tmp_path: Path
+) -> None:
+    """The chat is named as the chat app names it on every agent it creates: MINDS_CHAT_ID."""
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    FileStateStore(paths=git_paths).update(
+        RoutineId("digest"), lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "c1"))
+    )
+
+    # A command run's report goes to its result file, even when it also runs in a routine's chat.
+    in_run = _invoke(
+        git_paths, "report-failure", "The feed refused the fetch.", environ={RUN_DIR_ENV: str(run_dir), "MINDS_CHAT_ID": "c1"}
+    )
+    assert in_run.exit_code == 0, in_run.output
+    assert RunResult.model_validate_json((run_dir / RESULT_FILENAME).read_text()) == RunResult(
+        summary="The feed refused the fetch.", outcome=RunOutcome.FAILED
+    )
+    assert take_failure_report(git_paths, RoutineId("digest")) is None
+
+    in_chat = _invoke(git_paths, "report-failure", "The Gmail sign-in has expired.", environ={"MINDS_CHAT_ID": "c1"})
+    assert in_chat.exit_code == 0, in_chat.output
+    report = take_failure_report(git_paths, RoutineId("digest"))
+    assert report is not None and report.summary == "The Gmail sign-in has expired."
+
+    elsewhere = _invoke(git_paths, "report-failure", "Something failed.", environ={"MINDS_CHAT_ID": "c-ordinary"})
+    assert elsewhere.exit_code == 1
+    assert "error: There is no routine run to report on" in elsewhere.output
 
 
 def _serve_the_digest_chat(git_paths: RoutinesPaths, http_server: FakeHttpServer) -> None:
