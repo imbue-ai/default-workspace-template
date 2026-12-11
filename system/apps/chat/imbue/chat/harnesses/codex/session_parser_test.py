@@ -602,9 +602,7 @@ def test_a_failed_turn_surfaces_its_reason_as_a_message() -> None:
 def test_a_failed_turn_classifies_off_the_structured_tag() -> None:
     """The tag survives codex rewording its prose; the prose does not. codex writes a tag
     without fields as a bare string."""
-    events = parse_lines(
-        _task_complete({"message": "the model is busy", "codex_error_info": "server_overloaded"}), {}
-    )
+    events = parse_lines(_task_complete({"message": "the model is busy", "codex_error_info": "server_overloaded"}), {})
     failure = events[0]
     assert failure["api_error_kind"] == "overloaded"
     assert failure["is_provider_fault"] is True

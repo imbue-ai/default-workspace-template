@@ -247,9 +247,7 @@ def _turn_failure(finish_reason: str | None, error_details: str | None) -> _Turn
     elif is_usage_limit_text(error_details or ""):
         api_error_kind = USAGE_LIMIT_KIND
     else:
-        api_error_kind = _API_ERROR_KIND_BY_FINISH_REASON.get(finish_reason) or classify_api_error(
-            error_details or ""
-        )
+        api_error_kind = _API_ERROR_KIND_BY_FINISH_REASON.get(finish_reason) or classify_api_error(error_details or "")
     if error_details is None and not is_auth_error and api_error_kind is None:
         return None
     return _TurnFailure(
