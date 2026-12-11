@@ -100,8 +100,9 @@ force past it.
 
 Do this whether or not a worker was listed: destroying a worker leaves its
 `mngr/update-self` branch behind, and the launch cannot create the worker
-while a branch of that name exists. Git will not delete or rename a branch a
-worker copy still has checked out, so first look for one:
+while a branch of that name exists. Git will not delete a branch a worker copy
+still has checked out, and renaming it takes the copy along to the new name,
+so first look for one:
 
 ```bash
 git worktree list --porcelain | grep -x "branch refs/heads/mngr/update-self"
