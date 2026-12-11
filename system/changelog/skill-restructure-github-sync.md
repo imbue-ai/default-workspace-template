@@ -1,0 +1,1 @@
+`system/supervisord.conf`'s note on GitHub sync says where its program comes from: the `github-sync` skill copies `system/libs/github_sync/github-sync.conf` into `system/supervisord.conf.d/` when the user enables sync.

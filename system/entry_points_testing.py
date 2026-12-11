@@ -53,12 +53,6 @@ BARE_MODULES = (
     / "scripts"
     / "agents_shared"
     / "resolve_template_base.py",
-    REPO_ROOT
-    / ".agents"
-    / "shared"
-    / "scripts"
-    / "agents_shared"
-    / "preview_wrapper_server.py",
 )
 
 # The only directories bare code may put on sys.path: where the bare packages and the

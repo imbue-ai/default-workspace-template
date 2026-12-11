@@ -1,1 +1,0 @@
-On a phone or tablet, the keyboard's return key now starts a new line in the chat composer instead of sending the message; the send button sends. Enter with Cmd or Ctrl from an attached keyboard still sends.

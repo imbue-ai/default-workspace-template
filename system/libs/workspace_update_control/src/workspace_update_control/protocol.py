@@ -56,6 +56,25 @@ LIVE_CRON_DIRECTORY: Final[str] = "/etc/cron.d"
 # The cron line's durable copy, which the template reinstalls at boot.
 DURABLE_CRON_PATH: Final[str] = f"data/.state/cron.d/{DISPATCHER_CRON_NAME}"
 
+# The names of a recurrence's id, one constant each. The chat app keeps its own
+# (``system/apps/chat/imbue/chat/primitives.py``), as do tk and the update skill.
+# The label on every agent of a recurrence, and the field of the chat app's ``started`` answer.
+RECURRENCE_ID_LABEL: Final[str] = "recurrence_id"
+# The environment variable the chat app sets on every agent of a recurrence, naming its id.
+RECURRENCE_ID_ENV_VAR: Final[str] = "MINDS_RECURRENCE_ID"
+# The label the chat app gives an agent a chat has moved on from, the recurrence before included.
+ARCHIVED_AT_LABEL: Final[str] = "archived_at"
+RECURRENCE_ID_ANSWER_FIELD: Final[str] = "recurrence_id"
+# The field the update skill stamps into the run record, and the key tk stamps into a lease's frontmatter.
+RUN_RECORD_RECURRENCE_ID_FIELD: Final[str] = "recurrence_id"
+LEASE_RECURRENCE_ID_KEY: Final[str] = "recurrence_id"
+# The update skill's argument that names the record a STUCK verdict is for.
+RECURRENCE_ID_ARGUMENT: Final[str] = "--recurrence-id"
+# The field in ``last-dispatch.json``, which the update skill and the clients read, and in this library's answers.
+DISPATCH_RECURRENCE_ID_FIELD: Final[str] = "recurrence_id"
+# The schedule file's mark of the recurrence the dispatcher started this window, beside ``marked_chat``.
+SCHEDULE_MARKED_RECURRENCE_ID_FIELD: Final[str] = "marked_recurrence_id"
+
 # How a run was started, as ``last-dispatch.json`` records it (the desktop's ``UpdateStartedBy``, lower-cased).
 STARTED_BY_SCHEDULED: Final[str] = "scheduled"
 STARTED_BY_IMMEDIATE: Final[str] = "immediate"
@@ -69,6 +88,11 @@ OUTCOME_CHAT_APP_UNREACHABLE: Final[str] = "CHAT_APP_UNREACHABLE"
 OUTCOME_CREATE_FAILED: Final[str] = "CREATE_FAILED"
 OUTCOME_NO_CRON: Final[str] = "NO_CRON"
 OUTCOME_TOO_OLD_TO_UPDATE: Final[str] = "TOO_OLD_TO_UPDATE"
+# The Updates chat refused the update's recurrence as busy: the user is talking in it, and no update is in flight.
+OUTCOME_CHAT_BUSY: Final[str] = "CHAT_BUSY"
+# The start got no answer: its call was cut off at its bound, or the process making it is gone. The update may have
+# started, and the next start repeats the call.
+OUTCOME_NO_ANSWER: Final[str] = "NO_ANSWER"
 # A start that passed its checks: the update's chat is being created, and ``last-start.json`` says how it went.
 OUTCOME_STARTING: Final[str] = "STARTING"
 # A request named no version and the workspace has read none for its release channel.
@@ -85,6 +109,7 @@ SKIP_LEASE_HELD: Final[str] = "LEASE_HELD"
 SKIP_NEEDS_SIGN_IN: Final[str] = "NEEDS_SIGN_IN"
 SKIP_DISPATCH_FAILED: Final[str] = "DISPATCH_FAILED"
 SKIP_WINDOW_CLOSED: Final[str] = "WINDOW_CLOSED"
+SKIP_CHAT_BUSY: Final[str] = "CHAT_BUSY"
 
 # The update chat's first message, whether the run was scheduled or pressed: the lead is told the target
 # and the app's ceiling and never phones home for them. The skill records its own chat name in

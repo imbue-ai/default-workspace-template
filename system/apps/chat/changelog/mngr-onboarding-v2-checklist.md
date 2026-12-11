@@ -1,0 +1,3 @@
+New-chat suggestions appear once the tour has finished or the workspace's first conversation has left its scripted start, whichever comes first, rather than only once the tour has finished, since the tour no longer runs by itself in most workspaces. The tour is not offered as a suggestion, and the others take the checklist's shorter labels ("Connect your data", "Access Studio on mobile", "Work in parallel"), in its order.
+
+The chat tells the desktop whether the first conversation ended on "See what Studio can do" (`is_tour_asked_by_first_conversation` on `chats_updated`, and `isTourAsked` in `shell:first-conversation-step`), so the desktop runs its tour there and puts up the onboarding checklist otherwise.
