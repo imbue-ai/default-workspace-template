@@ -4,9 +4,8 @@ Cron runs this ahead of the tick every minute, from the workspace root, with the
 imports are costly, and in a workspace with no update running, none armed and none to arm it does nothing.
 Each tick that finishes writes ``TICK_GATE_STAMP_PATH`` (``tick.main``): when it began, the earliest time its
 next minute could act on the workspace's files as they then stood, and how the directories it reads stood when
-it began. This exits ``NOTHING_TO_DO_EXIT_CODE`` only
-when that time is past the coming minute and those directories stand exactly as they did; any other exit, a
-crash included, runs the tick.
+it began. This exits ``NOTHING_TO_DO_EXIT_CODE`` only when that time is past the coming minute and those
+directories stand exactly as they did; any other exit, a crash included, runs the tick.
 
 The tick's own writes change the directories too, so a tick that wrote anything is followed by one more.
 """

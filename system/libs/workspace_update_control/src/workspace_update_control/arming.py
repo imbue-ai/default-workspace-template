@@ -42,6 +42,7 @@ from workspace_update_control.dispatcher import (
     UPDATE_PROGRAM_SCHEMA,
     AgentEnvironment,
     epoch_or_none,
+    is_run_open,
     is_same_recurrence,
     pending_dispatched_chat,
     read_json_object,
@@ -192,15 +193,10 @@ def read_arming_facts(is_enabled: bool, now: float) -> ArmingFacts:
     """
     run = read_json_object(RUN_RECORD_PATH)
     dispatch = read_json_object(LAST_DISPATCH_FILE_PATH)
-    is_run_open = (
-        run is not None
-        and run.get("verdict") is None
-        and bool(run.get("chat_agent_name"))
-    )
     return ArmingFacts(
         is_enabled=is_enabled,
         is_scheduled=read_json_object(SCHEDULE_FILE_PATH) is not None,
-        is_run_in_flight=is_run_open
+        is_run_in_flight=is_run_open(run)
         or pending_dispatched_chat(run, None, now) is not None,
         shown_verdict=shown_verdict(run, read_json_object(DISMISSALS_FILE_PATH)),
         run_chat_agent_name=str((run or {}).get("chat_agent_name") or ""),
