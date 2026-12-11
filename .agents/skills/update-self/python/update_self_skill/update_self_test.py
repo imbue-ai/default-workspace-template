@@ -2439,7 +2439,9 @@ _QUERY_CORE = {
 }
 
 
-def _write_npm_lockfile(npm_root: Path, packages: Mapping[str, object]) -> None:
+def _write_npm_lockfile(
+    npm_root: Path, packages: Mapping[str, object]
+) -> None:
     (npm_root / "package-lock.json").write_text(
         json.dumps(
             {"lockfileVersion": 3, "packages": {"": {"name": "system"}, **packages}}
