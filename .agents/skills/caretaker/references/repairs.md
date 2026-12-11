@@ -64,8 +64,9 @@ Read what the update left before you change anything: the files under
 `schedule.json` for the armed update and why its window passed,
 `last-start.json` for a start's outcome and detail, `dispatcher.log` for what
 the dispatcher did each minute), and the update's own chat when the problem
-names one. Never edit those files and never run the update yourself in this
-chat: the update keeps its own record, which Imbue Studio reads.
+names one. Never edit those files and never run the `update-self` skill in
+this chat: the update keeps its own record, which Imbue Studio reads, and is
+started only with `caretaker start-update` (below), in a chat of its own.
 
 When the cause is the user's to deal with, record the problem `failed` and say
 in the summary what they need to do, and that updates cannot go ahead until
