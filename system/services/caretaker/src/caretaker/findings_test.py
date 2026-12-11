@@ -106,11 +106,14 @@ def test_a_routine_that_keeps_succeeding_while_its_log_reports_failures_is_a_rou
     service = build_service(RoutinesPaths(repo_root=caretaker_workspace), {})
     add_command_routine(service, "receipts-sync", "sh", "-c", 'echo "error: gmail token expired"')
     add_command_routine(service, "daily-backup", "sh", "-c", 'echo "backed up 3 files"')
+    # The check's own routine, whose log can quote what it found, is never a finding of its own.
+    add_command_routine(service, "nightly-check", "sh", "-c", 'echo "succeeded: the sync failed"')
     for _ in range(2):
         run_routine(service, "receipts-sync")
+        run_routine(service, "nightly-check")
     run_routine(service, "daily-backup")
 
-    findings = find_quiet_routine_findings(service, service.listing().routines, RoutineId("caretaker"))
+    findings = find_quiet_routine_findings(service, service.listing().routines, RoutineId("nightly-check"))
 
     (finding,) = findings
     assert (finding.key, finding.kind, finding.fingerprint) == (
