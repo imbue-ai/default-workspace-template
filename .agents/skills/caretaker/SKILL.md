@@ -149,9 +149,8 @@ workspace's update, never a pass that failed and whose creations have not
 changed. On a night the check waited for an update, the briefing's
 `update.harden_until` is when quiet hours end tonight instead: the update took
 that much of them, and passes may start until then. That is no news for the
-user. Run it again after every pass ends, and
-go to Step 6 when it prints no pass. A pass that is already running is
-finished however late it gets.
+user. Run it again after every pass ends, and go to Step 6 when it prints no
+pass. A pass that is already running is finished however late it gets.
 
 Arm the worker's poll and end your turn each time, as that reference says: a
 lead that is waiting keeps the night's run open, which is what lets the next

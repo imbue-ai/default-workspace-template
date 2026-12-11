@@ -42,9 +42,9 @@ usage, one line in the routine's run list. It reads:
   cannot answer, in `mngr list` and the background-task markers
   (`caretaker/agents.py`), as busy, idle, archived or gone; when neither can
   be read, or mngr fails on some agents and leaves that one out, as unknown,
-  which the Caretaker treats as busy. A chat app that is
-  up but cannot list the agents is itself a finding, `AGENT_LISTING`, unless
-  its program is already a service finding.
+  which the Caretaker treats as busy. A chat app that is up but cannot list
+  the agents is itself a finding, `AGENT_LISTING`, unless its program is
+  already a service finding.
 - **Quiet hours** (`quiet_hours.py`): the hours an automatic update may start
   in, from the workspace's update settings: its own hours when it has them,
   else the account's, else 02:00 to 05:00, read in the timezone the workspace
@@ -147,5 +147,5 @@ Everything is under `data/.state/caretaker/`: `state.json` (the answer, when
 the user was asked, the problems reported, the passes in flight or failed,
 whether the markers of earlier passes were written, the last weekly note and
 how far its log scan read, the stale tickets and report files last shown, the
-pending report, and tonight's `harden_until`), written in one step under a file lock, and `briefing.json`,
-the brief of the latest wake.
+pending report, and tonight's `harden_until`), written in one step under a
+file lock, and `briefing.json`, the brief of the latest wake.
