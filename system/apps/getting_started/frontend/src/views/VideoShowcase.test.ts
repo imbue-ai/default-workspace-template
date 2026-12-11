@@ -3,7 +3,7 @@ import "@imbue/workspace-ui/src/testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { showcaseAppRecord } from "../testing/records";
+import { showcaseAppRecord, showcaseReelRecord } from "../testing/records";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
 import { AUTO_ADVANCE_MS, VideoShowcase, reelApp, stepSlide } from "./VideoShowcase";
 
@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function reel(slug: string, appSlug = slug): ShowcaseReel {
-  return { slug, title: `Reel ${slug}`, person: "someone", description: `What ${slug}'s maker does.`, appSlug };
+  return showcaseReelRecord(slug, { appSlug });
 }
 
 const APPS: readonly ShowcaseApp[] = [showcaseAppRecord("a"), showcaseAppRecord("b"), showcaseAppRecord("c")];
@@ -71,8 +71,8 @@ describe("the reel carousel", () => {
   it("plays the reel from the bucket with its still, and shows the placeholder until it is uploaded", () => {
     const { root } = render([reel("a")]);
     const player = root.querySelector<HTMLVideoElement>("video")!;
-    expect(player.getAttribute("src")).toBe("https://onboarding-media.imbueminds.com/showcase/a/reel.mp4");
-    expect(player.getAttribute("poster")).toBe("https://onboarding-media.imbueminds.com/showcase/a/reel-poster.jpg");
+    expect(player.getAttribute("src")).toBe("https://onboarding-media.imbueminds.com/showcase/reels/a/reel.mp4");
+    expect(player.getAttribute("poster")).toBe("https://onboarding-media.imbueminds.com/showcase/reels/a/poster.jpg");
     player.dispatchEvent(new Event("error"));
     m.redraw.sync();
     expect(root.querySelector("video")).toBeNull();

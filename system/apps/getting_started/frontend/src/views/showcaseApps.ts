@@ -1,50 +1,28 @@
 /**
- * The apps Showcase presents, and where each one's media lives.
+ * The apps Showcase presents, the reels it shows, and where their media live.
  *
- * Every app gets a folder of its own in the onboarding media bucket (R2), named by its slug, holding files with
- * fixed names, so a file appears on the page the moment it is uploaded and a placeholder stands in until then:
+ * Text and media come from Nick's showcase package (showcase-assets, manifest.json), used as approved. The media
+ * are not in this repository: the package's folder is uploaded as-is to the onboarding media bucket (R2), so every
+ * path below is relative to ``SHOWCASE_MEDIA_BASE``:
  *
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/demo-poster.jpg   the primary visual: a still of the
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/demo.mp4          16:9 product demo, shown with a play
- *                                                                             button, and the demo itself (H.264,
- *                                                                             no sound), which plays on hover
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/screenshot-1.png  two or three product screenshots
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/screenshot-2.png  (a missing one is simply left out)
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/screenshot-3.png
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/reel.mp4          a vertical reel of the creator
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/reel-poster.jpg   talking about the app, and its still
+ *   apps/<NN>-<slug>/card.png             the card's still (shown with a play button)
+ *   apps/<NN>-<slug>/video.mp4            the silent 16:9 demo, played on hover and first in the pop-over
+ *   apps/<NN>-<slug>/video-poster.png     the demo's still in the pop-over
+ *   apps/<NN>-<slug>/images/<name>.png    the pop-over's screenshots, each with its caption
+ *   reels/<NN>-<slug>/reel.mp4            a vertical reel with sound, and its still (poster.jpg)
  *
- * The reels are listed on their own in ``SHOWCASE_REELS`` (the "See it in use" carousel shows exactly those), each
- * in its own folder, which is its app's when the app is in Featured. An app with no ``repositoryUrl`` is not published yet: its card shows, and its pop-over says it is
- * coming instead of offering to take it on. The page's server admits images and video from the media origin
- * (``SHOWCASE_MEDIA_ORIGIN`` in ``pages.py``).
+ * A file not uploaded yet shows a placeholder. A build may point ``SHOWCASE_MEDIA_BASE`` elsewhere with
+ * ``VITE_SHOWCASE_MEDIA_BASE`` (a staging preview serving the package from the app's own origin); the page's server
+ * admits images and video from the bucket's origin (``SHOWCASE_MEDIA_ORIGIN`` in ``pages.py``).
  */
 
-export const SHOWCASE_MEDIA_BASE = "https://onboarding-media.imbueminds.com/showcase";
-
-/** The one-line description of an app not published yet, until it has its own. */
-export const COMING_SOON_SUMMARY = "Coming soon.";
+/** Where the package's folder is uploaded; a build can override it with ``VITE_SHOWCASE_MEDIA_BASE``. */
+export const SHOWCASE_MEDIA_BASE: string =
+  (import.meta.env?.VITE_SHOWCASE_MEDIA_BASE as string | undefined) ??
+  "https://onboarding-media.imbueminds.com/showcase";
 
 /** The longest a one-line description may be. */
 export const SUMMARY_MAX_LENGTH = 80;
-
-/** How many screenshots an app may have; the page tries each name in turn and leaves out the ones not uploaded. */
-export const SCREENSHOT_SLOTS = 3;
-
-export interface ShowcaseReel {
-  /** The reel's folder in the media bucket (its app's slug when it has one in Featured), and its identity. */
-  slug: string;
-  /** The slide's title, about what the person does with the app. */
-  title: string;
-  /** Who is in it. */
-  person: string;
-  /** Two or three lines about what they do with it. */
-  description: string;
-  /** The Featured app whose details the slide's button opens; "" for none, which leaves the button out. */
-  appSlug: string;
-  /** The slide's category tags when it names no Featured app; a slide with one shows that app's tags instead. */
-  tags?: readonly ShowcaseTag[];
-}
 
 /** The categories Showcase sorts its apps by, in the order the filter row shows them after "Everything". */
 export const SHOWCASE_TAGS = [
@@ -60,200 +38,582 @@ export const SHOWCASE_TAGS = [
 
 export type ShowcaseTag = (typeof SHOWCASE_TAGS)[number];
 
+export interface ShowcaseImage {
+  /** The screenshot, relative to ``SHOWCASE_MEDIA_BASE``. */
+  file: string;
+  caption: string;
+}
+
 export interface ShowcaseApp {
-  /** The app's folder in the media bucket, and its identity on the page. */
+  /** The app's identity on the page. */
   slug: string;
   title: string;
-  /** Who made it, as the page credits them. */
+  /** Who made it. */
   author: string;
   /** The template repository it is published from; "" while it is not published yet. */
   repositoryUrl: string;
-  /** The one-line description, 80 characters at most: the card's text and the pop-over's lead. */
+  /** The one-line description, 80 characters at most: the card's text. */
   summary: string;
-  /** Optional two or three lines more, for the pop-over; "" for none. */
+  /** The slightly longer description: the pop-over's lead. */
   description: string;
+  /** Two to five short lines about what it does, the pop-over's bullet list. */
+  bullets: readonly string[];
   /** The categories it belongs to, one or more, in the order its card shows them. */
   tags: readonly ShowcaseTag[];
   /** The services it reads from or works with, as its pop-over's "Connects to" names them; empty for none. */
   connectsTo: readonly string[];
+  /** The card's still, relative to ``SHOWCASE_MEDIA_BASE``. */
+  cardImage: string;
+  /** The silent demo and its still, relative to ``SHOWCASE_MEDIA_BASE``; null for none. */
+  video: { file: string; poster: string } | null;
+  /** The pop-over's screenshots, in order. */
+  images: readonly ShowcaseImage[];
+}
+
+export interface ShowcaseReel {
+  /** The reel's identity. */
+  slug: string;
+  /** The slide's title. */
+  title: string;
+  /** Who is in it. */
+  person: string;
+  /** Two or three lines about what they do with it. */
+  description: string;
+  /** The Featured app whose details the slide's button opens; "" for none, which leaves the button out. */
+  appSlug: string;
+  /** The slide's button. */
+  buttonLabel: string;
+  /** The reel and its still, relative to ``SHOWCASE_MEDIA_BASE``. */
+  video: string;
+  poster: string;
+  /** The slide's category tags when it names no Featured app; a slide with one shows that app's tags instead. */
+  tags?: readonly ShowcaseTag[];
 }
 
 /** The apps Showcase presents, in the order it shows them. */
 export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
   {
-    slug: "todo",
-    title: "To do",
+    slug: "laurens-todos",
+    title: "To-do",
     author: "Lauren",
-    repositoryUrl: "",
-    summary: COMING_SOON_SUMMARY,
-    description: "",
+    repositoryUrl: "https://github.com/lauren-dash/todo-template",
+    summary: "A simple to-do app that gathers your tasks and does some of them for you.",
+    description:
+      "A simple, intuitive to-do app that pulls in tasks from other apps, completes tasks for you via an agent, and is endlessly customizable.",
+    bullets: [
+      "Pulls tasks from email, Slack, texts, WhatsApp, Docs and Notion",
+      "Your top five Personal and Work tasks, every day",
+      '"Do it for me" hands errands off to an agent',
+      "Learns what isn't a task, with a weekly recap",
+    ],
     tags: ["Productivity", "Organization"],
-    connectsTo: [],
-  },
-  {
-    slug: "crm",
-    title: "CRM",
-    author: "Lauren",
-    repositoryUrl: "",
-    summary: COMING_SOON_SUMMARY,
-    description: "",
-    tags: ["Work", "Organization"],
-    connectsTo: [],
-  },
-  {
-    slug: "todoom",
-    title: "TODOOM",
-    author: "Lauren",
-    repositoryUrl: "https://github.com/lauren-dash/todoom",
-    summary: "All your doom in one place.",
-    description: "",
-    tags: ["Productivity", "Fun"],
-    connectsTo: ["Gmail", "Slack", "Google Docs", "Notion", "Messages and WhatsApp on a Mac"],
+    connectsTo: ["Gmail", "Slack", "Google Docs", "Notion", "Messages", "WhatsApp"],
+    cardImage: "apps/01-laurens-todos/card.png",
+    video: { file: "apps/01-laurens-todos/video.mp4", poster: "apps/01-laurens-todos/video-poster.png" },
+    images: [
+      {
+        file: "apps/01-laurens-todos/images/1-import-your-tasks.png",
+        caption: "Import your tasks from the apps you already use.",
+      },
+      {
+        file: "apps/01-laurens-todos/images/2-agent-does-it.png",
+        caption: 'Hand a task to the agent with "Do it for me".',
+      },
+      {
+        file: "apps/01-laurens-todos/images/3-done-by-agent.png",
+        caption: "Done by the agent, ready for you to check.",
+      },
+    ],
   },
   {
     slug: "studio-town",
     title: "Studio Town",
-    author: "mangonomnom",
+    author: "Ming",
     repositoryUrl: "https://github.com/mangonomnom/studio-town",
-    summary: "Your apps as a hand-drawn island town, with a little you who talks back.",
+    summary: "A hand-drawn town where each of your apps becomes a little building.",
     description:
-      "Your apps as a hand-drawn floating island town, with a little avatar of you that answers in speech bubbles and keeps a memory book.",
+      "A charming hand-drawn town that turns each of your apps into a building, nudges you about the ones you've forgotten, and has a tiny you to talk to.",
+    bullets: [
+      "Every app gets its own little building on the island",
+      "Open any app beside the chat that made it",
+      "Apps you've forgotten slowly grow vines",
+      "A tiny you to talk to, with a memory book you can edit",
+    ],
     tags: ["Fun", "Creativity"],
     connectsTo: [],
+    cardImage: "apps/02-studio-town/card.png",
+    video: { file: "apps/02-studio-town/video.mp4", poster: "apps/02-studio-town/video-poster.png" },
+    images: [
+      {
+        file: "apps/02-studio-town/images/1-your-apps-as-a-town.png",
+        caption: "Every app you've made becomes a building on a hand-painted island; quiet ones grow vines",
+      },
+      {
+        file: "apps/02-studio-town/images/2-open-beside-its-chat.png",
+        caption: "Tap a building to open it beside the chat it was made in, or leave it wild",
+      },
+      {
+        file: "apps/02-studio-town/images/3-little-you-answers.png",
+        caption: "After dark the windows glow, and little you answers questions about your town",
+      },
+      {
+        file: "apps/02-studio-town/images/4-memory-book.png",
+        caption: "A memory book of what little you knows about you, each line easy to fix",
+      },
+    ],
   },
   {
     slug: "apartment-hunt",
     title: "Apartment Hunt",
     author: "Gabriel",
     repositoryUrl: "https://github.com/gnguralnick/apartment-hunt",
-    summary: "Gather, score and map SF rental listings from many landlord sites.",
-    description: "Aggregate, filter, score, and map SF rental listings from many landlord sites.",
+    summary: "A smart apartment finder that ranks every listing in town on one map.",
+    description:
+      "A smart apartment finder that pulls in listings from every site in town, scores them against what you care about, and pins them all on one map.",
+    bullets: [
+      "Pulls listings from every site and flags what's new",
+      "Ranks each place against your budget and must-haves",
+      "Walking and transit times to the places you go",
+      "Tours, ratings and notes kept on each listing",
+    ],
     tags: ["Organization"],
     connectsTo: [],
+    cardImage: "apps/03-apartment-hunt/card.png",
+    video: { file: "apps/03-apartment-hunt/video.mp4", poster: "apps/03-apartment-hunt/video-poster.png" },
+    images: [
+      {
+        file: "apps/03-apartment-hunt/images/1-ranked-and-pinned.png",
+        caption: "Every listing scored, ranked and pinned on one map",
+      },
+      {
+        file: "apps/03-apartment-hunt/images/2-details-and-score.png",
+        caption: "Open a listing for its full details and how its score adds up",
+      },
+      {
+        file: "apps/03-apartment-hunt/images/3-what-you-care-about.png",
+        caption: "Set your budget, must-haves and the places you go often",
+      },
+      {
+        file: "apps/03-apartment-hunt/images/4-track-the-hunt.png",
+        caption: "Track who you've contacted and toured, with ratings and notes",
+      },
+    ],
+  },
+  {
+    slug: "todoom",
+    title: "Todoom",
+    author: "Lauren",
+    repositoryUrl: "https://github.com/lauren-dash/todoom",
+    summary: "All your doom in one place: every ask from every app, in one to-do list.",
+    description:
+      "All your doom in one place: a to-do list that digs up everything anyone has asked of you in texts, email, Slack, Notion, Docs and WhatsApp, and stacks it into one list.",
+    bullets: [
+      "Digs up every ask from texts, email, Slack, Notion and Docs",
+      "Today's doom, split into Personal and Work",
+      "One click back to the message each task came from",
+      '"Do it for me" hands a task off to an agent',
+    ],
+    tags: ["Productivity", "Fun"],
+    connectsTo: ["Gmail", "Slack", "Google Docs", "Notion", "Messages", "WhatsApp"],
+    cardImage: "apps/04-todoom/card.png",
+    video: { file: "apps/04-todoom/video.mp4", poster: "apps/04-todoom/video-poster.png" },
+    images: [
+      {
+        file: "apps/04-todoom/images/1-whats-due-this-week.png",
+        caption: "What's due this week, split into Personal and Work.",
+      },
+      {
+        file: "apps/04-todoom/images/2-see-where-it-came-from.png",
+        caption: "Open the message a task came from, with a link back to it.",
+      },
+      { file: "apps/04-todoom/images/3-on-your-phone.png", caption: "The same list on your phone." },
+    ],
   },
   {
     slug: "talk-to-write",
     title: "Talk to Write",
     author: "Kanjun",
     repositoryUrl: "https://github.com/kanjun/talk-to-write",
-    summary: "Speak your ideas, think through your writing, and review edits by voice.",
-    description: "Think through your writing, speak your ideas, and review edits in your own voice.",
+    summary: "A thoughtful writing space where you talk through ideas and get edits back.",
+    description:
+      "A thoughtful writing space where you talk through your ideas, get questions and close readings back, and accept suggested edits one by one.",
+    bullets: [
+      "Talk through a passage, get a close reading back",
+      "Suggested edits right in your text, to accept or skip",
+      "Tap to talk on your phone or computer",
+      "Every version kept, so nothing is lost",
+    ],
     tags: ["Creativity", "Productivity"],
     connectsTo: [],
+    cardImage: "apps/05-talk-to-write/card.png",
+    video: { file: "apps/05-talk-to-write/video.mp4", poster: "apps/05-talk-to-write/video-poster.png" },
+    images: [
+      {
+        file: "apps/05-talk-to-write/images/1-suggested-edits-in-your-text.png",
+        caption: "Suggested edits sit right in your text, to accept or skip one by one",
+      },
+      {
+        file: "apps/05-talk-to-write/images/2-think-it-through.png",
+        caption: "A thinking partner that reads your draft closely and proposes changes",
+      },
+      {
+        file: "apps/05-talk-to-write/images/3-talk-on-your-phone.png",
+        caption: "On your phone: review edits and tap the mic to talk it through",
+      },
+    ],
   },
   {
     slug: "zenbox",
     title: "Zenbox",
     author: "pseay",
     repositoryUrl: "https://github.com/imbue-ai/zenbox-mind-template",
-    summary: "A 3D zen garden of your unread Slack, where each message is a wilting plant.",
+    summary: "A calm 3D garden that turns your unread Slack messages into plants.",
     description:
-      "A 3D zen-garden web view of your unread Slack messages, where each unread message is a potted plant that wilts with age.",
+      "A calm 3D garden that turns your unread Slack messages into plants, shows at a glance what's been waiting, and never marks anything as read.",
+    bullets: [
+      "Every unread Slack message grows as a plant",
+      "Plants wilt the longer a message waits",
+      "Hover to read it, click to open it in Slack",
+      "Never marks anything as read",
+    ],
     tags: ["Wellness", "Work"],
     connectsTo: ["Slack"],
+    cardImage: "apps/06-zenbox/card.png",
+    video: { file: "apps/06-zenbox/video.mp4", poster: "apps/06-zenbox/video-poster.png" },
+    images: [
+      {
+        file: "apps/06-zenbox/images/1-unread-garden.png",
+        caption: "Every unread Slack message is a plant: fresh, yellowing or wilting by how long it has waited",
+      },
+      {
+        file: "apps/06-zenbox/images/2-hover-to-read.png",
+        caption: "Hover a plant to read its message, without marking anything as read",
+      },
+      {
+        file: "apps/06-zenbox/images/3-waiting-over-a-day.png",
+        caption: "A message waiting more than a day wilts, so what's been ignored stands out",
+      },
+    ],
   },
   {
     slug: "people-crm",
     title: "People CRM",
     author: "Matt",
     repositoryUrl: "https://github.com/matthewboulos/people-crm",
-    summary: "Everyone you meet and email, kept fresh from your calendar and inbox.",
+    summary: "A simple people tracker that ranks everyone by how close you really are.",
     description:
-      "A personal relationship view across your meetings and email, kept fresh by a daily sync of Google Calendar, Gmail and Contacts.",
+      "A simple people tracker that reads your calendar and email, ranks everyone by how close you really are, and keeps your full history one click away.",
+    bullets: [
+      "Ranks everyone by real meetings and emails",
+      "Your whole history with each person, one click away",
+      "People grouped by company",
+      "Spam and newsletters hidden, nothing deleted",
+    ],
     tags: ["Work", "Organization"],
-    connectsTo: ["Gmail", "Google Calendar", "Google Contacts"],
+    connectsTo: ["Google Calendar", "Gmail"],
+    cardImage: "apps/07-people-crm/card.png",
+    video: { file: "apps/07-people-crm/video.mp4", poster: "apps/07-people-crm/video-poster.png" },
+    images: [
+      {
+        file: "apps/07-people-crm/images/1-ranked-by-closeness.png",
+        caption: "Everyone you know, ranked by how close you really are, with meetings, 1:1s and emails",
+      },
+      {
+        file: "apps/07-people-crm/images/2-full-history.png",
+        caption: "One click shows every meeting and email with that person, newest first, each linked to the original",
+      },
+      {
+        file: "apps/07-people-crm/images/3-by-company.png",
+        caption: "Group by company to see who you know at each organization",
+      },
+    ],
   },
   {
     slug: "alive-maps",
     title: "Alive Maps",
     author: "Maja",
     repositoryUrl: "https://github.com/majawilbrink/alive-maps",
-    summary: "Walking routes past greenery, views and street life, in the time you have.",
-    description: "Walking routes that favor greenery, views, and street life within your extra-time budget.",
+    summary: "A walking planner that finds routes past parks, views and street life.",
+    description:
+      "A walking planner that finds routes past parks, views and street life, fits them to the time you have, and sends them to your walking app.",
+    bullets: [
+      "Compare scenic, lively and direct walks",
+      "Pick how many extra minutes you have to spare",
+      "See the parks and cafes you'll pass on the way",
+      "Sends the route straight to your walking app",
+    ],
     tags: ["Wellness", "Fun"],
     connectsTo: [],
+    cardImage: "apps/08-alive-maps/card.png",
+    video: { file: "apps/08-alive-maps/video.mp4", poster: "apps/08-alive-maps/video-poster.png" },
+    images: [
+      {
+        file: "apps/08-alive-maps/images/1-green-and-scenic.png",
+        caption: "A green, scenic walk through the parks, with the places along it",
+      },
+      {
+        file: "apps/08-alive-maps/images/2-street-life.png",
+        caption: "Choose what feels alive: Street life puts cafes and shops on the way",
+      },
+      {
+        file: "apps/08-alive-maps/images/3-directions.png",
+        caption: "Street-by-street directions, each with its map source",
+      },
+    ],
   },
   {
     slug: "personal-crm",
     title: "Personal CRM",
     author: "Kanjun",
     repositoryUrl: "https://github.com/kanjun/personal-crm",
-    summary: "Everyone you've talked to, from email, calendar and messages, in one list.",
+    summary: "A living address book that writes a profile of everyone you know.",
     description:
-      "Everyone you've interacted with, pulled from your email, calendar, contacts and messages into one searchable people list with full history.",
+      "A living address book that reads your email, calendar and texts, writes a profile of everyone you know, and links every detail to its source.",
+    bullets: [
+      "A profile of everyone you know, from email, calendar and texts",
+      "Every detail linked back to where it came from",
+      "Sorted into close, known and peripheral",
+      "Duplicates found for you to confirm",
+    ],
     tags: ["Organization"],
-    connectsTo: ["Gmail", "Google Calendar", "Google Contacts", "Messages"],
+    connectsTo: ["Gmail", "Google Calendar", "Google Contacts"],
+    cardImage: "apps/09-personal-crm/card.png",
+    video: { file: "apps/09-personal-crm/video.mp4", poster: "apps/09-personal-crm/video-poster.png" },
+    images: [
+      {
+        file: "apps/09-personal-crm/images/1-network-by-closeness.png",
+        caption: "Everyone you know as cards, sorted by closeness, with years of contact at a glance",
+      },
+      {
+        file: "apps/09-personal-crm/images/2-profile-with-sources.png",
+        caption: "A profile written from your mail, calendar and texts, every fact linked to its source",
+      },
+      {
+        file: "apps/09-personal-crm/images/3-outreach-list.png",
+        caption: "An outreach list grouped by why each person is on it; tick who to include",
+      },
+      {
+        file: "apps/09-personal-crm/images/4-duplicates.png",
+        caption: "Possible duplicates, each with a judgement and the reason for it",
+      },
+    ],
   },
   {
     slug: "contract-tracker",
     title: "Contract Tracker",
     author: "Nick",
     repositoryUrl: "https://github.com/nicholasgjokaj-star/contract-tracker",
-    summary: "Upload contracts, let Claude pull out the key terms, then search and tag.",
+    summary: "A tidy contract register that reads each agreement and pulls out the terms.",
     description:
-      "Upload contracts, let Claude extract the key terms, then organize, search and tag them, with optional Dropbox and Notion sync.",
+      "A tidy contract register that reads each agreement for you, pulls out the key dates, values and terms, and keeps everything searchable.",
+    bullets: [
+      "Reads each contract for parties, dates, value and terms",
+      "Amendments matched to the original agreement",
+      "Filter by department, status, owner or tag",
+      "The original document, one click away",
+    ],
     tags: ["Work", "Finance"],
     connectsTo: ["Dropbox", "Notion"],
+    cardImage: "apps/10-contract-tracker/card.png",
+    video: { file: "apps/10-contract-tracker/video.mp4", poster: "apps/10-contract-tracker/video-poster.png" },
+    images: [
+      {
+        file: "apps/10-contract-tracker/images/1-register.png",
+        caption: "Every contract in one register, with dates and value, and where each value came from",
+      },
+      {
+        file: "apps/10-contract-tracker/images/2-amendment-matched.png",
+        caption: "Upload an amendment and it finds the agreement it changes and pulls out what changed",
+      },
+      {
+        file: "apps/10-contract-tracker/images/3-contract-page.png",
+        caption: "A contract's page: its details, and a statement of work's payment schedule beside it",
+      },
+    ],
   },
   {
     slug: "whats-next",
     title: "What's Next",
     author: "Jean",
     repositoryUrl: "https://github.com/jean-imbue/whats-next",
-    summary: "Reads your Slack, docs and calendar, and tells you the one thing to do next.",
+    summary: "A focused to-do app that shows you one thing at a time.",
     description:
-      "Reads your Slack, meeting notes, Notion, Google Docs and calendar and tells you the one thing to do next, with a short todo list you check off.",
+      "A focused to-do app that gathers tasks from Slack, meetings, docs and your calendar, shows you one thing at a time, and breaks big ones into steps.",
+    bullets: [
+      "Gathers to-dos from Slack, meetings, docs and your calendar",
+      "One big card with the next thing to do",
+      "Big to-dos broken into small steps",
+      "Reminders in plain words",
+    ],
     tags: ["Productivity", "Work"],
-    connectsTo: ["Slack", "Notion", "Google Docs", "Google Calendar"],
+    connectsTo: ["Slack", "Fellow", "Notion", "Google Docs", "Google Calendar"],
+    cardImage: "apps/11-whats-next/card.png",
+    video: { file: "apps/11-whats-next/video.mp4", poster: "apps/11-whats-next/video-poster.png" },
+    images: [
+      {
+        file: "apps/11-whats-next/images/1-one-thing.png",
+        caption: "One thing at a time: the to-do that matters most right now",
+      },
+      {
+        file: "apps/11-whats-next/images/2-broken-into-steps.png",
+        caption: "Break it into steps, with the messages and docs it came from",
+      },
+      {
+        file: "apps/11-whats-next/images/3-reminder-in-plain-words.png",
+        caption: "A reminder typed in plain words waits until its time",
+      },
+    ],
   },
   {
     slug: "relay",
     title: "Relay",
     author: "Rose",
     repositoryUrl: "https://github.com/roseshannon/relay",
-    summary: "A keyboard-first inbox for Gmail and Slack, with replies drafted in your voice.",
+    summary: "A keyboard-first inbox for Gmail and Slack that drafts replies in your voice.",
     description:
-      "Keyboard-first unified inbox for Gmail and Slack, with plain-English sorting rules and AI-drafted replies in your own voice.",
+      "A keyboard-first inbox that brings Gmail and Slack into one list, sorts it with rules you write in plain English, and drafts replies in your own voice.",
+    bullets: [
+      "Gmail and Slack in one list, cleared from the keyboard",
+      "Sorting rules you write in plain English",
+      "Replies drafted in your voice, with gaps only you can fill",
+      "Every message links back to its source",
+    ],
     tags: ["Productivity", "Collaboration"],
     connectsTo: ["Gmail", "Slack"],
+    cardImage: "apps/12-relay/card.png",
+    video: { file: "apps/12-relay/video.mp4", poster: "apps/12-relay/video-poster.png" },
+    images: [
+      {
+        file: "apps/12-relay/images/1-one-inbox.png",
+        caption: "Gmail and Slack in one list, already sorted into Urgent and Needs reply",
+      },
+      {
+        file: "apps/12-relay/images/2-rules-in-plain-english.png",
+        caption: "Sorting rules written in plain English, and the rules Relay read from them",
+      },
+      {
+        file: "apps/12-relay/images/3-drafts-in-your-voice.png",
+        caption: "A reply drafted in your voice, with a [gap] left for what only you know",
+      },
+    ],
   },
   {
-    slug: "invoice-app",
-    title: "Invoice app",
-    author: "Rose",
-    repositoryUrl: "",
-    summary: COMING_SOON_SUMMARY,
-    description: "",
-    tags: ["Finance", "Work"],
-    connectsTo: [],
+    slug: "magic-deckbuilder",
+    title: "Magic Deckbuilder",
+    author: "Bowei",
+    repositoryUrl: "https://github.com/boweiliu/magic-deckbuilder",
+    summary: "A quick deck list for Magic that finds any card as you type.",
+    description:
+      "A quick, hands-on deck list for Magic: The Gathering that brings up every card ever printed as you type, tags cards when you drag them onto a category, and keeps each deck as plain text.",
+    bullets: [
+      "Every Magic card ever printed, as you type",
+      "Drag a card onto a category to tag it",
+      "Auto-tag suggests tags for you to review",
+      "Made for phones, decks saved as plain text",
+    ],
+    tags: ["Fun", "Organization"],
+    connectsTo: ["Scryfall"],
+    cardImage: "apps/13-magic-deckbuilder/card.png",
+    video: { file: "apps/13-magic-deckbuilder/video.mp4", poster: "apps/13-magic-deckbuilder/video-poster.png" },
+    images: [
+      {
+        file: "apps/13-magic-deckbuilder/images/1-every-card-as-you-type.png",
+        caption: "Autocomplete over every Magic card, with the card's picture beside the list",
+      },
+      {
+        file: "apps/13-magic-deckbuilder/images/2-drag-to-tag.png",
+        caption: "Drag-to-tag: hold a card and drag it toward a category's zone (phone layout)",
+      },
+      {
+        file: "apps/13-magic-deckbuilder/images/3-categories-as-chips.png",
+        caption: "Categories as chips on every card, with a count per category toward the 99",
+      },
+      {
+        file: "apps/13-magic-deckbuilder/images/4-auto-tag.png",
+        caption: "Auto-tag: suggested tags from Scryfall's community Tagger, reviewed before they are added",
+      },
+    ],
+  },
+  {
+    slug: "orchard",
+    title: "Orchard",
+    author: "Imbue",
+    repositoryUrl: "https://github.com/imbue-ai/orchard-mind-template",
+    summary: "A simple outreach board that sends your emails and knows when they're opened.",
+    description:
+      "A simple cold-outreach board that tracks every candidate, sends templated emails from your own Gmail, and tells you the moment someone opens one.",
+    bullets: [
+      "Every candidate's stage on one board",
+      "Templates fill in each person's name, role and company",
+      "Sends from your own Gmail, or a teammate's",
+      "Know the moment someone opens your email",
+    ],
+    tags: ["Work", "Collaboration"],
+    connectsTo: ["Gmail", "ContactOut"],
+    cardImage: "apps/14-orchard/card.png",
+    video: { file: "apps/14-orchard/video.mp4", poster: "apps/14-orchard/video-poster.png" },
+    images: [
+      {
+        file: "apps/14-orchard/images/1-candidate-board.png",
+        caption: "Every candidate's stage at a glance, coloured by who reached out",
+      },
+      {
+        file: "apps/14-orchard/images/2-live-preview.png",
+        caption: "Templates with tokens, and a live preview filled in for this candidate",
+      },
+      {
+        file: "apps/14-orchard/images/3-knows-when-they-open.png",
+        caption: "Send from the app and see the moment they open it",
+      },
+    ],
   },
 ];
 
-/** The reels "See it in use" shows, in order. Text not written yet is a placeholder. */
+/** The reels "See it in use" shows, in order. */
 export const SHOWCASE_REELS: readonly ShowcaseReel[] = [
   {
     slug: "talk-to-write",
     title: "Writing an essay by talking it through",
     person: "Kanjun",
     description:
-      "Kanjun spends 20 minutes a day walking around outside, talking through her ideas. Studio turns what she " +
-      "says into a draft, then lets her write and edit it by voice.",
+      "Kanjun spends 20 minutes a day walking around outside, talking ideas through. Studio turns the talk into a draft, then the writing and editing happen by voice too.",
     appSlug: "talk-to-write",
+    buttonLabel: "See Talk to Write",
+    video: "reels/01-talk-to-write/reel.mp4",
+    poster: "reels/01-talk-to-write/poster.jpg",
   },
   {
     slug: "todoom",
-    title: "All her doom in one place",
+    title: "Every avoided task, in one place",
     person: "Lauren",
-    description: "Lauren shows how TODOOM keeps everything she has to do in one place.",
+    description:
+      "Lauren asked Studio for a simple app that pulls every outstanding task out of email, Slack, texts, WhatsApp, Google Docs and Notion, split into Personal and Work. It found everything that had been put off.",
     appSlug: "todoom",
+    buttonLabel: "See Todoom",
+    video: "reels/02-todoom/reel.mp4",
+    poster: "reels/02-todoom/poster.jpg",
   },
   {
-    slug: "bowei-cards",
-    title: "Bowei's cards",
+    slug: "studio-town",
+    title: "A little town made of your apps",
+    person: "Ming",
+    description:
+      "Ming's town started as a sketch. Now every app Ming makes becomes a building in it, and a little Ming, dressed however Ming likes, keeps a memory book of what it knows.",
+    appSlug: "studio-town",
+    buttonLabel: "See Studio Town",
+    video: "reels/03-studio-town/reel.mp4",
+    poster: "reels/03-studio-town/poster.jpg",
+  },
+  {
+    slug: "magic-deckbuilder",
+    title: "Every Magic card on hand, tagged by dragging",
     person: "Bowei",
-    description: "Bowei shows the card app he built in Studio.",
-    appSlug: "",
-    tags: ["Fun"],
+    description:
+      "Bowei started with two prompts: copy all of Scryfall, then give me a place to write down card names that autocomplete. Now every card comes up as Bowei types, and dragging a card toward a category tags it.",
+    appSlug: "magic-deckbuilder",
+    buttonLabel: "See Magic Deckbuilder",
+    video: "reels/04-magic-deckbuilder/reel.mp4",
+    poster: "reels/04-magic-deckbuilder/poster.jpg",
   },
 ];
 
@@ -268,32 +628,9 @@ export function reelTags(reel: ShowcaseReel, apps: readonly ShowcaseApp[]): read
   return app?.tags ?? reel.tags ?? [];
 }
 
-/** Where one of an app's media files lives in the bucket. */
-export function showcaseMediaUrl(slug: string, file: string): string {
-  return `${SHOWCASE_MEDIA_BASE}/${slug}/${file}`;
-}
-
-export function demoUrl(app: ShowcaseApp): string {
-  return showcaseMediaUrl(app.slug, "demo.mp4");
-}
-
-export function demoPosterUrl(app: ShowcaseApp): string {
-  return showcaseMediaUrl(app.slug, "demo-poster.jpg");
-}
-
-/** Every screenshot name the app may have, in order; the page leaves out the ones not uploaded. */
-export function screenshotUrls(app: ShowcaseApp): string[] {
-  return Array.from({ length: SCREENSHOT_SLOTS }, (_, index) =>
-    showcaseMediaUrl(app.slug, `screenshot-${index + 1}.png`),
-  );
-}
-
-export function reelUrl(reel: ShowcaseReel): string {
-  return showcaseMediaUrl(reel.slug, "reel.mp4");
-}
-
-export function reelPosterUrl(reel: ShowcaseReel): string {
-  return showcaseMediaUrl(reel.slug, "reel-poster.jpg");
+/** Where a media file of the package lives. */
+export function mediaUrl(path: string): string {
+  return `${SHOWCASE_MEDIA_BASE}/${path}`;
 }
 
 export function isPublished(app: ShowcaseApp): boolean {

@@ -93,7 +93,8 @@ export function ShowcaseDemo(): m.Component<ShowcaseDemoAttrs> {
     view(vnode) {
       const { posterSrc, videoSrc, alt, placeholderLabel, isActive, frameClass } = vnode.attrs;
       const isPosterMissing = brokenPoster === posterSrc;
-      const isPlaying = isActive && brokenVideo !== videoSrc && !prefersReducedMotion();
+      const hasVideo = videoSrc !== "" && brokenVideo !== videoSrc;
+      const isPlaying = isActive && hasVideo && !prefersReducedMotion();
       return m(
         "span",
         {
@@ -137,16 +138,18 @@ export function ShowcaseDemo(): m.Component<ShowcaseDemoAttrs> {
                   brokenVideo = videoSrc;
                 },
               })
-            : m(
-                "span",
-                {
-                  class:
-                    "getting-started-play pointer-events-none absolute top-1/2 left-1/2 flex size-14 -translate-x-1/2 " +
-                    "-translate-y-1/2 items-center justify-center rounded-full text-content-inverse shadow-overlay",
-                  "aria-hidden": "true",
-                },
-                m.trust(PLAY_GLYPH),
-              ),
+            : !hasVideo
+              ? null
+              : m(
+                  "span",
+                  {
+                    class:
+                      "getting-started-play pointer-events-none absolute top-1/2 left-1/2 flex size-14 -translate-x-1/2 " +
+                      "-translate-y-1/2 items-center justify-center rounded-full text-content-inverse shadow-overlay",
+                    "aria-hidden": "true",
+                  },
+                  m.trust(PLAY_GLYPH),
+                ),
         ],
       );
     },

@@ -1,7 +1,7 @@
 /**
  * What a Showcase app's pop-over says and does: what the template needs before it runs (read from the template
- * catalog's entry for its repository, when there is one), and the first message of the chat each of its two
- * actions starts -- adopting the template into this workspace, or having a new workspace made from it.
+ * catalog's entry for its repository, when there is one), and the first message of the chat "Add to my
+ * workspace" starts.
  */
 
 import type { CatalogRequiredAccount, CatalogTemplate } from "../models/TemplateCatalog";
@@ -47,18 +47,9 @@ export function templateRequirements(template: CatalogNeeds): TemplateRequiremen
   return requirements;
 }
 
-/** Adopt a template into this workspace: the first message of the chat "Make it mine" starts. */
+/** Adopt a template into this workspace: the first message of the chat "Add to my workspace" starts. */
 export function adoptTemplateUrlMessage(repositoryUrl: string): string {
   return `/use-template ${repositoryUrl}`;
-}
-
-/** Have a new workspace made from a template: the first message of the chat that action starts. */
-export function createWorkspaceFromTemplateUrlMessage(repositoryUrl: string): string {
-  return (
-    `Please create a new Imbue Studio workspace for me from the template at ${repositoryUrl} ` +
-    "(the imbue-studio skill can create one). Walk me through anything it needs from me, like permissions " +
-    "or accounts, and tell me when it is ready."
-  );
 }
 
 /** The repository URL as the page compares it: lowercased, without a trailing slash or ``.git``. */

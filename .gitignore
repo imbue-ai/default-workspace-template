@@ -405,3 +405,6 @@ system/vendor/mngr-assets.tmp/
 
 # The licensed Caslon Ionic file for the Showcase page: never committed (this repository is public).
 system/apps/getting_started/frontend/public/assets/fonts/
+
+# A staging preview of Showcase serves the media package from here; the media live in R2, never in this repository.
+system/apps/getting_started/frontend/public/assets/showcase/

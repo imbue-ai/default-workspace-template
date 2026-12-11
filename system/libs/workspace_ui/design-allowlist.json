@@ -211,7 +211,9 @@
       "top-intent-pin",
       "pt-BR",
       "font-src",
-      "right-click"
+      "right-click",
+      "to-do",
+      "to-dos"
     ]
   }
 }

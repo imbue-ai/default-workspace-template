@@ -6,14 +6,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { showcaseAppRecord } from "../testing/records";
 import type { ShowcaseApp } from "./showcaseApps";
 import type { TemplateRequirement } from "./TemplateDetail";
-import { createWorkspaceFromTemplateUrlMessage } from "./TemplateDetail";
-import { COMING_SOON_NOTE, TemplatePopover } from "./TemplatePopover";
+import { ADD_TO_WORKSPACE_LABEL, NOT_PUBLISHED_NOTE, TemplatePopover, popoverSlides } from "./TemplatePopover";
 
 afterEach(() => {
   unmountViews();
 });
 
-const MEDIA = "https://onboarding-media.imbueminds.com/showcase/relay";
+const MEDIA = "https://onboarding-media.imbueminds.com/showcase/apps/relay";
 
 function render(
   app: ShowcaseApp,
@@ -32,18 +31,32 @@ function render(
   return { root, started, closed };
 }
 
-function mainPicture(root: HTMLElement): string | null {
+function mainStill(root: HTMLElement): string | null {
   return root.querySelector(".getting-started-card-frame > .getting-started-media img")?.getAttribute("src") ?? null;
 }
 
+describe("the pop-over's slides", () => {
+  it("are the demo first, then the screenshots with their captions", () => {
+    expect(popoverSlides(showcaseAppRecord("relay")).map((slide) => [slide.kind, slide.still, slide.caption])).toEqual(
+      [
+        ["video", `${MEDIA}/video-poster.png`, ""],
+        ["image", `${MEDIA}/images/1-first.png`, "The first screen."],
+        ["image", `${MEDIA}/images/2-second.png`, "The second screen."],
+      ],
+    );
+    expect(popoverSlides(showcaseAppRecord("relay", { video: null }))[0].kind).toBe("image");
+  });
+});
+
 describe("the app pop-over", () => {
-  it("shows the title, its tags, the one-line description, the longer one, and what it needs", () => {
+  it("shows the title, its tags, the longer description as the lead, the bullets, and what it needs", () => {
     const { root } = render(
       showcaseAppRecord("relay", {
         title: "Relay",
         author: "Rose",
         summary: "One inbox.",
-        description: "More about it.",
+        description: "One inbox for Gmail and Slack.",
+        bullets: ["Rules in plain English", "Drafts in your voice"],
         tags: ["Productivity", "Collaboration"],
       }),
       [{ label: "An AI model", detail: "it reasons over what it reads" }],
@@ -51,46 +64,56 @@ describe("the app pop-over", () => {
     const card = root.querySelector<HTMLElement>(".modal-card")!;
     expect(card.getAttribute("data-app")).toBe("relay");
     expect(card.querySelector("h2")!.textContent).toBe("Relay");
-    expect(card.textContent).not.toContain("by Rose");
+    expect(card.textContent).not.toContain("Rose");
     expect(Array.from(card.querySelectorAll(".getting-started-tag")).map((tag) => tag.textContent)).toEqual([
       "Productivity",
       "Collaboration",
     ]);
-    expect(root.querySelector(".getting-started-popover-lead")!.textContent).toBe("One inbox.");
-    expect(card.textContent).toContain("More about it.");
+    expect(root.querySelector(".getting-started-popover-lead")!.textContent).toBe("One inbox for Gmail and Slack.");
+    expect(Array.from(root.querySelectorAll(".getting-started-bullets li")).map((item) => item.textContent)).toEqual([
+      "Rules in plain English",
+      "Drafts in your voice",
+    ]);
     expect(Array.from(root.querySelectorAll(".getting-started-need")).map((need) => need.textContent)).toEqual([
       "An AI model",
     ]);
   });
 
-  it("leads with the demo, and the strip switches to a screenshot and leaves out the ones not uploaded", () => {
+  it("leads with the demo's still, and the strip switches to a screenshot with its caption", () => {
     const { root } = render(showcaseAppRecord("relay"));
-    expect(mainPicture(root)).toBe(`${MEDIA}/demo-poster.jpg`);
+    expect(mainStill(root)).toBe(`${MEDIA}/video-poster.png`);
+    expect(root.querySelector(".getting-started-caption")).toBeNull();
     const thumbs = () => Array.from(root.querySelectorAll<HTMLElement>(".getting-started-media-thumb"));
-    expect(thumbs()).toHaveLength(4);
-
-    root.querySelector<HTMLImageElement>(`img[src="${MEDIA}/screenshot-3.png"]`)!.dispatchEvent(new Event("error"));
-    m.redraw.sync();
     expect(thumbs()).toHaveLength(3);
 
     thumbs()[2].click();
     m.redraw.sync();
-    expect(mainPicture(root)).toBe(`${MEDIA}/screenshot-2.png`);
+    expect(mainStill(root)).toBe(`${MEDIA}/images/2-second.png`);
+    expect(root.querySelector(".getting-started-caption")!.textContent).toBe("The second screen.");
     expect(thumbs()[2].getAttribute("aria-current")).toBe("true");
   });
 
-  it("drops the strip when no screenshot is uploaded", () => {
+  it("leaves a screenshot that fails to load out of the strip", () => {
     const { root } = render(showcaseAppRecord("relay"));
-    for (const index of [1, 2, 3]) {
-      root
-        .querySelector<HTMLImageElement>(`img[src="${MEDIA}/screenshot-${index}.png"]`)!
-        .dispatchEvent(new Event("error"));
-      m.redraw.sync();
-    }
-    expect(root.querySelector(".getting-started-media-strip")).toBeNull();
+    root
+      .querySelector<HTMLImageElement>(`.getting-started-media-thumb img[src="${MEDIA}/images/2-second.png"]`)!
+      .dispatchEvent(new Event("error"));
+    m.redraw.sync();
+    expect(root.querySelectorAll(".getting-started-media-thumb")).toHaveLength(2);
   });
 
-  it("Make it mine adopts the template, and its chevron's menu makes a new workspace or opens the repository", () => {
+  it("plays the demo while the pointer is over the picture panel", () => {
+    const { root } = render(showcaseAppRecord("relay"));
+    const panel = root.querySelector<HTMLElement>(".getting-started-popover > .getting-started-card-frame")!;
+    panel.dispatchEvent(new MouseEvent("mouseenter"));
+    m.redraw.sync();
+    expect(panel.querySelector("video")!.getAttribute("src")).toBe(`${MEDIA}/video.mp4`);
+    panel.dispatchEvent(new MouseEvent("mouseleave"));
+    m.redraw.sync();
+    expect(panel.querySelector("video")).toBeNull();
+  });
+
+  it("Add to my workspace adopts the template, and its chevron's menu only opens the repository", () => {
     const opened: string[] = [];
     const originalOpen = window.open;
     window.open = ((url?: string | URL) => {
@@ -100,32 +123,30 @@ describe("the app pop-over", () => {
     try {
       const { root, started } = render(showcaseAppRecord("relay"));
       const adopt = root.querySelector<HTMLElement>(".new-tab-template-adopt")!;
-      expect(adopt.textContent).toBe("Make it mine");
+      expect(adopt.textContent).toBe(ADD_TO_WORKSPACE_LABEL);
       adopt.click();
       expect(started).toEqual(["/use-template https://github.com/someone/relay"]);
 
       const toggle = root.querySelector<HTMLElement>(".getting-started-split-toggle")!;
-      expect(toggle.getAttribute("aria-expanded")).toBe("false");
       toggle.click();
       m.redraw.sync();
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
-      document.querySelector<HTMLElement>('[data-menu-row="create-workspace"]')!.click();
-      m.redraw.sync();
-      expect(started[1]).toBe(createWorkspaceFromTemplateUrlMessage("https://github.com/someone/relay"));
-
-      toggle.click();
-      m.redraw.sync();
+      // Making a new workspace costs one of the person's two, so it is not offered.
+      expect(
+        Array.from(document.querySelectorAll("[data-menu-row]")).map((row) => row.getAttribute("data-menu-row")),
+      ).toEqual(["view-repository"]);
       document.querySelector<HTMLElement>('[data-menu-row="view-repository"]')!.click();
       m.redraw.sync();
       expect(opened).toEqual(["https://github.com/someone/relay"]);
+      expect(started).toHaveLength(1);
     } finally {
       window.open = originalOpen;
     }
   });
 
-  it("an app not published yet says it is coming and offers nothing to take on", () => {
+  it("an app not published yet says so and offers nothing to take on", () => {
     const { root, started } = render(showcaseAppRecord("invoice-app", { repositoryUrl: "" }));
-    expect(root.querySelector(".getting-started-coming-soon")!.textContent).toBe(COMING_SOON_NOTE);
+    expect(root.querySelector(".getting-started-coming-soon")!.textContent).toBe(NOT_PUBLISHED_NOTE);
     expect(root.querySelector(".new-tab-template-adopt")).toBeNull();
     expect(root.querySelector(".getting-started-split-toggle")).toBeNull();
     expect(started).toEqual([]);
