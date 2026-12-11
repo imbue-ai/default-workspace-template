@@ -1900,12 +1900,22 @@ into each agent it provisions. In a grok chat, `/login` and `/logout` open the
 provider chooser instead of being sent, since grok's own would sign every agent
 on the account in or out.
 
+A failed turn (`is_api_error` or `is_auth_error`) renders as a card
+(`provider-error-card.ts`): "Couldn't reply", the chat's provider mark, a
+plain-language title and line chosen by the failure's kind, its ways forward as
+buttons, and the harness's own failure text folded under "Show the provider's
+message". A sign-in error offers "Sign in again" and "Switch to another
+provider"; a usage limit offers the switch alone; a provider fault (overloaded,
+a server error) says it is not an Imbue Studio problem; a rate limit says to try
+again in a moment.
+
 A turn that failed because the account's plan ran out (a 5-hour, weekly or
 monthly limit) is not a sign-in error: signing in again would not lift it. It
-reads as a usage-limit error (`api_error_kind` `usage_limit`), whose note reads
-"To keep going now, switch to another provider": the link opens the chooser with
-the chat's own account refused as "Limit reached". The provider's own text says
-when the limit resets. Each harness says so its own way: Claude Code stamps the
+reads as a usage-limit error (`api_error_kind` `usage_limit`), whose switch
+opens the chooser with the chat's own account refused as "Limit reached". When
+the harness states when the limit lifts (`limit_resets_at`, from Claude Code's
+`apiErrorParams.rate_limit_info.resetsAt`), the card says so in the user's time.
+Each harness says it hit a usage limit its own way: Claude Code stamps the
 record `apiError: "usage_limit_reached"` (its `error` and status are a rate
 limit's), codex tags the turn `usage_limit_exceeded`, and grok, pi and agy say
 it in their error text (`error_patterns.py`).

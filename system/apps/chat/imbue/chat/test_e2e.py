@@ -3766,12 +3766,12 @@ def _backdate_sign_ins(server: RunningWorkspace) -> None:
 
 
 def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
-    """Follow "switch to another provider" under the failed turn and pick ``account_id`` in the chooser.
+    """Follow "Switch to another provider" on the failed turn and pick ``account_id`` in the chooser.
 
     The chat's own account is listed as not working and cannot be picked.
     """
     expect(chat.locator(".message-list")).to_contain_text("Login expired", timeout=15000)
-    chat.get_by_role("button", name="switch to another provider").click()
+    chat.get_by_role("button", name="Switch to another provider").click()
     own = chat.locator(f'[data-e2e="pick-account-{server.account_ids[0]}"]')
     expect(own).to_be_disabled()
     expect(own.locator("xpath=..")).to_contain_text("Not working")

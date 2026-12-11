@@ -11,18 +11,10 @@ import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
 import { mayHoldStudioWidget } from "../studio-widgets";
 import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall } from "../models/Response";
-import {
-  USAGE_LIMIT_KIND,
-  getEventDetailState,
-  getEventDetailVersion,
-  getEventsForChat,
-  requestEventDetail,
-} from "../models/Response";
+import { getEventDetailState, getEventDetailVersion, getEventsForChat, requestEventDetail } from "../models/Response";
 import { getChatById } from "../models/Chats";
-import { accountForAgent, areAccountsLoaded, openProviderChooser, type UnpickableReason } from "../models/Providers";
 import { openSubagentView } from "../shell";
-import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
-import { beginSwitchToAccountId } from "./SwitchDialog";
+import { accountOfChat, renderProviderErrorCard } from "./provider-error-card";
 import {
   isResendingAfterSignIn,
   isSignedInSince,
@@ -175,15 +167,15 @@ function resolvedResultSignature(
     .join("|");
 }
 
-/** The input outside the event that an auth-error or usage-limit note renders from: whether the
- *  chat is known yet, which account it is bound to, and, once that account signed in again after an
- *  auth error, the message offered again and how its send went. The memo below has to carry it --
- *  the chat list and the account list can land after the transcript. */
+/** The input outside the event that a failed turn's card renders from: whether the chat is known
+ *  yet, which account it is bound to and that account's provider, and, once that account signed in
+ *  again after an auth error, the message offered again and how its send went. The memo below has to
+ *  carry it -- the chat list and the account list can land after the transcript. */
 function errorNoteSignature(event: AssistantMessageEvent, chatId: string): string {
-  if (!event.is_auth_error && event.api_error_kind !== USAGE_LIMIT_KIND) return "";
+  if (!event.is_auth_error && !event.is_api_error) return "";
   const chat = getChatById(chatId);
   if (chat === undefined) return "unknown";
-  const bound = `bound:${chat.active_agent.account_id ?? ""}`;
+  const bound = `bound:${chat.active_agent.account_id ?? ""}:${accountOfChat(chatId)?.lane ?? ""}`;
   if (!event.is_auth_error) return bound;
   if (!isSignedInSince(event, chatId)) return bound;
   const prompts = messagesToSendAgain(getEventsForChat(chatId), event);
@@ -457,85 +449,8 @@ export function renderSubagentCard(
   );
 }
 
-/** The two ways out under an auth failure: "Sign in again", and the switch link beside it.
- *
- * "Sign in again" resolves the chat's own account from its `account` label, so the chooser opens
- * ON that account and re-authenticates it in place -- every chat bound to it recovers. When the
- * label names no signed-in account (a chat from before accounts, or one whose account was signed
- * out and signed in again as a new one), there is nothing to re-authenticate: the account signed
- * in, or picked, is what this chat moves to.
- */
-const REAUTH_ACTION_CLASS = `message-api-error-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`;
-
-/** A note under an API error: why, and what to do about it. */
-const API_ERROR_NOTE_CLASS = "message-api-error-note mt-1.5 type-caption text-content-subtle";
-
-function renderReauthAction(chatId: string): m.Children {
-  const chat = getChatById(chatId);
-  const accountId = chat?.active_agent.account_id ?? "";
-  prepareReauthTab();
-  return m("div", { class: API_ERROR_NOTE_CLASS }, [
-    "This provider is no longer working. ",
-    m(
-      "button",
-      {
-        type: "button",
-        class: REAUTH_ACTION_CLASS,
-        onclick: () => {
-          // Before the account list has loaded no account reads as signed in, which says nothing
-          // about whether this chat's is gone.
-          const isOwnAccountSignedIn =
-            accountId !== "" && (!areAccountsLoaded() || accountForAgent(accountId) !== null);
-          openProviderChooser(
-            isOwnAccountSignedIn
-              ? { accountId, signInTab: openReauthTab(accountId) }
-              : chat === undefined
-                ? {}
-                : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) },
-          );
-        },
-      },
-      "Sign in again",
-    ),
-    // Two ways out, because the right one depends on whether the credential is fixable, which
-    // the user knows and we do not: an expired login is, a spent balance mostly is not. The switch
-    // waits for the chat list, which can land after the transcript: the move needs the chat, and
-    // the chooser fixes which account it refuses when it opens.
-    chat === undefined ? null : [" or ", renderSwitchProviderLink(chatId, accountId, "failing")],
-    ".",
-  ]);
-}
-
-/** Moves this chat to the account picked: a rebind for another account on the same harness and lane, a handoff
- *  otherwise. The chooser lists the chat's own account but refuses it, saying why. */
-function renderSwitchProviderLink(chatId: string, accountId: string, reason: UnpickableReason): m.Vnode {
-  return m(
-    "button",
-    {
-      type: "button",
-      class: REAUTH_ACTION_CLASS,
-      onclick: () =>
-        openProviderChooser({
-          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen),
-          ...(accountId ? { unpickable: { accountId, reason } } : {}),
-        }),
-    },
-    "switch to another provider",
-  );
-}
-
-/** The way out under a plan whose usage ran out, now: move the chat. The provider's own text says when the limit
- *  resets, when it does (a plan without the product never does). Signing in again would not help. Like the auth
- *  note's switch link, it waits for the chat list. */
-function renderUsageLimitAction(chatId: string): m.Children {
-  const chat = getChatById(chatId);
-  if (chat === undefined) return null;
-  return m("div", { class: API_ERROR_NOTE_CLASS }, [
-    "To keep going now, ",
-    renderSwitchProviderLink(chatId, chat.active_agent.account_id ?? "", "limited"),
-    ".",
-  ]);
-}
+/** The look of the one action a recovered sign-in failure offers: sending the refused message again. */
+const RESEND_ACTION_CLASS = `message-auth-recovered-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`;
 
 /** A failed sign-in turn whose account has since been signed in again, wherever that happened: one
  *  neutral line in place of the red failure, and the message it failed on to send again while the
@@ -565,7 +480,7 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
               "button",
               {
                 type: "button",
-                class: REAUTH_ACTION_CLASS,
+                class: RESEND_ACTION_CLASS,
                 disabled: state === "sending",
                 onclick: () => void sendAgain(chatId, event.event_id, prompts),
               },
@@ -579,15 +494,6 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
       m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
     ]),
   ]);
-}
-
-/** The grey note shown under a provider-fault API error: the failure is the model
- *  provider's, not ours. Wording nudged by kind; every harness's provider faults
- *  land here since they stamp the same is_provider_fault flag. */
-function providerFaultNote(kind: string | null): string {
-  const cause =
-    kind === "api_error" ? "the model provider's servers hit an error" : "the model provider's servers are overloaded";
-  return `This isn't Imbue Studio's fault -- ${cause}. Try again in a moment.`;
 }
 
 /** The tiny muted "thinking" toggle atop an assistant message whose harness recorded
@@ -788,31 +694,7 @@ function appendEventParts(
     if (event.is_auth_error && isSignedInSince(event, chatId)) {
       children.push(onLineAsBox(renderSignedInAgain(event, chatId, textContent), placement));
     } else if (event.is_api_error || event.is_auth_error) {
-      // A model API error: render the failure text in light red, and for a
-      // provider-side fault (5xx / overloaded) add a grey "not Imbue Studio's fault" note.
-      //
-      // An auth error gets a button as well. It is the one failure the user can actually
-      // fix, and the fix is not obvious from the provider's wording -- which is usually a
-      // raw 401 body. Inline rather than a modal, so it waits to be clicked instead of
-      // throwing a sign-in screen over whatever the user was doing. A plan whose usage ran
-      // out gets the switch alone: signing in again would not lift it.
-      children.push(
-        onLineAsBox(
-          m("div", { class: bannerClass("message-api-error", "danger", { block: true }) }, [
-            m(MarkdownContent, {
-              content: textContent,
-              requestedAt: event.timestamp,
-              expansionKeyPrefix: event.event_id,
-            }),
-            event.is_provider_fault
-              ? m("div", { class: API_ERROR_NOTE_CLASS }, providerFaultNote(event.api_error_kind))
-              : null,
-            event.is_auth_error ? renderReauthAction(chatId) : null,
-            event.api_error_kind === USAGE_LIMIT_KIND ? renderUsageLimitAction(chatId) : null,
-          ]),
-          placement,
-        ),
-      );
+      children.push(onLineAsBox(renderProviderErrorCard(event, chatId, textContent), placement));
     } else {
       const prose = renderAgentProse({
         text: textContent,

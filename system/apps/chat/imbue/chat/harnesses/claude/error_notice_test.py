@@ -38,12 +38,16 @@ def test_a_spent_plan_is_a_usage_limit_rather_than_a_rate_limit() -> None:
             apiErrorStatus=429,
             apiErrorType="rate_limit_error",
             apiError="usage_limit_reached",
-            apiErrorParams={"rate_limit_info": {"status": "rejected", "rateLimitType": "five_hour"}},
+            apiErrorParams={
+                "rate_limit_info": {"status": "rejected", "resetsAt": 1796959800, "rateLimitType": "five_hour"}
+            },
         ),
         "You've hit your 5-hour limit · resets 7:30pm (America/Los_Angeles)",
     )
     assert (notice.is_api_error, notice.api_error_kind, notice.is_auth_error) == (True, "usage_limit", False)
     assert is_provider_fault(notice.api_error_kind) is False
+    # 7:30pm Pacific on 2026-12-10, the reset the text names.
+    assert notice.limit_resets_at == "2026-12-11T03:30:00+00:00"
 
 
 def test_a_transient_throttle_stays_a_rate_limit() -> None:

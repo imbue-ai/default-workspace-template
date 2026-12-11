@@ -29,6 +29,8 @@ Code tells them apart in a second field, ``apiError``, which it sets to
 earns the usage-limit kind and, with it, the offer to switch provider.
 """
 
+from datetime import datetime
+from datetime import timezone
 from typing import Any
 from typing import Final
 
@@ -79,9 +81,22 @@ class ErrorNotice(FrozenModel):
     # usage limit's offer to switch provider. None when the failure is real but unclassified,
     # which still renders -- just without a named cause.
     api_error_kind: str | None = None
+    # When a usage limit lifts (ISO 8601, UTC), when Claude Code stated it; None otherwise.
+    limit_resets_at: str | None = None
 
 
 _NO_ERROR = ErrorNotice()
+
+
+def _limit_resets_at(raw: dict[str, Any]) -> str | None:
+    """When the limit a usage-limit record names lifts, from ``apiErrorParams.rate_limit_info.resetsAt``
+    (epoch seconds), or None when the record does not say."""
+    params = raw.get("apiErrorParams")
+    info = params.get("rate_limit_info") if isinstance(params, dict) else None
+    resets_at = info.get("resetsAt") if isinstance(info, dict) else None
+    if not isinstance(resets_at, int) or isinstance(resets_at, bool):
+        return None
+    return datetime.fromtimestamp(resets_at, tz=timezone.utc).isoformat()
 
 
 def classify_error_notice(raw: dict[str, Any], text: str) -> ErrorNotice:
@@ -112,7 +127,7 @@ def classify_error_notice(raw: dict[str, Any], text: str) -> ErrorNotice:
     if claude_kind in _AUTH_ERROR_KINDS or is_auth_error_text(text):
         return ErrorNotice(is_auth_error=True)
     if raw.get("apiError") == _USAGE_LIMIT_API_ERROR:
-        return ErrorNotice(is_api_error=True, api_error_kind=USAGE_LIMIT_KIND)
+        return ErrorNotice(is_api_error=True, api_error_kind=USAGE_LIMIT_KIND, limit_resets_at=_limit_resets_at(raw))
     kind = kind_for_status(status) or _KIND_BY_CLAUDE_ERROR.get(claude_kind) or classify_api_error(text)
     if kind is None and raw.get("isApiErrorMessage") is not True:
         return _NO_ERROR

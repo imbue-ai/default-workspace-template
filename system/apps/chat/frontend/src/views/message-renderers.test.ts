@@ -10,6 +10,8 @@ import {
 } from "./message-renderers";
 import { isSkillExpansionUserMessage } from "./message-classification";
 import { setBlockExpanded } from "./expansion-state";
+import { describeFailure } from "./provider-error-card";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { resetResendStatesForTesting } from "./auth-recovery";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
@@ -160,44 +162,46 @@ function apiErrorEvent(
   };
 }
 
-// Uses allText + collectClasses (defined lower in this file) to read the rendered tree.
+// Uses allText + collectClasses + findVnode (defined lower in this file) to read the rendered tree.
 describe("renderAssistantMessageChildren API errors", () => {
-  it("wraps a provider-fault error in the red block with a not-our-fault note", () => {
+  function providerMessage(children: unknown): unknown {
+    const folded = findVnode(children, (v) => {
+      const className = v.attrs?.className;
+      return typeof className === "string" && className.split(" ").includes("provider-error-message");
+    });
+    return findVnode(folded, (v) => typeof v.attrs?.content === "string")?.attrs?.content;
+  }
+
+  it("leads a provider fault with what happened and folds the provider's own text away", () => {
     const children = renderAssistantMessageChildren(
       apiErrorEvent("API Error: 529 Overloaded", "overloaded", true),
       new Map(),
       "agent-1",
     );
-    const classes = collectClasses(children);
-    expect(classes).toContain("message-api-error");
-    expect(classes).toContain("message-api-error-note");
-    expect(allText(children)).toContain("isn't Imbue Studio's fault");
-    expect(allText(children)).toContain("overloaded");
+    expect(collectClasses(children)).toContain("provider-error");
+    expect(allText(children)).toContain("The model provider is overloaded");
+    expect(allText(children)).toContain("isn't an Imbue Studio problem");
+    expect(providerMessage(children)).toBe("API Error: 529 Overloaded");
   });
 
-  it("styles a client-side error red but adds no not-our-fault note", () => {
+  it("says a rate limit passes on its own, without blaming the provider's servers", () => {
     const children = renderAssistantMessageChildren(
       apiErrorEvent("API Error: 429 rate_limit_error", "rate_limit", false),
       new Map(),
       "agent-1",
     );
-    const classes = collectClasses(children);
-    expect(classes).toContain("message-api-error");
-    expect(classes).not.toContain("message-api-error-note");
+    expect(allText(children)).toContain("Too many requests right now");
+    expect(allText(children)).not.toContain("Imbue Studio problem");
   });
 
-  it("styles a failure whose kind is unnamed red, with no not-our-fault note", () => {
+  it("renders a failure whose kind is unnamed as a card too, pointing at the provider's text", () => {
     // The largest family of Claude Code failures: stamped as a failure, but its `server_error`
-    // label covers failures that never reached a server, so no kind is claimed. The red block
+    // label covers failures that never reached a server, so no kind is claimed. The card
     // hangs off `is_api_error` alone -- gate it on the kind and these render as plain prose.
-    const children = renderAssistantMessageChildren(
-      apiErrorEvent("API Error: Your computer went to sleep mid-response.", null, false, true),
-      new Map(),
-      "agent-1",
-    );
-    const classes = collectClasses(children);
-    expect(classes).toContain("message-api-error");
-    expect(classes).not.toContain("message-api-error-note");
+    const text = "API Error: Your computer went to sleep mid-response.";
+    const children = renderAssistantMessageChildren(apiErrorEvent(text, null, false, true), new Map(), "agent-1");
+    expect(allText(children)).toContain("This reply didn't finish");
+    expect(providerMessage(children)).toBe(text);
   });
 
   it("leaves an ordinary assistant message unstyled", () => {
@@ -206,7 +210,39 @@ describe("renderAssistantMessageChildren API errors", () => {
       new Map(),
       "agent-1",
     );
-    expect(collectClasses(children)).not.toContain("message-api-error");
+    expect(collectClasses(children)).not.toContain("provider-error");
+  });
+});
+
+describe("describeFailure", () => {
+  const NOW = new Date(2026, 11, 10, 15, 0);
+
+  function usageLimit(resetsAt: Date | null): AssistantMessageEvent {
+    return {
+      ...apiErrorEvent("You've hit your 5-hour limit", "usage_limit", false),
+      ...(resetsAt === null ? {} : { limit_resets_at: resetsAt.toISOString() }),
+    };
+  }
+
+  it("names the provider and says when the limit resets, on the user's clock", () => {
+    const resetsAt = new Date(2026, 11, 10, 19, 30);
+    const copy = describeFailure(usageLimit(resetsAt), "Anthropic", NOW);
+    const time = resetsAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    expect(copy.title).toBe("Anthropic usage limit reached");
+    expect(copy.detail).toBe(`This account has used up its plan for now. It resets at ${time}.`);
+  });
+
+  it("gives the date of a reset on another day", () => {
+    const resetsAt = new Date(2026, 11, 14, 9, 0);
+    const date = resetsAt.toLocaleDateString([], { month: "short", day: "numeric" });
+    expect(describeFailure(usageLimit(resetsAt), null, NOW).detail).toContain(`It resets on ${date} at `);
+  });
+
+  it("says a limit that has already lifted has reset, and says nothing of a reset it was not told", () => {
+    expect(describeFailure(usageLimit(new Date(2026, 11, 10, 14, 0)), null, NOW).detail).toContain(
+      "It has reset since.",
+    );
+    expect(describeFailure(usageLimit(null), null, NOW).detail).toBe("This account has used up its plan for now.");
   });
 });
 
@@ -722,7 +758,7 @@ describe("the auth-error note's switch link", () => {
   }
 
   function findButton(node: unknown, label: string): { attrs: { onclick: () => void } } | null {
-    const found = findVnode(node, (v) => v.tag === "button" && allText(v).trim() === label);
+    const found = findVnode(node, (v) => (v.tag === "button" || v.tag === Button) && allText(v).trim() === label);
     return found === null ? null : (found as { attrs: { onclick: () => void } });
   }
 
@@ -791,7 +827,7 @@ describe("the auth-error note's switch link", () => {
 
   it("switches the failed chat to the account picked, rather than starting a new chat", () => {
     const children = renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
-    findButton(children, "switch to another provider")!.attrs.onclick();
+    findButton(children, "Switch to another provider")!.attrs.onclick();
 
     expect(isProviderChooserOpen()).toBe(true);
     expect(isPickingAccount()).toBe(true);
@@ -813,7 +849,7 @@ describe("the auth-error note's switch link", () => {
     );
 
     expect(findButton(children, "Sign in again")).toBeNull();
-    findButton(children, "switch to another provider")!.attrs.onclick();
+    findButton(children, "Switch to another provider")!.attrs.onclick();
 
     expect(isPickingAccount()).toBe(true);
     expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "limited" });
@@ -829,7 +865,7 @@ describe("the auth-error note's switch link", () => {
       "chat-1",
     );
 
-    expect(findButton(children, "switch to another provider")).toBeNull();
+    expect(findButton(children, "Switch to another provider")).toBeNull();
   });
 
   describe("once the account has signed in again", () => {
@@ -853,7 +889,7 @@ describe("the auth-error note's switch link", () => {
 
       expect(allText(children)).toContain("Signed in again.");
       expect(findButton(children, "Sign in again")).toBeNull();
-      expect(collectClasses(children)).not.toContain("message-api-error");
+      expect(collectClasses(children)).not.toContain("provider-error");
       findButton(children, "Send your message again")!.attrs.onclick();
       await Promise.resolve();
       expect(transcript.sendMessage).toHaveBeenCalledExactlyOnceWith(
@@ -1058,7 +1094,7 @@ describe("the auth-error note's switch link", () => {
     switching.chat = undefined;
     const children = renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
 
-    expect(findButton(children, "switch to another provider")).toBeNull();
+    expect(findButton(children, "Switch to another provider")).toBeNull();
     expect(findButton(children, "Sign in again")).not.toBeNull();
   });
 });

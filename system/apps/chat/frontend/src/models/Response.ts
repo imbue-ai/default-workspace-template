@@ -177,8 +177,11 @@ export interface AssistantMessageEvent extends BaseTranscriptEvent {
   // decides the note under the error, and never whether the error renders.
   api_error_kind: string | null;
   // True when the API error is the model provider's fault (a 5xx / overloaded)
-  // rather than our request -- these get the "not Imbue Studio's fault" note.
+  // rather than our request -- these say it isn't an Imbue Studio problem.
   is_provider_fault: boolean;
+  // When a usage-limit error's limit lifts (ISO 8601), on a harness that states it (claude);
+  // absent otherwise.
+  limit_resets_at?: string;
   // True when the harness recorded READABLE reasoning for this turn (codex summaries,
   // pi thinking blocks, agy step reasoning; never claude, whose thinking is encrypted).
   // The text itself loads on demand through the detail endpoint.
