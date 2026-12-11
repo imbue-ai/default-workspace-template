@@ -97,26 +97,16 @@ def _base_of(marker: _Commit) -> str:
     return marker.parents[1]
 
 
-def _merged_in_log_args(line: Sequence[_Commit]) -> tuple[str, ...] | None:
-    """The ``git`` arguments that list this workspace's own history, branches it merged included.
+def _own_line(line: Sequence[_Commit]) -> Sequence[_Commit]:
+    """The first-parent ``line`` down to the workspace's creation, or all of it without one.
 
-    None when the first-parent ``line`` holds no marker. The upstream template's
-    history is left out by excluding the base of every marker down to the
-    workspace's creation: it is most of what HEAD reaches, and nothing in it
-    undoes a commit of this workspace.
+    What is older is the template's own history, which undoes nothing of this
+    workspace's.
     """
-    bases = []
-    for commit in line:
-        if not _is_marker(commit):
-            continue
-        bases.append(_base_of(commit))
+    for index, commit in enumerate(line):
         if commit.subject == _INITIAL_WORKSPACE_COMMIT_SUBJECT:
-            break
-    if not bases:
-        return None
-    # The line's own tip, not HEAD, which may have moved since the line was read.
-    excluded = (f"^{base}" for base in bases)
-    return ("log", "--topo-order", *_LOG_FORMAT_ARGS, line[0].sha, *excluded)
+            return line[: index + 1]
+    return line
 
 
 def _merged_in(
@@ -125,7 +115,9 @@ def _merged_in(
     """For each commit of the first-parent ``line``, the commits it merged in, newest first.
 
     A commit belongs to the oldest merge that reaches it: that is where it took
-    effect. ``history`` is newest first with every commit ahead of its parents.
+    effect. A merge inside a merged branch is no boundary of its own, so a revert
+    it brought counts even when that branch went on to revert the merge.
+    ``history`` is newest first with every commit ahead of its parents.
     """
     by_sha = {commit.sha: commit for commit in history}
     order = {commit.sha: index for index, commit in enumerate(history)}
@@ -186,14 +178,26 @@ def find_template_base(git: Callable[[Sequence[str]], str]) -> str | None:
     """Return the template base named by the newest marker in force, or None without one.
 
     ``git`` runs ``git`` in the repo with the arguments it is given and returns
-    its output. It is called for HEAD's first-parent history and, when that
-    holds a marker, for what that history's merges brought in.
+    its output. It is called for HEAD's first-parent history and, when the
+    workspace merged a branch of its own, for what those merges brought in.
     """
     line = _parse_log(git(FIRST_PARENT_LOG_ARGS))
-    merged_in_log_args = _merged_in_log_args(line)
-    if merged_in_log_args is None:
+    own_line = _own_line(line)
+    bases = [_base_of(commit) for commit in own_line if _is_marker(commit)]
+    if not bases:
         return None
-    merged_in = _merged_in(line, _parse_log(git(merged_in_log_args)))
+    merged_in: dict[str, list[_Commit]] = {}
+    if any(len(commit.parents) > 1 and not _is_marker(commit) for commit in own_line):
+        # Everything the line's tip reaches except the upstream template's
+        # history, which is most of it. The tip, not HEAD, which may have moved
+        # since the line was read.
+        excluded = (f"^{base}" for base in bases)
+        merged_in = _merged_in(
+            own_line,
+            _parse_log(
+                git(("log", "--topo-order", *_LOG_FORMAT_ARGS, line[0].sha, *excluded))
+            ),
+        )
     for commit in _commits_in_force(line, merged_in):
         if _is_marker(commit):
             return _base_of(commit)

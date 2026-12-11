@@ -104,7 +104,11 @@ from migrate_workspace_skill.scheduled_jobs import cmd_list_jobs
 from migrate_workspace_skill.source_agents import DEFAULT_ACCOUNTS_DIR, cmd_list_agents
 from migrate_workspace_skill.source_git import cmd_baseline_diff, cmd_classify_branches
 from migrate_workspace_skill.source_layout import cmd_detect_layout
-from migrate_workspace_skill.source_ssh import EXIT_SSH_UNREACHABLE, SshError
+from migrate_workspace_skill.source_ssh import (
+    EXIT_SSH_UNREACHABLE,
+    RemoteCommandError,
+    SshError,
+)
 
 
 def _add_ssh_options(parser: argparse.ArgumentParser, required: bool) -> None:
@@ -326,6 +330,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except DataCopyError as exc:
         print(
             json.dumps({"error": "data_copy_failed", "detail": str(exc)}),
+            file=sys.stderr,
+        )
+        return 1
+    except RemoteCommandError as exc:
+        print(
+            json.dumps({"error": "source_command_failed", "detail": str(exc)}),
             file=sys.stderr,
         )
         return 1

@@ -1,1 +1,3 @@
 `resolve_template_base.py` counts a revert that was made on a branch and merged in, so an update undone that way no longer names the template base, and `migrate-workspace`'s `baseline-diff`, `publish-template` and `update-published-template`, which resolve the base through it, no longer list that update's changes as the user's own edits. Reverting the merge of such a branch puts the update back. `find_template_base` takes a function that runs `git` in the repo, since it reads the merged-in history as well as the first-parent line.
+
+`migrate-workspace`'s `baseline-diff` and `classify-branches` exit 1 with `source_command_failed` when `git` fails in the source's checkout. Its empty output is no longer read as no history, no changes or no branches.

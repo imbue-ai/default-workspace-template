@@ -93,7 +93,11 @@ def classify_branches(
 
 
 def _remote_git(target: SshTarget, repo_root: str, git_args: str) -> str:
-    return run_remote(target, f"git -C {shell_quote(repo_root)} {git_args}")
+    """Run ``git`` in the source's checkout. A failure raises: its empty output would
+    read as no history, no changes or no branches, and be migrated as such."""
+    return run_remote(
+        target, f"git -C {shell_quote(repo_root)} {git_args}", is_checked=True
+    )
 
 
 def cmd_baseline_diff(args: argparse.Namespace) -> int:
