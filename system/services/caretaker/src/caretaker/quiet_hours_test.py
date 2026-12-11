@@ -6,6 +6,7 @@ import pytest
 
 from caretaker.errors import QuietHoursError
 from caretaker.quiet_hours import QuietHours
+from caretaker.quiet_hours import close_of_current
 from caretaker.quiet_hours import is_inside
 from caretaker.quiet_hours import read_quiet_hours
 from caretaker.quiet_hours import set_own_hours
@@ -58,6 +59,23 @@ def test_hours_that_cross_midnight_hold_both_sides_of_it(
     quiet_hours = QuietHours(start_hour=22, end_hour=4, timezone_name="UTC", is_own=True, is_updating_itself=True)
 
     assert is_inside(quiet_hours, datetime(2026, 12, 10, hour, 15, tzinfo=timezone.utc)) is is_expected_inside
+
+
+def test_hours_that_cross_midnight_close_the_next_local_morning_and_have_no_close_outside_them(
+    caretaker_workspace: Path,
+) -> None:
+    _record_timezone("America/Los_Angeles")
+    quiet_hours = QuietHours(
+        start_hour=22, end_hour=4, timezone_name="America/Los_Angeles", is_own=True, is_updating_itself=True
+    )
+    # 04:00 on 10 December in Los Angeles.
+    close = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+
+    # 23:15 on the 9th and 01:00 on the 10th, Los Angeles time.
+    assert close_of_current(quiet_hours, datetime(2026, 12, 10, 7, 15, tzinfo=timezone.utc)) == close
+    assert close_of_current(quiet_hours, datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc)) == close
+    # Noon there.
+    assert close_of_current(quiet_hours, datetime(2026, 12, 10, 20, 0, tzinfo=timezone.utc)) is None
 
 
 def test_setting_the_workspaces_own_hours_leaves_the_accounts_settings_alone(caretaker_workspace: Path) -> None:
