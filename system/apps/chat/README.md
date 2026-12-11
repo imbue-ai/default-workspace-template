@@ -1917,10 +1917,10 @@ the harness states when the limit lifts (`limit_resets_at`, from Claude Code's
 `apiErrorParams.rate_limit_info.resetsAt`), the card says so in the user's time,
 and once that time has passed the card gives way to a neutral "Usage limit
 reset." line that offers the refused message again, the way a sign-in error
-does once its account has signed in again ("Signed in again.", below). On a
-harness that states no reset, the card drops its switch once the agent has
-replied since the failure. Each harness says it hit a usage limit its own way: Claude Code stamps the
-record `apiError: "usage_limit_reached"` (its `error` and status are a rate
+does once its account has signed in again ("Signed in again.", above). On any
+harness, the card drops its switch once the agent has replied since the
+failure. Each harness says it hit a usage limit its own way: Claude Code stamps
+the record `apiError: "usage_limit_reached"` (its `error` and status are a rate
 limit's), codex tags the turn `usage_limit_exceeded`, and grok, pi and agy say
 it in their error text (`error_patterns.py`).
 
