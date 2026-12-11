@@ -254,10 +254,14 @@ before narrowing to the recipe so both names of a move across its boundary are v
 git diff --name-status --find-renames --find-copies-harder <v(n)-source-sha>..HEAD
 ```
 
-Keep only the recipe's eligible files. Always discard `docs/VERSION_HISTORY.md`
-and both sides of any rename or copy involving it. If the ledger moved and Git
-reported a deletion and an addition separately, identify and discard the moved
-ledger before offering paths. Apply this exclusion to newly proposed paths too.
+Discard `docs/VERSION_HISTORY.md` and both sides of any rename or copy involving
+it, including for newly proposed paths. If Git reports a ledger move as a
+deletion and an addition, identify and discard the moved ledger too.
+
+For the remaining paths, split each rename into a deletion at its source and
+an addition at its destination. A copy adds only its destination. Filter each
+resulting path against the recipe independently, so a move out of an included
+directory offers only the deletion and a move into it offers only the addition.
 
 This is the **forward** delta -- only what changed in the source workspace since
 v(n). NEVER diff the workspace against the published repo: the published tree has
@@ -369,9 +373,9 @@ the bundle is pushed to the worker. The task body directs the worker to:
    current-source versions from the worktree, exactly as `build_template.sh`
    stages includes first): `rsync -aR` every ADDED/MODIFIED approved path (from
    the current-HEAD checkout) into a stage dir. Enumerate individual files even
-   when the user approved a whole directory. For an eligible rename, stage its
-   destination and record its source for deletion. Omit the private ledger and
-   any rename or copy of it as in §2d. Record the DELETED approved paths as a list.
+   when the user approved a whole directory. Use the individual additions and
+   deletions approved after §2d's filtering. Record the DELETED approved paths
+   as a list.
 4. **Reset the worktree to the PUBLISHED TIP -- never `BASE_REF`.** Confirm you
    are in the throwaway worktree before you run it. `clean -fdxq` deletes
    untracked AND gitignored files, so these two lines in the live workspace
