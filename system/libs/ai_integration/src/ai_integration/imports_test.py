@@ -6,8 +6,7 @@ import importlib.metadata
 import json
 import subprocess
 import sys
-from collections.abc import Iterable
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Final
 
