@@ -1,10 +1,10 @@
 /**
- * A cap on the address space the speech runtimes' WebAssembly memories reserve. Both onnxruntime builds dictation
- * loads (the speech model's and the voice detector's) create a shared memory with a 4 GB maximum, and a shared
- * memory reserves its whole maximum up front. iOS gives a page little address space and frees a reloaded page's
- * reservations late, so a few of them fail the next with "RangeError: Out of memory". A module that imports its
- * memory accepts one with a smaller maximum, so the realm that loads a runtime has its shared memories made with
- * ``maxPages`` at most; the speech models need far less.
+ * A cap on the address space the speech runtime's WebAssembly memory reserves. The onnxruntime build the engine
+ * worker loads (the speech model and the voice detector both run on it) creates a shared memory with a 4 GB maximum,
+ * and a shared memory reserves its whole maximum up front. iOS gives a page little address space and frees a
+ * reloaded page's reservations late, so a few of them fail the next with "RangeError: Out of memory". A module that
+ * imports its memory accepts one with a smaller maximum, so the realm that loads a runtime has its shared memories
+ * made with ``maxPages`` at most; the speech models need far less.
  */
 
 /** 1 GB in 64 KiB WebAssembly pages. */
