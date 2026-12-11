@@ -40,7 +40,7 @@ describe("the Featured grid", () => {
     const cards = root.querySelectorAll<HTMLElement>(".getting-started-featured-card");
     expect(Array.from(cards).map((card) => card.getAttribute("data-app"))).toEqual(["relay", "zenbox"]);
     expect(cards[0].querySelector("img")!.getAttribute("src")).toBe(
-      "https://onboarding-media.imbueminds.com/showcase/relay/demo-poster.jpg",
+      "https://onboarding-media.imbueminds.com/showcase/apps/relay/card.png",
     );
     expect(cards[0].querySelector(".getting-started-card-title")!.textContent).toBe("Relay");
     expect(cards[0].textContent).not.toContain("Rose");
@@ -67,7 +67,7 @@ describe("the Featured grid", () => {
     card.dispatchEvent(new MouseEvent("mouseenter"));
     m.redraw.sync();
     const video = card.querySelector<HTMLVideoElement>("video")!;
-    expect(video.getAttribute("src")).toBe("https://onboarding-media.imbueminds.com/showcase/relay/demo.mp4");
+    expect(video.getAttribute("src")).toBe("https://onboarding-media.imbueminds.com/showcase/apps/relay/video.mp4");
     expect(video.muted).toBe(true);
     expect(video.loop).toBe(true);
     expect(card.querySelector(".getting-started-play")).toBeNull();
@@ -76,6 +76,15 @@ describe("the Featured grid", () => {
     m.redraw.sync();
     expect(card.querySelector("video")).toBeNull();
     expect(card.querySelector(".getting-started-play")).not.toBeNull();
+  });
+
+  it("shows no play button for an app with no demo", () => {
+    const { root } = render([showcaseAppRecord("relay", { video: null })]);
+    const card = root.querySelector<HTMLElement>('[data-app="relay"]')!;
+    expect(card.querySelector(".getting-started-play")).toBeNull();
+    card.dispatchEvent(new MouseEvent("mouseenter"));
+    m.redraw.sync();
+    expect(card.querySelector("video")).toBeNull();
   });
 
   it("keeps the still when the demo is not uploaded", () => {

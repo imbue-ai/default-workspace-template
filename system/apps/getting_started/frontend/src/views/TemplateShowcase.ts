@@ -10,7 +10,7 @@
 import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp, ShowcaseTag } from "./showcaseApps";
-import { SHOWCASE_TAGS, appsWithTag, demoPosterUrl, demoUrl } from "./showcaseApps";
+import { SHOWCASE_TAGS, appsWithTag, mediaUrl } from "./showcaseApps";
 import { ShowcaseDemo } from "./ShowcaseMedia";
 
 /** What the demo's placeholder says until the file is uploaded. */
@@ -69,8 +69,8 @@ export function FeaturedCard(): m.Component<FeaturedCardAttrs> {
             "span",
             { class: "getting-started-featured-art block overflow-hidden" },
             m(ShowcaseDemo, {
-              posterSrc: demoPosterUrl(app),
-              videoSrc: demoUrl(app),
+              posterSrc: mediaUrl(app.cardImage),
+              videoSrc: app.video === null ? "" : mediaUrl(app.video.file),
               alt: `${app.title} in use`,
               placeholderLabel: DEMO_PLACEHOLDER_LABEL,
               isActive: isHovered || isFocused,

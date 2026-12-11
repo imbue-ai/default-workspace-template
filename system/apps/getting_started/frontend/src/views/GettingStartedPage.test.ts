@@ -4,9 +4,9 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TemplateCatalogState } from "../models/TemplateCatalog";
-import { catalogTemplateRecord, showcaseAppRecord } from "../testing/records";
+import { catalogTemplateRecord, showcaseAppRecord, showcaseReelRecord } from "../testing/records";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
-import { SHOWCASE_APPS } from "./showcaseApps";
+import { SHOWCASE_APPS, SHOWCASE_REELS } from "./showcaseApps";
 import { GettingStartedPage } from "./GettingStartedPage";
 
 afterEach(() => {
@@ -19,15 +19,7 @@ const APPS: readonly ShowcaseApp[] = [
   showcaseAppRecord("invoice-app", { repositoryUrl: "" }),
 ];
 
-const REELS: readonly ShowcaseReel[] = [
-  {
-    slug: "relay",
-    title: "Answering every message",
-    person: "Rose",
-    description: "Rose clears her inbox.",
-    appSlug: "relay",
-  },
-];
+const REELS: readonly ShowcaseReel[] = [showcaseReelRecord("relay", { buttonLabel: "See Relay" })];
 
 // The catalog lists Zenbox's template, so its pop-over can say what it needs.
 const CATALOG: TemplateCatalogState = {
@@ -76,10 +68,10 @@ describe("the Showcase page", () => {
     expect(root.querySelector(".getting-started-energy")).toBeNull();
   });
 
-  it("presents Showcase's own fourteen apps and three reels by default", () => {
+  it("presents Showcase's own fourteen apps and four reels by default", () => {
     const root = mountView(() => m(GettingStartedPage, { catalog: CATALOG, onStartWithText: () => undefined }));
     expect(root.querySelectorAll(".getting-started-featured-card")).toHaveLength(SHOWCASE_APPS.length);
-    expect(root.querySelectorAll(".getting-started-video-dot")).toHaveLength(3);
+    expect(root.querySelectorAll(".getting-started-video-dot")).toHaveLength(SHOWCASE_REELS.length);
     expect(root.querySelectorAll("[data-video-step]")).toHaveLength(2);
   });
 

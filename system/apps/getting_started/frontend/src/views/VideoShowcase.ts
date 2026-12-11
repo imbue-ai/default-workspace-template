@@ -7,14 +7,14 @@
  * sideways swipe; with one reel there is nothing to move between, so they are left out. In a narrow window the
  * panel stacks, the reel centred above its text, and the arrows give way to the dots and the swipe.
  *
- * The reels play from the media bucket (``reelUrl``); one not uploaded yet, or one that fails to load, shows a
+ * The reels play from the media bucket (``mediaUrl``); one not uploaded yet, or one that fails to load, shows a
  * quiet frame that says the video is coming instead.
  */
 
 import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
-import { reelPosterUrl, reelTags, reelUrl } from "./showcaseApps";
+import { mediaUrl, reelTags } from "./showcaseApps";
 import { tagChips } from "./TemplateShowcase";
 
 /** The slide one step from ``index`` in ``direction``, wrapping at both ends. */
@@ -108,7 +108,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
   }
 
   function reelFrame(reel: ShowcaseReel): m.Vnode {
-    const src = reelUrl(reel);
+    const src = mediaUrl(reel.video);
     return m(
       "div",
       {
@@ -138,7 +138,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
             key: reel.slug,
             class: "h-full w-full object-cover",
             src,
-            poster: reelPosterUrl(reel),
+            poster: mediaUrl(reel.poster),
             controls: true,
             playsinline: true,
             preload: "metadata",
@@ -238,7 +238,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
                           "hover:bg-primary-hover focus-ring-gap",
                         onclick: () => onPick(app),
                       },
-                      `See ${app.title}`,
+                      reel.buttonLabel,
                     ),
               ]),
               isCarousel ? arrow(1, slides.length) : null,

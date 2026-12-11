@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { catalogAppRecord, catalogTemplateRecord } from "../testing/records";
-import {
-  adoptTemplateUrlMessage,
-  createWorkspaceFromTemplateUrlMessage,
-  requirementsForRepository,
-  templateRequirements,
-} from "./TemplateDetail";
+import { adoptTemplateUrlMessage, requirementsForRepository, templateRequirements } from "./TemplateDetail";
 
 describe("templateRequirements", () => {
   it("lists accounts by scope with their permissions joined, then the model, keys, and packages", () => {
@@ -51,14 +46,11 @@ describe("templateRequirements", () => {
   });
 });
 
-describe("the seeded messages", () => {
-  it("adopt with the skill's command, and create a workspace with a plain request naming the repository", () => {
+describe("the seeded message", () => {
+  it("adopts the template with the skill's command", () => {
     expect(adoptTemplateUrlMessage("https://github.com/someone/digest")).toBe(
       "/use-template https://github.com/someone/digest",
     );
-    const create = createWorkspaceFromTemplateUrlMessage("https://github.com/someone/digest");
-    expect(create).toContain("from the template at https://github.com/someone/digest");
-    expect(create).toContain("imbue-studio skill");
   });
 });
 

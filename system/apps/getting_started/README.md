@@ -4,26 +4,30 @@ The Getting Started app, shown to people as "Showcase" (its `display_name`; the 
 `getting-started`): the ways into the workspace, on one page a window of the desktop
 frames at the app's own origin (`docs/system/blueprint/launcher-and-getting-started/`).
 Top to bottom: a heading ("What will you make?") with its lead line; "See it in use", a carousel
-of vertical reels that flips to the next slide on its own every few seconds (holding while the
-pointer is over it, focus is inside it or a reel plays, and never with reduced motion), each slide
-showing its title, category tags and description; and "Featured", a row of category filters
-("Everything (n)" then Productivity, Fun, Organization, Wellness, Creativity, Finance,
-Collaboration and Work) over a grid of pale green cards (a still of the 16:9 demo with a play
-button, which plays the muted, looping demo while the pointer is over the card; a serif title; its
-tags; and a one-line description of 80 characters at most), with a "See more" link under it to https://imbue.com/inspirations. Any
-card pops the app's details over the page (`TemplatePopover`, on the shared modal: the demo and
-screenshots on the left with a strip of thumbnails; the title, tags, descriptions, "Connects to",
-what it needs, and "Make it mine" (`/use-template <repository>`) as a split button whose menu
-offers "Create a new workspace" and "View the repository"; an app not published yet says it is
-coming). It closes by its X, Escape or the backdrop.
+of vertical reels (with sound) that flips to the next slide on its own every few seconds (holding
+while the pointer is over it, focus is inside it or a reel plays, and never with reduced motion),
+each slide showing its title, category tags, text and a button to its app; and "Featured", a row of
+category filters ("Everything (n)" then Productivity, Fun, Organization, Wellness, Creativity,
+Finance, Collaboration and Work) over a grid of pale green cards (the card still with a play
+button, which plays the app's silent demo while the pointer is over the card; a serif title; its
+tags; and a one-line description of 80 characters at most), with a "See more" link under it to
+https://imbue.com/inspirations. Any card pops the app's details over the page (`TemplatePopover`,
+on the shared modal: the demo, then the screenshots with their captions and a strip of thumbnails,
+on the left; the title, tags, the longer description, a bullet list, "Connects to", what it needs,
+and "Add to my workspace" (`/use-template <repository>`) as a split button whose menu offers "View
+the repository" on the right). It closes by its X, Escape or the backdrop. "Create a new
+workspace" is deliberately not offered: it costs the person one of their two workspaces.
 
-The apps, their text and their reels are listed in `frontend/src/views/showcaseApps.ts`. Their media
-live in the onboarding media bucket (R2), one folder per app named by its slug, with fixed file
-names, so an upload appears on the next load and a placeholder stands in until then:
-`https://onboarding-media.imbueminds.com/showcase/<slug>/` holds `demo-poster.jpg` (the still) and
-`demo.mp4` (16:9, H.264, no sound), `screenshot-1.png` to `screenshot-3.png` (any not uploaded are left out), and, for an app
-whose entry has a `reel`, `reel.mp4` (vertical) and `reel-poster.jpg`. The page's server admits
-images and video from that origin (`SHOWCASE_MEDIA_ORIGIN` in `pages.py`). The template catalog is
+The apps, reels and their text come from Nick's showcase package (`showcase-assets`, its
+`manifest.json`), used as approved, and live in `frontend/src/views/showcaseApps.ts`; only the tags
+are this page's own. The media are not in this repository: the package folder is uploaded as-is to
+the onboarding media bucket at `https://onboarding-media.imbueminds.com/showcase/` (`apps/<NN>-<slug>/`
+holds `card.png`, `video.mp4`, `video-poster.png` and `images/*.png`; `reels/<NN>-<slug>/` holds
+`reel.mp4` and `poster.jpg`), and a file not uploaded shows a placeholder. A staging preview can
+serve the package from the app's own origin instead: put the folder in
+`frontend/public/assets/showcase/` (gitignored) and build with
+`VITE_SHOWCASE_MEDIA_BASE=/assets/showcase npm run build`. The page's server admits images and
+video from the bucket's origin (`SHOWCASE_MEDIA_ORIGIN` in `pages.py`). The template catalog is
 read only for what each app's template needs. Every action starts a chat through one contract
 message, `shell:start-with-text`, which the desktop runs as its launcher's primary text action;
 the page names no app, and the Getting Started window stays where it is while the chat comes up
