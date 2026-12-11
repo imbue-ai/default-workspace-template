@@ -63,7 +63,7 @@ def run_survey(
 
 def has_findings(survey: Survey) -> bool:
     """Whether any part found something: a program not RUNNING and not expected to be, an error or soft-failure
-    line, or a routine needing attention."""
+    line, or a routine needing attention or succeeding while its log reports failures."""
     return bool(
         (survey.programs is not None and survey.programs.unexpected_problems)
         or (survey.logs is not None and survey.logs.errors)
