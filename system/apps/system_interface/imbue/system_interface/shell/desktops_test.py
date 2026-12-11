@@ -9,6 +9,7 @@ from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.primitives import LaunchPathValue
 from app_manifest.registry import read_registry
+from loguru import logger
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import ParticipantKey
@@ -190,6 +191,76 @@ def test_desktops_that_hold_different_shortcuts_take_those_of_their_owners_first
     ]
     assert store.list_desktops() == list(outcome.desktops)
     assert store.reconcile_shortcuts_with([]).is_written is False
+
+
+def test_an_edit_on_a_desktop_that_disagrees_applies_to_its_owners_first_desktops_shortcuts(tmp_path: Path) -> None:
+    write_desktops_file(
+        tmp_path,
+        _desktop_named("home", shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 1, 0)),
+        _desktop_named("work", shortcut_at("notes", "open", 0, 0)),
+    )
+    store = DesktopStore(state_directory=tmp_path)
+
+    store.move_shortcut("work", AppName("files"), LaunchPathId("new"), GridCell(column=4, row=0))
+
+    assert [targets_and_cells(desktop) for desktop in store.list_desktops()] == [
+        [("chat", "new", 0, 0), ("files", "new", 4, 0)]
+    ] * 2
+
+
+def test_any_write_lines_up_desktops_that_disagree_and_logs_it(tmp_path: Path) -> None:
+    write_desktops_file(
+        tmp_path,
+        _desktop_named("home", shortcut_at("chat", "new", 0, 0)),
+        _desktop_named("work", shortcut_at("notes", "open", 0, 0)),
+    )
+    store = DesktopStore(state_directory=tmp_path)
+    messages: list[str] = []
+    sink_id = logger.add(lambda message: messages.append(str(message)), level="INFO")
+    try:
+        papered = store.set_wallpaper("work", Wallpaper(kind=WallpaperKind.BUNDLED, name=WallpaperName("dunes")))
+    finally:
+        logger.remove(sink_id)
+
+    assert targets_and_cells(papered) == [("chat", "new", 0, 0)]
+    assert [targets_and_cells(desktop) for desktop in read_desktops_file_in_its_released_shape(tmp_path)] == [
+        [("chat", "new", 0, 0)]
+    ] * 2
+    assert any("Gave desktop(s) ['Work'] the shortcuts of their owner's first desktop" in line for line in messages)
+
+
+def test_reordering_a_persons_desktops_keeps_their_shortcuts(tmp_path: Path) -> None:
+    write_desktops_file(
+        tmp_path,
+        _desktop_named("home", shortcut_at("chat", "new", 0, 0)),
+        _desktop_named("work", shortcut_at("chat", "new", 0, 0)),
+    )
+    store = DesktopStore(state_directory=tmp_path)
+    store.move_shortcut("home", AppName("chat"), LaunchPathId("new"), GridCell(column=2, row=2))
+
+    store.reorder_desktops([DesktopId("work"), DesktopId("home")], RequestIdentity(owner=True))
+
+    assert [desktop.id for desktop in store.list_desktops()] == ["work", "home"]
+    assert store.reconcile_shortcuts_with([]).is_written is False
+    assert [targets_and_cells(desktop) for desktop in store.list_desktops()] == [[("chat", "new", 2, 2)]] * 2
+
+
+def test_a_visitors_desktop_adopted_from_before_owners_keeps_its_own_shortcuts(tmp_path: Path) -> None:
+    write_desktops_file(
+        tmp_path,
+        _desktop_named("home", shortcut_at("chat", "new", 0, 0)),
+        _desktop_named("alice", shortcut_at("notes", "open", 3, 3)),
+    )
+    store = DesktopStore(state_directory=tmp_path)
+
+    adopted = store.adopt_visitor_desktops({DesktopId("alice"): _ALICE})
+
+    assert [targets_and_cells(desktop) for desktop in adopted.desktops] == [
+        [("chat", "new", 0, 0)],
+        [("notes", "open", 3, 3)],
+    ]
+    assert store.reconcile_shortcuts_with([]).is_written is False
+    assert store.list_desktops() == list(adopted.desktops)
 
 
 def test_a_shortcut_edited_on_one_persons_desktop_leaves_anothers_desktops_alone(tmp_path: Path) -> None:

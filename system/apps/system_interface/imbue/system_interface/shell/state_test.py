@@ -815,6 +815,62 @@ def test_each_persons_desktops_share_their_own_shortcuts(tmp_path: Path, broadca
     assert {shortcut.target: shortcut.cell for shortcut in visitors[0].shortcuts}[second] != moved
 
 
+def test_a_late_default_shortcut_joins_each_persons_desktops_and_a_removal_sticks_on_all_of_theirs(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    shell = _shell_before_the_chat(tmp_path, broadcaster)
+    (home,) = shell.list_desktops()
+    alice = RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
+    arrival = shell.arrive_client(ClientId("alice-tab"), alice)
+    assert arrival is not None and arrival.created_desktop is not None
+    alices = arrival.created_desktop
+    shell.create_desktop("Alice 2", None, None, alice)
+    work = shell.create_desktop("Work", None, None, ANONYMOUS_OWNER)
+    first = home.shortcuts[0].target
+    shell.desktops.move_shortcut(alices.id, first.app, first.launch, GridCell(column=6, row=3))
+
+    _register_chat_and_read(shell)
+
+    by_owner: dict[object, list[Desktop]] = {}
+    for desktop in shell.desktops.list_desktops():
+        by_owner.setdefault(desktop.owner, []).append(desktop)
+    for desktops in by_owner.values():
+        assert all(desktop.shortcuts == desktops[0].shortcuts for desktop in desktops)
+        assert "chat" in shortcut_apps_on(desktops[0])
+    alices_cells = {shortcut.target: shortcut.cell for shortcut in by_owner[alices.owner][0].shortcuts}
+    assert alices_cells[first] == GridCell(column=6, row=3)
+
+    chat = next(shortcut.target for shortcut in by_owner[None][0].shortcuts if shortcut.target.app == "chat")
+    shell.desktops.remove_shortcut(work.id, chat.app, chat.launch)
+    _register_chat_and_read(shell)
+
+    for desktop in shell.desktops.list_desktops():
+        assert ("chat" in shortcut_apps_on(desktop)) == (desktop.owner is not None)
+
+
+def test_a_visitor_whose_desktop_was_deleted_gets_their_own_shortcuts_back_on_return(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    shell = _shell_before_the_chat(tmp_path, broadcaster)
+    (home,) = shell.list_desktops()
+    alice = RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
+    arrival = shell.arrive_client(ClientId("alice-tab"), alice)
+    assert arrival is not None and arrival.created_desktop is not None
+    alices_second = shell.create_desktop("Alice 2", None, None, alice)
+    first = home.shortcuts[0].target
+    shell.desktops.remove_shortcut(alices_second.id, first.app, first.launch)
+    offered_before = offered_targets_recorded(tmp_path / "state")
+    shell.delete_desktop(arrival.created_desktop.id)
+
+    returned = shell.arrive_client(ClientId("alice-tab-2"), alice)
+
+    assert returned is not None and returned.created_desktop is not None
+    assert returned.created_desktop.shortcuts == shell.desktops.list_desktops()[1].shortcuts
+    assert first not in {shortcut.target for shortcut in returned.created_desktop.shortcuts}
+    assert first in {shortcut.target for shortcut in shell.desktops.list_desktops()[0].shortcuts}
+    assert offered_targets_recorded(tmp_path / "state") == offered_before
+
+
 def test_a_removed_default_shortcut_stays_removed_across_registrations_and_a_new_shell(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
