@@ -178,7 +178,8 @@ def perform_check(
 
     ``read_findings`` is given the routines as listed, the moment the weekly note counts from and where the
     last note's log scan stopped. A weekly note that goes out moves that point to where this scan stopped.
-    ``read_listing`` says who is at work, for the stale tickets' holders and workers.
+    ``read_listing`` says who is at work, for the stale tickets' holders and workers, and whether the chat app
+    could say it, which is a finding when it could not.
     Answers the decision with the state as it was before, which a wake that never reaches the chat is put
     back to. ``update`` is the night's update, once the check has waited for it: its problems are found with the
     rest, and a check that waited may start passes until ``harden_until`` even once quiet hours have closed.
