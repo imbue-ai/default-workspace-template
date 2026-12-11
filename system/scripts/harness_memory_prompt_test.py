@@ -1,9 +1,4 @@
-"""Tests that every non-Claude harness is pointed at the workspace's shared memory folder.
-
-Claude loads `data/memories/` natively through `autoMemoryDirectory`
-(`claude_memory_settings_test.py`); the other harnesses learn about it only from
-the memory paragraph in their harness prompt in `.mngr/settings.toml`.
-"""
+"""Tests that every non-Claude harness prompt points at the workspace's shared memory folder."""
 
 from __future__ import annotations
 
@@ -19,12 +14,18 @@ _CLAUDE_SETTINGS = _REPO_ROOT / ".claude" / "settings.json"
 _CONTAINER_HOME = "/home/user"
 _MEMORY_DIR = f"{_CONTAINER_HOME}/workspace/data/memories"
 _MEMORY_PARAGRAPH_PREFIX = "Workspace memory:"
-_NON_CLAUDE_HARNESSES = ("codex", "pi-coding", "opencode", "antigravity")
+_AGENT_TYPES = tomllib.loads(_MNGR_SETTINGS.read_text())["agent_types"]
+_NON_CLAUDE_HARNESSES = tuple(
+    sorted(name for name, config in _AGENT_TYPES.items() if "parent_type" not in config and name != "claude")
+)
 
 
 def _harness_prompt(agent_type: str) -> str:
-    settings = tomllib.loads(_MNGR_SETTINGS.read_text())
-    return "\n".join(settings["agent_types"][agent_type]["append_system_prompt__extend"])
+    return "\n".join(_AGENT_TYPES[agent_type].get("append_system_prompt__extend", []))
+
+
+def test_non_claude_harnesses_are_found() -> None:
+    assert "codex" in _NON_CLAUDE_HARNESSES
 
 
 def _memory_paragraph(agent_type: str) -> str:
