@@ -8,9 +8,9 @@ import type { EventsResponse } from "./models/Response";
  * and hidden by calling these. The shell's handshake alone goes down as a message (the root's
  * relay hands it on), since the page's app contract reads it. The page's replies --
  * ``shell:focused``, ``shell:open``, and the ``minds:`` messages -- travel up as messages, which
- * the root's relay forwards to the shell. Two calls go the other way (``ChatRootEmbedApi``): a page the root frames
- * asks the root for the provider chooser its no-provider notice offers, and for a coach mark at the chat list's New
- * chat button, since the chooser and the button are the root's.
+ * the root's relay forwards to the shell. Calls also go the other way (``ChatRootEmbedApi``): a page the root frames
+ * asks the root for the provider chooser its no-provider notice offers, for a coach mark at the chat list's New chat
+ * button, since the chooser and the button are the root's, and for the microphone its dictation listens on.
  */
 
 export interface ChatPageEmbedApi {
@@ -41,6 +41,10 @@ export interface ChatRootEmbedApi {
   /** Point a coach mark at the chat list's New chat button, which pulses while the mark is up; in the phone
    *  layout the list's drawer opens first. */
   showNewChatCoachMark(): void;
+  /** Open the microphone for a page's dictation. The root's document outlives every chat page it frames, and Safari
+   *  remembers a microphone grant only for the document that received it, so a page asking through the root asks
+   *  the user once per visit rather than once per chat. */
+  openMicrophone(constraints: MediaStreamConstraints): Promise<MediaStream>;
 }
 
 declare global {

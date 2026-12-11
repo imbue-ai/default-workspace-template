@@ -15,6 +15,7 @@ import {
   uploadFilesToComposer,
   waitForComposerUploads,
 } from "../models/ComposerAttachments";
+import { openDictationMicrophone } from "../models/dictationMicrophone";
 import { isLongPaste, isPastedTextFileName } from "../models/pastedText";
 import type { ComposerAttachment } from "../models/ComposerAttachments";
 import { messageTextKey, readComposerDraft, takeComposerDraftChange } from "../models/ComposerDraft";
@@ -114,6 +115,7 @@ import { CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_po
 import { QueryObserver, skipToken } from "@tanstack/query-core";
 import {
   createDictation,
+  defaultDictationDeps,
   describeSpeechModelLoadError,
   isSpeechModelLoadProblem,
 } from "@imbue/workspace-voice/src/dictation";
@@ -783,40 +785,44 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
 
   function ensureDictation(): Dictation {
     if (dictation !== null) return dictation;
-    dictation = createDictation(dictationPageOptions(), {
-      onStateChange: (state) => {
-        dictationState = state;
-        syncScreenWakeLock();
-        // Once idle the words are ordinary text; the next dictation opens a span of its own.
-        if (state === "idle") dictationSpan = null;
-        if (state === "listening") readyChime.play();
-        m.redraw();
+    dictation = createDictation(
+      dictationPageOptions(),
+      {
+        onStateChange: (state) => {
+          dictationState = state;
+          syncScreenWakeLock();
+          // Once idle the words are ordinary text; the next dictation opens a span of its own.
+          if (state === "idle") dictationSpan = null;
+          if (state === "listening") readyChime.play();
+          m.redraw();
+        },
+        onLevel: (level) => setMeterLevel?.(level),
+        onFinalWords: (words) => {
+          if (dictationSpan === null) return;
+          dictationSpan = appendFinal(dictationSpan, words);
+          applyDictationSpan();
+          if (currentChatId !== null) {
+            markDictatedSpeech(currentChatId);
+            warmUpStoppedChat(currentChatId);
+          }
+        },
+        onTentativeWords: (words) => {
+          if (dictationSpan === null) return;
+          dictationSpan = setTentative(dictationSpan, words);
+          applyDictationSpan();
+        },
+        onUtteranceEnd: () => {
+          if (dictationSpan === null) return;
+          dictationSpan = clearTentative(dictationSpan);
+          applyDictationSpan();
+        },
+        onProblem: (problem) => {
+          dictationProblem = problem;
+          m.redraw();
+        },
       },
-      onLevel: (level) => setMeterLevel?.(level),
-      onFinalWords: (words) => {
-        if (dictationSpan === null) return;
-        dictationSpan = appendFinal(dictationSpan, words);
-        applyDictationSpan();
-        if (currentChatId !== null) {
-          markDictatedSpeech(currentChatId);
-          warmUpStoppedChat(currentChatId);
-        }
-      },
-      onTentativeWords: (words) => {
-        if (dictationSpan === null) return;
-        dictationSpan = setTentative(dictationSpan, words);
-        applyDictationSpan();
-      },
-      onUtteranceEnd: () => {
-        if (dictationSpan === null) return;
-        dictationSpan = clearTentative(dictationSpan);
-        applyDictationSpan();
-      },
-      onProblem: (problem) => {
-        dictationProblem = problem;
-        m.redraw();
-      },
-    });
+      { ...defaultDictationDeps(), getStream: () => openDictationMicrophone() },
+    );
     return dictation;
   }
 

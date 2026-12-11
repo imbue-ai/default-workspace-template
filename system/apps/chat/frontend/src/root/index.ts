@@ -719,6 +719,7 @@ function bootstrap(): void {
     takeTranscriptSnapshot: (chatId) => transcripts.take(chatId),
     chooseProviderForFirstSend: () => firstSendChooser.open(),
     showNewChatCoachMark: () => void showNewChatCoachMark(revealChatList),
+    openMicrophone: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
   };
   selectedChatId = selectionFromSearch(window.location.search);
   isDrawerOpen = selectedChatId === null;
