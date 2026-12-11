@@ -1072,7 +1072,7 @@ def _report_failed_swap(
     sys.stderr.write(
         f"app build: the real {app_name} did not come up cleanly (see above), and "
         f"{restored}; the sketch's window still says it is being finalized. The "
-        "worker's routes are in this checkout: fix what the check names here (the "
+        "real routes are in this checkout: fix what the check names here (the "
         "page's files, or a route), commit, and run `go-real` again.\n"
     )
 
