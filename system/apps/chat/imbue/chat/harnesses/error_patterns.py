@@ -42,11 +42,8 @@ from imbue.chat.harnesses.auth_errors import is_auth_error_text
 # the chat to another provider rather than by waiting a moment, so the frontend offers that.
 USAGE_LIMIT_KIND: Final[str] = "usage_limit"
 
-# How the harnesses that state no structured kind word a plan limit. Each is taken from the
-# CLI's own source or binary at the pinned version: the ChatGPT backend's error codes (which
-# pi matches, and codex maps to its `usage_limit_exceeded`), codex's, grok's and pi's "hit your
-# [ChatGPT] usage limit", and agy's "Usage limit reached" / "5-hour usage limit reached" /
-# "You have exhausted your quota on this model.".
+# How the harnesses that state no structured kind word a plan limit, taken from each CLI's own
+# source or binary at its pinned version (the codes are the ChatGPT backend's and codex's).
 _USAGE_LIMIT_RE = re.compile(
     r"usage_limit_reached|usage_not_included|usage_limit_exceeded"
     r"|hit your (?:chatgpt )?usage limit|usage limit reached|exhausted your quota",
