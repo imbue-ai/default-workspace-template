@@ -56,7 +56,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import StrEnum, auto
 from pathlib import Path
-from typing import Final, NamedTuple, TypedDict, assert_never
+from typing import Final, NamedTuple, TypedDict, TypeGuard, assert_never
 
 from workspace_update_control.protocol import (
     ARCHIVED_AT_LABEL,
@@ -995,9 +995,14 @@ def _run_verdict(run: Mapping[str, object] | None) -> object:
     return run.get("verdict") if run is not None else None
 
 
-def _is_run_watched(run: Mapping[str, object]) -> bool:
-    """Whether the watchdog follows ``run``: one with no verdict whose record names its chat."""
-    return _run_verdict(run) is None and bool(run.get("chat_agent_name"))
+def is_run_open(run: Mapping[str, object] | None) -> TypeGuard[Mapping[str, object]]:
+    """Whether the record names a run with no verdict and its chat: the run the watchdog follows and the hold
+    protects."""
+    return (
+        run is not None
+        and _run_verdict(run) is None
+        and bool(run.get("chat_agent_name"))
+    )
 
 
 def run_started_at(run: Mapping[str, object] | None) -> float | None:
@@ -1014,7 +1019,7 @@ def is_run_in_flight(
     A stopped lead counts while ``is_stopped_lead_revived``: the watchdog brings it back. A lead whose
     chat was deleted never does.
     """
-    if run is None or _run_verdict(run) is not None or not run.get("chat_agent_name"):
+    if not is_run_open(run):
         return False
     if agents is None:
         return True
@@ -2031,12 +2036,7 @@ def decide_watchdog_action(
     the run should carry on. Only the lead can tell a loop from bad luck, so the revival message
     leaves that judgment to it.
     """
-    if (
-        run is None
-        or _run_verdict(run) is not None
-        or not run.get("chat_agent_name")
-        or agents is None
-    ):
+    if not is_run_open(run) or agents is None:
         return WatchdogAction.NOTHING
     if run.get("apply_phase"):
         # The apply's own recovery owns a run that is landing.
@@ -2277,7 +2277,7 @@ def revive_stopped_lead(
 
 def _tick_watchdog(now: float, agent_environment: AgentEnvironment) -> None:
     run = read_json_object(RUN_RECORD_PATH)
-    if run is None or not _is_run_watched(run):
+    if not is_run_open(run):
         return
     agents = list_agents(agent_environment)
     if agents is None:
@@ -2526,11 +2526,7 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
     registers afresh, and is held at the next tick.
     """
     run = read_json_object(RUN_RECORD_PATH)
-    open_run = (
-        run
-        if run is not None and _run_verdict(run) is None and run.get("chat_agent_name")
-        else None
-    )
+    open_run = run if is_run_open(run) else None
     worker_name = (
         str(open_run.get("worker_agent_name") or "") if open_run is not None else ""
     )
@@ -2589,7 +2585,6 @@ def run_tick(
     _tick_update_agent_hold(proc_root, agent_pids_dir)
     _tick_watchdog(now, agent_environment)
     _tick_schedule(now, agent_environment)
-    run = read_json_object(RUN_RECORD_PATH)
-    return (run is not None and _is_run_watched(run)) or os.path.exists(
+    return is_run_open(read_json_object(RUN_RECORD_PATH)) or os.path.exists(
         SCHEDULE_FILE_PATH
     )
