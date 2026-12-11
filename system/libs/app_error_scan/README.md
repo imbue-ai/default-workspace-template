@@ -36,8 +36,9 @@ rather than parsing that report.
   matching lines (`latest_success_failures`), as most of its recent successes'
   logs did, with its latest run's log lines and a `RunTally` of its recent runs
   (finished, succeeded, successes whose logs were read, and those of them with
-  matching lines). `read_repeated_success_failures(service, routine_id)` is that
-  last check for one routine, which the Caretaker's nightly check also makes;
+  matching lines). `read_repeated_success_failures(service, row)` is that last
+  check for one routine's `RoutineRow` (a row of `service.listing()`), which
+  the Caretaker's nightly check also makes;
   `workspace_routines_service(environ, repo_root)` is the service over the
   workspace's routines.
 - `survey.run_survey(...)` runs the three parts on their own and returns a
