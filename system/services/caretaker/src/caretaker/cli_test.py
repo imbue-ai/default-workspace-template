@@ -139,6 +139,32 @@ def test_the_check_marks_passes_from_before_markers_once_whatever_the_answer(car
     assert read_marker(caretaker_workspace, news) is None
 
 
+def test_a_backfill_that_could_not_write_its_markers_is_tried_again(caretaker_workspace: Path) -> None:
+    _build_app(caretaker_workspace, "news")
+    merge = merge_branch(
+        caretaker_workspace,
+        "mngr/crystallize-news",
+        {"system/apps/news/server_test.py": "def test_port() -> None:\n    pass\n"},
+        "Merge crystallize-news: tested",
+    )
+    news = parse_creation_spec("app:news")
+    # A file where the markers' folder goes, so no marker can be written there.
+    blocker = marker_path(caretaker_workspace, news).parent
+    blocker.parent.mkdir(parents=True, exist_ok=True)
+    blocker.write_text("")
+
+    _start(caretaker_workspace)
+
+    assert CaretakerStateStore(repo_root=caretaker_workspace).read().markers_backfilled_at is None
+
+    blocker.unlink()
+    _check(caretaker_workspace, (), timedelta(0))
+
+    marker = read_marker(caretaker_workspace, news)
+    assert marker is not None and marker.commit == merge
+    assert CaretakerStateStore(repo_root=caretaker_workspace).read().markers_backfilled_at is not None
+
+
 def test_a_no_turns_the_routine_off_and_turning_it_back_on_is_a_yes(caretaker_workspace: Path) -> None:
     _start(caretaker_workspace)
     _check(caretaker_workspace, (), timedelta(0))
