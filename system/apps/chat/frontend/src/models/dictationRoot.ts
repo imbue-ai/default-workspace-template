@@ -11,6 +11,10 @@ import { createSpeechDetector } from "@imbue/workspace-voice/src/speechDetector"
 import type { ChatRootEmbedApi } from "../embedApi";
 import { framingChatRoot } from "../embedApi";
 
+// CLEANUP: drop the two ``typeof root.<method> === "function"`` checks below (keeping the null-root fallback) once
+// the release that gave ``ChatRootEmbedApi`` ``openMicrophone`` and ``createSpeechDetector`` has rolled out and no
+// chat root loaded before it is still open.
+
 export function openDictationMicrophone(
   root: ChatRootEmbedApi | null = framingChatRoot(),
   mediaDevices: Pick<MediaDevices, "getUserMedia"> = navigator.mediaDevices,
