@@ -220,9 +220,10 @@ def decide(
 
     ``hardening`` is the workspace's harden status, or None when it could not be read; it is only looked at
     once the user has said yes. ``is_harden_time_now`` is whether a pass may start: inside quiet hours, or
-    before ``harden_until`` on a night that waited for its update. ``stale`` is what the check found left alone: after a yes, what the chat has
-    not been shown as it now stands wakes it, and is recorded as shown. ``update`` is the night's update: its
-    problems are among ``findings``, and while it runs or waits on the user no harden pass starts or is resumed.
+    before ``harden_until`` on a night that waited for its update. ``stale`` is what the check found left alone:
+    after a yes, what the chat has not been shown as it now stands wakes it, and is recorded as shown. ``update``
+    is the night's update: its problems are among ``findings``, and while it runs or waits on the user no harden
+    pass starts or is resumed.
     """
     # A routine that never ran is due at once, which for a new workspace is the minute it is created and for
     # an updated one the minute the update lands. That run only starts the clock, so the Caretaker's first
