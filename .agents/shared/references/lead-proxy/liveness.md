@@ -42,3 +42,7 @@ it:
   worker's chat busy until its report reaches the worker, so a worker that
   ended its turn to wait on its tests is not idle. A worker needs no `sleep` to
   stay clear of the check.
+- **Its task, still on the way.** `launch` stamps `task_sent_to` into the task
+  file once the worker has its task. Until that names the worker's agent, the
+  worker is never idle, so an `await` armed while `launch` is still provisioning
+  it waits instead of reading the not-yet-started agent as dead.
