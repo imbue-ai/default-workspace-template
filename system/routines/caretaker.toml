@@ -1,10 +1,11 @@
-# The Caretaker: a weekly look over the workspace that opens a chat only when something needs
-# attention. Off until the user turns it on, from the Routines app or with
-# `routines enable caretaker`; its own notes live under data/.state/caretaker/.
-title = "Weekly check-up"
-what = "Looks over the workspace once a week and opens a chat if something needs attention."
-every = "1w"
-at = "03:00"
-command = ["bash", "system/services/caretaker/caretaker_check.sh"]
-enabled = false
-timeout = "2h"
+# The Caretaker: a check each night that opens a chat only when there is something for it to do. Its time
+# of day follows the workspace's quiet hours (the check moves it), and its own notes live under
+# data/.state/caretaker/. The timeout covers the check's wait for the night's update (up to six hours) and
+# then the night's harden passes, since a chat leading one keeps the run open.
+title = "Nightly check-up"
+what = "Checks the workspace each night, and opens a chat only when something needs attention."
+every = "1d"
+at = "02:00"
+command = ["uv", "run", "--no-sync", "caretaker", "check"]
+enabled = true
+timeout = "12h"

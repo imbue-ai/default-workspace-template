@@ -1,8 +1,8 @@
 // Whether the first run's provider page is still owed to the workspace's owner, as the chat app last said
 // (`shell:first-run-provider-step`). While it is, the shell covers the desktop with that page
-// (`views/FirstRunCover.ts`) and holds the show-around tour, and tells the embedding Imbue Studio chrome
-// (`minds:first-run-provider-step`), which stays in the first run's cream meanwhile and, when the page ends, grows
-// the workspace's color over the window; the page comes down under that color.
+// (`views/FirstRunCover.ts`), holds the onboarding checklist and the show-around tour, and tells the embedding
+// Imbue Studio chrome (`minds:first-run-provider-step`), which stays in the first run's cream meanwhile and, when
+// the page ends, grows the workspace's color over the window; the page comes down under that color.
 
 /** Where the app that owes the page serves it, under its own origin. */
 export const FIRST_RUN_PROVIDERS_PATH = "/?view=first-run";

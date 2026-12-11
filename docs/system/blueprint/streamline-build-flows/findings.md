@@ -111,6 +111,42 @@ How long the user took to reply:
 - Of 247 chats that loaded `build-app`, 40 later started the hardening pass.
   Of 63 that loaded `fetch-process-show`, 19 did.
 
+### Sketches, by kind of app
+
+The same 272 chats, cut by what was asked for. "All" also holds 18 chats of
+other kinds (a change to an existing app, a fetch with no app), so it is more
+than the two columns' sum.
+
+| | App only | App over fetched data | All |
+|---|---|---|---|
+| Chats | 143 | 111 | 272 |
+| Reached a sketch | 103 | 77 | 186 |
+| Got a working app | 55 | 50 | 111 |
+| Ended with the sketch still waiting | 31 | 11 | 42 |
+| First sketch never got a reply | 17 | 3 | 20 |
+
+"Ended with the sketch still waiting" is a chat that reached a sketch, got no
+working app, and whose last stop in what was read was a sketch confirmation.
+
+How often feedback changed what the app stores or who shares it, in chats
+with a stop of each kind:
+
+| | App only | App over fetched data | All |
+|---|---|---|---|
+| Chats with a sketch stop | 101 | 71 | 178 |
+| ...where a sketch reply changed it | 3 | 3 | 6 |
+| Chats with a working-app stop | 62 | 51 | 123 |
+| ...where a working-app reply changed it | 4 | 0 | 5 |
+
+How fast the first reply to a first sketch arrives, over the chats that
+replied:
+
+| | App only (84) | App over fetched data (68) | All (158) |
+|---|---|---|---|
+| 25th percentile | 67 s | 78 s | 69 s |
+| Median | 4 min | 3 min | 3 min |
+| 75th percentile | 10 min | 7 min | 8 min |
+
 ## Final approvals from background passes
 
 - 71 reached a chat: 32 from update passes, 31 from crystallize, 8 from heal.
@@ -225,6 +261,100 @@ minutes, done at a median 26.
 - The agent asked for approval a median of twice per change, and up to seven
   times.
 - The preview caught something that mattered in 7; in 18 it did not.
+
+## Timings on a dev workspace
+
+Measured on an idle dev workspace (gVisor, 4 CPUs, 23 user-built apps) with
+the chat and the worker on Opus 5.5. These are a handful of runs, not a
+distribution.
+
+### Launching a worker
+
+`create_worker.py launch`, three runs each, before and after the
+worker-launch speed work; seconds, median (range).
+
+| Phase | Before | After |
+|---|---|---|
+| Launcher start, clean-tree check and `mngr` start-up | 5.9 (5.9 to 6.0) | 2.8 (2.8 to 3.1) |
+| Create the git worktree | 1.9 (1.8 to 2.0) | 1.6 (1.6 to 1.7) |
+| Link the venvs | 0.5 (0.4 to 0.6) | 0.5 (0.4 to 1.2) |
+| Root `uv sync` | 20.9 (19.9 to 22.5) | 3.6 (3.5 to 3.8) |
+| Rest of provisioning | 24.9 (23.0 to 25.3) | 0.4 (0.3 to 0.7) |
+| Start the agent | 2.6 (2.4 to 2.6) | 2.9 (2.6 to 3.4) |
+| Agent up to task delivered | 9.2 (8.6 to 9.9) | 4.9 (4.9 to 5.1) |
+| **Total** | **65.7 (64.9 to 66.4)** | **17.1 (17.1 to 17.5)** |
+
+With 40 chats working in the same workspace, the same launch took 51 to 102
+seconds before the speed work (six runs).
+
+### A backend-only worker
+
+A worker given four JSON routes and file storage for a small list app, which
+checks them once and reports.
+
+| | Before | After |
+|---|---|---|
+| Worker's first tool call, after the launch returns | -0.1 to +0.5 s | +0.1 to +0.5 s |
+| Launch returns to `done` report | 113 s (80 to 311) | 124 s (77 to 162) |
+| Launch starts to `done` report | 177 s (145 to 377) | 141 s (95 to 179) |
+
+- In an earlier single run, before the speed work, the worker's first edit
+  came 35 seconds after it started and its code was done, with the app's
+  existing tests passing, at about one minute. Its report came at 3 minutes
+  49 seconds: 130 of those seconds were one check of its own, written by
+  hand, that hung. Launch start to report was 4 minutes 50 seconds.
+- The slowest "before" run above lost about 240 seconds the same way. With
+  the private instance, the check took 11 to 25 seconds.
+- Three runs do not separate the worker's own time before and after.
+
+### A lead building the whole app
+
+One run each, the same small list app, after "Looks good, build it" on its
+sketch: backend, page wiring, a check, and the window opened.
+
+| | Real app on screen | Turn ended |
+|---|---|---|
+| Opus 5.5 | about 70 s | 92 s |
+| Haiku 5.5 | 67 s | not recorded |
+
+A fresh Opus chat took 99 seconds from the ask to the sketch on screen, with
+the scaffold committed at 31 seconds.
+
+### The whole flow, with a worker behind the sketch
+
+Nine asks in one newly created dev workspace, one run each, the chat and the
+worker on Opus 5.5, as the branch stood when each ran. Times are from the ask.
+The worker's first action came 48 to 89 seconds after the ask, before the
+sketch, in every run that started one.
+
+| Ask | What happened after the sketch | Sketch on screen | Real app on screen |
+|---|---|---|---|
+| Habit tracker | No reply | 96 s | 4 min 25 s |
+| Packing checklist | No reply | 130 s | 6 min 2 s |
+| Reading list | A reply adding a stored field, sent to the worker | 118 s | 6 min 1 s |
+| Tip calculator | "Looks good" 21 seconds after the sketch | 109 s | 3 min 36 s |
+| Hacker News dashboard with summaries | Held on the spend question | 128 s | Ready at 9 min 8 s; on screen 9.6 s after "Use the real app" |
+| Workout log, then "a meal planner instead" | Build dropped, a new one started | 117 s | 8 min 34 s (6 min 19 s from the redirect) |
+| Houseplant tracker | "Never mind" | about 193 s | Dropped: nothing left behind |
+| Sleep tracker | A reply changing the main screen, sent to the worker | about 172 s | 8 min 8 s |
+
+The ninth ask named something the workspace already had, so the chat changed
+that app behind a preview instead.
+
+- The sketch arrives about as fast as before (99 seconds for a chat with no
+  worker, above), with the worker launched first.
+- A chat that builds the whole app itself after a yes had it on screen about
+  70 seconds later. With a worker the real app arrives 2 to 4 minutes after
+  the sketch when the user says nothing: the worker's report came 1.5 to 3
+  minutes after the sketch, and the join, the check and the swap took another
+  1 to 2. What the worker buys is that the app arrives without the yes, not
+  that it arrives sooner after one.
+- The last two rows ran while a hardening worker from an earlier run was
+  working in the same workspace.
+- Replacing the worker (`relaunch`) never ran: one redirect was to another app
+  altogether, and the chat judged the other a change the worker could take.
+- No run was made on main in the same workspace, so there is no before and
+  after from one machine, and the dashboard has one run.
 
 ## Caveats
 

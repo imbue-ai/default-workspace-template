@@ -13,11 +13,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
+from ai_integration.codex_exec import CodexSandboxMode
+from ai_integration.codex_exec import run_codex_exec
+from ai_integration.errors import AICallError
+from ai_integration.errors import ProviderTimeoutError
 from loguru import logger as _loguru_logger
 from pydantic import Field
 
 from imbue.chat.harnesses.codex.account_models import AccountModelProbeError
-from imbue.chat.harnesses.codex.account_models import codex_account_environment
 from imbue.chat.harnesses.codex.account_models import probe_codex_account_models
 from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import read_codex_model_options
@@ -28,8 +31,6 @@ from imbue.chat.harnesses.one_shot import OneShotCompletionTimeoutError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.harnesses.one_shot import answer_on_first_model
 from imbue.chat.harnesses.one_shot import describe_model_name
-from imbue.concurrency_group.errors import ProcessError
-from imbue.concurrency_group.subprocess_utils import run_local_command_modern_version
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from imbue.mngr_codex.app_server_client import CodexModel
@@ -47,7 +48,6 @@ _EFFORT_LADDER: Final[tuple[str, ...]] = ("none", "minimal", "low", "medium", "h
 # The effort a call that is allowed to think runs at: codex takes an effort, not a count of tokens.
 _THINKING_EFFORT: Final = "medium"
 _SLOW_WARNING_SECONDS: Final = 15.0
-_ANSWER_FILENAME: Final = "answer.txt"
 
 
 class CodexOneShotChoice(FrozenModel):
@@ -98,30 +98,6 @@ def choose_codex_one_shot_model(
     return CodexOneShotChoice(effort=None if default_model is None else _effort_on(default_model, is_thinking_allowed))
 
 
-@pure
-def codex_one_shot_argv(choice: CodexOneShotChoice, answer_path: Path) -> list[str]:
-    """The ``codex exec`` argv. The prompt goes on stdin (``-``), so a message starting with ``-`` is never a flag."""
-    return [
-        "codex",
-        "exec",
-        *(["--model", choice.model] if choice.model is not None else []),
-        *(["-c", f'model_reasoning_effort="{choice.effort}"'] if choice.effort is not None else []),
-        # The account folder is a CODEX_HOME; its config (MCP servers, hooks) has no place in a
-        # one-line answer, and its auth is still read.
-        "--ignore-user-config",
-        "--ignore-rules",
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "--sandbox",
-        "read-only",
-        "--color",
-        "never",
-        "--output-last-message",
-        str(answer_path),
-        "-",
-    ]
-
-
 def _account_models(account_dir: Path) -> tuple[CodexModel, ...]:
     """The models the account offers: what was last read of it, else a fresh read (kept for next time)."""
     options_path = codex_model_options_path(account_dir)
@@ -165,30 +141,25 @@ class CodexOneShotCompletion(OneShotCompletion):
 
     def _complete_on(self, choice: CodexOneShotChoice, account_dir: Path, prompt: str, timeout_seconds: float) -> str:
         started_at = time.monotonic()
-        with tempfile.TemporaryDirectory(prefix="chat_one_shot_") as isolated_dir:
-            answer_path = Path(isolated_dir) / _ANSWER_FILENAME
-            try:
-                finished = run_local_command_modern_version(
-                    command=codex_one_shot_argv(choice, answer_path),
-                    is_checked=False,
-                    timeout=timeout_seconds,
-                    cwd=Path(isolated_dir),
-                    env=codex_account_environment(account_dir),
-                    name="codex one-shot completion",
-                    stdin_bytes=prompt.encode("utf-8"),
+        try:
+            with tempfile.TemporaryDirectory(prefix="chat_one_shot_") as isolated_dir:
+                outcome = run_codex_exec(
+                    prompt,
+                    account_dir=account_dir,
+                    model=choice.model,
+                    sandbox_mode=CodexSandboxMode.READ_ONLY,
+                    working_dir=Path(isolated_dir),
+                    timeout_seconds=timeout_seconds,
+                    reasoning_effort=choice.effort,
                 )
-            except ProcessError as e:
-                raise OneShotCompletionError(f"codex exec could not run: {e}") from e
-            if finished.is_timed_out:
-                raise OneShotCompletionTimeoutError(f"codex exec did not answer within {timeout_seconds:.0f}s")
-            if finished.returncode != 0:
-                raise OneShotCompletionError(
-                    f"codex exec exited {finished.returncode}: {finished.stderr.strip()[-300:]}"
-                )
-            answer = answer_path.read_text(encoding="utf-8").strip() if answer_path.is_file() else ""
+        # Ahead of OSError, which a ProviderTimeoutError (a TimeoutError) also is.
+        except ProviderTimeoutError as e:
+            raise OneShotCompletionTimeoutError(str(e)) from e
+        except AICallError as e:
+            raise OneShotCompletionError(str(e)) from e
+        except OSError as e:
+            raise OneShotCompletionError(f"codex exec could not run: {e}") from e
         elapsed_seconds = time.monotonic() - started_at
         if elapsed_seconds > _SLOW_WARNING_SECONDS:
             logger.warning("codex one-shot completion took {:.1f}s", elapsed_seconds)
-        if not answer:
-            raise OneShotCompletionError("codex exec gave no answer")
-        return answer
+        return outcome.text.strip()

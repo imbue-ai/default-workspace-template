@@ -8,13 +8,15 @@ import { ChecklistPage } from "./ChecklistPage";
 
 afterEach(() => {
   unmountViews();
+  window.sessionStorage.clear();
 });
 
 const ITEMS: readonly ChecklistItem[] = [
-  { id: "new_chat", label: "Work in parallel by starting a new chat", isDone: true },
-  { id: "phone_access", label: "Access Studio from your phone", isDone: false },
-  { id: "build_app", label: "Build an app", isDone: true },
-  { id: "connect_data", label: "Connect some data", isDone: false },
+  { id: "tour", label: "Take a quick tour", isDone: true },
+  { id: "build_app", label: "Build an app", isDone: false },
+  { id: "connect_data", label: "Connect your data", isDone: true },
+  { id: "phone_access", label: "Access Studio on mobile", isDone: false },
+  { id: "new_chat", label: "Work in parallel", isDone: false },
 ];
 
 function render(
@@ -30,53 +32,100 @@ function rows(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>("[data-checklist-item]"));
 }
 
+function labelOf(row: HTMLElement): HTMLElement {
+  return row.querySelector("[data-checklist-label]") as HTMLElement;
+}
+
+function popping(root: HTMLElement): boolean[] {
+  return rows(root).map((row) => row.querySelector(".checklist-check-pop") !== null);
+}
+
+function withDone(items: readonly ChecklistItem[], itemId: string): ChecklistItem[] {
+  return items.map((item) => (item.id === itemId ? { ...item, isDone: true } : item));
+}
+
 describe("the Onboarding checklist page", () => {
-  it("is headed Click to learn more and lists the items in order with their words", () => {
+  it("lists the items in order with their words, under no heading", () => {
     const { root } = render(ITEMS);
 
-    expect(root.querySelector("[data-checklist-title]")?.textContent).toBe("Click to learn more");
+    expect(root.querySelector("h1, h2, h3")).toBeNull();
     expect(rows(root).map((row) => [row.dataset.checklistItem, row.textContent])).toEqual([
-      ["new_chat", "Work in parallel by starting a new chat"],
-      ["phone_access", "Access Studio from your phone"],
+      ["tour", "Take a quick tour"],
       ["build_app", "Build an app"],
-      ["connect_data", "Connect some data"],
+      ["connect_data", "Connect your data"],
+      ["phone_access", "Access Studio on mobile"],
+      ["new_chat", "Work in parallel"],
     ]);
   });
 
-  it("says nothing but its heading and the items' words", () => {
+  it("says nothing but the items' words", () => {
     const { root } = render(ITEMS);
 
-    expect(root.textContent).toBe(`Click to learn more${ITEMS.map((item) => item.label).join("")}`);
+    expect(root.textContent).toBe(ITEMS.map((item) => item.label).join(""));
   });
 
-  it("draws a check on the done items and an empty mark on the others", () => {
+  it("checks the done items and crosses off their words, and leaves the others' mark empty and words whole", () => {
     const { root } = render(ITEMS);
 
-    expect(rows(root).map((row) => row.dataset.done)).toEqual(["true", "false", "true", "false"]);
+    expect(rows(root).map((row) => row.dataset.done)).toEqual(["true", "false", "true", "false", "false"]);
     expect(rows(root).map((row) => row.querySelector("[data-checklist-check] svg") !== null)).toEqual([
       true,
       false,
       true,
       false,
+      false,
+    ]);
+    expect(rows(root).map((row) => labelOf(row).classList.contains("line-through"))).toEqual([
+      true,
+      false,
+      true,
+      false,
+      false,
     ]);
   });
 
-  it("ends each row that can be clicked with an arrow, after its words", () => {
-    const { root } = render(ITEMS);
+  it("pops in the check of an item that turns done while the page is open, not of one done when it loaded", () => {
+    let items: readonly ChecklistItem[] = ITEMS;
+    const root = mountView(() => m(ChecklistPage, { items, showsCoachMarks: true, onPick: () => undefined }));
+    expect(popping(root)).toEqual([false, false, false, false, false]);
 
-    for (const row of rows(root)) {
-      expect(row.lastElementChild?.matches("[data-checklist-arrow]"), row.dataset.checklistItem).toBe(true);
-      expect(row.querySelector("[data-checklist-arrow] svg"), row.dataset.checklistItem).not.toBeNull();
-    }
+    items = withDone(ITEMS, "build_app");
+    m.redraw.sync();
+
+    expect(popping(root)).toEqual([false, true, false, false, false]);
   });
 
-  it("shows an item's pointer on a click of its row, done or not", () => {
+  it("pops in the check of an item that turned done as the page was loaded again", () => {
+    render(ITEMS);
+    unmountViews();
+
+    const { root } = render(withDone(ITEMS, "build_app"));
+
+    expect(popping(root)).toEqual([false, true, false, false, false]);
+  });
+
+  it("does not pop a check again in a page loaded after the pop played to its end", () => {
+    let items: readonly ChecklistItem[] = ITEMS;
+    const root = mountView(() => m(ChecklistPage, { items, showsCoachMarks: true, onPick: () => undefined }));
+    items = withDone(ITEMS, "build_app");
+    m.redraw.sync();
+    root.querySelector(".checklist-check-pop")?.dispatchEvent(new Event("animationend"));
+    const poppingWhereThePopPlayed = popping(root);
+    unmountViews();
+
+    const { root: loadedAgain } = render(items);
+
+    expect(poppingWhereThePopPlayed).toEqual([false, true, false, false, false]);
+    expect(popping(loadedAgain)).toEqual([false, false, false, false, false]);
+  });
+
+  it("shows an item's pointer on a click of its row, done or not, and starts the tour from its row", () => {
     const { root, picked } = render(ITEMS);
 
     for (const row of rows(root)) row.click();
 
-    expect(rows(root).map((row) => row.tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "BUTTON"]);
-    expect(picked).toEqual(["new_chat", "phone_access", "build_app", "connect_data"]);
+    expect(rows(root).map((row) => row.tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "BUTTON", "BUTTON"]);
+    expect(picked).toEqual(["tour", "build_app", "connect_data", "phone_access", "new_chat"]);
   });
 
   it("lists phone access as a plain row where no chrome draws coach marks", () => {
@@ -84,20 +133,15 @@ describe("the Onboarding checklist page", () => {
 
     for (const row of rows(root)) row.click();
 
-    expect(rows(root).map((row) => row.tagName)).toEqual(["BUTTON", "DIV", "BUTTON", "BUTTON"]);
-    expect(rows(root).map((row) => row.querySelector("[data-checklist-arrow]") !== null)).toEqual([
-      true,
-      false,
-      true,
-      true,
-    ]);
-    expect(picked).toEqual(["new_chat", "build_app", "connect_data"]);
+    expect(rows(root).map((row) => row.tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "DIV", "BUTTON"]);
+    expect(picked).toEqual(["tour", "build_app", "connect_data", "new_chat"]);
   });
 
-  it("shows its heading alone until the items have been read", () => {
+  it("shows an empty box until the items have been read", () => {
     const { root } = render(null);
 
-    expect(root.querySelector("[data-checklist-title]")).not.toBeNull();
+    expect(root.querySelector("[data-checklist-content]")).not.toBeNull();
     expect(rows(root)).toEqual([]);
+    expect(root.textContent).toBe("");
   });
 });

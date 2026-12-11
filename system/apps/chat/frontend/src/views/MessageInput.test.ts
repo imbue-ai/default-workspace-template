@@ -342,6 +342,8 @@ import { setSwitchSending } from "../models/PendingLane";
 import {
   MAX_TEXTAREA_HEIGHT_PX,
   MessageInput,
+  focusComposer,
+  focusComposerUnasked,
   prependToComposer,
   raiseFailureNotice,
   restoreComposerDraft,
@@ -2521,6 +2523,47 @@ describe("setComposerHint", () => {
     localStorage.setItem("composer-hint:agent-4", "How do you want to change Notes?");
     const textarea = findByTag(MessageInput().view!({ attrs: { chatId: "agent-4" } } as never), "textarea");
     expect(textarea?.attrs?.placeholder).toBe("How do you want to change Notes?");
+  });
+});
+
+describe("the keyboard handed to the page with no gesture in it", () => {
+  let leaveTextbox: (() => void) | null = null;
+
+  afterEach(() => {
+    leaveTextbox?.();
+    leaveTextbox = null;
+    vi.unstubAllGlobals();
+  });
+
+  /** A text box standing in for the one mithril would make, mounted as the page's composer; the focus its own
+   *  mounting takes is not counted. */
+  function mountedTextbox() {
+    const textarea = { style: {}, scrollHeight: 28, clientHeight: 28, disabled: false, focus: vi.fn() };
+    const attrs = findByTag(MessageInput().view!({ attrs: { chatId: "agent-1" } } as never), "textarea")!.attrs!;
+    (attrs.oncreate as (vnode: unknown) => void)({ dom: textarea });
+    leaveTextbox = attrs.onremove as () => void;
+    textarea.focus.mockClear();
+    return textarea;
+  }
+
+  it("goes into the composer on a desktop", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const textarea = mountedTextbox();
+
+    expect(focusComposerUnasked()).toBe(true);
+
+    expect(textarea.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays out of the composer on a touch device, where a gesture in the page still puts it there", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === TOUCH_MEDIA_QUERY }));
+    const textarea = mountedTextbox();
+
+    expect(focusComposerUnasked()).toBe(false);
+    expect(textarea.focus).not.toHaveBeenCalled();
+
+    expect(focusComposer()).toBe(true);
+    expect(textarea.focus).toHaveBeenCalledTimes(1);
   });
 });
 

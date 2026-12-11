@@ -1,6 +1,6 @@
 """Pointing a person at the chat list's New chat button, when another app's page asks for it.
 
-The onboarding checklist's "Work in parallel by starting a new chat" entry sends the workspace
+The onboarding checklist's "Work in parallel" entry sends the workspace
 ``onboarding:show-new-chat-pointer``; the shell posts it here, because this app's manifest registers the type
 (``[[message_handlers]]``), with the client whose page sent it. The button is the chat root's, so only the chat root
 can point at it: this app asks the shell, through one ``show`` op, to put the chat root on that client's screen at a

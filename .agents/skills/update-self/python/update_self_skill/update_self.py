@@ -248,8 +248,10 @@ from update_self_skill.update_apply_contract import (
     STARTED_BY_VALUES,
     RunStatus,
     StoppedAgent,
+    describe_run,
     dispatched_started_by,
     read_run_status,
+    recurrence_id_from_environ,
     run_status_path,
     write_run_status,
 )
@@ -976,6 +978,7 @@ def _cmd_restart_self(args: argparse.Namespace) -> int:
             HttpClient(),
             Runner(),
             is_agent_upgrade_on(repo_root),
+            recurrence_id_from_environ(),
         )
     if not args.reason or args.restart_report is None:
         print(
@@ -1226,16 +1229,16 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     # (re-taking its lease, resuming after an override) or a lead's that ended before its resume:
     # nothing else could ever resume them.
     earlier = read_run_status(repo_root)
+    recurrence_id = recurrence_id_from_environ()
+    is_earlier_another_run = earlier is not None and not earlier.is_run_of(
+        chat_agent_name, recurrence_id
+    )
     still_paused = (
         [entry for entry in earlier.stopped_agents if not entry.is_resume_done]
         if earlier is not None
         else []
     )
-    if (
-        still_paused
-        and earlier is not None
-        and earlier.chat_agent_name != chat_agent_name
-    ):
+    if still_paused and earlier is not None and is_earlier_another_run:
         print(
             f"Carried over {len(still_paused)} chat(s) or agent(s) {earlier.chat_agent_name} paused and "
             "did not bring back; this run's resume-chats brings them back."
@@ -1243,11 +1246,7 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     # Apps an earlier start stopped and did not bring back carry over for the same reason the
     # chats do, and more sharply: nothing else ever starts them.
     still_stopped = list(earlier.stopped_programs) if earlier is not None else []
-    if (
-        still_stopped
-        and earlier is not None
-        and earlier.chat_agent_name != chat_agent_name
-    ):
+    if still_stopped and earlier is not None and is_earlier_another_run:
         print(
             f"Carried over {len(still_stopped)} app(s) {earlier.chat_agent_name} stopped and did "
             "not start again; this run's resume-apps starts them."
@@ -1259,7 +1258,9 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
             started_at=now(),
             updated_at=0.0,
             started_by=args.started_by
-            or dispatched_started_by(repo_root, chat_agent_name, lead.chat_id),
+            or dispatched_started_by(
+                repo_root, chat_agent_name, lead.chat_id, recurrence_id
+            ),
             stopped_agents=still_paused,
             stopped_programs=still_stopped,
         ),
@@ -1278,12 +1279,15 @@ def _record_run_verdict(
     detail: str = "",
     resulting_ref: str = "",
     in_place_compatible_ref: str = "",
+    recurrence_id: str | None = None,
 ) -> None:
     """Record the run's one terminal verdict onto ``recorder``'s record."""
     now = time.time
     # A verdict with no record of its own start still deserves one: the app
     # can at least report how the run ended, and the env names the agent.
-    status = _run_status_for_recorder(repo_root, recorder, now)
+    status = _run_status_for_recorder(
+        repo_root, recorder, now, recurrence_id=recurrence_id
+    )
     status.verdict = verdict
     status.detail = detail
     status.resulting_ref = resulting_ref
@@ -1298,32 +1302,63 @@ def _record_run_verdict(
 
 
 def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args).resolve()
+    # A recorder outside the run that names its recurrence is closing out that run alone: a
+    # record of another recurrence is a run started since, which a fresh record would replace.
+    current = read_run_status(repo_root)
+    if (
+        args.recurrence_id
+        and current is not None
+        and current.recurrence_id not in (None, args.recurrence_id)
+    ):
+        print(
+            f"error: {run_status_path(repo_root)} records "
+            f"{describe_run(current.chat_agent_name, current.recurrence_id)}, another run than "
+            f"{args.recurrence_id}'s; recorded nothing.",
+            file=sys.stderr,
+        )
+        return 1
     _record_run_verdict(
-        _repo_root(args).resolve(),
+        repo_root,
         args.chat or os.environ.get(ENV_DRI_AGENT, ""),
         args.verdict,
         detail=args.detail,
         resulting_ref=args.resulting_ref,
         in_place_compatible_ref=args.in_place_compatible_ref,
+        recurrence_id=args.recurrence_id,
     )
     print(f"Recorded the {args.verdict} verdict.")
     return 0
 
 
 def _run_status_for_recorder(
-    repo_root: Path, recorder: str, now: Callable[[], float]
+    repo_root: Path,
+    recorder: str,
+    now: Callable[[], float],
+    *,
+    recurrence_id: str | None = None,
 ) -> RunStatus:
-    """The current run record if it is ``recorder``'s, else a fresh one under that name.
+    """The current run record if it is ``recorder``'s run, else a fresh one under that name.
 
-    The app matches a record to a workspace's row by chat name, so writing
-    this pass's facts onto another pass's record would file them under a run
-    the app is not watching.
+    ``recurrence_id`` is the run's recurrence, for a recorder outside it; by default, this
+    process's own.
+
+    The app matches a record to a workspace's row by its recurrence id, or by chat name when
+    it has none, so writing this pass's facts onto another pass's record would file them under
+    a run the app is not watching.
     """
     status = read_run_status(repo_root)
-    if status is not None and recorder and status.chat_agent_name != recorder:
+    recurrence_id = recurrence_id or recurrence_id_from_environ()
+    if (
+        status is not None
+        and recorder
+        and not status.is_run_of(recorder, recurrence_id)
+    ):
+        recorded = describe_run(status.chat_agent_name, status.recurrence_id)
+        writer = describe_run(recorder, recurrence_id)
         sys.stderr.write(
-            f"warning: {run_status_path(repo_root)} records {status.chat_agent_name or '<unnamed>'}, "
-            f"not {recorder}; recording under {recorder} instead.\n"
+            f"warning: {run_status_path(repo_root)} records {recorded}, "
+            f"not {writer}; recording under {writer} instead.\n"
         )
         status = None
     if status is None:
@@ -1422,6 +1457,7 @@ def _cmd_run_status_started_by(args: argparse.Namespace) -> int:
             repo_root,
             args.chat or lead.agent_name,
             args.chat_id or lead.chat_id,
+            recurrence_id_from_environ(),
         )
         or "unknown"
     )
@@ -1926,6 +1962,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--resulting-ref",
         default="",
         help="The ref the workspace is on now (success verdicts).",
+    )
+    verdict_parser.add_argument(
+        "--recurrence-id",
+        default=None,
+        help="The recurrence of the run this verdict is for, from a recorder outside it (the "
+        "template's update dispatcher): a record of another recurrence is left as it is and the "
+        "command exits 1, and a record with no recurrence id is matched by --chat.",
     )
     verdict_parser.add_argument(
         "--in-place-compatible-ref",

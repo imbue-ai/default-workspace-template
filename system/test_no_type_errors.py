@@ -51,6 +51,7 @@ _CHAT_BACKGROUND_TASKS_SRC = (
     REPO_ROOT / "system" / "libs" / "chat_background_tasks" / "src"
 )
 _APP_REGISTRATION_SRC = REPO_ROOT / "system" / "libs" / "app_registration" / "src"
+_SUPERVISORD_CLIENT_SRC = REPO_ROOT / "system" / "libs" / "supervisord_client" / "src"
 _WORKSPACE_UPDATE_CONTROL_SRC = (
     REPO_ROOT / "system" / "libs" / "workspace_update_control" / "src"
 )
@@ -64,6 +65,7 @@ _SYSTEM_IMPORTABLE = frozenset(
         "workspace_bare_scripts",
         "tk_command_parsing",
         "oom_priority",
+        "supervisord_client",
         "chat_background_tasks",
         "app_registration",
         "workspace_update_control",
@@ -114,6 +116,7 @@ def _bare_files() -> list[Path]:
         *packages,
         _TK_COMMAND_PARSING_SRC,
         _OOM_PRIORITY_SRC,
+        _SUPERVISORD_CLIENT_SRC,
         _CHAT_BACKGROUND_TASKS_SRC,
         _APP_REGISTRATION_SRC,
         _WORKSPACE_UPDATE_CONTROL_SRC,

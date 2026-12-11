@@ -132,10 +132,10 @@ MAIN_BRANCH_SIGNAL = STATE_DIR / "workspace_main_branch_initialized"
 # still counts as done. Kept as a bare path rather than a re-exported constant because nothing
 # writes it any more; it exists only to be recognised.
 _LEGACY_MAIN_BRANCH_SIGNAL = STATE_DIR / "initial_chat_created"
-# Tells the system interface this workspace is new, so its show-around tour may start by itself. A
-# workspace that already existed when an update brought the tour in never gets it. The directory is
-# system_interface's ``DEFAULT_STATE_DIRECTORY``, spelled out rather than imported to keep this
-# first-boot program's dependencies minimal.
+# Tells the system interface this workspace is new, so its onboarding checklist may come up by itself. A
+# workspace that already existed never gets it. The directory is system_interface's
+# ``DEFAULT_STATE_DIRECTORY``, spelled out rather than imported to keep this first-boot program's
+# dependencies minimal.
 OFFER_TOUR_SIGNAL = STATE_DIR / "system_interface" / "offer_tour"
 # Tells the chat app that this workspace owes its owner a welcome chat (its
 # ``first_boot_welcome.OWES_WELCOME_CHAT_RELATIVE_PATH``), which that app opens and then removes this.
@@ -251,7 +251,7 @@ def _is_main_branch_initialized() -> bool:
 
 
 def _offer_tour_on_first_boot() -> None:
-    """Mark a workspace booting for the first time as new, for the system interface's tour.
+    """Mark a workspace booting for the first time as new, for the system interface's onboarding checklist.
 
     Must run before ``_initialize_workspace_main_branch``, whose signal is what tells a first boot apart.
     """

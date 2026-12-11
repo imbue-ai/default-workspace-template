@@ -52,6 +52,7 @@ _NOTHING_IN_THE_WAY = ArmingFacts(
     is_run_in_flight=False,
     shown_verdict="",
     run_chat_agent_name="",
+    run_recurrence_id="",
     skipped_target_ref="",
     last_dispatch=None,
 )
@@ -59,7 +60,7 @@ _UPDATE_CHAT = "update-to-minds-v0-4-1"
 
 
 def _dispatch_to(target_ref: str, chat: str = _UPDATE_CHAT) -> LastDispatch:
-    return LastDispatch(target_ref=target_ref, chat_agent_name=chat)
+    return LastDispatch(target_ref=target_ref, chat_agent_name=chat, recurrence_id="")
 
 
 def _offered() -> bool:
@@ -168,6 +169,29 @@ def test_the_release_on_the_channel_is_armed_after_a_run_to_a_version_the_user_n
     assert should_auto_arm(facts, "minds-v0.4.1", _offered) is True
 
 
+@pytest.mark.parametrize(
+    ("run_recurrence_id", "is_armed"),
+    [("recurrence-agent-run", True), ("recurrence-agent-earlier", False)],
+    ids=("the_dispatchs_failure", "an_earlier_failure_in_the_same_chat"),
+)
+def test_auto_arming_tells_the_last_dispatchs_failure_by_its_recurrence_id(
+    run_recurrence_id: str, is_armed: bool
+) -> None:
+    """A failure the last dispatch did not make says nothing of what it aimed at, though its chat was Updates too."""
+    facts = _NOTHING_IN_THE_WAY._replace(
+        shown_verdict="STUCK",
+        run_chat_agent_name="Updates",
+        run_recurrence_id=run_recurrence_id,
+        last_dispatch=LastDispatch(
+            target_ref="minds-v0.3.15",
+            chat_agent_name="Updates",
+            recurrence_id="recurrence-agent-run",
+        ),
+    )
+
+    assert should_auto_arm(facts, "minds-v0.4.1", _offered) is is_armed
+
+
 def _stage_a_workspace_behind_its_channel(
     staged: StagedUpdateWorkspace, **settings: Any
 ) -> RecordingFeed:
@@ -204,6 +228,7 @@ def test_a_workspace_behind_its_channel_arms_its_own_update_with_no_client_prese
         "schema": 1,
         "armed_at": _NOW,
         "marked_chat": "",
+        "marked_recurrence_id": "",
         "marked_at": None,
         "window_seen_open_at": None,
         "pending_skip_reason": "",
@@ -464,10 +489,13 @@ def test_a_request_that_reads_the_new_channels_version_cancels_the_schedule_arme
     assert staged.read_state("schedule-origin.json") is None
 
     # The window is open, and the dispatcher's minute starts nothing for the channel left.
-    assert control.cancel_schedule_armed_for_a_channel_left(_INSIDE_THE_WINDOW + 60) is False
+    assert (
+        control.cancel_schedule_armed_for_a_channel_left(_INSIDE_THE_WINDOW + 60)
+        is False
+    )
     staged.tick(_INSIDE_THE_WINDOW + 60)
 
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
 
 def test_a_schedule_somebody_asked_for_stands_when_the_workspace_leaves_its_channel(
@@ -886,13 +914,13 @@ def test_a_self_armed_update_starts_inside_the_window_and_not_outside_it(
 
     staged.tick(_OUTSIDE_THE_WINDOW + 60)
 
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
     staged.tick(_INSIDE_THE_WINDOW)
 
-    creates = staged.chat_creates()
-    assert len(creates) == 1
-    assert f"- Target: {_ON_THE_CHANNEL}" in creates[0][-1]
+    calls = staged.recurrence_calls()
+    assert len(calls) == 1
+    assert f"- Target: {_ON_THE_CHANNEL}" in calls[0][-1]
     dispatch = staged.read_state("last-dispatch.json")
     assert dispatch is not None
     assert (dispatch["target_ref"], dispatch["started_by"]) == (
@@ -1246,9 +1274,9 @@ def test_a_client_whose_newest_version_the_workspace_is_not_behind_leaves_the_wo
 
     staged.tick(_INSIDE_THE_WINDOW)
 
-    creates = staged.chat_creates()
-    assert len(creates) == 1
-    assert f"- Target: {_ON_THE_CHANNEL}" in creates[0][-1]
+    calls = staged.recurrence_calls()
+    assert len(calls) == 1
+    assert f"- Target: {_ON_THE_CHANNEL}" in calls[0][-1]
 
 
 def test_a_client_that_names_no_release_holds_arming_back_altogether(

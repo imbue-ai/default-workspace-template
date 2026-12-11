@@ -4,6 +4,7 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { PARTS } from "@imbue/workspace-ui/src/themes/parts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { ThemeChrome } from "../model/themes";
 import { appRecord, themeCatalog, themeRecord } from "../testing/records";
 import { ThemeGallery, galleryStateOf } from "./ThemeGallery";
@@ -75,7 +76,9 @@ describe("ThemeGallery", () => {
 
   it("draws its windows as standard ones, whatever window the first app declares", () => {
     const state = galleryStateOf(themeCatalog(BROKEN), "broken", [
-      appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } }),
+      appRecord("checklist", {
+        window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false },
+      }),
       appRecord("files"),
     ]);
     if (state === null) throw new Error("the catalog has the broken theme");

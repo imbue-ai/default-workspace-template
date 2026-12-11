@@ -17,7 +17,7 @@ Key functions:
 
 Dependencies: bash, sed, awk, find. Optional: ripgrep (faster grep).
 
-**Step records vs. regular tickets:** A ticket may carry `step: true` in its frontmatter to mark it as a turn-bound progress record (created via `tk create --step`). Step records are creator-private (filtered by `agent:`) and turn-scoped; regular tickets are cross-agent and routed by `assignee:`. The `tk steps` built-in lists this-agent step records; `tk ready / ls / blocked / closed` hide steps by default and accept `--include-steps` / `--only-steps`. See the `step_records.feature` file for the contract.
+**Step records vs. regular tickets:** A ticket may carry `step: true` in its frontmatter to mark it as a turn-bound progress record (created via `tk create --step`). Step records are private to their scope (stamped and filtered by `agent:`) and turn-scoped; regular tickets are cross-agent and routed by `assignee:`. A step's scope is the recurrence's id when `MINDS_RECURRENCE_ID` is set and not empty, so each recurrence of a recurring chat has its own list, and otherwise the creator a regular ticket is also stamped with: the chat's id (`MINDS_CHAT_ID`), else the agent's name (`MNGR_AGENT_NAME`). The `tk steps` built-in lists the step records of the agent's scope; `tk ready / ls / blocked / closed` hide steps by default and accept `--include-steps` / `--only-steps`. See the `step_records.feature` file for the contract.
 
 **Auto-self-assignment:** When `$MNGR_AGENT_NAME` is set, `tk create` skips the `git config user.name` default for `assignee:` (regular tickets stay unassigned until picked up) and `tk start <id>` auto-self-assigns the current agent (warning when reassigning across agents).
 

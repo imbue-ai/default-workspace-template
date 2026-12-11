@@ -1,0 +1,127 @@
+# Building the real app behind its sketch
+
+You are the worker that makes a new app real. The app is scaffolded and
+committed; your task holds the contract it must meet. While you work, your
+lead draws a sketch of the app's page and takes the user's reactions to it,
+in its own checkout. When you finish, your lead joins your build to its page
+and puts the real app in front of the user.
+
+## Contents
+
+- What is yours and what is not
+- The quick build
+- A departure from the contract
+- An app that fetches its data
+- A metered step
+- Check once
+- Report
+
+## What is yours and what is not
+
+Yours: everything that makes the contract true. The routes it names, the
+storage behind them, and for fetched data the fetch entry point. Keep them in
+modules of your own beside `runner.py`, and add to `runner.py` only your
+routes and their entries in its route table.
+
+Not yours: the page. Never edit `index()`, the markup, scripts and styles it
+serves, or any asset the browser loads, and add no page of your own. Your
+lead draws the page from the same contract and wires it to your routes.
+
+A change to the contract arrives as a message from your lead while you work.
+Build to the contract with the change in it, and carry on.
+
+## The quick build
+
+This is the build the user waits for, not the harden pass that follows it.
+
+- Write no new test file, run no full suite, and run no review gate.
+- Before you add a route, read `.agents/shared/references/apps/api-schema.md`:
+  each route owes the app's API document a docstring and a route-table entry,
+  and the scaffolded test fails without them.
+- Follow `.agents/shared/references/apps/code.md` for where state is kept
+  (`DATA_DIR`, never a hardcoded path), and
+  `.agents/shared/references/apps/manifest.md` when the app works between
+  requests.
+- The app is a standalone project: fill its venv once with `uv sync --locked`
+  in `system/apps/<package>/`, and add a dependency with `uv add` there.
+- Decide and carry on. Stop with a `question` only when choosing wrong cannot
+  be put back later (data lost, something sent, money spent) or you cannot
+  name an option you would recommend.
+- Commit as you go, and only files that are yours.
+
+## A departure from the contract
+
+When what you build differs from the contract (a route answers another shape,
+a field is named otherwise, a rule could not be met as written), your lead's
+page would break on it. Say so as you make it, without stopping: commit, and
+declare a milestone named `contract-change` as
+`.agents/shared/references/worker-reporting.md` ("Milestone reports") gives.
+Its body is the departure and why, exact enough to wire a page to. It carries
+no `## Tested` section, and your lead merges nothing for it.
+
+## An app that fetches its data
+
+Your task then names a directory of staged scripts, with the `sample.json`
+your lead fetched and processed with them.
+
+- Turn the scripts into one fetch entry point inside the app's own package,
+  which the app runs and which anyone can run again by hand with one command
+  from the checkout's root, the directory `DATA_DIR` is relative to. It is not
+  a skill of its own.
+- It produces what `sample.json` holds, for the real set: the same shape,
+  processed the same way. Where you must depart from that shape, it is a
+  departure from the contract.
+- Keep each record's raw payload and a reference to its source, as the sample
+  does, so a later change in processing needs no refetch. Keep every
+  reasonable field the calls you already make return, not only the ones the
+  sample's page shows, and follow pagination when the contract needs the whole
+  set. Make no extra call just to gather more.
+- Write each record as it is fetched and processed, under the source's own id
+  for it. A run that stops partway then resumes where it left off, running it
+  again never duplicates a record, and a record that fails is named in the
+  output and skipped, never the end of the run. Your lead runs the whole set
+  with this command, and a metered run that loses its work is paid for twice.
+- Reach the source the way the staged scripts do; the access is already
+  granted.
+- The backend reads the entry point's output, never the sample.
+
+## A metered step
+
+When the real processing calls a model or a paid API for each record, build
+everything, and run that step on the sample's records only. Measure its cost
+and time there, work out what the full set would cost for the use the
+contract describes, and declare a milestone named `spend-estimate` with that
+estimate, without stopping. Say in it what the step draws on: an API key's
+account, or with no key the plan's credit for programmatic use (the
+`use-ai-integration` skill gives how to tell), where a dollar figure is credit
+used. Never run the full set: what it writes in your
+checkout never reaches the app. Your lead runs it with your fetch command once
+the user agrees and the real app is live.
+
+## Check once
+
+Check your work once, on a private copy of the app booted from your own
+checkout, as `.agents/shared/references/apps/verify.md` ("From a worktree: a
+private instance") gives: call each route the contract names and read what it
+answers. The copy is of the live app's data, which holds nothing fetched yet:
+check a fetch by running it from your checkout's root (a metered step on the
+sample's records only) and reading what it writes. Then run the app's existing
+tests (`uv run --no-sync pytest` in `system/apps/<package>/`). Fix what any of
+these shows and commit.
+
+## Report
+
+Finish with a `done` report (`.agents/shared/references/worker-reporting.md`).
+Its body is for your lead:
+
+```
+Committed on branch `<branch-name>`. Ready to join.
+- Routes: <each route, with what it takes and answers>
+- Departures from the contract: <none, or every one, including those already reported>
+- Fetch: <the command that runs it again, or "none">
+- Metered step: <none, or "ran on the sample only" with the full set's estimate, as your `spend-estimate` gave it>
+- Decisions made: <none, or each choice the user could see or would want reversed, with the alternative>
+```
+
+Report `stuck` only for what you cannot resolve: a source that refuses you, a
+contract that contradicts itself.

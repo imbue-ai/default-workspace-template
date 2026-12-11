@@ -395,6 +395,13 @@ export function focusComposer(): boolean {
   return true;
 }
 
+/** Put the keyboard in the page's composer when no gesture in the page asked for it (the chat root handing the page
+ *  the keyboard). On a touch device the box is left alone, since focusing it raises a keyboard nobody asked for;
+ *  false then, and when there is no composer to take it. */
+export function focusComposerUnasked(): boolean {
+  return pageDeviceClass() === "desktop" && focusComposer();
+}
+
 /** Hand ``block`` back to ``chatId``'s composer (prepended above any draft), from a sibling view or from outside
  *  the page. An element reference in it is attached as a file first, and only the prompt naming it goes in the
  *  text (``stageElementReferences``). Delivered text comes back without the dictation notes its messages carried:

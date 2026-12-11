@@ -153,7 +153,9 @@ def registry_row_toml(
             f'pin = {{ path = "{path}", style = "{style}", scope = "{scope}", default_mode = "{default_mode}" }}'
         )
     if window is not None:
-        settings = ", ".join(f"{key} = {json.dumps(value)}" for key, value in window.model_dump(mode="json").items())
+        settings = ", ".join(
+            f"{key} = {json.dumps(value)}" for key, value in window.model_dump(mode="json", exclude_none=True).items()
+        )
         lines.append(f"window = {{ {settings} }}")
     if window_closed_path is not None:
         lines.append(f'window_closed_path = "{window_closed_path}"')

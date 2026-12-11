@@ -42,14 +42,16 @@ from workspace_update_control.control import (
 from workspace_update_control.dispatcher import (
     AgentEnvironment,
     BusyAgents,
+    DispatchedChat,
     WatchdogAction,
-    chat_id_of,
     decide_watchdog_action,
+    dispatched_chat_lead,
     epoch_or_none,
-    find_chat,
     find_run_lead,
     is_cron_available,
     is_run_in_flight,
+    is_same_recurrence,
+    listed_run_chat_id,
     next_window,
     pending_dispatched_chat,
     read_json_object,
@@ -61,12 +63,17 @@ from workspace_update_control.dispatcher import (
 )
 from workspace_update_control.protocol import (
     DISMISSALS_FILE_PATH,
+    DISPATCH_RECURRENCE_ID_FIELD,
     DISPATCHER_CRON_NAME,
     LAST_DISPATCH_FILE_PATH,
+    OUTCOME_ALREADY_RUNNING,
     OUTCOME_CHAT_APP_UNREACHABLE,
+    OUTCOME_CHAT_BUSY,
     OUTCOME_CREATE_FAILED,
     OUTCOME_NEEDS_SIGN_IN,
+    OUTCOME_NO_ANSWER,
     RUN_RECORD_PATH,
+    RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
     SIGN_IN_REFUSAL_FILE_PATH,
     SKIP_DISPATCH_FAILED,
@@ -140,6 +147,12 @@ class UpdateStartFailureCode(StrEnum):
 
     CREATE_FAILED = OUTCOME_CREATE_FAILED
     CHAT_APP_UNREACHABLE = OUTCOME_CHAT_APP_UNREACHABLE
+    # The user is talking in the Updates chat, and no update was in flight.
+    CHAT_BUSY = OUTCOME_CHAT_BUSY
+    # Another update was already starting in the Updates chat, though none was in flight when this one began.
+    ALREADY_RUNNING = OUTCOME_ALREADY_RUNNING
+    # The start got no answer; the update may have started, and the next start repeats the call.
+    NO_ANSWER = OUTCOME_NO_ANSWER
 
 
 class UpdateSkipReason(StrEnum):
@@ -194,6 +207,9 @@ class UpdateRun(NamedTuple):
     # '' when it is unknown, and when the chat is gone.
     chat_id: str
     is_chat_gone: bool
+    # The recurrence the run is: its record's, or its dispatch's while it has recorded no run. '' while its chat is
+    # being created, and for a run outside a recurring chat.
+    recurrence_id: str
     started_by: UpdateStartedBy | None
     # The version the run aims at; '' for a run nothing here started, whose aim only its chat knows.
     target_ref: str
@@ -230,7 +246,9 @@ class UpdateSchedule(NamedTuple):
     # that holds no window, which starts nothing.
     window_opens_at: float | None
     window_closes_at: float | None
-    # None when the last window did not close without a start, and for a reason this template does not know.
+    # Why the last window closed without a start, as the dispatcher recorded it; '' when it did not.
+    last_skip_code: str
+    # The same reason when the closed list has it, for a client that reads nothing else; None otherwise.
     last_skip_reason: UpdateSkipReason | None
 
 
@@ -299,12 +317,17 @@ def _dispatch_of_run(
 ) -> Mapping[str, object]:
     """The last dispatch when it is the one that made this run's chat; nothing otherwise.
 
-    A lead records its run after its chat is made, so a dispatch later than the run's start made a later chat
-    under the same name.
+    By their recurrence ids when both have one, whatever their times. Else by the chat's name: a lead records its
+    run after its chat is made, so a dispatch later than the run's start made a later chat under the same name.
     """
-    if dispatch is None or dispatch.get("chat_agent_name") != run.get(
-        "chat_agent_name"
-    ):
+    if dispatch is None:
+        return {}
+    run_recurrence_id = _text(run.get(RUN_RECORD_RECURRENCE_ID_FIELD))
+    dispatch_recurrence_id = _text(dispatch.get(DISPATCH_RECURRENCE_ID_FIELD))
+    is_same = is_same_recurrence(run_recurrence_id, dispatch_recurrence_id)
+    if is_same is not None:
+        return dispatch if is_same else {}
+    if dispatch.get("chat_agent_name") != run.get("chat_agent_name"):
         return {}
     started_at = run_started_at(run)
     dispatched_at = epoch_or_none(dispatch.get("dispatched_at"))
@@ -319,9 +342,15 @@ def _dispatch_of_run(
 def _target_of(
     dispatch: Mapping[str, object], last_start: Mapping[str, object] | None
 ) -> tuple[str, str]:
-    """``(the version the dispatched run aims at, the version the user named for it)``."""
+    """``(the version the dispatched run aims at, the version the user named for it)``, as the dispatch records
+    them."""
     target_ref = _text(dispatch.get("target_ref"))
-    # A start's chat is dispatched at the moment the start was asked for, which is how its attempt is told.
+    override_ref = dispatch.get("override_ref")
+    if isinstance(override_ref, str):
+        return target_ref, override_ref
+    # CLEANUP: drop this reading, for a dispatch that records no override_ref (one the Imbue Studio desktop's own
+    # update program wrote), once no supported desktop ships that program. A start's chat is dispatched at the
+    # moment the start was asked for, which is how its attempt is told.
     if (
         last_start is not None
         and "dispatched_at" in dispatch
@@ -404,6 +433,7 @@ def _starting_view(last_start: Mapping[str, object]) -> _RunView:
             chat_agent_name="",
             chat_id="",
             is_chat_gone=False,
+            recurrence_id="",
             started_by=UpdateStartedBy.IMMEDIATE,
             target_ref=_text(last_start.get("target_ref")),
             override_ref=_text(last_start.get("override_ref")),
@@ -418,7 +448,7 @@ def _starting_view(last_start: Mapping[str, object]) -> _RunView:
 
 
 def _unrecorded_dispatch_view(
-    unrecorded: tuple[str, str, float],
+    unrecorded: DispatchedChat,
     run: Mapping[str, object] | None,
     dispatch: Mapping[str, object],
     last_start: Mapping[str, object] | None,
@@ -429,19 +459,29 @@ def _unrecorded_dispatch_view(
 ) -> _RunView | None:
     """The run of a chat made moments ago that has put no run on the record; None once the user dismissed a chat
     that ended without one."""
-    name, dispatched_chat_id, dispatched_at = unrecorded
-    lead = find_chat(agents, name, dispatched_chat_id) if agents is not None else None
+    name, dispatched_chat_id, dispatched_at, recurrence_id = unrecorded
+    listed_chat_id = (
+        listed_run_chat_id(
+            agents, dispatched_chat_lead(agents, unrecorded), recurrence_id
+        )
+        if agents is not None
+        else ""
+    )
     if pending_dispatched_chat(run, agents, now) is not None:
+        run_of_dispatch = {
+            "chat_agent_name": name,
+            RUN_RECORD_RECURRENCE_ID_FIELD: recurrence_id,
+        }
         is_waiting = agents is not None and _is_waiting_on_the_user(
-            {"chat_agent_name": name}, agents, read_busy_agents, now
+            run_of_dispatch, agents, read_busy_agents, now
         )
         activity = UpdateActivity.WAITING if is_waiting else UpdateActivity.RUNNING
-        chat_id = chat_id_of(lead) if lead is not None else dispatched_chat_id
+        chat_id = listed_chat_id or dispatched_chat_id
     elif is_run_dismissed(dismissals, DISMISSED_OUTCOME_KEY, dispatched_at):
         return None
     else:
         activity = UpdateActivity.STALLED
-        chat_id = chat_id_of(lead) if lead is not None else ""
+        chat_id = listed_chat_id
     target_ref, override_ref = _target_of(dispatch, last_start)
     return _RunView(
         activity,
@@ -449,7 +489,8 @@ def _unrecorded_dispatch_view(
             started_at=dispatched_at,
             chat_agent_name=name,
             chat_id=chat_id,
-            is_chat_gone=activity is UpdateActivity.STALLED and lead is None,
+            is_chat_gone=activity is UpdateActivity.STALLED and not listed_chat_id,
+            recurrence_id=unrecorded.recurrence_id,
             started_by=_STARTER_BY_RECORDED_WORD.get(
                 _text(dispatch.get("started_by")).lower()
             ),
@@ -494,9 +535,17 @@ def _recorded_run_view(
             dismissals, DISMISSED_OUTCOME_KEY, started_at
         ):
             return _NO_RUN
-        lead = find_run_lead(agents, run) if agents is not None else None
-        is_chat_gone = agents is not None and lead is None
-        chat_id = chat_id_of(lead) if lead is not None else dispatched_chat_id
+        listed_chat_id = (
+            listed_run_chat_id(
+                agents,
+                find_run_lead(agents, run),
+                _text(run.get(RUN_RECORD_RECURRENCE_ID_FIELD)),
+            )
+            if agents is not None
+            else None
+        )
+        is_chat_gone = listed_chat_id == ""
+        chat_id = dispatched_chat_id if listed_chat_id is None else listed_chat_id
         verdict = None
         updated_to = ""
     else:
@@ -525,6 +574,7 @@ def _recorded_run_view(
             chat_agent_name=_text(run.get("chat_agent_name")),
             chat_id="" if is_chat_gone else chat_id,
             is_chat_gone=is_chat_gone,
+            recurrence_id=_text(run.get(RUN_RECORD_RECURRENCE_ID_FIELD)),
             started_by=_STARTER_BY_RECORDED_WORD.get(started_by.lower()),
             target_ref=target_ref,
             override_ref=override_ref,
@@ -556,7 +606,7 @@ def _run_view(
     if last_start is not None and last_start.get("outcome") is None:
         attempted_at = epoch_or_none(last_start.get("started_at"))
         is_chat_made_since = unrecorded is not None and (
-            attempted_at is None or unrecorded[2] >= attempted_at
+            attempted_at is None or unrecorded.dispatched_at >= attempted_at
         )
         if not is_chat_made_since:
             return _starting_view(last_start)
@@ -632,13 +682,17 @@ def _schedule_state(
         next_window(now, *window) if window is not None else (None, None)
     )
     override_ref = _text(schedule.get("override_ref"))
+    last_skip_code = _text(schedule.get("last_skip_reason"))
     return UpdateSchedule(
         target_ref=override_ref or _text(schedule.get("ceiling")),
         override_ref=override_ref,
         is_auto_armed=schedule.get("is_auto_armed") is True,
         window_opens_at=opens_at,
         window_closes_at=closes_at,
-        last_skip_reason=_member(UpdateSkipReason, schedule.get("last_skip_reason")),
+        last_skip_code=last_skip_code,
+        # CLEANUP: drop last_skip_reason, with UpdateSkipReason's closed list (here and in the shell's
+        # UpdateScheduleModel), when WORKSPACE_COMPATIBILITY is next raised: every client then reads last_skip_code.
+        last_skip_reason=_member(UpdateSkipReason, last_skip_code),
     )
 
 

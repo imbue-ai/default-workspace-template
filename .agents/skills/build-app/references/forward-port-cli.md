@@ -28,10 +28,10 @@ The script is standard-library only and runs under a plain `python3`.
   cannot be combined with it.
 - `--name`: the app's name. It seeds the hostname label of the app's origin
   (`public-url.md`), so it is validated, and registration fails loudly on an
-  invalid name. The rule is step 2's naming rule in SKILL.md, loosened in three
-  ways: underscores are accepted (for built-in names such as
-  `system_interface`), a name may start with a digit, and a name another
-  program already uses is not checked.
+  invalid name. The rule is the scaffolder's (`scaffold-output.md`, "The
+  scaffolder's flags"), loosened in three ways: underscores are accepted (for
+  built-in names such as `system_interface`), a name may start with a digit,
+  and a name another program already uses is not checked.
 - `--url`: the full URL where the app is reachable from inside the container
   (`http://localhost:8090`).
 - `--icon-file`: the path to the app's `.svg` icon (SVG only, no rasters),

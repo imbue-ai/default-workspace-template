@@ -4,8 +4,10 @@ Invoked by the Imbue Studio desktop app via a small ``mngr exec`` as
 ``python3 system/scripts/collect_bug_report_diagnostics.py [--logs]
 [--transcript] [--scan-timeout=<seconds>] [--budget-seconds=<seconds>]``.
 Under --budget-seconds the collection works to that deadline and ships what it
-gathered in time rather than nothing. Stdlib only (no venv, no
-third-party imports), targeting the container's system python3 (3.11+).
+gathered in time rather than nothing. No venv and no third-party imports: beyond
+the standard library it imports only the stdlib-only ``supervisord_client``,
+which its entry file puts on sys.path, targeting the container's system python3
+(3.11+).
 
 Prints exactly one line -- the base64 of a zip -- and nothing at all when no
 content type was requested. Under --logs the zip holds ``metadata.json`` plus
@@ -54,15 +56,16 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import NamedTuple, TypeVar
+from pathlib import Path
+from typing import Any, NamedTuple, TypeVar
+
+from supervisord_client.errors import SupervisorError
+from supervisord_client.rpc import all_process_info, supervisor_socket_path
 
 WORKSPACE_DIR = "/home/user/workspace"
-# The workspace's own service definitions, read for the supervisorctl status in
-# the report's metadata.
-SUPERVISORD_CONF = WORKSPACE_DIR + "/system/supervisord.conf"
 SHED_LEDGER = WORKSPACE_DIR + "/data/.state/oom_priority/events/shed.jsonl"
 SUPERVISOR_LOG_DIR = "/var/log/supervisor"
 
@@ -164,7 +167,7 @@ SCAN_AND_PACK_RESERVE_FRACTION = 0.25
 PACK_RESERVE_FRACTION = 0.05
 # A call that would get less than this before the cutoff is not started at all.
 MIN_MNGR_CALL_SECONDS = 1.0
-SUPERVISORCTL_TIMEOUT_SECONDS = 2
+SUPERVISOR_STATUS_TIMEOUT_SECONDS = 2
 DF_TIMEOUT_SECONDS = 2
 GIT_TIMEOUT_SECONDS = 2
 # How long a log-db read waits on SQLite's own lock. Short because a live
@@ -502,6 +505,24 @@ def run_command(argv: Sequence[str], timeout: float) -> str:
     except Exception as e:
         return "(failed: {!r})".format(e)
     return (proc.stdout + proc.stderr).strip()
+
+
+def format_supervisor_status(infos: Sequence[Mapping[str, Any]]) -> str:
+    """supervisord's programs as ``supervisorctl status`` prints them: name (``group:name``
+    when the two differ), state, and supervisord's description of it."""
+    names = [
+        "{}".format(info.get("name"))
+        if info.get("group") == info.get("name")
+        else "{}:{}".format(info.get("group"), info.get("name"))
+        for info in infos
+    ]
+    width = max([30, *(len(name) for name in names)]) + 3
+    return "\n".join(
+        "{}{:<10}{}".format(
+            name.ljust(width), info.get("statename", ""), info.get("description", "")
+        ).rstrip()
+        for name, info in zip(names, infos)
+    )
 
 
 def safe_mtime(path: str) -> float:
@@ -931,7 +952,7 @@ class Collector:
         self,
         *,
         workspace_dir: str = WORKSPACE_DIR,
-        supervisord_conf: str = SUPERVISORD_CONF,
+        supervisor_socket: str | None = None,
         supervisor_log_dir: str = SUPERVISOR_LOG_DIR,
         scan_gate_dir: str = SCAN_GATE_DIR,
         mngr_binary: str = MNGR_BINARY,
@@ -940,7 +961,11 @@ class Collector:
         max_pane_class_bytes: int = MAX_PANE_CLASS_BYTES,
     ) -> None:
         self.workspace_dir = workspace_dir
-        self.supervisord_conf = supervisord_conf
+        self.supervisor_socket = (
+            supervisor_socket
+            if supervisor_socket is not None
+            else str(supervisor_socket_path())
+        )
         self.supervisor_log_dir = supervisor_log_dir
         self.scan_gate_dir = scan_gate_dir
         self.mngr_binary = mngr_binary
@@ -994,7 +1019,7 @@ class Collector:
 
         A json member rather than headed sections in a text blob, so a reader (or a
         tool) gets fields instead of something to re-parse. Values that are
-        inherently command output -- df, meminfo, supervisorctl -- stay as their own
+        inherently text -- df, meminfo, supervisord's status -- stay as their own
         string fields rather than being given an invented schema; what matters is
         that they are separately addressable instead of concatenated together.
         """
@@ -1039,13 +1064,20 @@ class Collector:
                 "recent_memory_shed_events": read_tail(SHED_LEDGER, MAX_SHED_LINES),
             },
             "services": {
-                "status": run_command(
-                    ["supervisorctl", "-c", self.supervisord_conf, "status"],
-                    SUPERVISORCTL_TIMEOUT_SECONDS,
-                ),
+                "status": self.supervisor_status(),
                 "log_lines_per_file": MAX_LINES_PER_LOG,
             },
         }
+
+    def supervisor_status(self) -> str:
+        """supervisord's programs, or a note when it could not be asked."""
+        try:
+            infos = all_process_info(
+                Path(self.supervisor_socket), SUPERVISOR_STATUS_TIMEOUT_SECONDS
+            )
+        except SupervisorError as e:
+            return "(failed: {})".format(e)
+        return format_supervisor_status(infos)
 
     def collect_log_members(self) -> tuple[list[tuple[str, str, float]], int]:
         """One member per log file, as ``(member name, content, mtime)``, and the budget's drop count.

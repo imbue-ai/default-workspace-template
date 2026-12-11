@@ -71,6 +71,10 @@ LEAD_AGENT_LABEL = "lead_agent"
 
 CHAT_ID_LABEL = "chat_id"
 
+ARCHIVED_AT_LABEL = "archived_at"
+
+RECURRENCE_ID_LABEL = "recurrence_id"
+
 MNGR_LIST_FIELDS = (
     "id",
     "name",
@@ -80,6 +84,8 @@ MNGR_LIST_FIELDS = (
     f"labels.{WORKER_LABEL}",
     f"labels.{LEAD_AGENT_LABEL}",
     f"labels.{CHAT_ID_LABEL}",
+    f"labels.{ARCHIVED_AT_LABEL}",
+    f"labels.{RECURRENCE_ID_LABEL}",
 )
 
 MNGR_LIST_FIELD_SEPARATOR = "|"
@@ -141,12 +147,22 @@ class ListedAgent:
     is_worker: bool
     lead_agent_id: str
     chat_label: str
+    # Carries a non-empty ``archived_at``: an earlier agent of its chat, or one ``mngr stop --archive`` stopped.
+    is_archived: bool
+    # The recurrence of a recurring chat it belongs to (its ``recurrence_id`` label); empty for any other agent.
+    recurrence_id: str
 
     @property
     def chat_id(self) -> str:
         """The chat the agent belongs to: its ``chat_id`` label, else its own id (a chat's
         first agent is its own chat, and so is a worker)."""
         return self.chat_label or self.id
+
+    @property
+    def is_archived_recurrence_agent(self) -> bool:
+        """Whether its recurring chat archived it at a switch, after which it never runs again. No worker passes:
+        only the chat app stamps ``recurrence_id``, and only on its own chats' agents."""
+        return self.is_archived and bool(self.recurrence_id)
 
     @property
     def is_live(self) -> bool:
@@ -255,6 +271,8 @@ def parse_agent_listing(stdout: str) -> list[ListedAgent]:
                 is_worker=values[f"labels.{WORKER_LABEL}"] == "true",
                 lead_agent_id=values[f"labels.{LEAD_AGENT_LABEL}"],
                 chat_label=values[f"labels.{CHAT_ID_LABEL}"],
+                is_archived=bool(values[f"labels.{ARCHIVED_AT_LABEL}"]),
+                recurrence_id=values[f"labels.{RECURRENCE_ID_LABEL}"],
             )
         )
     return agents
@@ -534,17 +552,17 @@ def _is_agent_listed(run: CommandRunner, agent_id: str) -> bool:
     return any(agent.id == agent_id for agent in agents)
 
 
-def _live_agent_ids(run: CommandRunner) -> frozenset[str]:
-    """The ids of the agents ``mngr list`` shows running or waiting; a listing that fails shows none."""
+def _agents_before_resume(run: CommandRunner) -> list[ListedAgent]:
+    """The agents ``mngr list`` shows; a listing that fails shows none."""
     try:
-        agents = list_agents(run)
+        return list_agents(run)
     except AgentListingError as exc:
         print(
-            f"warning: could not tell whether a chat left stopped was started again: {exc}",
+            "warning: could not tell whether a paused agent was archived, or a chat left stopped "
+            f"started again: {exc}",
             file=sys.stderr,
         )
-        return frozenset()
-    return frozenset(agent.id for agent in agents if agent.is_live)
+        return []
 
 
 def send_note(
@@ -583,13 +601,19 @@ def resume(
     """Start every paused agent again, then send each chat concerned one note, saving progress
     after each step so a re-run picks up only what is left. Returns the problems, one line each.
 
-    An agent that was idle when paused is left stopped and untold.
+    An agent that was idle when paused is left stopped and untold, and so is one its recurring chat
+    archived while it was paused: it never runs again, and the chat's new agent had no part in what
+    was paused.
     """
     problems: list[str] = []
-    live_ids = (
-        _live_agent_ids(run)
-        if any(entry.is_idle_when_paused for entry in stopped)
-        else frozenset()
+    listed = (
+        _agents_before_resume(run)
+        if any(not entry.is_restarted for entry in stopped)
+        else []
+    )
+    live_ids = frozenset(agent.id for agent in listed if agent.is_live)
+    archived_ids = frozenset(
+        agent.id for agent in listed if agent.is_archived_recurrence_agent
     )
     for entry in stopped:
         if entry.is_idle_when_paused:
@@ -605,6 +629,15 @@ def resume(
                 )
             continue
         if entry.is_restarted:
+            continue
+        if entry.id in archived_ids:
+            print(
+                f"{entry.name} was archived while paused, as its chat moved on to another "
+                "recurrence, so nothing is left to start or tell."
+            )
+            entry.is_restarted = True
+            entry.is_told = True
+            save()
             continue
         completed = run(["mngr", "start", entry.id], MNGR_STOP_START_TIMEOUT_SECONDS)
         if completed.returncode != 0 and not _is_agent_listed(run, entry.id):

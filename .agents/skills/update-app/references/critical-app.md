@@ -41,7 +41,7 @@ worker, only after the user approves the shape.
 
 **Never edit a critical app's tree in the served checkout.** Do not run
 `Edit`/`Write` on files under its `system/apps/<package>/` (or under
-`system/libs/workspace_ui/`, `system/libs/workspace_layout/`, or `system/libs/workspace_themes/`) here, and do not rebuild or restart the live app
+`system/libs/workspace_ui/`, `system/libs/workspace_layout/`, `system/libs/workspace_themes/`, or `system/libs/ai_integration/`) here, and do not rebuild or restart the live app
 from uncommitted edits. Every change is made in the worktree, built and
 previewed there, and landed on the live tree only through the apply once the
 user has approved it and the worker has hardened it. (A heal of a critical app
@@ -76,7 +76,9 @@ time", describes. Three differences:
   `system/libs/workspace_layout/` changes what the shell, the chat, and the
   terminal read each other's layout messages with, and a change under
   `system/libs/workspace_themes/` changes how all three read and serve their
-  themes, so each takes `system_interface`, `chat`, and `terminal`. Take them all or none,
+  themes, so each takes `system_interface`, `chat`, and `terminal`; a change
+  under `system/libs/ai_integration/` changes the model-call runners the chat
+  imports at start, so it takes `chat`. Take them all or none,
   before editing any of them: check each one in `tk ready`
   (`grep -E -- "- editing critical app <name>$"`), take them in name order, and
   if any is held by another agent, release the ones you took before surfacing
@@ -107,7 +109,7 @@ named.
 
 **Pick a slug** `$SLUG` for the change. The branch is `mngr/update-$SLUG`; the
 worktree lives at `data/.tasks/critical-live/update-$SLUG/` (gitignored, and
-separate from the worker's runtime dir so it is never rsynced into the worker);
+separate from the worker's runtime dir so it is never copied into the worker);
 the worker's runtime dir is `data/.tasks/harden/update-$SLUG/`.
 
 **Kick off provisioning in the background, then start exploring.** The one real
@@ -145,18 +147,18 @@ app outside its own directory or changes the app's work between requests
 (`.agents/shared/references/apps/manifest.md`); for an app with an
 `api_schema_path`, a docstring and a route-table entry for each new or changed
 route (`.agents/shared/references/apps/api-schema.md`); and, when it calls
-Claude, the `use-ai-integration` skill.
+a model, the `use-ai-integration` skill.
 The build and test mechanics for a critical app are the
 worker's job at harden time. In the live loop you need a clean build, not the
 full gate.
 
 SKILL.md's standing instruction, *verify before the user can see it*, holds
-per round, not just for the first: the preview's window is closed while you
-edit and check, and re-opened when the round is ready. The preview reads real
-state (the chat preview follows
+per round, not just for the first: the preview's window shows the rebuild in
+place of the app while you edit and check, and loads the round when it is ready.
+The preview reads real state (the chat preview follows
 the real agents, the shell preview lists the real apps), so driving it while the
-user is looking at it is driving their workspace under them; with the window
-closed you can drive it freely on its own port.
+user is looking at it is driving their workspace under them; with the rebuild
+showing you can drive it freely on its own port.
 
 **First round: boot the preview, confirm it came up, then hand it over.** Boot
 it first, on its own:
@@ -193,8 +195,8 @@ preview rather than the live app; one booted on its own is not what it
 reaches. The chat's preview reads the live registry, so anything it reaches
 through the registry is still the live app: try that seam from the ordinary
 app's own preview window, and say so when you hand the preview over. Every
-preview step below -- close, refresh, re-open, tear down -- applies to it as
-well.
+preview step below -- rebuilding, refresh, rebuilt, tear down -- applies to it
+as well.
 
 Only once it is up, open its window:
 
@@ -232,17 +234,16 @@ rather than the surface. Keep trying the `open`; the moment one lands, that is
 the delivered preview. Approval given on a screenshot is not approval of the
 live surface; name that gap when you report the pass.
 
-**Each subsequent round: close the window, refresh in place, re-open it.** The
-preview itself stays up the whole pass -- same process record, same ports, same
-registrations, same wrapper page -- and only the window comes and goes. Close it
-first, so the user is not watching a half-built round land:
+**Each subsequent round: show the rebuild, refresh in place, end the rebuild.**
+The preview stays up the whole pass -- same process record, same ports, same
+registrations, same window. Show the rebuild first, so the user is not watching
+a half-built round land: the window keeps its place, with a loading animation in
+the app's place and "Rebuilding based on your feedback" in place of its
+answers.
 
 ```bash
-uv run --no-sync workspace-layout close <name>-preview
+uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilding --app <name>
 ```
-
-(A `close` with no connected client answers the same `HTTP 412` an `open` does;
-there was no window on screen to take away, so carry on.)
 
 Then edit, and refresh the preview in place:
 
@@ -261,12 +262,20 @@ Then edit, and refresh the preview in place:
   ```
 
   If `refresh` exits non-zero the new build did not boot. Fix it and refresh
-  again; the live app is unaffected either way, and with the window closed the
+  again; the live app is unaffected either way, and with the rebuild showing the
   user never sees the broken round.
 
-Check the round on the preview's own port while the window is still closed, then
-`workspace-layout open <name>-preview` again. That re-open is the round's hand-off,
-exactly as the first one was.
+Check the round on the preview's own port while the rebuild still shows, then
+end it, in the same turn; the window loads the round in place. That is the
+round's hand-off. If your chat goes idle first, the window says the rebuild
+stopped.
+
+```bash
+uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilt --app <name>
+```
+
+If the user closed the window meanwhile, `workspace-layout open <name>-preview`
+again.
 
 **Commit before each surface**, so branch `HEAD` always equals what the user is
 looking at:
@@ -401,7 +410,7 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
        > /tmp/update-$SLUG-paths.txt
    git diff --name-only --no-renames "$BASE" "mngr/update-$SLUG" >> /tmp/update-$SLUG-paths.txt
    git diff --name-only "$BASE" HEAD -- system/libs/workspace_ui/ system/libs/workspace_layout/ \
-       system/libs/workspace_themes/ system/package.json system/package-lock.json $(cat /tmp/update-$SLUG-paths.txt)
+       system/libs/workspace_themes/ system/libs/ai_integration/ system/package.json system/package-lock.json $(cat /tmp/update-$SLUG-paths.txt)
    ```
 
    Empty output means fresh: continue. Any output means the pass is stale; do
@@ -460,7 +469,12 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
      the freshness check says.
 
    Only the critical apps' health gates the apply. After a `0`, check that any
-   ordinary app or service in the pass works, and fix what doesn't.
+   ordinary app or service in the pass works, and fix what doesn't. Then record
+   what the pass covered, before any other commit:
+
+   ```bash
+   uv run --no-sync app-manifest mark-hardened $CREATIONS --operation update
+   ```
 
 3. **The notice is the user's.** After a successful apply, one banner across
    the top of the workspace names every app included in the rollback (each

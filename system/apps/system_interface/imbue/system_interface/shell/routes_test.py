@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from flask import Flask
@@ -33,6 +34,8 @@ from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
 from imbue.system_interface.shell.app_theming import AppThemingStore
 from imbue.system_interface.shell.clients import client_id_of_browser
+from imbue.system_interface.shell.desktop_document import BackdropSize
+from imbue.system_interface.shell.desktop_document import open_frame
 from imbue.system_interface.shell.desktops import DESKTOPS_FILENAME
 from imbue.system_interface.shell.desktops import DESKTOP_GLYPH_COLORS
 from imbue.system_interface.shell.errors import LaunchUnavailableError
@@ -1042,6 +1045,39 @@ def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_back
     assert answer.status_code == 200
     (written,) = client.get("/api/placements/home?client=c1").get_json()["placements"]
     assert (written["frame"], written["is_minimized"]) == (centred, False)
+
+
+_CORNER_PANEL = WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT, open_width=260, open_height=220)
+
+
+def test_a_window_whose_app_declares_its_open_frame_opens_and_first_shows_there_for_each_clients_backdrop(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """Desktop contracts.md sections 4.2 and 5: an open places the window at its app's open frame for the opening
+    client's backdrop; a client that never placed it reads it there for its own backdrop, minimized, and an agent's
+    restore writes that frame; a client that reported no backdrop reads no placement for it."""
+    registry_path = write_two_app_registry(
+        tmp_path, registry_row_toml("panel", "http://localhost:7003", window=_CORNER_PANEL)
+    )
+    app = shell_application(tmp_path, build_inventory(registry_path, broadcaster), broadcaster)
+    client = app.test_client()
+    for client_id in ("c1", "c2", "c3"):
+        _register_client(app, client_id, "home")
+    assert client.post("/api/clients/c1/viewport", json={"width": 1000, "height": 800}).status_code == 200
+    assert client.post("/api/clients/c2/viewport", json={"width": 1280, "height": 672}).status_code == 200
+
+    window_id = _open_window(client, "panel", "/").get_json()["window"]["id"]
+
+    c1_corner = open_frame(_CORNER_PANEL, BackdropSize(width=1000, height=800), 0).model_dump(mode="json")
+    c2_corner = open_frame(_CORNER_PANEL, BackdropSize(width=1280, height=672), 0).model_dump(mode="json")
+    (opened,) = _placements(client, "c1")
+    assert (opened["window_id"], opened["frame"], opened["is_minimized"]) == (window_id, c1_corner, False)
+    (first_read,) = _placements(client, "c2")
+    assert (first_read["frame"], first_read["is_minimized"]) == (c2_corner, True)
+    assert _op(client, "restore", {"window": window_id, "client": "c2"}, None).status_code == 200
+    (written,) = _placements(client, "c2")
+    assert (written["frame"], written["is_minimized"]) == (c2_corner, False)
+    assert _placements(client, "c3") == []
 
 
 def test_an_independent_window_keeps_a_path_per_client_and_its_shared_path_stays_the_home_path(
@@ -3835,35 +3871,46 @@ def test_a_themeable_app_turns_its_theming_on_and_off(tmp_path: Path, broadcaste
 
 
 def test_the_tour_record_round_trips(client: FlaskClient) -> None:
-    # A workspace the bootstrap did not mark new is not offered the tour until something asks for it.
-    unoffered = {"is_seen": True, "resume_index": None, "is_finished": False}
+    # A workspace the bootstrap did not mark new is not offered the tour or the checklist until something asks.
+    unoffered = {"is_seen": True, "resume_card_id": None, "is_finished": False, "is_checklist_offered": True}
     assert client.get("/api/tour").get_json() == unoffered
     assert client.post("/api/tour", json={"is_seen": True}).get_json() == unoffered
-    assert client.post("/api/tour", json={"is_seen": True, "resume_index": 3}).get_json() == {
+    assert client.post("/api/tour", json={"is_seen": True, "resume_card_id": "connect"}).get_json() == {
         "is_seen": True,
-        "resume_index": 3,
+        "resume_card_id": "connect",
         "is_finished": False,
+        "is_checklist_offered": True,
     }
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": 3, "is_finished": False}
-    assert client.post("/api/tour", json={"is_seen": False}).get_json() == {
-        "is_seen": False,
-        "resume_index": None,
+    assert client.get("/api/tour").get_json() == {
+        "is_seen": True,
+        "resume_card_id": "connect",
         "is_finished": False,
+        "is_checklist_offered": True,
+    }
+    assert client.post("/api/tour", json={"is_seen": False, "is_checklist_offered": False}).get_json() == {
+        "is_seen": False,
+        "resume_card_id": None,
+        "is_finished": False,
+        "is_checklist_offered": False,
     }
     assert client.post("/api/tour", json={"is_seen": "not a flag"}).status_code == 400
     assert client.post("/api/tour", json={"is_seen": True, "is_finished": "not a flag"}).status_code == 400
-    assert client.post("/api/tour", json={"is_seen": True, "resume_index": "three"}).status_code == 400
-    assert client.post("/api/tour", json={"is_seen": True, "resume_index": -1}).status_code == 400
+    assert client.post("/api/tour", json={"is_seen": True, "is_checklist_offered": "not a flag"}).status_code == 400
+    assert client.post("/api/tour", json={"is_seen": True, "resume_card_id": 3}).status_code == 400
+    assert client.post("/api/tour", json={"is_seen": True, "resume_card_id": ""}).status_code == 400
+    # The position a record held before it named its card is read from an older file, never taken from a page.
+    assert client.post("/api/tour", json={"is_seen": True, "resume_index": 3}).status_code == 400
 
 
 def test_a_tour_record_written_finished_sets_the_marker_the_rest_of_the_workspace_reads(client: FlaskClient) -> None:
-    assert client.post("/api/tour", json={"is_seen": True, "resume_index": 2}).status_code == 200
+    assert client.post("/api/tour", json={"is_seen": True, "resume_card_id": "workspace"}).status_code == 200
     assert not is_marked(Marker.TOUR_FINISHED)
 
-    finished = client.post("/api/tour", json={"is_seen": True, "resume_index": None, "is_finished": True})
+    finished = client.post("/api/tour", json={"is_seen": True, "resume_card_id": None, "is_finished": True})
 
-    assert finished.get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
+    expected = {"is_seen": True, "resume_card_id": None, "is_finished": True, "is_checklist_offered": True}
+    assert finished.get_json() == expected
+    assert client.get("/api/tour").get_json() == expected
     assert is_marked(Marker.TOUR_FINISHED)
 
 

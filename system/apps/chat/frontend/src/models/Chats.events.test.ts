@@ -189,6 +189,18 @@ describe("the provisional chats over the socket", () => {
     expect(manager.isFirstConversationPending()).toBe(false);
   });
 
+  it("takes from the list whether the first conversation ended asking for the tour, even when only that changed", () => {
+    const ended = { type: "chats_updated", chats: [chat("agent-1")], main_chat_id: "agent-1" } as const;
+    push({ ...ended, is_first_conversation_pending: false });
+    expect(manager.isTourAskedByFirstConversation()).toBe(false);
+
+    push({ ...ended, is_first_conversation_pending: false, is_tour_asked_by_first_conversation: true });
+    expect(manager.isTourAskedByFirstConversation()).toBe(true);
+
+    push(ended);
+    expect(manager.isTourAskedByFirstConversation()).toBe(false);
+  });
+
   it("resolves at once for a chat the app already lists", async () => {
     push({ type: "chats_updated", chats: [chat("agent-1")] });
     await expect(manager.whenChatRegistered("agent-1")).resolves.toBeUndefined();

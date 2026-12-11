@@ -7,6 +7,12 @@ steps again: each one either finds its work done or does it. The runner here own
 the manager owns the record, the lock, and the tracked agents, and hands the runner what it
 needs as bound callables (``HandoffDeps``), the same shape the harness sessions take.
 
+The steps that replace the chat's agent (stopping and archiving the one that retires, creating
+and tracking its successor, moving the record from one to the other, delivering what was held)
+are ``ReplacementSteps``, each of which runs by itself. The runner calls them in a handoff's
+order; a recurrence, which replaces a chat's agent with no summary to carry, calls the same
+steps in its own.
+
 The phases, in order: ``draining`` (wait out an in-flight send, return the queue to the
 composer), ``summarizing`` (reuse a fresh summary or ask the retiring agent for one; skipped
 outright for a retiring agent that never received a user turn), ``switching`` (stop, archive,
@@ -54,8 +60,7 @@ from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import is_seed_entry
-from imbue.chat.chat_transcript import TranscriptSegment
-from imbue.chat.chat_transcript import agent_switch_event
+from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
@@ -74,8 +79,12 @@ from imbue.chat.models import HeldSend
 from imbue.chat.models import HeldSendOrigin
 from imbue.chat.models import ModelApplyError
 from imbue.chat.models import ModelPick
+from imbue.chat.models import RecurrenceMembership
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import CreateTemplate
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.concurrency_group.errors import ConcurrencyGroupError
 from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
@@ -92,6 +101,9 @@ logger = _loguru_logger
 # The default template of the successor's first message, relative to the repo root every
 # supervised program runs from; a reference document so its wording stays editable.
 DEFAULT_PROMPT_TEMPLATE_PATH: Final[Path] = Path(".agents/shared/references/continue-chat.md")
+
+# The label only an archival writes, with the archival name, in the same rename.
+ARCHIVED_AT_LABEL_KEY: Final[str] = "archived_at"
 
 # How long the retiring agent gets to write its summary once the request was accepted. A
 # summary can take a while; an agent that cannot write one (out of tokens, a full context
@@ -118,6 +130,9 @@ _CREATE_TIMEOUT_SECONDS: Final[float] = 300.0
 # How much of a failed create's output the failed phase carries.
 _CREATION_OUTPUT_TAIL_LINES: Final[int] = 20
 
+# How the replacement steps name a handoff in the log.
+_HANDOFF_OPERATION: Final[str] = "Handoff"
+
 _SUMMARIES_DIRNAME: Final[str] = "summaries"
 
 # A summary up to this size travels inside the handoff prompt; a larger one is left on disk
@@ -138,9 +153,27 @@ class HandoffStepError(RuntimeError):
     reason, so the page offers a retry; before it the record keeps its phase for a cancel or a resume."""
 
 
-class SuccessorUntrackedError(HandoffStepError):
-    """The successor exists but the observe stream has not listed it yet: nothing is wrong, and the record
-    keeps its phase for the next resume rather than failing."""
+class ReplacementStepError(RuntimeError):
+    """A replacement step that could not be done; the text is the reason. Raising it is all the step decides: its
+    caller fails, retries or undoes."""
+
+
+class SuccessorAccountError(ReplacementStepError):
+    """The account a successor was to be created on is gone; the text is the account store's."""
+
+
+class SuccessorCreateError(ReplacementStepError):
+    """A successor's ``mngr create`` failed; the text is the notice a failed create shows: the reason, then the
+    last lines mngr printed."""
+
+
+class SuccessorModelError(ReplacementStepError):
+    """A successor could not be put on the model picked for it; the text is the reason the user sees."""
+
+
+class SuccessorUntrackedError(ReplacementStepError):
+    """The successor exists but the observe stream has not listed it yet: nothing is wrong, and a handoff's
+    record keeps its phase for the next resume rather than failing."""
 
 
 @pure
@@ -193,6 +226,16 @@ def archive_rename_command(
     testable against the live CLI without a subprocess.
     """
     command = [mngr_binary, "rename", agent_id, archival_name]
+    for key, value in labels.items():
+        command.extend(["--label", f"{key}={value}"])
+    return command
+
+
+@pure
+def archive_label_command(mngr_binary: str, agent_id: str, labels: Mapping[str, str]) -> list[str]:
+    """The ``mngr label`` that gives an agent already under its archival name its archival labels: mngr renames
+    nothing, and so sets no label, when an agent already has the name it is given. Pure argv assembly (see above)."""
+    command = [mngr_binary, "label", agent_id]
     for key, value in labels.items():
         command.extend(["--label", f"{key}={value}"])
     return command
@@ -429,27 +472,59 @@ class SuccessorCreateSpec(FrozenModel):
     extra_labels: tuple[str, ...] = Field(
         description="Further ``KEY=VALUE`` labels: the chat membership and its idle compaction setting"
     )
+    create_template: CreateTemplate = Field(
+        default=CreateTemplate.CHAT, description="The role template the successor is built from"
+    )
+    recurrence: RecurrenceMembership | None = Field(
+        default=None, description="The recurrence the successor is an agent of, or None outside any recurrence"
+    )
 
 
-class HandoffDeps(FrozenModel):
-    """Everything the runner needs from the manager and the app state, bound once."""
+class SuccessorCreation(FrozenModel):
+    """Which agent a replacement creates as the chat's next, and what its create names beyond what every agent of
+    the chat is created with."""
+
+    agent_id: str = Field(
+        description="The successor's id, minted before its create so a later attempt can tell whether it landed"
+    )
+    seq: int = Field(ge=2, description="The successor's sequence number in the chat")
+    chat_name: str = Field(description="The chat's canonical mngr name, which the successor takes over")
+    chat_title: str = Field(description="The name the user sees")
+    harness: HarnessType = Field(description="The harness the successor runs")
+    account_id: str = Field(
+        description="The account the successor is bound to; a room, which runs on none, ignores it"
+    )
+    project_label: str = Field(description="The project label to carry, '' for none")
+    create_template: CreateTemplate = Field(
+        default=CreateTemplate.CHAT, description="The role template the successor is built from"
+    )
+    labels: tuple[str, ...] = Field(
+        default=(),
+        description=(
+            "``KEY=VALUE`` labels beyond the chat membership and its idle compaction setting, which every "
+            "successor carries"
+        ),
+    )
+    recurrence: RecurrenceMembership | None = Field(
+        default=None, description="The recurrence the successor is an agent of, or None outside any recurrence"
+    )
+
+
+class ReplacementDeps(FrozenModel):
+    """What the replacement steps need from the manager and the app state, bound once."""
 
     model_config = {"arbitrary_types_allowed": True}
 
     mngr_binary: str
-    host_dir: Path
     # The primary agent's work dir: where the successor's create runs, like every chat create.
     work_dir: Path
-    chat_files_root: Path
-    prompt_template_path: Path
     shutdown_event: ShutdownEvent
-    read_record: Callable[[ChatId], ChatRecord | None]
-    # Replace the record's handoff entry under the manager's lock, given the current record;
-    # raises ``HandoffCancelledError`` when the record no longer carries this handoff.
+    # Replace the record under the manager's lock, given the current record; raises the caller's cancelled error
+    # (``HandoffCancelledError`` for a handoff) when the record no longer carries the switch the id names.
     update_record: Callable[[ChatId, str, Callable[[ChatRecord], ChatRecord]], ChatRecord]
-    # Move the next held send onto the delivered list, or clear the handoff and return None when none remain; atomic
-    # with the message route's hold, so a send can never be appended to a handoff that just
-    # finished. Raises ``HandoffCancelledError`` for another handoff.
+    # Move the next held send onto the delivered list, or clear the switch's entry and return None when none
+    # remain; atomic with the message route's hold, so a send can never be appended to a switch that just
+    # finished. Raises as ``update_record`` does for another switch.
     take_next_held_send: Callable[[ChatId, str], HeldSend | None]
     get_agent_state: Callable[[str], AgentStateItem | None]
     get_agent_info: Callable[[str], AgentInfo | None]
@@ -464,11 +539,7 @@ class HandoffDeps(FrozenModel):
     # Turn fast mode on for a successor with no pick, when the chat launches fast and the harness
     # takes fast mode as a switch rather than from the launch template; never raises.
     apply_launch_fast_mode: Callable[[ChatId, AgentInfo], None]
-    # Interrupt the agent's turn and return its queue as one block (the stop button's path).
-    drain_to_composer: Callable[[AgentInfo], str]
     ensure_watcher: Callable[[AgentInfo], TranscriptReader]
-    # The chat's pending background tasks, as the chat app last read them.
-    get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
     # ``mngr stop`` plus the session's dead-lifecycle teardown, reflected in the tracked state.
     stop_agent: Callable[[AgentInfo], None]
     # ``mngr destroy --force`` of one agent by id; raises ``AgentDestroyError`` when mngr refuses or fails.
@@ -477,10 +548,321 @@ class HandoffDeps(FrozenModel):
     note_agent_created: Callable[[AgentStateItem], None]
     build_create_command: Callable[[SuccessorCreateSpec], list[str]]
     get_autocompact_state: Callable[[ChatId], ChatAutocompactState]
-    broadcast_transcript_events: Callable[[ChatId, list[dict[str, Any]]], None]
+    # Run the given append of a switch's successor to the record, then stream the chat's transcript from the switch
+    # after the retiring agent of the given seq on: the successor's events reach a chat's stream from then.
+    publish_switch: Callable[[ChatId, int, Callable[[], object]], None]
     now: Callable[[], datetime]
-    monotonic: Callable[[], float]
     sleep: Callable[[float], None]
+
+
+class ReplacementSteps:
+    """The steps of replacing a chat's active agent that a handoff and a recurrence share.
+
+    The two run them in different orders, so each step runs by itself: it takes what it works on as arguments,
+    finds its work done or does it, and raises what it could not do, leaving the answer to that (a failed phase,
+    an undo) to its caller. The manager's callables take the manager's lock, so no step may be called with that
+    lock held.
+    """
+
+    _deps: ReplacementDeps
+    # How the log names the operation the steps are run for.
+    _operation: str
+
+    @classmethod
+    def build(cls, deps: ReplacementDeps, operation: str) -> "ReplacementSteps":
+        steps = cls.__new__(cls)
+        steps._deps = deps
+        steps._operation = operation
+        return steps
+
+    def stop_retiring_agent(self, chat_id: ChatId, agent_id: str) -> None:
+        """``mngr stop`` the retiring agent, under the name it has when the step runs, whatever its tracked lifecycle
+        says. An agent that mngr no longer lists has no process to stop.
+
+        The tracked state can read dead while a process runs: the drain restarts a claude agent, and the observe
+        stream can report that restart's stop after the new process is up. ``mngr stop`` of an agent that is
+        already stopped does nothing, so the step never asks.
+
+        Raises ``AgentStopError`` when mngr refuses or fails.
+        """
+        agent_info = self._deps.get_agent_info(agent_id)
+        if agent_info is None:
+            return
+        logger.info("{} of chat {}: stopping agent {}", self._operation, chat_id, agent_id)
+        self._deps.stop_agent(agent_info)
+
+    def rename_agent(self, chat_id: ChatId, agent_id: str, name: str) -> None:
+        """Give an agent another mngr name, and change nothing else: a recurrence moves the retiring agent aside so
+        that its successor can take the chat's name, and back when it does not.
+
+        Raises ``ReplacementStepError`` when mngr refuses the rename.
+        """
+        result = run_local_command_modern_version(
+            command=archive_rename_command(self._deps.mngr_binary, agent_id, name, {}),
+            cwd=None,
+            is_checked=False,
+            timeout=_RENAME_TIMEOUT_SECONDS,
+        )
+        if result.returncode != 0:
+            raise ReplacementStepError(
+                f"could not rename agent {agent_id} of chat {chat_id} to {name}: "
+                f"{mngr_failure_reason('rename', result, _RENAME_TIMEOUT_SECONDS)}"
+            )
+        self._deps.note_agent_renamed(agent_id, name, {})
+
+    def archive_retiring_agent(
+        self, chat_id: ChatId, retiring: ChatAgentEntry, archival_name: str, chat_title: str
+    ) -> None:
+        """Archive the retiring agent under ``archival_name`` with one ``mngr rename`` carrying every label: the
+        archival display name, the membership, ``archived_at``. An agent that has its archival name already gets the
+        labels with one ``mngr label`` unless it carries ``archived_at``; one that carries both is left as it is, and
+        so is one mngr no longer lists.
+
+        Raises ``ReplacementStepError`` when mngr refuses the rename or the labels.
+        """
+        agent_state = self._deps.get_agent_state(retiring.agent_id)
+        if agent_state is None:
+            logger.warning(
+                "{} of chat {}: agent {} is gone and cannot be archived", self._operation, chat_id, retiring.agent_id
+            )
+            return
+        is_named = agent_state.name == archival_name
+        if is_named and ARCHIVED_AT_LABEL_KEY in agent_state.labels:
+            return
+        labels = {
+            "display_name": _archived_display_name(chat_title, retiring.seq),
+            "chat_id": str(chat_id),
+            "chat_seq": str(retiring.seq),
+            ARCHIVED_AT_LABEL_KEY: self._deps.now().isoformat(),
+        }
+        verb = "label" if is_named else "rename"
+        result = run_local_command_modern_version(
+            command=archive_label_command(self._deps.mngr_binary, retiring.agent_id, labels)
+            if is_named
+            else archive_rename_command(self._deps.mngr_binary, retiring.agent_id, archival_name, labels),
+            cwd=None,
+            is_checked=False,
+            timeout=_RENAME_TIMEOUT_SECONDS,
+        )
+        if result.returncode != 0:
+            raise ReplacementStepError(
+                f"could not archive agent {retiring.agent_id} of chat {chat_id}: "
+                f"{mngr_failure_reason(verb, result, _RENAME_TIMEOUT_SECONDS)}"
+            )
+        self._deps.note_agent_renamed(retiring.agent_id, archival_name, labels)
+
+    def create_successor(
+        self,
+        chat_id: ChatId,
+        creation: SuccessorCreation,
+        # The caller's last check before a create goes out, run once no agent holds the id and the account has
+        # resolved; raising from it calls the create off.
+        before_create: Callable[[], None],
+    ) -> AgentStateItem:
+        """Create the successor under its pre-minted id, or adopt the agent an earlier attempt already made under it.
+
+        Returns the state to track it by. Raises ``SuccessorAccountError`` when its account is gone and
+        ``SuccessorCreateError`` when the create fails.
+        """
+        existing = self._deps.get_agent_state(creation.agent_id)
+        if existing is not None:
+            logger.info(
+                "{} of chat {}: adopting agent {} from an earlier attempt", self._operation, chat_id, creation.agent_id
+            )
+            return existing
+        account_id = self._resolved_account_id(creation)
+        before_create()
+        spec = SuccessorCreateSpec(
+            name=creation.chat_title,
+            chat_id=chat_id,
+            agent_id=creation.agent_id,
+            harness=creation.harness,
+            project_id=creation.project_label,
+            account_id=account_id,
+            extra_labels=(
+                f"chat_id={chat_id}",
+                f"chat_seq={creation.seq}",
+                self._deps.get_autocompact_state(chat_id).label,
+                *creation.labels,
+            ),
+            create_template=creation.create_template,
+            recurrence=creation.recurrence,
+        )
+        command = self._deps.build_create_command(spec)
+        first_error = self._run_create(chat_id, command, spec.harness)
+        error = (
+            self._recreate_after_destroying_half_made(chat_id, creation.agent_id, command, spec.harness)
+            if first_error is not None and is_duplicate_id_refusal(first_error, creation.agent_id)
+            else first_error
+        )
+        if error is not None:
+            raise SuccessorCreateError(error)
+        return _successor_state(creation.chat_name, spec, self._deps.work_dir)
+
+    def _resolved_account_id(self, creation: SuccessorCreation) -> str:
+        """The id of the account the successor is created on, once it is known to be there still; '' for a room,
+        which runs on no account."""
+        if creation.harness is HarnessType.ROOM:
+            return ""
+        try:
+            return self._deps.resolve_account(creation.account_id).id
+        except AccountError as e:
+            raise SuccessorAccountError(str(e)) from e
+
+    def _recreate_after_destroying_half_made(
+        self, chat_id: ChatId, successor_id: str, command: list[str], harness: HarnessType
+    ) -> str | None:
+        """Destroy the half-made agent holding the successor's id and run the create once more.
+
+        A create this process did not see finish left an agent mngr refuses to reuse the id of.
+        Returns the second create's failure notice, or None when it succeeded.
+        """
+        logger.warning("{} of chat {}: destroying the half-made agent {}", self._operation, chat_id, successor_id)
+        try:
+            self._deps.destroy_agent(successor_id)
+        except AgentDestroyError as e:
+            logger.warning(
+                "{} of chat {}: could not destroy the half-made agent {}: {}",
+                self._operation,
+                chat_id,
+                successor_id,
+                e,
+            )
+        return self._run_create(chat_id, command, harness)
+
+    def _run_create(self, chat_id: ChatId, command: list[str], harness: HarnessType) -> str | None:
+        """Run the successor's create on ``harness``; None on success, else the notice a failed create shows."""
+        output_tail = CreationOutputTail()
+        logger.info("{} of chat {}: mngr create: {}", self._operation, chat_id, shlex.join(command))
+        try:
+            result = run_local_command_modern_version(
+                command=command,
+                cwd=self._deps.work_dir,
+                env=create_command_env(harness, os.environ),
+                is_checked=False,
+                trace_output=True,
+                trace_on_line_callback=output_tail,
+                shutdown_event=self._deps.shutdown_event,
+                timeout=_CREATE_TIMEOUT_SECONDS,
+            )
+        except (OSError, ConcurrencyGroupError) as e:
+            logger.opt(exception=e).error("{} of chat {}: error creating the successor", self._operation, chat_id)
+            return failure_notice(str(e), output_tail.text())
+        if result.returncode == 0:
+            return None
+        return failure_notice(f"mngr create exited with code {result.returncode}", output_tail.text())
+
+    def close_retiring_entry(
+        self, chat_id: ChatId, transition_id: str, retiring: ChatAgentEntry, chat_name: str
+    ) -> ChatAgentEntry:
+        """Close the retiring agent's entry on the record: when it ended, its archival name, and its segment's
+        length. Returns the closed entry; one that is closed already is returned as it is, with nothing measured
+        or written.
+
+        The record has to carry the switch ``transition_id`` names, with ``retiring`` as its last entry.
+        """
+        if _is_entry_closed(retiring):
+            return retiring
+        agent_info = self._deps.get_agent_info(retiring.agent_id)
+        count = self._deps.ensure_watcher(agent_info).get_total_event_count() if agent_info is not None else 0
+        closed = retiring.model_copy_update(
+            to_update(retiring.field_ref().ended_at, self._deps.now()),
+            to_update(
+                retiring.field_ref().archived_name, archived_agent_name(retiring.seq, chat_name, retiring.agent_id)
+            ),
+            to_update(retiring.field_ref().final_event_count, count),
+        )
+        self._deps.update_record(chat_id, transition_id, lambda record: _with_last_entry(record, closed))
+        return closed
+
+    def track_successor_and_apply_model(
+        self, chat_id: ChatId, successor_state: AgentStateItem, model_pick: ModelPick | None
+    ) -> None:
+        """Track the successor, then put it on the model picked for it; one with no pick keeps its harness's
+        default model, and runs fast when the chat launches fast.
+
+        Tracked before it is appended to the record: the record's switch names the successor, so a tracked
+        successor the record has yet to append is hidden, whereas an appended one that is not tracked yet would
+        list the chat as nothing for that instant. The pick lands before the successor's first message, on an
+        agent that is up and idle, so it governs the whole segment.
+
+        Raises ``SuccessorModelError`` when the pick is refused, which leaves the successor tracked, and
+        ``SuccessorUntrackedError`` when the tracked list does not hold the successor.
+        """
+        self._deps.note_agent_created(successor_state)
+        successor_info = _require_successor_info(self._deps, chat_id, successor_state.id)
+        if model_pick is None:
+            self._deps.apply_launch_fast_mode(chat_id, successor_info)
+            return
+        try:
+            self._deps.apply_model(successor_info, model_pick)
+        except ModelApplyError as e:
+            raise SuccessorModelError(str(e)) from e
+        logger.info(
+            "{} of chat {}: agent {} runs on model {}",
+            self._operation,
+            chat_id,
+            successor_state.id,
+            model_pick.model_id,
+        )
+
+    def adopt_successor(
+        self, chat_id: ChatId, transition_id: str, retiring: ChatAgentEntry, successor: ChatAgentEntry
+    ) -> None:
+        """Make the tracked successor the chat's agent: append its entry to the record, and publish the switch, which
+        streams the chat's transcript from the switch's marker on, the divider included where a recurrence begins.
+
+        The record has to carry the switch ``transition_id`` names, with ``retiring``, closed, as its last entry.
+        """
+        self._deps.publish_switch(
+            chat_id,
+            retiring.seq,
+            lambda: self._deps.update_record(
+                chat_id,
+                transition_id,
+                lambda current: current.model_copy_update(
+                    to_update(current.field_ref().agents, (*current.agents, successor))
+                ),
+            ),
+        )
+
+    def deliver_held_sends(self, chat_id: ChatId, transition_id: str, successor_id: str) -> None:
+        """Deliver the held sends to the successor in order, then finish the switch by clearing its entry.
+
+        The entry is cleared only once the held list is empty, inside the same lock the message route appends
+        under, so a send that arrives during delivery is delivered by this loop rather than overtaking one still
+        held. A send that does not land leaves the delivered list again, so the page stops showing it.
+
+        Raises ``SuccessorUntrackedError`` while the successor is untracked: the sends stay on the record rather
+        than being taken with nothing to receive them.
+        """
+        successor_info = self._deps.get_agent_info(successor_id)
+        if successor_info is None:
+            raise SuccessorUntrackedError(
+                f"agent {successor_id} of chat {chat_id} is untracked; its held sends stay on the record"
+            )
+        self._deps.ensure_watcher(successor_info)
+        while (held := self._deps.take_next_held_send(chat_id, transition_id)) is not None:
+            if not deliver_held_send(_held_send_delivery(self._deps), successor_info, held, chat_id):
+                self._deps.update_record(
+                    chat_id, transition_id, lambda record: _without_delivered_send(record, held.message_id)
+                )
+        logger.info("{} of chat {}: now running on agent {}", self._operation, chat_id, successor_id)
+
+
+class HandoffDeps(ReplacementDeps):
+    """Everything the runner needs from the manager and the app state, bound once: what the replacement steps
+    take, and what only a handoff does."""
+
+    host_dir: Path
+    chat_files_root: Path
+    prompt_template_path: Path
+    read_record: Callable[[ChatId], ChatRecord | None]
+    # Interrupt the agent's turn and return its queue as one block (the stop button's path).
+    drain_to_composer: Callable[[AgentInfo], str]
+    # The chat's pending background tasks, as the chat app last read them.
+    get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
+    monotonic: Callable[[], float]
     summary_timeout_seconds: float = _SUMMARY_TIMEOUT_SECONDS
     summary_idle_grace_seconds: float = _SUMMARY_IDLE_GRACE_SECONDS
     summary_poll_interval_seconds: float = _SUMMARY_POLL_INTERVAL_SECONDS
@@ -490,20 +872,14 @@ class HandoffRunner:
     """Runs one chat's handoff through its phases, each step idempotent against mngr's state."""
 
     _deps: HandoffDeps
+    _replacement: ReplacementSteps
 
     @classmethod
     def build(cls, deps: HandoffDeps) -> "HandoffRunner":
         runner = cls.__new__(cls)
         runner._deps = deps
+        runner._replacement = ReplacementSteps.build(deps, _HANDOFF_OPERATION)
         return runner
-
-    def _held_send_delivery(self) -> HeldSendDelivery:
-        return HeldSendDelivery(
-            deliver=self._deps.deliver,
-            sleep=self._deps.sleep,
-            is_stopping=self._deps.shutdown_event.is_set,
-            report_undelivered=self._deps.report_undelivered,
-        )
 
     def _current(self, chat_id: ChatId, handoff_id: str) -> tuple[ChatRecord, ChatHandoffRecord]:
         if self._deps.shutdown_event.is_set():
@@ -534,7 +910,7 @@ class HandoffRunner:
             logger.info("Handoff of chat {} stopped: {}", chat_id, e)
         except SuccessorUntrackedError as e:
             logger.warning("Handoff of chat {} waits for the next resume: {}", chat_id, e)
-        except (HandoffStepError, AgentStopError, ChatRecordError, OSError) as e:
+        except (HandoffStepError, ReplacementStepError, AgentStopError, ChatRecordError, OSError) as e:
             logger.opt(exception=e).error("Handoff of chat {} could not finish its current step", chat_id)
             self._fail_if_past_the_point_of_no_return(chat_id, handoff_id, str(e))
 
@@ -745,7 +1121,7 @@ class HandoffRunner:
         # A seeded chat's seed segment is no agent mngr knows (``chat_seed.py``): it has no state
         # dir and no transcript ``mngr transcript`` could read, so it is not a predecessor here.
         predecessors = "\n".join(
-            f"- seq {entry.seq}: {_predecessor_archival_name(entry, handoff.chat_name)}, id "
+            f"- seq {entry.seq}: {archival_name_of(entry, handoff.chat_name)}, id "
             f"{entry.agent_id}, harness {entry.harness.value}, state dir {agent_state_dir(self._deps.host_dir, entry.agent_id)}"
             for entry in record.agents
             if not is_seed_entry(entry)
@@ -786,24 +1162,27 @@ class HandoffRunner:
         if record.agents[-1].agent_id != handoff.next_agent_id:
             retiring = _retiring_entry(record, handoff)
             try:
-                self._archive_retiring(chat_id, handoff, retiring)
-            except HandoffStepError:
+                self._replacement.archive_retiring_agent(
+                    chat_id,
+                    retiring,
+                    archived_agent_name(retiring.seq, handoff.chat_name, retiring.agent_id),
+                    handoff.chat_title,
+                )
+            except ReplacementStepError:
                 # The switch fails here, past the point of no return: the agent the chat still lists stops anyway.
-                self._stop_retiring(chat_id, retiring)
+                self._replacement.stop_retiring_agent(chat_id, retiring.agent_id)
                 raise
             successor_state = self._create_successor_while_stopping(chat_id, handoff_id, retiring, handoff)
-            record_after_count = self._record_final_count(chat_id, handoff_id, retiring)
+            closed_retiring = self._close_retiring_entry(chat_id, handoff_id, retiring, handoff)
             if successor_state is None:
                 return
-            # Tracked first: the record's handoff names the successor, so a tracked successor
-            # the record has yet to append is hidden, whereas an appended one that is not
-            # tracked yet would list the chat as nothing for that instant.
-            self._deps.note_agent_created(successor_state)
-            if not self._apply_model_pick(chat_id, handoff_id, handoff):
+            if not self._track_successor_on_its_model(chat_id, handoff_id, successor_state, handoff):
                 return
-            self._adopt_successor(chat_id, handoff_id, _retiring_entry(record_after_count, handoff), handoff)
+            self._replacement.adopt_successor(
+                chat_id, handoff_id, closed_retiring, successor_entry(handoff, self._deps.now())
+            )
         self._deliver_prompt(chat_id, handoff_id)
-        self._deliver_held_sends(chat_id, handoff_id, handoff.next_agent_id)
+        self._replacement.deliver_held_sends(chat_id, handoff_id, handoff.next_agent_id)
 
     def _create_successor_while_stopping(
         self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry, handoff: ChatHandoffRecord
@@ -815,169 +1194,85 @@ class HandoffRunner:
         over it, since that is the step the runner has to answer for.
         """
         stopper = ObservableThread(
-            target=self._stop_retiring,
-            args=(chat_id, retiring),
+            target=self._replacement.stop_retiring_agent,
+            args=(chat_id, retiring.agent_id),
             name=f"handoff-stop-{str(chat_id)[:14]}",
             silenced_exceptions=(AgentStopError, OSError),
         )
         stopper.start()
         try:
-            successor_state = self._create_successor(chat_id, handoff_id, handoff)
+            successor_state = self._create_successor(chat_id, handoff_id, retiring, handoff)
         finally:
             # The plain join: ``ObservableThread.join`` would raise the stop's failure over the create's.
             threading.Thread.join(stopper)
         stopper.maybe_raise()
         return successor_state
 
-    def _stop_retiring(self, chat_id: ChatId, retiring: ChatAgentEntry) -> None:
-        """Stop the retiring agent whatever its tracked lifecycle says.
+    def _close_retiring_entry(
+        self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry, handoff: ChatHandoffRecord
+    ) -> ChatAgentEntry:
+        """The retiring agent's entry, closed: when it ended, its archival name, and its segment's length.
 
-        The tracked state can read dead while a process runs: the drain restarts a claude agent, and the observe
-        stream can report that restart's stop after the new process is up. ``mngr stop`` of an agent that is
-        already stopped does nothing, so the stop never asks.
+        An entry an earlier attempt closed is read off the record again rather than written, which stops a
+        handoff called off since then, or an app that is shutting down, before the successor is tracked.
         """
-        agent_info = self._deps.get_agent_info(retiring.agent_id)
-        if agent_info is None:
-            return
-        logger.info("Handoff of chat {}: stopping agent {}", chat_id, retiring.agent_id)
-        self._deps.stop_agent(agent_info)
+        if _is_entry_closed(retiring):
+            return _retiring_entry(self._current(chat_id, handoff_id)[0], handoff)
+        return self._replacement.close_retiring_entry(chat_id, handoff_id, retiring, handoff.chat_name)
 
-    def _archive_retiring(self, chat_id: ChatId, handoff: ChatHandoffRecord, retiring: ChatAgentEntry) -> None:
-        """One ``mngr rename`` carrying every label: the archival display name, the membership, ``archived_at``."""
-        agent_state = self._deps.get_agent_state(retiring.agent_id)
-        if agent_state is None:
-            logger.warning("Handoff of chat {}: agent {} is gone and cannot be archived", chat_id, retiring.agent_id)
-            return
-        archival_name = archived_agent_name(retiring.seq, handoff.chat_name, retiring.agent_id)
-        if agent_state.name == archival_name:
-            return
-        labels = {
-            "display_name": _archived_display_name(handoff.chat_title, retiring.seq),
-            "chat_id": str(chat_id),
-            "chat_seq": str(retiring.seq),
-            "archived_at": self._deps.now().isoformat(),
-        }
-        result = run_local_command_modern_version(
-            command=archive_rename_command(self._deps.mngr_binary, retiring.agent_id, archival_name, labels),
-            cwd=None,
-            is_checked=False,
-            timeout=_RENAME_TIMEOUT_SECONDS,
-        )
-        if result.returncode != 0:
-            raise HandoffStepError(
-                f"could not archive agent {retiring.agent_id} of chat {chat_id}: "
-                f"{mngr_failure_reason('rename', result, _RENAME_TIMEOUT_SECONDS)}"
-            )
-        self._deps.note_agent_renamed(retiring.agent_id, archival_name, labels)
-
-    def _record_final_count(self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry) -> ChatRecord:
-        """Close the retiring agent's entry: when it ended, its archival name, and its segment's length."""
-        if retiring.ended_at is not None and retiring.final_event_count is not None:
-            return self._current(chat_id, handoff_id)[0]
-        agent_info = self._deps.get_agent_info(retiring.agent_id)
-        count = self._deps.ensure_watcher(agent_info).get_total_event_count() if agent_info is not None else 0
-        ended_at = self._deps.now()
-        return self._deps.update_record(
-            chat_id, handoff_id, lambda record: _with_retiring_closed(record, retiring, ended_at, count)
-        )
-
-    def _create_successor(self, chat_id: ChatId, handoff_id: str, handoff: ChatHandoffRecord) -> AgentStateItem | None:
+    def _create_successor(
+        self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry, handoff: ChatHandoffRecord
+    ) -> AgentStateItem | None:
         """Create the successor under its pre-minted id, or adopt one an earlier attempt already made.
 
+        A switch inside a recurrence stays in it: the successor is an agent of the retiring agent's recurrence.
         Returns its tracked state, or None once the failed phase has been written.
         """
-        existing = self._deps.get_agent_state(handoff.next_agent_id)
-        if existing is not None:
-            logger.info(
-                "Handoff of chat {}: adopting agent {} from an earlier attempt", chat_id, handoff.next_agent_id
-            )
-            return existing
-        # A room runs on no account (the multiplayer spec, section 7.6).
-        account_id = ""
-        if handoff.target_harness is not HarnessType.ROOM:
-            try:
-                account_id = self._deps.resolve_account(handoff.target_account_id).id
-            except AccountError as e:
-                self._fail(
-                    chat_id, handoff_id, f"The account the chat was moving to is gone: {e}", HandoffFailedStep.START
-                )
-                return None
-        if handoff.prompt is None and not handoff.is_fresh_start:
-            raise HandoffStepError(f"the handoff of chat {chat_id} reached switching with no prompt for the successor")
-        spec = SuccessorCreateSpec(
-            name=handoff.chat_title,
-            chat_id=chat_id,
+        creation = SuccessorCreation(
             agent_id=handoff.next_agent_id,
+            seq=handoff.next_seq,
+            chat_name=handoff.chat_name,
+            chat_title=handoff.chat_title,
             harness=handoff.target_harness,
-            project_id=handoff.project_label,
-            account_id=account_id,
-            extra_labels=(
-                f"chat_id={chat_id}",
-                f"chat_seq={handoff.next_seq}",
-                self._deps.get_autocompact_state(chat_id).label,
-            ),
+            account_id=handoff.target_account_id,
+            project_label=handoff.project_label,
+            recurrence=self._recurrence_of(retiring.agent_id),
         )
-        command = self._deps.build_create_command(spec)
-        first_error = self._run_create(chat_id, command, spec.harness)
-        error = (
-            self._recreate_after_destroying_half_made(chat_id, handoff.next_agent_id, command, spec.harness)
-            if first_error is not None and is_duplicate_id_refusal(first_error, handoff.next_agent_id)
-            else first_error
-        )
-        if error is not None:
-            self._fail(chat_id, handoff_id, error, HandoffFailedStep.START)
-            return None
-        return _successor_state(handoff, spec, self._deps.work_dir)
-
-    def _apply_model_pick(self, chat_id: ChatId, handoff_id: str, handoff: ChatHandoffRecord) -> bool:
-        """Put the successor on the model the user picked, or fail the switch at that step. True when it is set.
-
-        Runs before the successor's first message, on an agent that is up and idle, so the pick
-        governs the whole segment; a successor with no pick keeps its harness's default model, and
-        runs fast when the chat launches fast.
-        """
-        successor_info = self._require_successor_info(chat_id, handoff.next_agent_id)
-        if handoff.model_pick is None:
-            self._deps.apply_launch_fast_mode(chat_id, successor_info)
-            return True
         try:
-            self._deps.apply_model(successor_info, handoff.model_pick)
-        except ModelApplyError as e:
+            return self._replacement.create_successor(
+                chat_id, creation, lambda: _refuse_a_create_with_no_prompt(chat_id, handoff)
+            )
+        except SuccessorAccountError as e:
+            error = f"The account the chat was moving to is gone: {e}"
+        except SuccessorCreateError as e:
+            error = str(e)
+        self._fail(chat_id, handoff_id, error, HandoffFailedStep.START)
+        return None
+
+    def _recurrence_of(self, agent_id: str) -> RecurrenceMembership | None:
+        """The recurrence the agent's ``recurrence_id`` and ``recurrence_seq`` labels name, read off its tracked
+        labels, since the record has no field for them; None for an agent without ``recurrence_id``, or one mngr no
+        longer lists.
+
+        Labels that name no recurrence, or no number for it, are logged and pass nothing on: they must not stop the
+        user's switch.
+        """
+        agent_state = self._deps.get_agent_state(agent_id)
+        if agent_state is None:
+            return None
+        return recurrence_membership_of_labels(agent_id, agent_state.labels)
+
+    def _track_successor_on_its_model(
+        self, chat_id: ChatId, handoff_id: str, successor_state: AgentStateItem, handoff: ChatHandoffRecord
+    ) -> bool:
+        """Track the successor and put it on the model the user picked, or fail the switch at that step. True when
+        it is set."""
+        try:
+            self._replacement.track_successor_and_apply_model(chat_id, successor_state, handoff.model_pick)
+        except SuccessorModelError as e:
             self._fail(chat_id, handoff_id, str(e), HandoffFailedStep.MODEL)
             return False
-        logger.info(
-            "Handoff of chat {}: agent {} runs on model {}",
-            chat_id,
-            handoff.next_agent_id,
-            handoff.model_pick.model_id,
-        )
         return True
-
-    def _require_successor_info(self, chat_id: ChatId, successor_id: str) -> AgentInfo:
-        """The tracked successor, or the step error that leaves the record for the next resume."""
-        successor_info = self._deps.get_agent_info(successor_id)
-        if successor_info is None:
-            raise SuccessorUntrackedError(
-                f"agent {successor_id} of chat {chat_id} is untracked; the switch resumes later"
-            )
-        return successor_info
-
-    def _recreate_after_destroying_half_made(
-        self, chat_id: ChatId, successor_id: str, command: list[str], harness: HarnessType
-    ) -> str | None:
-        """Destroy the half-made agent holding the successor's id and run the create once more.
-
-        A create this process did not see finish left an agent mngr refuses to reuse the id of.
-        Returns the second create's failure notice, or None when it succeeded.
-        """
-        logger.warning("Handoff of chat {}: destroying the half-made agent {}", chat_id, successor_id)
-        try:
-            self._deps.destroy_agent(successor_id)
-        except AgentDestroyError as e:
-            logger.warning(
-                "Handoff of chat {}: could not destroy the half-made agent {}: {}", chat_id, successor_id, e
-            )
-        return self._run_create(chat_id, command, harness)
 
     def _fail(self, chat_id: ChatId, handoff_id: str, error: str, step: HandoffFailedStep) -> None:
         """The failed phase (spec 5.10): the chat lists its retiring agent, the page shows why, and a retry reruns ``step``."""
@@ -992,82 +1287,6 @@ class HandoffRunner:
             ),
         )
 
-    def _run_create(self, chat_id: ChatId, command: list[str], harness: HarnessType) -> str | None:
-        """Run the successor's create on ``harness``; None on success, else the notice the failed phase shows."""
-        output_tail = CreationOutputTail()
-        logger.info("Handoff of chat {}: mngr create: {}", chat_id, shlex.join(command))
-        try:
-            result = run_local_command_modern_version(
-                command=command,
-                cwd=self._deps.work_dir,
-                env=create_command_env(harness, os.environ),
-                is_checked=False,
-                trace_output=True,
-                trace_on_line_callback=output_tail,
-                shutdown_event=self._deps.shutdown_event,
-                timeout=_CREATE_TIMEOUT_SECONDS,
-            )
-        except (OSError, ConcurrencyGroupError) as e:
-            logger.opt(exception=e).error("Handoff of chat {}: error creating the successor", chat_id)
-            return failure_notice(str(e), output_tail.text())
-        if result.returncode == 0:
-            return None
-        return failure_notice(f"mngr create exited with code {result.returncode}", output_tail.text())
-
-    def _adopt_successor(
-        self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry, handoff: ChatHandoffRecord
-    ) -> None:
-        """Make the tracked successor the chat's agent: append its entry to the record and emit the chip.
-
-        The entry keeps the message the user switched with when a prompt was built, which is
-        what folded it in (a fresh start builds none and delivers the message as a turn of its
-        own), so the chip can show it.
-        """
-        is_message_folded = handoff.prompt is not None and bool(handoff.trigger_text)
-        successor = ChatAgentEntry(
-            seq=handoff.next_seq,
-            agent_id=handoff.next_agent_id,
-            lane=handoff.target_lane,
-            account_id=handoff.target_account_id,
-            harness=handoff.target_harness,
-            started_at=self._deps.now(),
-            opening_message_id=handoff.trigger_message_id if is_message_folded else None,
-            opening_message=handoff.trigger_text if is_message_folded else None,
-            is_fresh_start=handoff.is_fresh_start,
-        )
-        self._deps.update_record(
-            chat_id,
-            handoff_id,
-            lambda current: current.model_copy_update(
-                to_update(current.field_ref().agents, (*current.agents, successor))
-            ),
-        )
-        self._deps.broadcast_transcript_events(
-            chat_id,
-            [
-                agent_switch_event(
-                    chat_id,
-                    TranscriptSegment(
-                        agent_id=retiring.agent_id,
-                        harness=retiring.harness,
-                        seq=retiring.seq,
-                        recorded_event_count=retiring.final_event_count,
-                        ended_at=retiring.ended_at,
-                    ),
-                    TranscriptSegment(
-                        agent_id=successor.agent_id,
-                        harness=successor.harness,
-                        seq=successor.seq,
-                        recorded_event_count=None,
-                        ended_at=None,
-                        opening_message_id=successor.opening_message_id,
-                        opening_message=successor.opening_message,
-                        is_fresh_start=successor.is_fresh_start,
-                    ),
-                )
-            ],
-        )
-
     def _deliver_prompt(self, chat_id: ChatId, handoff_id: str) -> None:
         """Hand the successor its handoff prompt as its first message, once.
 
@@ -1079,10 +1298,10 @@ class HandoffRunner:
         _, handoff = self._current(chat_id, handoff_id)
         if handoff.prompt is None or handoff.is_prompt_delivered:
             return
-        successor_info = self._require_successor_info(chat_id, handoff.next_agent_id)
+        successor_info = _require_successor_info(self._deps, chat_id, handoff.next_agent_id)
         self._deps.ensure_watcher(successor_info)
         deliver_held_send(
-            self._held_send_delivery(),
+            _held_send_delivery(self._deps),
             successor_info,
             HeldSend(
                 message_id=prompt_message_id(handoff_id),
@@ -1097,30 +1316,6 @@ class HandoffRunner:
             handoff_id,
             lambda current: current.model_copy_update(to_update(current.field_ref().is_prompt_delivered, True)),
         )
-
-    def _deliver_held_sends(self, chat_id: ChatId, handoff_id: str, successor_id: str) -> None:
-        """Deliver the held sends to the successor in order, then finish the handoff.
-
-        The handoff entry is cleared only once the held list is empty, inside the same lock
-        the message route appends under, so a send that arrives during delivery is delivered
-        by this loop rather than overtaking one still held. Raises ``HandoffStepError`` while
-        the successor is untracked (a resume that ran before the observe stream listed it):
-        the sends stay on the record for the next resume rather than being taken with
-        nothing to receive them. A send that does not land leaves the delivered list again, so the
-        page stops showing it.
-        """
-        successor_info = self._deps.get_agent_info(successor_id)
-        if successor_info is None:
-            raise SuccessorUntrackedError(
-                f"agent {successor_id} of chat {chat_id} is untracked; its held sends stay on the record"
-            )
-        self._deps.ensure_watcher(successor_info)
-        while (held := self._deps.take_next_held_send(chat_id, handoff_id)) is not None:
-            if not deliver_held_send(self._held_send_delivery(), successor_info, held, chat_id):
-                self._update_handoff(
-                    chat_id, handoff_id, lambda current: current.without_delivered_send(held.message_id)
-                )
-        logger.info("Handoff of chat {}: now running on agent {}", chat_id, successor_id)
 
 
 def deliver_held_send(delivery: HeldSendDelivery, agent_info: AgentInfo, held: HeldSend, chat_id: ChatId) -> bool:
@@ -1217,7 +1412,11 @@ def create_command_env(harness: HarnessType, environ: Mapping[str, str]) -> dict
 
 @pure
 def created_chat_agent_labels(
-    display_name: str, account_id: str, project_label: str, extra_labels: Iterable[str]
+    display_name: str,
+    account_id: str,
+    project_label: str,
+    extra_labels: Iterable[str],
+    recurrence: RecurrenceMembership | None,
 ) -> dict[str, str]:
     """The labels a chat agent's ``mngr create`` gives it, for its tracked state before the observe stream lists it;
     a room, which runs on no account, carries no account label."""
@@ -1226,6 +1425,9 @@ def created_chat_agent_labels(
         labels[ACCOUNT_LABEL_KEY] = account_id
     if project_label:
         labels["project"] = project_label
+    if recurrence is not None:
+        labels[RECURRENCE_ID_LABEL_KEY] = recurrence.recurrence_id
+        labels[RECURRENCE_SEQ_LABEL_KEY] = str(recurrence.recurrence_seq)
     for label in extra_labels:
         key, _separator, value = label.partition("=")
         labels[key] = value
@@ -1233,20 +1435,67 @@ def created_chat_agent_labels(
 
 
 @pure
-def _successor_state(handoff: ChatHandoffRecord, spec: SuccessorCreateSpec, work_dir: Path) -> AgentStateItem:
+def _successor_state(chat_name: str, spec: SuccessorCreateSpec, work_dir: Path) -> AgentStateItem:
     """The tracked state a freshly created successor gets, with the labels its create gave it."""
     return AgentStateItem(
-        id=handoff.next_agent_id,
-        name=handoff.chat_name,
+        id=spec.agent_id,
+        name=chat_name,
         state="RUNNING",
-        labels=created_chat_agent_labels(spec.name, spec.account_id, spec.project_id, spec.extra_labels),
+        labels=created_chat_agent_labels(
+            spec.name, spec.account_id, spec.project_id, spec.extra_labels, spec.recurrence
+        ),
         work_dir=str(work_dir),
-        harness=handoff.target_harness,
+        harness=spec.harness,
     )
 
 
 @pure
-def _predecessor_archival_name(entry: ChatAgentEntry, chat_name: str) -> str:
+def successor_entry(handoff: ChatHandoffRecord, started_at: datetime) -> ChatAgentEntry:
+    """The entry a replacement's successor joins the record with, a handoff's and a recurrence's alike.
+
+    It keeps the message the user switched with when a prompt was built, which is what folded it in (a fresh
+    start builds none and delivers the message as a turn of its own), so the chip can show it.
+    """
+    is_message_folded = handoff.prompt is not None and bool(handoff.trigger_text)
+    return ChatAgentEntry(
+        seq=handoff.next_seq,
+        agent_id=handoff.next_agent_id,
+        lane=handoff.target_lane,
+        account_id=handoff.target_account_id,
+        harness=handoff.target_harness,
+        started_at=started_at,
+        opening_message_id=handoff.trigger_message_id if is_message_folded else None,
+        opening_message=handoff.trigger_text if is_message_folded else None,
+        is_fresh_start=handoff.is_fresh_start,
+    )
+
+
+def _held_send_delivery(deps: ReplacementDeps) -> HeldSendDelivery:
+    return HeldSendDelivery(
+        deliver=deps.deliver,
+        sleep=deps.sleep,
+        is_stopping=deps.shutdown_event.is_set,
+        report_undelivered=deps.report_undelivered,
+    )
+
+
+def _require_successor_info(deps: ReplacementDeps, chat_id: ChatId, successor_id: str) -> AgentInfo:
+    """The tracked successor, or the error that says the tracked list does not hold it yet."""
+    successor_info = deps.get_agent_info(successor_id)
+    if successor_info is None:
+        raise SuccessorUntrackedError(f"agent {successor_id} of chat {chat_id} is untracked")
+    return successor_info
+
+
+@pure
+def _refuse_a_create_with_no_prompt(chat_id: ChatId, handoff: ChatHandoffRecord) -> None:
+    """Raise for a handoff that is no fresh start and has no prompt: its successor would have nothing to start from."""
+    if handoff.prompt is None and not handoff.is_fresh_start:
+        raise HandoffStepError(f"the handoff of chat {chat_id} reached switching with no prompt for the successor")
+
+
+@pure
+def archival_name_of(entry: ChatAgentEntry, chat_name: str) -> str:
     """The archival name a member carries, or will: the one recorded when it was archived (a chat rename
     since then leaves it untouched), else the one the retiring agent is about to get under the current name."""
     if entry.archived_name is not None:
@@ -1272,18 +1521,21 @@ def _with_handoff_changed(record: ChatRecord, change: Callable[[ChatHandoffRecor
 
 
 @pure
-def _with_retiring_closed(record: ChatRecord, retiring: ChatAgentEntry, ended_at: datetime, count: int) -> ChatRecord:
-    """The record with its last entry closed: when it ended, its archival name, and its segment's length."""
-    assert record.handoff is not None, "update_record only applies to the record carrying this handoff"
-    closed = retiring.model_copy_update(
-        to_update(retiring.field_ref().ended_at, ended_at),
-        to_update(
-            retiring.field_ref().archived_name,
-            archived_agent_name(retiring.seq, record.handoff.chat_name, retiring.agent_id),
-        ),
-        to_update(retiring.field_ref().final_event_count, count),
-    )
-    return record.model_copy_update(to_update(record.field_ref().agents, (*record.agents[:-1], closed)))
+def _without_delivered_send(record: ChatRecord, message_id: str) -> ChatRecord:
+    """The record with the send ``message_id`` off its handoff entry's delivered list: it did not land."""
+    return _with_handoff_changed(record, lambda current: current.without_delivered_send(message_id))
+
+
+@pure
+def _is_entry_closed(entry: ChatAgentEntry) -> bool:
+    """Whether an agent's entry carries both when the agent ended and its segment's length."""
+    return entry.ended_at is not None and entry.final_event_count is not None
+
+
+@pure
+def _with_last_entry(record: ChatRecord, entry: ChatAgentEntry) -> ChatRecord:
+    """The record with ``entry`` in place of its last one."""
+    return record.model_copy_update(to_update(record.field_ref().agents, (*record.agents[:-1], entry)))
 
 
 def _non_empty_mtime(path: Path) -> float | None:

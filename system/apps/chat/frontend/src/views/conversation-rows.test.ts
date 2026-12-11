@@ -17,6 +17,7 @@ import {
   type RowDescriptor,
 } from "./conversation-rows";
 import { AutocompactNotice } from "./AutocompactNotice";
+import { recurrenceDividerWords } from "./recurrence-divider";
 import { ToolChipGroup, type ChipEntry } from "./ToolChipGroup";
 
 function userMsg(ts: string, content: string, id = `u-${ts}`): UserMessageEvent {
@@ -552,6 +553,64 @@ describe("a stretch of the agent's output", () => {
     );
 
     expect([...rows[rows.length - 1].chipCallIds]).toEqual(["c6", "c4"]);
+  });
+
+  it("draws a recurrence's divider as a row of its own ahead of the successor's stretch, and none without one", () => {
+    const start = { recurrence: 3, started_at: "2026-12-01T09:30:00+00:00" };
+    const events: TranscriptEvent[] = [
+      userMsg("t1", "hello"),
+      assistantText("t2", "from claude", "end_turn"),
+      { ...AGENT_SWITCH, recurrence_start: start },
+      assistantText("t4", "from codex", "end_turn"),
+    ];
+    const rows = buildConversationRows("agent-1", events, true);
+
+    expect(layout(rows)).toEqual(["u-t1", ["a-t2", "handoff-sw1"], "recurrence-sw1", ["a-t4"]]);
+    expect(rows[2].anchorEventId).toBe("sw1");
+    const divider = renderRows([rows[2]]).querySelector("#recurrence-sw1");
+    expect(divider?.textContent).toContain("Recurrence 3");
+    const time = divider?.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe(start.started_at);
+    expect(time?.textContent).toBe(recurrenceDividerWords(start).startedAt);
+    expect(time?.textContent).not.toBe("");
+
+    const plain = buildConversationRows("agent-1", [events[0], events[1], AGENT_SWITCH, events[3]], true);
+    expect(layout(plain)).toEqual(["u-t1", ["a-t2", "handoff-sw1"], ["a-t4"]]);
+  });
+
+  // A recurrence's agent is a fresh start, whose handoff node comes off the timeline: the divider is all that marks it.
+  it("shows a fresh start into another recurrence as its divider alone, with no handoff node", () => {
+    const start = { recurrence: 2, started_at: "2026-12-01T09:30:00+00:00" };
+    const rows = buildConversationRows(
+      "agent-1",
+      [
+        userMsg("t1", "run the routine"),
+        assistantText("t2", "done", "end_turn"),
+        { ...AGENT_SWITCH, is_fresh_start: true, recurrence_start: start },
+        userMsg("t4", "run the routine again"),
+        assistantText("t5", "on it", "end_turn"),
+      ],
+      true,
+    );
+
+    expect(layout(rows)).toEqual(["u-t1", ["a-t2"], "recurrence-sw1", "u-t4", ["a-t5"]]);
+    const list = renderRows(rows);
+    expect(list.querySelectorAll(".pv-handoff-rule")).toHaveLength(0);
+    expect(list.querySelector("#recurrence-sw1")?.textContent).toContain("Recurrence 2");
+  });
+
+  it("names the person again below a recurrence's divider rather than carrying on their run from above it", () => {
+    const start = { recurrence: 2, started_at: "2026-12-01T09:30:00+00:00" };
+    const rows = buildConversationRows(
+      "agent-1",
+      [userMsg("t1", "one"), { ...AGENT_SWITCH, is_fresh_start: true, recurrence_start: start }, userMsg("t5", "two")],
+      true,
+    );
+
+    expect(layout(rows)).toEqual(["u-t1", "recurrence-sw1", "u-t5"]);
+    expect(
+      [...renderRows(rows).querySelectorAll(".message-user")].map((row) => row.querySelector(".message-you") !== null),
+    ).toEqual([true, true]);
   });
 });
 

@@ -4,18 +4,17 @@ version = "0.1.0"
 description = "Memory-shedding priority bands, the shed ledger, and the agent-pid registry that steer and record earlyoom's out-of-memory kills"
 readme = "README.md"
 requires-python = ">=3.12"
-# Deliberately zero runtime dependencies: every module here is imported by
+# Deliberately no third-party dependencies: every module here is imported by
 # Claude SessionStart/PreToolUse hooks and the earlyoom kill hook, which run in
 # a plain `python3` environment (no `uv`, no third-party packages). Keeping the
-# package stdlib-only lets those hooks import it via a sys.path insert.
-dependencies = []
+# package stdlib-only lets those hooks import it via a sys.path insert. The one
+# dependency, supervisord-client, is stdlib-only too: the programs that read
+# supervisord put it on sys.path beside this package.
+dependencies = ["supervisord-client"]
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/oom_priority"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [

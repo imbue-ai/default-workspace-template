@@ -1,11 +1,12 @@
 # Wrapping an existing server
 
-The escape hatch from the scaffolder: follow this in place of SKILL.md's steps
-3 to 5 when the app is a pre-existing third-party server with its own start
-command (Jupyter, Grafana, an `npx`-installed dashboard). Do not scaffold
+The escape hatch from the scaffolder: follow this in place of SKILL.md's
+contract and its steps 3 to 6 when the app is a pre-existing third-party
+server with its own start command (Jupyter, Grafana, an `npx`-installed
+dashboard). No worker starts and there is no sketch. Do not scaffold
 anything, and do not put a Python proxy in front of the tool: it adds a hop,
 costs an extra process, and complicates WebSocket and streaming behaviour. The
-name and the icon are step 2's; steps 6 and 7 apply unchanged.
+name and the icon are step 2's; steps 7 and 8 apply unchanged.
 
 ## Steps
 
@@ -120,7 +121,8 @@ demonstration is the wrapped tool itself. Stand it up, show it to the user, and
 confirm it is what they wanted before investing in configuration or integration
 around it.
 
-Step 6's verification, and the gotchas reference it names, apply to this path
+Check it and open its window as `build-it-yourself.md` ("Verify, then show"),
+beside this file, gives; the gotchas reference it names applies to this path
 unchanged.
 
 ## Give the tool the shell contract, if it can take it

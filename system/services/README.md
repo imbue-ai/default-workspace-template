@@ -6,9 +6,9 @@ Background services with no tab of their own, supervised by supervisord
 backing it up, keeping tunnels alive, watching state -- without the user ever
 needing to open them.
 
-- `caretaker/` - The weekly Caretaker's deterministic check, run by the
-  `caretaker` routine (`system/routines/caretaker.toml`, off by default;
-  turned on from the Routines app or with `routines enable caretaker`).
+- `caretaker/` - The Caretaker's deterministic nightly check, run by the
+  `caretaker` routine (`system/routines/caretaker.toml`, "Nightly check-up",
+  on by default; it changes nothing until the user says yes to it).
 - `share_gateway/` - The self-hosted sharing stack: while share materials are
   present it terminates the share's TLS in-container (caddy), enforces the
   owner's grants on every request, and keeps the outbound relay tunnel (frpc)

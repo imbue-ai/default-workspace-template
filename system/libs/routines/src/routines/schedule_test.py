@@ -241,12 +241,14 @@ def test_a_routine_runs_on_its_definitions_schedule_without_a_schedule_of_the_us
     assert effective_routine(loaded, RoutineState()) == loaded
 
 
-def test_a_routine_the_workspace_owns_runs_on_its_file_whatever_schedule_its_state_carries() -> None:
-    """Its reschedule rewrites the file, so a schedule left in the state (by an app that had the id before) is
-    not its user's."""
+def test_a_routine_the_workspace_owns_runs_on_a_schedule_its_state_keeps_too() -> None:
     loaded = loaded_routine(TEST_ROUTINE_ID, _definition(every="1d", at="07:30"))
-    state = RoutineState(schedule_override=ScheduleOverride(every=Duration("2h")))
-    assert effective_routine(loaded, state) == loaded
+    state = RoutineState(schedule_override=ScheduleOverride(every=Duration("1d"), at=TimeOfDay("21:00")))
+
+    effective = effective_routine(loaded, state).definition
+
+    assert effective is not None
+    assert describe_schedule(effective, TEST_ZONE) == "Every day at 9:00 pm"
 
 
 def test_a_broken_routine_has_no_schedule_to_replace() -> None:
