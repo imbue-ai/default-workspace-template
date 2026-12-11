@@ -597,12 +597,11 @@ def _run_workspace_migration(
             (completed.stderr or completed.stdout).strip(),
         )
         return
-    label = " ".join(command[3:])
     for line in completed.stdout.splitlines():
-        logger.info("{}: {}", label, line)
+        logger.info("{}: {}", description, line)
     for line in completed.stderr.splitlines():
         if line.strip():
-            logger.warning("{}: {}", label, line)
+            logger.warning("{}: {}", description, line)
 
 
 def _write_update_dispatcher_cron_entry(target_dir: Path = Path("/etc/cron.d")) -> None:
