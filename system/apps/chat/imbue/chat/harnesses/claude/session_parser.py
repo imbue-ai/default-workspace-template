@@ -443,7 +443,7 @@ def _parse_assistant_message(
         "is_provider_fault": is_provider_fault(notice.api_error_kind),
     }
     if notice.limit_resets_at is not None:
-        event["limit_resets_at"] = notice.limit_resets_at
+        event["limit_resets_at"] = notice.limit_resets_at.isoformat()
     if session_id is not None:
         event["session_id"] = session_id
     existing_event_ids.add(event_id)

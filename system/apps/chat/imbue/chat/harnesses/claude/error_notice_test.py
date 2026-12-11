@@ -1,5 +1,7 @@
 """Unit tests for reading Claude Code's own error stamp off a transcript record."""
 
+from datetime import datetime
+from datetime import timezone
 from typing import Any
 
 import pytest
@@ -47,7 +49,7 @@ def test_a_spent_plan_is_a_usage_limit_rather_than_a_rate_limit() -> None:
     assert (notice.is_api_error, notice.api_error_kind, notice.is_auth_error) == (True, "usage_limit", False)
     assert is_provider_fault(notice.api_error_kind) is False
     # 7:30pm Pacific on 2026-12-10, the reset the text names.
-    assert notice.limit_resets_at == "2026-12-11T03:30:00+00:00"
+    assert notice.limit_resets_at == datetime(2026, 12, 11, 3, 30, tzinfo=timezone.utc)
 
 
 def test_a_transient_throttle_stays_a_rate_limit() -> None:

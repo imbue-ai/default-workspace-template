@@ -81,14 +81,14 @@ class ErrorNotice(FrozenModel):
     # usage limit's offer to switch provider. None when the failure is real but unclassified,
     # which still renders -- just without a named cause.
     api_error_kind: str | None = None
-    # When a usage limit lifts (ISO 8601, UTC), when Claude Code stated it; None otherwise.
-    limit_resets_at: str | None = None
+    # When a usage limit lifts, when Claude Code stated it; None otherwise.
+    limit_resets_at: datetime | None = None
 
 
 _NO_ERROR = ErrorNotice()
 
 
-def _limit_resets_at(raw: dict[str, Any]) -> str | None:
+def _limit_resets_at(raw: dict[str, Any]) -> datetime | None:
     """When the limit a usage-limit record names lifts, from ``apiErrorParams.rate_limit_info.resetsAt``
     (epoch seconds), or None when the record does not say."""
     params = raw.get("apiErrorParams")
@@ -96,7 +96,7 @@ def _limit_resets_at(raw: dict[str, Any]) -> str | None:
     resets_at = info.get("resetsAt") if isinstance(info, dict) else None
     if not isinstance(resets_at, int) or isinstance(resets_at, bool):
         return None
-    return datetime.fromtimestamp(resets_at, tz=timezone.utc).isoformat()
+    return datetime.fromtimestamp(resets_at, tz=timezone.utc)
 
 
 def classify_error_notice(raw: dict[str, Any], text: str) -> ErrorNotice:
