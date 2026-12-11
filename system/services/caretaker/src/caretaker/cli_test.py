@@ -27,11 +27,13 @@ from caretaker.cli import CARETAKER_ROUTINE_ID
 from caretaker.cli import caretaker
 from caretaker.cli import find_next_pass
 from caretaker.cli import forget_unheard_wake
+from caretaker.cli import is_harden_time
 from caretaker.cli import perform_check
 from caretaker.cli import read_hardening
 from caretaker.cli import read_stale_state
 from caretaker.findings import Finding
 from caretaker.findings import GatheredFindings
+from caretaker.quiet_hours import read_quiet_hours
 from caretaker.state import CaretakerState
 from caretaker.state import CaretakerStateStore
 from caretaker.state import FindingKind
@@ -41,6 +43,8 @@ from caretaker.testing import TEST_NOW
 from caretaker.testing import make_finding
 from caretaker.testing import write_ticket
 from caretaker.tickets import AgentStanding
+from caretaker.updates import NO_UPDATE
+from imbue.imbue_common.model_update import to_update
 from oom_priority.app_registry import ENV_APPS_FILE
 from oom_priority.owners import AGENTS_ROUTE
 from oom_priority.testing import chat_app_agent
@@ -78,6 +82,7 @@ def _check(root: Path, findings: Sequence[Finding], after: timedelta) -> bool:
         CARETAKER_ROUTINE_ID,
         read_findings,
         TEST_NOW + after,
+        NO_UPDATE,
     )
     return decision.is_waking
 
@@ -257,8 +262,10 @@ def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change
     _check(caretaker_workspace, (), timedelta(0))
     store = CaretakerStateStore(repo_root=caretaker_workspace)
 
-    def next_pass(is_inside_quiet_hours: bool) -> tuple[list[str], str]:
-        answer = find_next_pass(store.read(), read_hardening(caretaker_workspace), is_inside_quiet_hours)
+    def next_pass(is_inside_quiet_hours: bool, is_update_holding: bool = False) -> tuple[list[str], str]:
+        answer = find_next_pass(
+            store.read(), read_hardening(caretaker_workspace), is_inside_quiet_hours, is_update_holding
+        )
         return (
             [] if answer.next is None else [creation.creation for creation in answer.next.creations],
             answer.reason,
@@ -270,6 +277,10 @@ def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change
     # Oldest unhardened work first, and only inside quiet hours.
     assert next_pass(True)[0] == ["app:news"]
     assert next_pass(False) == ([], "It is outside quiet hours, so no pass starts until they next open.")
+    assert next_pass(True, is_update_holding=True) == (
+        [],
+        "The workspace's update is running or waiting on the user, so no pass starts beside it.",
+    )
     started = _run_cli("pass", "news", "started", "--creation", "app:news", "--worker", "crystallize-news")
     assert started.exit_code == 0, started.output
     assert next_pass(True) == ([], "A pass is in flight (news); finish it first.")
@@ -314,7 +325,13 @@ def test_a_wake_that_never_reached_the_chat_is_decided_again_at_the_next_check(c
         return GatheredFindings(findings=(_CRASHED_SERVICE,), log_positions=())
 
     decision, state_before = perform_check(
-        caretaker_workspace, _service(caretaker_workspace), store, CARETAKER_ROUTINE_ID, read_findings, TEST_NOW
+        caretaker_workspace,
+        _service(caretaker_workspace),
+        store,
+        CARETAKER_ROUTINE_ID,
+        read_findings,
+        TEST_NOW,
+        NO_UPDATE,
     )
     assert decision.briefing.reasons == (WakeReason.INTRODUCTION,)
 
@@ -331,6 +348,7 @@ def test_a_wake_that_never_reached_the_chat_is_decided_again_at_the_next_check(c
         CARETAKER_ROUTINE_ID,
         read_findings,
         TEST_NOW + timedelta(days=8),
+        NO_UPDATE,
     )
     assert decision.briefing.reasons == (WakeReason.UNANSWERED_REMINDER,)
     assert _run_cli("consent", "yes").exit_code == 0
@@ -363,6 +381,7 @@ def test_the_log_scan_moves_on_only_when_a_weekly_note_goes_out(caretaker_worksp
             CARETAKER_ROUTINE_ID,
             read_findings,
             TEST_NOW + after,
+            NO_UPDATE,
         )
 
     # The first note goes out, and the next scan starts where its scan stopped.
@@ -477,3 +496,38 @@ def test_in_turn_answers_from_the_agents_lifecycle_not_its_busy_verdict(
     assert _run_cli("in-turn", "trip").exit_code == 0
     assert _run_cli("in-turn", "inbox").exit_code == 1
     assert _run_cli("in-turn", "gone").exit_code == 1
+
+
+def test_a_night_whose_update_ran_past_quiet_hours_still_hands_out_its_passes(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
+    _build_app(caretaker_workspace, "news")
+    assert _check(caretaker_workspace, (), timedelta(0))
+    assert _run_cli("consent", "yes").exit_code == 0
+    # Quiet hours close at 05:00. The check began at 02:00 and waited three and a half hours for an update, so
+    # at 05:30 it may still start passes, until 08:30.
+    after_quiet_hours = timedelta(hours=2, minutes=30)
+    night = NO_UPDATE.model_copy_update(
+        to_update(NO_UPDATE.field_ref().waited_seconds, 3.5 * 3600),
+        to_update(NO_UPDATE.field_ref().harden_until, TEST_NOW + timedelta(hours=5, minutes=30)),
+    )
+
+    def read_findings(
+        rows: Sequence[RoutineRow], weekly_note_since: datetime, log_positions: Sequence[LogPosition]
+    ) -> GatheredFindings:
+        return GatheredFindings(findings=(), log_positions=())
+
+    store = CaretakerStateStore(repo_root=caretaker_workspace)
+    decision, _ = perform_check(
+        caretaker_workspace,
+        _service(caretaker_workspace),
+        store,
+        CARETAKER_ROUTINE_ID,
+        read_findings,
+        TEST_NOW + after_quiet_hours,
+        night,
+    )
+
+    assert decision.briefing.reasons == (WakeReason.HARDEN,)
+    assert store.read().harden_until == night.harden_until
+    assert is_harden_time(read_quiet_hours(), store.read().harden_until, TEST_NOW + after_quiet_hours)
+    assert not is_harden_time(read_quiet_hours(), store.read().harden_until, TEST_NOW + timedelta(hours=6))
