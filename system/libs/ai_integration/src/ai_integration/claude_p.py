@@ -35,10 +35,7 @@ handles the things that are easy to get wrong by hand:
   hooks (which otherwise bleed into -- and intermittently hijack -- the answer).
   ``system`` is required: it frames the task and is the neutralizing instruction.
   (``--bare`` would also strip that project context, but it cannot authenticate
-  without an API key, so the isolated cwd is the keyless workaround.) Its session
-  is not persisted (``--no-session-persistence``): claude files a persisted
-  session under a ``projects/`` directory named for the cwd, so every call would
-  leave one more directory behind.
+  without an API key, so the isolated cwd is the keyless workaround.)
 
 - ``claude_p_task(prompt, *, append_system=None, system=None, model=...,
   permission_mode="bypassPermissions")`` -- a one-shot agentic task that needs
@@ -49,10 +46,11 @@ handles the things that are easy to get wrong by hand:
 Both unset ``MAIN_CLAUDE_SESSION_ID`` in the child environment (an inherited value
 makes the child look like mngr's managed main session and trips its
 stop/readiness hooks), point the child at the resolved account
-(``CLAUDE_CONFIG_DIR``), request ``--output-format json``, run the blocking
-subprocess synchronously with its stdin closed and in its own process group (a
-timeout ends every process it started), and raise on a non-zero exit or a
-``claude -p`` error result rather than silently returning empty text.
+(``CLAUDE_CONFIG_DIR``), request ``--output-format json``, save no session
+(``--no-session-persistence``), run the blocking subprocess synchronously with
+its stdin closed and in its own process group (a timeout ends every process it
+started), and raise on a non-zero exit or a ``claude -p`` error result rather
+than silently returning empty text.
 """
 
 from __future__ import annotations
@@ -321,7 +319,6 @@ def _build_argv(
     append_system: str | None,
     tools: str | None,
     permission_mode: str | None,
-    is_session_persisted: bool,
     # flags placed before the prompt, e.g. ["--system-prompt-file", <path>]
     extra_flags: Sequence[str] = (),
 ) -> list[str]:
@@ -346,8 +343,7 @@ def _build_argv(
         argv += ["--tools", tools]
     if permission_mode is not None:
         argv += ["--permission-mode", permission_mode]
-    if not is_session_persisted:
-        argv.append("--no-session-persistence")
+    argv.append("--no-session-persistence")
     return argv if prompt is None else argv + ["--", prompt]
 
 
@@ -358,12 +354,7 @@ def _completion_argv(
     model: str | None,
     extra_flags: Sequence[str] = (),
 ) -> list[str]:
-    """The argv of one non-agentic completion.
-
-    Not persisted: every completion runs from its own throwaway cwd, and claude files a
-    persisted session under a ``projects/`` directory named for that cwd, so each call
-    would leave a directory behind in the account's projects tree for good.
-    """
+    """The argv of one non-agentic completion."""
     return _build_argv(
         prompt,
         model=model,
@@ -371,7 +362,6 @@ def _completion_argv(
         append_system=None,
         tools="",
         permission_mode=None,
-        is_session_persisted=False,
         extra_flags=extra_flags,
     )
 
@@ -385,7 +375,7 @@ def _task_argv(
     permission_mode: str | None,
     extra_flags: Sequence[str] = (),
 ) -> list[str]:
-    """The argv of one agentic task, persisted like any session run from the repo."""
+    """The argv of one agentic task."""
     return _build_argv(
         prompt,
         model=model,
@@ -393,7 +383,6 @@ def _task_argv(
         append_system=append_system,
         tools=None,
         permission_mode=permission_mode,
-        is_session_persisted=True,
         extra_flags=extra_flags,
     )
 

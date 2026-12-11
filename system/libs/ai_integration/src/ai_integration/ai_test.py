@@ -491,6 +491,7 @@ def test_run_task_on_an_anthropic_key_gives_claude_the_key_in_the_given_director
     assert observed["stdin_head"] == "Tidy the notes."
     argv = observed["argv"]
     assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
+    assert "--no-session-persistence" in argv
     assert result.billing is AIBilling.API_KEY
     assert result.cost_usd == 0.42
 

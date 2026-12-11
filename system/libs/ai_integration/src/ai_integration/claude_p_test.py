@@ -57,8 +57,17 @@ def test_task_argv_keeps_tools_and_sets_permission_mode() -> None:
     assert argv[argv.index("--append-system-prompt") + 1] == "Only touch data/."
     assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
     assert "--system-prompt" not in argv
-    # A task runs in the repo and its session is resumable like any other.
-    assert "--no-session-persistence" not in argv
+
+
+def test_task_argv_does_not_persist_its_session() -> None:
+    argv = claude_p._task_argv(
+        "do work",
+        model="claude-haiku-4-5",
+        system=None,
+        append_system=None,
+        permission_mode="bypassPermissions",
+    )
+    assert "--no-session-persistence" in argv
 
 
 def test_dash_leading_prompt_follows_the_option_terminator() -> None:
