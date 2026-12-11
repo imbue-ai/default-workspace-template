@@ -5,14 +5,17 @@
  */
 import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
+import { tap } from "@imbue/workspace-ui/src/testing/tap";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { LaunchNotTakenError } from "../model/api";
 import type { Desktop, DesktopShortcut } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   SHELL_AGENT_WORKING,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_START_TOUR,
   SHELL_SHOW_COACH_CARD,
 } from "@imbue/workspace-ui/src/app_contract";
 import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
@@ -70,6 +73,12 @@ function backdropMenuRow(key: string): HTMLElement | null {
   );
   m.redraw.sync();
   return document.querySelector(`.backdrop-menu [data-menu-row="${key}"]`);
+}
+
+/** Long enough for a rest on a hover trigger to have opened its menu. */
+async function waitOutTheRest(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  m.redraw.sync();
 }
 
 function menuRowKeys(): string[] {
@@ -679,7 +688,9 @@ describe("a window whose app cannot maximize", () => {
   }
 
   it("offers no Maximize from its taskbar entry, and no Move and resize or Fullscreen from its window menu", () => {
-    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "standard", can_maximize: false } })]);
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } })]);
     m.redraw.sync();
     expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("standard");
 
@@ -694,7 +705,9 @@ describe("a window whose app cannot maximize", () => {
   });
 
   it("offers them all under the compact title bar when the app can maximize, from a long press", () => {
-    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "compact", can_maximize: true } })]);
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } })]);
     m.redraw.sync();
     expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("compact");
 
@@ -1565,8 +1578,7 @@ describe("a tray entry's card", () => {
   it("opens as the desktop's menu while the pointer rests on the entry, and its rows act and close it", async () => {
     const entry = document.querySelector("[data-tray-agent]") as HTMLElement;
     entry.dispatchEvent(new MouseEvent("mouseenter"));
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    m.redraw.sync();
+    await waitOutTheRest();
     const card = document.querySelector('.tray-card-menu[data-menu-part="menu"]') as HTMLElement;
     expect(card).not.toBeNull();
     expect(card.querySelector("[data-tray-card-name]")).not.toBeNull();
@@ -1576,6 +1588,44 @@ describe("a tray entry's card", () => {
     m.redraw.sync();
     expect(document.querySelector(".tray-card-menu")).toBeNull();
     expect(document.querySelector("[data-avatar-chooser]") ?? document.querySelector(".modal-card")).not.toBeNull();
+  });
+});
+
+describe("a window's size menu", () => {
+  const SIZE_MENU = '.size-menu[data-menu-part="menu"]';
+
+  function control(name: string): HTMLElement {
+    return document.querySelector(`[data-window-id="win-1"] [data-window-control="${name}"]`) as HTMLElement;
+  }
+
+  beforeEach(() => {
+    store.setBackdropSize({ width: 1000, height: 800 });
+    m.redraw.sync();
+  });
+
+  it("opens while a mouse rests on the maximize control", async () => {
+    control("maximize").dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+    control("maximize").dispatchEvent(new MouseEvent("mouseenter"));
+    await waitOutTheRest();
+    expect(document.querySelector(`${SIZE_MENU} [data-window-zone]`)).not.toBeNull();
+  });
+
+  it("stays away from a tap on the maximize control, which maximizes and nothing more", async () => {
+    tap(control("maximize"));
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("MAXIMIZED");
+    await waitOutTheRest();
+    expect(document.querySelector(SIZE_MENU)).toBeNull();
+  });
+
+  it("stays away from a tap on the restore control, which restores and nothing more", async () => {
+    store.setWindowState("win-1", "MAXIMIZED");
+    m.redraw.sync();
+    tap(control("restore"));
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("NORMAL");
+    await waitOutTheRest();
+    expect(document.querySelector(SIZE_MENU)).toBeNull();
   });
 });
 
@@ -1608,10 +1658,13 @@ describe("a page's word that the workspace's first conversation is following its
     initEmbedderRelay();
     const heard = vi.spyOn(tour, "noteFirstConversationPending");
     const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
-    for (const isPending of [true, false]) {
+    for (const [isPending, isTourAsked] of [
+      [true, false],
+      [false, true],
+    ]) {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending },
+          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending, isTourAsked },
           source: frame.contentWindow,
           origin: window.location.origin,
         }),
@@ -1619,9 +1672,54 @@ describe("a page's word that the workspace's first conversation is following its
     }
 
     expect(heard.mock.calls).toEqual([
-      [true, true],
-      [false, true],
+      [true, true, false],
+      [false, true, true],
     ]);
+  });
+
+  /** Post win-1's page's ``shell:start-tour`` to the shell. */
+  function askToStartTour(): void {
+    initEmbedderRelay();
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: SHELL_START_TOUR },
+        source: frame.contentWindow,
+        origin: window.location.origin,
+      }),
+    );
+  }
+
+  it("starts the tour for a page's shell:start-tour", () => {
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a page's shell:start-tour in a solo shell, which draws no tour", async () => {
+    unmountViews();
+    await mountApp({ isDetached: true, soloWindowId: "win-1" });
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+
+  it("ignores a page's shell:start-tour in the phone layout, which draws no tour either", () => {
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    store.showOnPhone({ kind: "window", windowId: "win-1" });
+    m.redraw.sync();
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
   });
 });
 

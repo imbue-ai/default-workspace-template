@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cascadeFrame } from "../geometry/frames";
+import { OPEN_CORNER_INSET_PX, cascadeFrame, openFrame } from "../geometry/frames";
 import { placementOf } from "../geometry/stack";
 import { getPresentUsers, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { BUBBLE_LIFETIME_MS } from "../model/Bubbles";
@@ -24,7 +24,9 @@ import {
   themeRecord,
   windowRecord,
 } from "../testing/records";
-import type { BubbleWire, GridCell } from "../model/records";
+import type { PixelRect } from "../geometry/frames";
+import type { BubbleWire, Frame, GridCell, Placement, WindowSettings } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { LaunchNotTakenError } from "../model/api";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
@@ -103,10 +105,13 @@ function notices(): string[] {
   return stores.flatMap((store) => store.toasts.current().map((toast) => toast.message));
 }
 
-function makeStore(
-  redraw: () => void = () => undefined,
-  extra: Pick<StoreDependencies, "popOut" | "soloWindowId" | "isSoloReopened" | "outsideLinks" | "immersive"> = {},
-): DesktopStore {
+type ExtraStoreDependencies = Pick<
+  StoreDependencies,
+  "popOut" | "soloWindowId" | "isSoloReopened" | "outsideLinks" | "immersive"
+>;
+
+/** A store whose backdrop has not been measured yet, as a page's is until its desktop is first laid out. */
+function makeUnmeasuredStore(redraw: () => void = () => undefined, extra: ExtraStoreDependencies = {}): DesktopStore {
   const store = new DesktopStore({
     clientId: CLIENT,
     api,
@@ -117,8 +122,13 @@ function makeStore(
     reloadInterface: () => void (reloads += 1),
     ...extra,
   });
-  store.setBackdropSize({ width: 1000, height: 800 });
   stores.push(store);
+  return store;
+}
+
+function makeStore(redraw: () => void = () => undefined, extra: ExtraStoreDependencies = {}): DesktopStore {
+  const store = makeUnmeasuredStore(redraw, extra);
+  store.setBackdropSize({ width: 1000, height: 800 });
   return store;
 }
 
@@ -1276,7 +1286,10 @@ describe("gestures", () => {
   });
 
   it("a window that cannot maximize moves, and is never snapped, maximized, or made fullscreen", async () => {
-    api.apps = [appRecord("docs", { window: { title_bar: "standard", can_maximize: false } }), appRecord("notes")];
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } }),
+      appRecord("notes"),
+    ];
     const store = await startedStore();
 
     store.beginWindowMove("win-1", { x: 200, y: 100 });
@@ -1307,7 +1320,10 @@ describe("gestures", () => {
   });
 
   it("a window under the compact title bar resizes below the standard minimum, and snaps and maximizes", async () => {
-    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } }),
+      appRecord("notes"),
+    ];
     const store = await startedStore();
 
     for (const [windowId, minimum] of [
@@ -1333,7 +1349,10 @@ describe("gestures", () => {
   });
 
   it("a snapped window under the compact title bar un-snaps at its own size, below the standard minimum", async () => {
-    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } }),
+      appRecord("notes"),
+    ];
     const snapped = placementRecord("win-1", {
       state: "SNAPPED_LEFT",
       frame: { x: 0.1, y: 0.1, width: 0.2, height: 0.15 },
@@ -1352,7 +1371,10 @@ describe("gestures", () => {
   });
 
   it("the entry's Restore size brings back a window that cannot maximize from a stored fullscreen or maximized placement", async () => {
-    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: false } }), appRecord("notes")];
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false } }),
+      appRecord("notes"),
+    ];
     for (const state of ["FULLSCREEN", "MAXIMIZED"] as const) {
       api.writeLayout("home", CLIENT, { updated_at: null, placements: [placementRecord("win-1", { state })] });
       const store = await startedStore();
@@ -1414,6 +1436,17 @@ describe("gestures", () => {
       store.placedShortcuts().map((entry) => [entry.shortcut.target.app, `${entry.cell.column},${entry.cell.row}`]),
     );
   }
+
+  it("an internal app's shortcut is not drawn until the app is an ordinary one again", async () => {
+    // A framed UI sketch's app is internal while the sketch is up, and keeps the shortcut it was given when it first
+    // registered.
+    api.apps = [appRecord("docs"), appRecord("notes", { internal: true })];
+    const store = await shortcutStore();
+    expect(cellsByApp(store)).toEqual({ docs: "0,0" });
+
+    socket.deliver().onAppsUpdated([appRecord("docs"), appRecord("notes")]);
+    expect(cellsByApp(store)).toEqual({ docs: "0,0", notes: "1,0" });
+  });
 
   it("a shortcut drag lifts the icon out of its own cell and lands it in the cell under the pointer", async () => {
     const store = await shortcutStore();
@@ -2011,6 +2044,28 @@ describe("embedder messages", () => {
     expect(notices()).toEqual([SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE]);
   });
 
+  it("keeps where the chrome last said each of its controls is, redrawing only when that changes", () => {
+    let redraws = 0;
+    const store = makeStore(() => void (redraws += 1));
+    const before = redraws;
+    const box = { left: 1180, top: -36, width: 72, height: 28 };
+
+    expect(store.getChromeAnchorBox("share")).toBeUndefined();
+    store.noteChromeAnchorBox("share", box);
+    expect(store.getChromeAnchorBox("share")).toEqual(box);
+    expect(redraws).toBe(before + 1);
+    // The same box again, as the tour's every follow tick brings it, draws nothing new; a moved one does.
+    store.noteChromeAnchorBox("share", { ...box });
+    expect(redraws).toBe(before + 1);
+    store.noteChromeAnchorBox("share", { ...box, left: 1100 });
+    expect(redraws).toBe(before + 2);
+    // A control the chrome does not show is kept as none, apart from one it has not said anything of.
+    store.noteChromeAnchorBox("help", null);
+    expect(store.getChromeAnchorBox("help")).toBeNull();
+    expect(store.getChromeAnchorBox("settings")).toBeUndefined();
+    expect(redraws).toBe(before + 3);
+  });
+
   it("relays no chrome message of a type no app registered for", async () => {
     const store = await startedStore();
     socket.deliver().onAppsUpdated([appRecord("docs"), HANDLING_APP]);
@@ -2036,9 +2091,8 @@ describe("embedder messages", () => {
   });
 });
 
-describe("a page the shell asks for by a message's type, and places", () => {
+describe("a page the shell asks for by a message's type", () => {
   const SHOW_TYPE = "onboarding:show-checklist";
-  const LEFT_COLUMN = { x: 0, y: 0, width: 0.3, height: 0.85 };
   /** An app that shows a page for the message, as its manifest's ``[[message_handlers]]`` declares. */
   const SHOWING_APP = appRecord("notes", { message_handlers: [{ type: SHOW_TYPE, path: null, show: "/" }] });
 
@@ -2048,122 +2102,597 @@ describe("a page the shell asks for by a message's type, and places", () => {
     return startedStore();
   }
 
-  it("relays the message as the shell's own and puts the window that shows the page at the frame, on top", async () => {
+  it("relays the message as the shell's own and leaves the window it shows where the shell puts it", async () => {
     const store = await storeWithShowingApp();
     api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
-    const before = placementOf(store.getState().layout, "win-1");
+    const layoutBefore = store.getState().layout;
 
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
+    await store.showRegisteredPage(SHOW_TYPE);
 
     expect(api.relayedMessages).toEqual([
       { type: SHOW_TYPE, clientId: CLIENT, payload: {}, sender: "system_interface" },
     ]);
-    expect(placementOf(store.getState().layout, "win-2")).toEqual({
-      window_id: "win-2",
-      frame: LEFT_COLUMN,
-      state: "NORMAL",
-      is_minimized: false,
-      is_detached: false,
-    });
-    expect(activeFocusedWindowId(store.getState())).toBe("win-2");
-    // No other window is moved or resized for it.
-    expect(placementOf(store.getState().layout, "win-1")).toEqual(before);
-    // The frame is saved over the layout the shell holds after its show.
-    await store.flushPendingSave();
-    expect(placementOf(api.layoutOf("home", CLIENT), "win-2").frame).toEqual(LEFT_COLUMN);
-    expect(isLayoutDirty(store.getState())).toBe(false);
-  });
-
-  it("places a window the show opened that this window had not heard of yet, after reading the desktops again", async () => {
-    const store = await storeWithShowingApp();
-    api.desktops = [
-      desktopRecord("home", {
-        windows: [
-          windowRecord("win-1", "docs", "/a"),
-          windowRecord("win-2", "notes", "/b"),
-          windowRecord("win-7", "notes", "/"),
-        ],
-      }),
-      desktopRecord("work"),
-    ];
-    api.writeLayout("home", CLIENT, {
-      updated_at: null,
-      placements: [placementRecord("win-1"), placementRecord("win-7")],
-    });
-    api.relayDeliveries = [{ app: "notes", window_id: "win-7", has_no_desktop_window: false }];
-
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-
-    expect(placementOf(store.getState().layout, "win-7").frame).toEqual(LEFT_COLUMN);
-    expect(activeFocusedWindowId(store.getState())).toBe("win-7");
-  });
-
-  it("places the window over the shell's layout even when the show's broadcast starts a read of its own meanwhile", async () => {
-    const store = await storeWithShowingApp();
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
-    // The show wrote the window's placement: the stored layout moved under this window.
-    api.writeLayout("home", CLIENT, {
-      updated_at: null,
-      placements: [placementRecord("win-1"), placementRecord("win-2")],
-    });
-    const answerReads = api.holdReads();
-
-    const shown = store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-    await settle();
-    // The broadcast of the show's own write lands while the read is out, and starts another.
-    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-0000000000000000" });
-    answerReads();
-    await shown;
-    await settle();
-
-    expect(placementOf(store.getState().layout, "win-2").frame).toEqual(LEFT_COLUMN);
-    await store.flushPendingSave();
-    expect(placementOf(api.layoutOf("home", CLIENT), "win-2").frame).toEqual(LEFT_COLUMN);
-    expect(isLayoutDirty(store.getState())).toBe(false);
-  });
-
-  it("leaves a window the show found on another desktop as it is placed there", async () => {
-    const store = await storeWithShowingApp();
-    api.desktops = [
-      desktopRecord("home", { windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-2", "notes", "/b")] }),
-      desktopRecord("work", { windows: [windowRecord("win-8", "notes", "/")] }),
-    ];
-    api.relayDeliveries = [{ app: "notes", window_id: "win-8", has_no_desktop_window: false }];
-    const layoutBefore = store.getState().layout.placements;
-
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-
-    expect(store.getState().layout.placements).toEqual(layoutBefore);
+    expect(store.getState().layout).toEqual(layoutBefore);
+    expect(notices()).toEqual([]);
   });
 
   it("does nothing when no app registered the type, and from a solo shell", async () => {
     const store = await startedStore();
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
+    await store.showRegisteredPage(SHOW_TYPE);
     expect(api.relayedMessages).toEqual([]);
     expect(notices()).toEqual([]);
 
     api.apps = [appRecord("docs"), SHOWING_APP];
     const solo = makeStore(() => undefined, { soloWindowId: "win-1" });
     await solo.start(NO_LINK);
-    await solo.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
+    await solo.showRegisteredPage(SHOW_TYPE);
     expect(api.relayedMessages).toEqual([]);
   });
 
-  it("places nothing when the relay is refused, and for an app that took the message at a route", async () => {
+  it("logs a relay that fails and tells the user nothing: nobody asked for the page by hand", async () => {
     const store = await storeWithShowingApp();
-    const layoutBefore = store.getState().layout.placements;
-    api.relayDeliveries = [{ app: "notes", window_id: null, has_no_desktop_window: false }];
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-    expect(store.getState().layout.placements).toEqual(layoutBefore);
-
-    // Nobody asked for the page by hand, so a relay that fails is logged and the user is told nothing.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     api.refusal = "notes did not take it: could not be reached";
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-    expect(store.getState().layout.placements).toEqual(layoutBefore);
+
+    await store.showRegisteredPage(SHOW_TYPE);
+
     expect(notices()).toEqual([]);
     expect(warn).toHaveBeenCalledWith(`[si] could not show the page registered for ${SHOW_TYPE}`, expect.any(Error));
     warn.mockRestore();
+  });
+});
+
+describe("a window whose app declares where its windows first show", () => {
+  const CORNER_PANEL: WindowSettings = {
+    ...STANDARD_WINDOW_SETTINGS,
+    opens_at: "bottom_left",
+    open_width: 260,
+    open_height: 220,
+  };
+  /** The backdrop every store here is measured at (``makeStore``). */
+  const BACKDROP = { width: 1000, height: 800 };
+
+  beforeEach(() => {
+    api.apps = [appRecord("docs"), appRecord("notes"), appRecord("checklist", { window: CORNER_PANEL })];
+  });
+
+  /** Another client opened the checklist on the home desktop: the desktop gains the window, and this client's layout
+   *  file does not move. */
+  function deliverChecklistOpenedElsewhere(): void {
+    const [home, ...rest] = api.desktops;
+    api.desktops = [{ ...home, windows: [...home.windows, windowRecord("win-3", "checklist", "/")] }, ...rest];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+  }
+
+  it("opens there at once, where the shell places it", async () => {
+    const store = await startedStore();
+    // The layout read after the open is held, so what the window draws at once is seen before it lands.
+    const answerLayout = api.holdLayoutReads();
+    const windowId = await store.openWindowAt("checklist", "/", "new");
+    const atOnce = last(activePlacements(store.getState()));
+    answerLayout();
+    await settle();
+
+    const expected = { window_id: windowId, frame: openFrame(CORNER_PANEL, BACKDROP, 1), is_minimized: false };
+    expect(atOnce).toMatchObject(expected);
+    expect(last(activePlacements(store.getState()))).toMatchObject(expected);
+    expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject(expected);
+  });
+
+  it("stays in its corner at its page's height when it is a compact panel fitted to its page, its open frame saved", async () => {
+    const fittedPanel: WindowSettings = {
+      ...CORNER_PANEL,
+      title_bar: "compact",
+      can_maximize: false,
+      fits_content_height: true,
+    };
+    api.apps = [appRecord("docs"), appRecord("notes"), appRecord("checklist", { window: fittedPanel })];
+    const store = await startedStore();
+    const windowId = await store.openWindowAt("checklist", "/", "new");
+    if (windowId === null) throw new Error("the shell did not open the checklist");
+    await settle();
+    const corner = openFrame(fittedPanel, BACKDROP, 1);
+    const cornerBottom = BACKDROP.height - OPEN_CORNER_INSET_PX;
+
+    store.noteWindowChromeHeight(windowId, 30);
+    store.noteContentHeight(windowId, 250, 240);
+
+    const drawn = store.windowRect(windowId);
+    expect(drawn.x).toBeCloseTo(OPEN_CORNER_INSET_PX);
+    expect(drawn.width).toBeCloseTo(CORNER_PANEL.open_width ?? 0);
+    expect(drawn.height).toBeCloseTo(250 + 30);
+    expect(drawn.y + drawn.height).toBeCloseTo(cornerBottom);
+    expect(placementOf(store.getState().layout, windowId).frame).toEqual(corner);
+    expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject({ window_id: windowId, frame: corner });
+  });
+
+  it("reads there while this client has never placed it, restores there, and is saved there", async () => {
+    const store = await startedStore();
+    deliverChecklistOpenedElsewhere();
+
+    const corner = openFrame(CORNER_PANEL, BACKDROP, 1);
+    expect(placementOf(store.getState().layout, "win-3")).toEqual({
+      window_id: "win-3",
+      frame: corner,
+      state: "NORMAL",
+      is_minimized: true,
+      is_detached: false,
+    });
+    expect(isLayoutDirty(store.getState())).toBe(false);
+
+    store.restoreWindow("win-3");
+    await store.flushPendingSave();
+    expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject({
+      window_id: "win-3",
+      frame: corner,
+      is_minimized: false,
+    });
+  });
+
+  it("is no longer counted once closed elsewhere, so the next open cascades where the shell puts it", async () => {
+    const store = await startedStore();
+    deliverChecklistOpenedElsewhere();
+    // Closed by another client before this one saved: its layout file never held the window, so only the desktop
+    // moves.
+    const [home, ...rest] = api.desktops;
+    api.desktops = [{ ...home, windows: home.windows.filter((window) => window.id !== "win-3") }, ...rest];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+
+    const answerLayout = api.holdLayoutReads();
+    const windowId = await store.openWindowAt("docs", "/new", "new");
+    const atOnce = last(activePlacements(store.getState()));
+    answerLayout();
+    await settle();
+
+    const expected = { window_id: windowId, frame: cascadeFrame(1) };
+    expect(atOnce).toMatchObject(expected);
+    expect(last(activePlacements(store.getState()))).toMatchObject(expected);
+  });
+
+  it("waits for the backdrop to be measured, since a size in pixels means nothing without it", async () => {
+    const store = makeUnmeasuredStore();
+    await store.start(NO_LINK);
+    deliverChecklistOpenedElsewhere();
+    expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+
+    store.setBackdropSize({ width: 1200, height: 700 });
+    expect(placementOf(store.getState().layout, "win-3").frame).toEqual(
+      openFrame(CORNER_PANEL, { width: 1200, height: 700 }, 1),
+    );
+  });
+
+  it("is left to the phone, which places nothing", async () => {
+    const store = await startedStore();
+    store.setThemeMetrics(METRICS, { isPhone: true, isTouch: true });
+    deliverChecklistOpenedElsewhere();
+    expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+  });
+
+  it("is left to the desktop by a pulled-out window's shell, whose measured host is no desktop's backdrop", async () => {
+    const solo = makeStore(() => undefined, { soloWindowId: "win-1" });
+    await solo.start(NO_LINK);
+    deliverChecklistOpenedElsewhere();
+    expect(solo.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+  });
+});
+
+describe("a window whose app fits it to its page's height", () => {
+  const COMPACT_FITTED_WINDOW: WindowSettings = {
+    ...STANDARD_WINDOW_SETTINGS,
+    title_bar: "compact",
+    can_maximize: false,
+    fits_content_height: true,
+  };
+  /** The backdrop every store here is measured at (``makeStore``). */
+  const BACKDROP = { width: 1000, height: 800 };
+  const FITTED_WINDOW = { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true };
+  /** How much taller than its content area the page layer measures win-2's chrome as drawn. */
+  const CHROME = 30;
+  const CONTENT_WIDTH = 280;
+  /** Where win-2 stands unless a test places it elsewhere. */
+  const FRAME = { x: 0.1, y: 0.5, width: 0.3, height: 0.4 };
+
+  function writeHomeLayout(frame: Frame): void {
+    api.writeLayout("home", CLIENT, {
+      updated_at: null,
+      placements: [placementRecord("win-2", { frame }), placementRecord("win-1")],
+    });
+  }
+
+  /** A started store over the home desktop: docs in win-1 with ``docsWindow``'s settings, and notes in win-2 at
+   *  ``frame`` with ``notesWindow``'s. */
+  async function storeWithWindows(
+    frame: Frame = FRAME,
+    notesWindow: WindowSettings = FITTED_WINDOW,
+    docsWindow: WindowSettings = STANDARD_WINDOW_SETTINGS,
+    redraw: () => void = () => undefined,
+  ): Promise<DesktopStore> {
+    api.apps = [appRecord("docs", { window: docsWindow }), appRecord("notes", { window: notesWindow })];
+    writeHomeLayout(frame);
+    return startedStore(redraw);
+  }
+
+  async function storeWithFittedWindow(frame?: Frame, notesWindow?: WindowSettings): Promise<DesktopStore> {
+    const store = await storeWithWindows(frame, notesWindow);
+    store.noteWindowChromeHeight("win-2", CHROME);
+    return store;
+  }
+
+  async function storeFittedTo(
+    contentHeight: number,
+    frame?: Frame,
+    notesWindow?: WindowSettings,
+  ): Promise<DesktopStore> {
+    const store = await storeWithFittedWindow(frame, notesWindow);
+    store.noteContentHeight("win-2", contentHeight, CONTENT_WIDTH);
+    return store;
+  }
+
+  function drawnRect(store: DesktopStore): PixelRect {
+    return store.windowRect("win-2");
+  }
+
+  function drawnBottom(store: DesktopStore): number {
+    const rect = drawnRect(store);
+    return rect.y + rect.height;
+  }
+
+  it("is drawn as tall as its page's content and its chrome, its bottom edge and its width kept", async () => {
+    const store = await storeWithFittedWindow();
+    const before = drawnRect(store);
+
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+
+    const after = drawnRect(store);
+    expect(after.height).toBeCloseTo(250 + CHROME);
+    expect(after.y + after.height).toBeCloseTo(before.y + before.height);
+    expect([after.x, after.width]).toEqual([before.x, before.width]);
+  });
+
+  it("is drawn so without being saved: its frame stays as it was, and a save waiting meanwhile lands on time", async () => {
+    const store = await storeWithFittedWindow();
+    const moved = { x: 0.5, y: 0.1, width: 0.4, height: 0.4 };
+    store.setWindowFrame("win-1", moved);
+
+    for (const height of [200, 260, 230]) {
+      store.noteContentHeight("win-2", height, CONTENT_WIDTH);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await settle();
+
+    expect(api.calls.filter((call) => call.startsWith("savePlacements"))).toHaveLength(1);
+    const saved = api.layoutOf("home", CLIENT).placements;
+    expect(saved.find((entry) => entry.window_id === "win-1")?.frame).toEqual(moved);
+    expect(saved.find((entry) => entry.window_id === "win-2")?.frame).toEqual(FRAME);
+    expect(drawnRect(store).height).toBeCloseTo(230 + CHROME);
+  });
+
+  it("redraws nothing when its page says the size it said, or its chrome measures as it did after a redraw", async () => {
+    let redraws = 0;
+    const store = await storeWithWindows(FRAME, FITTED_WINDOW, STANDARD_WINDOW_SETTINGS, () => void (redraws += 1));
+    store.noteWindowChromeHeight("win-2", CHROME);
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    redraws = 0;
+
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    store.noteWindowChromeHeight("win-2", CHROME);
+    expect(redraws).toBe(0);
+
+    store.noteWindowChromeHeight("win-2", CHROME + 2);
+    store.noteContentHeight("win-2", 260, CONTENT_WIDTH);
+    expect(redraws).toBe(2);
+  });
+
+  it("is drawn at its frame's height until the page layer has measured its chrome", async () => {
+    const store = await storeWithWindows();
+    const before = drawnRect(store);
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    expect(drawnRect(store)).toEqual(before);
+
+    store.noteWindowChromeHeight("win-2", 40);
+
+    expect(drawnRect(store).height).toBeCloseTo(250 + 40);
+  });
+
+  it("is never drawn below the minimum window height, nor above the backdrop's top", async () => {
+    const store = await storeWithFittedWindow({ x: 0.1, y: 0.1, width: 0.3, height: 0.4 });
+
+    store.noteContentHeight("win-2", 10, CONTENT_WIDTH);
+    expect(drawnRect(store).height).toBeCloseTo(METRICS.windowMinHeight);
+
+    store.noteContentHeight("win-2", 5000, CONTENT_WIDTH);
+    expect(drawnRect(store)).toMatchObject({ y: 0, height: BACKDROP.height });
+  });
+
+  it("goes down to the compact minimum height under the compact title bar", async () => {
+    const store = await storeFittedTo(10, { x: 0.1, y: 0.1, width: 0.3, height: 0.4 }, COMPACT_FITTED_WINDOW);
+    expect(drawnRect(store).height).toBeCloseTo(METRICS.compactWindowMinHeight);
+  });
+
+  it("leaves a window whose app does not ask for it, the compact one too, as it is", async () => {
+    const store = await storeWithWindows(FRAME, FITTED_WINDOW, {
+      ...COMPACT_FITTED_WINDOW,
+      fits_content_height: false,
+    });
+    const before = store.windowRect("win-1");
+
+    store.noteWindowChromeHeight("win-1", CHROME);
+    store.noteContentHeight("win-1", 150, CONTENT_WIDTH);
+
+    expect(store.windowRect("win-1")).toEqual(before);
+  });
+
+  it.each(["MAXIMIZED", "SNAPPED_LEFT"] as const)(
+    "is drawn as tall as the backdrop when %s, whatever its page's height",
+    async (state) => {
+      const store = await storeFittedTo(250);
+      store.setWindowState("win-2", state);
+      expect(drawnRect(store).height).toBeCloseTo(BACKDROP.height);
+    },
+  );
+
+  it("keeps the height a resize that un-snaps it starts from, its width alone changed, until its content changes", async () => {
+    const store = await storeFittedTo(250);
+    store.setWindowState("win-2", "SNAPPED_LEFT");
+    const snapped = drawnRect(store);
+
+    store.beginWindowResize("win-2", "e");
+    store.endWindowResize({ x: 100, y: 0 });
+
+    expect(drawnRect(store)).toEqual({ ...snapped, width: snapped.width + 100 });
+    store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
+    expect(drawnRect(store)).toMatchObject({ y: BACKDROP.height - (300 + CHROME), height: 300 + CHROME });
+  });
+
+  it.each<[string, (store: DesktopStore) => Promise<void>, (store: DesktopStore) => Promise<void>]>([
+    ["minimized", async (store) => store.minimizeWindow("win-2"), async (store) => store.restoreWindow("win-2")],
+    ["maximized", async (store) => store.toggleMaximized("win-2"), async (store) => store.toggleMaximized("win-2")],
+    [
+      "pulled out",
+      async (store) => {
+        store.setCanPopOut(true);
+        await store.detachWindow("win-2");
+      },
+      (store) => store.reattachWindow("win-2", null),
+    ],
+    ["on a desktop not shown", (store) => store.switchDesktop("work"), (store) => store.switchDesktop("home")],
+  ])("is drawn at the height its page said while it was %s, once it is back", async (_, away, back) => {
+    const store = await storeWithFittedWindow();
+    const bottom = drawnBottom(store);
+    await away(store);
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+
+    await back(store);
+
+    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(bottom);
+  });
+
+  it("is drawn at its page's height when brought back from its own window at a frame of another height", async () => {
+    const store = await storeFittedTo(250);
+    store.setCanPopOut(true);
+    await store.detachWindow("win-2");
+
+    // The chrome's own window was made taller while out, and dropped back onto the desktop at that size.
+    await store.reattachWindow("win-2", { x: 0.1, y: 0.2, width: 0.3, height: 0.6 });
+
+    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(0.8 * BACKDROP.height);
+  });
+
+  it("keeps its height in pixels when the backdrop changes size, its bottom edge where the frame has it", async () => {
+    const store = await storeFittedTo(370);
+
+    store.setBackdropSize({ width: 1000, height: 600 });
+    expect(drawnRect(store).height).toBeCloseTo(370 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(0.9 * 600);
+
+    store.setBackdropSize({ width: 1000, height: 1000 });
+    expect(drawnRect(store).height).toBeCloseTo(370 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(0.9 * 1000);
+  });
+
+  it("follows its chrome's height when a theme draws the chrome at another height, its bottom edge kept", async () => {
+    const store = await storeFittedTo(250);
+    const bottom = drawnBottom(store);
+
+    store.noteWindowChromeHeight("win-2", 20);
+
+    expect(drawnRect(store).height).toBeCloseTo(250 + 20);
+    expect(drawnBottom(store)).toBeCloseTo(bottom);
+  });
+
+  it("is drawn where a move of it has it until the move ends, then at the height its page said meanwhile", async () => {
+    const store = await storeFittedTo(250);
+    const start = drawnRect(store);
+    store.beginWindowMove("win-2", { x: 200, y: 500 });
+    store.updateWindowMove({ x: 240, y: 480 });
+    store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
+    expect(drawnRect(store)).toEqual({ ...start, x: start.x + 40, y: start.y - 20 });
+
+    store.endWindowMove({ x: 240, y: 480 });
+
+    expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(start.y - 20 + start.height);
+  });
+
+  /** The shell writes win-2 at ``frame`` into this client's layout and announces it, as an agent's op or another
+   *  window of this client saving does; the store reads the layout anew. */
+  async function layoutFromShell(frame: Frame): Promise<void> {
+    writeHomeLayout(frame);
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
+    await settle();
+  }
+
+  it("is drawn at its page's height over a frame a layout read from the shell gives it, that frame's bottom kept", async () => {
+    const store = await storeFittedTo(250);
+
+    await layoutFromShell({ x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
+
+    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(0.8 * BACKDROP.height);
+  });
+
+  async function storeWithHeightSetByHand(
+    delta: { x: number; y: number },
+    notesWindow?: WindowSettings,
+  ): Promise<DesktopStore> {
+    const store = await storeFittedTo(250, { x: 0.1, y: 0.4, width: 0.5, height: 0.4 }, notesWindow);
+    store.beginWindowResize("win-2", "se");
+    store.endWindowResize(delta);
+    return store;
+  }
+
+  it.each<[string, number]>([
+    ["taller", 120],
+    ["shorter", -100],
+  ])("keeps the height a person resizes it to, %s than its page's content, and the width", async (_, dy) => {
+    const store = await storeWithHeightSetByHand({ x: -60, y: dy }, COMPACT_FITTED_WINDOW);
+
+    const after = drawnRect(store);
+    expect(after.width).toBeCloseTo(0.5 * BACKDROP.width - 60);
+    expect(after.height).toBeCloseTo(250 + CHROME + dy);
+  });
+
+  it("keeps a height a person set when the window is moved, the backdrop changes size, its chrome changes, or its width alone is resized", async () => {
+    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
+    const frameHeight = placementOf(store.getState().layout, "win-2").frame.height;
+
+    store.beginWindowMove("win-2", { x: 200, y: 400 });
+    store.endWindowMove({ x: 240, y: 380 });
+    store.setBackdropSize({ width: 1000, height: 600 });
+    store.noteWindowChromeHeight("win-2", 20);
+    store.beginWindowResize("win-2", "e");
+    store.endWindowResize({ x: -80, y: 0 });
+
+    expect(placementOf(store.getState().layout, "win-2").frame.height).toBeCloseTo(frameHeight);
+    expect(drawnRect(store).height).toBeCloseTo(frameHeight * 600);
+  });
+
+  it.each<[string, () => Promise<DesktopStore>, number]>([
+    ["its page's height", () => storeFittedTo(250), 250 + CHROME],
+    ["a height a person set", () => storeWithHeightSetByHand({ x: 0, y: 120 }), 250 + CHROME + 120],
+  ])(
+    "is carried at %s when a drag un-snaps it, and lands where the drag drops it",
+    async (_, storeDrawnAt, height) => {
+      const store = await storeDrawnAt();
+      store.setWindowState("win-2", "MAXIMIZED");
+      store.beginWindowMove("win-2", { x: 500, y: 18 });
+      store.updateWindowMove({ x: 500, y: 300 });
+      const carried = drawnRect(store);
+      expect(carried.height).toBeCloseTo(height);
+
+      store.endWindowMove({ x: 500, y: 300 });
+
+      const dropped = drawnRect(store);
+      for (const side of ["x", "y", "width", "height"] as const) expect(dropped[side]).toBeCloseTo(carried[side]);
+    },
+  );
+
+  it("is drawn as a frame a layout read from the shell gives it once a person has set its height", async () => {
+    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
+    await store.flushPendingSave();
+
+    await layoutFromShell({ x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
+
+    expect(drawnRect(store)).toMatchObject({ y: 0.3 * BACKDROP.height, height: 0.5 * BACKDROP.height });
+  });
+
+  it("keeps a height a person set while its page says the same height, or a new one as its content rewraps", async () => {
+    const store = await storeWithHeightSetByHand({ x: -60, y: 120 });
+    const setByHand = drawnRect(store);
+
+    // The page greeted again, then its content rewrapped at the narrower width the resize gave it: the
+    // measurement can land after the resize has ended.
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    store.noteContentHeight("win-2", 290, CONTENT_WIDTH - 60);
+
+    expect(drawnRect(store)).toEqual(setByHand);
+  });
+
+  it("is drawn at its page's height again once the content changes: a new height at the width the page last measured", async () => {
+    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
+    const bottom = drawnBottom(store);
+
+    store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
+
+    expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(bottom);
+  });
+
+  it("keeps a height a person set before its page said one, until the content changes", async () => {
+    const store = await storeWithFittedWindow({ x: 0.1, y: 0.4, width: 0.5, height: 0.4 });
+    store.beginWindowResize("win-2", "s");
+    store.endWindowResize({ x: 0, y: 80 });
+    const setByHand = drawnRect(store);
+
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    expect(drawnRect(store)).toEqual(setByHand);
+
+    store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
+    expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
+  });
+
+  it("takes the height its page said while its width alone was being resized, as the resize ends", async () => {
+    const store = await storeFittedTo(250, { x: 0.1, y: 0.5, width: 0.5, height: 0.4 });
+
+    store.beginWindowResize("win-2", "e");
+    store.updateWindowResize({ x: -120, y: 0 });
+    // Narrower, its labels wrap: the page says the taller height once, mid-gesture.
+    store.noteContentHeight("win-2", 290, CONTENT_WIDTH - 120);
+    store.endWindowResize({ x: -120, y: 0 });
+
+    expect(drawnRect(store).height).toBeCloseTo(290 + CHROME);
+  });
+
+  it("keeps a height picked from the size menu as a resize's, until its page's content changes", async () => {
+    const store = await storeFittedTo(250);
+    store.setWindowFrame("win-2", { x: 0, y: 0.5, width: 0.5, height: 0.5 });
+    const picked = drawnRect(store);
+    expect(picked.height).toBeCloseTo(0.5 * BACKDROP.height);
+
+    store.beginWindowMove("win-2", { x: 100, y: 500 });
+    store.endWindowMove({ x: 140, y: 480 });
+    const moved = drawnRect(store);
+    expect(moved.height).toBeCloseTo(picked.height);
+
+    store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
+    expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(moved.y + moved.height);
+  });
+
+  /** Close win-2, here or by the shell's word from elsewhere, then have a window by that id back: restored, and
+   *  drawn, its chrome measured, before its page has said anything. */
+  async function closeAndBringBack(store: DesktopStore, closedWhere: "here" | "elsewhere"): Promise<void> {
+    const desktops = [...store.getState().desktops];
+    if (closedWhere === "here") await store.closeWindow("win-2");
+    else socket.deliver().onDesktopsUpdated(desktops.map((desktop) => ({ ...desktop, windows: [] })));
+    socket.deliver().onDesktopsUpdated(desktops);
+    store.restoreWindow("win-2");
+    store.noteWindowChromeHeight("win-2", CHROME);
+  }
+
+  it.each(["here", "elsewhere"] as const)(
+    "forgets what its page said when the window is closed %s",
+    async (closedWhere) => {
+      const store = await storeFittedTo(250);
+
+      // The window by that id stands at its frame until its own page says a height.
+      await closeAndBringBack(store, closedWhere);
+
+      const frame = placementOf(store.getState().layout, "win-2").frame;
+      expect(drawnRect(store).height).toBeCloseTo(frame.height * BACKDROP.height);
+    },
+  );
+
+  it("forgets a height a person set when the window is closed", async () => {
+    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
+
+    await closeAndBringBack(store, "here");
+    // The first height a page says to a window by that id fits it, as a window that was never resized.
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+
+    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
   });
 });
 
@@ -3324,10 +3853,7 @@ describe("the phone layout", () => {
       }),
     ];
     api.clients = [clientRecord(CLIENT, { active_desktop: "home", shown_history: ["win-1"] })];
-    let answerLayout: () => void = () => undefined;
-    api.layoutReadGate = new Promise((resolve) => {
-      answerLayout = resolve;
-    });
+    const answerLayout = api.holdLayoutReads();
     const store = makeStore();
     store.setThemeMetrics(METRICS, PHONE);
     const starting = store.start(NO_LINK);
@@ -4039,16 +4565,7 @@ describe("the backdrop size report (the multiplayer spec, section 8.3)", () => {
   });
 
   it("reports the backdrop measured after the arrival as soon as it is", async () => {
-    const store = new DesktopStore({
-      clientId: CLIENT,
-      api,
-      socket,
-      metrics: METRICS,
-      modes: MODES,
-      redraw: () => undefined,
-      reloadInterface: () => undefined,
-    });
-    stores.push(store);
+    const store = makeUnmeasuredStore();
     await store.start(NO_LINK);
     expect(reports()).toEqual([]);
     store.setBackdropSize({ width: 1200, height: 700 });
@@ -4114,6 +4631,27 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     });
     const store = await startedStore();
     socket.deliver().onRosterUpdated([josh, alice]);
+    return store;
+  }
+
+  async function storeViewingAlicesWindow(placement: Placement): Promise<DesktopStore> {
+    const withWindow = desktopRecord("alice", {
+      owner: "user:user-alice-0001",
+      windows: [windowRecord("win-a", "docs", "/a")],
+    });
+    api.desktops = [...api.desktops, withWindow];
+    setOwnIdentityForTesting({
+      owner: true,
+      user_id: "user-josh-0001",
+      email: "josh@example.com",
+      participant: VIEWER,
+    });
+    api.ownerLayoutClientId = "alice-laptop";
+    api.ownerViewport = { width: 2000, height: 1600 };
+    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
+    const store = await startedStore();
+    socket.deliver().onRosterUpdated([josh, alice]);
+    await store.switchDesktop("alice");
     return store;
   }
 
@@ -4228,27 +4766,11 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
   });
 
   it("draws a viewed desktop's fullscreen window at the whole letterbox, never over the viewer's taskbar", async () => {
-    const withWindow = desktopRecord("alice", {
-      owner: "user:user-alice-0001",
-      windows: [windowRecord("win-a", "docs", "/a")],
-    });
-    api.desktops = [...api.desktops, withWindow];
-    setOwnIdentityForTesting({
-      owner: true,
-      user_id: "user-josh-0001",
-      email: "josh@example.com",
-      participant: VIEWER,
-    });
-    api.ownerLayoutClientId = "alice-laptop";
-    api.ownerViewport = { width: 2000, height: 1600 };
     const placement = placementRecord("win-a", { state: "FULLSCREEN" });
-    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
-    const store = await startedStore();
-    socket.deliver().onRosterUpdated([josh, alice]);
+    const store = await storeViewingAlicesWindow(placement);
 
     // The letterbox is Alice's backdrop alone: her fullscreen window fills it, with no taskbar band below, and
     // the viewer's own backdrop keeps clipping so the taskbar keeps "Stop viewing".
-    await store.switchDesktop("alice");
     expect(store.renderedRect(placement)).toEqual({ x: 0, y: 0, width: 2000, height: 1600 });
     expect(store.windowRect("win-a")).toEqual({ x: 0, y: 0, width: 2000, height: 1600 });
     expect(store.isFullscreenShown()).toBe(false);
@@ -4268,29 +4790,49 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
   });
 
   it("draws a viewed desktop's compact window at the size its owner has it, below the standard minimum", async () => {
-    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
-    const withWindow = desktopRecord("alice", {
-      owner: "user:user-alice-0001",
-      windows: [windowRecord("win-a", "docs", "/a")],
-    });
-    api.desktops = [...api.desktops, withWindow];
-    setOwnIdentityForTesting({
-      owner: true,
-      user_id: "user-josh-0001",
-      email: "josh@example.com",
-      participant: VIEWER,
-    });
-    api.ownerLayoutClientId = "alice-laptop";
-    api.ownerViewport = { width: 2000, height: 1600 };
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } }),
+      appRecord("notes"),
+    ];
     const placement = placementRecord("win-a", { frame: { x: 0.1, y: 0.1, width: 0.1, height: 0.075 } });
-    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
-    const store = await startedStore();
-    socket.deliver().onRosterUpdated([josh, alice]);
 
-    await store.switchDesktop("alice");
+    const store = await storeViewingAlicesWindow(placement);
 
     expect(store.renderedRect(placement)).toMatchObject({ width: 200, height: 120 });
     expect(store.windowRect("win-a")).toMatchObject({ width: 200, height: 120 });
+  });
+
+  it("places none of a viewed desktop's windows whose app declares where they first show", async () => {
+    api.apps = [
+      ...api.apps,
+      appRecord("checklist", { window: { ...STANDARD_WINDOW_SETTINGS, opens_at: "bottom_left" } }),
+    ];
+    const store = await viewerStore();
+    await store.switchDesktop("alice");
+
+    api.desktops = api.desktops.map((desktop) =>
+      desktop.id === "alice" ? { ...desktop, windows: [windowRecord("win-c", "checklist", "/")] } : desktop,
+    );
+    socket.deliver().onDesktopsUpdated(api.desktops);
+
+    expect(store.viewedDesktop()?.id).toBe("alice");
+    expect(store.getState().layout.placements).toEqual([]);
+  });
+
+  it("draws a viewed desktop's window whose app fits it to its page as tall as its page's content, in its owner's pixels", async () => {
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true } }),
+      appRecord("notes"),
+    ];
+    const store = await storeViewingAlicesWindow(
+      placementRecord("win-a", { frame: { x: 0.1, y: 0.5, width: 0.2, height: 0.4 } }),
+    );
+
+    store.noteWindowChromeHeight("win-a", 30);
+    store.noteContentHeight("win-a", 250, 380);
+
+    expect(store.windowRect("win-a")).toEqual({ x: 200, y: 1440 - 280, width: 400, height: 280 });
+    expect(api.calls.some((call) => call.startsWith("savePlacements:alice"))).toBe(false);
   });
 
   it("never views on the phone: a window shrunk to phone width while viewing lands on the way back", async () => {

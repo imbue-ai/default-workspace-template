@@ -1,0 +1,1 @@
+`AGENTS.md` tells an agent to look for an open ticket about a problem before filing one, and to add a note to it instead when one exists. Several agents that each found the same failing test filed it again, leaving four tickets for one defect.

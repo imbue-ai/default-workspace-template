@@ -38,9 +38,12 @@ The shapes:
   a wrapper, the inner service registers ``--internal`` -- only the frame is an
   app to open, so one preview adds one app to the launcher and the window list
   rather than two -- and the frame registers ``--preview-title`` as its display
-  name, so it reads as the app it previews rather than as its service name.
-  ``--preview-kind mock`` labels the frame a UI sketch rather than a proposed
-  change, and ``--preview-note`` adds a line under its banner.
+  name, prefixed by what kind of preview it is ("Preview · Inbox").
+  ``--preview-kind mock`` makes the frame a UI sketch ("UI Preview · Inbox")
+  rather than a proposed change and registers the frame internal too, so a
+  sketch adds no app to the launcher or any share surface and is opened only by
+  name. The frame's answer buttons act on the chat that ran ``up``
+  (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``); run outside a chat, it has none.
   Registered names become hostname labels, so they must be DNS-safe: lowercase
   letters/digits with single hyphens (e.g. ``preview-1``, not ``preview_1``),
   not ``localhost``, and not starting with ``host-`` or ``agent-``. ``down``
@@ -49,7 +52,9 @@ The shapes:
   workspace never reads.
 - **Frame only** (``frame``, called by ``build-app``'s ``mock_frame.py``). The
   same labeled frame around a service something else already runs -- a new app's
-  live program while it is still a mock -- with a banner kind and note.
+  live program while it is still a mock -- with a kind of its own, and the chat
+  its answer buttons act on; a sketch's frame is internal, as
+  ``--preview-kind mock``'s is.
   Nothing else is booted or registered, and ``down`` removes only the frame.
 
 The service must read its port (and, when relevant, its data dir) from the
@@ -64,14 +69,24 @@ Usage:
         [--env NAME=VALUE ...] [--unset-env NAME ...] [--copy KEY=SOURCE ...] \\
         [--health-path /path] [--service-name <name>] \\
         [--preview-service-name <name> --preview-title <label> [--inner-path /path] \\
-         [--preview-kind change|mock] [--preview-note <line>]] \\
+         [--preview-kind change|mock]] \\
         [--project system/<kind>/<package>] [--repo-root PATH] -- <launch argv...>
     uv run --no-sync serve_isolated_instance.py refresh --name <slug> [--repo-root PATH]
+    uv run --no-sync serve_isolated_instance.py rebuilding --name <slug> [--repo-root PATH]
+    uv run --no-sync serve_isolated_instance.py rebuilt --name <slug> [--repo-root PATH]
     uv run --no-sync serve_isolated_instance.py down --name <slug> [--close-windows] [--repo-root PATH]
 
 ``refresh`` re-boots the inner server (only) on its existing port so a rebuild or
 edit is picked up in place -- the port, the wrapper frame, the service
 registrations, and the user's window all stay put.
+
+``rebuilding`` records that the agent is changing what a frame shows in answer to
+the user's feedback, as the chat it runs in (``MINDS_CHAT_ID``, else
+``MNGR_AGENT_ID``): the frame's window stays up, showing a loading animation
+and "Rebuilding based on your feedback" in place of the framed page and its
+answers, or that the rebuild stopped once that chat goes idle first. ``refresh``
+leaves it showing, so the agent can check the rebuilt instance on its own port
+first; ``rebuilt`` ends it, and the frame loads the framed page again in place.
 
 ``down`` refuses while a window on the user's desktops still shows one of the
 instance's services, since the teardown would leave it on a dead server;
@@ -103,8 +118,9 @@ Exit codes:
        shows the instance (without ``--close-windows``, or one could not be
        closed; nothing is torn down), or a recorded process survived SIGKILL (its
        state dir is kept so it stays findable); or, for ``up --service-name``,
-       ``--repo-root`` is a git worktree (refused before anything boots); or a bad
-       argument / unreadable state file.
+       ``--repo-root`` is a git worktree (refused before anything boots); or, for
+       ``rebuilding``, the instance has no frame; or a bad argument / unreadable
+       state file.
 """
 
 from __future__ import annotations
@@ -131,6 +147,7 @@ from urllib.parse import quote
 from app_registration import forward_port
 from disk_headroom.space import read_disk_space
 from workspace_bare_scripts import run_in_background, venv_links
+from workspace_layout.agent_identity import chat_id_from_environment
 from workspace_layout.cli import OP_TIMEOUT_SECONDS, READ_TIMEOUT_SECONDS
 from workspace_layout.errors import ShellUnreachableError
 from workspace_layout.shell_url import DESKTOPS_ROUTE, shell_base_url
@@ -141,7 +158,13 @@ from workspace_layout.transport import (
     refusal_detail,
 )
 
-from agents_shared.preview_wrapper_server import FrameKind
+from agents_shared.preview_frame import (
+    REBUILDING_MARKER_FILENAME,
+    FrameKind,
+    RebuildingMarker,
+    frame_window_title,
+    write_rebuilding_marker,
+)
 
 # State (detached pids, ports, registered service names) lives under the caller's
 # ``data/`` so it is gitignored and survives between the separate ``up`` and
@@ -183,8 +206,8 @@ FAILED_LOG_SUFFIX = "-failed.log"
 # verb would not be runnable.
 _SELF_HINT = ".agents/shared/scripts/agents_shared/serve_isolated_instance.py"
 
-# The wrapper server ships beside this module and imports only the standard library, so it
-# runs by its path under whichever interpreter runs this one.
+# The wrapper server ships beside this module and runs by its path under the interpreter
+# that runs this one, the root venv's.
 # own-process: server -- the preview wrapper is the server an isolated instance runs behind
 WRAPPER_SCRIPT = Path(__file__).resolve().with_name("preview_wrapper_server.py")
 
@@ -1109,17 +1132,25 @@ def _unwind_failed_boot(
     shutil.rmtree(_state_dir(repo_root, name), ignore_errors=True)
 
 
+def rebuilding_marker_path(repo_root: Path, name: str) -> Path:
+    """Where a rebuild of the frame of instance ``name`` is recorded while it is in progress."""
+    return _state_dir(repo_root, name) / REBUILDING_MARKER_FILENAME
+
+
 def _wrapper_args(
     repo_root: Path,
+    name: str,
     inner_service: str,
     title: str,
     inner_path: str,
     kind: FrameKind,
-    note: str | None,
+    chat_id: str | None,
 ) -> list[str]:
-    """The preview wrapper's argv for framing ``inner_service`` (read from ``repo_root``'s app registry) under ``title``,
-    with ``kind``'s banner and ``note``."""
+    """The preview wrapper's argv for framing ``inner_service`` (read from ``repo_root``'s app registry) as ``title``,
+    a frame of ``kind`` whose answers act on ``chat_id`` (none without one), for the instance ``name``."""
     return [
+        "--rebuilding-marker",
+        str(rebuilding_marker_path(repo_root, name)),
         "--apps-file",
         str(forward_port.apps_file(repo_root)),
         "--inner-service",
@@ -1130,7 +1161,7 @@ def _wrapper_args(
         inner_path,
         "--kind",
         kind,
-        *(["--note", note] if note else []),
+        *(["--chat-id", chat_id] if chat_id else []),
     ]
 
 
@@ -1203,7 +1234,7 @@ def up(
     preview_service_name: str | None = None,
     preview_title: str | None = None,
     preview_kind: FrameKind = FrameKind.CHANGE,
-    preview_note: str | None = None,
+    preview_chat_id: str | None = None,
     inner_path: str = "/",
     theming_mode: str | None = None,
     project: str | None = None,
@@ -1225,8 +1256,9 @@ def up(
     the ``main`` port to serve 200. With ``service_name`` it also registers the
     instance as a service (served at its own origin); with the preview names +
     title it additionally boots the labeled wrapper frame, opening the inner
-    service at ``inner_path``, with the banner ``preview_kind`` names and
-    ``preview_note`` under it. ``theming_mode`` is the served app's ``[theming]``
+    service at ``inner_path``, as a frame of ``preview_kind`` whose answers act on
+    ``preview_chat_id``, registered under the window title for ``preview_title``;
+    a UI sketch's wrapper registers internal, as ``frame``'s does. ``theming_mode`` is the served app's ``[theming]``
     mode, recorded on the inner service's row so the workspace themes it as it
     would the app. ``project`` names a standalone project, relative to ``cwd``, that
     ``command`` boots from: its venv is linked before each boot and ``command`` runs
@@ -1256,11 +1288,9 @@ def up(
         # spend its whole budget on the dead wrapper before saying so.
         sys.stderr.write(f"up: --inner-path must start with '/', got {inner_path!r}.\n")
         return 1
-    if not preview_requested and (
-        preview_kind is not FrameKind.CHANGE or preview_note is not None
-    ):
+    if not preview_requested and preview_kind is not FrameKind.CHANGE:
         sys.stderr.write(
-            "up: --preview-kind and --preview-note label a preview frame, which needs "
+            "up: --preview-kind labels a preview frame, which needs "
             "--preview-service-name and --preview-title.\n"
         )
         return 1
@@ -1378,11 +1408,12 @@ def up(
                 wrapper_log_path,
                 _wrapper_args(
                     repo_root,
+                    name,
                     service_name,
                     preview_title,
                     inner_path,
                     preview_kind,
-                    preview_note,
+                    preview_chat_id,
                 ),
                 pids,
                 http=http,
@@ -1395,7 +1426,8 @@ def up(
                 preview_service_name,
                 wrapper_port,
                 "forward_port register (wrapper)",
-                display_name=preview_title,
+                internal=preview_kind is FrameKind.MOCK,
+                display_name=frame_window_title(preview_kind, preview_title),
             )
             services.append(preview_service_name)
 
@@ -1477,6 +1509,39 @@ def up(
 
 # The key under which a frame's state records what it was booted with.
 FRAME_STATE_KEY = "frame"
+# The key under which a frame's state records its wrapper's argv, which a re-frame compares to tell
+# an unchanged frame from a changed one.
+WRAPPER_ARGS_STATE_KEY = "wrapper_args"
+
+
+def _unchanged_live_wrapper_port(
+    previous: dict,
+    ours: Sequence[int],
+    wrapper_args: Sequence[str],
+    record: FrameRecord,
+    runner: Runner,
+    http: HttpClient,
+) -> int | None:
+    """The port of the wrapper ``previous`` records when it was booted with ``wrapper_args`` as ``record`` and is
+    still up and answering; None when the frame must be booted again.
+
+    ``ours`` is what ``_pids_still_ours`` keeps of ``previous``'s pids. A state from before the argv
+    was recorded, a pid a restart handed to another process, or a wrapper that does not answer all
+    read as changed.
+    """
+    port = previous.get("wrapper_port")
+    pids = previous.get("pids") or []
+    if (
+        previous.get(WRAPPER_ARGS_STATE_KEY) != list(wrapper_args)
+        or previous.get(FRAME_STATE_KEY) != record._asdict()
+        or port is None
+        or not pids
+    ):
+        return None
+    if list(ours) != pids or not all(runner.process_group_alive(pid) for pid in ours):
+        return None
+    probe = http.get(f"http://{LOOPBACK_HOST}:{int(port)}/", timeout=5.0)
+    return int(port) if probe.is_healthy else None
 
 
 class FrameRecord(NamedTuple):
@@ -1485,10 +1550,11 @@ class FrameRecord(NamedTuple):
     inner_service: str
     frame_service_name: str
     title: str
-    display_name: str
     kind: FrameKind
-    note: str | None
     inner_path: str
+    # The chat the frame's answer buttons act on; None for a frame booted without one.
+    # Its default reads a record that has none (``read_frame``'s CLEANUP).
+    chat_id: str | None = None
 
 
 def read_frame(name: str, repo_root: Path) -> FrameRecord | None:
@@ -1502,7 +1568,12 @@ def read_frame(name: str, repo_root: Path) -> FrameRecord | None:
         return None
     try:
         recorded = json.loads(state_path.read_text())[FRAME_STATE_KEY]
-        return FrameRecord(**{**recorded, "kind": FrameKind(recorded["kind"])})
+        # CLEANUP: read the record whole, and drop ``chat_id``'s default, once update-self's
+        # floor (the oldest release the app updates from) records every frame's ``chat_id``
+        # and no ``note`` or ``display_name``: a frame left up across an update from an older
+        # release holds those two keys and lacks ``chat_id``.
+        fields = {key: recorded[key] for key in FrameRecord._fields if key in recorded}
+        return FrameRecord(**{**fields, "kind": FrameKind(recorded["kind"])})
     except (json.JSONDecodeError, OSError, KeyError, TypeError, ValueError) as exc:
         raise InstanceError(f"{state_path} records no frame to read: {exc!r}") from exc
 
@@ -1526,7 +1597,7 @@ def _keep_frame_record(repo_root: Path, name: str, record: FrameRecord) -> None:
     except OSError as exc:
         sys.stderr.write(
             f"warning: could not keep the frame's record at {state_path}: {exc}; the "
-            "next frame needs its note and page passed again.\n"
+            "next frame needs its page and chat passed again.\n"
         )
 
 
@@ -1537,10 +1608,9 @@ def frame(
     inner_service: str,
     frame_service_name: str,
     title: str,
-    display_name: str,
     kind: FrameKind,
-    note: str | None = None,
     inner_path: str = "/",
+    chat_id: str | None = None,
     runner: Runner,
     registry: Registry,
     http: HttpClient,
@@ -1550,21 +1620,28 @@ def frame(
     """Frame the already-registered ``inner_service`` in the labeled wrapper, booting nothing else.
 
     The motion ``up`` makes for a preview's frame, around a service something else
-    runs (a live app's own supervisord program): the wrapper is booted with ``kind``
-    and ``note`` for its banner and registered as ``frame_service_name`` under
-    ``display_name``, and the inner service's registration is left alone. Re-running
-    it (a changed note, say) re-boots the wrapper on the port it had, so its
-    registration -- and the origin an open window shows it at -- stays put; when
-    another process has taken that port, the wrapper boots on a fresh one and its
-    row is re-pointed there. ``down`` with the same ``name`` kills the wrapper and
-    deregisters it, and never touches the inner service.
+    runs (a live app's own supervisord program): the wrapper is booted as a frame of
+    ``kind`` showing ``title`` (with ``chat_id``, the chat its answer buttons act on)
+    and registered as ``frame_service_name`` under its window title (internal for a
+    UI sketch, as ``up``'s sketch wrapper is: kept off the launcher, the desktop and
+    every share surface, and opened only by name), and the inner service's
+    registration is left alone. Re-running it with nothing changed (after the framed
+    app restarts) leaves a wrapper that is still up and answering as it is, since a
+    restart of it would show an open window the shell's "not running" placeholder
+    until the shell next probes it. Re-running it with something changed (a changed
+    page, say) re-boots the wrapper on the port it had, so its registration -- and the
+    origin an open window shows it at -- stays put; when another process has taken
+    that port, the wrapper boots on a fresh one and its row is re-pointed there.
+    ``down`` with the same ``name`` kills the wrapper and deregisters it, and never
+    touches the inner service.
 
     Returns 1 on failure. A failed boot is torn down, a re-frame's row deregistered
     with it; a failed re-frame keeps only its record (``read_frame``), so a later
-    call can boot it again on a fresh port without being told the note. An inner
+    call can boot it again on a fresh port without being told its page. An inner
     path without a leading ``/``, a ``repo_root`` that is a linked git worktree, an
     unreadable state file, or a previous wrapper that survives SIGKILL is refused
-    before anything changes, leaving a previous frame as it was.
+    before anything changes, leaving a previous frame as it was; so is an unchanged
+    frame left running whose row could not be registered again.
     """
     if not inner_path.startswith("/"):
         sys.stderr.write(
@@ -1574,6 +1651,17 @@ def frame(
     if refuses_registering_from_a_worktree(repo_root, "frame", ""):
         return 1
     state_path = _state_path(repo_root, name)
+    wrapper_args = _wrapper_args(
+        repo_root, name, inner_service, title, inner_path, kind, chat_id
+    )
+    record = FrameRecord(
+        inner_service=inner_service,
+        frame_service_name=frame_service_name,
+        title=title,
+        kind=kind,
+        inner_path=inner_path,
+        chat_id=chat_id,
+    )
     previous_port: int | None = None
     has_row = False
     is_reframe = state_path.exists()
@@ -1583,11 +1671,34 @@ def frame(
         except (json.JSONDecodeError, OSError) as exc:
             sys.stderr.write(f"error: could not read frame state {state_path}: {exc}\n")
             return 1
+        ours = _pids_still_ours(previous, runner)
+        live_port = _unchanged_live_wrapper_port(
+            previous, ours, wrapper_args, record, runner, http
+        )
+        if live_port is not None:
+            try:
+                _register_service(
+                    registry,
+                    repo_root,
+                    frame_service_name,
+                    live_port,
+                    "forward_port register (frame)",
+                    internal=kind is FrameKind.MOCK,
+                    display_name=frame_window_title(kind, title),
+                )
+            except InstanceError as exc:
+                sys.stderr.write(f"frame: {exc}\n")
+                return 1
+            sys.stderr.write(
+                f"frame up: '{frame_service_name}' already frames '{inner_service}' "
+                f"unchanged (wrapper on port {live_port}); left it running.\n"
+            )
+            return 0
         survivors = _teardown(
             repo_root,
             runner,
             registry,
-            pids=_pids_still_ours(previous, runner),
+            pids=ours,
             services=[],
             sleeper=sleeper,
         )
@@ -1612,18 +1723,6 @@ def frame(
     state_dir = _state_dir(repo_root, name)
     wrapper_log_path = state_dir / WRAPPER_LOG_FILENAME
     state_dir.mkdir(parents=True, exist_ok=True)
-    wrapper_args = _wrapper_args(
-        repo_root, inner_service, title, inner_path, kind, note
-    )
-    record = FrameRecord(
-        inner_service=inner_service,
-        frame_service_name=frame_service_name,
-        title=title,
-        display_name=display_name,
-        kind=kind,
-        note=note,
-        inner_path=inner_path,
-    )
     pids: list[int] = []
     # Counted as registered from the start when re-framing a frame that had a port: its
     # row is already there, and a failed re-boot must not leave it routing at a dead port.
@@ -1646,7 +1745,8 @@ def frame(
             frame_service_name,
             wrapper_port,
             "forward_port register (frame)",
-            display_name=display_name,
+            internal=kind is FrameKind.MOCK,
+            display_name=frame_window_title(kind, title),
         )
         if frame_service_name not in services:
             services.append(frame_service_name)
@@ -1657,6 +1757,7 @@ def frame(
             "pid_starts": [runner.process_start_time(pid) for pid in pids],
             "services": services,
             "wrapper_log": str(wrapper_log_path),
+            WRAPPER_ARGS_STATE_KEY: wrapper_args,
             FRAME_STATE_KEY: record._asdict(),
         }
         state_path.write_text(json.dumps(state, indent=2))
@@ -1834,7 +1935,8 @@ def refresh(
     exact command recorded at ``up`` time on the same port, and re-probe health.
     The wrapper (``pids[1]``, if any) and both service registrations are left
     untouched -- since the port is unchanged, they keep routing to the new
-    process. The caller reloads the window's iframe itself (this never touches it).
+    process. The caller reloads the window's iframe itself (this never touches it),
+    or, while a rebuild shows, ends the rebuild, which loads it in place.
 
     An instance booted from a standalone project has the project's venv linked
     again first.
@@ -1942,11 +2044,63 @@ def refresh(
             f"{_log_excerpt(Path(inner_log))}"
         )
         return 1
+    if is_rebuilding(name, repo_root):
+        sys.stderr.write(
+            f"refresh: inner server for '{name}' rebooted on port {port}; the frame "
+            "still shows the rebuild, so check the round on that port, then end the "
+            "rebuild ('rebuilt') and the window loads it in place.\n"
+        )
+        return 0
     sys.stderr.write(
         f"refresh: inner server for '{name}' rebooted on port {port}; reload the "
         "window to see the current build.\n"
     )
     return 0
+
+
+def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
+    """Record that what the frame of instance ``name`` shows is being rebuilt by the chat ``chat_id``.
+
+    The frame's page puts a loading animation and "Rebuilding based on your feedback" in place of
+    the framed page and its answers until ``end_rebuilding``, and shows the rebuild as
+    stopped once ``chat_id`` goes idle before then. Returns 1 when the instance has no
+    frame up, or its state cannot be read.
+    """
+    state_path = _state_path(repo_root, name)
+    try:
+        state = json.loads(state_path.read_text())
+    except FileNotFoundError:
+        state = None
+    except (OSError, json.JSONDecodeError) as exc:
+        sys.stderr.write(f"error: could not read instance state {state_path}: {exc}\n")
+        return 1
+    if not isinstance(state, dict) or state.get("wrapper_port") is None:
+        sys.stderr.write(
+            f"rebuilding: '{name}' has no frame up to show the rebuild in.\n"
+        )
+        return 1
+    write_rebuilding_marker(
+        rebuilding_marker_path(repo_root, name), RebuildingMarker(chat_id=chat_id)
+    )
+    sys.stderr.write(
+        f"rebuilding: the '{name}' frame shows the rebuild until it is rebuilt.\n"
+    )
+    return 0
+
+
+def is_rebuilding(name: str, repo_root: Path) -> bool:
+    """Whether a rebuild of the frame of instance ``name`` is in progress."""
+    return rebuilding_marker_path(repo_root, name).exists()
+
+
+def end_rebuilding(name: str, repo_root: Path) -> bool:
+    """End a rebuild of the frame of instance ``name``, so its page loads the framed page again in place; whether
+    one was in progress."""
+    try:
+        rebuilding_marker_path(repo_root, name).unlink()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _add_repo_root_arg(subparser: argparse.ArgumentParser) -> None:
@@ -2053,7 +2207,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     up_parser.add_argument(
         "--preview-title",
         default=None,
-        help="Human-readable label shown in the preview frame banner.",
+        help="What the preview shows, named in its window title (e.g. 'Inbox' for "
+        "'Preview · Inbox').",
     )
     up_parser.add_argument(
         "--theming-mode",
@@ -2070,13 +2225,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=FrameKind,
         choices=list(FrameKind),
         default=FrameKind.CHANGE,
-        help="What the preview frame's banner calls the page: 'change' (a proposed "
-        "change to an app, the default) or 'mock' (a UI sketch, not a finished app).",
-    )
-    up_parser.add_argument(
-        "--preview-note",
-        default=None,
-        help="A line under the preview frame's banner, e.g. what is not real yet.",
+        help="What the preview frame shows: 'change' (a proposed change to an app, "
+        "the default; its confirming button says 'Looks good, apply it') or 'mock' (a UI "
+        "sketch, not a finished app: 'Looks good, build it', and its frame registers "
+        "internal, on no launcher or share surface).",
     )
     up_parser.add_argument(
         "--project",
@@ -2117,6 +2269,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _add_repo_root_arg(refresh_parser)
 
+    rebuilding_parser = subparsers.add_parser(
+        "rebuilding",
+        help="Show the instance's frame as being rebuilt (a loading animation and "
+        "'Rebuilding based on your feedback' in place of the page and its answers) until 'rebuilt'.",
+    )
+    rebuilding_parser.add_argument(
+        "--name", required=True, help="The name passed to 'up'."
+    )
+    _add_repo_root_arg(rebuilding_parser)
+
+    rebuilt_parser = subparsers.add_parser(
+        "rebuilt",
+        help="End the rebuild: the frame loads its page again in place, with its answers.",
+    )
+    rebuilt_parser.add_argument(
+        "--name", required=True, help="The name passed to 'up'."
+    )
+    _add_repo_root_arg(rebuilt_parser)
+
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
     if args.command == "up":
@@ -2147,7 +2318,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             preview_service_name=args.preview_service_name,
             preview_title=args.preview_title,
             preview_kind=args.preview_kind,
-            preview_note=args.preview_note,
+            preview_chat_id=chat_id_from_environment(),
             inner_path=args.inner_path,
             theming_mode=args.theming_mode,
             project=args.project,
@@ -2175,6 +2346,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             spawner=Spawner(),
             venv_linker=VenvLinker(),
         )
+    if args.command == "rebuilding":
+        return mark_rebuilding(args.name, repo_root, chat_id_from_environment())
+    if args.command == "rebuilt":
+        if not end_rebuilding(args.name, repo_root):
+            sys.stderr.write(f"rebuilt: no rebuild of '{args.name}' was in progress.\n")
+        return 0
     parser.error(f"unknown command: {args.command}")
     return 1
 

@@ -14,7 +14,6 @@ service registration routes the live UI at a dead port.
 
 from __future__ import annotations
 
-import contextlib
 import io
 import json
 import os
@@ -23,15 +22,14 @@ import signal
 import socket
 import subprocess
 import sys
-import threading
 import time
 import tomllib
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import Callable, Generator, Sequence
+from typing import Callable, Sequence
 
 import pytest
 from app_registration import forward_port
@@ -40,10 +38,24 @@ from workspace_layout.records import DesktopView
 from workspace_layout.shell_url import DESKTOPS_ROUTE, ENV_SHELL_URL
 from workspace_layout.testing import LoopbackShell, fake_desktop, fake_window
 
+from agents_shared import preview_wrapper_app
 from agents_shared import preview_wrapper_server as wrapper_mod
 from agents_shared import serve_isolated_instance as mod
-from agents_shared.preview_wrapper_server import FrameKind
-from agents_shared.testing import add_linked_worktree
+from agents_shared.preview_frame import (
+    FrameKind,
+    RebuildingMarker,
+    frame_window_title,
+    read_rebuilding_marker,
+    write_rebuilding_marker,
+)
+from agents_shared.testing import (
+    RecordingChatSender,
+    StubChatActivity,
+    add_linked_worktree,
+    answering_gets_on_loopback,
+    running_wrapper,
+    serving_on_loopback,
+)
 
 _SCRIPT = Path(__file__).resolve().parent / "serve_isolated_instance.py"
 
@@ -584,44 +596,69 @@ def test_up_preview_boots_wrapper_registers_both_and_reports_tab(
 def test_up_preview_labels_the_frame_as_a_change_unless_told_it_is_a_mock(
     tmp_path: Path,
 ) -> None:
+    """A sketch's frame is also kept off the launcher and every share surface, as a framed app's is."""
     change = _FakeSpawner()
     mock = _FakeSpawner()
+    change_registry = _RecordingRegistry()
+    mock_registry = _RecordingRegistry()
     (tmp_path / "change").mkdir()
     (tmp_path / "mock").mkdir()
 
-    assert _up_preview(tmp_path / "change", spawner=change) == 0
+    assert (
+        _up_preview(tmp_path / "change", spawner=change, registry=change_registry) == 0
+    )
     assert (
         _up_preview(
             tmp_path / "mock",
             spawner=mock,
+            registry=mock_registry,
             preview_kind=FrameKind.MOCK,
-            preview_note="Nothing here sends.",
         )
         == 0
     )
 
     assert _wrapper_arg(change.detached_spawns[1], "--kind") == "change"
-    assert "--note" not in change.detached_spawns[1]
+    assert not change_registry.by_name()["demo-preview"].internal
+    assert (
+        change_registry.by_name()["demo-preview"].display_name
+        == "Preview \u00b7 my change"
+    )
     assert _wrapper_arg(mock.detached_spawns[1], "--kind") == "mock"
-    assert _wrapper_arg(mock.detached_spawns[1], "--note") == "Nothing here sends."
+    assert mock_registry.by_name()["demo-preview"].internal
+    assert (
+        mock_registry.by_name()["demo-preview"].display_name
+        == "UI Preview \u00b7 my change"
+    )
 
 
-@pytest.mark.parametrize(
-    "preview_kind, preview_note",
-    [(FrameKind.MOCK, None), (FrameKind.CHANGE, "Nothing here sends.")],
-    ids=["kind", "note"],
-)
-def test_up_refuses_a_frame_label_without_a_preview_frame(
-    tmp_path: Path, preview_kind: FrameKind, preview_note: str | None
-) -> None:
+@pytest.mark.parametrize("kind", list(FrameKind))
+def test_a_frames_window_title_stays_within_the_registry_cap(kind: FrameKind) -> None:
+    title = frame_window_title(kind, "x" * forward_port.MAX_DISPLAY_NAME_LENGTH)
+
+    assert len(title) == forward_port.MAX_DISPLAY_NAME_LENGTH
+    assert forward_port.validate_display_name(title) is None
+
+
+def test_up_preview_gives_its_answer_buttons_the_callers_chat(tmp_path: Path) -> None:
+    """A preview put up from a chat answers to that chat; one put up outside a chat carries no buttons."""
+    with_chat = _FakeSpawner()
+    without_chat = _FakeSpawner()
+    (tmp_path / "with").mkdir()
+    (tmp_path / "without").mkdir()
+
+    assert (
+        _up_preview(tmp_path / "with", spawner=with_chat, preview_chat_id="chat-a") == 0
+    )
+    assert _up_preview(tmp_path / "without", spawner=without_chat) == 0
+
+    assert _wrapper_arg(with_chat.detached_spawns[1], "--chat-id") == "chat-a"
+    assert "--chat-id" not in without_chat.detached_spawns[1]
+
+
+def test_up_refuses_a_frame_kind_without_a_preview_frame(tmp_path: Path) -> None:
     spawner = _FakeSpawner()
 
-    code = _up(
-        tmp_path,
-        spawner=spawner,
-        preview_kind=preview_kind,
-        preview_note=preview_note,
-    )
+    code = _up(tmp_path, spawner=spawner, preview_kind=FrameKind.MOCK)
 
     assert code == 1
     assert not spawner.detached_spawns
@@ -641,7 +678,7 @@ def test_up_preview_surfaces_only_the_frame_and_titles_it(tmp_path: Path) -> Non
     assert by_name["demo-app"].internal
     assert by_name["demo-app"].display_name is None
     assert not by_name["demo-preview"].internal
-    assert by_name["demo-preview"].display_name == "my change"
+    assert by_name["demo-preview"].display_name == "Preview \u00b7 my change"
 
 
 def test_up_preview_requires_service_name(tmp_path: Path) -> None:
@@ -1691,7 +1728,7 @@ def test_wrapper_page_derives_the_inner_origin_from_location_host() -> None:
     assert "location.host" in html
     assert "/service/" not in html
     # No static src pointing anywhere: the iframe src is assigned in JS only.
-    assert 'src="' not in html
+    assert re.search(r"<iframe[^>]*\bsrc=", html) is None
 
 
 def test_wrapper_page_opens_the_inner_service_at_the_given_path() -> None:
@@ -1700,36 +1737,47 @@ def test_wrapper_page_opens_the_inner_service_at_the_given_path() -> None:
     )
 
     assert 'var previewPath = "/agent-1";' in page
-    assert "innerHost + previewPath" in page
     with pytest.raises(ValueError, match="start with"):
         wrapper_mod.build_wrapper_html("chat-preview-app", "t", inner_path="agent-1")
 
 
-def test_wrapper_page_escapes_the_title() -> None:
+def test_wrapper_page_is_titled_as_its_window_with_the_title_escaped() -> None:
     html = wrapper_mod.build_wrapper_html(
-        inner_label="svc-a1b2c3d4", title='<b>x</b> & "y"'
+        inner_label="svc-a1b2c3d4", title='<b>x</b> & "y"', kind=FrameKind.MOCK
     )
     assert "<b>x</b>" not in html
-    assert "&lt;b&gt;x&lt;/b&gt;" in html
-
-
-@contextlib.contextmanager
-def _running_wrapper(apps_file: Path, inner_service: str) -> Generator[str]:
-    handler = wrapper_mod.make_handler(
-        apps_file=apps_file,
-        inner_service=inner_service,
-        title="Inbox",
-        kind=FrameKind.MOCK,
+    assert (
+        "<title>UI Preview \u00b7 &lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;</title>"
+        in html
     )
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}/"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
+
+
+def test_the_frame_serves_the_design_systems_files_from_its_own_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page wears the workspace's look, so its origin must answer for the page kit
+    the shell built, the workspace colour's keys and the themes, read from the repo root."""
+    kit = tmp_path / preview_wrapper_app.PAGE_KIT_DIRECTORY
+    kit.mkdir(parents=True)
+    (kit / "workspace_theme.css").write_text(":root { --color-surface: white; }")
+    (kit / "app_contract.js").write_text("export {};")
+    monkeypatch.chdir(tmp_path)
+    forward_port.register(
+        tmp_path / "apps.toml", "inbox", "http://localhost:8301", is_icon_declined=True
+    )
+
+    with running_wrapper(tmp_path / "apps.toml", "inbox") as url:
+        with urllib.request.urlopen(url + "_static/workspace_theme.css") as response:
+            kit_type = response.headers.get_content_type()
+            kit_body = response.read().decode("utf-8")
+        with urllib.request.urlopen(url + "_static/workspace_color.css") as response:
+            color_type = response.headers.get_content_type()
+        not_kit_status, _ = _wrapper_error(url + "_static/app_contract.js")
+
+    assert kit_type == "text/css"
+    assert "--color-surface: white" in kit_body
+    assert color_type == "text/css"
+    assert not_kit_status == 404
 
 
 def _framed_label(url: str) -> str:
@@ -1759,7 +1807,7 @@ def test_wrapper_frames_the_inner_service_at_its_current_registered_label(
     )
     first_label = _registered_label(apps_file, "inbox")
 
-    with _running_wrapper(apps_file, "inbox") as url:
+    with running_wrapper(apps_file, "inbox") as url:
         first_framed_label = _framed_label(url)
         forward_port.remove(apps_file, "inbox")
         forward_port.register(
@@ -1791,7 +1839,7 @@ def test_wrapper_frames_a_service_whose_label_predates_the_hyphen_rule(
         )
     )
 
-    with _running_wrapper(apps_file, "my_inbox") as url:
+    with running_wrapper(apps_file, "my_inbox") as url:
         framed_label = _framed_label(url)
 
     assert framed_label == "my_inbox-a1b2c3d4"
@@ -1835,7 +1883,7 @@ def test_wrapper_refuses_to_frame_a_service_with_no_valid_registered_label(
     apps_file = tmp_path / "apps.toml"
     apps_file.write_text(forward_port.dump_registry(rows))
 
-    with _running_wrapper(apps_file, "inbox") as url:
+    with running_wrapper(apps_file, "inbox") as url:
         status, body = _wrapper_error(url)
 
     assert status == 503
@@ -1853,27 +1901,187 @@ def test_wrapper_answers_503_when_the_registry_cannot_be_read(
     if contents is not None:
         apps_file.write_bytes(contents)
 
-    with _running_wrapper(apps_file, "inbox") as url:
+    with running_wrapper(apps_file, "inbox") as url:
         status, body = _wrapper_error(url)
 
     assert status == 503
     assert "could not be read" in body
 
 
-def test_a_mock_wrapper_page_says_it_is_a_mock_and_shows_the_note_escaped() -> None:
+_IDENTITY = '{"owner": false, "user_id": "u-1"}'
+
+
+def _post_confirm(
+    tmp_path: Path,
+    sender: RecordingChatSender,
+    headers: dict[str, str],
+    *,
+    kind: FrameKind = FrameKind.MOCK,
+    chat_id: str | None = "chat-a",
+) -> tuple[int, dict[str, str]]:
+    """Boot the frame of ``kind`` put up by ``chat_id``, sending through ``sender``, and POST its confirming
+    answer with ``headers``; returns the answer's status and body."""
+    with running_wrapper(
+        tmp_path / "apps.toml", "inbox", kind=kind, chat_id=chat_id, send_to_chat=sender
+    ) as url:
+        request = urllib.request.Request(
+            url + wrapper_mod.CONFIRM_PATH.lstrip("/"),
+            data=b"",
+            method="POST",
+            headers=headers,
+        )
+        try:
+            with urllib.request.urlopen(request) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, json.loads(error.read())
+
+
+@pytest.mark.parametrize(
+    ("kind", "message"),
+    [
+        (FrameKind.MOCK, "Looks good, build it."),
+        (FrameKind.CHANGE, "Looks good, apply it."),
+    ],
+    ids=["sketch", "change-preview"],
+)
+def test_confirming_sends_the_kinds_confirmation_to_the_frames_chat_as_whoever_clicked(
+    tmp_path: Path, kind: FrameKind, message: str
+) -> None:
+    sender = RecordingChatSender()
+
+    status, body = _post_confirm(
+        tmp_path,
+        sender,
+        {"Sec-Fetch-Site": "same-origin", "X-Imbue-Identity": _IDENTITY},
+        kind=kind,
+    )
+
+    assert status == 200, body
+    assert sender.sends == [("chat-a", message, _IDENTITY)]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}, {}],
+    ids=["cross-site", "sibling-app-origin", "no-fetch-metadata"],
+)
+def test_confirming_is_refused_from_any_page_but_the_frames_own(
+    tmp_path: Path, headers: dict[str, str]
+) -> None:
+    """Another app's page (a sibling origin of the same workspace), another site, or an
+    agent's request with no browser behind it must not be able to answer for the user."""
+    sender = RecordingChatSender()
+
+    status, _body = _post_confirm(tmp_path, sender, headers)
+
+    assert status == 403
+    assert sender.sends == []
+
+
+def test_confirming_reports_the_chats_refusal_so_the_page_can_say_to_answer_in_the_chat(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sender = RecordingChatSender(
+        result=wrapper_mod.ChatSendResult(False, "the chat is being handed off")
+    )
+
+    status, body = _post_confirm(tmp_path, sender, {"Sec-Fetch-Site": "same-origin"})
+
+    assert status == 502
+    assert body["detail"] == "the chat is being handed off"
+    assert "the chat is being handed off" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("kind", list(FrameKind))
+def test_a_frame_put_up_outside_a_chat_takes_no_answer(
+    tmp_path: Path, kind: FrameKind
+) -> None:
+    sender = RecordingChatSender()
+
+    status, _body = _post_confirm(
+        tmp_path, sender, {"Sec-Fetch-Site": "same-origin"}, kind=kind, chat_id=None
+    )
+
+    assert status == 404
+    assert sender.sends == []
+
+
+def test_neither_the_chat_id_nor_the_path_can_close_the_frames_script() -> None:
     page = wrapper_mod.build_wrapper_html(
         "inbox",
         "Inbox",
+        inner_path="/x</script><script>alert(2)",
         kind=FrameKind.MOCK,
-        note="<b>Refresh</b> is not wired up",
+        chat_id="<!--<script>",
     )
-    preview_page = wrapper_mod.build_wrapper_html("inbox", "Inbox")
 
-    assert '<span class="tag">UI Sketch</span>' in page
-    assert "&lt;b&gt;Refresh&lt;/b&gt; is not wired up" in page
-    assert "<b>Refresh</b>" not in page
-    assert '<span class="tag">Preview</span>' in preview_page
-    assert 'class="preview-note"' not in preview_page
+    assert "<!--<script>" not in page
+    assert "</script><script>alert(2)" not in page
+    assert 'var chatId = "\\u003c!--\\u003cscript>";' in page
+
+
+_ChatAppRequest = tuple[str, dict[str, object], str | None]
+
+
+def _send_through_a_stub_chat_app(
+    tmp_path: Path, status: int, answer: dict[str, str]
+) -> tuple[wrapper_mod.ChatSendResult, list[_ChatAppRequest]]:
+    """The default sender's send of a confirmation, to a chat app registered in the
+    frame's registry that answers every send with ``status`` and ``answer``; returns the
+    result and each request the chat app received (path, body, identity header)."""
+    received: list[_ChatAppRequest] = []
+    payload = json.dumps(answer).encode("utf-8")
+
+    class _ChatApp(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            received.append((self.path, body, self.headers.get("X-Imbue-Identity")))
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    apps_file = tmp_path / "apps.toml"
+    with serving_on_loopback(_ChatApp) as chat_app_url:
+        forward_port.register(apps_file, "chat", chat_app_url, is_icon_declined=True)
+        result = wrapper_mod.chat_sender_through_chat_app(apps_file)(
+            "chat-a", "Looks good, build it.", _IDENTITY
+        )
+    return result, received
+
+
+def test_the_default_sender_posts_to_the_registered_chat_app_passing_the_identity_on(
+    tmp_path: Path,
+) -> None:
+    """The real send path: the chat app is found through the frame's own registry, and
+    the message reaches its send route said by the person whose request it passes on."""
+    result, received = _send_through_a_stub_chat_app(tmp_path, 200, {})
+
+    assert result.is_delivered
+    [(path, body, identity)] = received
+    assert path == "/api/chats/chat-a/message"
+    assert body["message"] == "Looks good, build it."
+    assert identity == _IDENTITY
+
+
+def test_a_send_that_lands_behind_a_dialog_is_delivered_and_logged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The chat took the message, but it waits behind a dialog there: the frame's log says so."""
+    result, _received = _send_through_a_stub_chat_app(
+        tmp_path, 500, {"detail": "a dialog is open", "kind": "input_blocked"}
+    )
+
+    assert result.is_delivered
+    assert "chat-a took the message behind a dialog: a dialog is open" in (
+        capsys.readouterr().err
+    )
 
 
 def test_a_boot_whose_health_says_the_frontend_is_not_built_is_not_up(
@@ -1957,17 +2165,19 @@ def _frame(
     registry: _RecordingRegistry | None = None,
     http: _FakeHttp | None = None,
     spawner: _FakeSpawner | None = None,
-    note: str | None = "Sample data; refresh does not work yet.",
+    inner_path: str = "/",
+    chat_id: str | None = None,
+    frame_service_name: str = _FRAME_NAME,
 ) -> int:
     return mod.frame(
         _FRAME_NAME,
         tmp_path,
         inner_service="inbox",
-        frame_service_name=_FRAME_NAME,
+        frame_service_name=frame_service_name,
         title="Inbox",
-        display_name="Inbox (UI sketch)",
         kind=FrameKind.MOCK,
-        note=note,
+        inner_path=inner_path,
+        chat_id=chat_id,
         runner=runner or _RecordingRunner(),
         registry=registry or _RecordingRegistry(),
         http=http or _FakeHttp(_all_healthy),
@@ -2008,17 +2218,14 @@ def test_frame_boots_only_a_mock_wrapper_and_registers_only_the_frame(
         forward_port.apps_file(tmp_path)
     )
     assert _wrapper_arg(wrapper_argv, "--kind") == "mock"
-    assert (
-        _wrapper_arg(wrapper_argv, "--note")
-        == "Sample data; refresh does not work yet."
-    )
+    assert _wrapper_arg(wrapper_argv, "--title") == "Inbox"
     # The framed app's own registration is its program's business; only the frame is added.
     assert registry.registered == [
         _Registration(
             _FRAME_NAME,
             f"http://localhost:{_wrapper_arg(wrapper_argv, '--port')}",
-            internal=False,
-            display_name="Inbox (UI sketch)",
+            internal=True,
+            display_name="UI Preview \u00b7 Inbox",
         )
     ]
     state = json.loads(mod._state_path(tmp_path, _FRAME_NAME).read_text())
@@ -2029,7 +2236,7 @@ def test_frame_boots_only_a_mock_wrapper_and_registers_only_the_frame(
 def test_reframing_reboots_the_wrapper_on_its_port_without_deregistering_it(
     tmp_path: Path,
 ) -> None:
-    """A changed note re-boots the wrapper, and an open mock window keeps working: the
+    """A changed page re-boots the wrapper, and an open mock window keeps working: the
     frame's row is never removed (which would mint it a new origin), and it keeps
     routing to the same port."""
     runner = _RecordingRunner()
@@ -2043,19 +2250,167 @@ def test_reframing_reboots_the_wrapper_on_its_port_without_deregistering_it(
         runner=runner,
         registry=registry,
         spawner=spawner,
-        note="Now reading your inbox live; sending is not wired up yet.",
+        inner_path="/archive",
     )
 
     assert code == 0
     assert runner.killed_pgroup(first_pid)
     first_argv, second_argv = spawner.detached_spawns
     assert _wrapper_arg(second_argv, "--port") == _wrapper_arg(first_argv, "--port")
-    assert _wrapper_arg(second_argv, "--note") == (
-        "Now reading your inbox live; sending is not wired up yet."
-    )
+    assert _wrapper_arg(second_argv, "--inner-path") == "/archive"
     assert registry.removed == []
     state = json.loads(mod._state_path(tmp_path, _FRAME_NAME).read_text())
     assert state["pids"] == [spawner.detached_pids[1]]
+
+
+def test_reframing_with_nothing_changed_leaves_a_live_wrapper_running(
+    tmp_path: Path,
+) -> None:
+    """The framed app's restart re-frames it unchanged; a re-boot of a wrapper an open
+    window shows would make the shell show its "not running" placeholder there."""
+    runner = _RecordingRunner()
+    registry = _RecordingRegistry()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, registry=registry, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+    state_before = mod._state_path(tmp_path, _FRAME_NAME).read_text()
+
+    code = _frame(tmp_path, runner=runner, registry=registry, spawner=spawner)
+
+    assert code == 0
+    assert not runner.killed_pgroup(wrapper_pid)
+    assert spawner.detached_pids == [wrapper_pid]
+    assert registry.removed == []
+    assert registry.registered[-1] == registry.registered[0]
+    assert mod._state_path(tmp_path, _FRAME_NAME).read_text() == state_before
+
+
+def test_reframing_with_nothing_changed_whose_row_is_refused_leaves_the_frame_as_it_was(
+    tmp_path: Path,
+) -> None:
+    runner = _RecordingRunner()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+    state_before = mod._state_path(tmp_path, _FRAME_NAME).read_text()
+    registry = _RecordingRegistry(refused=frozenset({_FRAME_NAME}))
+
+    code = _frame(tmp_path, runner=runner, registry=registry, spawner=spawner)
+
+    assert code == 1
+    assert not runner.killed_pgroup(wrapper_pid)
+    assert spawner.detached_pids == [wrapper_pid]
+    assert registry.removed == []
+    assert mod._state_path(tmp_path, _FRAME_NAME).read_text() == state_before
+
+
+@pytest.mark.parametrize(
+    ("is_alive", "status"),
+    [(False, 200), (True, None)],
+    ids=["wrapper-gone", "wrapper-not-answering"],
+)
+def test_reframing_with_nothing_changed_reboots_a_wrapper_that_is_not_serving(
+    tmp_path: Path, is_alive: bool, status: int | None
+) -> None:
+    # A wrapper that is up dies once killed, as a real one does.
+    runner = _SigtermProofRunner()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    if is_alive:
+        runner.alive_pids.add(wrapper_pid)
+    first_port = _wrapper_arg(spawner.detached_spawns[0], "--port")
+
+    probes: list[str] = []
+
+    def first_probe_unanswered(url: str) -> int | None:
+        # The re-frame's own check of the old wrapper; the re-booted one then answers.
+        probes.append(url)
+        return status if len(probes) == 1 else 200
+
+    code = _frame(
+        tmp_path, runner=runner, spawner=spawner, http=_FakeHttp(first_probe_unanswered)
+    )
+
+    assert code == 0
+    assert wrapper_pid not in runner.alive_pids
+    assert len(spawner.detached_spawns) == 2
+    assert _wrapper_arg(spawner.detached_spawns[1], "--port") == first_port
+
+
+def test_reframing_reboots_a_live_wrapper_whose_state_predates_its_recorded_argv(
+    tmp_path: Path,
+) -> None:
+    """A frame left up across the update that began recording the argv cannot be
+    told unchanged, so it is booted again where it was."""
+    runner = _SigtermProofRunner()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+    state_path = mod._state_path(tmp_path, _FRAME_NAME)
+    state = json.loads(state_path.read_text())
+    del state[mod.WRAPPER_ARGS_STATE_KEY]
+    state_path.write_text(json.dumps(state))
+
+    code = _frame(tmp_path, runner=runner, spawner=spawner)
+
+    assert code == 0
+    assert runner.killed_pgroup(wrapper_pid)
+    first_argv, second_argv = spawner.detached_spawns
+    assert _wrapper_arg(second_argv, "--port") == _wrapper_arg(first_argv, "--port")
+
+
+def test_reframing_boots_a_new_wrapper_when_its_pid_is_another_process_now(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After a restart the recorded pid can be an unrelated live process: it is left
+    alone, said once, and a wrapper is booted in its place."""
+    runner = _RecordingRunner()
+    spawner = _FakeSpawner()
+    runner.start_times[spawner.detached_pid] = "before the restart"
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [old_pid] = spawner.detached_pids
+    runner.alive_pids.add(old_pid)
+    runner.start_times[old_pid] = "after the restart"
+    capsys.readouterr()
+
+    code = _frame(tmp_path, runner=runner, spawner=spawner)
+
+    assert code == 0
+    assert not runner.killed_pgroup(old_pid)
+    assert len(spawner.detached_spawns) == 2
+    assert capsys.readouterr().err.count(f"pid {old_pid} is no longer") == 1
+
+
+def test_reframing_under_another_service_name_reboots_a_live_wrapper(
+    tmp_path: Path,
+) -> None:
+    """Left running, the wrapper would be registered under the new name while its state
+    still named the old one, so ``down`` would leave the new row behind."""
+    runner = _SigtermProofRunner()
+    registry = _RecordingRegistry()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, registry=registry, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+
+    code = _frame(
+        tmp_path,
+        runner=runner,
+        registry=registry,
+        spawner=spawner,
+        frame_service_name="inbox-preview",
+    )
+
+    assert code == 0
+    assert runner.killed_pgroup(wrapper_pid)
+    assert len(spawner.detached_spawns) == 2
+    state = json.loads(mod._state_path(tmp_path, _FRAME_NAME).read_text())
+    assert "inbox-preview" in state["services"]
+    assert state[mod.FRAME_STATE_KEY]["frame_service_name"] == "inbox-preview"
 
 
 def test_a_reframe_whose_port_another_server_took_moves_to_a_fresh_one(
@@ -2130,7 +2485,7 @@ def test_a_failed_reframe_deregisters_the_frame_but_keeps_its_record_for_a_retry
     tmp_path: Path,
 ) -> None:
     """The row must not route to a dead port, but the record is all a caller that never
-    saw the note has to boot the frame again with, so it survives the failure."""
+    saw the frame's page and chat has to boot it again with, so it survives the failure."""
     registry = _RecordingRegistry()
     spawner = _FakeSpawner()
     assert _frame(tmp_path, registry=registry, spawner=spawner) == 0
@@ -2156,10 +2511,10 @@ def test_a_failed_reframe_deregisters_the_frame_but_keeps_its_record_for_a_retry
     assert registry.registered[-1] == _Registration(
         _FRAME_NAME,
         f"http://localhost:{_wrapper_arg(retry_argv, '--port')}",
-        internal=False,
-        display_name="Inbox (UI sketch)",
+        internal=True,
+        display_name="UI Preview \u00b7 Inbox",
     )
-    assert _wrapper_arg(retry_argv, "--note") == recorded.note
+    assert _wrapper_arg(retry_argv, "--inner-path") == recorded.inner_path
     assert _down(tmp_path, name=_FRAME_NAME, registry=registry) == 0
     assert mod.read_frame(_FRAME_NAME, tmp_path) is None
 
@@ -2199,7 +2554,7 @@ def test_a_first_frame_that_fails_leaves_no_record(tmp_path: Path) -> None:
 def test_a_frame_records_what_it_was_booted_with_until_it_comes_down(
     tmp_path: Path,
 ) -> None:
-    """What lets a caller that never saw the note re-frame the app exactly as it was."""
+    """What lets a caller that never saw the frame's page and chat re-frame the app exactly as it was."""
     runner = _RecordingRunner()
     registry = _RecordingRegistry()
     assert _frame(tmp_path, runner=runner, registry=registry) == 0
@@ -2208,13 +2563,42 @@ def test_a_frame_records_what_it_was_booted_with_until_it_comes_down(
         inner_service="inbox",
         frame_service_name=_FRAME_NAME,
         title="Inbox",
-        display_name="Inbox (UI sketch)",
         kind=FrameKind.MOCK,
-        note="Sample data; refresh does not work yet.",
         inner_path="/",
+        chat_id=None,
     )
     assert _down(tmp_path, name=_FRAME_NAME, runner=runner, registry=registry) == 0
     assert mod.read_frame(_FRAME_NAME, tmp_path) is None
+
+
+def test_a_sketchs_chat_reaches_its_wrapper_and_is_recorded(
+    tmp_path: Path,
+) -> None:
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, spawner=spawner, chat_id="chat-a") == 0
+
+    [wrapper_argv] = spawner.detached_spawns
+    assert _wrapper_arg(wrapper_argv, "--chat-id") == "chat-a"
+    recorded = mod.read_frame(_FRAME_NAME, tmp_path)
+    assert recorded is not None and recorded.chat_id == "chat-a"
+
+
+def test_a_frame_an_older_release_recorded_still_reads(tmp_path: Path) -> None:
+    """A sketch up across an update must still refresh: its record has no chat (so no
+    answer buttons), and a note and display name the frame no longer takes."""
+    assert _frame(tmp_path, inner_path="/inbox") == 0
+    state_path = mod._state_path(tmp_path, _FRAME_NAME)
+    state = json.loads(state_path.read_text())
+    del state[mod.FRAME_STATE_KEY]["chat_id"]
+    state[mod.FRAME_STATE_KEY]["note"] = "Sample data; refresh does not work yet."
+    state[mod.FRAME_STATE_KEY]["display_name"] = "Inbox (UI sketch)"
+    state_path.write_text(json.dumps(state))
+
+    recorded = mod.read_frame(_FRAME_NAME, tmp_path)
+
+    assert recorded is not None
+    assert recorded.chat_id is None
+    assert recorded.inner_path == "/inbox"
 
 
 def test_reading_a_frame_from_a_state_that_records_none_is_an_error(
@@ -2238,3 +2622,205 @@ def test_down_removes_the_frame_and_nothing_else(tmp_path: Path) -> None:
     assert runner.killed_pgroup(spawner.detached_pids[0])
     assert registry.removed == [_FRAME_NAME]
     assert not mod._state_dir(tmp_path, _FRAME_NAME).exists()
+
+
+# a rebuild of what a frame shows
+
+
+def _registry_framing_inbox(tmp_path: Path) -> Path:
+    """An app registry in ``tmp_path`` with the "inbox" service a test wrapper frames."""
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
+    )
+    return apps_file
+
+
+def _frame_state(url: str) -> dict[str, object]:
+    with urllib.request.urlopen(
+        url + wrapper_mod.FRAME_STATE_PATH.lstrip("/")
+    ) as response:
+        assert response.headers["Cache-Control"] == "no-store"
+        return json.loads(response.read())
+
+
+def test_a_rebuild_of_a_frame_lasts_through_a_reframe_and_ends_on_rebuilt(
+    tmp_path: Path,
+) -> None:
+    """The record the frame's page follows is where its wrapper is told to look, outlives the
+    re-frame each restart of the framed app makes, and goes when the rebuild ends."""
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, spawner=spawner) == 0
+    marker = mod.rebuilding_marker_path(tmp_path, _FRAME_NAME)
+    assert _wrapper_arg(spawner.detached_spawns[0], "--rebuilding-marker") == str(
+        marker
+    )
+
+    assert mod.mark_rebuilding(_FRAME_NAME, tmp_path, "chat-b") == 0
+    assert _frame(tmp_path, spawner=spawner) == 0
+
+    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id="chat-b")
+    assert (
+        mod.main(["rebuilt", "--name", _FRAME_NAME, "--repo-root", str(tmp_path)]) == 0
+    )
+    assert read_rebuilding_marker(marker) is None
+
+
+def test_a_refresh_leaves_a_previews_rebuild_showing_until_it_is_rebuilt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The agent checks the refreshed build on its own port before the user sees it, and is
+    pointed at ending the rebuild rather than reloading the window."""
+    assert _up_preview(tmp_path) == 0
+    assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 0
+    marker = mod.rebuilding_marker_path(tmp_path, _NAME)
+    capsys.readouterr()
+
+    assert _refresh(tmp_path, spawner=_FakeSpawner(detached_pid=5555)) == 0
+    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id="chat-a")
+    refresh_note = capsys.readouterr().err
+    assert "'rebuilt'" in refresh_note
+    assert "reload the window" not in refresh_note
+
+    assert mod.end_rebuilding(_NAME, tmp_path) is True
+    assert read_rebuilding_marker(marker) is None
+
+
+def test_a_rebuild_needs_a_frame_to_show_it_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 1
+    assert _up(tmp_path) == 0
+
+    assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 1
+
+    assert not mod.rebuilding_marker_path(tmp_path, _NAME).exists()
+    assert "has no frame up" in capsys.readouterr().err
+
+    mod._state_path(tmp_path, _NAME).write_text("{not json")
+    assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 1
+    assert "could not read instance state" in capsys.readouterr().err
+
+
+def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
+    tmp_path: Path,
+) -> None:
+    apps_file = _registry_framing_inbox(tmp_path)
+    marker = tmp_path / "rebuilding.json"
+    chats = StubChatActivity()
+
+    with running_wrapper(
+        apps_file,
+        "inbox",
+        rebuilding_marker=marker,
+        is_chat_busy=chats,
+    ) as url:
+        ready = _frame_state(url)
+        write_rebuilding_marker(marker, RebuildingMarker(chat_id="chat-b"))
+        chats.busy_by_chat["chat-b"] = True
+        rebuilding = _frame_state(url)
+        chats.busy_by_chat["chat-b"] = False
+        stopped = _frame_state(url)
+        chats.busy_by_chat["chat-b"] = None
+        unanswered = _frame_state(url)
+        asked_before_no_chat = len(chats.asked)
+        write_rebuilding_marker(marker, RebuildingMarker(chat_id=None))
+        no_chat = _frame_state(url)
+        marker.write_text("{not json")
+        garbled = _frame_state(url)
+
+    assert ready == {
+        "phase": "ready",
+        "rebuild_chat_id": None,
+        "inner_label": _registered_label(apps_file, "inbox"),
+        "inner_path": "/",
+    }
+    assert (rebuilding["phase"], rebuilding["rebuild_chat_id"]) == (
+        "rebuilding",
+        "chat-b",
+    )
+    assert (stopped["phase"], stopped["rebuild_chat_id"]) == ("stopped", "chat-b")
+    # Only the chat app's word shows a rebuild as stopped.
+    assert unanswered["phase"] == "rebuilding"
+    assert (no_chat["phase"], no_chat["rebuild_chat_id"]) == ("rebuilding", None)
+    assert len(chats.asked) == asked_before_no_chat
+    assert garbled["phase"] == "rebuilding"
+
+
+def test_a_rebuild_record_of_the_wrong_shape_is_a_rebuild_with_no_chat_and_is_logged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "rebuilding.json"
+    for malformed in ('["chat-b"]', '{"chat_id": 7}', '{"chat_id": ""}'):
+        marker.write_text(malformed)
+        assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id=None)
+        assert "names no chat" in capsys.readouterr().err
+
+    write_rebuilding_marker(marker, RebuildingMarker(chat_id=None))
+    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id=None)
+    assert capsys.readouterr().err == ""
+
+
+def test_the_frame_page_starts_in_the_rebuild_it_is_opened_during(
+    tmp_path: Path,
+) -> None:
+    """A window opened (or reloaded) mid-rebuild must not load the half-made page first."""
+    apps_file = _registry_framing_inbox(tmp_path)
+    marker = tmp_path / "rebuilding.json"
+    write_rebuilding_marker(marker, RebuildingMarker(chat_id="chat-b"))
+
+    with running_wrapper(
+        apps_file,
+        "inbox",
+        rebuilding_marker=marker,
+        is_chat_busy=StubChatActivity({"chat-b": True}),
+    ) as url:
+        with urllib.request.urlopen(url) as response:
+            page = response.read().decode("utf-8")
+
+    match = re.search(r"show\(JSON\.parse\((\"(?:[^\"\\]|\\.)*\")\)", page)
+    assert match is not None, page
+    assert json.loads(json.loads(match.group(1))) == {
+        "phase": "rebuilding",
+        "rebuild_chat_id": "chat-b",
+    }
+
+
+def _agents_payload(busy_by_chat: dict[str, bool]) -> dict[str, object]:
+    return {
+        "agents": [
+            {
+                "id": f"agent-{chat_id}",
+                "name": chat_id,
+                "chat_id": chat_id,
+                "is_busy": is_busy,
+                "background_tasks": [],
+            }
+            for chat_id, is_busy in busy_by_chat.items()
+        ]
+    }
+
+
+def test_the_busy_reader_asks_the_registered_chat_app_about_that_chat(
+    tmp_path: Path,
+) -> None:
+    """The real reader: found through the frame's registry, the chat app's own agent list
+    decides, and a chat app that cannot answer leaves the reader unable to say."""
+    payload = json.dumps(_agents_payload({"chat-a": True, "chat-b": False})).encode()
+
+    apps_file = tmp_path / "apps.toml"
+    is_busy = wrapper_mod.chat_busy_reader_through_chat_app(apps_file)
+    with answering_gets_on_loopback(lambda _path: (payload, "application/json")) as (
+        chat_app_url,
+        requested_paths,
+    ):
+        forward_port.register(apps_file, "chat", chat_app_url, is_icon_declined=True)
+        answers = (is_busy("chat-a"), is_busy("chat-b"), is_busy("chat-gone"))
+    forward_port.remove(apps_file, "chat")
+    forward_port.register(
+        apps_file, "chat", "http://127.0.0.1:9", is_icon_declined=True
+    )
+
+    assert answers == (True, False, False)
+    assert set(requested_paths) == {"/api/agents?tracked=true"}
+    assert is_busy("chat-a") is None

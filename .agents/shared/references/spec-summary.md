@@ -144,8 +144,8 @@ natural steps. For `[ai-script]` steps, read and follow the
 
 - `argparse` entry point; no interactive prompts.
 - Stateless across runs by default. Transient per-step I/O between subcommands
-  is fine; durable cross-run state is not. If it is needed, flag it at Gate 2
-  rather than inventing a persistence scheme.
+  is fine; durable cross-run state is not. If it is needed, say so before you
+  build it rather than inventing a persistence scheme.
 - Fail loudly: exit non-zero on error, write the error to stderr.
 - Document the invocation in SKILL.md:
   `uv run --no-sync .agents/skills/<name>/python/<name_with_underscores>_skill/run.py <args>`
@@ -157,7 +157,7 @@ workspace (the `.agents/skills/*/python` glob), so its dependencies resolve in
 the one workspace lock and its package installs into the root venv:
 
 - `python/pyproject.toml` names the project `<name>-skill` and its package
-  `<name_with_underscores>_skill`, built with hatchling:
+  `<name_with_underscores>_skill`, built with uv's own build backend:
   ```toml
   [project]
   name = "<name>-skill"
@@ -166,12 +166,17 @@ the one workspace lock and its package installs into the root venv:
   dependencies = ["rich>=13"]
 
   [build-system]
-  requires = ["hatchling"]
-  build-backend = "hatchling.build"
+  requires = ["uv_build>=0.10,<1"]
+  build-backend = "uv_build"
 
-  [tool.hatch.build.targets.wheel]
-  packages = ["<name_with_underscores>_skill"]
+  [tool.uv.build-backend]
+  module-root = ""
   ```
+  The backend builds the package named for the project, and `module-root = ""`
+  is what makes it look beside `pyproject.toml` (its default is `src/`). uv
+  builds such a project itself, in milliseconds; any other backend costs every
+  new checkout (a worker's worktree, an update) a build process per project,
+  so the checks refuse one.
   Never leave a `python/` dir without its `pyproject.toml`: uv refuses a
   member directory without one, and that breaks every `uv` command in the
   workspace. A skill whose `scripts/` holds only shell scripts needs no

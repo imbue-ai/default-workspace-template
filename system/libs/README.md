@@ -8,6 +8,10 @@ README for details.
 - `app_manifest/` - The app manifest (`system/apps/<package>/app.toml`) and
   app registry (`data/.state/apps.toml`) models every app is described by,
   and the `app-manifest validate-manifest` command.
+- `app_error_scan/` - The survey behind the check-app-errors skill's scan, as
+  typed results: the supervised programs that are not running and not expected
+  to be stopped, the error lines of their logs grouped with counts and the
+  newest timestamp, and the routines needing attention.
 - `app_install/` - The `app-install` command: registers the apps the workspace's
   agent builds, keeps each one's record under `system/config/apps/`, and
   generates its supervisord program files and skill links from its manifest.
@@ -51,8 +55,8 @@ README for details.
   the live mngr command tree.
 - `onboarding_activity/` - One-way marker files recording what the workspace's
   owner has already done (finished the tour, used the phone layout, started a
-  second chat), and the four onboarding items the chat's new-chat suggestions
-  and the onboarding checklist show from them.
+  second chat), and the five onboarding items the onboarding checklist shows
+  from them, four of which the chat's new-chat suggestions offer.
 - `pytest_executable_tmp/` - Test-only pytest plugin that keeps a session's
   temporary files where a stub executable written there can run, or stops
   the session before any test starts.
@@ -60,6 +64,11 @@ README for details.
   environment an mngr agent runs with before any test code runs, and, with
   `DWT_REQUIRE_WORKSPACE_ENV=1` set, fails rather than skips any test (the CI
   job that runs the suites inside the workspace image sets it).
+- `supervisord_client/` - The one client for supervisord's control socket:
+  every program's state or one program's, starting, stopping and restarting a
+  program, and applying changed program files (`supervisorctl update`).
+  Stdlib-only, so the memory guard's programs and the bug-report collector
+  import it under a bare python3.
 - `tk_command_parsing/` - Parsing helpers for the vendored `tk` ticket
   tracker's command output.
 - `workspace_backups/` - What a workspace says of its own backups and does
