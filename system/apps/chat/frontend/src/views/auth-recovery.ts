@@ -11,7 +11,7 @@
  * failure, before the user writes anything else, the original and the failure are hidden, so the
  * message shows once.
  *
- * Which messages a failure refused follows the chat app's rule (``user_turns_refused_for_sign_in``):
+ * Which messages a failure refused follows the chat app's rule (``user_turns_refused``):
  * the user's messages after the agent's last real reply, sent no later than the last failure, by
  * timestamp. The page counts only the user's own messages; the chat app also sends a successor's
  * handoff prompt again, which the page never offers.

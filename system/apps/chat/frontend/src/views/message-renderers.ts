@@ -19,8 +19,9 @@ import {
   requestEventDetail,
 } from "../models/Response";
 import { getChatById } from "../models/Chats";
+import { isLimitRetryRequestInFlight, limitRetryRequestError } from "../models/LimitRetry";
 import { openSubagentView } from "../shell";
-import { accountOfChat, hasLimitLifted, renderProviderErrorCard } from "./provider-error-card";
+import { accountOfChat, hasLimitLifted, isRetryArmed, renderProviderErrorCard } from "./provider-error-card";
 import {
   type FailureFamily,
   hasRepliedSince,
@@ -178,9 +179,10 @@ function resolvedResultSignature(
 }
 
 /** The input outside the event that a failed turn renders from: whether the chat is known yet, which
- *  account it is bound to and that account's lane and name, whether the agent has replied since, and,
- *  once the failure is over (the account signed in again, or a usage limit reset), the message offered
- *  again and how its send went. The memo below has to carry it -- the chat list and the account list
+ *  account it is bound to and that account's lane and name, whether the agent has replied since, for a
+ *  usage limit whether a retry is armed and how the page's request about it went, and, once the failure
+ *  is over (the account signed in again, or a usage limit reset), the message offered again and how its
+ *  send went. The memo below has to carry it -- the chat list and the account list
  *  can land after the transcript, an account can be renamed, and a limit's reset can pass. */
 function errorCardSignature(event: AssistantMessageEvent, chatId: string): string {
   if (!event.is_auth_error && !event.is_api_error) return "";
@@ -191,10 +193,19 @@ function errorCardSignature(event: AssistantMessageEvent, chatId: string): strin
   const recovery = recoveryOf(event, chatId);
   if (recovery === null) {
     if (event.api_error_kind !== USAGE_LIMIT_KIND) return bound;
-    return `${bound}|${hasRepliedSince(getEventsForChat(chatId), event) ? "replied" : "-"}`;
+    const events = getEventsForChat(chatId);
+    const offered = messagesToSendAgain(events, event, isUsageLimitFailure);
+    return [
+      bound,
+      hasRepliedSince(events, event) ? "replied" : "-",
+      offered?.map((prompt) => prompt.event_id).join(",") ?? "-",
+      isRetryArmed(event, chatId) ? "armed" : "-",
+      isLimitRetryRequestInFlight(event.event_id) ? "requesting" : "-",
+      limitRetryRequestError(event.event_id) ?? "-",
+    ].join("|");
   }
   const prompts = messagesToSendAgain(getEventsForChat(chatId), event, recovery.isFailure);
-  const resending = recovery.isResendingBySystem(chatId) ? "resending" : "-";
+  const resending = recovery.isResendingBySystem(event, chatId) ? "resending" : "-";
   return `${bound}|recovered|${prompts?.map((prompt) => prompt.event_id).join(",") ?? "-"}|${resendStateOf(event.event_id, prompts) ?? "-"}|${resending}`;
 }
 
@@ -465,26 +476,27 @@ export function renderSubagentCard(
 }
 
 /** A failure that is over: what the neutral line in place of its card says, the marker classes it carries, the
- *  family whose refused messages it offers again, and whether the chat app is already sending them itself. */
+ *  family whose refused messages it offers again, and whether the chat app is already sending them itself (after
+ *  the sign-in, or as the retry the user armed on the limit). */
 interface Recovery {
   lead: string;
   marker: string;
   isFailure: FailureFamily;
-  isResendingBySystem: (chatId: string) => boolean;
+  isResendingBySystem: (event: AssistantMessageEvent, chatId: string) => boolean;
 }
 
 const SIGNED_IN_AGAIN: Recovery = {
   lead: "Signed in again.",
   marker: "message-auth-recovered",
   isFailure: isAuthFailure,
-  isResendingBySystem: isResendingAfterSignIn,
+  isResendingBySystem: (_event, chatId) => isResendingAfterSignIn(chatId),
 };
 
 const LIMIT_RESET: Recovery = {
   lead: "Usage limit reset.",
   marker: "message-limit-reset",
   isFailure: isUsageLimitFailure,
-  isResendingBySystem: () => false,
+  isResendingBySystem: isRetryArmed,
 };
 
 /** The recovery a failed turn shows instead of its card, or null while the failure still stands: a sign-in
@@ -515,7 +527,7 @@ function renderRecovered(event: AssistantMessageEvent, chatId: string, text: str
   const action =
     prompts === null || state === "sent"
       ? null
-      : recovery.isResendingBySystem(chatId)
+      : recovery.isResendingBySystem(event, chatId)
         ? " Sending your message again\u2026"
         : [
             offer.lead,

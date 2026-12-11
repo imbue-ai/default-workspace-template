@@ -204,6 +204,7 @@ from imbue.chat.harnesses.binding import is_rebind_supported
 from imbue.chat.harnesses.binding import resolve_binding
 from imbue.chat.harnesses.codex.live_user_turns import drop_live_user_turns
 from imbue.chat.harnesses.codex.live_user_turns import note_live_user_turn
+from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
 from imbue.chat.harnesses.harness_type import DEFAULT_HARNESS
@@ -240,6 +241,9 @@ from imbue.chat.harnesses.session_watcher import TRANSCRIPT_CLOCK_SLACK_SECONDS
 from imbue.chat.harnesses.session_watcher import TranscriptReader
 from imbue.chat.harnesses.startup_readiness import is_harness_starting_up
 from imbue.chat.imbue_studio_notifications import ImbueStudioNotificationsClient
+from imbue.chat.limit_retry import ArmedLimitRetry
+from imbue.chat.limit_retry import LimitRetryRefusedError
+from imbue.chat.limit_retry import LimitRetryScheduler
 from imbue.chat.main_chat import MAIN_CHAT_INTRODUCTION
 from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.main_chat import MainChatCandidate
@@ -406,9 +410,9 @@ _MAIN_CHAT_WAKE_TIMEOUT_SECONDS: Final[float] = 60.0
 # user is waiting on, so they are bounded rather than left to hang.
 _RENAME_TIMEOUT_SECONDS: Final[float] = 30.0
 
-# How far back a re-auth looks for the turn a sign-in failure refused: the user's message and the
-# auth error answering it sit at the very end of the transcript, a few events at most.
-_SIGN_IN_REFUSAL_TAIL_EVENTS: Final[int] = 50
+# How far back a resend looks for the turn a failure refused: the user's message and the failure
+# answering it sit at the very end of the transcript, a few events at most.
+_REFUSAL_TAIL_EVENTS: Final[int] = 50
 
 # How long a delivered resend may take to show in the transcript before its chat stops reporting it as on its way.
 _RESENT_TURN_LANDING_TIMEOUT_SECONDS: Final[float] = 10.0
@@ -1048,13 +1052,57 @@ def _is_current_compaction_event(event: dict[str, Any], now: float, pending_requ
 
 
 @pure
-def user_turns_refused_for_sign_in(events: list[dict[str, Any]]) -> tuple[str, ...]:
-    """The user turns a sign-in failure left unanswered at the end of the transcript, oldest first, each as it
-    was sent (machine context included).
+def is_sign_in_failure(event: dict[str, Any]) -> bool:
+    return event.get("type") == "assistant_message" and event.get("is_auth_error") is True
 
-    The unanswered tail is everything after the agent's last reply that was not an auth error. Its user
-    turns are the refused ones when it holds an auth error and none of them was sent after the latest one.
-    A turn the agent had already worked on before its sign-in failed is not in the tail, so it is not sent
+
+@pure
+def is_usage_limit_failure(event: dict[str, Any]) -> bool:
+    return event.get("type") == "assistant_message" and event.get("api_error_kind") == USAGE_LIMIT_KIND
+
+
+@pure
+def _unanswered_tail(
+    events: list[dict[str, Any]], is_failure: Callable[[dict[str, Any]], bool]
+) -> list[dict[str, Any]]:
+    """Everything after the agent's last reply that was not a failure of ``is_failure``'s family."""
+    tail_start = next(
+        (
+            index + 1
+            for index in reversed(range(len(events)))
+            if events[index].get("type") == "assistant_message" and not is_failure(events[index])
+        ),
+        0,
+    )
+    return events[tail_start:]
+
+
+@pure
+def last_unanswered_failure_id(
+    events: list[dict[str, Any]], is_failure: Callable[[dict[str, Any]], bool]
+) -> str | None:
+    """The event id of the latest failure of the family since the agent's last other reply; None when there is none."""
+    failures = [event for event in _unanswered_tail(events, is_failure) if event.get("type") == "assistant_message"]
+    return str(failures[-1].get("event_id")) if failures else None
+
+
+@pure
+def user_turns_refused_by_usage_limit(events: list[dict[str, Any]], failed_event_id: str) -> tuple[str, ...]:
+    """``user_turns_refused`` for a usage limit, while the failure ``failed_event_id`` is still the latest one: once
+    a later usage-limit failure answered something the user sent since, that one's retry is the user's to arm."""
+    if last_unanswered_failure_id(events, is_usage_limit_failure) != failed_event_id:
+        return ()
+    return user_turns_refused(events, is_usage_limit_failure)
+
+
+@pure
+def user_turns_refused(events: list[dict[str, Any]], is_failure: Callable[[dict[str, Any]], bool]) -> tuple[str, ...]:
+    """The user turns a failure of ``is_failure``'s family (a sign-in failure, or a spent usage limit) left
+    unanswered at the end of the transcript, oldest first, each as it was sent (machine context included).
+
+    The unanswered tail is everything after the agent's last reply that was not such a failure. Its user
+    turns are the refused ones when it holds such a failure and none of them was sent after the latest one.
+    A turn the agent had already worked on before it failed is not in the tail, so it is not sent
     again (that could repeat what the agent did), and a turn sent after the failure means the user has
     taken it from there.
 
@@ -1063,15 +1111,7 @@ def user_turns_refused_for_sign_in(events: list[dict[str, Any]]) -> tuple[str, .
 
     A message typed again after an earlier failure of the tail is one message, so each text is sent once.
     """
-    tail_start = next(
-        (
-            index + 1
-            for index in reversed(range(len(events)))
-            if events[index].get("type") == "assistant_message" and events[index].get("is_auth_error") is not True
-        ),
-        0,
-    )
-    tail = events[tail_start:]
+    tail = _unanswered_tail(events, is_failure)
     error_indices = [index for index, event in enumerate(tail) if event.get("type") == "assistant_message"]
     if not error_indices:
         return ()
@@ -1425,6 +1465,7 @@ def chat_snapshot_for_active_agent(
     is_connecting: bool,
     is_waking_up: bool,
     is_resending_after_sign_in: bool,
+    limit_retry: ArmedLimitRetry | None,
     last_messaged_at: float | None,
     last_replied_at: float | None,
     background_tasks: tuple[BackgroundTask, ...],
@@ -1469,6 +1510,7 @@ def chat_snapshot_for_active_agent(
             is_connecting=is_connecting,
             is_waking_up=is_waking_up,
             is_resending_after_sign_in=is_resending_after_sign_in,
+            limit_retry=limit_retry if limit_retry is not None and limit_retry.agent_id == agent.id else None,
             is_busy=is_busy,
             background_tasks=tuple(background_task_snapshot(task) for task in background_tasks),
             is_interrupted=is_interrupted,
@@ -2005,6 +2047,8 @@ class AgentManager:
     _sign_in_failure_notices: SignInFailureNotices
     # Runs periodic idle compaction (mngr's autocompact plugin, in process) for the opted-in chats.
     _autocompactor: ChatAutoCompactor
+    # The usage-limit retries the user armed, each run once its limit resets (``limit_retry.py``).
+    _limit_retries: LimitRetryScheduler
     # Surfaces the window of a chat created from outside with an auto-open label (the Imbue
     # Studio app's update and help chats): fed the agents that appear and go, seeded once with the
     # agents found at startup. Delivers through the shell, so ``main`` installs one that can
@@ -2315,6 +2359,11 @@ class AgentManager:
             presence=manager._presence,
             list_idle_recurring_chat_ids=manager.list_idle_recurring_chat_ids,
         )
+        manager._limit_retries = LimitRetryScheduler.build(
+            chat_files_root=chat_files_root,
+            run_retry=manager._run_limit_retry,
+            on_disarmed=lambda _chat_id: manager._broadcast_chats_updated(),
+        )
         manager._autocompactor = (
             autocompactor
             if autocompactor is not None
@@ -2383,6 +2432,7 @@ class AgentManager:
         self._active_marker_poller.start()
         if not self._is_secondary:
             self._autocompactor.start()
+            self._limit_retries.start()
         self._start_session_sweep()
         self._start_follow()
         if not self._is_secondary:
@@ -2398,6 +2448,7 @@ class AgentManager:
         self._oom_prioritizer.stop()
         self._imbue_studio_notifications.shutdown()
         self._autocompactor.stop()
+        self._limit_retries.stop()
         self._auto_open.stop()
         self._background_tasks_poller.stop()
         self._accounts_index_poller.stop()
@@ -2902,6 +2953,7 @@ class AgentManager:
                     connecting_by_agent[agent.id],
                     waking_by_agent[agent.id],
                     agent.id in resending,
+                    self._limit_retries.armed_retry(chat.chat_id),
                     last_messaged.get(chat.chat_id),
                     last_replied.get(chat.chat_id),
                     tasks_by_chat.get(chat.chat_id, ()),
@@ -2942,6 +2994,7 @@ class AgentManager:
             is_connecting,
             is_waking_up,
             is_resending,
+            self._limit_retries.armed_retry(chat.chat_id),
             self._message_stamps.read().get(chat.chat_id),
             self._reply_stamps.read().get(chat.chat_id),
             background_tasks,
@@ -3213,14 +3266,19 @@ class AgentManager:
             resend_lock = self._resend_locks_by_agent.setdefault(agent_id, threading.Lock())
         try:
             with resend_lock:
-                self._resend_refused_turn(agent_id)
+                self._resend_refused_turn(
+                    agent_id, lambda events: user_turns_refused(events, is_sign_in_failure), "after re-auth"
+                )
         finally:
             self._end_resend_after_sign_in(agent_id)
 
-    def _resend_refused_turn(self, agent_id: str) -> None:
-        """Send an agent that was just signed in again the messages its last reply refused for want of a sign-in.
+    def _resend_refused_turn(
+        self, agent_id: str, refused_of: Callable[[list[dict[str, Any]]], tuple[str, ...]], occasion: str
+    ) -> None:
+        """Send an agent the messages ``refused_of`` its transcript's tail names (those its last reply refused for want
+        of a sign-in, or for a spent usage limit), ``occasion`` saying when for the log.
 
-        Read after the restart rather than before it, so a message the user already sent again by hand
+        Read just before the send, so a message the user already sent again by hand
         is the transcript's last turn and is not sent a second time.
 
         Nothing is resent while the agent's chat is switching to another agent or account: the message
@@ -3245,25 +3303,83 @@ class AgentManager:
             _loguru_logger.info("Not resending {}'s refused message: its chat has moved on from it", agent_info.name)
             return
         reader = capabilities.ensure_watcher(agent_info)
-        refused = user_turns_refused_for_sign_in(reader.get_tail_events(_SIGN_IN_REFUSAL_TAIL_EVENTS))
+        refused = refused_of(reader.get_tail_events(_REFUSAL_TAIL_EVENTS))
         for text in refused:
-            seen_turn_ids = _ids_of_user_turns_saying(reader.get_tail_events(_SIGN_IN_REFUSAL_TAIL_EVENTS), text)
+            seen_turn_ids = _ids_of_user_turns_saying(reader.get_tail_events(_REFUSAL_TAIL_EVENTS), text)
             message_id = uuid4().hex
             try:
                 outcome = capabilities.deliver(agent_info, text, message_id)
             except (SendFailedError, AgentNotFoundError) as e:
-                _loguru_logger.warning("Could not resend {}'s refused message after re-auth: {}", agent_info.name, e)
+                _loguru_logger.warning("Could not resend {}'s refused message {}: {}", agent_info.name, occasion, e)
                 return
             if outcome is SendOutcome.WITHDRAWN:
                 _loguru_logger.info("Stop took back {}'s resent message before it reached the agent", agent_info.name)
                 return
             if not outcome.is_delivered:
                 _loguru_logger.warning(
-                    "Resending {}'s refused message after re-auth did not land ({})", agent_info.name, outcome.value
+                    "Resending {}'s refused message {} did not land ({})", agent_info.name, occasion, outcome.value
                 )
                 return
-            _loguru_logger.info("Resent {}'s message {} refused for want of a sign-in", agent_info.name, message_id)
+            _loguru_logger.info("Resent {}'s refused message {} {}", agent_info.name, message_id, occasion)
             self._wait_for_resent_turn(agent_info, reader, text, seen_turn_ids)
+
+    def arm_limit_retry(self, chat_id: ChatId, failed_event_id: str) -> ArmedLimitRetry:
+        """Arm the chat's retry of the messages the usage-limit failure ``failed_event_id`` refused, to run once the
+        limit resets (``limit_retry.py``), in place of any retry the chat had.
+
+        Raises ``LimitRetryRefusedError`` unless the failure is a usage limit of the chat's active agent that says when
+        it resets, at a time still to come, and is still the chat's latest such failure with a message it refused and
+        no reply since: a retry of anything else would send what the user has moved on from.
+        """
+        if self._is_secondary:
+            raise LimitRetryRefusedError("A preview cannot retry a chat's message; retry it from the live chat")
+        capabilities = self._handoff_capabilities
+        agent_info = self.get_active_agent_info(chat_id)
+        if capabilities is None or agent_info is None:
+            raise LimitRetryRefusedError(f"Chat '{chat_id}' has no agent to retry its message on")
+        events = capabilities.ensure_watcher(agent_info).get_tail_events(_REFUSAL_TAIL_EVENTS)
+        failure = next((event for event in events if event.get("event_id") == failed_event_id), None)
+        if failure is None or not is_usage_limit_failure(failure):
+            raise LimitRetryRefusedError(f"Chat '{chat_id}' has no usage-limit failure '{failed_event_id}'")
+        resets_at = parse_iso_timestamp_to_epoch(failure.get("limit_resets_at"))
+        if resets_at is None or resets_at <= time.time():
+            raise LimitRetryRefusedError("The usage limit does not say when it resets, or has reset already")
+        if not user_turns_refused_by_usage_limit(events, failed_event_id):
+            raise LimitRetryRefusedError("The chat has moved on from that failure: there is nothing left to retry")
+        retry = ArmedLimitRetry(
+            agent_id=agent_info.id,
+            failed_event_id=failed_event_id,
+            resets_at=datetime.fromtimestamp(resets_at, tz=timezone.utc),
+        )
+        self._limit_retries.arm(chat_id, retry)
+        _loguru_logger.info("Armed chat {}'s usage-limit retry for {}", chat_id, retry.due_at.isoformat())
+        self._broadcast_chats_updated()
+        return retry
+
+    def disarm_limit_retry(self, chat_id: ChatId) -> None:
+        """Call the chat's armed usage-limit retry off; a no-op for a chat with none."""
+        if self._limit_retries.disarm(chat_id):
+            _loguru_logger.info("Disarmed chat {}'s usage-limit retry", chat_id)
+            self._broadcast_chats_updated()
+
+    def _run_limit_retry(self, chat_id: ChatId, retry: ArmedLimitRetry) -> None:
+        """Send the messages the usage limit refused, its reset now past, as a sign-in's resend does
+        (``_resend_refused_turn``), so the two cannot send one message twice. Nothing is sent once the chat has moved
+        on from the failure: a later message of the user's, a reply, or a switch to another agent."""
+        with self._lock:
+            chat = self._resolve_chat_locked(chat_id)
+            resend_lock = self._resend_locks_by_agent.setdefault(retry.agent_id, threading.Lock())
+        if chat is None or chat.active_agent_id != retry.agent_id:
+            _loguru_logger.info(
+                "Not retrying chat {}'s message: it no longer runs on the agent the limit refused", chat_id
+            )
+            return
+        with resend_lock:
+            self._resend_refused_turn(
+                retry.agent_id,
+                lambda events: user_turns_refused_by_usage_limit(events, retry.failed_event_id),
+                "after its usage limit reset",
+            )
 
     def _wait_for_resent_turn(
         self,
@@ -3281,7 +3397,7 @@ class AgentManager:
         as long as the message is queued."""
         deadline = time.monotonic() + timeout_seconds
         while not self._shutdown_event.is_set():
-            if _has_new_user_turn_saying(reader.get_tail_events(_SIGN_IN_REFUSAL_TAIL_EVENTS), text, seen_turn_ids):
+            if _has_new_user_turn_saying(reader.get_tail_events(_REFUSAL_TAIL_EVENTS), text, seen_turn_ids):
                 return
             if self._is_queued_for_agent(agent_info.id, text):
                 deadline = time.monotonic() + timeout_seconds

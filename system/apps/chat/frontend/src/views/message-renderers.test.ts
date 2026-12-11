@@ -64,6 +64,13 @@ vi.mock("../models/Providers", async (importOriginal) => ({
       : null,
   areAccountsLoaded: () => switching.areAccountsLoaded,
 }));
+// The retry's requests go to the chat app; whether one is armed comes back on the chat's snapshot.
+const limitRetries = vi.hoisted(() => ({ arm: vi.fn(async () => {}), disarm: vi.fn(async () => {}) }));
+vi.mock("../models/LimitRetry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/LimitRetry")>()),
+  armLimitRetry: limitRetries.arm,
+  disarmLimitRetry: limitRetries.disarm,
+}));
 vi.mock("../models/Chats", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Chats")>()),
   getChatById: () => switching.chat,
@@ -853,6 +860,68 @@ describe("the auth-error card's switch button", () => {
     beforeEach(() => {
       resetResendStatesForTesting();
       transcript.sendMessage.mockClear();
+      limitRetries.arm.mockClear();
+      limitRetries.disarm.mockClear();
+    });
+
+    function inAnHour(): string {
+      return new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    }
+
+    function armedOn(failure: AssistantMessageEvent): void {
+      switching.chat = chatSnapshotFixture("chat-1", {
+        active_agent: {
+          harness: "codex",
+          account_id: OPENAI_ID,
+          limit_retry: { agent_id: "chat-1", failed_event_id: failure.event_id, resets_at: failure.limit_resets_at! },
+        },
+      });
+    }
+
+    it("offers to retry the refused message once the limit resets, beside the switch", () => {
+      const failure = usageLimit(inAnHour());
+      transcript.events = [PROMPT, failure];
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(findButton(children, "Switch to another provider")).not.toBeNull();
+      findButton(children, "Retry when the limit resets")!.attrs.onclick();
+      expect(limitRetries.arm).toHaveBeenCalledExactlyOnceWith("chat-1", failure.event_id);
+    });
+
+    it("says the message will be sent once it resets while a retry is armed, and offers to call it off", () => {
+      const failure = usageLimit(inAnHour());
+      transcript.events = [PROMPT, failure];
+      armedOn(failure);
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(allText(children)).toContain("Your message will be sent again when it resets at ");
+      expect(findButton(children, "Retry when the limit resets")).toBeNull();
+      findButton(children, "Don't retry")!.attrs.onclick();
+      expect(limitRetries.disarm).toHaveBeenCalledExactlyOnceWith("chat-1", failure.event_id);
+    });
+
+    it("offers no retry of a limit that does not say when it resets, or once the user wrote again", () => {
+      const unannounced = usageLimit(null);
+      transcript.events = [PROMPT, unannounced];
+      expect(
+        findButton(renderAssistantMessageChildren(unannounced, new Map(), "chat-1"), "Retry when the limit resets"),
+      ).toBeNull();
+
+      const failure = usageLimit(inAnHour());
+      transcript.events = [PROMPT, failure, { ...PROMPT, event_id: "prompt-2", timestamp: "2026-08-06T00:01:00.000Z", content: "never mind" }];
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+      expect(findButton(children, "Switch to another provider")).not.toBeNull();
+      expect(findButton(children, "Retry when the limit resets")).toBeNull();
+    });
+
+    it("says the message is on its way, rather than offering it, once an armed retry's limit has reset", () => {
+      const failure = usageLimit("2026-08-06T05:00:00.000Z");
+      transcript.events = [PROMPT, failure];
+      armedOn(failure);
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(allText(children)).toContain("Sending your message again");
+      expect(findButton(children, "Send your message again")).toBeNull();
     });
 
     it("stops offering the switch once it has reset, and offers the refused message again", async () => {

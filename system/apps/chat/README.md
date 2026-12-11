@@ -1905,7 +1905,7 @@ A failed turn (`is_api_error` or `is_auth_error`) renders as a card
 plain-language title and line chosen by the failure's kind, its ways forward as
 buttons, and the harness's own failure text folded under "Show the provider's
 message". A sign-in error offers "Sign in again" and "Switch to another
-provider"; a usage limit offers the switch alone; a provider fault (overloaded,
+provider"; a usage limit offers the switch, and a retry once it resets; a provider fault (overloaded,
 a server error) says it is not an Imbue Studio problem; a rate limit says to try
 again in a moment.
 
@@ -1919,7 +1919,21 @@ and once that time has passed the card gives way to a neutral "Usage limit
 reset." line that offers the refused message again, the way a sign-in error
 does once its account has signed in again ("Signed in again.", above). On any
 harness, the card drops its switch once the agent has replied since the
-failure. Each harness says it hit a usage limit its own way: Claude Code stamps
+failure.
+
+While such a limit is still to reset and the failure still has a message to
+send again, the card also offers "Retry when the limit resets"
+(`PUT /api/chats/<chat-id>/limit-retry` with the failure's `failed_event_id`;
+`DELETE` calls it off). The chat app keeps the retry in the chat's folder
+(`limit_retry.json`, `limit_retry.py`), so it survives a restart and runs with
+no page open, and reports it on the snapshot (`active_agent.limit_retry`) until
+it has run: the card says when the message will be sent and offers "Don't
+retry", and the reset line says the message is on its way. A minute after the
+reset it sends the refused messages through the sign-in resend's path, unless
+the chat has moved on: a later message of the user's, a reply, or a switch to
+another agent. A retry that lands before the provider lifts the limit is
+refused again as a new failure, whose card offers its own retry. Only Claude
+records when its limit resets, so the other harnesses offer no retry yet. Each harness says it hit a usage limit its own way: Claude Code stamps
 the record `apiError: "usage_limit_reached"` (its `error` and status are a rate
 limit's), codex tags the turn `usage_limit_exceeded`, and grok, pi and agy say
 it in their error text (`error_patterns.py`).

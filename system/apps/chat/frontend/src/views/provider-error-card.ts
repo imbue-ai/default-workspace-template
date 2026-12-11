@@ -17,7 +17,13 @@ import { accountForAgent, areAccountsLoaded, openProviderChooser } from "../mode
 import type { ProviderAccount, UnpickableReason } from "../models/Providers";
 import type { AssistantMessageEvent } from "../models/Response";
 import { USAGE_LIMIT_KIND, getEventsForChat } from "../models/Response";
-import { hasRepliedSince } from "./auth-recovery";
+import {
+  armLimitRetry,
+  disarmLimitRetry,
+  isLimitRetryRequestInFlight,
+  limitRetryRequestError,
+} from "../models/LimitRetry";
+import { hasRepliedSince, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
 import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { beginSwitchToAccountId } from "./SwitchDialog";
@@ -48,19 +54,31 @@ function limitResetTime(event: AssistantMessageEvent): Date | null {
   return Number.isNaN(reset.getTime()) ? null : reset;
 }
 
-/** The reset time as the user's clock reads it: a time today, a date and time otherwise. A limit that has already
- *  reset gets no card at all (the chat shows it as recovered), so this only ever names a time still to come. */
-function describeReset(event: AssistantMessageEvent, now: Date): string | null {
+/** When the limit resets, as the user's clock reads it: "at 7:30 PM" today, "on Dec 12 at 7:30 PM" otherwise. A
+ *  limit that has already reset gets no card at all (the chat shows it as recovered), so this only ever names a
+ *  time still to come. */
+function resetPhrase(event: AssistantMessageEvent, now: Date): string | null {
   const reset = limitResetTime(event);
   if (reset === null || reset.getTime() <= now.getTime()) return null;
   const time = reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (reset.toDateString() === now.toDateString()) return `It resets at ${time}.`;
+  if (reset.toDateString() === now.toDateString()) return `at ${time}`;
   const date = reset.toLocaleDateString([], { month: "short", day: "numeric" });
-  return `It resets on ${date} at ${time}.`;
+  return `on ${date} at ${time}`;
 }
 
-/** What the card says, from the failure's kind and, where known, the provider the chat runs on. */
-export function describeFailure(event: AssistantMessageEvent, provider: string | null, now: Date): FailureCopy {
+/** Whether the chat app is to send the messages this failure refused once its limit resets. */
+export function isRetryArmed(event: AssistantMessageEvent, chatId: string): boolean {
+  return getChatById(chatId)?.active_agent.limit_retry?.failed_event_id === event.event_id;
+}
+
+/** What the card says, from the failure's kind, where known the provider the chat runs on, and whether a retry is
+ *  armed on it. */
+export function describeFailure(
+  event: AssistantMessageEvent,
+  provider: string | null,
+  now: Date,
+  isArmed: boolean,
+): FailureCopy {
   const who = provider ?? "The model provider";
   if (event.is_auth_error) {
     // The auth family also holds a spent credit balance or proxy budget, which signing in again does not fix.
@@ -77,10 +95,12 @@ export function describeFailure(event: AssistantMessageEvent, provider: string |
   }
   switch (event.api_error_kind) {
     case USAGE_LIMIT_KIND: {
-      const reset = describeReset(event, now);
+      const reset = resetPhrase(event, now);
+      const next =
+        reset === null ? null : isArmed ? `Your message will be sent again when it resets ${reset}.` : `It resets ${reset}.`;
       return {
         title: provider ? `${provider} usage limit reached` : "Usage limit reached",
-        detail: ["This account has used up its plan for now.", reset].filter(Boolean).join(" "),
+        detail: ["This account has used up its plan for now.", next].filter(Boolean).join(" "),
       };
     }
     case "rate_limit":
@@ -137,10 +157,30 @@ function renderSignInAgainButton(chatId: string, accountId: string, isChatKnown:
   );
 }
 
+/** Has the chat app send the refused messages once the limit resets, or calls that off once armed. Offered only while
+ *  the limit says when it resets and the failure still has messages to send again. */
+function renderRetryButton(event: AssistantMessageEvent, chatId: string): m.Vnode | null {
+  const isArmed = isRetryArmed(event, chatId);
+  const isOffered =
+    resetPhrase(event, new Date()) !== null &&
+    messagesToSendAgain(getEventsForChat(chatId), event, isUsageLimitFailure) !== null;
+  if (!isArmed && !isOffered) return null;
+  return m(
+    Button,
+    {
+      variant: "secondary",
+      extra: isArmed ? "provider-error-retry-cancel" : "provider-error-retry",
+      readonly: isLimitRetryRequestInFlight(event.event_id),
+      onclick: () => void (isArmed ? disarmLimitRetry : armLimitRetry)(chatId, event.event_id),
+    },
+    isArmed ? "Don't retry" : "Retry when the limit resets",
+  );
+}
+
 /** The ways forward: a sign-in failure offers signing in again (an expired login is fixable) and the switch (a spent
- *  balance mostly is not); a spent plan offers the switch alone, since signing in would not lift it, and only until
- *  the agent replies again, which says the account answers. The switch waits for the chat list, which can land
- *  after the transcript: the move needs the chat. */
+ *  balance mostly is not); a spent plan offers the switch and a retry once it resets, since signing in would not
+ *  lift it, and only until the agent replies again, which says the account answers. Both wait for the chat list,
+ *  which can land after the transcript: the move needs the chat, and the retry is reported on it. */
 function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] {
   const chat = getChatById(chatId);
   const accountId = chat?.active_agent.account_id ?? "";
@@ -156,7 +196,8 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
     chat !== undefined &&
     !hasRepliedSince(getEventsForChat(chatId), event)
   ) {
-    return [renderSwitchButton(chatId, accountId, "limited", true)];
+    const retry = renderRetryButton(event, chatId);
+    return [renderSwitchButton(chatId, accountId, "limited", true), ...(retry === null ? [] : [retry])];
   }
   return [];
 }
@@ -174,8 +215,9 @@ export function accountOfChat(chatId: string): ProviderAccount | null {
 
 export function renderProviderErrorCard(event: AssistantMessageEvent, chatId: string, text: string): m.Vnode {
   const account = accountOfChat(chatId);
-  const copy = describeFailure(event, account?.provider ?? null, new Date());
+  const copy = describeFailure(event, account?.provider ?? null, new Date(), isRetryArmed(event, chatId));
   const actions = renderActions(event, chatId);
+  const retryError = limitRetryRequestError(event.event_id);
   return m("div", { class: CARD_CLASS }, [
     m("div", { class: "provider-error-eyebrow flex items-center gap-1.5 type-caption text-content-subtle" }, [
       m.trust(icon("alert", { size: 16, className: "shrink-0" })),
@@ -190,6 +232,9 @@ export function renderProviderErrorCard(event: AssistantMessageEvent, chatId: st
     ]),
     actions.length > 0
       ? m("div", { class: "provider-error-actions mt-3 flex flex-wrap items-center gap-2" }, actions)
+      : null,
+    retryError !== null
+      ? m("p", { class: "provider-error-retry-error mt-2 type-caption text-content-danger" }, retryError)
       : null,
     m("details", { class: "provider-error-message mt-2.5 type-caption text-content-subtle" }, [
       m("summary", { class: "cursor-pointer" }, "Show the provider's message"),
