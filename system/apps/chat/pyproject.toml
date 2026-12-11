@@ -79,16 +79,8 @@ dev = [
 chat-app = "imbue.chat.main:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build]
-artifacts = [
-    "imbue/chat/static/**",
-]
-
-[tool.hatch.build.targets.wheel]
-packages = ["imbue"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 required_plugins = ["pytest-workspace-env"]
@@ -183,3 +175,7 @@ source = [
     ".",
     "/mngr-vol/home/workspace/system/apps/chat/",
 ]
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "imbue.chat"

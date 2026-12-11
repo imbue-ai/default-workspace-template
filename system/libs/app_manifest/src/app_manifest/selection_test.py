@@ -697,6 +697,9 @@ def test_a_catch_up_runs_nothing_for_a_documentation_creation(workspace: Path) -
     assert selection.commands == ()
 
 
+_POLLER_SYNC = "uv sync --locked --project system/services/poller"
+
+
 def _user_package(workspace: Path, *, has_tests: bool, dependencies: str = "[]") -> None:
     # The fixture's root members glob system/libs and system/apps, so a package under
     # system/services is a user package: a standalone project the root does not name.
@@ -722,12 +725,17 @@ def test_a_user_package_runs_its_own_suite_from_its_own_directory(workspace: Pat
 
     own = [command for command in selection.commands if command.working_directory == "system/services/poller"]
     assert [command.argv[:4] for command in own] == [("uv", "run", "--no-sync", "pytest")]
-    assert not any(
-        "system/services/poller" in argument
+    # Nothing at the root names the package but the sync of its own venv, which comes first.
+    naming_the_package = [
+        command.argv
         for command in selection.commands
-        if command.working_directory == "."
-        for argument in command.argv
-    )
+        if command.working_directory == "." and any("system/services/poller" in word for word in command.argv)
+    ]
+    assert naming_the_package == [("uv", "sync", "--locked", "--project", "system/services/poller")]
+    lines = _command_lines(selection)
+    assert lines.index("uv sync --locked --project system/services/poller") == lines.index(
+        "(cd system/services/poller && uv run --no-sync pytest -m '')"
+    ) - 1
     assert not any(command.kind == "import_check" for command in selection.commands)
 
 
@@ -757,7 +765,7 @@ def test_a_user_packages_browser_tests_build_no_frontend(
 
     selection = _select(workspace, [path])
 
-    assert _command_lines(selection) == [_ALWAYS_RUN, own_run]
+    assert _command_lines(selection) == [_ALWAYS_RUN, _POLLER_SYNC, own_run]
 
 
 def test_a_change_to_a_library_a_user_package_depends_on_runs_the_user_packages_suite(workspace: Path) -> None:
@@ -795,6 +803,28 @@ def test_a_changed_package_with_no_tests_gets_an_import_check_in_its_own_environ
     assert import_checks == [
         (".", ("uv", "run", "--no-sync", "python", "-c", "import quiet")),
         ("system/services/poller", ("uv", "run", "--no-sync", "python", "-c", "import poller")),
+    ]
+    # The user package's venv is synced once, ahead of the check that imports from it; a
+    # member's check runs from the root venv, which the gate never syncs.
+    lines = _command_lines(selection)
+    assert [line for line in lines if line.startswith("uv sync")] == [_POLLER_SYNC]
+    assert lines.index(_POLLER_SYNC) < lines.index("(cd system/services/poller && uv run --no-sync python -c 'import poller')")
+
+
+def test_an_import_check_names_the_module_uvs_build_backend_is_told_to_build(workspace: Path) -> None:
+    # A namespace package: no imbue/__init__.py for a scan of the directory to find.
+    write_repo_file(
+        workspace,
+        "system/libs/widget/pyproject.toml",
+        '[project]\nname = "widget"\n\n[tool.uv.build-backend]\nmodule-root = ""\nmodule-name = "imbue.widget"\n',
+    )
+    write_repo_file(workspace, "system/libs/widget/imbue/widget/__init__.py", "")
+    commit_everything(workspace, "add a namespace member with no tests")
+
+    selection = _select(workspace, ["system/libs/widget/imbue/widget/__init__.py"])
+
+    assert [command.argv for command in selection.commands if command.kind == "import_check"] == [
+        ("uv", "run", "--no-sync", "python", "-c", "import imbue.widget")
     ]
 
 

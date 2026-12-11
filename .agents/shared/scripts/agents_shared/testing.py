@@ -19,6 +19,7 @@ from werkzeug.serving import make_server
 from agents_shared import preview_wrapper_app
 from agents_shared.preview_frame import FrameKind
 from agents_shared.preview_wrapper_server import (
+    ChatBusyReader,
     ChatSender,
     ChatSendResult,
     registered_origin_label,
@@ -76,6 +77,19 @@ class RecordingChatSender:
         return self.result
 
 
+@dataclass
+class StubChatActivity:
+    """Stands in for the chat app's word on whether a chat is busy: ``busy_by_chat`` answers (None: it cannot say),
+    and each chat asked about is recorded."""
+
+    busy_by_chat: dict[str, bool | None] = field(default_factory=dict)
+    asked: list[str] = field(default_factory=list)
+
+    def __call__(self, chat_id: str) -> bool | None:
+        self.asked.append(chat_id)
+        return self.busy_by_chat.get(chat_id)
+
+
 @contextlib.contextmanager
 def running_wrapper(
     apps_file: Path,
@@ -84,6 +98,8 @@ def running_wrapper(
     kind: FrameKind = FrameKind.MOCK,
     chat_id: str | None = None,
     send_to_chat: ChatSender | None = None,
+    rebuilding_marker: Path | None = None,
+    is_chat_busy: ChatBusyReader | None = None,
 ) -> Generator[str]:
     """A frame's wrapper server showing "Inbox" on a free loopback port, yielding its URL; shut down on exit."""
     app = preview_wrapper_app.create_app(
@@ -93,6 +109,8 @@ def running_wrapper(
         kind=kind,
         chat_id=chat_id,
         send_to_chat=send_to_chat,
+        rebuilding_marker=rebuilding_marker,
+        is_chat_busy=is_chat_busy,
     )
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -114,6 +132,8 @@ def opened_frame_page(
     kind: FrameKind = FrameKind.MOCK,
     chat_id: str | None = None,
     send_to_chat: ChatSender | None = None,
+    rebuilding_marker: Path | None = None,
+    is_chat_busy: ChatBusyReader | None = None,
 ) -> Generator[Page]:
     """The real frame page, opened in ``context``, framing a service whose requests ``serve_framed_page`` answers.
 
@@ -127,7 +147,13 @@ def opened_frame_page(
     label = registered_origin_label(apps_file, "inbox")
     assert label is not None
     with running_wrapper(
-        apps_file, "inbox", kind=kind, chat_id=chat_id, send_to_chat=send_to_chat
+        apps_file,
+        "inbox",
+        kind=kind,
+        chat_id=chat_id,
+        send_to_chat=send_to_chat,
+        rebuilding_marker=rebuilding_marker,
+        is_chat_busy=is_chat_busy,
     ) as url:
         port = urlsplit(url).port
         inner_origin = f"http://{label}.localhost:{port}"
@@ -149,6 +175,31 @@ def serving_on_loopback(handler: type[BaseHTTPRequestHandler]) -> Generator[str]
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@contextlib.contextmanager
+def answering_gets_on_loopback(
+    answer: Callable[[str], tuple[bytes, str]],
+) -> Generator[tuple[str, list[str]]]:
+    """A server on a free loopback port answering every GET with 200 and ``answer``'s body and content type for its
+    path, yielding its base URL and the paths asked for, in order; shut down on exit."""
+    requested_paths: list[str] = []
+
+    class _Answering(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requested_paths.append(self.path)
+            body, content_type = answer(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    with serving_on_loopback(_Answering) as url:
+        yield url, requested_paths
 
 
 def box_of(locator: Locator) -> FloatRect:
