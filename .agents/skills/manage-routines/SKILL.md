@@ -141,10 +141,14 @@ means another writer held the index; try again in a moment.
 
 ## What a skill routine needs
 
-The skill at `.agents/skills/<name>/SKILL.md`, written for a chat that starts
-empty each run: the runner creates the routine's chat on its first run (from
-the `automation` create template, with the workspace's default provider
-account), and on later runs sends `/clear` and then `/<name>`. The run ends
+The skill at `.agents/skills/<name>/SKILL.md`, written for an agent that starts
+empty each run: every run starts a new agent in the routine's one chat, with
+`/<name>` as its first message (the chat app creates the chat from the
+`automation` create template on the first run, and raises its window at every
+run), so nothing of an earlier run's conversation reaches it; keep anything a
+later run needs in a file. Each run after the first begins under a divider,
+with the earlier runs readable above it, and a conversation the user starts in
+the chat ends when the next run starts. The run ends
 when the agent's turn ends, and the first line of the agent's last message is
 the run's summary in the list, so end the skill with one plain sentence saying
 what was done. An agent that asks the user a question marks the run "Needs
@@ -214,11 +218,15 @@ Full reference: `system/libs/routines/README.md`.
 
 ## The Caretaker
 
-The built-in weekly check-up is the routine `caretaker`
-(`system/routines/caretaker.toml`), off by default. It is turned on from the
-Routines app or with `uv run --no-sync routines enable caretaker`, and off
-again with `disable`; retime it with `routines edit caretaker --every 1d`.
-Its check (`system/services/caretaker/caretaker_check.sh`) looks at the
-workspace's services, logs, disk, memory guard and the other routines, and
-wakes the Caretaker's chat only with findings (or once, to introduce itself).
-Never enable it without the user asking; it is a beta feature.
+The built-in "Nightly check-up" is the routine `caretaker`
+(`system/routines/caretaker.toml`), on by default. Its check (`caretaker
+check`, `system/services/caretaker/`) runs each night when quiet hours open,
+looks at the workspace's services, logs, disk, memory guard, the other
+routines and the creations no harden pass has covered, and wakes the
+Caretaker's chat only when there is something to do (or once, to introduce
+itself and ask whether the user wants it). It changes nothing before the user
+says yes. Do not retime it with `routines edit`: its time of day follows the
+workspace's quiet hours, which `uv run --no-sync caretaker quiet-hours set
+<start hour> <end hour>` moves. The user turns it off by telling the Caretaker
+in its chat, or from the Routines app; never turn it off or on for them
+unasked.

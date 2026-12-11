@@ -62,6 +62,7 @@ import {
   activePlacements,
   appByName,
   avatarPinnedEntryOf,
+  avatarPinnedWindow,
   barEntries,
   desktopById,
   draftTargetOf,
@@ -84,9 +85,13 @@ import { findShortcut } from "../reducers/shortcuts";
 import { PINNED_ENTRY_ATTRIBUTE, SHORTCUT_ATTRIBUTE } from "../gestures/pointerGestures";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { LivePagesLayer, WINDOW_ID_ATTRIBUTE } from "../pages/livePages";
+import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageTourTarget } from "../model/tourCards";
 import { firstRunCoverView } from "./FirstRunCover";
 import type { MountPolicy } from "../pages/livePages";
 import type { DesktopStore } from "../store/DesktopStore";
+import { locateChromeAnchor } from "../store/embedderBridge";
+import { isSameBox } from "../model/tourPlacement";
 import type { TourController } from "../model/tour";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
@@ -105,7 +110,8 @@ import { SNAP_PREVIEW_ATTRIBUTE, applySnapPreviewStyle } from "./SnapPreview";
 import { PhoneLayout, phoneMountPolicy } from "./phone/PhoneLayout";
 import { SoloView } from "./SoloView";
 import { Taskbar } from "./Taskbar";
-import { TourCard } from "./TourCard";
+import { TourCard, TourRing } from "./TourCard";
+import type { ChromeTargets, PageTargets } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
@@ -226,7 +232,7 @@ export interface AppAttrs {
   readonly protocol: string;
 }
 
-/** Whether the secondary chord reads as Cmd+Enter: the browser runs on an Apple platform. */
+/** Whether the browser runs on an Apple platform. */
 function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.platform) || /Mac OS/.test(navigator.userAgent);
 }
@@ -260,6 +266,13 @@ export function App(): m.Component<AppAttrs> {
   let launcherFieldRise = 0;
   let selectedShortcutKey: string | null = null;
   let pages: LivePagesLayer | null = null;
+  /** The last ``shell:tour-target`` a page sent: its window, the control of its a tour card points at, and where the
+   *  page said that control is, in its own viewport (a null box when it shows none). Null before any page has said. */
+  let pageTourTarget: {
+    readonly windowId: string;
+    readonly target: PageTourTarget;
+    readonly box: PageBox | null;
+  } | null = null;
   // The window the last redraw painted as dragged, for one more paint once the gesture is gone.
   let draggedWindowId: string | null = null;
   let backdropArea: HTMLElement | null = null;
@@ -466,6 +479,14 @@ export function App(): m.Component<AppAttrs> {
         // As for a coach card: only the desktop layout draws the tour.
         if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
         attrs.tour.start();
+      },
+      noteTourTarget: (windowId, target, box) => {
+        const known = pageTourTarget;
+        if (known !== null && known.windowId === windowId && known.target === target && isSameBox(known.box, box)) {
+          return;
+        }
+        pageTourTarget = { windowId, target, box };
+        m.redraw();
       },
     });
     // Before the first reconcile: under the desktop's policy a phone's first pass would create a page for every
@@ -1388,14 +1409,37 @@ export function App(): m.Component<AppAttrs> {
     }
   }
 
-  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown. */
+  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown,
+   *  and the ring around the control of the agent's chat a card points at. */
   function tourCardView(current: DesktopStore, shownTour: TourController): m.Children {
     if (shownTour.getState().phase === "idle") return null;
-    return m(TourCard, {
-      tour: shownTour,
-      avatarDesign: current.getState().avatar.design,
-      openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
-    });
+    const avatarWindowId = avatarPinnedWindow(current.getState())?.id ?? null;
+    const pageTargets: PageTargets = {
+      boxOf: (target) => {
+        const known = pageTourTarget;
+        if (pages === null || known === null || known.box === null) return null;
+        if (known.windowId !== avatarWindowId || known.target !== target) return null;
+        return pages.pageBoxOnScreen(known.windowId, known.box);
+      },
+      locate: (target) => {
+        if (avatarWindowId !== null) pages?.locateTourTarget(avatarWindowId, target);
+      },
+    };
+    const chrome: ChromeTargets = {
+      boxOf: (anchor) => current.getChromeAnchorBox(anchor),
+      locate: (anchor) => locateChromeAnchor(current, anchor),
+      isMac: isApplePlatform(),
+    };
+    return [
+      m(TourRing, { tour: shownTour, avatarWindowId, pageTargets }),
+      m(TourCard, {
+        tour: shownTour,
+        avatarWindowId,
+        pageTargets,
+        chrome,
+        openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
+      }),
+    ];
   }
 
   function runHighlightedRow(current: DesktopStore): void {

@@ -387,6 +387,17 @@ class SecretRequestStore(MutableModel):
         with self._lock:
             return self._read(request_id)
 
+    def pending_requests(self, chat_id: str) -> tuple[SecretRequest, ...]:
+        """The chat's requests that are still pending, the first filed first."""
+        with self._lock:
+            loaded = self._load_all()
+        pending = (
+            request
+            for request in loaded
+            if request.chat_id == chat_id and request.status is SecretRequestStatus.PENDING
+        )
+        return tuple(sorted(pending, key=lambda request: request.filed_at))
+
     def submit(self, request_id: str, value_by_name: Mapping[str, str]) -> SecretRequest:
         """Write the values into the request's env file and mark it stored.
 

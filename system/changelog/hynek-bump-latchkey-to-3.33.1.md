@@ -1,0 +1,1 @@
+- Workspaces, and the sign-in sandbox image, now install latchkey 3.33.1 (previously 3.32.0).

@@ -33,7 +33,7 @@ Users make "creations". There are conventions for the common kinds:
   scripts and CLI tools, which ship inside the skill that knows how to use
   them). A skill that is automatically run on a schedule is called an
   "automation": a routine with a `skill`, run by `system/libs/routines/`;
-  the weekly Caretaker (`system/routines/caretaker.toml`, its check in
+  the nightly Caretaker (`system/routines/caretaker.toml`, its check in
   `system/services/caretaker/`) is the built-in example. Lives under
   `.agents/skills/<name>/`.
 - a **routine**: something that runs on a schedule and then exits, a command
@@ -123,9 +123,11 @@ is named `<app>-<role>`.
   manifest change into a fresh target, pre-flights from it, and switches the
   link just before its restart; a rollback switches it back. A target on a
   different filesystem from the cache gets a warning in the boot log. Every
-  user package's own `.venv` is a link the same way: the boot window links each
-  without syncing it, its program syncs it at start, and worker setup and the
-  build sync each (`system/scripts/workspace_bare_scripts/user_packages.py`).
+  user package's own `.venv` is a link the same way: the boot window and worker
+  setup link each without syncing it, its program syncs it at start, the build
+  syncs each (`system/scripts/workspace_bare_scripts/user_packages.py`), and in
+  a worker's checkout the test gate's sync line for it or an isolated or
+  preview boot of it fills it.
 - `system/vendor/tk/` - A vendored copy of the
   [tk](https://github.com/wedow/ticket) ticket tracker. The `ticket` script
   (also callable as `tk`) manages tickets stored as markdown. We point

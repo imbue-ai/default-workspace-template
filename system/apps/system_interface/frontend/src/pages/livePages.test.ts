@@ -6,8 +6,9 @@
  * parked while the windows in front cover them, destroyed when closed; they are greeted after
  * every load, told shown and hidden, and follow their windows' stored paths in place or by
  * reload; their own ``shell:location``, ``shell:focused``, ``shell:open``, and
- * ``shell:start-with-text`` reach the store; and the window whose page the document's focus lands
- * in is raised.
+ * ``shell:start-with-text`` reach the store; they are asked where a control the tour points at is,
+ * and their answers are placed on the shell's viewport; and the window whose page the document's
+ * focus lands in is raised.
  */
 import "../testing/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +34,8 @@ import {
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_CONTENT_HEIGHT,
   SHELL_START_TOUR,
+  SHELL_LOCATE_TOUR_TARGET,
+  SHELL_TOUR_TARGET,
   SHELL_THEME,
   SHELL_START_WITH_TEXT,
 } from "@imbue/workspace-ui/src/app_contract";
@@ -96,6 +99,8 @@ let pagesAvatarHeld: boolean[] = [];
 /** The flights the pages asked the layer for, from boxes in the shell's viewport; and whether the layer takes them. */
 let avatarFlights: ViewportBox[] = [];
 let isAvatarFlightTaken = true;
+/** What the pages said of where their controls for the tour are: the window, the control, and its box or null. */
+let tourTargets: [string, string, unknown][] = [];
 const PAGE_OPTIONS: LivePagesOptions = {
   host: "127.0.0.1:8000",
   protocol: "http:",
@@ -111,6 +116,7 @@ const PAGE_OPTIONS: LivePagesOptions = {
   startTour: () => {
     tourStarts += 1;
   },
+  noteTourTarget: (windowId, target, box) => tourTargets.push([windowId, target, box]),
 };
 /** Longer than the schedule the shell posts a raised window's page its focus grants over. */
 const FOCUS_GRANT_SCHEDULE_MS = 2000;
@@ -148,6 +154,18 @@ function frameOf(windowId: string): HTMLIFrameElement {
 
 function wrapperOf(windowId: string): HTMLElement {
   return frameOf(windowId).parentElement as HTMLElement;
+}
+
+/** Draw ``windowId``'s frame at ``rect`` on the viewport, laid out ``layoutWidth`` wide (wider than ``rect`` when the
+ *  frame is drawn scaled down, as in an overview tile). */
+function drawFrameAt(
+  windowId: string,
+  rect: { left: number; top: number; width: number; height: number },
+  layoutWidth = rect.width,
+): void {
+  const frame = frameOf(windowId);
+  frame.getBoundingClientRect = () => rect as DOMRect;
+  Object.defineProperty(frame, "offsetWidth", { configurable: true, get: () => layoutWidth });
 }
 
 /** Whether a page is parked out of the browser's rendering: moved out of the viewport and invisible. */
@@ -318,6 +336,7 @@ beforeEach(async () => {
   pagesAvatarHeld = [];
   avatarFlights = [];
   isAvatarFlightTaken = true;
+  tourTargets = [];
   layer = new LivePagesLayer(host, store, PAGE_OPTIONS);
   layer.start();
   await store.start(NO_LINK);
@@ -745,6 +764,16 @@ describe("covered pages", () => {
     store.endWindowMove({ x: 300, y: 60 });
     layer.setGestureActive(false);
     expect(isParked(wrapperOf("win-1"))).toBe(true);
+  });
+
+  it("places no box of a covered page's on screen, but does of the page in front of it", () => {
+    drawChromeAt("win-2", CASCADE_RECT);
+    layer.reconcile();
+    const box = { left: 10, top: 300, width: 120, height: 24 };
+    drawFrameAt("win-1", { left: 50, top: 84, width: 600, height: 524 });
+    drawFrameAt("win-2", { left: 50, top: 84, width: 600, height: 524 });
+    expect(layer.pageBoxOnScreen("win-1", box)).toBeNull();
+    expect(layer.pageBoxOnScreen("win-2", box)).toEqual({ left: 60, top: 384, width: 120, height: 24 });
   });
 
   it("keeps parked, while another window is moved, a page that a window staying put covers", () => {
@@ -1764,6 +1793,50 @@ describe("the contract", () => {
     messageFromPage("win-1", { type: SHELL_START_TOUR });
 
     expect(tourStarts).toBe(1);
+  });
+
+  it("asks a page where a control the tour points at is, and passes on what the page says", () => {
+    const spy = spyOnFrame("win-1");
+    layer.locateTourTarget("win-1", "model-picker");
+    expect(spy.mock.calls.map((call) => call[0])).toContainEqual({
+      type: SHELL_LOCATE_TOUR_TARGET,
+      target: "model-picker",
+    });
+    // A window with no page in this client is asked nothing.
+    layer.locateTourTarget("win-9", "model-picker");
+
+    const box = { left: 10, top: 300, width: 120, height: 24 };
+    messageFromPage("win-1", { type: SHELL_TOUR_TARGET, target: "model-picker", box });
+    messageFromPage("win-1", { type: SHELL_TOUR_TARGET, target: "composer-plus", box: null });
+    // A control this shell does not know is dropped, and a box with no size reads as none.
+    messageFromPage("win-1", { type: SHELL_TOUR_TARGET, target: "send-button", box });
+    messageFromPage("win-1", { type: SHELL_TOUR_TARGET, target: "model-picker", box: { ...box, width: 0 } });
+    expect(tourTargets).toEqual([
+      ["win-1", "model-picker", box],
+      ["win-1", "composer-plus", null],
+      ["win-1", "model-picker", null],
+    ]);
+  });
+
+  it("places a box a page gave on the shell's viewport, scaled with the page's frame, while the page is on screen", () => {
+    const box = { left: 10, top: 300, width: 120, height: 24 };
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
+    expect(layer.pageBoxOnScreen("win-1", box)).toEqual({ left: 110, top: 360, width: 120, height: 24 });
+    // Laid out twice as wide as it is drawn (an overview tile): the box is drawn at half its size too.
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 }, 1000);
+    expect(layer.pageBoxOnScreen("win-1", box)).toEqual({ left: 105, top: 210, width: 60, height: 12 });
+
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
+    // A box reaching past the frame's edge is not on screen; nor is any box of a frame not laid out.
+    expect(layer.pageBoxOnScreen("win-1", { ...box, left: 450 })).toBeNull();
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 }, 0);
+    expect(layer.pageBoxOnScreen("win-1", box)).toBeNull();
+    expect(layer.pageBoxOnScreen("win-9", box)).toBeNull();
+
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
+    store.minimizeWindow("win-1");
+    layer.reconcile();
+    expect(layer.pageBoxOnScreen("win-1", box)).toBeNull();
   });
 
   function firstWindowRect(): { y: number; height: number } {
