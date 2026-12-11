@@ -168,9 +168,12 @@ print(result.text, result.billing, result.usage)
 ```python
 from ai_integration.ai import run_task
 
+DRAFT_PROVIDER = "anthropic"
+
 result = run_task(
     "Read data/.apps/email-triage/latest.json and draft a reply using templates/.",
     instructions="Only touch files under data/.apps/email-triage/.",
+    provider=DRAFT_PROVIDER,
     cwd="/home/user/workspace",
 )
 ```
