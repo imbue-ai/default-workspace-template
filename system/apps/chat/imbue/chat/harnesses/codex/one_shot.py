@@ -117,7 +117,7 @@ def _account_models(account_dir: Path) -> tuple[CodexModel, ...]:
 
 
 def _account_base_url(account_dir: Path) -> str | None:
-    """The endpoint the account folder names for its key; None, logged, when its config cannot be read."""
+    """The endpoint the account folder names for its key; None, logged, when its config cannot be read or names no http(s) URL."""
     try:
         return read_codex_base_url(account_dir)
     except CodexConfigError as e:
