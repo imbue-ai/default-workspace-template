@@ -39,10 +39,14 @@ names one, first sync the venv if the root check did not
 (`uv sync --all-packages --frozen`): the commands that fix a package run from
 it.
 
-- A lock that is out of date: relock the package with `uv run --no-sync
-  user-package-migration relock <package>`, never by hand-editing its lock,
-  and commit what it changed: the lock, and the package's `pyproject.toml`
-  when it reports a pin it held to the root's.
+- A lock that is out of date: relock every user package with `uv run
+  --no-sync user-package-migration relock --all`, never by hand-editing a
+  lock. It takes the libraries before the packages that use them, since a
+  library's sources reach every package that takes it, and moves a package's
+  own stale pin to the root's before it locks. Commit what it changed: the
+  locks, and each `pyproject.toml` it reports a source held to the root's in.
+  A package it reports `skipped` waits on the library named beside it: fix
+  that one, then run it again.
 - A user package that is not a standalone project, or a failure here or in
   the suites below on the workspace's own skills, apps, services or docs that
   the update's changelog ties to a changed rule: convert or fix it as
