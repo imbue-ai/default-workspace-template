@@ -804,6 +804,34 @@ describe("the auth-error note's switch link", () => {
     expect(isProviderChooserOpen()).toBe(false);
   });
 
+  it("offers a chat whose plan ran out the switch alone, refusing its own account as at its limit", () => {
+    const limitText = "You've hit your 5-hour limit · resets 7:30pm (America/Los_Angeles)";
+    const children = renderAssistantMessageChildren(
+      apiErrorEvent(limitText, "usage_limit", false),
+      new Map(),
+      "chat-1",
+    );
+
+    expect(findButton(children, "Sign in again")).toBeNull();
+    findButton(children, "switch to another provider")!.attrs.onclick();
+
+    expect(isPickingAccount()).toBe(true);
+    expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "limited" });
+    pickAccount(ANTHROPIC_ID);
+
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+  });
+
+  it("offers no switch under a rate limit, which passes on its own", () => {
+    const children = renderAssistantMessageChildren(
+      apiErrorEvent("API Error: Request rejected (429)", "rate_limit", false),
+      new Map(),
+      "chat-1",
+    );
+
+    expect(findButton(children, "switch to another provider")).toBeNull();
+  });
+
   describe("once the account has signed in again", () => {
     const PROMPT = {
       timestamp: "2026-08-05T23:59:59.000Z",

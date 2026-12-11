@@ -376,9 +376,9 @@ reads "Denied by a workspace rule.", one a workspace guard refused reads
 `grok_policy_refusals.jsonl` in the agent's state dir, less that reason's own
 leading "Blocked:", and any other call grok
 gave no result for reads "Grok gave no result for this call.". A failed turn
-reads as an error message carrying grok's details: its `rate_limit` (a usage
-limit) as a rate-limit error, and its `authentication_failed` as a sign-in
-error.
+reads as an error message carrying grok's details: its `rate_limit` as a
+usage-limit error when the details say the usage limit was hit, as a rate-limit
+error otherwise, and its `authentication_failed` as a sign-in error.
 
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the
@@ -1899,6 +1899,16 @@ account shares; mngr copies the consent answers in the `config.toml` beside it
 into each agent it provisions. In a grok chat, `/login` and `/logout` open the
 provider chooser instead of being sent, since grok's own would sign every agent
 on the account in or out.
+
+A turn that failed because the account's plan ran out (a 5-hour, weekly or
+monthly limit) is not a sign-in error: signing in again would not lift it. It
+reads as a usage-limit error (`api_error_kind` `usage_limit`), whose note offers
+waiting for the limit to reset or "switch to another provider", which opens the
+chooser with the chat's own account refused as "Limit reached". Each harness
+says so its own way: Claude Code stamps the record `apiError:
+"usage_limit_reached"` (its `error` and status are a rate limit's), codex tags
+the turn `usage_limit_exceeded`, and grok, pi and agy say it in their error
+text (`error_patterns.py`).
 
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,

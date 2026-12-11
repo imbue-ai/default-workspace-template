@@ -11,9 +11,15 @@ import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
 import { mayHoldStudioWidget } from "../studio-widgets";
 import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall } from "../models/Response";
-import { getEventDetailState, getEventDetailVersion, getEventsForChat, requestEventDetail } from "../models/Response";
+import {
+  USAGE_LIMIT_KIND,
+  getEventDetailState,
+  getEventDetailVersion,
+  getEventsForChat,
+  requestEventDetail,
+} from "../models/Response";
 import { getChatById } from "../models/Chats";
-import { accountForAgent, areAccountsLoaded, openProviderChooser } from "../models/Providers";
+import { accountForAgent, areAccountsLoaded, openProviderChooser, type UnpickableReason } from "../models/Providers";
 import { openSubagentView } from "../shell";
 import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
 import { beginSwitchToAccountId } from "./SwitchDialog";
@@ -169,15 +175,16 @@ function resolvedResultSignature(
     .join("|");
 }
 
-/** The input outside the event that the auth-error note renders from: whether the chat is known
- *  yet, which account it is bound to, and, once that account signed in again, the message offered
- *  again and how its send went. The memo below has to carry it -- the chat list and the account
- *  list can land after the transcript. */
-function reauthNoteSignature(event: AssistantMessageEvent, chatId: string): string {
-  if (!event.is_auth_error) return "";
+/** The input outside the event that an auth-error or usage-limit note renders from: whether the
+ *  chat is known yet, which account it is bound to, and, once that account signed in again after an
+ *  auth error, the message offered again and how its send went. The memo below has to carry it --
+ *  the chat list and the account list can land after the transcript. */
+function errorNoteSignature(event: AssistantMessageEvent, chatId: string): string {
+  if (!event.is_auth_error && event.api_error_kind !== USAGE_LIMIT_KIND) return "";
   const chat = getChatById(chatId);
   if (chat === undefined) return "unknown";
   const bound = `bound:${chat.active_agent.account_id ?? ""}`;
+  if (!event.is_auth_error) return bound;
   if (!isSignedInSince(event, chatId)) return bound;
   const prompts = messagesToSendAgain(getEventsForChat(chatId), event);
   const resending = isResendingAfterSignIn(chatId) ? "resending" : "-";
@@ -210,7 +217,7 @@ export function StableAssistantMessage(): m.Component<{
   let renderedToolResultCount = 0;
   let renderedSubagentCardCount = 0;
   let renderedResultSignature = "";
-  let renderedReauthSignature = "";
+  let renderedErrorNoteSignature = "";
   let renderedRunningChipSignature = "";
   let renderedPickerSignature = "";
   let renderedIsStretchHead = false;
@@ -236,7 +243,7 @@ export function StableAssistantMessage(): m.Component<{
         currentToolResultCount !== renderedToolResultCount ||
         currentSubagentCardCount !== renderedSubagentCardCount ||
         currentResultSignature !== renderedResultSignature ||
-        reauthNoteSignature(event, chatId) !== renderedReauthSignature ||
+        errorNoteSignature(event, chatId) !== renderedErrorNoteSignature ||
         runningChipSignature(event, chatId) !== renderedRunningChipSignature ||
         pickerSignature(event, chatId) !== renderedPickerSignature ||
         isStretchHead !== renderedIsStretchHead ||
@@ -255,7 +262,7 @@ export function StableAssistantMessage(): m.Component<{
       renderedToolResultCount = countResolvedToolResults(event.tool_calls, toolResults);
       renderedSubagentCardCount = countSubagentCards(event.tool_calls);
       renderedResultSignature = resolvedResultSignature(event.tool_calls, toolResults);
-      renderedReauthSignature = reauthNoteSignature(event, chatId);
+      renderedErrorNoteSignature = errorNoteSignature(event, chatId);
       renderedRunningChipSignature = runningChipSignature(event, chatId);
       renderedPickerSignature = pickerSignature(event, chatId);
       renderedIsStretchHead = isStretchHead;
@@ -491,28 +498,40 @@ function renderReauthAction(chatId: string): m.Children {
       "Sign in again",
     ),
     // Two ways out, because the right one depends on whether the credential is fixable, which
-    // the user knows and we do not: an expired login is, a spent quota mostly is not. The second
-    // moves this chat to the account picked: a rebind for another account on the same harness and
-    // lane, a handoff otherwise. It waits for the chat list, which can land after the transcript:
-    // the move needs the chat, and the chooser fixes which account it refuses when it opens.
-    chat === undefined
-      ? null
-      : [
-          " or ",
-          m(
-            "button",
-            {
-              type: "button",
-              class: REAUTH_ACTION_CLASS,
-              onclick: () =>
-                openProviderChooser({
-                  onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen),
-                  ...(accountId ? { unpickable: { accountId, reason: "failing" as const } } : {}),
-                }),
-            },
-            "switch to another provider",
-          ),
-        ],
+    // the user knows and we do not: an expired login is, a spent balance mostly is not. The switch
+    // waits for the chat list, which can land after the transcript: the move needs the chat, and
+    // the chooser fixes which account it refuses when it opens.
+    chat === undefined ? null : [" or ", renderSwitchProviderLink(chatId, accountId, "failing")],
+    ".",
+  ]);
+}
+
+/** Moves this chat to the account picked: a rebind for another account on the same harness and lane, a handoff
+ *  otherwise. The chooser lists the chat's own account but refuses it, saying why. */
+function renderSwitchProviderLink(chatId: string, accountId: string, reason: UnpickableReason): m.Vnode {
+  return m(
+    "button",
+    {
+      type: "button",
+      class: REAUTH_ACTION_CLASS,
+      onclick: () =>
+        openProviderChooser({
+          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen),
+          ...(accountId ? { unpickable: { accountId, reason } } : {}),
+        }),
+    },
+    "switch to another provider",
+  );
+}
+
+/** The ways out under a plan whose usage ran out: wait for it to reset, or move the chat. Signing in again
+ *  would not help. Like the auth note's switch link, it waits for the chat list. */
+function renderUsageLimitAction(chatId: string): m.Children {
+  const chat = getChatById(chatId);
+  if (chat === undefined) return null;
+  return m("div", { class: API_ERROR_NOTE_CLASS }, [
+    "Wait for the limit to reset, or ",
+    renderSwitchProviderLink(chatId, chat.active_agent.account_id ?? "", "limited"),
     ".",
   ]);
 }
@@ -774,7 +793,8 @@ function appendEventParts(
       // An auth error gets a button as well. It is the one failure the user can actually
       // fix, and the fix is not obvious from the provider's wording -- which is usually a
       // raw 401 body. Inline rather than a modal, so it waits to be clicked instead of
-      // throwing a sign-in screen over whatever the user was doing.
+      // throwing a sign-in screen over whatever the user was doing. A plan whose usage ran
+      // out gets the switch alone: signing in again would not lift it.
       children.push(
         onLineAsBox(
           m("div", { class: bannerClass("message-api-error", "danger", { block: true }) }, [
@@ -787,6 +807,7 @@ function appendEventParts(
               ? m("div", { class: API_ERROR_NOTE_CLASS }, providerFaultNote(event.api_error_kind))
               : null,
             event.is_auth_error ? renderReauthAction(chatId) : null,
+            event.api_error_kind === USAGE_LIMIT_KIND ? renderUsageLimitAction(chatId) : null,
           ]),
           placement,
         ),
