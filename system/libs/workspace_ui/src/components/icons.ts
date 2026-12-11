@@ -84,7 +84,6 @@ const STROKE_PATHS = {
 // The house set: drawn on a 16x16 grid, filled shapes in `currentColor` (a few rings keep a 1.6 stroke), each element
 // carrying its own paint. Its weight is drawn in, so it takes no stroke width.
 const DRAWN_GLYPHS = {
-  // A warning triangle.
   alert:
     '<path d="M6.31 2.077C7.114 0.794 9.036 0.838 9.765 2.206L14.842 11.731C15.552 13.063 14.587 14.672 13.077 14.672L2.922 14.672C1.413 14.672 0.447 13.063 1.157 11.731L6.235 2.206L6.31 2.077ZM8.353 2.958C8.202 2.675 7.797 2.675 7.647 2.958L2.569 12.484C2.427 12.75 2.62 13.071 2.922 13.072L13.077 13.072C13.342 13.072 13.523 12.826 13.469 12.585L13.431 12.484L8.353 2.958Z" fill="currentColor"/><path d="M8.502 10.793C8.723 10.793 8.902 10.973 8.902 11.193V12.038C8.902 12.259 8.723 12.438 8.502 12.438H7.702C7.481 12.438 7.303 12.259 7.303 12.038V11.193C7.303 10.973 7.481 10.793 7.702 10.793H8.502ZM8.272 4.988C8.495 4.975 8.686 5.146 8.696 5.368L8.901 9.741C8.911 9.96 8.744 10.146 8.525 10.159L8.121 10.183L7.728 10.207C7.505 10.22 7.314 10.049 7.304 9.826L7.099 5.454C7.088 5.236 7.255 5.049 7.474 5.036L8.272 4.988Z" fill="currentColor"/>',
   attach:
@@ -160,7 +159,7 @@ export interface IconOptions {
   // Pixel size, on the icon scale. Omit to let CSS size the svg.
   size?: IconSize;
   className?: string;
-  // These two apply to the stroke-outline icons only; the house set's weight is drawn in.
+  // These two apply to the stroke-outline icons only.
   strokeWidth?: number;
   // Draw the glyph solid instead of as an outline. Only sensible for shapes that read as a
   // silhouette -- the composer chip's "fast mode" bolt, which has to say "on" at 12px.
