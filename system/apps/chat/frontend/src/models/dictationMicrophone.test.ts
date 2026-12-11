@@ -29,6 +29,13 @@ describe("the microphone a composer's dictation listens on", () => {
     expect(getUserMedia).toHaveBeenCalledWith(MICROPHONE_CONSTRAINTS);
   });
 
+  it("is opened by the page itself where the root framing it was loaded before it could open the microphone", async () => {
+    const olderRoot = { ...rootWith(vi.fn()), openMicrophone: undefined } as unknown as ChatRootEmbedApi;
+    const getUserMedia = vi.fn(async () => STREAM);
+    await expect(openDictationMicrophone(olderRoot, { getUserMedia })).resolves.toBe(STREAM);
+    expect(getUserMedia).toHaveBeenCalledWith(MICROPHONE_CONSTRAINTS);
+  });
+
   it("carries the root's refusal to the dictation as it is", async () => {
     const denied = new DOMException("Permission denied", "NotAllowedError");
     const openMicrophone = vi.fn(async () => {
