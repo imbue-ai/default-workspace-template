@@ -99,7 +99,10 @@ worker side:
     agent goes, the runtime dirs of the workers *it* dispatched are pulled out
     of its worktree into the caller's tree at the same repo-relative paths, so
     the task files and consumed reports of the whole subtree survive.
-    Unmerged commits and a dirty worktree are printed as a warning. Worker
+    Unmerged commits and a dirty worktree are printed as a warning. A
+    worktree a successful ``mngr destroy`` left registered (mngr removes only
+    those its host's records list, and the lists can be lost) is removed
+    unless another agent works in it, and the removal is printed. Worker
     branches (``mngr/<name>`` by default, or whatever ``--branch`` resolved
     to) survive unless ``--delete-branches`` is passed, which deletes only a
     branch mngr created, and refuses (exit 2) before destroying anything
@@ -181,6 +184,7 @@ Teardown commands (``destroy`` and ``stop``; the subtree comes from one
                  -- --update --exclude=/<NAME's own runtime dir under data/.tasks>
                  (once per destroyed agent, pulling its workers' runtime dirs out)
     mngr destroy <NAME> --force [-b]     (``-b`` only with ``--delete-branches``)
+    git worktree remove --force <WORK_DIR>   (only when the destroy left it registered)
     mngr stop    <NAME> --archive
 
 ``mngr rsync`` takes ``SOURCE DESTINATION``: for the teardown pull, the
@@ -685,6 +689,7 @@ def _flush_common_transcript(state_dir: Path | None, runner: Runner) -> None:
 _RSYNC_PULL_TIMEOUT_SECONDS = 300.0
 _GIT_PROBE_TIMEOUT_SECONDS = 15.0
 _MNGR_LIFECYCLE_TIMEOUT_SECONDS = 300.0
+_GIT_WORKTREE_REMOVE_TIMEOUT_SECONDS = 300.0
 
 
 def _git_output(argv: Sequence[str], runner: Runner) -> str | None:
@@ -2053,6 +2058,91 @@ def _mngr_lifecycle_call(
     return _LifecycleOutcome(name, action, False, f"`{command}` exited {returncode}")
 
 
+def _linked_worktrees(runner: Runner) -> set[Path] | None:
+    """The repo's linked worktrees (every one but the main checkout), or ``None``
+    when git cannot list them."""
+    listing = _git_output(["git", "worktree", "list", "--porcelain"], runner)
+    if listing is None:
+        return None
+    paths = [
+        Path(line.removeprefix("worktree ")).resolve()
+        for line in listing.splitlines()
+        if line.startswith("worktree ")
+    ]
+    return set(paths[1:])
+
+
+def _remove_worktree_destroy_left(
+    record: Mapping[str, object],
+    records: Sequence[Mapping[str, object]],
+    runner: Runner,
+    delete_branches: bool,
+) -> None:
+    """Remove the destroyed agent's worktree when ``mngr destroy`` left it behind.
+
+    mngr removes a worktree only while its host's records list it as one mngr
+    made, and those lists can be lost (a Docker workspace's restart used to drop
+    them), so a destroy can report success and leave the worktree registered,
+    holding its branch. A worktree another listed agent works in is left alone,
+    as mngr would. Uncommitted changes go with it, as the destroy promises;
+    ``_unmerged_work_warning`` named them first. A branch it held stays: mngr
+    deletes only a branch it created, and the listing cannot say which.
+    """
+    work_dir = _record_field(record, "work_dir")
+    if work_dir is None:
+        return
+    path = Path(work_dir).resolve()
+    linked = _linked_worktrees(runner)
+    if linked is None or path not in linked:
+        return
+    if any(
+        r is not record
+        and (other := _record_field(r, "work_dir")) is not None
+        and Path(other).resolve() == path
+        for r in records
+    ):
+        return
+    name = _record_name(record)
+    command = ["git", "worktree", "remove", "--force", work_dir]
+    try:
+        result = runner.run(
+            command,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_GIT_WORKTREE_REMOVE_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(
+            f"create_worker: warning: {name}: mngr destroy left its worktree "
+            f"{work_dir}, and `{shlex.join(command)}` failed: {e}",
+            file=sys.stderr,
+        )
+        return
+    if getattr(result, "returncode", 0) != 0:
+        print(
+            f"create_worker: warning: {name}: mngr destroy left its worktree "
+            f"{work_dir}, and `{shlex.join(command)}` failed: "
+            f"{(getattr(result, 'stderr', '') or '').strip()}",
+            file=sys.stderr,
+        )
+        return
+    print(
+        f"create_worker: {name}: mngr destroy left its worktree {work_dir}; removed it",
+        file=sys.stderr,
+    )
+    branch = _record_branch(record)
+    if delete_branches and _git_output(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], runner
+    ):
+        print(
+            f"create_worker: {name}: if mngr created {branch} (launch was given "
+            "no --branch naming it), its destroy could not delete it while that "
+            f"worktree held it; delete it with: git branch -D {branch}",
+            file=sys.stderr,
+        )
+
+
 def _orphan_warning(
     name: str, subtree: Sequence[Mapping[str, object]], action: str
 ) -> None:
@@ -2112,13 +2202,17 @@ def destroy(
         _relocate_task_dirs(record, runner, toplevel)
         _unmerged_work_warning(record, runner)
         child = _record_name(record)
-        outcomes.append(
-            _mngr_lifecycle_call("destroy", child, flags, "destroyed", runner)
-        )
+        outcome = _mngr_lifecycle_call("destroy", child, flags, "destroyed", runner)
+        if outcome.succeeded:
+            _remove_worktree_destroy_left(record, records, runner, delete_branches)
+        outcomes.append(outcome)
     if own is not None:
         _relocate_task_dirs(own, runner, toplevel)
         _unmerged_work_warning(own, runner)
-    outcomes.append(_mngr_lifecycle_call("destroy", name, flags, "destroyed", runner))
+    outcome = _mngr_lifecycle_call("destroy", name, flags, "destroyed", runner)
+    if outcome.succeeded and own is not None:
+        _remove_worktree_destroy_left(own, records, runner, delete_branches)
+    outcomes.append(outcome)
     return _print_outcomes(outcomes)
 
 

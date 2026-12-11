@@ -2937,6 +2937,76 @@ def _real_git_runner(repo: Path, listing: _StubResult) -> _RealGitRunner:
     return runner
 
 
+def _repo_with_a_worker_worktree(tmp_path: Path, root: str) -> tuple[Path, Path]:
+    """A repo on ``main`` and a linked worktree on ``mngr/<root>`` with an
+    uncommitted file, as a worker launched by ``launch`` leaves it."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "--quiet", "--initial-branch=main")
+    _git(repo, "commit", "--allow-empty", "-m", "base")
+    worktree = tmp_path / "worktrees" / root
+    _git(repo, "worktree", "add", "--quiet", "-b", f"mngr/{root}", str(worktree))
+    (worktree / "scratch.txt").write_text("not committed\n")
+    return repo, worktree
+
+
+def _registered_worktrees(repo: Path) -> list[Path]:
+    listing = _git(repo, "worktree", "list", "--porcelain")
+    return [
+        Path(line.removeprefix("worktree ")).resolve()
+        for line in listing.splitlines()
+        if line.startswith("worktree ")
+    ]
+
+
+@pytest.mark.parametrize("delete_branches", [False, True])
+def test_destroy_removes_a_worktree_mngr_destroy_left_registered(
+    delete_branches: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``mngr destroy`` can succeed and leave the worktree, which then holds
+    its branch: a later ``git branch -D`` of it fails. The stubbed destroy here
+    leaves it exactly that way."""
+    root = _unique("root")
+    repo, worktree = _repo_with_a_worker_worktree(tmp_path, root)
+    runner = _real_git_runner(
+        repo, _listing(_agent_record(root, "STOPPED", work_dir=str(worktree)))
+    )
+
+    rc = create_worker_mod.destroy(root, runner, delete_branches=delete_branches)
+
+    assert rc == 0
+    assert worktree.resolve() not in _registered_worktrees(repo)
+    assert not worktree.exists()
+    err = capsys.readouterr().err
+    assert f"mngr destroy left its worktree {worktree}; removed it" in err
+    # The branch stays (mngr's own -b deletes only a branch it created), and
+    # with --delete-branches the caller is told how to finish the job.
+    assert (f"git branch -D mngr/{root}" in err) == delete_branches
+    _git(repo, "branch", "-D", f"mngr/{root}")
+
+
+@pytest.mark.parametrize("case", ["destroy failed", "shared work dir", "main checkout"])
+def test_destroy_leaves_a_worktree_it_must_not_remove(
+    case: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _unique("root")
+    repo, worktree = _repo_with_a_worker_worktree(tmp_path, root)
+    work_dir = repo if case == "main checkout" else worktree
+    records = [_agent_record(root, "STOPPED", work_dir=str(work_dir))]
+    if case == "shared work dir":
+        records.append(_agent_record(f"{root}-reviewer", "WAITING", work_dir=str(worktree)))
+    runner = _real_git_runner(repo, _listing(*records))
+    if case == "destroy failed":
+        runner.respond(("mngr", "destroy", root), _StubResult(returncode=1))
+
+    create_worker_mod.destroy(root, runner, recursive=False)
+
+    assert worktree.resolve() in _registered_worktrees(repo)
+    assert (worktree / "scratch.txt").exists()
+    assert ["git", "worktree", "remove"] not in [c.argv[:3] for c in runner.calls]
+    assert "left its worktree" not in capsys.readouterr().err
+
+
 def test_delete_branches_refuses_to_drop_work_until_it_is_kept_elsewhere(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
