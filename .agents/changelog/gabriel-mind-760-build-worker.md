@@ -15,3 +15,5 @@ A new app is built for real from the start, by a background worker, while the ch
 - The chat records each requirement that changed after the build started. A crystallize pass on an app is given that list and decides the app's structure as if it had known all of them from the start, keeping behaviour and stored records (`op-crystallize.md`, `harden-lead.md`). The fetch entry point is hardened with the app (`type-app.md`), which now carries the data-capture rule and the pointer to `data-pipeline-builder` that only a skill's pass had.
 
 - A worker's milestone may be a note with nothing to merge (`worker-reporting.md`, `lead-proxy/milestones.md`): the build worker's `contract-change` and `spend-estimate`.
+
+- `apps/verify.md` says a Playwright check of an app waits on a locator: the app's page forbids `wait_for_function`'s string.
