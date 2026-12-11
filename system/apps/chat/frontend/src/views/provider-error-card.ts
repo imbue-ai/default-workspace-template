@@ -91,9 +91,13 @@ function resetPhrase(event: AssistantMessageEvent, now: Date): string | null {
   return `on ${date} at ${time}`;
 }
 
-/** Whether the chat app is to send the messages this failure refused once its limit resets. */
+/** Whether the chat app is to send the messages this failure refused once its limit resets: a retry is armed on it,
+ *  and the chat has not moved on from it since, which leaves the retry nothing to send. */
 export function isRetryArmed(event: AssistantMessageEvent, chatId: string): boolean {
-  return getChatById(chatId)?.active_agent.limit_retry?.failed_event_id === event.event_id;
+  return (
+    getChatById(chatId)?.active_agent.limit_retry?.failed_event_id === event.event_id &&
+    messagesToSendAgain(getEventsForChat(chatId), event, isUsageLimitFailure) !== null
+  );
 }
 
 /** What the card says, from the failure's kind, where known the provider the chat runs on, and whether a retry is

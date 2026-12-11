@@ -900,6 +900,18 @@ describe("the auth-error card's switch button", () => {
       expect(limitRetries.disarm).toHaveBeenCalledExactlyOnceWith("chat-1", failure.event_id);
     });
 
+    it("promises no send from a retry the chat has moved on from, which the chat app would not send", () => {
+      const failure = usageLimit(inAnHour());
+      const later = { ...PROMPT, event_id: "prompt-2", timestamp: "2026-08-06T00:01:00.000Z", content: "never mind" };
+      const laterFailure = { ...failure, event_id: "err-2", timestamp: "2026-08-06T00:01:01.000Z" };
+      transcript.events = [PROMPT, failure, later, laterFailure];
+      armedOn(failure);
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(allText(children)).not.toContain("Your message will be sent again");
+      expect(findButton(children, "Don't retry")).toBeNull();
+    });
+
     it("offers no retry of a limit that does not say when it resets, or once the user wrote again", () => {
       const unannounced = usageLimit(null);
       transcript.events = [PROMPT, unannounced];
