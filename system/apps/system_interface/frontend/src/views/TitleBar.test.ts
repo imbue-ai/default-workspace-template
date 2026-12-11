@@ -398,6 +398,17 @@ describe("TitleBar, preview", () => {
       "Sketch:",
       "Book Tracker",
     ]);
+    // A theme that sets the icon and title in the bar's run splits the title the same way, in the same order.
+    const run = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", chrome: START_CHROME });
+    expect(slotOrder(run).slice(0, 3)).toEqual(["window-title", "window-icon", "window-title"]);
+    expect([...run.querySelectorAll('[data-part="window-title"]')].map((part) => part.textContent)).toEqual([
+      "Sketch:",
+      "Book Tracker",
+    ]);
+    expect(run.querySelector("[data-preview-kind]")?.classList.contains("ml-1.5")).toBe(false);
+    // An unfocused bar dims the kind with the name.
+    const background = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", isFocused: false });
+    expect(background.querySelector("[data-preview-kind]")?.className).toContain("opacity-dimmed");
     // With no icon slot there is nothing to stand between them, and the title is whole.
     const noIcon = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", chrome: MAC_CHROME });
     expect(noIcon.querySelector("[data-preview-kind]")).toBeNull();

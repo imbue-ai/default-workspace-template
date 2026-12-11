@@ -121,6 +121,19 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
         assert answers["y"] >= stage["y"] + stage["height"]
         assert page.title() == "Sketch: Inbox"
 
+        # The pale frame is 8px on all four sides, whatever title bar is over the window, and the answers sit
+        # 8px inside it: 16px from the stage above and the window's left and bottom edges.
+        viewport = page.viewport_size
+        assert viewport is not None
+        held = box_of(page.locator(".stage"))
+        assert (held["x"], held["y"]) == (8, 8)
+        assert held["x"] + held["width"] == viewport["width"] - 8
+        expect(page.locator(".stage")).to_have_css("border-top-width", "1px")
+        confirm = box_of(page.locator("#confirm"))
+        assert confirm["x"] == 16
+        assert confirm["y"] == held["y"] + held["height"] + 16
+        assert confirm["y"] + confirm["height"] == viewport["height"] - 16
+
 
 def test_a_control_that_is_not_built_is_labelled_above_it_while_the_pointer_rests_on_it(
     desktop_context: BrowserContext, tmp_path: Path
@@ -175,7 +188,17 @@ def test_using_a_control_that_is_not_built_says_so_by_the_click_and_the_callout_
         assert abs(callout["y"] - (click_y + 12)) <= 1
         expect(page.locator("#frame-toast")).to_be_hidden()
 
-        expect(page.locator("#not-built-callout")).to_be_hidden(timeout=10_000)
+        # The callout stays for 2 seconds from the click. The page times it, so a slow test run cannot stretch it.
+        shown_for = page.evaluate(
+            """() => new Promise((resolve) => {
+              const callout = document.getElementById("not-built-callout");
+              const shownAt = performance.now();
+              new MutationObserver(() => {
+                if (callout.hidden) resolve(performance.now() - shownAt);
+              }).observe(callout, { attributes: true, attributeFilter: ["hidden"] });
+            })"""
+        )
+        assert 1000 <= shown_for <= 2100
 
 
 def test_a_callout_by_the_windows_edge_stays_inside_the_window(
