@@ -174,6 +174,9 @@ def test_a_link_to_another_file_opens_that_files_view_page_at_the_heading_it_nam
     expect(setup.locator("#user-content-install")).to_be_in_viewport()
 
 
+# Flaky: in CI the click on a drawn link sometimes sends the shell nothing within 30 s, like MIND-946's
+# cross-file link, with the cause not yet found.
+@pytest.mark.flaky
 @pytest.mark.frontend
 def test_links_out_of_a_markdown_file_go_to_the_shell(open_files_page: OpenFilesPage, files_root: Path) -> None:
     (files_root / "plan.md").write_text("[the docs](https://example.com/docs)\n\n[the next file](next.md)\n")

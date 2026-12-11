@@ -467,7 +467,12 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
      the freshness check says.
 
    Only the critical apps' health gates the apply. After a `0`, check that any
-   ordinary app or service in the pass works, and fix what doesn't.
+   ordinary app or service in the pass works, and fix what doesn't. Then record
+   what the pass covered, before any other commit:
+
+   ```bash
+   uv run --no-sync app-manifest mark-hardened $CREATIONS --operation update
+   ```
 
 3. **The notice is the user's.** After a successful apply, one banner across
    the top of the workspace names every app included in the rollback (each

@@ -9,7 +9,7 @@ This spec replaces the hand-written cron entries, the `run_job.sh` runner, the `
 - **Part A: the library.** Typed routine definitions, one scheduler, one runner for command runs and skill runs, one state store, and one run ledger.
 - **Part B: the command.** `routines`, the only way an agent creates, changes, or runs a routine.
 - **Part C: the app.** Routines, a built-in app listing every routine with its health, next run, and history, with run-now, on/off, reschedule, and fix controls.
-- **Part D: the Caretaker.** An ordinary routine, off by default, whose check reads the ledger.
+- **Part D: the Caretaker.** An ordinary routine, on by default, whose check reads the ledger.
 - **Part E: notifications.** The runner tells the user through the Imbue Studio feed when a routine keeps failing, needs them, or recovers.
 
 ## 1. Background
@@ -123,7 +123,8 @@ The library never rewrites or deletes a file inside an app's directory, since th
 - **A reschedule is state.** The schedule the user picks is written to the routine's state as `schedule_override`, with no write to the definition and no commit.
   The routine runs on the override while there is one and on its definition's schedule otherwise; every reader of a schedule (the due computation, the words the rows show, the tick, the schedule editor) takes it through `effective_routine` in `schedule.py`.
   Rescheduling the routine back to exactly its definition's schedule clears the override, so the routine follows its app again.
-  The override applies only to a routine an app owns; a routine under `system/routines` runs on its file whatever its state holds.
+  A routine under `system/routines` is rescheduled by rewriting and committing its file, which drops any override its state holds.
+  A program may still move one of the workspace's routines without a commit, through the service's `keep_schedule_in_state`, which sets the override for any routine; adding a routine drops an override an earlier routine of its id left.
 - **Any other change is a change to the app.** `routines edit` of a field that is not part of the schedule, and `routines remove`, are refused with `AppOwnedRoutineError`, which names the app's directory and the file to change there.
 - **The switch is state for every routine** (decision 8), so turning an app's routine off needs nothing more.
 - **A row says whose the routine is.** `RoutineRow` carries four fields, built in `build_row` from the routine as its file has it and its state, so the command's JSON and the app's API both have them:
@@ -142,7 +143,7 @@ The library never rewrites or deletes a file inside an app's directory, since th
 Time inside the library is UTC-aware everywhere.
 A definition's `at`, `once`, and `days` are in the container's local time zone, which the bootstrap sets to the user's; the library converts at the boundary.
 All arithmetic is in `schedule.py` as pure functions of the definition, the state, and `now`.
-The definition these functions are given is the routine as it runs: for a routine an app owns, its definition with the user's `schedule_override` in place of the file's schedule when the state has one (section 4.1).
+The definition these functions are given is the routine as it runs: its definition with the `schedule_override` in place of the file's schedule when the state has one (section 4.1).
 
 ### 5.1 The next due moment
 
@@ -300,7 +301,7 @@ A skill run has no result file; its summary is the agent's last message (6.4), w
 ```
 
 `is_enabled` is null until the user flips the switch; the definition's `enabled` applies while it is.
-`schedule_override` is null unless the user has rescheduled a routine an app owns, when it holds the schedule fields (`every`, `at`, `days`, `day_of_month`, `once`) the routine runs on in place of its definition's (section 4.1); a state file written before the field existed reads as null.
+`schedule_override` is null unless the user has rescheduled a routine an app owns, or a program kept a schedule for a routine through `keep_schedule_in_state`, when it holds the schedule fields (`every`, `at`, `days`, `day_of_month`, `once`) the routine runs on in place of its definition's (section 4.1); a state file written before the field existed reads as null.
 `current_run` carries the run id, the pid, the trigger, and when it started.
 Every write to the file, the switch included, goes through the library under the routine's lock, so the app and a run never race on it.
 Deleting a routine's state directory resets it; deleting `last_succeeded_at` makes it due.
@@ -434,22 +435,21 @@ The page polls the listing every 30 seconds, every 5 while a run is in flight, a
 The template ships one definition, `system/routines/caretaker.toml`:
 
 ```toml
-title = "Weekly check-up"
-what = "Looks over the workspace once a week and opens a chat if something needs attention."
-every = "1w"
-at = "03:00"
-command = ["bash", "system/services/caretaker/caretaker_check.sh"]
-enabled = false
-timeout = "2h"
+title = "Nightly check-up"
+what = "Checks the workspace each night, and opens a chat only when something needs attention."
+every = "1d"
+at = "02:00"
+command = ["uv", "run", "--no-sync", "caretaker", "check"]
+enabled = true
+timeout = "12h"
 ```
 
-The check keeps its four findings and adds a fifth, read with `routines list --format json`: every other routine whose health is failing, overdue, broken, or waiting on the user at the time of the check.
-With findings it ends with `exec uv run --no-sync routines wake caretaker`, so the agent's chat is the run's chat (the wake takes the routine from the run's environment) and the run ends when the agent's turn does.
+The check (`system/services/caretaker/`, whose README has its rules) reads five kinds of finding, one of them through the routines library: every other routine whose health is failing, overdue, broken, or waiting on the user at the time of the check.
+It also reads which creations no harden pass has covered (`app-manifest harden-status`), and keeps the routine's `at` at the start of the workspace's quiet hours, in the routine's state (`keep_schedule_in_state`) rather than in its file.
+When there is something for the agent to do it wakes the chat as `routines wake caretaker` does, so the agent's chat is the run's chat (the wake takes the routine from the run's environment) and the run ends when the agent's turn does; an agent waiting on a harden worker keeps the run open, which the timeout allows for.
 The `caretaker` create template goes; the role it carried moves into the `caretaker` skill's opening, and the agent is created from the `automation` template like every other.
 The `enable-caretaker` and `disable-caretaker` skills go; the Routines app's switch and `routines enable caretaker` are the switch.
-The Caretaker's own notes and permissions stay under `data/.state/caretaker/`, untouched by the switch, as before.
-
-The daily routines-only check is a second definition later, `caretaker-routines.toml`, running the same script with `--only routines`; the script takes the flag now and nothing else is needed then.
+The Caretaker's own state stays under `data/.state/caretaker/`, untouched by the switch, as before.
 
 ## 12. Migration and compatibility
 
