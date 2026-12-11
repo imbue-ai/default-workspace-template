@@ -11,7 +11,8 @@ import type { EventsResponse } from "./models/Response";
  * ``shell:focused``, ``shell:open``, and the ``minds:`` messages -- travel up as messages, which
  * the root's relay forwards to the shell. Calls also go the other way (``ChatRootEmbedApi``): a page the root frames
  * asks the root for the provider chooser its no-provider notice offers, for a coach mark at the chat list's New chat
- * button, since the chooser and the button are the root's, and for the microphone and voice detector its dictation listens through.
+ * button, since the chooser and the button are the root's, and for the microphone and voice detector its dictation
+ * listens through.
  */
 
 export interface ChatPageEmbedApi {
