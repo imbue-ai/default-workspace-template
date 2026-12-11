@@ -51,7 +51,7 @@ export type PanelScreen = "status" | "menu" | "form" | "chooser" | "laneTiles";
  *  sentence, a method list is a column of rows, and the lane list is the tallest thing the
  *  flow ever shows -- a method list has no business being as tall as the catalog.
  *
- *  Each is `min(px, vh)` so the tallest screen still fits a laptop; the entry screen's FLOOR is
+ *  Each is `min(px, vh)` so the tallest screen still fits a laptop; the lane rows' FLOOR is
  *  clamped the same way, or on a short viewport a floor above the ceiling would push the panel
  *  off the bottom of the screen. */
 export function panelBody(screen: PanelScreen): string {
@@ -59,8 +59,8 @@ export function panelBody(screen: PanelScreen): string {
     status: `${BODY} max-h-[min(320px,60vh)]`,
     menu: `${BODY} max-h-[min(420px,62vh)]`,
     form: `${BODY} max-h-[min(480px,62vh)]`,
-    // The one screen the flow always returns to, so it also keeps a floor: a panel that shrinks
-    // under the pointer on the way back reads as something having gone wrong.
+    // The lane rows, where the flow returns outside Add another AI, so they also keep a floor: a
+    // panel that shrinks under the pointer on the way back reads as something having gone wrong.
     chooser: `${BODY} max-h-[min(560px,62vh)] min-h-[min(380px,45vh)]`,
     // The first run's Add another AI: no floor, which would only pad its tiles with white space.
     laneTiles: `${BODY} max-h-[min(560px,62vh)]`,
