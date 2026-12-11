@@ -16,6 +16,7 @@ HARNESS_LABELS: Final[Mapping[str, str]] = MappingProxyType(
         "codex": "Codex",
         "pi-coding": "Pi",
         "antigravity": "Antigravity CLI",
+        "grok": "Grok Build",
     }
 )
 
@@ -236,7 +237,8 @@ _PI_KEY_PROVIDERS: Final = tuple(
 ACCOUNT_TYPES: Final[tuple[AccountType, ...]] = (
     AccountType(id="anthropic", provider_name="Anthropic", harness="claude"),
     AccountType(id="openai", provider_name="OpenAI", harness="codex"),
-    AccountType(id="google", provider_name="Google", harness="antigravity"),
+    AccountType(id="google", provider_name="Gemini", harness="antigravity"),
+    AccountType(id="grok", provider_name="Grok", harness="grok"),
     AccountType(
         id="opencode-go",
         provider_name="Opencode Go",

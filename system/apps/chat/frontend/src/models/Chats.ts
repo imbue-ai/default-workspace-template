@@ -17,6 +17,14 @@ import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
 import { loadAccounts } from "./Providers";
 import { rereadChatSettings } from "./ChatSettings";
 
+/** The tool call a chat's agent is running (the backend's ``RunningToolCall``): the latest call of its current turn
+ *  with no result yet, in its own conversation. */
+export interface RunningToolCall {
+  tool_call_id: string;
+  // The caption its harness's parser gave it, or null for none.
+  caption_label: string | null;
+}
+
 /** The agent-level facts about a chat's active agent that the pages render (the backend's
  *  ``ActiveAgentSnapshot``). */
 export interface ActiveAgent {
@@ -35,6 +43,8 @@ export interface ActiveAgent {
   // Who started the compaction while ``activity_state`` is COMPACTING; null otherwise, or when the
   // chat app cannot tell.
   compaction_cause: CompactionCause | null;
+  // The tool call the agent is running while ``activity_state`` is TOOL_RUNNING; null otherwise.
+  running_tool_call: RunningToolCall | null;
   // The live model/effort/fast selection plus the catalog option it matched. Null when no
   // model resolution is available.
   model_choice: ModelChoice | null;
@@ -47,6 +57,9 @@ export interface ActiveAgent {
   // A send is in flight and waiting for the agent to come up: the Connecting sub-state of
   // Sending, shown on the status row at the end of the transcript.
   is_connecting: boolean;
+  // The connecting send is starting the agent from stopped (an older chat left idle), not waiting on
+  // one already starting: the status row says "Waking up" rather than "Connecting".
+  is_waking_up: boolean;
   // The account was signed in again and the chat app is restarting the agent to send it the
   // message its sign-in failure refused, if any: the page offers no send of its own meanwhile.
   is_resending_after_sign_in: boolean;
@@ -180,9 +193,11 @@ export interface ChatSnapshot {
   // Null while the chat is not converging on a new agent.
   handoff: HandoffState | null;
   active_agent: ActiveAgent;
-  // Epoch seconds of the chat's most recent message; null when it has never been messaged.
-  // The chat root's list orders on it.
+  // Epoch seconds of the chat's most recent message from the UI; null when it has never been messaged.
   last_messaged_at: number | null;
+  // Epoch seconds of the later of that message and its agent's most recent finished turn; null when neither has
+  // happened. The chat root's list orders on it and shows it.
+  last_active_at: number | null;
   // The backend's ``ResentSendSnapshot``s, oldest first (see ResentSends.ts).
   resent_sends?: ResentSend[];
   /** The chats a mention from this room sent to and has not heard back from: the room's row shows a working dot

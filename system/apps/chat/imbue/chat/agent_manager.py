@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from contextlib import contextmanager
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from typing import Any
@@ -114,6 +115,7 @@ from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
 from imbue.chat.chat_seed import is_first_run_seed
 from imbue.chat.chat_seed import is_slash_command
+from imbue.chat.chat_seed import mark_command_ahead_of_seed
 from imbue.chat.chat_seed import mark_first_run_seed
 from imbue.chat.chat_seed import read_seed_events
 from imbue.chat.chat_seed import read_seed_first_message
@@ -157,6 +159,7 @@ from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import MessageDisplay
 from imbue.chat.harnesses.message_display import classify_delivered_message
 from imbue.chat.harnesses.message_display import classify_user_message
+from imbue.chat.harnesses.message_display import is_spoken_turn
 from imbue.chat.harnesses.model import InvalidModelPickError
 from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelChoice
@@ -230,6 +233,7 @@ from imbue.chat.onboarding_markers import set_onboarding_marker
 from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceTracker
+from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
@@ -252,6 +256,7 @@ from imbue.mngr.agents.tui_utils import RELAXED_CONFIRMATION_TIMEOUT_SECONDS
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.observe import AgentRemovedEvent
 from imbue.mngr.api.observe import AgentStateEvent
+from imbue.mngr.api.observe import FULL_STATE_INTERVAL_SECONDS
 from imbue.mngr.api.observe import FullAgentStateEvent
 from imbue.mngr.api.observe import ObserveEventFollower
 from imbue.mngr.api.observe import parse_observe_event_line
@@ -770,6 +775,33 @@ def resolve_is_busy(
     )
 
 
+# How old an agent the observer has never read alive must be before a dead reading of it counts. The observer
+# probes a new agent once, when it finds it, and that probe can land before the harness is up: the agent reads
+# STOPPED, DONE or REPLACED while it starts. A harness whose hooks write no activity event (codex) is not read
+# again until something else re-probes the host, at the latest the observer's full snapshot every
+# ``FULL_STATE_INTERVAL_SECONDS``. ``mngr create`` tears down an agent that is not ready within its ready timeout,
+# so by this age, the snapshot interval plus a margin for the create itself, the observer has read the agent
+# after it came up. Holding a dead reading for this long costs little: an agent that really died on launch reads
+# idle instead of stopped, and a send to it still starts it.
+UNSEEN_AGENT_DEAD_READING_HOLD: Final[timedelta] = timedelta(seconds=FULL_STATE_INTERVAL_SECONDS + 120.0)
+
+
+@pure
+def listed_lifecycle_state(observed_state: str, create_time: datetime, is_seen_alive: bool, now: datetime) -> str:
+    """The lifecycle the agent table lists for an observed agent.
+
+    A dead reading of an agent younger than ``UNSEEN_AGENT_DEAD_READING_HOLD`` that the observer has never read
+    alive is listed UNKNOWN, the reading that is no evidence either way, so nothing acts on a chat that is still
+    starting as if it had stopped. Every other reading is listed as observed: an agent read alive once that then
+    reads dead is stopped at once.
+    """
+    if is_seen_alive or not is_lifecycle_dead(observed_state):
+        return observed_state
+    if now - create_time >= UNSEEN_AGENT_DEAD_READING_HOLD:
+        return observed_state
+    return UNKNOWN_LIFECYCLE_STATE
+
+
 @pure
 def chat_status_for_agent(
     lifecycle_state: str,
@@ -1234,8 +1266,10 @@ def chat_snapshot_for_active_agent(
     is_permission_pending: bool,
     shoulder_tap_available: bool,
     is_connecting: bool,
+    is_waking_up: bool,
     is_resending_after_sign_in: bool,
     last_messaged_at: float | None,
+    last_replied_at: float | None,
     background_tasks: tuple[BackgroundTask, ...],
     compaction_cause: CompactionCause | None,
     is_interrupted: bool,
@@ -1281,22 +1315,39 @@ def chat_snapshot_for_active_agent(
             # The manager keeps a cause until the compaction's event arrives, which can be after
             # the agent has left COMPACTING.
             compaction_cause=compaction_cause if agent.activity_state == ActivityState.COMPACTING else None,
+            running_tool_call=agent.running_tool_call,
             model_choice=agent.model_choice,
             queued_messages=agent.queued_messages,
             shoulder_tap_available=shoulder_tap_available,
             is_connecting=is_connecting,
+            is_waking_up=is_waking_up,
             is_resending_after_sign_in=is_resending_after_sign_in,
             is_busy=is_busy,
             background_tasks=tuple(background_task_snapshot(task) for task in background_tasks),
             is_interrupted=is_interrupted,
         ),
         last_messaged_at=last_messaged_at,
+        last_active_at=max(
+            (stamp for stamp in (last_messaged_at, last_replied_at) if stamp is not None), default=None
+        ),
     )
 
 
 @pure
 def is_primary_agent(agent: AgentStateItem) -> bool:
     return agent.labels.get("is_primary") == "true"
+
+
+@pure
+def agent_kind(labels: Mapping[str, str], harness: HarnessType) -> AgentKind:
+    """What an agent is, from its labels and harness: the services agent, a worker, a room's reader, or a chat's."""
+    if labels.get("is_primary") == "true":
+        return AgentKind.PRIMARY
+    if labels.get("agent_created") == "true":
+        return AgentKind.WORKER
+    if harness is HarnessType.ROOM:
+        return AgentKind.ROOM
+    return AgentKind.CHAT
 
 
 class _CreatedAgentAwaitingObserve(FrozenModel):
@@ -1464,6 +1515,9 @@ class AgentManager:
     # ``_match_by_agent_id`` are rebuilt from it after each event, and its
     # before/after key diff starts and stops the per-agent tracking.
     _agent_details_by_id: dict[str, AgentDetails]
+    # The observed agents the observe stream has reported alive at least once since this server started
+    # (``listed_lifecycle_state``).
+    _seen_alive_agent_ids: set[str]
     _agents: dict[str, AgentStateItem]
     # Agents this server created that the observe stream has not reported yet, with the number of
     # its full snapshots that have omitted each. A rebuild keeps them (observe reports a new agent
@@ -1550,6 +1604,10 @@ class AgentManager:
     _queued_messages_by_agent: dict[str, tuple[QueuedMessageState, ...]]
     _queue_idle_handler_by_agent: dict[str, Callable[[], list[dict[str, Any]]]]
     _queue_busy_handler_by_agent: dict[str, Callable[[], list[dict[str, Any]] | None]]
+    # Per agent, whether a transcript event is the agent's own conversation's rather than a subagent's (the watcher's
+    # ``is_main_session_event``): the activity tracker folds only those. Kept while activity tracking stops and
+    # restarts, since the watcher that registered it outlives that and registers once; dropped with the watcher.
+    _main_session_filter_by_agent: dict[str, Callable[[dict[str, Any]], bool]]
     # Per-agent live harness session (``HarnessSpec.session_class``): the control surface that
     # owns the send + its Sending records, tap availability, the native tap/interrupt dispatch,
     # daemon liveness (codex's app-server connection + ledger live inside its session), and the
@@ -1569,6 +1627,10 @@ class AgentManager:
     # The same poller over every tracked agent's ``compacting`` marker (for the harnesses whose
     # tracker declares one): re-derives the agent's activity when the marker appears or goes.
     _compacting_marker_poller: AgentFilePoller
+    # The same poller over the ``active`` marker of every tracked agent whose tracker asks for it
+    # (``is_active_marker_polled``): re-derives the agent's activity when a turn starts or ends
+    # with nothing else to say so.
+    _active_marker_poller: AgentFilePoller
     # Per agent, the compaction this chat asked for and has not seen finish: when it asked
     # (monotonic) and why. Counts as COMPACTING for at most ``PENDING_COMPACTION_TIMEOUT_SECONDS``.
     _compaction_pending_by_agent: dict[str, tuple[float, CompactionCause]]
@@ -1613,6 +1675,9 @@ class AgentManager:
     # When each chat was last messaged from the UI, kept on disk so a restart seeds the OOM
     # prioritizer's recency ranking from real history.
     _message_stamps: MessageStampStore
+    # When each chat's agent last finished a turn, kept on disk; with the message stamps, when the chat was last
+    # active, which the chat list orders on and shows.
+    _reply_stamps: MessageStampStore
     # Which chat is the workspace's main chat (``main_chat.py``), kept on disk so a restart keeps it.
     _main_chat: MainChatStore
     # Whether the main chat's agent is started again whenever it is found stopped (the live chat app's).
@@ -1658,6 +1723,9 @@ class AgentManager:
     # non-empty set, less the withdrawn ones, is the snapshot's ``is_connecting``; the whole set
     # keeps the chat reading as revived while a send's start is still running.
     _connecting_message_ids_by_agent: dict[str, set[str]]
+    # The connecting sends that started their stopped agent, by send-time id, until their send ends:
+    # the snapshot's ``is_waking_up``.
+    _waking_message_ids: set[str]
     # Per agent, the connecting sends that have not been handed to it yet, by send-time id, in
     # the order they were sent: the ones Stop can still take back.
     _withdrawable_sends_by_agent: dict[str, dict[str, str]]
@@ -1727,6 +1795,7 @@ class AgentManager:
         messenger: MngrMessenger = _DEFAULT_MESSENGER,
         mngr_binary: str = _DEFAULT_MNGR_BINARY,
         message_stamps: MessageStampStore | None = None,
+        reply_stamps: MessageStampStore | None = None,
         main_chat: MainChatStore | None = None,
         keeps_main_chat_awake: bool = False,
         auto_open: AutoOpenReactor | None = None,
@@ -1777,6 +1846,7 @@ class AgentManager:
         manager._session_sweep_stop = threading.Event()
         manager._session_sweep_thread = None
         manager._agent_details_by_id = {}
+        manager._seen_alive_agent_ids = set()
         manager._agents = {}
         manager._created_unobserved_by_id = {}
         manager._match_by_agent_id = {}
@@ -1811,6 +1881,7 @@ class AgentManager:
         manager._queued_messages_by_agent = {}
         manager._queue_idle_handler_by_agent = {}
         manager._queue_busy_handler_by_agent = {}
+        manager._main_session_filter_by_agent = {}
         manager._session_by_agent = {}
         manager._model_choice_by_agent = {}
         manager._background_tasks = background_tasks
@@ -1836,8 +1907,13 @@ class AgentManager:
         )
         manager._compacting_marker_poller = AgentFilePoller.build(
             list_paths=manager._list_compacting_marker_paths,
-            on_file_changed=manager._on_compacting_marker_changed,
+            on_file_changed=manager._on_activity_marker_changed,
             thread_name="compacting-marker-poll",
+        )
+        manager._active_marker_poller = AgentFilePoller.build(
+            list_paths=manager._list_polled_active_marker_paths,
+            on_file_changed=manager._on_activity_marker_changed,
+            thread_name="active-marker-poll",
         )
         manager._compaction_pending_by_agent = {}
         manager._compaction_cause_by_agent = {}
@@ -1846,6 +1922,7 @@ class AgentManager:
         manager._sweep_started_at_by_agent = {}
         manager._compaction_finished_at_by_agent = {}
         manager._message_stamps = message_stamps if message_stamps is not None else MessageStampStore(path=None)
+        manager._reply_stamps = reply_stamps if reply_stamps is not None else MessageStampStore(path=None)
         manager._main_chat = main_chat if main_chat is not None else MainChatStore(path=None)
         manager._keeps_main_chat_awake = keeps_main_chat_awake
         manager._main_chat_wake_started_at = {}
@@ -1870,6 +1947,7 @@ class AgentManager:
         manager._pending_permission_ids_by_agent = {}
         manager._is_permission_request_marker_set = False
         manager._connecting_message_ids_by_agent = {}
+        manager._waking_message_ids = set()
         manager._withdrawable_sends_by_agent = {}
         manager._abandoned_creates = set()
         manager._withdrawn_message_ids = set()
@@ -1963,6 +2041,7 @@ class AgentManager:
         self._accounts_index_poller.start()
         self._model_state_poller.start()
         self._compacting_marker_poller.start()
+        self._active_marker_poller.start()
         if not self._is_secondary:
             self._autocompactor.start()
         self._start_session_sweep()
@@ -1985,6 +2064,7 @@ class AgentManager:
         self._accounts_index_poller.stop()
         self._model_state_poller.stop()
         self._compacting_marker_poller.stop()
+        self._active_marker_poller.stop()
 
         self._session_sweep_stop.set()
         if self._session_sweep_thread is not None:
@@ -2008,6 +2088,7 @@ class AgentManager:
             self._queued_messages_by_agent.clear()
             self._queue_idle_handler_by_agent.clear()
             self._queue_busy_handler_by_agent.clear()
+            self._main_session_filter_by_agent.clear()
             self._model_choice_by_agent.clear()
             self._compaction_pending_by_agent.clear()
             self._compaction_cause_by_agent.clear()
@@ -2431,14 +2512,9 @@ class AgentManager:
         """Every chat as the pages see it: one per chat, from its active agent.
 
         The agent snapshot is copied out under ``_lock``, but ``shoulder_tap_available``
-        is computed AFTER releasing it: that call descends into the harness session's
-        own queue-tracker lock, and a queue tracker's mutating methods publish back into
-        this manager (``update_queued_messages``) while still holding THEIR lock. Calling
-        into the session while still holding ``_lock`` here would let one thread hold
-        ``_lock`` and wait on the queue tracker's lock while another holds that lock and
-        waits on ``_lock`` -- a lock-order-inversion deadlock that once wedged every
-        request needing ``_lock`` (including chat creation) behind a single stuck
-        shoulder-tap check.
+        is computed AFTER releasing it, so no harness session is called under ``_lock``: a
+        queue tracker's mutating methods publish back into this manager
+        (``update_queued_messages``) while still holding THEIR lock.
         """
         with self._lock:
             listed = self._listed_chats_locked()
@@ -2446,6 +2522,7 @@ class AgentManager:
                 agent.id: bool(self._pending_permission_ids_by_agent.get(agent.id)) for agent, _chat in listed
             }
             connecting_by_agent = {agent.id: self._is_connecting_locked(agent.id) for agent, _chat in listed}
+            waking_by_agent = {agent.id: self._is_waking_up_locked(agent.id) for agent, _chat in listed}
             resending = set(self._pending_resends_after_sign_in_by_agent)
             tasks_by_chat = dict(self._background_tasks_by_chat)
             compaction_cause_by_agent = {
@@ -2456,6 +2533,7 @@ class AgentManager:
                 for agent, _chat in listed
             }
         last_messaged = self._message_stamps.read()
+        last_replied = self._reply_stamps.read()
         return [
             self._snapshot_as_shown(
                 chat_snapshot_for_active_agent(
@@ -2464,8 +2542,10 @@ class AgentManager:
                     pending_by_agent[agent.id],
                     self._shoulder_tap_available(agent),
                     connecting_by_agent[agent.id],
+                    waking_by_agent[agent.id],
                     agent.id in resending,
                     last_messaged.get(chat.chat_id),
+                    last_replied.get(chat.chat_id),
                     tasks_by_chat.get(chat.chat_id, ()),
                     compaction_cause_by_agent[agent.id],
                     interrupted_by_agent[agent.id],
@@ -2489,6 +2569,7 @@ class AgentManager:
             agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
             is_pending = agent is not None and bool(self._pending_permission_ids_by_agent.get(agent.id))
             is_connecting = agent is not None and self._is_connecting_locked(agent.id)
+            is_waking_up = agent is not None and self._is_waking_up_locked(agent.id)
             is_resending = agent is not None and agent.id in self._pending_resends_after_sign_in_by_agent
             background_tasks = () if chat is None else self._background_tasks_by_chat.get(chat.chat_id, ())
             compaction_cause = None if agent is None else self._compaction_cause_by_agent.get(agent.id)
@@ -2501,8 +2582,10 @@ class AgentManager:
             is_pending,
             self._shoulder_tap_available(agent),
             is_connecting,
+            is_waking_up,
             is_resending,
             self._message_stamps.read().get(chat.chat_id),
+            self._reply_stamps.read().get(chat.chat_id),
             background_tasks,
             compaction_cause,
             is_interrupted,
@@ -3914,10 +3997,14 @@ class AgentManager:
         a send the harness refused or could not take yet (its daemon still starting, as it may be right after
         the launch) leaves the conversation for the next send rather than losing it. A slash command is
         delivered as typed and leaves the seed pending, since a block ahead of it would turn the command into
-        prose. So is a room's send: a room has no agent to need the context, and its page shows the seeded
-        conversation as the chat's earlier segments already. One send carries the seed at a time: a send that
-        overlaps a carrying one (the route serializes nothing, and two clients can post at once) goes as typed,
-        and the seed stays pending for the next send if the carrying one was refused."""
+        prose (once it has gone through, a first-run chat's conversation is carried later without the instruction
+        to start onboarding: ``mark_command_ahead_of_seed``). So is a message that is not someone's own words
+        (``is_spoken_turn``: a request's verdict, a background command's report), which would otherwise carry the
+        conversation in place of the next thing the user says. So is a room's send: a room has no agent to need the
+        context, and its page shows the seeded conversation as the chat's earlier segments already. One send
+        carries the seed at a time: a send that overlaps a carrying one (the route serializes nothing, and two
+        clients can post at once) goes as typed, and the seed stays pending for the next send if the carrying one
+        was refused."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             is_seed_carried = (
@@ -3925,10 +4012,12 @@ class AgentManager:
                 and record.is_seed_pending
                 and chat_id not in self._seed_carries_in_flight
                 and not is_slash_command(message)
+                and is_spoken_turn(message)
                 and harness is not HarnessType.ROOM
             )
             if is_seed_carried:
                 self._seed_carries_in_flight.add(chat_id)
+            is_command_ahead_of_seed = record is not None and record.is_seed_pending and is_slash_command(message)
         text = seed_context_message(self._chat_files_root / chat_id, message) if is_seed_carried else message
         is_delivered = False
         try:
@@ -3937,6 +4026,8 @@ class AgentManager:
         finally:
             if is_seed_carried:
                 self._end_seed_carry(chat_id, is_delivered=is_delivered)
+            if is_command_ahead_of_seed and is_delivered:
+                mark_command_ahead_of_seed(self._chat_files_root / chat_id)
         return outcome
 
     def _end_seed_carry(self, chat_id: ChatId, is_delivered: bool) -> None:
@@ -4079,9 +4170,11 @@ class AgentManager:
         self._broadcast_chats_updated()
 
     def _track_created_agent_locked(self, agent_state: AgentStateItem) -> None:
+        """Track a created agent until the observe stream lists it; one it already lists keeps the listed state."""
+        if agent_state.id in self._agent_details_by_id:
+            return
         self._agents[agent_state.id] = agent_state
-        if agent_state.id not in self._agent_details_by_id:
-            self._created_unobserved_by_id[agent_state.id] = _CreatedAgentAwaitingObserve(agent=agent_state)
+        self._created_unobserved_by_id[agent_state.id] = _CreatedAgentAwaitingObserve(agent=agent_state)
 
     def _build_successor_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
         """The successor's ``mngr create``: the same builder every chat create uses, plus its membership labels."""
@@ -4285,17 +4378,25 @@ class AgentManager:
     @contextmanager
     def track_connecting_send(
         self, agent_id: str, message_id: str, text: str
-    ) -> Generator[Callable[[], None], None, None]:
+    ) -> Generator[Callable[[bool], None], None, None]:
         """Scope one send's delivery. The yielded callable marks the send as waiting for the agent to
         come up (the snapshot's ``is_connecting``), which also lets Stop take it back
-        (``withdraw_connecting_sends``) until ``claim_send_for_delivery``; leaving the scope clears both."""
+        (``withdraw_connecting_sends``) until ``claim_send_for_delivery``; leaving the scope clears both.
+        Its argument says whether the send is starting a stopped agent (the snapshot's ``is_waking_up``);
+        a later mark without it keeps the send waking."""
         try:
-            yield lambda: self._set_send_connecting(agent_id, message_id, text)
+            yield lambda is_waking_up: self._set_send_connecting(agent_id, message_id, text, is_waking_up)
         finally:
             self._end_connecting_send(agent_id, message_id)
 
+    def _waiting_message_ids_locked(self, agent_id: str) -> set[str]:
+        return self._connecting_message_ids_by_agent.get(agent_id, set()) - self._withdrawn_message_ids
+
     def _is_connecting_locked(self, agent_id: str) -> bool:
-        return bool(self._connecting_message_ids_by_agent.get(agent_id, set()) - self._withdrawn_message_ids)
+        return bool(self._waiting_message_ids_locked(agent_id))
+
+    def _is_waking_up_locked(self, agent_id: str) -> bool:
+        return not self._waiting_message_ids_locked(agent_id).isdisjoint(self._waking_message_ids)
 
     def _is_interrupted_locked(self, agent_id: str, is_connecting: bool) -> bool:
         """Whether the chat shows its agent's turn as cut off: a send waking the agent reads as Connecting instead."""
@@ -4309,19 +4410,24 @@ class AgentManager:
             self._interrupted_agent_ids.discard(agent_id)
         self._broadcast_chats_updated()
 
-    def _set_send_connecting(self, agent_id: str, message_id: str, text: str) -> None:
+    def _set_send_connecting(self, agent_id: str, message_id: str, text: str, is_waking_up: bool) -> None:
         with self._lock:
             if message_id in self._withdrawn_message_ids:
                 return
             was_connecting = self._is_connecting_locked(agent_id)
+            was_waking_up = self._is_waking_up_locked(agent_id)
             self._connecting_message_ids_by_agent.setdefault(agent_id, set()).add(message_id)
             self._withdrawable_sends_by_agent.setdefault(agent_id, {})[message_id] = text
-        if not was_connecting:
+            if is_waking_up:
+                self._waking_message_ids.add(message_id)
+            is_changed = not was_connecting or was_waking_up != self._is_waking_up_locked(agent_id)
+        if is_changed:
             self._broadcast_chats_updated()
 
     def _end_connecting_send(self, agent_id: str, message_id: str) -> None:
         with self._lock:
             was_connecting = self._is_connecting_locked(agent_id)
+            was_waking_up = self._is_waking_up_locked(agent_id)
             message_ids = self._connecting_message_ids_by_agent.get(agent_id, set()) - {message_id}
             if message_ids:
                 self._connecting_message_ids_by_agent[agent_id] = message_ids
@@ -4329,8 +4435,12 @@ class AgentManager:
                 self._connecting_message_ids_by_agent.pop(agent_id, None)
             self._release_withdrawable_locked(agent_id, message_id)
             self._withdrawn_message_ids.discard(message_id)
-            is_connecting = self._is_connecting_locked(agent_id)
-        if is_connecting != was_connecting:
+            self._waking_message_ids.discard(message_id)
+            is_changed = (
+                self._is_connecting_locked(agent_id) != was_connecting
+                or self._is_waking_up_locked(agent_id) != was_waking_up
+            )
+        if is_changed:
             self._broadcast_chats_updated()
 
     def _release_withdrawable_locked(self, agent_id: str, message_id: str) -> None:
@@ -4404,6 +4514,16 @@ class AgentManager:
         chord never interleaves with a text send). Returns True on success.
         """
         return self._messenger.press_key_chord_to_agent(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
+
+    def press_key_reporting_failure(self, agent_id: AgentId, key: str) -> SendFailure | None:
+        """``press_key_chord_on_agent`` for a caller that reports why mngr did not press the key: None once pressed."""
+        return self._messenger.press_key_reporting_failure(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
+
+    def lifecycle_state_of(self, agent_id: str) -> str | None:
+        """The agent's lifecycle state as mngr last reported it, or None for an agent that is not tracked."""
+        with self._lock:
+            agent_state = self._agents.get(agent_id)
+        return None if agent_state is None else agent_state.state
 
     def request_agent_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         """Have mngr compact the agent now, as the idle sweep does. Raises ``SendFailedError`` when it cannot."""
@@ -4714,8 +4834,10 @@ class AgentManager:
         file watcher only fires when the harness rewrites its state file, so options arriving
         afterwards would otherwise sit unused until something unrelated moved.
 
-        Both calls are idempotent -- `ensure_live` is a no-op for the file harnesses, and the
-        recompute suppresses an unchanged broadcast -- so a settled agent costs nothing.
+        Both calls are idempotent -- `ensure_live` is a no-op for most file harnesses (antigravity's
+        only starts a background model-list fetch when its account's list is missing or lacks the
+        live model), and the recompute suppresses an unchanged broadcast -- so a settled agent costs
+        nothing.
         """
         with self._lock:
             tracked = list(self._activity_tracked_agents)
@@ -6027,6 +6149,7 @@ class AgentManager:
         auto-open ledger entry, the create's settled event."""
         self._oom_prioritizer.forget_chat(chat_id)
         self._message_stamps.forget(chat_id)
+        self._reply_stamps.forget(chat_id)
         self._auto_open.forget(chat_id)
         self._suggestions.forget(chat_id)
         with self._lock:
@@ -6196,6 +6319,15 @@ class AgentManager:
                 case AgentRemovedEvent():
                     self._agent_details_by_id.pop(str(event.agent_id), None)
             details_by_id = dict(self._agent_details_by_id)
+            self._seen_alive_agent_ids = {
+                agent_id for agent_id in self._seen_alive_agent_ids if agent_id in details_by_id
+            } | {
+                agent_id
+                for agent_id, agent in details_by_id.items()
+                if not is_lifecycle_dead(agent.state.value) and agent.state.value != UNKNOWN_LIFECYCLE_STATE
+            }
+            seen_alive_agent_ids = frozenset(self._seen_alive_agent_ids)
+            listed_at = datetime.now(timezone.utc)
 
         before_ids = set(before_details)
         after_ids = set(details_by_id)
@@ -6224,7 +6356,9 @@ class AgentManager:
             new_agents[agent_id] = AgentStateItem(
                 id=agent_id,
                 name=str(agent.name),
-                state=agent.state.value,
+                state=listed_lifecycle_state(
+                    agent.state.value, agent.create_time, agent_id in seen_alive_agent_ids, listed_at
+                ),
                 labels=dict(agent.labels),
                 work_dir=str(agent.work_dir),
                 harness=parse_harness(str(agent.type)),
@@ -6245,6 +6379,10 @@ class AgentManager:
                 previous_agent_state = self._agents.get(agent_id)
                 if previous_agent_state is not None and previous_agent_state.is_turn_closing:
                     updates.append(to_update(agent_state.field_ref().is_turn_closing, True))
+                if previous_agent_state is not None and previous_agent_state.running_tool_call is not None:
+                    updates.append(
+                        to_update(agent_state.field_ref().running_tool_call, previous_agent_state.running_tool_call)
+                    )
                 cached_choice = self._model_choice_by_agent.get(agent_id)
                 if cached_choice is not None:
                     updates.append(to_update(agent_state.field_ref().model_choice, cached_choice))
@@ -6267,6 +6405,15 @@ class AgentManager:
             for agent_id, created in self._created_unobserved_by_id.items():
                 new_agents[agent_id] = self._agents.get(agent_id, created.agent)
             new_agents = self._with_recent_renames_locked(new_agents)
+            # A dead reading held as UNKNOWN that is now listed dead (it outlived the hold) changes the lifecycle
+            # the activity gate reads without any change in what the observer reports.
+            previous_state_by_id = {agent_id: agent_state.state for agent_id, agent_state in self._agents.items()}
+            hold_ended_ids = {
+                agent_id
+                for agent_id, agent_state in new_agents.items()
+                if is_lifecycle_dead(agent_state.state)
+                and previous_state_by_id.get(agent_id) == UNKNOWN_LIFECYCLE_STATE
+            }
             self._agents = new_agents
             self._match_by_agent_id = new_matches
             # Known only once the listing it came with is installed, so nothing reads the list as known while
@@ -6332,7 +6479,11 @@ class AgentManager:
         # unchanged agents keep their re-applied cached state. broadcast_on_change
         # is False so the single broadcast below stays authoritative.
         with self._lock:
-            recompute_ids = [agent_id for agent_id in state_changed_ids if agent_id in self._activity_tracked_agents]
+            recompute_ids = [
+                agent_id
+                for agent_id in state_changed_ids | hold_ended_ids
+                if agent_id in self._activity_tracked_agents
+            ]
         for agent_id in recompute_ids:
             self._recompute_activity_state(agent_id, broadcast_on_change=False)
 
@@ -6457,17 +6608,22 @@ class AgentManager:
             self._chat_stream_ender(str(chat.chat_id))
 
     def _is_active_marker_present(self, agent_id: str, tracker: HarnessActivityTracker | None) -> bool:
-        """Whether the agent's turn-in-flight marker is on disk; a filesystem stat, so call it outside the lock.
+        """Whether the agent's turn-in-flight marker is on disk and names a turn its tracker still reads as
+        running; a file read that then takes the lock, so call it outside the lock.
 
-        The tracker declares which file that is; a harness that keeps no marker (codex -- its daemon
-        is the turn authority), or an agent with no tracker, reads False and the lifecycle state
-        stands alone.
+        The tracker declares which file that is; an agent with no tracker reads False and the lifecycle
+        state stands alone.
         """
-        active_marker_filename = tracker.active_marker_filename if tracker is not None else None
-        return (
-            active_marker_filename is not None
-            and (self._get_agent_state_dir(agent_id) / active_marker_filename).exists()
-        )
+        if tracker is None:
+            return False
+        try:
+            marked_turn_id = (self._get_agent_state_dir(agent_id) / tracker.active_marker_filename).read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            return False
+        with self._lock:
+            return tracker.is_marked_turn_open(marked_turn_id.strip())
 
     def _get_agent_state_dir(self, agent_id: str) -> Path:
         """Return the per-agent state directory under the local mngr host dir.
@@ -6501,15 +6657,16 @@ class AgentManager:
             # the next call once the real harness is known.
             harness = agent_state.harness if agent_state is not None else DEFAULT_HARNESS
             # Every harness -- codex included -- builds its transcript-derived tracker here, from
-            # the agent's harness. codex's dot is its tracker's turn latch; its ledger (inside
-            # the session below) owns only the queue + message-lifecycle chips.
+            # the agent's harness. codex's dot is its tracker's turn latch and mngr's ``active``
+            # marker; its ledger (inside the session below) owns only the queue + message-lifecycle chips.
             tracker = self._activity_tracker_by_agent.get(agent_id)
             if tracker is None or type(tracker) is not get_harness_spec(harness).tracker_class:
                 self._activity_tracker_by_agent[agent_id] = build_tracker(harness)
         session = self._get_or_heal_session(agent_id, harness)
         # Bring up whatever live backend the harness needs (codex's app-server connection;
-        # a no-op for file harnesses). Blocking I/O, so outside the lock; idempotent, so the
-        # observe tick re-invoking it is the self-healing retry path.
+        # antigravity's background model-list fetch; a no-op for the other file harnesses).
+        # Blocking I/O, so outside the lock; idempotent, so the observe tick re-invoking it is
+        # the self-healing retry path.
         session.ensure_live()
         self._recompute_activity_state(agent_id, broadcast_on_change=False)
 
@@ -6569,6 +6726,8 @@ class AgentManager:
             build_interrupter=build_interrupt_to_composer,
             build_shoulder_tap=build_shoulder_tap,
             model_state_path=get_model_state_path(harness, state_dir),
+            read_lifecycle_state=lambda: self.lifecycle_state_of(agent_id),
+            press_key_reporting_failure=lambda key: self.press_key_reporting_failure(AgentId(agent_id), key),
         )
         return spec.session_class.build(deps)
 
@@ -6691,11 +6850,13 @@ class AgentManager:
     def _model_options_for(self, agent_state: AgentStateItem) -> tuple[ModelOption, ...]:
         """The option set an agent's live identity matches against (chip-match + switch-validation).
 
-        The session answers: the static harness catalog for file harnesses, the ONE reconciled
-        per-agent set for codex (seeded on connect, refreshed by each picker-open, falling back
-        to the persisted sidecar -- see ``CodexHarnessSession.switch_options``). Never holds
-        ``_lock`` while asking (a codex fallback reads the sidecar off disk), so callers must
-        not invoke it while holding the lock. No session yet falls back to the static catalog.
+        The session answers: the static harness catalog for file harnesses, the models the agent's
+        account last listed for antigravity (see ``AntigravityHarnessSession.switch_options``), the
+        ONE reconciled per-agent set for codex (seeded on connect, refreshed by each picker-open,
+        falling back to the persisted sidecar -- see ``CodexHarnessSession.switch_options``), and for
+        grok the model list its agent's grok caches. Never holds ``_lock`` while asking (a codex
+        fallback reads the sidecar off disk, and grok reads its model list), so callers must not
+        invoke it while holding the lock. No session yet falls back to the static catalog.
         """
         with self._lock:
             session = self._session_by_agent.get(agent_state.id)
@@ -6714,6 +6875,24 @@ class AgentManager:
         """
         with self._lock:
             self._queue_idle_handler_by_agent[agent_id] = handler
+
+    def register_main_session_filter(
+        self, agent_id: str, is_main_session_event: Callable[[dict[str, Any]], bool]
+    ) -> None:
+        """Register the agent watcher's test for an event of the agent's own conversation, rather than a subagent's.
+
+        Called once when the watcher is created. The activity tracker folds only the events it accepts; an agent with
+        none registered has every event folded.
+        """
+        with self._lock:
+            self._main_session_filter_by_agent[agent_id] = is_main_session_event
+
+    def unregister_watcher_callbacks(self, agent_id: str) -> None:
+        """Release the bound methods that keep a removed watcher and its transcript alive."""
+        with self._lock:
+            self._main_session_filter_by_agent.pop(agent_id, None)
+            self._queue_idle_handler_by_agent.pop(agent_id, None)
+            self._queue_busy_handler_by_agent.pop(agent_id, None)
 
     def register_queue_busy_handler(self, agent_id: str, handler: Callable[[], list[dict[str, Any]] | None]) -> None:
         """Register the agent watcher's IDLE->working counterpart of the queue backstop.
@@ -6961,19 +7140,33 @@ class AgentManager:
         is_turn_running = agent is not None and (is_turn_in_flight(agent.activity_state) or agent.is_turn_closing)
         return AgentBusyState(chat_id=chat_id, is_busy=is_turn_running or bool(tasks), background_tasks=tasks)
 
+    def last_engaged_at_of_chat(self, chat_id: ChatId) -> float | None:
+        """Epoch seconds of the latest engagement with a chat, the clock its memory priority ages on."""
+        return self._oom_prioritizer.last_engaged_at(chat_id)
+
     def _list_compacting_marker_paths(self) -> dict[str, Path]:
+        return self._list_tracker_marker_paths(lambda tracker: tracker.compacting_marker_filename)
+
+    def _list_polled_active_marker_paths(self) -> dict[str, Path]:
+        return self._list_tracker_marker_paths(
+            lambda tracker: tracker.active_marker_filename if tracker.is_active_marker_polled else None
+        )
+
+    def _list_tracker_marker_paths(
+        self, filename_of: Callable[[HarnessActivityTracker], str | None]
+    ) -> dict[str, Path]:
+        """Each tracked agent's marker that ``filename_of`` names for its tracker, skipping the trackers it names none for."""
         with self._lock:
             filename_by_agent = {
-                agent_id: tracker.compacting_marker_filename
-                for agent_id, tracker in self._activity_tracker_by_agent.items()
-                if tracker.compacting_marker_filename is not None
+                agent_id: filename_of(tracker) for agent_id, tracker in self._activity_tracker_by_agent.items()
             }
         return {
             agent_id: self._get_agent_state_dir(agent_id) / filename
             for agent_id, filename in filename_by_agent.items()
+            if filename is not None
         }
 
-    def _on_compacting_marker_changed(self, agent_id: str) -> None:
+    def _on_activity_marker_changed(self, agent_id: str) -> None:
         self._recompute_activity_state(agent_id, broadcast_on_change=True)
 
     # Agent-level: compaction status (``compaction_status.py``).
@@ -7319,8 +7512,8 @@ class AgentManager:
         Quietly does nothing when the agent is not being tracked for activity
         (e.g. a remote agent) or is no longer in ``_agents``.
         """
-        # Resolve the tracker first: it names the marker to stat, and the stat
-        # must stay outside the lock (it is a filesystem call, not shared state).
+        # Resolve the tracker first: it names the markers to read, and the reads
+        # must stay outside the lock (they are filesystem calls, not shared state).
         with self._lock:
             tracker = self._activity_tracker_by_agent.get(agent_id)
             recompute_agent_state = self._agents.get(agent_id)
@@ -7419,9 +7612,11 @@ class AgentManager:
             # stranded on an idle agent forever.
             is_idle = new_state == ActivityState.IDLE
             has_idle_queue = is_idle and bool(self._queued_messages_by_agent.get(agent_id))
+            running_tool_call = tracker.running_tool_call if new_state == ActivityState.TOOL_RUNNING else None
             if (
                 old_state == new_state
                 and agent_state.activity_state == new_state.value
+                and agent_state.running_tool_call == running_tool_call
                 and not has_idle_queue
                 and not is_cause_changed
                 and was_turn_closing == is_turn_closing
@@ -7433,6 +7628,7 @@ class AgentManager:
             # each derived field updates its own field without knowing the others'.
             self._agents[agent_id] = agent_state.model_copy_update(
                 to_update(agent_state.field_ref().activity_state, new_state),
+                to_update(agent_state.field_ref().running_tool_call, running_tool_call),
                 to_update(agent_state.field_ref().is_turn_closing, is_turn_closing),
             )
             # An idle reading can predate the fold of the turn a leave just opened (the watcher
@@ -7464,6 +7660,7 @@ class AgentManager:
             with self._lock:
                 ended_chat_id = self._chat_id_of_agent_if_active_locked(agent_id)
             if ended_chat_id is not None:
+                self._reply_stamps.record(ended_chat_id)
                 self._recompute_background_tasks(ended_chat_id, broadcast_on_change=False)
         # The turn a finished task's notice started: its markers go now, in the broadcast that
         # shows the turn.
@@ -7506,6 +7703,10 @@ class AgentManager:
         self._note_filed_permission_requests(events)
         is_pending_compaction_ended = self._end_pending_compaction_by_a_later_turn(agent_id, events)
         with self._lock:
+            is_main_session_event = self._main_session_filter_by_agent.get(agent_id)
+        # The filter asks the watcher, so it runs outside the lock.
+        own_events = events if is_main_session_event is None else [e for e in events if is_main_session_event(e)]
+        with self._lock:
             if agent_id not in self._activity_tracked_agents:
                 return
             agent_state = self._agents.get(agent_id)
@@ -7513,7 +7714,7 @@ class AgentManager:
                 _assert_special_kinds_declared(agent_state.harness, events)
             is_permission_state_changed = self._fold_pending_permissions_locked(agent_id, events)
             tracker = self._activity_tracker_by_agent.get(agent_id)
-            is_activity_changed = tracker is not None and tracker.observe(events)
+            is_activity_changed = tracker is not None and tracker.observe(own_events)
         # A filed request or its verdict flips the chat's ``attention`` status whether or not the
         # activity state moved, and the rail's status dot is drawn from these snapshots alone; the
         # recompute's own broadcast is skipped then so the batch announces itself once.

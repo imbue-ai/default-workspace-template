@@ -21,7 +21,7 @@ from ai_integration.account_index import (
     numbered_provider,
     read_account_index,
 )
-from ai_integration.account_types import ACCOUNT_TYPES, ACCOUNT_TYPES_BY_ID
+from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
 from ai_integration.claude_p import (
     read_workspace_ai_credentials,
     write_anthropic_env_snapshot,
@@ -38,8 +38,9 @@ from ai_integration.errors import (
     UnsupportedProviderError,
 )
 
+# The account types code can call; a Grok account is listed but never called.
 SUPPORTED_PROVIDER_BY_LANE: Final[Mapping[str, AIProvider]] = {
-    account_type.id: AIProvider(account_type.id) for account_type in ACCOUNT_TYPES
+    provider.value: provider for provider in AIProvider
 }
 
 _CODEX_AUTH_FILENAME: Final = "auth.json"
@@ -213,7 +214,7 @@ def resolve_ai_account(account_id: str | None, root: Path) -> AIAccount:
     if account_id is not None:
         row = _named_row(index, account_id)
     else:
-        default_row = choose_default_account(index)
+        default_row = choose_default_account(index, lanes=SUPPORTED_PROVIDER_BY_LANE)
         if default_row is None:
             raise NoUsableAccountError(
                 _only_unsupported_accounts_message(index.accounts)
@@ -310,7 +311,7 @@ def _provider_listing(
 def _account_listings(
     root: Path, index: AccountIndex, *, anthropic_snapshot_path: str
 ) -> list[AIAccountListing]:
-    default_row = choose_default_account(index)
+    default_row = choose_default_account(index, lanes=SUPPORTED_PROVIDER_BY_LANE)
     labels = _labels(index.accounts)
     return [
         AIAccountListing(

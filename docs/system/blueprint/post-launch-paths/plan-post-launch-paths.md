@@ -99,7 +99,7 @@ The shell's one launch route (section 5.3) takes a target saying where the answe
 - `focus`: a window of the app already at exactly that path is focused instead; otherwise as `new`.
 - `window`: point a named window of the app at the path, as the op route's `navigate` does (an independent window moves for this client alone; a linked window moves for everyone), and answer that window.
   The window's current path as this client sees it rides in the envelope as `window_path`.
-- `show`: put the path on screen by the `show` op's rule on this desktop (a window of the app already at the path raised, else the app's pinned window pointed at it for this client, else a new window), and, when the target names a window as `beside`, lay the shown window out beside it: snapped to the half of the backdrop its frame's centre is on (the right when minimized or never placed), the named window to the other half, the shown one on top, and nothing laid out when the shown window is the named one or either of the two is pulled out into a window of the chrome's own (the multiplayer spec, section 9.2). No `window_path` rides in the envelope.
+- `show`: put the path on screen by the `show` op's rule on this desktop (a window of the app already at the path raised, else the app's pinned window pointed at it for this client, else a new window), and, when the target names a window as `beside`, lay the shown window out beside it: snapped to the half of the backdrop its frame's centre is on (the right when minimized or never placed), the named window to the other half, the shown one on top (one of the two whose app declares `can_maximize = false` keeps its frame and state, and the other still takes its half; the desktop interface contracts, section 5.3), and nothing laid out when the shown window is the named one or either of the two is pulled out into a window of the chrome's own (the multiplayer spec, section 9.2). No `window_path` rides in the envelope.
 
 With a POST launch path the `window` target is what the launcher's free-text rows use (section 4.1), and it is safe on a linked window too: the path every client follows is pure, so nothing runs twice.
 
@@ -330,7 +330,7 @@ The op route's `open` uses the same resolution (`_open_target` returns the answe
 
 ## 10. Errors and edge cases
 
-- A launch whose app is stopped: the POST fails to connect and the shell answers `502 <app> could not be reached`; the user is told through the store's notification.
+- A launch whose app is stopped: the POST fails to connect and the shell answers `502 <app> could not be reached`; the user is told through the store's notification. The launcher's field asks such a launch of a free-text row again for up to a minute before it tells the user, and keeps the text (launcher-and-getting-started plan section 4.3).
 - An intake for `current_chat` whose `window_path` names a chat that has since been destroyed falls through to the main chat, else the most recently messaged chat.
 - A `chat_selector` with several chats and `is_draft` true: the picker shows the text and picking drafts it into the chosen chat.
 - An empty `message` with `target = new_chat`: the create runs with no message, as the New chat button's does.
@@ -377,4 +377,4 @@ One pull request per repository; every step leaves the tree green.
 - Moving `system/scripts/message_chat.py` onto the intake route (it keeps the send and create routes, which stay).
 - Persisting pending intakes or unseeded awaiting chats across a chat-app restart.
 - Surfacing a background send's failure in the chat page (it is logged).
-- The desktop shortcut opening a second chat list while a pinned one exists (window-bound-resources decision 2).
+- ~~The desktop shortcut opening a second chat list while a pinned one exists (window-bound-resources decision 2)~~: resolved by making the chat's default shortcut focus mode (window-bound-resources decision 7).

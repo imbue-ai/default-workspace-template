@@ -15,6 +15,7 @@ from ai_integration.account_index import (
     find_accounts_root,
     number_accounts,
     numbered_provider,
+    parse_account_index,
     read_account_index,
 )
 from ai_integration.errors import NoUsableAccountError
@@ -91,6 +92,36 @@ def test_an_index_that_cannot_be_read_whole_is_refused(
 
     assert isinstance(raised.value, NoUsableAccountError)
     assert str(tmp_path / "index.json") in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        contents
+        for name, contents in UNREADABLE_INDEX_CONTENTS.items()
+        if name != "not-utf8"
+    ],
+    ids=[name for name in UNREADABLE_INDEX_CONTENTS if name != "not-utf8"],
+)
+def test_index_text_read_elsewhere_is_refused_as_the_reader_refuses_it_naming_its_path(
+    contents: bytes,
+) -> None:
+    where_it_was_read = Path("/elsewhere/.minds/accounts/index.json")
+
+    with pytest.raises(UnreadableAccountIndexError) as raised:
+        parse_account_index(contents.decode("utf-8"), where_it_was_read)
+
+    assert str(where_it_was_read) in str(raised.value)
+
+
+def test_index_text_read_elsewhere_parses_as_the_reader_reads_it(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "index.json").write_bytes(WELL_FORMED_INDEX_CONTENTS)
+
+    assert parse_account_index(
+        WELL_FORMED_INDEX_CONTENTS.decode("utf-8"), tmp_path / "index.json"
+    ) == read_account_index(tmp_path)
 
 
 def test_a_newer_index_is_refused_naming_both_versions(tmp_path: Path) -> None:
@@ -267,6 +298,7 @@ def test_accounts_are_numbered_by_what_their_label_says_and_an_unknown_lane_is_l
         _row("a3", "anthropic", "Anthropic", name="Work"),
         _row("o1", "openai", "OpenAI", name="Work"),
         _row("g1", "google", "Google"),
+        _row("x2", "grok", "Grok"),
     )
 
     assert [
@@ -281,4 +313,5 @@ def test_accounts_are_numbered_by_what_their_label_says_and_an_unknown_lane_is_l
         ("a3", "claude", 1, "Work (Claude Code)"),
         ("o1", "codex", 1, "Work (Codex)"),
         ("g1", "antigravity", 1, "Google (Antigravity CLI)"),
+        ("x2", "grok", 1, "Grok (Grok Build)"),
     ]

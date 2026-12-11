@@ -90,7 +90,7 @@ Each sign-in through the provider chooser is an account: a folder
 one holds an index (a Google chat runs its tools under a relocated `$HOME`). The library
 reads the index on every call and picks the account as SKILL.md says; it never
 takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
-`CODEX_HOME` or `PI_CODING_AGENT_DIR`.
+`CODEX_HOME`, `PI_CODING_AGENT_DIR` or `GROK_AUTH_PATH`.
 
 - **Anthropic.** `read_workspace_ai_credentials(account_dir=...)` resolves the
   key: the `data/.secrets/anthropic.env` snapshot first (with the snapshot's

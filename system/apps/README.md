@@ -22,14 +22,15 @@ Built-in apps:
   and the "Start from a template" shelves (the published template catalog it
   fetches from `SYSTEM_INTERFACE_TEMPLATE_CATALOG_URL`, see `catalog/README.md`),
   each starting a chat with a seeded text through the shell's
-  `shell:start-with-text`. It opens its own window once per workspace, on the
-  first desktop for the first client that connects, and remembers having done
-  so under `data/.state/getting-started/`. Served on port 8030 by the
-  `getting-started` package.
+  `shell:start-with-text`. It opens no window of its own: it opens as an
+  ordinary window, where any app opens, from its shortcut or the launcher, or
+  when the first conversation's "See what Studio can do" opens it. Served on
+  port 8030 by the `getting-started` package.
 - `onboarding_checklist/` - The Onboarding checklist: the four things worth
   trying in a new workspace on one small page, the done ones checked (read
   from the `onboarding_activity` library, `system/libs/onboarding_activity/`),
-  each showing where it is when clicked. In the launcher, with no desktop
+  each showing where it is when clicked, or for connecting data asking the
+  agent for help. In the launcher, with no desktop
   shortcut (`seeds_shortcuts = false`); the desktop's tour opens it as it ends,
   by the message type its manifest registers. Served on port 8070 by the
   `onboarding-checklist` package; it stores nothing.
@@ -60,9 +61,10 @@ Built-in apps:
   `system/libs/workspace_ui` in its variants, drawn by the library itself.
   Served on port 8060 by the `style-guide-app` package; it stores nothing.
 - `system_monitor/` - System Monitor: how much CPU, memory and disk the
-  workspace is using, on an overview and a view per resource: which chats,
-  code checkers, and apps use them, the busy stretches, which programs the
-  memory guard stopped in the last 24 hours, and the state of the backups.
+  workspace is using, on an overview and a view per resource: which chats
+  (with their code helpers and tests) and apps use them, the busy stretches,
+  which programs the memory guard stopped in the last 24 hours, and the state
+  of the backups.
   Served on port 8040 by the `system-monitor` package; it keeps nothing on
   disk (its graphs come from the `resource_sampler` program beside the memory
   guard, `system/services/oom_priority/`).
@@ -76,8 +78,9 @@ registered name, the display name users see, its icon, the launch paths the
 desktop opens windows at, whether a desktop is given its shortcuts by itself
 (`seeds_shortcuts`), its memory-shedding `priority`, whether it is `critical`, whether it
 stops once no window shows it (`stop_when_no_windows`), whether its pages
-listen to the microphone (`uses_microphone`), and the
-supervisord `program` that runs it (the schema is the `app_manifest` library
+listen to the microphone (`uses_microphone`), how its windows are drawn and
+arranged (`[window]`: a compact title bar, and whether they can be maximized),
+and the supervisord `program` that runs it (the schema is the `app_manifest` library
 in `system/libs/`). An app runs as a supervised program (a `[program:*]` entry
 in its own `system/supervisord.conf.d/<name>.conf`) that registers the manifest
 and the app's port via `system/scripts/forward_port.py --manifest`, from its

@@ -66,6 +66,7 @@ import { isPageCovered } from "../geometry/occlusion";
 import type { FrontWindow } from "../geometry/occlusion";
 import { OVERVIEW_PAGE_Z_INDEX, windowPageZIndex } from "../geometry/stacking";
 import { windowPageUrl } from "../model/pageUrl";
+import { workspaceColorFor } from "../model/themes";
 import { notePageInput } from "../model/Presence";
 import type { AppRecord, Desktop, WindowRecord } from "../model/records";
 import { navigationsToFollow } from "../reducers/following";
@@ -142,12 +143,19 @@ export const WATCHER_RAISE_HOLD_TICKS = 3;
 const PARKED_TRANSFORM = "translateX(-100000px)";
 
 /** The `shell:theme` payload (workspace-themes plan section 5.3): a theme the shell wears without remembering it
- *  is a preview, which the page wears without remembering either. */
+ *  is a preview, which the page wears without remembering either. `workspaceColor` is the revision of the workspace
+ *  colour's keys the theme wears, "" when it takes none, null before the catalog has named one. */
 function themeMessage(
   theme: ThemeRef,
   isRemembered: boolean,
-): { readonly theme: string; readonly revision: string; readonly isPreview: boolean } {
-  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered };
+  workspaceColor: string | null,
+): {
+  readonly theme: string;
+  readonly revision: string;
+  readonly isPreview: boolean;
+  readonly workspaceColor: string | null;
+} {
+  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered, workspaceColor };
 }
 
 /** Stops the started layer hearing theme changes: the newest layer takes this seat, as it takes the store's
@@ -260,6 +268,10 @@ export class LivePagesLayer implements PageDriver {
    *  inside or ends (the pull-out-window spec). */
   private tornOutWindowId: string | null = null;
   private lastFocusedWindowId: string | null = null;
+  /** The windows the store has focused since the last reconcile, other than the one that reconcile focused. The
+   *  reconcile sees only where the focus ended up, and a window raised and covered again between two redraws (a
+   *  press into its page whose click has the shell raise another window) can still hold the document's focus. */
+  private readonly passedFocusWindowIds = new Set<string>();
   /** Drops the ``ttyd-focus`` posts still pending for the window last focused. */
   private cancelFrameFocus: () => void = () => undefined;
   /** Lets go of what ``start`` took hold of. */
@@ -309,7 +321,20 @@ export class LivePagesLayer implements PageDriver {
     this.host.tabIndex = -1;
     this.store.setPageDriver(this);
     stopFollowingTheme?.();
-    const stopFollowing = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    const stopFollowingPageTheme = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    // The workspace colour can change while the theme stays (a colour picked in Imbue Studio arrives in a new
+    // catalog): every page is told again when the keys it would be sent change.
+    let sentWorkspaceColors = this.workspaceColorsSent();
+    const stopFollowingWorkspaceColor = this.store.onShownThemeChanged(() => {
+      const workspaceColors = this.workspaceColorsSent();
+      if (workspaceColors === sentWorkspaceColors) return;
+      sentWorkspaceColors = workspaceColors;
+      this.sendTheme(currentTheme(), isCurrentThemeRemembered());
+    });
+    const stopFollowing = (): void => {
+      stopFollowingPageTheme();
+      stopFollowingWorkspaceColor();
+    };
     stopFollowingTheme = stopFollowing;
     // The window loses focus when it lands in a frame: for a page that binds no contract, the one sign a person
     // reached its window (the app-usage-signals spec, section 6.4).
@@ -325,9 +350,11 @@ export class LivePagesLayer implements PageDriver {
       this.raiseWindowOfActiveFrame(true);
       this.pageToHandBack = null;
     }, FOCUS_WATCH_INTERVAL_MS);
+    const stopNotingPassedFocus = this.store.subscribe(() => this.notePassedFocus());
     const stopWatching = (): void => {
       window.removeEventListener("blur", onWindowBlur);
       clearInterval(watchTimer);
+      stopNotingPassedFocus();
       this.cancelFrameFocus();
     };
     stopWatchingFrameFocus = stopWatching;
@@ -410,10 +437,22 @@ export class LivePagesLayer implements PageDriver {
     }
   }
 
-  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off. */
+  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off;
+   *  and the workspace colour's keys that theme wears. */
   private themeMessageFor(page: LivePage, theme: ThemeRef, isRemembered: boolean): ReturnType<typeof themeMessage> {
     const isThemingOff = appByName(this.store.getState(), page.app)?.theming === "off";
-    return themeMessage(isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme, isRemembered);
+    const sent = isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme;
+    return themeMessage(sent, isRemembered, workspaceColorFor(this.store.getThemeCatalog(), sent.id));
+  }
+
+  /** The workspace colour revisions pages are sent now: for the theme the shell wears, and for the standard one an
+   *  app whose theming is off is sent. */
+  private workspaceColorsSent(): string {
+    const catalog = this.store.getThemeCatalog();
+    return JSON.stringify([
+      workspaceColorFor(catalog, currentTheme().id),
+      workspaceColorFor(catalog, STANDARD_THEME_ID),
+    ]);
   }
 
   /** Reload a page at its window's stored path (the page may have moved since it was first pointed). */
@@ -682,10 +721,20 @@ export class LivePagesLayer implements PageDriver {
     this.follow(windowsById);
   }
 
+  /** The store changed: keep the window it focuses now, when the last reconcile focused another. */
+  private notePassedFocus(): void {
+    if (!this.isOnDesktop() || this.overview !== null) return;
+    const focused = activeFocusedWindowId(this.store.getState());
+    if (focused !== null && focused !== this.lastFocusedWindowId) this.passedFocusWindowIds.add(focused);
+  }
+
   /** When the focused window changes, however it was raised, take the document's focus off every other window's
-   *  page and give the focused window's page the frame focus once. */
+   *  page and give the focused window's page the frame focus once. A focus that went to another window and came
+   *  back since the last reconcile is a change too. */
   private focusIfChanged(focused: string | null): void {
-    if (focused === this.lastFocusedWindowId) return;
+    const hasPassedThroughAnother = this.passedFocusWindowIds.size > 0;
+    this.passedFocusWindowIds.clear();
+    if (focused === this.lastFocusedWindowId && !hasPassedThroughAnother) return;
     this.lastFocusedWindowId = focused;
     this.cancelFrameFocus();
     this.takeFocusFromOtherPages(focused);
@@ -706,8 +755,12 @@ export class LivePagesLayer implements PageDriver {
   /** Whether ``windowId`` is the window the last reconcile focused and, on the desktop, still the one the store focuses. */
   private isFocusHolder(windowId: string): boolean {
     if (this.lastFocusedWindowId !== windowId) return false;
-    const isOnDesktop = this.store.getSoloWindowId() === null && this.mountPolicy.kind === "all";
-    return !isOnDesktop || activeFocusedWindowId(this.store.getState()) === windowId;
+    return !this.isOnDesktop() || activeFocusedWindowId(this.store.getState()) === windowId;
+  }
+
+  /** Whether the pages lie over the desktop's windows, where the window the store focuses is the one the layer does. */
+  private isOnDesktop(): boolean {
+    return this.store.getSoloWindowId() === null && this.mountPolicy.kind === "all";
   }
 
   /** The window lost focus to a frame: when the frame is a contract-less page's and the shell did not prompt the
@@ -721,6 +774,8 @@ export class LivePagesLayer implements PageDriver {
   private landedPage(): LivePage | undefined {
     const page = this.activePage();
     if (page === undefined || page.windowId === this.lastFocusedWindowId) return undefined;
+    // A window focused since the last reconcile may hold the focus from then, whatever the store focuses now.
+    if (this.passedFocusWindowIds.has(page.windowId)) return undefined;
     if (!this.isShown(page) || page.isCovered || this.isGestureActive) return undefined;
     const state = this.store.getState();
     if (this.overview !== null || state.modes.isTouch || this.store.viewedDesktop() !== null) return undefined;
@@ -903,7 +958,7 @@ export class LivePagesLayer implements PageDriver {
     // A surface while the page loads, under the chrome (whose content box is transparent) and over the
     // wallpaper; the bottom corners follow the chrome's rounding. Clipped, not hidden: a hidden box is a scroll
     // container, which the page's own scrollIntoView would scroll.
-    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} bg-page`;
+    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} bg-surface`;
     const frame = document.createElement("iframe");
     frame.setAttribute(LIVE_PAGE_ATTRIBUTE, window.id);
     frame.setAttribute("sandbox", PAGE_FRAME_SANDBOX);

@@ -1,5 +1,6 @@
 """``ShellState``: everything the shell's routes and WebSocket loop share, built in ``main.py`` (or by a test)."""
 
+import os
 import threading
 from collections import Counter
 from collections.abc import Callable
@@ -46,6 +47,7 @@ from workspace_layout.records import Window
 from workspace_layout.records import WindowView
 from workspace_profile.snapshot import SNAPSHOT_RELATIVE_PATH
 from workspace_themes.catalog import CachingThemeCatalogLoader
+from workspace_themes.contract import WORKSPACE_COLOR_STATE_PATH
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
 
 from imbue.app_sdk.identity import RequestIdentity
@@ -99,6 +101,7 @@ from imbue.system_interface.shell.data_types import effective_launch_paths
 from imbue.system_interface.shell.data_types import effective_window
 from imbue.system_interface.shell.data_types import stoppable_program_of
 from imbue.system_interface.shell.data_types import window_view
+from imbue.system_interface.shell.desktop_document import BackdropSize
 from imbue.system_interface.shell.desktop_document import choose_show_target
 from imbue.system_interface.shell.desktop_document import default_shortcut_targets_on
 from imbue.system_interface.shell.desktop_document import desktop_seeded_from
@@ -165,6 +168,9 @@ from imbue.system_interface.shell.update_notice import UpdateNoticeWatch
 from imbue.system_interface.shell.users import UserStore
 from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
 from imbue.system_interface.shell.window_paths import WindowPathStore
+from imbue.system_interface.shell.workspace_color import WorkspaceColorKeeper
+from imbue.system_interface.shell.workspace_color import host_directory_of
+from imbue.system_interface.shell.workspace_color import read_agent_records
 from imbue.system_interface.update_staleness import WORKSPACE_ROOT_DIRECTORY
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
@@ -248,6 +254,7 @@ class ShellState(MutableModel):
 
     _prune_stop: threading.Event = PrivateAttr(default_factory=threading.Event)
     _theme_watch: ThemeCatalogWatch | None = PrivateAttr(default=None)
+    _workspace_color: WorkspaceColorKeeper | None = PrivateAttr(default=None)
     _snapshot_watch: BaseObserver | None = PrivateAttr(default=None)
     _prune_thread: threading.Thread | None = PrivateAttr(default=None)
 
@@ -278,6 +285,7 @@ class ShellState(MutableModel):
         )
         theme_watch.start()
         self._theme_watch = theme_watch
+        self.workspace_color.refresh_in_background()
         # The profile snapshot's content comes from a client outside the workspace (the Imbue Studio
         # desktop or the hosted web client), so a change announces itself only through this watch: every
         # page then re-fetches its resolved keybindings. The directory is made first so the watch
@@ -303,6 +311,8 @@ class ShellState(MutableModel):
         if self._theme_watch is not None:
             self._theme_watch.stop()
             self._theme_watch = None
+        if self._workspace_color is not None:
+            self._workspace_color.stop()
         if self._snapshot_watch is not None:
             stop_file_watch(self._snapshot_watch)
             self._snapshot_watch = None
@@ -430,6 +440,13 @@ class ShellState(MutableModel):
         if entry is None:
             raise DesktopValueError(f"No registered app named {app!r}")
         return entry
+
+    def is_window_maximizable(self, window: Window) -> bool:
+        """Whether the window may be snapped, maximized, or made fullscreen: not when its app declares
+        ``can_maximize = false`` (desktop contracts.md section 10). A window whose app is not registered reads as
+        the default."""
+        entry = self.inventory.entry(str(window.app))
+        return entry is None or entry.row.window.can_maximize
 
     def require_launch_path(self, entry: AppInventoryEntry, launch: LaunchPathId) -> RegistryLaunchPath:
         """The launch path the app offers under ``launch`` (the synthesized ``open`` included); raises
@@ -577,6 +594,7 @@ class ShellState(MutableModel):
                     is_minimized=request.minimized,
                     requester=None,
                 )
+                window = require_window(shown.desktop, shown.window_id)
                 # The pinned window's own balloon names it as ``beside`` and the show navigates it: one window, nothing
                 # to lay out beside.
                 if beside is not None and beside.id != shown.window_id and not shown.is_raised_in_own_window:
@@ -584,12 +602,14 @@ class ShellState(MutableModel):
                     # A ``beside`` pulled out into a window of the chrome's own is left out, as the shown window is:
                     # snapping it would pull it back.
                     if not placement_of(layout, beside.id).is_detached:
+                        unsnappable_ids = {
+                            candidate.id for candidate in (window, beside) if not self.is_window_maximizable(candidate)
+                        }
                         self.edit_desktop_layout(
                             shown.desktop,
                             request.client_id,
-                            lambda current: with_windows_side_by_side(current, shown.window_id, beside.id),
+                            lambda current: with_windows_side_by_side(current, window.id, beside.id, unsnappable_ids),
                         )
-                window = require_window(shown.desktop, shown.window_id)
                 seen = effective_window(
                     window, self.read_window_paths(shown.desktop, request.client_id).get(window.id)
                 )
@@ -606,10 +626,25 @@ class ShellState(MutableModel):
     def broadcast_desktops_updated(self) -> None:
         self.broadcaster.broadcast_desktops_updated(self.desktop_views(self.list_desktops()))
 
+    @property
+    def workspace_color(self) -> WorkspaceColorKeeper:
+        """The workspace colour the shell keeps for every app (docs/system/blueprint/design-system-rollout/)."""
+        if self._workspace_color is None:
+            host_directory = host_directory_of(os.environ)
+            self._workspace_color = WorkspaceColorKeeper(
+                state_path=_workspace_color_path(self.repo_root),
+                on_changed=self.broadcast_themes_changed,
+                list_agents=lambda: read_agent_records(host_directory),
+            )
+        return self._workspace_color
+
     def broadcast_themes_changed(self) -> None:
-        """Send every window the theme catalog and the workspace's default, after either changed."""
+        """Send every window the theme catalog, the workspace's default, and the workspace colour, after any
+        changed."""
         self.broadcaster.broadcast_themes_changed(
-            theme_catalog_wire_json(self.themes.load(), self.desktops.read_theme_choices())
+            theme_catalog_wire_json(
+                self.themes.load(), self.desktops.read_theme_choices(), self.workspace_color.read()
+            )
         )
 
     def broadcast_keybindings_changed(self) -> None:
@@ -640,9 +675,17 @@ class ShellState(MutableModel):
 
     def read_desktop_layout(self, desktop: Desktop, client_id: ClientId) -> DesktopLayout:
         """The client's layout of the desktop as it reads: its own file with stale placements dropped, else empty,
-        and every pinned window it has never placed at the pinned frame (pinned-taskbar-entries plan section 4.3)."""
+        and every pinned window it has never placed at the pinned frame for its backdrop (pinned-taskbar-entries plan
+        section 4.3)."""
         stored = self.placements.read_layout(str(desktop.id), client_id, {window.id for window in desktop.windows})
-        return with_pinned_windows_placed(stored, desktop)
+        return with_pinned_windows_placed(stored, desktop, self._reported_backdrop(client_id))
+
+    def _reported_backdrop(self, client_id: ClientId) -> BackdropSize | None:
+        """The backdrop size the client's desktop layout last reported; None before it has."""
+        record = self.clients.get_client(client_id)
+        if record is None or record.viewport is None:
+            return None
+        return BackdropSize(width=record.viewport.width, height=record.viewport.height)
 
     def read_window_paths(self, desktop: Desktop, client_id: ClientId) -> dict[WindowId, StoredWindowPath]:
         """The client's stored paths and titles for the desktop's independent windows, by window id."""
@@ -666,11 +709,12 @@ class ShellState(MutableModel):
     ) -> PlacementsEditOutcome:
         # The edit starts from the layout as the client reads it, pinned windows placed, so an op's first restore of
         # a pinned window lands where a click's would.
+        backdrop = self._reported_backdrop(client_id)
         return self.placements.edit_layout(
             desktop.id,
             client_id,
             {window.id for window in desktop.windows},
-            lambda current: transform(with_pinned_windows_placed(current, desktop)),
+            lambda current: transform(with_pinned_windows_placed(current, desktop, backdrop)),
             datetime.now(timezone.utc),
         )
 
@@ -1157,6 +1201,11 @@ def _under_repo_root(directory: Path, repo_root: Path) -> Path:
     return directory if directory.is_absolute() else repo_root.resolve() / directory
 
 
+def _workspace_color_path(repo_root: Path) -> Path:
+    """Where the shell keeps the workspace colour."""
+    return _under_repo_root(Path(WORKSPACE_COLOR_STATE_PATH), repo_root)
+
+
 def build_shell_state(
     state_directory: Path,
     registry_path: Path,
@@ -1242,7 +1291,10 @@ def build_shell_state(
         share_identities=share_identities,
         agent_grants=agent_grants,
         broadcaster=broadcaster,
-        avatar_catalog=AvatarCatalogStore(directory=_under_repo_root(avatar_catalog_directory, repo_root)),
+        avatar_catalog=AvatarCatalogStore(
+            directory=_under_repo_root(avatar_catalog_directory, repo_root),
+            workspace_color_path=_workspace_color_path(repo_root),
+        ),
         avatar_selection=AvatarSelectionStore(state_directory=state_directory),
         tour=TourStore(state_directory=state_directory),
         resource_gauge=ResourceGaugeMonitor(

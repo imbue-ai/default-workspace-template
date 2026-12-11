@@ -131,6 +131,9 @@ class PtyMethod(FrozenModel):
     # The CLI opens its sign-in page through `$BROWSER` and listens for the provider's loopback
     # callback itself, so the minds desktop app can open the page and relay the callback here.
     relays_browser_sign_in: bool = False
+    # Whether the page hands the user a code to paste back into the CLI. A CLI that asks its provider
+    # whether the page was approved takes none, and finishes on its own.
+    is_code_pasted_back: bool = True
 
 
 class PasteMethod(FrozenModel):
@@ -368,6 +371,38 @@ LANE_GOOGLE = _lane(
     ),
 )
 
+# grok
+# `grok login` prints a page to open and then asks its sign-in server whether the page was approved,
+# so the page can be approved on any device and nothing comes back to the CLI. The binding pins
+# grok's sign-in menu off (``GrokAccountBinding.cli_env``), so the page is always Cursor's.
+
+_GROK_URL_CHARSET: Final = r"[A-Za-z0-9%&=?_.~/:+#-]"
+_GROK_URL_SCRAPE = Scrape(
+    trigger=r"https://cursor\.com/\S*",
+    strict=rf"https://cursor\.com/{_GROK_URL_CHARSET}*",
+    continuation=rf"^{_GROK_URL_CHARSET}+$",
+)
+_GROK_FAILURES: Final = ((r"Sign-in failed: ?([^\r\n]*)", "{1}"),)
+
+LANE_GROK = _lane(
+    "grok",
+    subtitle="Signs in through Cursor. Free accounts have some limited usage.",
+    methods=(
+        PtyMethod(
+            id="cursor",
+            label="Continue with Cursor",
+            description="Approve the sign-in on Cursor's page, from any device.",
+            argv=("login",),
+            scrape=_GROK_URL_SCRAPE,
+            success=r"Signed in",
+            failures=_GROK_FAILURES,
+            # grok prints its page as plain lines, with no frames.
+            frame_marker=None,
+            is_code_pasted_back=False,
+        ),
+    ),
+)
+
 # pi
 # Both pi lanes are plain file writes. pi's auth.json is a map keyed by provider id, so
 # "one provider per account folder" is our rule, not pi's -- we simply never write two.
@@ -420,7 +455,15 @@ LANE_API_KEY = _lane(
 
 _LANES_BY_ID: Final[dict[str, Lane]] = {
     lane.id: lane
-    for lane in (LANE_ANTHROPIC, LANE_OPENAI, LANE_GOOGLE, LANE_OPENCODE_GO, LANE_OPENROUTER, LANE_API_KEY)
+    for lane in (
+        LANE_ANTHROPIC,
+        LANE_OPENAI,
+        LANE_GOOGLE,
+        LANE_GROK,
+        LANE_OPENCODE_GO,
+        LANE_OPENROUTER,
+        LANE_API_KEY,
+    )
 }
 
 # In the provider chooser's display order, which is the library's.

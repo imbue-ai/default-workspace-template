@@ -3073,6 +3073,7 @@ def test_plan_apply_rebuilds_the_frontends_when_the_mngr_pin_moves() -> None:
         "system/apps/routines/frontend/index.html",
         "system/apps/style_guide/frontend/src/views/StyleGuidePage.ts",
         "system/apps/onboarding_checklist/frontend/src/views/ChecklistPage.ts",
+        "system/apps/system_monitor/frontend/src/views/App.ts",
         "system/libs/workspace_ui/src/base.css",
         "system/tsconfig.base.json",
     ],
@@ -3093,6 +3094,7 @@ def test_plan_apply_counts_every_frontend_file_not_just_src(path: str) -> None:
         "system/apps/routines/frontend/package.json",
         "system/apps/style_guide/frontend/package.json",
         "system/apps/onboarding_checklist/frontend/package.json",
+        "system/apps/system_monitor/frontend/package.json",
         "system/libs/workspace_ui/package.json",
     ],
 )
@@ -3173,13 +3175,14 @@ _SCRATCH_FOLDER = _AbsoluteFolder()
 
 
 def _shell_preflight_argv(repo_root: Path) -> list[object]:
-    """The shell's pre-flight boot: its console script, with its state and presence in a scratch folder."""
+    """The shell's pre-flight boot: its console script as a preview, with its state and presence in a scratch folder."""
     return [
         _venv_entry_point(repo_root, "system-interface"),
         "--state-dir",
         _SCRATCH_FOLDER,
         "--presence-dir",
         _SCRATCH_FOLDER,
+        "--preview",
     ]
 
 
@@ -3207,7 +3210,13 @@ def _supervisord_exec_target(program_conf: Path) -> list[str]:
         (
             "system_interface.conf",
             update_probes.preflight,
-            ["--state-dir", _SCRATCH_FOLDER, "--presence-dir", _SCRATCH_FOLDER],
+            [
+                "--state-dir",
+                _SCRATCH_FOLDER,
+                "--presence-dir",
+                _SCRATCH_FOLDER,
+                "--preview",
+            ],
         ),
         ("chat.conf", update_probes.preflight_chat, ["--preflight"]),
     ],
@@ -7956,7 +7965,22 @@ def _commit_count(repo: Path) -> int:
     return int(out)
 
 
-def test_the_starter_this_recreates_is_the_one_the_template_ships() -> None:
+# What an adopted template's first update appends (the update-installed-template
+# skill): its heading under ``## Adopted templates``, then the version it is on.
+_ADOPTED_TEMPLATE_UPDATE = (
+    "\n### weekly-report  --  github.com/acme/weekly-report\n"
+    "\n- v2  2026-12-01  Pulled the new chart layout\n"
+)
+
+
+@pytest.mark.parametrize(
+    "appended",
+    ["", _ADOPTED_TEMPLATE_UPDATE],
+    ids=["as-shipped", "after-an-adopted-template-update"],
+)
+def test_the_starter_this_recreates_is_the_one_the_template_ships(
+    appended: str,
+) -> None:
     # A deleted ledger is recreated from this constant, meant to be
     # byte-identical to the shipped root file. Nothing else compares the two,
     # so a preamble edited on one side alone would hand a recreated ledger a
@@ -7970,7 +7994,7 @@ def test_the_starter_this_recreates_is_the_one_the_template_ships() -> None:
     # first update.
     if not ledger.exists():
         pytest.skip("no ledger here: a published template drops it")
-    shipped = ledger.read_text()
+    shipped = ledger.read_text() + appended
 
     assert _without_ledger_entries(shipped) == _without_ledger_entries(
         update_ledger.VERSION_HISTORY_STARTER
@@ -7978,8 +8002,9 @@ def test_the_starter_this_recreates_is_the_one_the_template_ships() -> None:
 
 
 def _without_ledger_entries(text: str) -> list[str]:
-    """The ledger's prose and headings, entry lines removed and blank runs
-    collapsed -- what a workspace's appended entries leave untouched."""
+    """The ledger's prose and headings, entry lines removed, blank runs
+    collapsed and trailing blanks dropped -- what a workspace's appended
+    entries leave untouched."""
     kept: list[str] = []
     for line in text.splitlines():
         if line.startswith(("- ", "### ")):
@@ -7987,6 +8012,8 @@ def _without_ledger_entries(text: str) -> list[str]:
         if line.strip() == "" and kept and kept[-1] == "":
             continue
         kept.append(line)
+    while kept and kept[-1].strip() == "":
+        kept.pop()
     return kept
 
 

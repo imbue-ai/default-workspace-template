@@ -12,6 +12,8 @@ dependencies = [
     "chat-background-tasks",
     "onboarding-activity",
     "concurrency-group",
+    # Tells a write the full disk refused apart from other failures, and the line the user is told.
+    "disk-headroom",
     "flask>=3.0",
     "flask-sock>=0.7",
     "httpx>=0.27",
@@ -22,6 +24,7 @@ dependencies = [
     "imbue-mngr-pi-coding",
     "imbue-mngr-opencode",
     "imbue-mngr-antigravity",
+    "imbue-mngr-grok",
     "imbue-mngr-autocompact",
     # The latchkey gateway's address, credentials and headers, read from the environment mngr injects.
     "latchkey-access",

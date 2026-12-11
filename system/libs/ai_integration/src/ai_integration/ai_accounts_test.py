@@ -34,6 +34,14 @@ _OPENCODE_GO_ROW = ("c1", "opencode-go", "Opencode Go")
 _ANTHROPIC_KEY_OPTION_ROW = ("k1", "api-key", "Anthropic")
 _KEY_OPTION_ROW = ("k2", "api-key", "Groq")
 _UNKNOWN_ROW = ("x1", "future-lane", "Future")
+_GROK_ROW = ("x1", "grok", "Grok")
+_ROWS_CODE_CANNOT_CALL = pytest.mark.parametrize(
+    "uncallable_row",
+    [
+        pytest.param(_UNKNOWN_ROW, id="unknown-lane"),
+        pytest.param(_GROK_ROW, id="grok"),
+    ],
+)
 
 
 def _account(tmp_path: Path, provider: AIProvider) -> AIAccount:
@@ -97,9 +105,12 @@ def test_default_account_considers_every_lane(
     assert resolve_ai_account(None, root).account_id == expected
 
 
-def test_default_account_skips_an_unknown_lane(tmp_path: Path) -> None:
+@_ROWS_CODE_CANNOT_CALL
+def test_default_account_skips_an_account_code_cannot_call(
+    tmp_path: Path, uncallable_row: tuple[str, str, str]
+) -> None:
     root = write_ai_accounts(
-        tmp_path, [_UNKNOWN_ROW, _ANTHROPIC_ROW], mru="a1", default_account="x1"
+        tmp_path, [uncallable_row, _ANTHROPIC_ROW], mru="x1", default_account="x1"
     )
 
     assert resolve_ai_account(None, root).account_id == "a1"
@@ -114,25 +125,30 @@ def test_each_lane_resolves_to_its_account_type(lane: str, tmp_path: Path) -> No
     assert resolve_ai_account("acct", root).provider is AIProvider(lane)
 
 
-def test_named_account_of_an_unknown_lane_raises_unsupported_provider_naming_it(
-    tmp_path: Path,
+@_ROWS_CODE_CANNOT_CALL
+def test_named_account_code_cannot_call_raises_unsupported_provider_naming_it(
+    tmp_path: Path, uncallable_row: tuple[str, str, str]
 ) -> None:
-    root = write_ai_accounts(tmp_path, [_ANTHROPIC_ROW, _UNKNOWN_ROW])
+    _, lane, display = uncallable_row
+    root = write_ai_accounts(tmp_path, [_ANTHROPIC_ROW, uncallable_row])
 
     with pytest.raises(
-        UnsupportedProviderError, match="Future.*not supported yet"
+        UnsupportedProviderError, match=f"{display}.*not supported yet"
     ) as raised:
         resolve_ai_account("x1", root)
 
-    assert raised.value.lane == "future-lane"
+    assert raised.value.lane == lane
 
 
-def test_only_unknown_lane_accounts_raise_no_usable_account_naming_them(
-    tmp_path: Path,
+@_ROWS_CODE_CANNOT_CALL
+def test_only_accounts_code_cannot_call_raise_no_usable_account_naming_them(
+    tmp_path: Path, uncallable_row: tuple[str, str, str]
 ) -> None:
-    root = write_ai_accounts(tmp_path, [_UNKNOWN_ROW, ("x2", "other-lane", "Other")])
+    root = write_ai_accounts(
+        tmp_path, [uncallable_row, ("x2", "other-lane", "Other")], mru="x1"
+    )
 
-    with pytest.raises(NoUsableAccountError, match=r"\(Future, Other\)"):
+    with pytest.raises(NoUsableAccountError, match=rf"\({uncallable_row[2]}, Other\)"):
         resolve_ai_account(None, root)
 
 
@@ -275,6 +291,27 @@ def test_list_ai_accounts_labels_accounts_as_the_chat_does(
     ]
     assert resolve_ai_account("a2", root).label == "Anthropic 2 (Claude Code)"
     assert resolve_provider_account("openrouter", root).label == "OpenRouter (Pi)"
+
+
+def test_list_ai_accounts_lists_a_grok_account_with_its_harness_as_one_code_cannot_call(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [_GROK_ROW, _ANTHROPIC_ROW],
+        mru="x1",
+        default_account="x1",
+    )
+
+    listing = list_ai_accounts(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert [
+        (row.account_id, row.label, row.is_supported, row.is_default, row.billing)
+        for row in listing
+    ] == [
+        ("x1", "Grok (Grok Build)", False, False, None),
+        ("a1", "Anthropic (Claude Code)", True, True, AIBilling.SUBSCRIPTION),
+    ]
 
 
 def test_list_ai_accounts_labels_an_unknown_lanes_accounts_by_name_numbered_on_the_lane(
@@ -474,11 +511,14 @@ def test_list_ai_providers_names_the_pinned_second_account_of_a_provider_where_i
     assert resolve_provider_account("anthropic", root).account_id == "a2"
 
 
-def test_list_ai_providers_skips_an_unknown_lane(
-    tmp_path: Path, anthropic_snapshot_path: str
+@_ROWS_CODE_CANNOT_CALL
+def test_list_ai_providers_skips_an_account_code_cannot_call(
+    tmp_path: Path,
+    anthropic_snapshot_path: str,
+    uncallable_row: tuple[str, str, str],
 ) -> None:
     root = write_ai_accounts(
-        tmp_path / "accounts", [_UNKNOWN_ROW, _ANTHROPIC_ROW], default_account="x1"
+        tmp_path / "accounts", [uncallable_row, _ANTHROPIC_ROW], default_account="x1"
     )
 
     listing = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)

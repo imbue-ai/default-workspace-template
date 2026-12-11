@@ -696,7 +696,7 @@ def test_complete_on_a_provider_with_no_account_raises_no_usable_account(
     _openai_sign_in_root(tmp_path, monkeypatch)
 
     with pytest.raises(
-        NoUsableAccountError, match="No Google account is signed in to this workspace"
+        NoUsableAccountError, match="No Gemini account is signed in to this workspace"
     ):
         complete(
             "hello", system="Answer briefly.", provider="google", timeout_seconds=8.0

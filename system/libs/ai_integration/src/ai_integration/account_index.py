@@ -90,11 +90,22 @@ def read_account_index(root: Path) -> AccountIndex:
     """The account index under ``root``, empty when there is none; raises only ``UnreadableAccountIndexError``."""
     path = root / INDEX_FILENAME
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return AccountIndex()
+    except (OSError, ValueError) as e:
+        raise UnreadableAccountIndexError(
+            f"account index at {path} is unreadable: {e}"
+        ) from e
+    return parse_account_index(text, path)
+
+
+def parse_account_index(text: str, path: Path) -> AccountIndex:
+    """The index ``text`` read from ``path``; raises only ``UnreadableAccountIndexError``, naming ``path``."""
+    try:
+        payload = json.loads(text)
     # json.loads raises RecursionError on deeply nested input.
-    except (OSError, ValueError, RecursionError) as e:
+    except (ValueError, RecursionError) as e:
         raise UnreadableAccountIndexError(
             f"account index at {path} is unreadable: {e}"
         ) from e

@@ -56,7 +56,9 @@ With neither `account` nor `provider`, a call runs on the workspace's default
 account: the pinned default, else the most recently used, else the oldest. The
 chat's own account and any credential in the process environment are ignored,
 so a call can run on another account than its chat. Accounts are read on every
-call, and with none pinned the default follows the user's latest chat.
+call, and with none pinned the default follows the user's latest chat. Code
+cannot call a Grok account: the default passes over one, and a call naming one
+raises `UnsupportedProviderError`.
 
 To stay on one provider, pass it: `provider="openai"` (or `anthropic`,
 `google`, `opencode-go`, `openrouter`, `api-key`) runs on the pinned default
@@ -153,8 +155,8 @@ print(result.text, result.billing, result.usage)
 - **Structured output**: ask for JSON matching a pydantic model, validate it,
   and on a validation error retry once with the error appended to the prompt.
 - **Errors** (`ai_integration.errors`): `AICallError` and its
-  subclasses `NoUsableAccountError`, `UnsupportedProviderError` (an unknown
-  account type or `provider`), `AccountAndProviderBothNamedError`,
+  subclasses `NoUsableAccountError`, `UnsupportedProviderError` (an account
+  type code cannot call, or an unknown `provider`), `AccountAndProviderBothNamedError`,
   `EmptySystemPromptError`, `ModelRequiredError` (a `pi` provider with no
   default model), `ProviderCallError` and `ProviderTimeoutError`. Let them
   fail the step loudly.

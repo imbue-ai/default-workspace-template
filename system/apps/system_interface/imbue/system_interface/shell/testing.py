@@ -20,6 +20,7 @@ from typing import Final
 
 from app_manifest.manifest import LocationScope
 from app_manifest.manifest import ShortcutMode
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import load_manifest
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
@@ -106,8 +107,10 @@ def registry_row_toml(
     launch_presets: Mapping[str, Mapping[str, str]] | None = None,
     # The ``[pin]`` table as ``(path, style, scope, default_mode)``.
     pin: tuple[str, str, str, str] | None = None,
+    window: WindowSettings | None = None,
     window_closed_path: str | None = None,
     suggestion_settings_path: str | None = None,
+    cloud_connections_path: str | None = None,
     chat_message_path: str | None = None,
     # The SVG markup the app registered as its icon; it may hold double quotes, and no single quote.
     icon: str | None = None,
@@ -149,10 +152,15 @@ def registry_row_toml(
         lines.append(
             f'pin = {{ path = "{path}", style = "{style}", scope = "{scope}", default_mode = "{default_mode}" }}'
         )
+    if window is not None:
+        settings = ", ".join(f"{key} = {json.dumps(value)}" for key, value in window.model_dump(mode="json").items())
+        lines.append(f"window = {{ {settings} }}")
     if window_closed_path is not None:
         lines.append(f'window_closed_path = "{window_closed_path}"')
     if suggestion_settings_path is not None:
         lines.append(f'suggestion_settings_path = "{suggestion_settings_path}"')
+    if cloud_connections_path is not None:
+        lines.append(f'cloud_connections_path = "{cloud_connections_path}"')
     if chat_message_path is not None:
         lines.append(f'chat_message_path = "{chat_message_path}"')
     if icon is not None:
@@ -276,11 +284,12 @@ def builtin_chat_row_toml() -> str:
         is_critical=True,
         is_system=True,
         launcher_rank=10,
-        default_shortcuts=[("root", "new")],
+        default_shortcuts=[("root", "focus")],
         launch_paths=[("root", "Chat", "/"), ("new", "New Chat", "/api/chats/intake")],
         launch_methods={"new": "POST"},
         pin=("/", "avatar", "independent", "floating"),
         suggestion_settings_path="/api/settings/suggestions",
+        cloud_connections_path="/api/cloud-connections",
     )
 
 
@@ -470,6 +479,26 @@ def suggestion_settings_app(settings: dict[str, Any], received: list[dict[str, A
         received.append(body)
         settings.update(body)
         return {"settings": dict(settings)}, 200
+
+    app.add_url_rule(path, view_func=read, methods=["GET"], endpoint="read")
+    app.add_url_rule(path, view_func=change, methods=["PUT"], endpoint="change")
+    return app
+
+
+def cloud_connections_app(setting: dict[str, Any], received: list[dict[str, Any]], path: str) -> Flask:
+    """An app that holds whether the workspace's agents load their accounts' cloud connections, as the app that
+    declares a ``cloud_connections_path`` does: ``GET path`` answers ``setting``, and ``PUT path`` sets
+    ``is_enabled`` from its body, appends the body to ``received``, and answers the setting."""
+    app = Flask("cloud-connections")
+
+    def read() -> tuple[dict[str, Any], int]:
+        return dict(setting), 200
+
+    def change() -> tuple[dict[str, Any], int]:
+        body = request.get_json(force=True)
+        received.append(body)
+        setting["is_enabled"] = body["is_enabled"]
+        return dict(setting), 200
 
     app.add_url_rule(path, view_func=read, methods=["GET"], endpoint="read")
     app.add_url_rule(path, view_func=change, methods=["PUT"], endpoint="change")

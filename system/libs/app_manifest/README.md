@@ -57,7 +57,11 @@ what this workspace records about an app its agent built or installed, which
   (`launch`, `mode`; the manifest's `default_shortcut` is one table or an
   array of them, read as `default_shortcuts`; the manifest's
   `seeds_shortcuts = false` keeps them off every desktop, leaving the app in
-  the launcher alone), `ShortcutMode`,
+  the launcher alone), `ShortcutMode`, `WindowSettings` (the optional
+  `[window]` table, each key on its own: `title_bar`, a `TitleBarStyle` of
+  `standard`, the default, or `compact`, a small panel's bar with a smaller
+  minimum size; and `can_maximize`, `true` by default, `false` for windows
+  never maximized, snapped, or made fullscreen),
   `AppReference` (`path`, optional `note`),
   `ScopeRules` (`exclude`), `PreviewSpec` (the optional `[preview]` table: how
   a throwaway instance boots, with named free ports, a scratch copy of the
@@ -151,7 +155,10 @@ what this workspace records about an app its agent built or installed, which
   `app_registration.forward_port`, the library `system/scripts/forward_port.py`
   runs, it upserts the app's row from its manifest (a re-registration updates
   the row in place), and raises `AppRegistrationError` when the manifest or the
-  registration is refused.
+  registration is refused. A disk too full to write the row is not a refusal: the
+  app starts and a background thread writes the row once there is room.
+  `register_app_now` is the same without that retry, for an entry point that
+  `exec`s into another program and so cannot keep the thread.
   `read_origin_label(path, name)` answers
   one app's origin label, or `""` when no such app is registered or the registry
   cannot be read (logged as a warning), for a page that derives another app's

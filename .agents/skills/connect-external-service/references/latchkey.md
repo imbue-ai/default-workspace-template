@@ -148,6 +148,15 @@ say which. Ask for the one that covers the request you are about to make
 `github-read-repos` does not cover either list. Cloning or fetching is not the
 REST API: it is `github-git-read` under the scope `github-git`, above.
 
+### GitHub connection options
+
+- By default, the user gets a broadly-scoped PAT.
+- Under `Advanced`, in the UI, they can choose to use a GitHub
+App-based flow with more customization. They might need to
+manually install the app afterwards: https://github.com/apps/imbue-studio.
+- The user can also connect GitHub with an arbitrary manually obtained token instead: in the
+Permissions tab's "Add connection", the small arrow beside GitHub's Connect or Add account button opens the "Advanced:" section.
+
 ### Using multiple accounts
 
 Credentials can be associated with a specific account, and a service can hold
@@ -230,11 +239,12 @@ or permissions to tick. It cannot be combined with `login` either.
 
 ### Signing in instead of a key (row 4)
 
-When no key works, the service's own website may still be reachable: its pages
-load their data from endpoints the user's sign-in authorises, and those
-endpoints are fair game. Add a `login` object and approving the request opens a
-sign-in window; latchkey captures the credential the site sets and the gateway
-sends it with every `latchkey curl` to the domain:
+When no key works, or the documented API cannot do the task, the service's own
+website may still be reachable: its pages load their data from endpoints the
+user's sign-in authorises, and those endpoints are fair game. Add a `login`
+object and approving the request opens a sign-in window; latchkey captures the
+credential the site sets and the gateway sends it with every `latchkey curl` to
+the domain:
 
 ```bash
   -d '{... "payload": {"domain": "www.example.com", "scheme": "https", "login": {"url": "https://www.example.com/login", "flow": "cookie-capture", "flow_params": {"cookieKeys": ["session"]}}}}'

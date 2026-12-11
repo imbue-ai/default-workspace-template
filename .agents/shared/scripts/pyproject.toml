@@ -9,8 +9,14 @@ dependencies = [
     "app-registration",
     # and links a standalone project's venv through venv_links.
     "workspace-scripts",
-    # serve_isolated_instance checks a --copy fits against what the disk can still take.
+    # serve_isolated_instance checks a --copy fits against what the disk can still take,
     "disk-headroom",
+    # and its down closes the windows still showing an instance.
+    "workspace-layout",
+    # The preview frame is a Flask server that serves the workspace's themes, colour and fonts.
+    "flask>=3.0",
+    "werkzeug>=3.0",
+    "workspace-themes",
 ]
 
 [build-system]

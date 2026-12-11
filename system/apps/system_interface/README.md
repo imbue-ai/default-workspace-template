@@ -39,7 +39,9 @@ format. In brief:
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
-  when it has none) or `new` mode (always open one).
+  when it has none) or `new` mode (always open one). The shortcut of an app
+  that is internal at the moment (a UI sketch's app while its frame is up) is
+  not drawn, and is drawn again once the app is an ordinary one.
 - Titles come from the pages, icons and launch paths from the manifests, and
   liveness from supervisord. The shell stores no status and no recency of its
   own.
@@ -116,7 +118,11 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   handed at create (`initial_data`, read from `workspace_initial_data`); a
   client calls a route only for an operation named there. The
   rest are who the workspace is shared with and which of its apps can be
-  shared (`sharing`, `sharing/grants`), the profile snapshot and the user's
+  shared (`sharing`, `sharing/grants`; the read names a `grants_revision`, and
+  a save that names the one it was built on as `expected_revision` is refused
+  with `409 GRANTS_MOVED` and the grants as they now stand when another writer
+  has changed them since, so that one client's save cannot undo another's),
+  the profile snapshot and the user's
   timezone (`profile`, `timezone`), the backups (`backups`, which answers where
   they go, how the workspace's own setup of them stands, how the backup runs
   stand and how often they run;
@@ -143,7 +149,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `workspace_backups`, `workspace_update_control`). The suggestion switches are the settings of
   whichever registered app names a `suggestion_settings_path`, and the shell
   passes a read and a write there over loopback
-  (`shell/suggestion_settings.py`), naming no app. A message for a chat is
+  (`shell/suggestion_settings.py`), naming no app. Whether the workspace's
+  agents load their provider accounts' cloud connections (`cloud-connections`,
+  for the owner alone) is passed the same way to whichever registered app
+  names a `cloud_connections_path` (`shell/cloud_connections.py`). A message for a chat is
   passed the same way to whichever registered app names a `chat_message_path`
   (`shell/chat_messages.py`), with the identity the request arrived under, and
   what that app answers is passed back under its status. A preview shell names
@@ -588,7 +597,13 @@ be viewed and deleted.
 The backdrop shows the active desktop's shortcuts and windows; each window is an
 iframe of an app page under a title bar with the window menu, Refresh, and "Chat
 about this app" on the left while it is focused, the page's title centred, and
-the window controls on the right. The taskbar shows the launcher field, the
+the window controls on the right. An app's manifest may change that with its
+`[window]` table, each setting on its own: `title_bar = "compact"` gives a small
+panel's bar, its icon and title at the left, then the window controls, no window
+menu or Refresh, and under the standard theme no rule under the bar, and lets
+the window shrink below the usual minimum size; `can_maximize = false` leaves
+out the maximize control, and any way to maximize, snap, or go fullscreen. The
+onboarding checklist declares both. The taskbar shows the launcher field, the
 overview button, one entry per window of the active desktop, and the tray. A
 pinned window's entry is a plain entry like any other window's, except that its
 Close closes the window for this client alone (minimized, and the entry out of
@@ -666,23 +681,26 @@ viewer's. The phone layout offers no overview.
 **App chat** (the multiplayer spec, section 9; `frontend/src/views/TitleBar.ts`,
 `store/DesktopStore.ts` `openAppChat`). Every window of an app that is not
 internal carries "Chat about this app" (a speech balloon) in its focused title
-bar, the chat app's windows included. It runs the first launch path of the
-machine that declares `app_params` (the chat app's `app-chat`, which names the
-window's app and its display name in the params the path declares) through the
-launch route's `show` target: the shell shows the answered page as the `show` op
-would (a window already at the path raised, else the pinned window pointed at
-it, else a window opened) and lays the two windows out for this client, the chat
-snapped to the half of the backdrop its frame's centre was already on (the right
-when it is minimized or was never placed) and the app's window to the other, the
-chat on top; the pinned window's own balloon, whose show navigates that very
-window, lays nothing out, and neither does a show whose window, or the window
-beside it, is pulled out into a window of the chrome's own. The chat app answers
-the chat about the app: the one labelled `app_chat` with the app's name (so a
-renamed app keeps its chat), else the one titled "<App display name> Chat", made
-with both on the default provider when there is none (so the chat app's own
-windows open "Chat Chat"), with a pending intake whose `hint` the chat root puts
-on the composer as its placeholder, "How do you want to change <App>?", and
-focuses. The shell names no app in any of this.
+bar, the chat app's windows included, except under the compact title bar, which
+draws none. It runs the first launch path of the machine that declares
+`app_params` (the chat app's `app-chat`, which names the window's app and its
+display name in the params the path declares) through the launch route's `show`
+target: the shell shows the answered page as the `show` op would (a window
+already at the path raised, else the pinned window pointed at it, else a window
+opened) and lays the two windows out for this client, the chat snapped to the
+half of the backdrop its frame's centre was already on (the right when it is
+minimized or was never placed) and the app's window to the other, the chat on
+top (a window whose app declares `can_maximize = false` keeps its frame and
+state, and the other still takes its half); the pinned window's own balloon,
+whose show navigates that very window, lays nothing out, and neither does a show
+whose window, or the window beside it, is pulled out into a window of the
+chrome's own. The chat app answers the chat about the app: the one labelled
+`app_chat` with the app's name (so a renamed app keeps its chat), else the one
+titled "<App display name> Chat", made with both on the default provider when
+there is none (so the chat app's own windows open "Chat Chat"), with a pending
+intake whose `hint` the chat root puts on the composer as its placeholder, "How
+do you want to change <App>?", and focuses. The shell names no app in any of
+this.
 
 **The tray** (the multiplayer spec, section 6; `frontend/src/views/SystemTray.ts`
 and `views/tray/`) is where the people and the agent live: the share button (a
@@ -758,7 +776,14 @@ the page rather than opening a new one (this client's view alone when the
 window is independent), and a text whose encoded GET path would pass the
 window path bound is disabled with its reason. One row is always
 highlighted; the arrows move it, hovering moves it, Enter or a click runs it,
-and a run closes the menu and clears the field. A framed page starts a chat
+and a run closes the menu and clears the field. A free-text row's text stays
+in the field, read-only beside a spinner, until the shell has taken it: a
+launch that failed before any app took it (no answer, a gateway's bare `502`,
+`503` or `504`, or the shell's `502` for an app that refused the connection,
+could not be woken, or answered `503`) is asked again for up to a minute, as a
+workspace that was just started draws its desktop before every app is ready,
+and after any other failure, or that minute, the toast says why and the text
+is still there to send again. A framed page starts a chat
 without naming the chat app through `shell:start-with-text`, which the shell
 answers by running the primary free-text row (the Getting Started app's
 intents and templates use it), and drafts a text into the chat on screen
@@ -766,8 +791,12 @@ through `shell:draft-text`, which the shell answers by running the pinned
 app's launch path with a `draft_param` into the pinned window, as the avatar
 dialog's "Design your own..." does (the element context menu's "Explain..."
 uses it). The shell names no app in any of this. A
-fresh install lands on its `Home` desktop with the Getting Started window
-open, placed there once by that app for the first client that connects.
+fresh install lands on its `Home` desktop with the welcome chat in the chat's
+pinned window, which a client that has never placed it first sees centred over
+most of the backdrop, and no larger than 1400 by 1000 pixels on a large one
+(`pinned_window_frame` in `shell/desktop_document.py`, from the backdrop size
+the client last reported). Getting Started opens at the cascade, as any app's
+window does.
 
 A refused operation (an open, a close, a shortcut move) says so in a toast at
 the foot of the screen (the shared toasts of `system/libs/workspace_ui`) rather
@@ -787,6 +816,14 @@ first desktop, placed minimized for itself alone, and it follows the `show`,
 `open`, and `focus` ops an agent aims at it. Only the shown window's page and
 the pinned chat window's are mounted (`pages/livePages.ts`, the `shown` mount
 policy).
+
+One phone-sized viewport keeps the desktop: on a touchscreen, a desktop-sized
+page that became phone-sized by getting shorter at the same width is a page
+whose soft keyboard came up (a browser that resizes the layout viewport for it,
+as on an unfolded foldable in desktop-site mode), and switching layouts there
+would unmount the page being typed into. A turn, a change of width, and any
+change of a mouse-driven window are judged by size alone (`followRenderModes`
+in `frontend/src/theme/metrics.ts`).
 
 ## Running and developing
 
@@ -811,12 +848,12 @@ and the workspace's `package-lock.json`), each as *committed*, not as the
 files just built. The update apply compares that stamp against the merged
 tree, so commit before building a bundle that will be handed to the apply.
 
-The frontend styles in the markup: Tailwind utilities over a semantic token
-layer (`system/libs/workspace_ui/src/base.css`), with shared primitives
-(Button, Modal, the input and badge recipes) for repeated looks. Prefer them
-when extending the default look; see [`frontend/style_guide.md`](frontend/style_guide.md).
-It is a convention, not a rule: a user who wants their interface restyled gets
-that, tokens or not.
+The frontend styles in the markup: Tailwind utilities over the design system's
+tokens (`system/libs/workspace_ui/src/tokens.css`, exposed by `base.css`), with
+the shared components for repeated looks; see `docs/system/design-system.md` and
+[`frontend/style_guide.md`](frontend/style_guide.md). The template's own apps
+are held to it by the design check; a user who wants their interface restyled
+gets that, tokens or not.
 
 ## Driving the desktop from an agent
 

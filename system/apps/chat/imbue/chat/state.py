@@ -25,6 +25,8 @@ from imbue.chat.authors import AuthorStore
 from imbue.chat.chat_intakes import PendingIntakeStore
 from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_settings import ChatSettingsStore
+from imbue.chat.cloud_connections import ConnectorChoiceStore
+from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
 from imbue.chat.config import Config
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.harnesses.auth_flows import AuthFlowService
@@ -143,6 +145,12 @@ class ChatAppState(MutableModel):
     # the router's bridge the routes reach the chats through (attached by ``create_application``).
     secret_requests: SecretRequestStore
     secret_request_bridge: SecretRequestChatBridge | None = None
+    # The router's bridge the cloud-connection routes reach the chats through (attached by ``create_application``).
+    cloud_connections_bridge: CloudConnectionsChatBridge | None = None
+    connector_choice: ConnectorChoiceStore = Field(
+        default_factory=ConnectorChoiceStore,
+        description="What the user chose when asked whether to use their provider account's cloud connections",
+    )
     mention_handler: MentionHandler | None = Field(
         default=None,
         description="What a room send's mentions do; attached by ``create_application`` beside the routes",
@@ -245,6 +253,7 @@ class ChatAppState(MutableModel):
             watcher.set_watch_observer(self.watch_observer)
             self.agent_manager.register_queue_idle_handler(agent_info.id, watcher.notify_idle)
             self.agent_manager.register_queue_busy_handler(agent_info.id, watcher.notify_busy)
+            self.agent_manager.register_main_session_filter(agent_info.id, watcher.is_main_session_event)
             # A harness that holds the queue on its agent's behalf (antigravity) also needs to
             # DELIVER it, which needs the manager's send path and a liveness check. No-op for
             # every other harness, whose queue its own harness consumes.
@@ -273,6 +282,7 @@ class ChatAppState(MutableModel):
         # Seeding also keeps the indicator from lagging a turn behind on first
         # connect. Done outside the watchers lock to avoid holding it across the
         # agent manager's own lock.
+        is_started = False
         try:
             backlog = watcher.get_all_events()
             # A compaction that finished while no watcher ran (a chat nobody had open) ends here.
@@ -286,11 +296,17 @@ class ChatAppState(MutableModel):
                 self.agent_manager.clear_chat_awaiting(backlog_chat_id)
             self.agent_manager.update_session_events(agent_info.id, backlog)
             watcher.start()
+            is_started = True
         finally:
             with self._watchers_lock:
                 del self._starting_watchers[id(watcher)]
                 is_evicted = self.watchers.get(agent_info.id) is not watcher
-            if is_evicted:
+                # A watcher whose build raised is dropped, so the next call builds it again rather than getting back
+                # one that never started.
+                if not is_started and not is_evicted:
+                    del self.watchers[agent_info.id]
+                    self.agent_manager.unregister_watcher_callbacks(agent_info.id)
+            if is_evicted or not is_started:
                 watcher.stop()
         return watcher
 
@@ -505,6 +521,9 @@ class ChatAppState(MutableModel):
             watcher = self.watchers.pop(agent_id, None)
             loader = self.loaders.pop(agent_id, None)
             is_watcher_starting = id(watcher) in self._starting_watchers
+            # Under the lock a watcher build registers under, so this drops the popped watcher's, never a new one's.
+            if watcher is not None:
+                self.agent_manager.unregister_watcher_callbacks(agent_id)
         if watcher is not None:
             logger.debug("Evicting the session watcher for agent {}", agent_id)
             if not is_watcher_starting:

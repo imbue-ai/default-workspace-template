@@ -1,0 +1,222 @@
+/* The markdown frame's look: GitHub's layout for a document, in the design system's type and the page's theme
+   (docs/system/design-system.md). The tokens' own defaults come with the frame; the page sets the values it wears as
+   custom properties of the frame's root (`theme.ts`), which win. The frame is transparent, so the document sits on
+   the page's own surface. The rendered markup takes no classes, so each element takes its role's size token. */
+
+@import "@imbue/workspace-ui/src/tokens.css";
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+}
+
+/* Line height: a ratio of each element's own size (1.4 for reading, 1.2 for headings), rounded to whole px, so
+   headings at any size keep the role's proportion. */
+* {
+  line-height: round(calc(var(--leading) * 1em), 1px);
+}
+
+/* body: 15/21 */
+html {
+  color: var(--color-content);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-regular);
+  --leading: 1.4;
+  overflow-wrap: break-word;
+}
+
+.markdown-body {
+  box-sizing: border-box;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+}
+
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-body > :last-child {
+  margin-bottom: 0;
+}
+
+p,
+blockquote,
+ul,
+ol,
+dl,
+table,
+pre,
+details {
+  margin: 0 0 16px;
+}
+
+/* display (24/29), heading (20/24), and title (15/18) for every smaller heading, all bold. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 24px 0 16px;
+  font-weight: var(--font-weight-bold);
+  --leading: 1.2;
+}
+
+h1,
+h2 {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+h1 {
+  font-size: var(--text-display);
+}
+
+h2 {
+  font-size: var(--text-heading);
+}
+
+h3,
+h4,
+h5,
+h6 {
+  font-size: var(--text-title);
+}
+
+h6 {
+  color: var(--color-content-subtle);
+}
+
+strong {
+  font-weight: var(--font-weight-bold);
+}
+
+/* A link is the accent, the chat's own voice and the system's links. */
+a {
+  color: var(--color-content-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: var(--_state-hover-accent);
+}
+
+ul,
+ol {
+  padding-left: 2em;
+}
+
+li + li {
+  margin-top: 4px;
+}
+
+li > ul,
+li > ol {
+  margin-bottom: 0;
+}
+
+.task-list-item {
+  list-style-type: none;
+}
+
+.task-list-item input {
+  margin: 0 4px 2px -1.5em;
+  vertical-align: middle;
+  accent-color: var(--color-surface-primary-bold);
+}
+
+blockquote {
+  padding: 0 1em;
+  color: var(--color-content-subtle);
+  border-left: 4px solid var(--color-border);
+}
+
+/* Literal text: the mono face at the size of the text it sits in. */
+code,
+kbd,
+pre {
+  font-family: var(--font-mono);
+}
+
+code {
+  padding: 2px 4px;
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-sm);
+}
+
+pre {
+  padding: 16px;
+  overflow: auto;
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+pre code {
+  padding: 0;
+  white-space: pre;
+  background: transparent;
+  border-radius: 0;
+}
+
+kbd {
+  padding: 2px 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+hr {
+  height: 1px;
+  margin: 24px 0;
+  padding: 0;
+  background: var(--color-border);
+  border: 0;
+}
+
+/* A table wider than the document scrolls sideways in its own box rather than widening the page. */
+table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+th,
+td {
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+}
+
+th {
+  font-weight: var(--font-weight-bold);
+  background: var(--color-surface-sunken);
+}
+
+img {
+  max-width: 100%;
+  box-sizing: content-box;
+}
+
+/* A picture the page did not hand over: its description, and why it isn't shown (caption, 13/18). */
+.markdown-picture-refused {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: var(--text-caption);
+  color: var(--color-content-subtle);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+summary {
+  cursor: pointer;
+}
+
+.markdown-front-matter {
+  color: var(--color-content-subtle);
+}

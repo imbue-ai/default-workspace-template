@@ -25,11 +25,13 @@ import {
   windowRecord,
 } from "../testing/records";
 import type { BubbleWire, GridCell } from "../model/records";
+import { LaunchNotTakenError } from "../model/api";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
 import {
   DesktopStore,
   IMMERSIVE_REFUSED_NOTICE,
+  LAUNCHER_SEND_BUDGET_MS,
   NO_CHAT_APP_REASON,
   NO_MENTION_APP_REASON,
   OTHER_WORKSPACE_LINK_NOTICE,
@@ -653,6 +655,130 @@ describe("opening", () => {
     expect(store.getState().desktops[0].windows[0].path).toBe("/new?message=hi");
   });
 
+  const NOT_READY = "buddy answered the launch with 503 instead of a page path";
+
+  /** A started store whose buddy app has a pinned window and a POST free-text row, as the chat app has. */
+  async function storeWithIntakeBuddy(): Promise<DesktopStore> {
+    const store = await storeWithPinnedBuddy();
+    offerApps(api, socket, [
+      appRecord("buddy", {
+        pin: { path: "/", style: "plain", scope: "independent", default_mode: "bar" },
+        launch_paths: [
+          launchPathRecord({
+            id: "main",
+            path: "/api/intake",
+            method: "POST",
+            params: ["message"],
+            text_param: "message",
+          }),
+        ],
+      }),
+    ]);
+    api.postLaunchAnswer = "/?chat=agent-1";
+    return store;
+  }
+
+  function buddyLaunches(): string[] {
+    return api.calls.filter((call) => call.startsWith("launch:home:buddy:main"));
+  }
+
+  it("the launcher's text is asked again while no app has taken it, and sent once", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(new LaunchNotTakenError(NOT_READY), new LaunchNotTakenError(NOT_READY));
+    const sent = store.sendLauncherText("buddy", "main", "hello there");
+    await settle();
+    expect(store.isLauncherSending()).toBe(true);
+    expect(buddyLaunches()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(buddyLaunches()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(buddyLaunches()).toHaveLength(2);
+    // Further apart each time.
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(buddyLaunches()).toHaveLength(2);
+    expect(store.isLauncherSending()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await sent).toBe(true);
+    expect(buddyLaunches()).toEqual(Array(3).fill(`launch:home:buddy:main:{"message":"hello there"}:window:win-9`));
+    expect(store.isLauncherSending()).toBe(false);
+    expect(store.takeOwnNavigation()).toEqual({ windowId: "win-9", path: "/?chat=agent-1" });
+    expect(notices()).toEqual([]);
+    // Taken: nothing asks again.
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(3);
+  });
+
+  it("the launcher's text is given up after its time, with the user told once", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(...Array.from({ length: 100 }, () => new LaunchNotTakenError(NOT_READY)));
+    let isSent: boolean | null = null;
+    void store.sendLauncherText("buddy", "main", "hello there").then((answer) => {
+      isSent = answer;
+    });
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS - 1);
+    expect(isSent).toBeNull();
+    expect(store.isLauncherSending()).toBe(true);
+    expect(notices()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(isSent).toBe(false);
+    expect(store.isLauncherSending()).toBe(false);
+    expect(notices()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    const asked = buddyLaunches().length;
+    expect(asked).toBeGreaterThan(5);
+    expect(asked).toBeLessThan(20);
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(asked);
+  });
+
+  it("the launcher's text is not asked again after a refusal, or any failure that may follow an app taking it", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(new Error("buddy refused the launch: no such chat"));
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    expect(store.isLauncherSending()).toBe(false);
+    expect(notices()).toEqual(["Could not open buddy: buddy refused the launch: no such chat"]);
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(1);
+  });
+
+  it("the launcher sends one text at a time: a second, while one is on its way or waiting, sends nothing", async () => {
+    const store = await storeWithIntakeBuddy();
+    let answerLaunch: () => void = () => undefined;
+    api.launchGate = new Promise((resolve) => {
+      answerLaunch = resolve;
+    });
+    api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+    const sent = store.sendLauncherText("buddy", "main", "hello there");
+    await settle();
+    // In flight.
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    api.launchGate = null;
+    answerLaunch();
+    await settle();
+    // Waiting to be asked again.
+    expect(store.isLauncherSending()).toBe(true);
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    expect(buddyLaunches()).toHaveLength(1);
+    // The menu, whose rows would run over the text on its way, stays shut until the send ends.
+    store.openLauncher();
+    expect(store.isLauncherOpen()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await sent).toBe(true);
+    expect(buddyLaunches()).toHaveLength(2);
+    expect(notices()).toEqual([]);
+    store.openLauncher();
+    expect(store.isLauncherOpen()).toBe(true);
+  });
+
+  it("a free-text row run by a page or the phone's sheet is asked once", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+    expect(await store.runFreeText("buddy", "main", "hello there")).toBe(false);
+    expect(store.isLauncherSending()).toBe(false);
+    expect(notices()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(1);
+  });
+
   it("shell:start-with-text runs the primary text action, and says so when there is none", async () => {
     const store = await startedStore();
     expect(await store.startWithText("hello")).toBe(false);
@@ -1149,6 +1275,95 @@ describe("gestures", () => {
     expect(last(activePlacements(store.getState()))).toMatchObject({ state: "NORMAL", frame: { x: 0.5, width: 0.5 } });
   });
 
+  it("a window that cannot maximize moves, and is never snapped, maximized, or made fullscreen", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "standard", can_maximize: false } }), appRecord("notes")];
+    const store = await startedStore();
+
+    store.beginWindowMove("win-1", { x: 200, y: 100 });
+    store.updateWindowMove({ x: 5, y: 400 });
+    expect(store.getGesture()).toMatchObject({ zone: null });
+    expect(store.snapPreviewRect()).toBeNull();
+    store.endWindowMove({ x: 5, y: 400 });
+    const moved = placementOf(store.getState().layout, "win-1");
+    expect(moved.state).toBe("NORMAL");
+    // Released where the drag took it, its bottom edge held inside the backdrop: not the left half.
+    expect(moved.frame.y).toBeCloseTo(0.3, 6);
+    expect(moved.frame.width).toBeCloseTo(0.6, 6);
+
+    for (const ask of [
+      () => store.setWindowState("win-1", "MAXIMIZED"),
+      () => store.toggleMaximized("win-1"),
+      () => store.toggleFullscreen("win-1"),
+    ]) {
+      ask();
+      expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+    }
+
+    // Its title bar is the standard one, and so is its minimum size.
+    store.beginWindowResize("win-1", "se");
+    store.updateWindowResize({ x: -900, y: -900 });
+    store.endWindowResize({ x: -900, y: -900 });
+    expect(store.windowRect("win-1")).toMatchObject({ width: 320, height: 240 });
+  });
+
+  it("a window under the compact title bar resizes below the standard minimum, and snaps and maximizes", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    const store = await startedStore();
+
+    for (const [windowId, minimum] of [
+      ["win-1", { width: 200, height: 120 }],
+      ["win-2", { width: 320, height: 240 }],
+    ] as const) {
+      store.beginWindowResize(windowId, "se");
+      store.updateWindowResize({ x: -900, y: -900 });
+      expect(store.gestureRectFor(windowId)).toMatchObject(minimum);
+      store.endWindowResize({ x: -900, y: -900 });
+      expect(store.windowRect(windowId)).toMatchObject(minimum);
+    }
+
+    store.beginWindowMove("win-1", { x: 100, y: 10 });
+    store.updateWindowMove({ x: 5, y: 400 });
+    expect(store.getGesture()).toMatchObject({ zone: "SNAPPED_LEFT" });
+    store.endWindowMove({ x: 5, y: 400 });
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("SNAPPED_LEFT");
+    store.toggleMaximized("win-1");
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("MAXIMIZED");
+    store.toggleFullscreen("win-1");
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("FULLSCREEN");
+  });
+
+  it("a snapped window under the compact title bar un-snaps at its own size, below the standard minimum", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    const snapped = placementRecord("win-1", {
+      state: "SNAPPED_LEFT",
+      frame: { x: 0.1, y: 0.1, width: 0.2, height: 0.15 },
+    });
+    api.writeLayout("home", CLIENT, { updated_at: null, placements: [snapped] });
+    const store = await startedStore();
+
+    store.beginWindowMove("win-1", { x: 250, y: 18 });
+    store.updateWindowMove({ x: 400, y: 300 });
+    expect(store.getGesture()).toMatchObject({ isUnsnapped: true, zone: null });
+    expect(store.gestureRectFor("win-1")).toMatchObject({ width: 200, height: 120 });
+    store.endWindowMove({ x: 400, y: 300 });
+
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+    expect(store.windowRect("win-1")).toMatchObject({ width: 200, height: 120 });
+  });
+
+  it("the entry's Restore size brings back a window that cannot maximize from a stored fullscreen or maximized placement", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: false } }), appRecord("notes")];
+    for (const state of ["FULLSCREEN", "MAXIMIZED"] as const) {
+      api.writeLayout("home", CLIENT, { updated_at: null, placements: [placementRecord("win-1", { state })] });
+      const store = await startedStore();
+      expect(placementOf(store.getState().layout, "win-1").state).toBe(state);
+
+      store.toggleMaximized("win-1");
+
+      expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+    }
+  });
+
   it("a move or resize in progress schedules no redraw; its start and end do", async () => {
     let redraws = 0;
     const store = await startedStore(() => void (redraws += 1));
@@ -1199,6 +1414,17 @@ describe("gestures", () => {
       store.placedShortcuts().map((entry) => [entry.shortcut.target.app, `${entry.cell.column},${entry.cell.row}`]),
     );
   }
+
+  it("an internal app's shortcut is not drawn until the app is an ordinary one again", async () => {
+    // A framed UI sketch's app is internal while the sketch is up, and keeps the shortcut it was given when it first
+    // registered.
+    api.apps = [appRecord("docs"), appRecord("notes", { internal: true })];
+    const store = await shortcutStore();
+    expect(cellsByApp(store)).toEqual({ docs: "0,0" });
+
+    socket.deliver().onAppsUpdated([appRecord("docs"), appRecord("notes")]);
+    expect(cellsByApp(store)).toEqual({ docs: "0,0", notes: "1,0" });
+  });
 
   it("a shortcut drag lifts the icon out of its own cell and lands it in the cell under the pointer", async () => {
     const store = await shortcutStore();
@@ -4050,6 +4276,32 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     // Back on an own desktop a fullscreen window takes the whole viewport again.
     await store.stopViewing();
     expect(store.renderedRect(placement)).toEqual({ x: 0, y: 0, width: 1000, height: 800 + METRICS.taskbarHeight });
+  });
+
+  it("draws a viewed desktop's compact window at the size its owner has it, below the standard minimum", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    const withWindow = desktopRecord("alice", {
+      owner: "user:user-alice-0001",
+      windows: [windowRecord("win-a", "docs", "/a")],
+    });
+    api.desktops = [...api.desktops, withWindow];
+    setOwnIdentityForTesting({
+      owner: true,
+      user_id: "user-josh-0001",
+      email: "josh@example.com",
+      participant: VIEWER,
+    });
+    api.ownerLayoutClientId = "alice-laptop";
+    api.ownerViewport = { width: 2000, height: 1600 };
+    const placement = placementRecord("win-a", { frame: { x: 0.1, y: 0.1, width: 0.1, height: 0.075 } });
+    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
+    const store = await startedStore();
+    socket.deliver().onRosterUpdated([josh, alice]);
+
+    await store.switchDesktop("alice");
+
+    expect(store.renderedRect(placement)).toMatchObject({ width: 200, height: 120 });
+    expect(store.windowRect("win-a")).toMatchObject({ width: 200, height: 120 });
   });
 
   it("never views on the phone: a window shrunk to phone width while viewing lands on the way back", async () => {

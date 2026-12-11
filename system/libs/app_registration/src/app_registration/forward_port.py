@@ -26,7 +26,7 @@ and copies its static fields onto the row: ``display_name``, ``description``, ``
 ``default_shortcut`` (one table or an array of them, as ``default_shortcuts``: each one's launch and mode), ``seeds_shortcuts``,
 ``launch_paths`` (id, label, path, the names of the params, and ``method``, ``presets``, ``text_param``,
 ``draft_param``, ``mention_param``, and ``app_params`` when given), ``pin`` (path, and style, scope, and
-default_mode when given), ``window_closed_path``, ``suggestion_settings_path``, ``chat_message_path``, ``message_handlers`` (type, and path or show with showing and
+default_mode when given), ``window`` (each of title_bar and can_maximize the manifest wrote), ``window_closed_path``, ``suggestion_settings_path``, ``cloud_connections_path``, ``chat_message_path``, ``message_handlers`` (type, and path or show with showing and
 reload_when_raised), ``keybindings`` (id, label, and default_chords), and ``theming_mode`` (the ``[theming]``
 table's mode, when the manifest has one); the icon is read from the file the manifest names, relative to the manifest.
 Every manifest field is authoritative on every call, so a re-registration with a changed manifest updates the row.
@@ -192,7 +192,7 @@ _ALLOWED_CONTROL_CHARACTERS = frozenset({"\t", "\n", "\r"})
 
 # The manifest keys copied verbatim onto the row, with the type each must have.
 # ``name`` (validated separately), ``icon`` (read from the named file), and the
-# structured keys (``default_shortcut``, ``launch_paths``, ``pin``,
+# structured keys (``default_shortcut``, ``launch_paths``, ``pin``, ``window``,
 # ``message_handlers``, ``keybindings``) are handled on their own. ``program`` defaults to the
 # name when the manifest omits it.
 _MANIFEST_STRING_KEYS = (
@@ -203,6 +203,7 @@ _MANIFEST_STRING_KEYS = (
     "program",
     "window_closed_path",
     "suggestion_settings_path",
+    "cloud_connections_path",
     "chat_message_path",
 )
 _MANIFEST_BOOL_KEYS = (
@@ -247,8 +248,10 @@ _MANIFEST_OWNED_KEYS = (
     "actions",
     "launch_paths",
     "pin",
+    "window",
     "window_closed_path",
     "suggestion_settings_path",
+    "cloud_connections_path",
     "chat_message_path",
     "message_handlers",
     "keybindings",
@@ -258,6 +261,12 @@ _MANIFEST_OWNED_KEYS = (
 # The optional keys of a manifest's ``[pin]`` table, each a string when present; ``path`` is
 # required. The row carries only what the manifest wrote, and the reader fills the defaults.
 _PIN_OPTIONAL_STRING_KEYS = ("style", "scope", "default_mode")
+# The keys of a manifest's ``[window]`` table, each optional, with the type each must have and its name in an error.
+# The row carries only what the manifest wrote, and the reader fills the defaults.
+_WINDOW_KEY_TYPES: tuple[tuple[str, type, str], ...] = (
+    ("title_bar", str, "string"),
+    ("can_maximize", bool, "boolean"),
+)
 # The optional string keys of a launch path entry, copied when the manifest wrote them; the reader fills the defaults.
 _LAUNCH_PATH_OPTIONAL_STRING_KEYS = (
     "method",
@@ -663,6 +672,13 @@ def _read_manifest(
             return {}, None, pin_error
         fields["pin"] = copied_pin
 
+    window = raw.get("window")
+    if window is not None:
+        copied_window, window_error = _copied_window(window, path)
+        if copied_window is None:
+            return {}, None, window_error
+        fields["window"] = copied_window
+
     theming = raw.get("theming")
     if theming is not None:
         mode = theming.get("mode", "tokens") if isinstance(theming, dict) else None
@@ -751,6 +767,25 @@ def _copied_pin(pin: Any, path: Path) -> tuple[dict[str, object] | None, str | N
             if not isinstance(pin[key], str):
                 return None, f"manifest {str(path)!r}: pin.{key} must be a string"
             copied[key] = pin[key]
+    return copied, None
+
+
+def _copied_window(
+    window: Any, path: Path
+) -> tuple[dict[str, object] | None, str | None]:
+    """The manifest's ``[window]`` table as the registry row carries it: each of its keys the manifest wrote.
+    Returns ``(copied, None)``, or ``(None, error)`` when the value is not shaped as the manifest requires."""
+    if not isinstance(window, dict):
+        return None, f"manifest {str(path)!r}: window must be a table"
+    copied: dict[str, object] = {}
+    for key, key_type, type_word in _WINDOW_KEY_TYPES:
+        if key in window:
+            if not isinstance(window[key], key_type):
+                return (
+                    None,
+                    f"manifest {str(path)!r}: window.{key} must be a {type_word}",
+                )
+            copied[key] = window[key]
     return copied, None
 
 
@@ -1213,8 +1248,8 @@ def main() -> None:
         help=(
             "Path to the app's app.toml. Its name, icon, and static fields (display_name, "
             "critical, priority, program, internal, system, launcher_rank, default_shortcut, "
-            "launch_paths with their text_param, pin, window_closed_path, suggestion_settings_path, "
-            "chat_message_path, "
+            "launch_paths with their text_param, pin, window, window_closed_path, suggestion_settings_path, "
+            "cloud_connections_path, chat_message_path, "
             "message_handlers, keybindings) are copied "
             "onto the row on every call."
         ),

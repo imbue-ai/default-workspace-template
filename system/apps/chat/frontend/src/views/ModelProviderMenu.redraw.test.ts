@@ -330,11 +330,11 @@ describe("the card without a hand-cranked redraw", () => {
   it("hands a press on another harness's account to the switch dialog and closes the whole stack", async () => {
     providerState.accounts = [
       ACCOUNT,
-      { ...ACCOUNT, id: "acct-2", provider: "Google", harness: "antigravity", harness_label: "Antigravity CLI" },
+      { ...ACCOUNT, id: "acct-2", provider: "Gemini", harness: "antigravity", harness_label: "Antigravity CLI" },
     ];
     await press(".model-selector-trigger");
     await press('[data-menu-row="providers"]');
-    const other = [...document.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Google"));
+    const other = [...document.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Gemini"));
     if (other === undefined) throw new Error("no row for the other account");
     other.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     other.dispatchEvent(new MouseEvent("click", { bubbles: true }));

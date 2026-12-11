@@ -17,6 +17,7 @@ from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.lanes import LANE_API_KEY
 from imbue.chat.harnesses.lanes import LANE_GOOGLE
+from imbue.chat.harnesses.lanes import LANE_GROK
 from imbue.chat.harnesses.lanes import LANE_OPENAI
 from imbue.chat.harnesses.lanes import LaneNotFoundError
 from imbue.chat.harnesses.lanes import PasteMethod
@@ -68,6 +69,7 @@ def test_a_scrape_trigger_matches_what_its_strict_pattern_matches() -> None:
     samples = {
         "anthropic": "https://claude.ai/oauth/authorize?code=1",
         "google": "https://accounts.google.com/o/oauth2/auth?client_id=x",
+        "grok": "https://cursor.com/loginDeepControl?challenge=x&uuid=y&mode=login",
     }
     for lane_id, sample in samples.items():
         method = get_lane(lane_id).methods[0]
@@ -88,6 +90,12 @@ def test_chatgpt_signs_in_through_codexs_app_server_in_a_browser_first() -> None
     assert api_key.sink is PasteSink.CODEX_AUTH_JSON
 
 
+def test_the_google_lane_reads_as_gemini_but_signs_in_with_a_google_account() -> None:
+    """The user picks the lane by its Gemini name, while stored accounts and the frontend's marks key on its id."""
+    assert (LANE_GOOGLE.id, LANE_GOOGLE.provider_name) == ("google", "Gemini")
+    assert [method.label for method in LANE_GOOGLE.methods] == ["Continue with Google", "Use a Google Cloud project"]
+
+
 def test_agy_methods_assert_the_menu_before_typing() -> None:
     """agy's keystrokes are a blind script: without a screen assertion, a reordered menu
     silently selects a different login method and nothing fails."""
@@ -103,6 +111,15 @@ def test_agy_declares_no_frame_marker() -> None:
     for method in LANE_GOOGLE.methods:
         assert isinstance(method, PtyMethod)
         assert method.frame_marker is None
+
+
+def test_grok_signs_in_with_one_terminal_method_that_takes_nothing_back() -> None:
+    """grok asks its sign-in server whether the page was approved; a pasted key does not sign it in."""
+    (method,) = LANE_GROK.methods
+    assert isinstance(method, PtyMethod)
+    assert (LANE_GROK.harness, method.argv, method.keys) == (HarnessType.GROK, ("login",), ())
+    assert not method.is_code_pasted_back
+    assert method.frame_marker is None
 
 
 def test_setup_token_is_the_one_method_whose_output_is_the_credential() -> None:
