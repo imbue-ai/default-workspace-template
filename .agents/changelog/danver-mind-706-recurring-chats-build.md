@@ -14,4 +14,6 @@
 
 - `run-status resume-chats` neither starts nor tells a paused agent that its recurring chat archived during the pause (a routine's next run can replace a paused routine chat).
 
+- What a takeover of a pass whose holder is gone assigns, closes and carries on moves from SKILL.md's Step 1 to `references/taking-over-a-pass.md`, which that rule names, so SKILL.md keeps within its size limit beside the pointer to the recurring lease's rules.
+
 The Caretaker's skill no longer tells its agent to show its own chat window after its introduction or its hello, as the chat app raises a recurring chat's window itself at every recurrence. It and the `manage-routines` skill say that each run of a routine is a new agent in the routine's one chat, carrying nothing of the earlier runs but what they wrote to disk, where they said the runner clears the chat with `/clear`.

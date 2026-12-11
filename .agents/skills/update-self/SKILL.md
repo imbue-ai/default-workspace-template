@@ -101,11 +101,9 @@ A match is decided by rule, never by asking. `tk show <id>` names its holder
   `WAITING`**: another pass is live. Tell the user an update is already under
   way and end, recording nothing.
 - **Any other holder** is gone: read
-  `.agents/shared/references/harden-contention.md`, then take its pass over,
-  or supersede it once its worker is gone too. In a takeover the ticket you
-  assign to yourself is the open `update-self` one and the worker is
-  `update-self`; close the old lease as you would your own; and what the
-  worker last reported takes Steps 4 and 5 here.
+  `.agents/shared/references/harden-contention.md` and
+  `references/taking-over-a-pass.md`, then take its pass over, or supersede
+  it once its worker is gone too.
 
 Then take it, and `tk start "$UPDATE_LEASE_ID"`:
 
