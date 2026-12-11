@@ -64,6 +64,12 @@ export function describeFailure(event: AssistantMessageEvent, provider: string |
         : "This chat's AI account isn't working anymore.",
     };
   }
+  if (event.is_provider_fault) {
+    return {
+      title: event.api_error_kind === "overloaded" ? `${who} is overloaded` : `${who} hit an error`,
+      detail: "This isn't an Imbue Studio problem. Try again in a moment.",
+    };
+  }
   switch (event.api_error_kind) {
     case USAGE_LIMIT_KIND: {
       const reset = describeReset(event, now);
@@ -72,10 +78,6 @@ export function describeFailure(event: AssistantMessageEvent, provider: string |
         detail: ["This account has used up its plan for now.", reset].filter(Boolean).join(" "),
       };
     }
-    case "overloaded":
-      return { title: `${who} is overloaded`, detail: "This isn't an Imbue Studio problem. Try again in a moment." };
-    case "api_error":
-      return { title: `${who} hit an error`, detail: "This isn't an Imbue Studio problem. Try again in a moment." };
     case "rate_limit":
       return { title: "Too many requests right now", detail: `${who} is limiting requests. Try again in a moment.` };
     default:
