@@ -920,7 +920,11 @@ describe("the auth-error card's switch button", () => {
       ).toBeNull();
 
       const failure = usageLimit(inAnHour());
-      transcript.events = [PROMPT, failure, { ...PROMPT, event_id: "prompt-2", timestamp: "2026-08-06T00:01:00.000Z", content: "never mind" }];
+      transcript.events = [
+        PROMPT,
+        failure,
+        { ...PROMPT, event_id: "prompt-2", timestamp: "2026-08-06T00:01:00.000Z", content: "never mind" },
+      ];
       const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
       expect(findButton(children, "Switch to another provider")).not.toBeNull();
       expect(findButton(children, "Retry when the limit resets")).toBeNull();

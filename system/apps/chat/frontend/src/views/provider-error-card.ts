@@ -126,7 +126,11 @@ export function describeFailure(
     case USAGE_LIMIT_KIND: {
       const reset = resetPhrase(event, now);
       const next =
-        reset === null ? null : isArmed ? `Your message will be sent again when it resets ${reset}.` : `It resets ${reset}.`;
+        reset === null
+          ? null
+          : isArmed
+            ? `Your message will be sent again when it resets ${reset}.`
+            : `It resets ${reset}.`;
       return {
         title: provider ? `${provider} usage limit reached` : "Usage limit reached",
         detail: ["This account has used up its plan for now.", next].filter(Boolean).join(" "),
