@@ -531,7 +531,7 @@ describe("the switch dialog", () => {
     pressButton("Switch this chat");
     expect(getPendingPick("agent-1")?.identity.model_id).toBe("gpt-6-astra");
 
-    // The auth-error note's chooser hands back the same account.
+    // The auth-error card's chooser hands back the same account.
     beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id);
     expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
     expect(getPendingPick("agent-1")?.identity.model_id).toBe("gpt-6-astra");

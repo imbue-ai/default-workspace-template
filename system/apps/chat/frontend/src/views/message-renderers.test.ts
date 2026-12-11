@@ -32,7 +32,7 @@ import { startChatOnAccount } from "../shell";
 vi.mock("../shell", () => ({ openSubagentView: vi.fn(), startChatOnAccount: vi.fn() }));
 vi.mock("../markdown", () => ({ MarkdownContent: () => null }));
 
-// The auth-error note moves the chat through the switch dialog's entry point and reads the chat
+// The auth-error card moves the chat through the switch dialog's entry point and reads the chat
 // from its model; the chooser's open/pick state is the real module's.
 const switching = vi.hoisted(() => {
   // Opening the chooser redraws, and mithril schedules a redraw on an animation frame.
@@ -749,7 +749,7 @@ function findByClass(node: unknown, name: string): { attrs?: Record<string, unkn
   });
 }
 
-describe("the auth-error note's switch link", () => {
+describe("the auth-error card's switch button", () => {
   const OPENAI_ID = "acct-openai";
   const ANTHROPIC_ID = "acct-anthropic";
 
@@ -774,7 +774,7 @@ describe("the auth-error note's switch link", () => {
     switching.prepareReauthTab.mockClear();
   });
 
-  it('prepares the tab of its "Sign in again" when the note is drawn, ahead of the click', () => {
+  it('prepares the tab of its "Sign in again" when the card is drawn, ahead of the click', () => {
     renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
 
     expect(switching.prepareReauthTab).toHaveBeenCalledOnce();

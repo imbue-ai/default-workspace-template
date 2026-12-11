@@ -99,9 +99,9 @@ beforeEach(() => {
 });
 
 describe.each([
-  { note: "auth-error", event: authErrorEvent(), reason: "failing" },
+  { card: "auth-error", event: authErrorEvent(), reason: "failing" },
   {
-    note: "usage-limit",
+    card: "usage-limit",
     event: {
       ...authErrorEvent(),
       text: "You've hit your 5-hour limit",
@@ -110,7 +110,7 @@ describe.each([
     },
     reason: "limited",
   },
-])("the $note note without a hand-cranked render", ({ event, reason }) => {
+])("the $card card without a hand-cranked render", ({ event, reason }) => {
   beforeEach(() => {
     // The transcript's first paint, before the chat list has arrived. The event and its result
     // map are built ONCE and handed back on every redraw, as the stores hand back the same
@@ -123,7 +123,7 @@ describe.each([
     });
   });
 
-  it("offers the switch link once the chat list lands", async () => {
+  it("offers the switch button once the chat list lands", async () => {
     expect(switchLink()).toBeNull();
 
     store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
@@ -138,7 +138,7 @@ describe.each([
     m.redraw();
     await settle();
 
-    // A rebind lands: the chooser this note opens has to refuse the NEW account.
+    // A rebind lands: the chooser this card opens has to refuse the NEW account.
     store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: "acct-other" } });
     m.redraw();
     await settle();

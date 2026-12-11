@@ -3765,7 +3765,7 @@ def _backdate_sign_ins(server: RunningWorkspace) -> None:
         (account_dir(account_id) / SIGNED_IN_AT_FILENAME).write_text("2000-01-01T00:00:00+00:00")
 
 
-def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
+def _pick_from_auth_error_card(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
     """Follow "Switch to another provider" on the failed turn and pick ``account_id`` in the chooser.
 
     The chat's own account is listed as not working and cannot be picked.
@@ -3779,8 +3779,8 @@ def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, acc
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp_path: Path, page: Page) -> None:
-    """Picking another harness's account from the auth-error note moves this chat there through the handoff,
+def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp_path: Path, page: Page) -> None:
+    """Picking another harness's account from the auth-error card moves this chat there through the handoff,
     rather than opening a new chat."""
     with _switched_workspace(
         tmp_path, messenger=SummaryWritingMngrMessenger(), session_events=_AUTH_FAILED_SESSION_EVENTS
@@ -3788,7 +3788,7 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
-        _pick_from_auth_error_note(chat, server, server.account_ids[1])
+        _pick_from_auth_error_card(chat, server, server.account_ids[1])
 
         dialog = chat.locator(".modal-card")
         expect(dialog).to_contain_text("Switch to Codex?")
@@ -3807,8 +3807,8 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_note(tmp_path: Path, page: Page) -> None:
-    """Picking another account on the chat's own harness and lane from the auth-error note arms a rebind of
+def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_card(tmp_path: Path, page: Page) -> None:
+    """Picking another account on the chat's own harness and lane from the auth-error card arms a rebind of
     this chat, with no dialog."""
     with _switched_workspace(
         tmp_path, additional_accounts=(("anthropic", "Anthropic"),), session_events=_AUTH_FAILED_SESSION_EVENTS
@@ -3816,7 +3816,7 @@ def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_note(tmp_p
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
-        _pick_from_auth_error_note(chat, server, server.account_ids[1])
+        _pick_from_auth_error_card(chat, server, server.account_ids[1])
 
         expect(chat.locator(".message-input-switch-strip")).to_contain_text(
             "Your next message switches this chat to Anthropic 2 (Claude Code)"
