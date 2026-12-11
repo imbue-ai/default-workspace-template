@@ -68,6 +68,8 @@ _DEAD_AFTER_START_STATES = frozenset(
 # --restart needs room for an interpreter to import the app and bind; the
 # plain check keeps the short default.
 RESTART_MIN_TIMEOUT = 15.0
+DEFAULT_TIMEOUT = 5.0
+DEFAULT_POLL_INTERVAL = 0.05
 
 
 def _find_repo_root() -> Path:
@@ -426,14 +428,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--timeout",
         type=float,
-        default=5.0,
-        help=f"timeout in seconds (default: 5.0; at least {RESTART_MIN_TIMEOUT:g} with --restart)",
+        default=DEFAULT_TIMEOUT,
+        help=f"timeout in seconds (default: {DEFAULT_TIMEOUT:g}; at least {RESTART_MIN_TIMEOUT:g} with --restart)",
     )
     parser.add_argument(
         "--poll-interval",
         type=float,
-        default=0.05,
-        help="retry interval in seconds (default: 0.05)",
+        default=DEFAULT_POLL_INTERVAL,
+        help=f"retry interval in seconds (default: {DEFAULT_POLL_INTERVAL:g})",
     )
     parser.add_argument(
         "--wait-reload",
@@ -483,8 +485,8 @@ def check_app(
     marker: str | None = None,
     screenshot: Path | None = None,
     path: str = "/",
-    timeout: float = 5.0,
-    poll_interval: float = 0.05,
+    timeout: float = DEFAULT_TIMEOUT,
+    poll_interval: float = DEFAULT_POLL_INTERVAL,
     is_waiting_for_reload: bool = False,
     is_restarting: bool = False,
     is_checking_load: bool = False,
