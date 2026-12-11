@@ -493,8 +493,9 @@ prints the passes the workspace still owes, oldest unhardened change first.
 - **Passes from before markers.** `backfill_markers`, which the Caretaker's
   check runs once in each workspace, marks an unmarked creation at the newest
   merge of a harden branch that changed it, when a closed pass ticket under
-  `data/.tickets/` or a done report under `data/.tasks/harden/` names it, or
-  else that merge added test files under its folder. It is marked `CLEANUP:`
+  `data/.tickets/` or a done report under `data/.tasks/harden/` names it, and
+  otherwise at the newest such merge that added test files under its folder.
+  It is marked `CLEANUP:`
   for removal once such workspaces no longer matter.
 
 The command fails when the checked-out history has no `Initial workspace

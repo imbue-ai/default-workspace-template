@@ -696,9 +696,9 @@ def backfill_markers(repo_root: Path, now: datetime) -> tuple[Path, ...]:
     Returns the markers written.
 
     A creation with no marker (or one naming a commit the repository lacks) is marked at the newest merge of a
-    harden worker's branch that changed it, when the pass is shown to have finished: a closed pass ticket or a
-    done report names the creation, or else that merge added test files under its folder. Any other creation is
-    left for a harden pass.
+    harden worker's branch that changed it when a closed pass ticket or a done report names the creation, and
+    otherwise at the newest such merge that added test files under its folder. Any other creation is left for a
+    harden pass.
 
     Raises ScopeComputationError when the history does not say where the template is, and MarkerWriteError, once
     every other marker is written, when a marker cannot be written.
