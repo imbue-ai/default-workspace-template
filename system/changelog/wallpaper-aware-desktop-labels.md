@@ -2,3 +2,4 @@ The app contract gains a hand-over of files from the shell to a page: `shell:att
 The shared Modal takes `scrim: "clear"`, which leaves the page behind it undimmed; a dialog that changes it while up has the dimming fade.
 The Classic Mac and Windows 2000 themes invert or tint the name of a selected desktop icon, as the Finder and Explorer do.
 The shared stylesheet declares ABC Diatype at 500, so the label role draws in Medium rather than falling back to Regular.
+The Windows 2000 theme sets the names under desktop icons at regular weight, as Explorer does.

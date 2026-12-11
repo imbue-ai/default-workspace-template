@@ -293,9 +293,10 @@ select {
   box-shadow: var(--theme-sunken);
 }
 
-/* Desktop icon labels: white on the desktop's own blue. */
+/* Desktop icon labels: white on the desktop's own blue, at Explorer's regular weight. */
 [data-part="shortcut-label"] > * {
   color: #ffffff;
+  font-weight: 400;
 }
 
 /* A selected icon's label takes Explorer's selection colour. */

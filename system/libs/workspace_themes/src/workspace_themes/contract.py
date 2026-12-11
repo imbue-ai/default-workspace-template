@@ -211,7 +211,6 @@ DESKTOP_TOKENS: Final[tuple[str, ...]] = (
     "--desk-icon-shadow-lifted",
     "--desk-shortcut-label-color",
     "--desk-shortcut-label-shadow",
-    "--desk-shortcut-label-weight",
     "--desk-shortcut-lift-scale",
     "--desk-bubble-radius",
     "--desk-toast-radius",
