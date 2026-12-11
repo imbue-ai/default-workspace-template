@@ -83,10 +83,12 @@ def test_a_subagent_page_names_its_chat_agent_and_session(tmp_path: Path) -> Non
     assert f'<meta name="{CHAT_SESSION_ID_META_NAME}" content="{session_id}">' in response.text
 
 
-def test_the_chat_page_says_whether_its_chat_is_the_welcome_chat(tmp_path: Path) -> None:
+def test_the_chat_page_says_whether_its_chat_is_the_welcome_chat_with_its_welcome_unanswered(tmp_path: Path) -> None:
     """The welcome chat's page holds the welcome before the chat list reaches it, so its document says which chat it
     shows. The tag is the chat's, as its kind is: a subagent view of the welcome chat carries it too, and a chat
-    seeded on another conversation, a chat on an agent, and a chat the app has not heard of all say no."""
+    seeded on another conversation, a chat on an agent, and a chat the app has not heard of all say no. Once the
+    welcome is answered the welcome chat says no as well, so a browser that never saw the welcome holds nothing for
+    it."""
     _write_bundle(tmp_path / "static")
     manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
     manager.note_agent_list_known()
@@ -106,6 +108,9 @@ def test_the_chat_page_says_whether_its_chat_is_the_welcome_chat(tmp_path: Path)
     for key in pages_of_the_welcome_chat:
         assert f'<meta name="{CHAT_WELCOME_META_NAME}" content="true">' in client.get(f"/{key}").text
     for key in pages_of_other_chats:
+        assert f'<meta name="{CHAT_WELCOME_META_NAME}" content="false">' in client.get(f"/{key}").text
+    manager.advance_first_run_tree(ChatId(welcome_chat_id), "Hello")
+    for key in pages_of_the_welcome_chat:
         assert f'<meta name="{CHAT_WELCOME_META_NAME}" content="false">' in client.get(f"/{key}").text
 
 

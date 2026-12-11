@@ -21,11 +21,11 @@
  * page that declared navigation, a ``src`` reassignment otherwise; an independent window's page follows
  * this client's own stored path, which arrives with the layout), and the pages' own
  * ``shell:capabilities``, ``shell:location``, ``shell:focused``, ``shell:open``, ``shell:start-with-text``,
- * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, ``shell:agent-working``, and
- * ``shell:content-height``, which the store draws a window whose app fits it to its page by, together with the
- * chrome height every reconcile measures around that window; and the tour's question of where a page's control
- * is (``shell:locate-tour-target``) and the page's answer (``shell:tour-target``). Messages cross through
- * ``relay.ts``.
+ * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, ``shell:agent-working``, ``shell:avatar-hold``,
+ * ``shell:avatar-flight`` (answered with ``shell:avatar-flight-taken``), and ``shell:content-height``, which the
+ * store draws a window whose app fits it to its page by, together with the chrome height every reconcile measures
+ * around that window; and the tour's question of where a page's control is (``shell:locate-tour-target``) and the
+ * page's answer (``shell:tour-target``). Messages cross through ``relay.ts``.
  *
  * The phone layout mounts differently (plan-phone-interface.md): under the ``shown`` policy only the shown
  * window's page lives, laid over the whole host, plus the pages it keeps (the pinned chat window's, created
@@ -41,6 +41,9 @@ import {
   INPUT_REPORT_INTERVAL_MS,
   MAX_COACH_CARD_TEXT_LENGTH,
   SHELL_AGENT_WORKING,
+  SHELL_AVATAR_FLIGHT,
+  SHELL_AVATAR_FLIGHT_TAKEN,
+  SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_CAPABILITIES,
   SHELL_CLOSE_REQUEST,
@@ -64,6 +67,7 @@ import {
   SHELL_LOCATE_TOUR_TARGET,
   SHELL_TOUR_TARGET,
   SHELL_TOUR_TARGETS,
+  boxInFramingViewport,
   coachCardPlaceOf,
   pageBoxOf,
 } from "@imbue/workspace-ui/src/app_contract";
@@ -204,6 +208,8 @@ interface LivePage {
   greetedIsViewing: boolean;
   /** Whether the page's last ``shell:agent-working`` since its load said an agent is working in it. */
   isAgentWorking: boolean;
+  /** Whether the page's last ``shell:avatar-hold`` since its load said it holds the avatar out of sight. */
+  isAvatarHeld: boolean;
   /** The page's last ``shell:first-conversation-step`` since its load: whether the workspace's first conversation
    *  is still following its script, and whether that conversation asked for the tour. Null while it has said none,
    *  which is not the same as saying the conversation is over. */
@@ -244,6 +250,12 @@ export interface LivePagesOptions {
   /** Told whether the last ``shell:agent-working`` of any page the layer holds says an agent is working: when a
    *  page's report changes, when a page that said so loads again or goes away, and when the layer starts or stops. */
   readonly notePagesAgentWorking: (isWorking: boolean) => void;
+  /** Told whether the last ``shell:avatar-hold`` of any page the layer holds says it holds the avatar out of sight,
+   *  at the same moments. */
+  readonly notePagesAvatarHeld: (isHeld: boolean) => void;
+  /** Flies the agent's character a page draws in ``from`` (the shell's viewport pixels) into the avatar
+   *  (``shell:avatar-flight``); whether it took the flight. */
+  readonly flyAvatar: (from: PageBox) => boolean;
   /** Told whether the last ``shell:first-conversation-step`` of any page the layer holds says the workspace's first
    *  conversation is still following its script, and whether any says it asked for the tour, at the same moments.
    *  ``isSaidByPage`` is whether a page's own report brought the answer, rather than a report dropped with its
@@ -335,6 +347,8 @@ export class LivePagesLayer implements PageDriver {
     setChildFrameMessageHandler(SHELL_OPEN_LINK, (frame, payload) => this.takeOpenLink(frame, payload));
     setChildFrameMessageHandler(SHELL_SHOW_COACH_CARD, (frame, payload) => this.takeShowCoachCard(frame, payload));
     setChildFrameMessageHandler(SHELL_AGENT_WORKING, (frame, payload) => this.takeAgentWorking(frame, payload));
+    setChildFrameMessageHandler(SHELL_AVATAR_HOLD, (frame, payload) => this.takeAvatarHold(frame, payload));
+    setChildFrameMessageHandler(SHELL_AVATAR_FLIGHT, (frame, payload) => this.takeAvatarFlight(frame, payload));
     setChildFrameMessageHandler(SHELL_FIRST_CONVERSATION_STEP, (frame, payload) =>
       this.takeFirstConversationStep(frame, payload),
     );
@@ -343,6 +357,7 @@ export class LivePagesLayer implements PageDriver {
     setChildFrameMessageHandler(SHELL_TOUR_TARGET, (frame, payload) => this.takeTourTarget(frame, payload));
     // The newest layer takes these seats too: whatever the pages of a layer it replaces said went with them.
     this.tellPagesAgentWorking();
+    this.tellPagesAvatarHeld();
     this.tellPagesFirstConversationPending(false);
     // Focusable, so the shell has somewhere of its own to put the document's focus (``takeFocusFromOtherPages``).
     this.host.tabIndex = -1;
@@ -393,7 +408,7 @@ export class LivePagesLayer implements PageDriver {
 
   /** Stop hearing theme changes and watching focus land in a frame, once the layer's view is gone: the watcher is
    *  a timer, and would go on reading a document that is no longer there. The pages went with the view, and what
-   *  they said of an agent working and of the first conversation with them. */
+   *  they said that the layer keeps with them. */
   stop(): void {
     this.stopStarted();
     for (const page of this.pages.values()) this.forgetPageReports(page);
@@ -429,13 +444,7 @@ export class LivePagesLayer implements PageDriver {
     const page = this.pages.get(windowId);
     if (page === undefined || page.isHidden || page.isCovered || page.frame.offsetWidth === 0) return null;
     const frameBox = page.frame.getBoundingClientRect();
-    const scale = frameBox.width / page.frame.offsetWidth;
-    const onScreen = {
-      left: frameBox.left + box.left * scale,
-      top: frameBox.top + box.top * scale,
-      width: box.width * scale,
-      height: box.height * scale,
-    };
+    const onScreen = boxInFramingViewport(box, page.frame);
     const isInsideFrame =
       onScreen.left >= frameBox.left &&
       onScreen.top >= frameBox.top &&
@@ -1042,6 +1051,7 @@ export class LivePagesLayer implements PageDriver {
       greetedDesktopId: null,
       greetedIsViewing: false,
       isAgentWorking: false,
+      isAvatarHeld: false,
       firstConversationStep: null,
       lastSentVisibility: null,
       isHeldForStop: false,
@@ -1363,6 +1373,44 @@ export class LivePagesLayer implements PageDriver {
     this.options.notePagesAgentWorking([...this.pages.values()].some((page) => page.isAgentWorking));
   }
 
+  /** ``shell:avatar-hold {isHeld}`` from a page: whether it holds the avatar out of sight, drawing the agent's
+   *  character itself, kept as the page's last word until it loads again or goes away, so a page that is gone never
+   *  keeps the avatar hidden. The frame has to be one the shell created; a message that carries no boolean is dropped
+   *  without a word, since the page that sent it may be newer than this shell. */
+  private takeAvatarHold(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    const isHeld = payload.isHeld;
+    if (page === undefined || typeof isHeld !== "boolean" || page.isAvatarHeld === isHeld) return;
+    page.isAvatarHeld = isHeld;
+    this.tellPagesAvatarHeld();
+  }
+
+  private forgetAvatarHold(page: LivePage): void {
+    if (!page.isAvatarHeld) return;
+    page.isAvatarHeld = false;
+    this.tellPagesAvatarHeld();
+  }
+
+  private tellPagesAvatarHeld(): void {
+    this.options.notePagesAvatarHeld([...this.pages.values()].some((page) => page.isAvatarHeld));
+  }
+
+  /** ``shell:avatar-flight {box}`` from a page: the character it draws in that box of its viewport
+   *  flies into the avatar, put in the shell's viewport by where the page's frame is drawn. The page is told whether
+   *  the flight was taken: no for a page that is not shown or that a window in front covers, a box that is not one,
+   *  and a flight ``flyAvatar`` does not take. The frame has to be one the shell created. */
+  private takeAvatarFlight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    if (page === undefined) return;
+    const box = pageBoxOf(payload.box);
+    const isTaken =
+      box !== null &&
+      this.isShown(page) &&
+      !page.isCovered &&
+      this.options.flyAvatar(boxInFramingViewport(box, frame));
+    sendToChildFrame(frame, SHELL_AVATAR_FLIGHT_TAKEN, { isTaken });
+  }
+
   /** ``shell:first-conversation-step {isPending, isTourAsked}`` from a page: whether the workspace's first
    *  conversation is still following its script, and whether it ended asking to see what Studio can do, kept as the
    *  page's last word until it loads again or goes away, so a page that is gone never holds the checklist or the
@@ -1422,6 +1470,7 @@ export class LivePagesLayer implements PageDriver {
    *  now. */
   private forgetPageReports(page: LivePage): void {
     this.forgetAgentWorking(page);
+    this.forgetAvatarHold(page);
     this.forgetFirstConversationStep(page);
   }
 

@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // vi.mock factories are hoisted above module scope, so what they close over comes from vi.hoisted.
 const mocks = vi.hoisted(() => ({
   // Null leaves the answer to the page's own document.
-  isWelcomeChat: true as boolean | null,
+  isWelcomeUnanswered: true as boolean | null,
   hasSpoken: false as boolean | null,
   isTranscriptLoaded: true,
   areAccountsLoaded: true,
   isProviderPageUp: false,
   events: [] as unknown[],
+  reportAvatarHold: vi.fn(),
+  askAvatarFlight: vi.fn(),
   motion: {
     matches: false,
     listeners: [] as Array<() => void>,
@@ -22,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../document-meta", async (importOriginal) => {
   const original = await importOriginal<typeof import("../document-meta")>();
-  return { ...original, isWelcomeChat: () => mocks.isWelcomeChat ?? original.isWelcomeChat() };
+  return { ...original, isWelcomeUnanswered: () => mocks.isWelcomeUnanswered ?? original.isWelcomeUnanswered() };
 });
 vi.mock("../models/Response", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Response")>()),
@@ -38,6 +40,7 @@ vi.mock("./last-reply", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./last-reply")>()),
   hasUserMessage: () => mocks.hasSpoken,
 }));
+vi.mock("../shell", () => ({ reportAvatarHold: mocks.reportAvatarHold, askAvatarFlight: mocks.askAvatarFlight }));
 
 import { hasReceivedChatList } from "../models/Chats";
 import {
@@ -52,6 +55,7 @@ import { assistantMessageFixture } from "../models/transcriptEventFixture";
 import { welcomeCueAtMs } from "../models/welcomeTimelineFixture";
 import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
 import type { StretchStaging } from "./machine-bubbles";
+import type { WelcomeCharacterAttrs } from "./WelcomeCharacter";
 
 const CHAT = "agent-first-run";
 const WELCOME = [`${CHAT}:seed:0`, `${CHAT}:seed:1`, `${CHAT}:seed:2`];
@@ -75,7 +79,7 @@ beforeEach(() => {
   resetFirstRunWelcomeForTests();
   localStorage.clear();
   Object.assign(mocks, {
-    isWelcomeChat: true,
+    isWelcomeUnanswered: true,
     hasSpoken: false,
     isTranscriptLoaded: true,
     areAccountsLoaded: true,
@@ -84,6 +88,8 @@ beforeEach(() => {
   });
   mocks.motion.matches = false;
   mocks.motion.listeners = [];
+  mocks.reportAvatarHold.mockReset();
+  mocks.askAvatarFlight.mockReset();
 });
 
 afterEach(() => {
@@ -153,11 +159,11 @@ describe("following the first-run welcome", () => {
   });
 
   it("leaves alone a chat that is not the welcome chat, one not yet loaded, and one spoken in", () => {
-    mocks.isWelcomeChat = false;
+    mocks.isWelcomeUnanswered = false;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("none");
 
-    mocks.isWelcomeChat = true;
+    mocks.isWelcomeUnanswered = true;
     mocks.hasSpoken = null;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("none");
@@ -261,7 +267,7 @@ describe("staging the welcome's stretch", () => {
   });
 
   it("draws nothing of the welcome on a page the chat list has not reached, which goes by its own document", () => {
-    mocks.isWelcomeChat = null;
+    mocks.isWelcomeUnanswered = null;
     document.head.append(
       Object.assign(document.createElement("meta"), { name: "system-interface-chat-welcome", content: "true" }),
     );
@@ -325,5 +331,151 @@ describe("staging the welcome's stretch", () => {
     expect(welcomeStaging(CHAT, WELCOME[0], true)).toMatchObject({ isNameShown: true, isFaceShown: false });
     vi.advanceTimersByTime(cueAt("hand-over") - cueAt("land"));
     expect(welcomeStaging(CHAT, WELCOME[0], true)).toMatchObject({ isNameShown: true, isFaceShown: true });
+  });
+});
+
+describe("what the page tells the shell of the welcome", () => {
+  const BOX = { left: 32, top: 222, width: 19.2, height: 19.2 };
+
+  /** What the page last told the shell of holding the avatar; null before it told anything. */
+  function lastHold(): boolean | null {
+    const calls = mocks.reportAvatarHold.mock.calls;
+    return calls.length === 0 ? null : (calls[calls.length - 1][0] as boolean);
+  }
+
+  /** Tell the welcome, as its character does, where the character leaves from. */
+  function leaveFrom(box: typeof BOX | null): void {
+    const overlay = welcomeStaging(CHAT, WELCOME[0], true)?.overlay as m.Vnode<WelcomeCharacterAttrs>;
+    overlay.attrs.onLeave(box);
+  }
+
+  it("holds the avatar on screen from the first draw, before the transcript or the provider page lets it play", () => {
+    mocks.hasSpoken = null;
+    mocks.isTranscriptLoaded = false;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(true);
+
+    mocks.hasSpoken = false;
+    mocks.isTranscriptLoaded = true;
+    mocks.isProviderPageUp = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expect(lastHold()).toBe(true);
+
+    mocks.isProviderPageUp = false;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("playing");
+    expect(lastHold()).toBe(true);
+
+    vi.advanceTimersByTime(cueAt("end"));
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(false);
+  });
+
+  it("holds nothing for a welcome still to play while the chat is off screen", () => {
+    mocks.hasSpoken = null;
+    followFirstRunWelcome(CHAT, false);
+    expect(lastHold()).toBe(false);
+
+    mocks.hasSpoken = false;
+    followFirstRunWelcome(CHAT, false);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expect(lastHold()).toBe(false);
+
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(true);
+  });
+
+  it("lets go as soon as the transcript says someone has spoken", () => {
+    mocks.hasSpoken = null;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(true);
+
+    mocks.hasSpoken = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(false);
+  });
+
+  it("holds nothing in a chat that is not the welcome chat, or under reduced motion", () => {
+    mocks.hasSpoken = null;
+    mocks.isWelcomeUnanswered = false;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(false);
+
+    mocks.isWelcomeUnanswered = true;
+    mocks.motion.matches = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(false);
+  });
+
+  it("holds nothing on a page that finds the welcome played", () => {
+    followFirstRunWelcome(CHAT, true);
+    resetFirstRunWelcomeForTests();
+    mocks.reportAvatarHold.mockReset();
+
+    mocks.hasSpoken = null;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(false);
+  });
+
+  it("asks the shell to fly the character from where it leaves, and lets it go with the shell when it is taken", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(cueAt("leave"));
+    leaveFrom(BOX);
+    expect(mocks.askAvatarFlight).toHaveBeenCalledTimes(1);
+    const [box, onAnswer] = mocks.askAvatarFlight.mock.calls[0] as [typeof BOX, (isTaken: boolean) => void];
+    expect(box).toEqual(BOX);
+    expect(welcomeStage(CHAT)?.isFlown).toBe(false);
+
+    // No draw follows: the shell hears it as the character is taken.
+    onAnswer(true);
+    expect(welcomeStage(CHAT)?.isFlown).toBe(true);
+    expect(lastHold()).toBe(false);
+  });
+
+  it("lets go of the avatar once the welcome is over, though the page is not drawn again", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(cueAt("end") - 1);
+    expect(lastHold()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(lastHold()).toBe(false);
+  });
+
+  it("slides the character back when the shell does not take it", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(cueAt("leave"));
+    leaveFrom(BOX);
+    const [, onAnswer] = mocks.askAvatarFlight.mock.calls[0] as [typeof BOX, (isTaken: boolean) => void];
+
+    onAnswer(false);
+    expect(welcomeStage(CHAT)).toMatchObject({ isFlown: false, move: { spot: { kind: "seat", index: 0 } } });
+  });
+
+  it("slides it back without asking when it is drawn nowhere", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(cueAt("leave"));
+    leaveFrom(null);
+
+    expect(mocks.askAvatarFlight).not.toHaveBeenCalled();
+    expect(welcomeStage(CHAT)?.move).toMatchObject({ spot: { kind: "seat", index: 0 }, motion: "slide" });
+  });
+
+  it("asks the shell once, whatever else draws the character and says where it leaves", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(cueAt("leave"));
+    leaveFrom(BOX);
+    leaveFrom(BOX);
+    leaveFrom(null);
+
+    expect(mocks.askAvatarFlight).toHaveBeenCalledTimes(1);
+    expect(welcomeStage(CHAT)?.move?.spot).toEqual({ kind: "seat", index: 2 });
+  });
+
+  it("asks nothing once the welcome has sent the character back itself", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(cueAt("depart"));
+    leaveFrom(BOX);
+
+    expect(mocks.askAvatarFlight).not.toHaveBeenCalled();
   });
 });

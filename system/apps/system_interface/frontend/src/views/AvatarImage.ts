@@ -26,6 +26,8 @@ export interface AvatarImageAttrs {
   /** Whether the user is at this entry's window. Only the character answers it, and only an entry
    *  knows: a caller that is drawing the avatar as an identifying icon leaves it out. */
   readonly isAttending?: boolean;
+  /** Raised when the character lands as this avatar (a page's character flown here); only the character answers it. */
+  readonly landingCount?: number;
   readonly class: string;
 }
 
@@ -44,6 +46,7 @@ export const AvatarImage: m.ClosureComponent<AvatarImageAttrs> = () => {
           mood,
           isAttending: vnode.attrs.isAttending === true,
           isArriving: isSwitch,
+          landingCount: vnode.attrs.landingCount,
           class: vnode.attrs.class,
         });
       }
@@ -92,11 +95,13 @@ export interface EntryStyleParts {
   readonly image: m.Children;
 }
 
+/** ``landingCount`` is raised as a page's character lands as the avatar (the floating entry's alone). */
 export function entryStyleParts(
   entry: TaskbarEntry,
   avatar: AvatarState,
   glyphSize: number,
   imageClass: string,
+  landingCount = 0,
 ): EntryStyleParts {
   const isAvatar = entry.look?.style === "avatar";
   // The entry stands for the app, not for whichever page its window is on (the chat's window is titled after the
@@ -115,6 +120,7 @@ export function entryStyleParts(
           defaultDesign: avatar.defaultDesign,
           mood: avatar.status.mood,
           isAttending: isUserAtWindow(entry),
+          landingCount,
           class: imageClass,
         })
       : m.trust(appGlyph(entry.app, glyphSize)),

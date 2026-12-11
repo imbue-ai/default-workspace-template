@@ -3,13 +3,14 @@
  * the launcher menu, the floating menus, the wallpaper chooser, the avatar chooser, and the viewing chrome,
  * wired to one ``DesktopStore``. The App owns the transient interface state no record holds (which menu is
  * open, the launcher's query and highlight, the selected shortcut, the chooser and the designs it lists, the
- * desktop whose wallpaper chooser is up, and the overview's tiling as the last redraw computed it), measures the
- * backdrop for the store, binds the gesture source to the document, and hosts the live-page layer, reconciling
- * it after every redraw. A phone-sized viewport gets the phone layout instead (plan-phone-interface.md), over
- * the same store and the same live-page layer.
+ * desktop whose wallpaper chooser is up, the overview's tiling as the last redraw computed it, and a page's character
+ * on its way into the avatar), measures the backdrop for the store, binds the gesture source to the document, and
+ * hosts the live-page layer, reconciling it after every redraw. A phone-sized viewport gets the phone layout instead
+ * (plan-phone-interface.md), over the same store and the same live-page layer.
  */
 
 import m from "mithril";
+import { AVATAR_FLIGHT_MS } from "@imbue/workspace-ui/src/app_contract";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
@@ -52,7 +53,7 @@ import { firstRunProvidersUrl } from "../model/firstRunCover";
 import { getOwnIdentity, getOwnParticipant } from "../model/Presence";
 import { isPreviewShell } from "../model/PreviewShell";
 import { getRoster, rosterEntry } from "../model/Roster";
-import type { PixelPoint } from "../geometry/frames";
+import type { PixelPoint, PixelRect } from "../geometry/frames";
 import { mostRecentlyFocusedWindowOfApp, placementOf } from "../geometry/stack";
 import {
   activeDesktop,
@@ -127,6 +128,8 @@ import { windowSizeRow } from "./WindowSizeRow";
 import type { WindowSizeActions } from "./WindowSizeRow";
 import { agentCardRows } from "./tray/AgentCard";
 import { BubbleLayer } from "./tray/BubbleLayer";
+import { AvatarFlight } from "./AvatarFlight";
+import { FLOATING_CHARACTER_SELECTOR } from "./FloatingEntries";
 import { personCardRows } from "./tray/PersonCard";
 import { CARD_WIDTH_PX } from "./tray/TrayCard";
 import type { OpenCard } from "./tray/TrayCard";
@@ -246,6 +249,14 @@ export function App(): m.Component<AppAttrs> {
   /** The overview's tiling as the last redraw computed it, which the pages follow; null while it is closed. */
   let overviewTiling: OverviewTiling | null = null;
   let avatarChooser: AvatarChooserState | null = null;
+  /** Whether any page holds the avatar out of sight (``shell:avatar-hold``). */
+  let isAvatarHeldByPages = false;
+  /** A page's character on its way into the floating avatar (``shell:avatar-flight``): where it set off from and
+   *  where the avatar is, in viewport pixels; null while none is. */
+  let avatarFlight: { readonly from: PixelRect; readonly to: PixelRect } | null = null;
+  let avatarFlightTimer: ReturnType<typeof setTimeout> | null = null;
+  /** How many flights have landed as the avatar, which it answers with a landing. */
+  let avatarLandingCount = 0;
   let wallpapers: WallpaperListing[] | null = null;
   let launcherQuery = "";
   // The row the arrows or a hover moved the highlight to; null follows the default rule for the rows shown.
@@ -456,6 +467,11 @@ export function App(): m.Component<AppAttrs> {
         attrs.tour.showCoachCard(text, place);
       },
       notePagesAgentWorking: attrs.notePagesAgentWorking,
+      notePagesAvatarHeld: (isHeld) => {
+        isAvatarHeldByPages = isHeld;
+        m.redraw();
+      },
+      flyAvatar: flyAvatarFrom,
       notePagesFirstConversationPending: (isPending, isSaidByPage, isTourAsked) =>
         attrs.tour.noteFirstConversationPending(isPending, isSaidByPage, isTourAsked),
       startTour: () => {
@@ -477,6 +493,35 @@ export function App(): m.Component<AppAttrs> {
     pages.setMountPolicy(mountPolicyOf(current));
     pages.start();
     pages.reconcile();
+  }
+
+  /**
+   * Fly the character a page draws in ``from`` (viewport pixels) into the floating avatar, when it is drawn as the
+   * agent's character and ``from`` is on screen: drawn at once where the page drew it, so the page can stop drawing
+   * its own, and landed as the avatar ``AVATAR_FLIGHT_MS`` later. Whether it took the flight: one at a time.
+   */
+  function flyAvatarFrom(from: PageBox): boolean {
+    if (avatarFlight !== null) return false;
+    const target = document.querySelector(FLOATING_CHARACTER_SELECTOR)?.getBoundingClientRect();
+    if (target === undefined || target.width <= 0 || target.height <= 0) return false;
+    const isOnScreen =
+      from.left + from.width > 0 &&
+      from.top + from.height > 0 &&
+      from.left < window.innerWidth &&
+      from.top < window.innerHeight;
+    if (!isOnScreen) return false;
+    avatarFlight = {
+      from: { x: from.left, y: from.top, width: from.width, height: from.height },
+      to: { x: target.left, y: target.top, width: target.width, height: target.height },
+    };
+    m.redraw.sync();
+    avatarFlightTimer = setTimeout(() => {
+      avatarFlightTimer = null;
+      avatarFlight = null;
+      avatarLandingCount += 1;
+      m.redraw();
+    }, AVATAR_FLIGHT_MS);
+    return true;
   }
 
   /** Which pages the layout mounts: the phone's shown page and the pages it keeps, else every page. */
@@ -1528,6 +1573,7 @@ export function App(): m.Component<AppAttrs> {
       resizeObserver?.disconnect();
       pages?.stop();
       if (travelFrame !== null) cancelAnimationFrame(travelFrame);
+      if (avatarFlightTimer !== null) clearTimeout(avatarFlightTimer);
       stopCardRefresh();
     },
     view(vnode) {
@@ -1634,6 +1680,8 @@ export function App(): m.Component<AppAttrs> {
                     selectedShortcutKey,
                     openMenuWindowId: openMenu?.kind === "window" ? openMenu.windowId : null,
                     floatingEntries: floatingEntries(state),
+                    isAvatarHeld: isAvatarHeldByPages || avatarFlight !== null,
+                    avatarLandingCount,
                     openEntryMenuWindowId: openMenu?.kind === "entry" ? openMenu.windowId : null,
                     sizeMenuTrigger,
                     onEntryClick,
@@ -1766,6 +1814,7 @@ export function App(): m.Component<AppAttrs> {
             onOpen: (speaker) => current.openBubble(speaker),
             onDismiss: (speaker) => current.dismissBubble(speaker),
           }),
+          avatarFlight === null ? null : m(AvatarFlight, { ...avatarFlight, mood: state.avatar.status.mood }),
 
           m(Toasts, {
             toasts: current.toasts.current(),

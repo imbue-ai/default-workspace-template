@@ -28,6 +28,9 @@ import {
   SHELL_SHOWN,
   SHELL_SHOW_COACH_CARD,
   SHELL_AGENT_WORKING,
+  SHELL_AVATAR_FLIGHT,
+  SHELL_AVATAR_FLIGHT_TAKEN,
+  SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_CONTENT_HEIGHT,
   SHELL_START_TOUR,
@@ -36,7 +39,7 @@ import {
   SHELL_THEME,
   SHELL_START_WITH_TEXT,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
 import { BOTTOM_RIGHT_QUARTER_FRAME } from "../geometry/frames";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { pendingInputReportsForTesting, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
@@ -91,6 +94,11 @@ let pagesAgentWorking: boolean[] = [];
 let pagesFirstConversation: { isPending: boolean; isSaidByPage: boolean; isTourAsked: boolean }[] = [];
 /** How many times a page asked the layer to start the tour. */
 let tourStarts = 0;
+/** What the layers said, each time they said it, of whether any page holds the avatar out of sight. */
+let pagesAvatarHeld: boolean[] = [];
+/** The flights the pages asked the layer for, from boxes in the shell's viewport; and whether the layer takes them. */
+let avatarFlights: PageBox[] = [];
+let isAvatarFlightTaken = true;
 /** What the pages said of where their controls for the tour are: the window, the control, and its box or null. */
 let tourTargets: [string, string, unknown][] = [];
 const PAGE_OPTIONS: LivePagesOptions = {
@@ -98,6 +106,11 @@ const PAGE_OPTIONS: LivePagesOptions = {
   protocol: "http:",
   showCoachCard: (text, place) => coachCards.push([text, place]),
   notePagesAgentWorking: (isWorking) => pagesAgentWorking.push(isWorking),
+  notePagesAvatarHeld: (isHeld) => pagesAvatarHeld.push(isHeld),
+  flyAvatar: (from) => {
+    avatarFlights.push(from);
+    return isAvatarFlightTaken;
+  },
   notePagesFirstConversationPending: (isPending, isSaidByPage, isTourAsked) =>
     pagesFirstConversation.push({ isPending, isSaidByPage, isTourAsked }),
   startTour: () => {
@@ -143,8 +156,8 @@ function wrapperOf(windowId: string): HTMLElement {
   return frameOf(windowId).parentElement as HTMLElement;
 }
 
-/** Draw ``windowId``'s frame at ``rect`` on the viewport, laid out ``layoutWidth`` wide (wider than ``rect`` when the
- *  frame is drawn scaled down, as in an overview tile). */
+/** Draw ``windowId``'s frame at ``rect`` on the viewport, laid out ``layoutWidth`` wide and as tall in proportion
+ *  (larger than ``rect`` when the frame is drawn scaled down, as in an overview tile). */
 function drawFrameAt(
   windowId: string,
   rect: { left: number; top: number; width: number; height: number },
@@ -153,6 +166,8 @@ function drawFrameAt(
   const frame = frameOf(windowId);
   frame.getBoundingClientRect = () => rect as DOMRect;
   Object.defineProperty(frame, "offsetWidth", { configurable: true, get: () => layoutWidth });
+  const layoutHeight = rect.width > 0 ? (rect.height * layoutWidth) / rect.width : 0;
+  Object.defineProperty(frame, "offsetHeight", { configurable: true, get: () => layoutHeight });
 }
 
 /** Whether a page is parked out of the browser's rendering: moved out of the viewport and invisible. */
@@ -183,6 +198,19 @@ function grantsSeen(spy: ReturnType<typeof vi.fn>): number {
 /** What the layers last said of whether any page has an agent working in it. */
 function lastToldOfPages(): boolean | undefined {
   return pagesAgentWorking[pagesAgentWorking.length - 1];
+}
+
+/** What the layers last said of whether any page holds the avatar out of sight. */
+function lastToldOfAvatarHeld(): boolean | undefined {
+  return pagesAvatarHeld[pagesAvatarHeld.length - 1];
+}
+
+/** The answers to ``shell:avatar-flight`` that ``spy`` (from ``spyOnFrame``) has seen. */
+function flightAnswersSeen(spy: ReturnType<typeof vi.fn>): unknown[] {
+  return spy.mock.calls
+    .map(([message]) => message as { type?: string; isTaken?: unknown })
+    .filter((message) => message.type === SHELL_AVATAR_FLIGHT_TAKEN)
+    .map((message) => message.isTaken);
 }
 
 function lastToldOfFirstConversation():
@@ -307,6 +335,9 @@ beforeEach(async () => {
   pagesAgentWorking = [];
   pagesFirstConversation = [];
   tourStarts = 0;
+  pagesAvatarHeld = [];
+  avatarFlights = [];
+  isAvatarFlightTaken = true;
   tourTargets = [];
   layer = new LivePagesLayer(host, store, PAGE_OPTIONS);
   layer.start();
@@ -698,6 +729,17 @@ describe("covered pages", () => {
     layer.reconcile();
     expect(isParked(wrapperOf("win-1"))).toBe(false);
     expect(spy.mock.calls.map((call) => call[0].type)).not.toContain(SHELL_HIDDEN);
+  });
+
+  it("tells the page the window in front covers no when it asks to fly the avatar", () => {
+    drawChromeAt("win-2", CASCADE_RECT);
+    layer.reconcile();
+    const spy = spyOnFrame("win-1");
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+
+    expect(avatarFlights).toEqual([]);
+    expect(flightAnswersSeen(spy)).toEqual([false]);
   });
 
   it("counts the stopped placeholder in front as covering, but not a window with neither page nor placeholder", () => {
@@ -1573,6 +1615,86 @@ describe("the contract", () => {
     expect(pagesAgentWorking).toEqual([]);
     layer.stop();
     expect(pagesAgentWorking).toEqual([false]);
+  });
+
+  it("takes a page's shell:avatar-hold as that page's last word, and holds the avatar while any page says so", () => {
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    // A layer starts from no page holding it.
+    expect(pagesAvatarHeld).toEqual([false]);
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    // The same word again changes nothing, and is not passed on.
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    messageFromPage("win-2", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: false });
+    expect(lastToldOfAvatarHeld()).toBe(true);
+    messageFromPage("win-2", { type: SHELL_AVATAR_HOLD, isHeld: false });
+
+    expect(pagesAvatarHeld).toEqual([false, true, true, true, false]);
+  });
+
+  it("drops a shell:avatar-hold that carries no boolean", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD });
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: "true" });
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: 1 });
+
+    expect(pagesAvatarHeld).toEqual([false]);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("forgets a page's hold when its frame loads again, when its window closes, and when the layer stops", async () => {
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    load("win-1");
+    expect(lastToldOfAvatarHeld()).toBe(false);
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    await store.closeWindow("win-1");
+    layer.reconcile();
+    expect(lastToldOfAvatarHeld()).toBe(false);
+
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    messageFromPage("win-2", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    expect(lastToldOfAvatarHeld()).toBe(true);
+    layer.stop();
+    expect(lastToldOfAvatarHeld()).toBe(false);
+  });
+
+  it("flies the avatar from the box a shown page asks for, put in the shell's viewport by its frame's place", () => {
+    frameOf("win-1").getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
+    const spy = spyOnFrame("win-1");
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+
+    expect(avatarFlights).toEqual([{ left: 120, top: 360, width: 48, height: 48 }]);
+    expect(flightAnswersSeen(spy)).toEqual([true]);
+  });
+
+  it("tells the page no when the shell has nowhere to fly the avatar to", () => {
+    isAvatarFlightTaken = false;
+    const spy = spyOnFrame("win-1");
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+
+    expect(avatarFlights).toHaveLength(1);
+    expect(flightAnswersSeen(spy)).toEqual([false]);
+  });
+
+  it("tells the page no, flying nothing, for a box that is not one or a page that is not shown", () => {
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 0, height: 48 } });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: "20", top: 300, width: 48, height: 48 } });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT });
+
+    store.minimizeWindow("win-1");
+    layer.reconcile();
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+
+    expect(avatarFlights).toEqual([]);
+    expect(flightAnswersSeen(spy)).toEqual([false, false, false, false]);
   });
 
   it("takes a page's shell:first-conversation-step as that page's last word, and holds while any page says pending", () => {

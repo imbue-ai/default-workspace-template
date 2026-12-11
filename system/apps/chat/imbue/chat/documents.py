@@ -31,8 +31,8 @@ CHAT_AGENT_ID_META_NAME: Final[str] = "system-interface-chat-agent-id"
 CHAT_SESSION_ID_META_NAME: Final[str] = "system-interface-chat-session-id"
 # The chat's kind (``agent`` or ``room``), so a room's page draws itself as one before the room list arrives.
 CHAT_KIND_META_NAME: Final[str] = "system-interface-chat-kind"
-# Whether the chat is the welcome chat, the one a first-run workspace opened on (``true`` or ``false``), so its page
-# holds the welcome before the chat list arrives.
+# Whether the chat is the welcome chat, the one a first-run workspace opened on, with nothing yet answered to its
+# welcome (``true`` or ``false``), so its page holds the welcome before the chat list arrives.
 CHAT_WELCOME_META_NAME: Final[str] = "system-interface-chat-welcome"
 # The terminal app's origin label, which the chat's terminal back face is served from.
 TERMINAL_LABEL_META_NAME: Final[str] = "system-interface-terminal-label"
@@ -124,8 +124,8 @@ def inject_chat_kind_meta_tag(html_content: str, kind: str) -> str:
     return inject_meta_tag(html_content, CHAT_KIND_META_NAME, kind)
 
 
-def inject_chat_welcome_meta_tag(html_content: str, is_welcome_chat: bool) -> str:
-    return inject_meta_tag(html_content, CHAT_WELCOME_META_NAME, "true" if is_welcome_chat else "false")
+def inject_chat_welcome_meta_tag(html_content: str, is_welcome_unanswered: bool) -> str:
+    return inject_meta_tag(html_content, CHAT_WELCOME_META_NAME, "true" if is_welcome_unanswered else "false")
 
 
 def inject_terminal_label_meta_tag(html_content: str, terminal_label: str) -> str:

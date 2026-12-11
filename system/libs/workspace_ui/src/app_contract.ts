@@ -124,6 +124,27 @@ export const SHELL_SHOW_COACH_CARD = "shell:show-coach-card";
  *  that is greeted while it has said yes says so again. */
 export const SHELL_AGENT_WORKING = "shell:agent-working";
 
+/** App to shell: whether the page holds the workspace's avatar out of sight (``{isHeld}``), because it draws the
+ *  agent's character itself (the chat's first-run welcome) and two must never show at once. The shell keeps each
+ *  page's last report and drops it when the page goes away or loads again, so a page that is greeted while it holds the
+ *  avatar says so again; while any page holds it, the avatar floating over the desktop is laid out but unseen. */
+export const SHELL_AVATAR_HOLD = "shell:avatar-hold";
+
+/** App to shell: ``{box}``, fly the agent's character the page draws in ``box`` (a ``PageBox``: the resting body's
+ *  box in the page's viewport) into the workspace's avatar. The shell answers ``shell:avatar-flight-taken``. A shell
+ *  that takes the flight draws the character in the box before it answers, flies it into the avatar floating over
+ *  the desktop over ``AVATAR_FLIGHT_MS``, and keeps the avatar out of sight until it lands there; a shell with no such
+ *  avatar, or that cannot see the box, answers no. A relay that forwards the message (the chat root) puts the box in
+ *  its own viewport first (``boxInFramingViewport``). */
+export const SHELL_AVATAR_FLIGHT = "shell:avatar-flight";
+
+/** Shell to app: whether the shell took the page's ``shell:avatar-flight`` (``{isTaken}``). Yes: the shell draws the
+ *  character now, so the page stops drawing its own. No: the character stays the page's to draw. */
+export const SHELL_AVATAR_FLIGHT_TAKEN = "shell:avatar-flight-taken";
+
+/** How long the shell's flight of the agent's character into the avatar takes, from its answer to the landing. */
+export const AVATAR_FLIGHT_MS = 950;
+
 /** Shell to app: ``{target}``, where the page's control marked ``data-tour-target="<target>"`` (one of
  *  ``SHELL_TOUR_TARGETS``) is, so a tour card can point at it. ``connectToShell`` answers it for every page with
  *  ``shell:tour-target``; a page that marks no such control answers with no box. */
@@ -143,12 +164,27 @@ export function tourTargetAttrs(target: ShellTourTarget): { readonly [TOUR_TARGE
   return { [TOUR_TARGET_ATTRIBUTE]: target };
 }
 
-/** A box in a page's viewport, in CSS pixels, as ``shell:tour-target`` carries it. */
+/** A box in a page's viewport, in CSS pixels, as ``shell:tour-target`` and ``shell:avatar-flight`` carry it. */
 export interface PageBox {
   readonly left: number;
   readonly top: number;
   readonly width: number;
   readonly height: number;
+}
+
+/** ``box``, in the viewport of the page ``frame`` shows, put in the viewport of the document ``frame`` is in: offset by
+ *  where the frame is drawn and its border, and scaled as the frame is drawn (an overview tile draws a page smaller
+ *  than it lays it out). */
+export function boxInFramingViewport(box: PageBox, frame: HTMLIFrameElement): PageBox {
+  const drawn = frame.getBoundingClientRect();
+  const scaleX = frame.offsetWidth > 0 ? drawn.width / frame.offsetWidth : 1;
+  const scaleY = frame.offsetHeight > 0 ? drawn.height / frame.offsetHeight : 1;
+  return {
+    left: drawn.left + (frame.clientLeft + box.left) * scaleX,
+    top: drawn.top + (frame.clientTop + box.top) * scaleY,
+    width: box.width * scaleX,
+    height: box.height * scaleY,
+  };
 }
 
 /** The box, in ``doc``'s viewport, of the first of its controls marked as tour ``target`` that is laid out, or null
@@ -167,14 +203,7 @@ export function tourTargetBox(doc: Document, target: ShellTourTarget): PageBox |
     const inner = frame.contentDocument;
     if (frameRect.width === 0 || frameRect.height === 0 || inner === null) continue;
     const box = tourTargetBox(inner, target);
-    if (box !== null) {
-      return {
-        left: frameRect.left + frame.clientLeft + box.left,
-        top: frameRect.top + frame.clientTop + box.top,
-        width: box.width,
-        height: box.height,
-      };
-    }
+    if (box !== null) return boxInFramingViewport(box, frame);
   }
   return null;
 }
@@ -340,6 +369,8 @@ export interface ShellConnectionHandlers {
   /** The shell raised this page's window and asks it to take the keyboard (``terminalFocus.ts``'s request, posted
    *  again a beat later in case the page was still loading); put it where typing belongs. */
   onFocusRequest?: () => void;
+  /** The shell's answer to ``avatarFlight``: whether it took the flight, and draws the character from now on. */
+  onAvatarFlightTaken?: (isTaken: boolean) => void;
   capabilities?: ShellCapabilities;
 }
 
@@ -363,6 +394,11 @@ export interface ShellConnection {
   showCoachCard(text: string, place: ShellCoachCardPlace): void;
   /** Say whether an agent is working in what this page shows. */
   agentWorking(isWorking: boolean): void;
+  /** Say whether this page holds the workspace's avatar out of sight, drawing the agent's character itself. */
+  avatarHold(isHeld: boolean): void;
+  /** Ask the shell to fly the agent's character this page draws in ``box`` into the workspace's avatar; the shell's
+   *  answer comes to ``onAvatarFlightTaken``. */
+  avatarFlight(box: PageBox): void;
   /** Say whether the first run's provider page is still owed to this workspace's owner. */
   firstRunProviderStep(isPending: boolean): void;
   /** Say whether the workspace's first conversation is still following its script, and whether it ended asking to
@@ -632,6 +668,11 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         if (typeof path === "string") handlers.onNavigate?.(path);
         return;
       }
+      case SHELL_AVATAR_FLIGHT_TAKEN: {
+        const isTaken = message.isTaken;
+        if (typeof isTaken === "boolean") handlers.onAvatarFlightTaken?.(isTaken);
+        return;
+      }
       case SHELL_LOCATE_TOUR_TARGET: {
         const target = SHELL_TOUR_TARGETS.find((known) => known === message.target);
         if (target !== undefined) {
@@ -714,6 +755,9 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     draftText: (text: string) => send(SHELL_DRAFT_TEXT, { text }),
     showCoachCard: (text: string, place: ShellCoachCardPlace) => send(SHELL_SHOW_COACH_CARD, { text, ...place }),
     agentWorking: (isWorking: boolean) => send(SHELL_AGENT_WORKING, { isWorking }),
+    avatarHold: (isHeld: boolean) => send(SHELL_AVATAR_HOLD, { isHeld }),
+    avatarFlight: (box: PageBox) =>
+      send(SHELL_AVATAR_FLIGHT, { box: { left: box.left, top: box.top, width: box.width, height: box.height } }),
     firstRunProviderStep: (isPending: boolean) => send(SHELL_FIRST_RUN_PROVIDER_STEP, { isPending }),
     firstConversationStep: (isPending: boolean, isTourAsked: boolean) =>
       send(SHELL_FIRST_CONVERSATION_STEP, { isPending, isTourAsked }),

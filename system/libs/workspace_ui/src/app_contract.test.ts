@@ -21,6 +21,9 @@ import {
   SHELL_SHOWN,
   SHELL_SHOW_COACH_CARD,
   SHELL_AGENT_WORKING,
+  SHELL_AVATAR_FLIGHT,
+  SHELL_AVATAR_FLIGHT_TAKEN,
+  SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_START_TOUR,
   SHELL_LOCATE_TOUR_TARGET,
@@ -31,6 +34,7 @@ import {
   FRAME_FOCUS_REQUEST,
   ShellContractError,
   TOUR_TARGET_ATTRIBUTE,
+  boxInFramingViewport,
   coachCardPlaceOf,
   connectToShell,
   followShellTheme,
@@ -257,7 +261,7 @@ describe("connectToShell", () => {
     expect(onNavigate.mock.calls).toEqual([["/?chat=agent-2"]]);
   });
 
-  it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, firstConversationStep, startTour, sendMessage, and openLink to the parent with the contract shapes", () => {
+  it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, avatarHold, avatarFlight, firstConversationStep, startTour, sendMessage, and openLink to the parent with the contract shapes", () => {
     const parent = framed();
     connection = connectToShell({});
 
@@ -270,6 +274,8 @@ describe("connectToShell", () => {
     connection.showCoachCard("Tell the agent what to build.", { target: "avatar" });
     connection.agentWorking(true);
     connection.agentWorking(false);
+    connection.avatarHold(true);
+    connection.avatarFlight({ left: 12.5, top: 40, width: 19.2, height: 19.2 });
     connection.firstConversationStep(true, false);
     connection.firstConversationStep(false, true);
     connection.startTour();
@@ -286,6 +292,8 @@ describe("connectToShell", () => {
       [{ type: SHELL_SHOW_COACH_CARD, text: "Tell the agent what to build.", target: "avatar" }, "*"],
       [{ type: SHELL_AGENT_WORKING, isWorking: true }, "*"],
       [{ type: SHELL_AGENT_WORKING, isWorking: false }, "*"],
+      [{ type: SHELL_AVATAR_HOLD, isHeld: true }, "*"],
+      [{ type: SHELL_AVATAR_FLIGHT, box: { left: 12.5, top: 40, width: 19.2, height: 19.2 } }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true, isTourAsked: false }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true }, "*"],
       [{ type: SHELL_START_TOUR }, "*"],
@@ -318,6 +326,20 @@ describe("connectToShell", () => {
     deliver({ type: SHELL_SHOWN }, window);
     expect(onShown).not.toHaveBeenCalled();
     expect(parentSpy).toBeNull();
+  });
+
+  it("delivers the shell's answer to an avatar flight from the parent only, and only when it is a boolean", () => {
+    const parent = framed();
+    const onAvatarFlightTaken = vi.fn();
+    connection = connectToShell({ onAvatarFlightTaken });
+
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: true }, parent);
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: true }, {});
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: "yes" }, parent);
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN }, parent);
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: false }, parent);
+
+    expect(onAvatarFlightTaken.mock.calls).toEqual([[true], [false]]);
   });
 
   it("re-fetch request on a keybindings change reaches the handler", () => {
@@ -833,5 +855,56 @@ describe("the place a coach card names", () => {
     expect(coachCardPlaceOf({ text: "x", target: "launcher" })).toBeNull();
     expect(coachCardPlaceOf({ text: "x", target: 7 })).toBeNull();
     expect(coachCardPlaceOf({ text: "x", chromeAnchor: null, target: "avatar" })).toBeNull();
+  });
+});
+
+describe("a box put in the framing document's viewport", () => {
+  /** A frame laid out ``layout`` wide and tall, drawn at ``drawn`` in the document's viewport, with ``border``. */
+  function frameAt(
+    drawn: { left: number; top: number; width: number; height: number },
+    layout: { width: number; height: number },
+    border = 0,
+  ): HTMLIFrameElement {
+    const frame = document.createElement("iframe");
+    frame.getBoundingClientRect = () =>
+      DOMRect.fromRect({ x: drawn.left, y: drawn.top, width: drawn.width, height: drawn.height });
+    Object.defineProperty(frame, "offsetWidth", { value: layout.width });
+    Object.defineProperty(frame, "offsetHeight", { value: layout.height });
+    Object.defineProperty(frame, "clientLeft", { value: border });
+    Object.defineProperty(frame, "clientTop", { value: border });
+    return frame;
+  }
+
+  it("is offset by where the frame is drawn, past its border", () => {
+    const frame = frameAt({ left: 300, top: 120, width: 600, height: 400 }, { width: 600, height: 400 }, 2);
+
+    expect(boxInFramingViewport({ left: 10, top: 20, width: 19.2, height: 19.2 }, frame)).toEqual({
+      left: 312,
+      top: 142,
+      width: 19.2,
+      height: 19.2,
+    });
+  });
+
+  it("is scaled as the frame is drawn, as an overview tile draws a page at half its size", () => {
+    const frame = frameAt({ left: 100, top: 50, width: 300, height: 200 }, { width: 600, height: 400 });
+
+    expect(boxInFramingViewport({ left: 40, top: 60, width: 20, height: 20 }, frame)).toEqual({
+      left: 120,
+      top: 80,
+      width: 10,
+      height: 10,
+    });
+  });
+
+  it("is only offset for a frame that is not laid out", () => {
+    const frame = frameAt({ left: 0, top: 0, width: 0, height: 0 }, { width: 0, height: 0 });
+
+    expect(boxInFramingViewport({ left: 40, top: 60, width: 20, height: 20 }, frame)).toEqual({
+      left: 40,
+      top: 60,
+      width: 20,
+      height: 20,
+    });
   });
 });
