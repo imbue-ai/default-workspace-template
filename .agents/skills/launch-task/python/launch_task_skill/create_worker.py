@@ -776,8 +776,8 @@ def _sync_path_refusal(
         return None
     return (
         f"create_worker: {flag} must be under {_SYNC_ROOT}/, got {rel}. Everything "
-        "a dispatch syncs is runtime state and belongs in the workspace's data "
-        f"tree; syncing from anywhere else would overwrite the worker's own "
+        "a dispatch copies is runtime state and belongs in the workspace's data "
+        f"tree; copying from anywhere else would overwrite the worker's own "
         "tracked files at that path."
     )
 
@@ -1007,8 +1007,8 @@ def launch(
         return 2
     # A leftover report at ``finish_report_path`` would satisfy the next
     # ``await`` instantly (it only polls for file existence), so the new
-    # worker's real result would never be read -- and the runtime-dir sync
-    # below would even copy the stale report into the new worker's worktree.
+    # worker's real result would never be read -- and the create below would
+    # even copy the stale report into the new worker's worktree.
     # Refuse to launch; the caller must confirm the old report was fully
     # handled and move it aside before relaunching.
     report_path_value = _read_frontmatter_field(task_file, "finish_report_path")
@@ -1043,13 +1043,13 @@ def launch(
             )
             return 2
 
-    # The repo root, resolved once: it decides where each sync lands inside the
+    # The repo root, resolved once: it decides where each copy lands inside the
     # worker, relativizes the ``runtime_dir`` label, and stamps the task file's
-    # own path. Read here rather than just before the create so a sync source
+    # own path. Read here rather than just before the create so a copy source
     # pointing outside ``data/`` stops the launch before anything is stamped.
     toplevel = _repo_toplevel(runner)
-    # Both sync sources have to land under ``data/`` inside the worker; see
-    # ``_sync_path_refusal`` for why that boundary is what keeps the sync safe.
+    # Both copied dirs have to land under ``data/`` inside the worker; see
+    # ``_sync_path_refusal`` for why that boundary is what keeps the copy safe.
     for flag, source_dir in (
         ("--runtime-dir", runtime_dir),
         *((("source_artifacts_dir", artifacts_dir),) if artifacts_dir else ()),
