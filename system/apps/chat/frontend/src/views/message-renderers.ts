@@ -524,13 +524,14 @@ function renderSwitchProviderLink(chatId: string, accountId: string, reason: Unp
   );
 }
 
-/** The ways out under a plan whose usage ran out: wait for it to reset, or move the chat. Signing in again
- *  would not help. Like the auth note's switch link, it waits for the chat list. */
+/** The way out under a plan whose usage ran out, now: move the chat. The provider's own text says when the limit
+ *  resets, when it does (a plan without the product never does). Signing in again would not help. Like the auth
+ *  note's switch link, it waits for the chat list. */
 function renderUsageLimitAction(chatId: string): m.Children {
   const chat = getChatById(chatId);
   if (chat === undefined) return null;
   return m("div", { class: API_ERROR_NOTE_CLASS }, [
-    "Wait for the limit to reset, or ",
+    "To keep going now, ",
     renderSwitchProviderLink(chatId, chat.active_agent.account_id ?? "", "limited"),
     ".",
   ]);

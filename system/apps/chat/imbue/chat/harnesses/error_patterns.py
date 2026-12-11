@@ -12,7 +12,10 @@ transcript, in its own surface form:
   ``codex_error_info`` its parser prefers over this.
 
 The kind set and the provider-fault split are ordinary HTTP semantics, so they are
-harness-agnostic; only the surface-form regexes differ, and both live below.
+harness-agnostic; only the surface-form regexes differ, and both live below. The one kind
+no status names is the usage limit: a 429 that the provider says is a spent plan rather
+than a throttle. Claude and codex say so in a structured field their parsers read; the
+others only in their wording, which :func:`is_usage_limit_text` matches.
 
 Auth-family failures are handled by :mod:`auth_errors`, which has its own recovery surface --
 so they are deliberately NOT classified here. That is enforced rather than left to the tables:
