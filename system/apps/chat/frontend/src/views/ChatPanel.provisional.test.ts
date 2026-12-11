@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type m from "mithril";
+import type { TranscriptScrollEngineConfig } from "./transcript-scroll-engine";
 
 // vi.mock factories are hoisted above module scope, so anything they close over must come from
 // vi.hoisted. Mithril captures requestAnimationFrame at import time, and jsdom has none.
@@ -23,11 +24,13 @@ const mocks = vi.hoisted(() => {
     outgoingAfterOwnTurn: [] as (boolean | undefined)[],
     // Whether the transcript load 404'd, and whether the chat app has sent its chat list yet.
     isConversationNotFound: false,
+    // Whether the latest transcript read said part of the chat's history was deleted.
+    isHistoryMissing: false,
     isTranscriptLoaded: false,
     reportChatOnScreenOnce: vi.fn(),
     isChatListReceived: true,
     // What the panel last made its scroll engine from.
-    engineConfig: null as { getEndOverlayEl?: () => HTMLElement | null } | null,
+    engineConfig: null as TranscriptScrollEngineConfig | null,
     // The ids the account list holds, and the one a new chat would start on.
     accountIds: ["acct-1"] as string[],
     selectedAccountId: "acct-1" as string | null,
@@ -72,6 +75,7 @@ vi.mock("../models/Response", () => ({
   getRenderVersion: () => 0,
   getTotalEventCount: () => 0,
   isConversationNotFound: () => mocks.isConversationNotFound,
+  isHistoryMissing: () => mocks.isHistoryMissing,
   isTranscriptLoaded: () => mocks.isTranscriptLoaded,
   noteLoadedArrivals: mocks.noteLoadedArrivals,
 }));
@@ -86,7 +90,7 @@ vi.mock("../models/StreamingMessage", () => ({
 }));
 vi.mock("../models/ComposerAttachments", () => ({ uploadFilesToComposer: () => undefined }));
 vi.mock("./transcript-scroll-engine", () => ({
-  createTranscriptScrollEngine: (config: { getEndOverlayEl?: () => HTMLElement | null }) => {
+  createTranscriptScrollEngine: (config: TranscriptScrollEngineConfig) => {
     mocks.engineConfig = config;
     return {
       setChat: () => undefined,
@@ -118,6 +122,7 @@ vi.mock("./OutgoingMessageView", async (importOriginal) => ({
 vi.mock("./fast-mode-limit", () => ({ maybeApplyFastModeLimit: () => undefined }));
 vi.mock("./FastModeNotice", () => ({ FastModeNotice: { view: () => null } }));
 
+import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { ChatPanel } from "./ChatPanel";
 import { ChatSuggestions } from "./ChatSuggestions";
@@ -234,6 +239,7 @@ function bubbleListOf(tree: unknown): AnyVnode | undefined {
 describe("ChatPanel over a provisional chat", () => {
   beforeEach(() => {
     mocks.isConversationNotFound = false;
+    mocks.isHistoryMissing = false;
     mocks.isChatListReceived = true;
     mocks.launchChat.mockReset();
     mocks.launchChat.mockImplementation(async () => ({}));
@@ -269,12 +275,33 @@ describe("ChatPanel over a provisional chat", () => {
     expect(bubbleListOf(started)?.attrs).toEqual(bubbleListOf(starting)?.attrs);
   });
 
+  it("says an empty chat whose history was deleted lost its messages, not that it is ready", () => {
+    mocks.chat = chatSnapshotFixture(AGENT_ID);
+    mocks.isHistoryMissing = true;
+
+    const tree = mountPanel()();
+
+    expect(renderedText(tree)).not.toContain("Your chat is ready.");
+    expect(renderedText(tree)).toContain("no longer available");
+    expect(findByClass(tree, "message-list-history-missing")).toBeTruthy();
+  });
+
   it("shows the status row instead of the ready line in an empty chat whose agent is busy", () => {
     mocks.chat = chatSnapshotFixture(AGENT_ID, { active_agent: { activity_state: "COMPACTING" } });
 
     const tree = mountPanel()();
 
     expect(renderedText(tree)).not.toContain("Your chat is ready.");
+    expect(bubbleListOf(tree)?.children).toEqual([expect.objectContaining({ key: "turn-status" })]);
+  });
+
+  it("keeps saying an empty chat's history was deleted while its agent is busy", () => {
+    mocks.chat = chatSnapshotFixture(AGENT_ID, { active_agent: { activity_state: "COMPACTING" } });
+    mocks.isHistoryMissing = true;
+
+    const tree = mountPanel()();
+
+    expect(renderedText(tree)).toContain("no longer available");
     expect(bubbleListOf(tree)?.children).toEqual([expect.objectContaining({ key: "turn-status" })]);
   });
 
@@ -480,6 +507,7 @@ describe("ChatPanel over a transcript that 404'd", () => {
 describe("ChatPanel over a seeded chat", () => {
   beforeEach(() => {
     mocks.isConversationNotFound = false;
+    mocks.isHistoryMissing = false;
     mocks.isChatListReceived = true;
     mocks.fetchEvents.mockClear();
     mocks.loadSnapshotWithStream.mockClear();
@@ -614,5 +642,19 @@ describe("where ChatPanel draws a chat's suggestions", () => {
     expect(mocks.engineConfig?.getEndOverlayEl?.()).toBe(element);
     onElement(null);
     expect(mocks.engineConfig?.getEndOverlayEl?.()).toBeNull();
+  });
+});
+
+describe("ChatPanel's scroll engine", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the transcript's bottom edge through a change in the viewport's height on a touchscreen only", () => {
+    ChatPanel();
+    for (const isTouchscreen of [false, true]) {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouchscreen && query === TOUCH_MEDIA_QUERY }));
+      expect(mocks.engineConfig?.isBottomKeptOnViewportResize?.()).toBe(isTouchscreen);
+    }
   });
 });

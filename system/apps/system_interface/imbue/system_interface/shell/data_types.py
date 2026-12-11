@@ -121,6 +121,7 @@ def app_view(entry: AppInventoryEntry, share_domain: str | None, theming_off: fr
         default_shortcuts=row.default_shortcuts,
         launcher_rank=row.launcher_rank,
         pin=row.pin,
+        window=row.window,
         message_handlers=row.message_handlers,
         is_running=entry.is_running,
         share_url=f"https://{row.label}.{share_domain}/" if share_domain is not None and row.label else None,
@@ -452,6 +453,15 @@ class ClientArrivalOutcome(FrozenModel):
     created_desktop: Desktop | None = Field(description="The desktop seeded for a first-time user, else None")
     replaced_desktop_name: str | None = Field(
         description="The name of the user's earlier desktop when it had been deleted and a fresh one was seeded"
+    )
+
+
+class BrowserArrivalOutcome(FrozenModel):
+    """What a browser's arrival came to: the client it is for the requester, and where that client lands."""
+
+    client_id: ClientId = Field(description="The client the browser is for the requester")
+    landing: ClientArrivalOutcome | None = Field(
+        description="Where the client lands; None while the workspace has no desktop"
     )
 
 

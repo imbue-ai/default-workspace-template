@@ -1,7 +1,7 @@
 import m from "mithril";
 
 import { SHELL_FIRST_RUN_PROVIDER_STEP } from "@imbue/workspace-ui/src/app_contract";
-import { getClientId } from "@imbue/workspace-ui/src/models/ClientIdentity";
+import { getBrowserId } from "@imbue/workspace-ui/src/models/ClientIdentity";
 import { CLOSE_ACTIVE_TAB } from "@minds/embed-contract";
 import {
   DETACHED_WINDOWS,
@@ -27,6 +27,8 @@ import * as api from "./model/api";
 import { isDeepLinkEmpty, parseDeepLink, stripDeepLinkParams } from "./model/deepLinks";
 import type { DeepLink } from "./model/deepLinks";
 import { connectEmbedderToStore, firstRunChrome, immersiveBridge } from "./store/embedderBridge";
+import { settleOwnClient } from "./model/ownClient";
+import type { OwnClient } from "./model/ownClient";
 import { parseSoloMode } from "./model/soloMode";
 import { applyFirstRunProviderStep, isFirstRunProviderStepPending } from "./model/firstRunCover";
 import { isPreviewShell } from "./model/PreviewShell";
@@ -42,8 +44,8 @@ import { reloadInterface } from "./reload";
 import { DesktopStore } from "./store/DesktopStore";
 import { runTourAction } from "./store/tourActions";
 import { ShellSocket } from "./store/socket";
-import { wearTheme } from "@imbue/workspace-ui/src/themes/themeClient";
-import { currentRenderModes, followRenderModes, readThemeMetrics } from "./theme/metrics";
+import { wearTheme, wearWorkspaceColor } from "@imbue/workspace-ui/src/themes/themeClient";
+import { currentRenderModes, followRenderModes, readThemeMetrics, windowViewport } from "./theme/metrics";
 import { afterPageLoad } from "./theme/pageLoad";
 import { App, BACKDROP_AREA_ATTRIBUTE } from "./views/App";
 import { followShownTheme } from "./views/shownTheme";
@@ -102,8 +104,8 @@ const outsideLinks: OutsideLinkOpener = {
   launchInSystemApp: (url) => window.location.assign(url),
 };
 
-function bootstrap(): void {
-  const clientId = getClientId();
+function bootstrap(own: OwnClient): void {
+  const clientId = own.clientId;
   // Read and left in the URL, unlike the deep link: a reload of a pulled-out window's page must come back as it.
   const solo = parseSoloMode(window.location.search);
   const root = document.documentElement;
@@ -117,7 +119,7 @@ function bootstrap(): void {
       if (store === null) {
         store = new DesktopStore({
           clientId,
-          api,
+          api: { ...api, arrive: own.arrive },
           socket: new ShellSocket(clientId),
           metrics,
           modes,
@@ -133,11 +135,13 @@ function bootstrap(): void {
         store.setThemeMetrics(metrics, modes);
       }
     },
+    windowViewport,
   );
   if (store === null) throw new Error("the render modes never reported");
   const desktopStore: DesktopStore = store;
   followShownTheme(desktopStore, {
     wear: (theme, isRemembered) => wearTheme(theme, document, { isRemembered }),
+    wearWorkspaceColor: (revision, isRemembered) => wearWorkspaceColor(revision, document, { isRemembered }),
     // A theme the boot script put on is already worn, and the page's load event is what waits for its stylesheet.
     afterLoad: afterPageLoad,
     takeMetrics: () => {
@@ -198,14 +202,9 @@ function bootstrap(): void {
     if (phase !== "out" && phase !== "in" && phase !== "released") return;
     desktopStore.setTearOut(windowId, phase);
   });
-  // The show-around tour: by itself the first time the agent goes to work on a fresh workspace, for the owner
-  // looking at the whole desktop, resumed the same way after the agent's reply interrupted it, and never while a
-  // page says the workspace's first conversation is still following its script; from the launcher's row any
-  // time. An agent is at work while the avatar's status says so or a page the shell frames does. A card
-  // about a chrome control asks the chrome to ring it; the chat card's Next snaps the avatar's window aside, a
-  // coach card at the avatar brings that window forward, and the tour's end has the onboarding checklist opened
-  // down the left of the desktop by whichever app registered its message. The owner's page also records as
-  // finished a tour that has nothing left to show.
+  // The onboarding checklist and the show-around tour (``model/tour.ts``). What comes up by itself does so only
+  // for the owner looking at the whole desktop, and an agent is at work while the avatar's status says so or a
+  // page the shell frames does.
   const tour = new TourController({
     api: TOUR_API,
     highlightChrome: (anchor) => sendToEmbedder(HIGHLIGHT_CHROME, { anchor }),
@@ -260,4 +259,29 @@ function bootstrap(): void {
   );
 }
 
-window.addEventListener("load", bootstrap);
+/** Nothing of the page is mounted until the shell says which client it is, so an ask it left unanswered is said in
+ *  the page's place; mounting the app replaces it. */
+function showShellUnanswered(): void {
+  const rootElement = document.getElementById("app");
+  if (rootElement === null) return;
+  m.render(
+    rootElement,
+    m(
+      "div",
+      {
+        "data-boot-notice": "",
+        class: "flex h-svh items-center justify-center type-body text-content-subtlest",
+      },
+      "The workspace is not responding right now. Trying again…",
+    ),
+  );
+}
+
+// Asked as the script starts rather than at the load event, so the answer is usually in by the time the page boots.
+const ownClient = settleOwnClient(
+  getBrowserId(),
+  api,
+  (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
+  showShellUnanswered,
+);
+window.addEventListener("load", () => void ownClient.then(bootstrap));

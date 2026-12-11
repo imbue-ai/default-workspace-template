@@ -11,11 +11,12 @@
 
 import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { anchorForEvent, anchorForPoint } from "@imbue/workspace-ui/src/menu-position";
-import type { MenuAlign, MenuAnchor } from "@imbue/workspace-ui/src/menu-position";
+import type { MenuAlign, MenuAnchor, MenuPlacement } from "@imbue/workspace-ui/src/menu-position";
 import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu";
 import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows";
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
@@ -40,6 +41,7 @@ import type {
   AvatarDesign,
   Desktop,
   DesktopShortcut,
+  ShortcutMode,
   WallpaperListing,
 } from "../model/records";
 import { shortcutKey } from "../model/records";
@@ -58,6 +60,7 @@ import {
   activePlacements,
   appByName,
   avatarPinnedEntryOf,
+  avatarPinnedWindow,
   barEntries,
   desktopById,
   draftTargetOf,
@@ -66,6 +69,7 @@ import {
   floatingEntries,
   isEntryFloating,
   pinnedWindowOf,
+  windowSettingsOf,
 } from "../reducers/desktopState";
 import {
   defaultHighlightIndex,
@@ -79,9 +83,13 @@ import { findShortcut } from "../reducers/shortcuts";
 import { PINNED_ENTRY_ATTRIBUTE, SHORTCUT_ATTRIBUTE } from "../gestures/pointerGestures";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { LivePagesLayer, WINDOW_ID_ATTRIBUTE } from "../pages/livePages";
+import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageTourTarget } from "../model/tourCards";
 import { firstRunCoverView } from "./FirstRunCover";
 import type { MountPolicy } from "../pages/livePages";
 import type { DesktopStore } from "../store/DesktopStore";
+import { locateChromeAnchor } from "../store/embedderBridge";
+import { isSameBox } from "../model/tourPlacement";
 import type { TourController } from "../model/tour";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
@@ -89,7 +97,7 @@ import type { BackdropLetterbox } from "./Backdrop";
 import { THEME_DESIGN_PROMPT, THEME_PREVIEW_APP, ThemeChooserDialog } from "./ThemeChooserDialog";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
 import { ResourceGaugeDialog } from "./ResourceGaugeDialog";
-import { ResourceCard } from "./tray/ResourceCard";
+import { resourceCardRows } from "./tray/ResourceCard";
 import { LauncherMenu } from "./LauncherMenu";
 import { GRID_SHARE, gridFor, overviewPresentationOf } from "./Overview";
 import type { OverviewAttrs, OverviewGrid, OverviewTile } from "./Overview";
@@ -100,7 +108,8 @@ import { SNAP_PREVIEW_ATTRIBUTE, applySnapPreviewStyle } from "./SnapPreview";
 import { PhoneLayout, phoneMountPolicy } from "./phone/PhoneLayout";
 import { SoloView } from "./SoloView";
 import { Taskbar } from "./Taskbar";
-import { TourCard } from "./TourCard";
+import { TourCard, TourRing } from "./TourCard";
+import type { ChromeTargets, PageTargets } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
@@ -116,10 +125,10 @@ import {
 } from "./WindowMenu";
 import { windowSizeRow } from "./WindowSizeRow";
 import type { WindowSizeActions } from "./WindowSizeRow";
-import { AgentCard } from "./tray/AgentCard";
+import { agentCardRows } from "./tray/AgentCard";
 import { BubbleLayer } from "./tray/BubbleLayer";
-import { PersonCard } from "./tray/PersonCard";
-import { createTrayCardHover } from "./tray/TrayCard";
+import { personCardRows } from "./tray/PersonCard";
+import { CARD_WIDTH_PX } from "./tray/TrayCard";
 import type { OpenCard } from "./tray/TrayCard";
 import type { ViewingChipAttrs } from "./tray/ViewingChip";
 
@@ -140,7 +149,9 @@ type OpenMenu =
   | { readonly kind: "backdrop"; readonly referenceRows: readonly MenuRow[] }
   /** A desktop thumbnail's menu in the overview. */
   | { readonly kind: "overview-desktop"; readonly desktopId: string; readonly referenceRows: readonly MenuRow[] }
-  | { readonly kind: "element"; readonly rows: readonly MenuRow[] };
+  | { readonly kind: "element"; readonly rows: readonly MenuRow[] }
+  /** A tray entry's card, opened by resting the pointer on the entry (the multiplayer spec, sections 6.3 and 6.4). */
+  | { readonly kind: "tray-card"; readonly card: OpenCard };
 
 /** The scope of a reference to the shell's own chrome: this client and desktop, and the window whose chrome
  *  holds the target, when one does. */
@@ -168,6 +179,13 @@ function withReferenceRows(rows: MenuRow[] | null, referenceRows: readonly MenuR
   if (rows === null || referenceRows.length === 0) return rows;
   return [...rows, { kind: "divider" }, ...referenceRows];
 }
+
+/** What a shortcut does in each mode, as its menu's "Default" submenu lists them. */
+const SHORTCUT_MODE_LABELS: Record<ShortcutMode, string> = {
+  focus: "Open last used",
+  new: "Open new",
+};
+const SHORTCUT_MODES: readonly ShortcutMode[] = ["focus", "new"];
 
 /** Set on the desktop's root while a window is being dragged by its title bar, for as long as the
  *  pointer should hold the closed hand (style.css). Written straight onto the element: the drag
@@ -210,7 +228,7 @@ export interface AppAttrs {
   readonly protocol: string;
 }
 
-/** Whether the secondary chord reads as Cmd+Enter: the browser runs on an Apple platform. */
+/** Whether the browser runs on an Apple platform. */
 function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.platform) || /Mac OS/.test(navigator.userAgent);
 }
@@ -236,6 +254,13 @@ export function App(): m.Component<AppAttrs> {
   let launcherFieldRise = 0;
   let selectedShortcutKey: string | null = null;
   let pages: LivePagesLayer | null = null;
+  /** The last ``shell:tour-target`` a page sent: its window, the control of its a tour card points at, and where the
+   *  page said that control is, in its own viewport (a null box when it shows none). Null before any page has said. */
+  let pageTourTarget: {
+    readonly windowId: string;
+    readonly target: PageTourTarget;
+    readonly box: PageBox | null;
+  } | null = null;
   // The window the last redraw painted as dragged, for one more paint once the gesture is gone.
   let draggedWindowId: string | null = null;
   let backdropArea: HTMLElement | null = null;
@@ -250,22 +275,20 @@ export function App(): m.Component<AppAttrs> {
   let uninstallContextMenu: (() => void) | null = null;
   let store: DesktopStore | null = null;
   let tour: TourController | null = null;
-  // The tray's card: which entry's, and the hover bookkeeping that opens and closes it.
-  const trayCard = createTrayCardHover((card) => {
-    // A person's card reads what they are looking at as it opens (the multiplayer spec, section 6.3).
-    if (card?.kind === "person" && store !== null) void store.refreshClients();
-    // The resource card shows exact figures, which the tray's pushes are too coarse for: it fetches while open.
-    if (card?.kind === "resources") startCardRefresh(() => m.redraw());
-    else stopCardRefresh();
-    m.redraw();
-  });
 
   // The one menu the desktop ever has open. Which menu it is and what it was opened for is
   // ``openMenu``; opening, placing, dismissing and closing are the component's, and its
   // ``onClose`` is what keeps the two from drifting apart.
   const menu = createMenu({
-    placement: "below",
+    // A tray card hangs above the tray it opens from; every other menu hangs below its press.
+    get placement(): MenuPlacement {
+      return openMenu?.kind === "tray-card" ? "above" : "below";
+    },
     role: "menu",
+    // A tray card is a card's width whatever it holds.
+    get width(): number | undefined {
+      return openMenu?.kind === "tray-card" ? CARD_WIDTH_PX : undefined;
+    },
     // A menu of verbs never goes under a card's worth of width. The size menu is not one: its
     // content is a grid of tiles, and a floor wider than the grid would only pad it on one side.
     get minWidth(): number | undefined {
@@ -273,9 +296,11 @@ export function App(): m.Component<AppAttrs> {
     },
     // The size menu hangs off an icon a fraction of its own width, so lining their left edges up
     // would point it at the button's corner; centred, it reads as belonging to the whole button.
+    // A tray card lines its right edge up with its entry's, the tray being at the screen's right.
     // Every other menu is opened from a row or a press, which has a left edge worth aligning to.
     get align(): MenuAlign | undefined {
-      return openMenu?.kind === "size" ? "center" : undefined;
+      if (openMenu?.kind === "size") return "center";
+      return openMenu?.kind === "tray-card" ? "end" : undefined;
     },
     // The marker class each menu is known by. Read off the open menu on every render, so one
     // component can wear every kind's name.
@@ -284,14 +309,36 @@ export function App(): m.Component<AppAttrs> {
     },
     onClose: () => {
       openMenu = null;
+      stopCardRefresh();
     },
   });
+
+  /** Spread onto a tray entry: resting on it opens its card. A person's card reads what they are looking at as it
+   *  opens (the multiplayer spec, section 6.3); the resource card shows exact figures, which the tray's pushes are
+   *  too coarse for, so it fetches while open. */
+  function trayCardTrigger(card: OpenCard): m.Attributes {
+    return menu.hoverTriggerAttrs(() => {
+      openMenu = { kind: "tray-card", card };
+      if (card.kind === "person" && store !== null) void store.refreshClients();
+      if (card.kind === "resources") startCardRefresh(() => m.redraw());
+      else stopCardRefresh();
+    });
+  }
+
+  /** Put the tray's card away, when one is up: a press on its entry acts on the entry instead. */
+  function closeTrayCard(): void {
+    if (openMenu?.kind === "tray-card") menu.close();
+  }
 
   /** Whether what is open shields the windows' pages. A menu that lays a sheet does: the press
    *  that dismisses it must not also land on the page under it. The size menu lays none, by
    *  design, so a shield over the pages would swallow the press that its own dismissal needs. */
   function isShieldingOverlayOpen(): boolean {
-    return (openMenu !== null && openMenu.kind !== "size") || store?.isLauncherOpen() === true;
+    // The size menu and a tray card are opened by the pointer resting on their trigger and lay no sheet.
+    return (
+      (openMenu !== null && openMenu.kind !== "size" && openMenu.kind !== "tray-card") ||
+      store?.isLauncherOpen() === true
+    );
   }
 
   /** Show ``next``'s menu against ``anchor``. A shortcut's menu selects the shortcut on the way:
@@ -409,8 +456,21 @@ export function App(): m.Component<AppAttrs> {
         attrs.tour.showCoachCard(text, place);
       },
       notePagesAgentWorking: attrs.notePagesAgentWorking,
-      notePagesFirstConversationPending: (isPending, isSaidByPage) =>
-        attrs.tour.noteFirstConversationPending(isPending, isSaidByPage),
+      notePagesFirstConversationPending: (isPending, isSaidByPage, isTourAsked) =>
+        attrs.tour.noteFirstConversationPending(isPending, isSaidByPage, isTourAsked),
+      startTour: () => {
+        // As for a coach card: only the desktop layout draws the tour.
+        if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
+        attrs.tour.start();
+      },
+      noteTourTarget: (windowId, target, box) => {
+        const known = pageTourTarget;
+        if (known !== null && known.windowId === windowId && known.target === target && isSameBox(known.box, box)) {
+          return;
+        }
+        pageTourTarget = { windowId, target, box };
+        m.redraw();
+      },
     });
     // Before the first reconcile: under the desktop's policy a phone's first pass would create a page for every
     // window its layout shows, only for the next pass to destroy them.
@@ -668,11 +728,15 @@ export function App(): m.Component<AppAttrs> {
     return [windowSizeRow(actions, () => menu.close())];
   }
 
-  /** Spread onto a window's maximize control: resting on it opens that window's size menu. */
+  /** Spread onto a window's maximize control: resting on it opens that window's size menu. A tap only presses the
+   *  control: the window menu holds the same grid for a touchscreen. */
   function sizeMenuTrigger(windowId: string): m.Attributes {
-    return menu.hoverTriggerAttrs(() => {
-      openMenu = { kind: "size", windowId };
-    });
+    return menu.hoverTriggerAttrs(
+      () => {
+        openMenu = { kind: "size", windowId };
+      },
+      { opensOnTap: false },
+    );
   }
 
   function rowsOfWindowMenu(current: DesktopStore, windowId: string): MenuRow[] | null {
@@ -681,17 +745,21 @@ export function App(): m.Component<AppAttrs> {
     if (window === undefined) return null;
     const app = appByName(state, window.app);
     const isImmersive = current.getImmersive() !== null;
+    // A window whose app declares it cannot maximize is never snapped, maximized, or made fullscreen.
+    const canMaximize = windowSettingsOf(state, windowId).can_maximize;
     return windowMenuRows(app, {
-      size: sizeActionsOf(current, windowId),
+      size: canMaximize ? sizeActionsOf(current, windowId) : null,
       onSized: () => menu.close(),
-      fullscreen: {
-        isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
-        toggleFullscreen: () => current.toggleFullscreen(windowId),
-        isImmersive,
-        immersive: current.getCanImmerse()
-          ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
-          : null,
-      },
+      fullscreen: canMaximize
+        ? {
+            isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
+            toggleFullscreen: () => current.toggleFullscreen(windowId),
+            isImmersive,
+            immersive: current.getCanImmerse()
+              ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
+              : null,
+          }
+        : null,
       share: isAppShareable(app) ? () => openShareSettings(app) : null,
       quit: app !== undefined && current.canStopApp(app) ? () => void current.quitApp(app.name) : null,
       popOut: current.getCanPopOut() ? () => void current.detachWindow(windowId) : null,
@@ -724,7 +792,9 @@ export function App(): m.Component<AppAttrs> {
       bringBack: () => void current.reattachWindow(windowId, null),
       restore: () => current.restoreWindow(windowId),
       minimize: () => current.minimizeWindow(windowId),
-      maximize: () => current.setWindowState(windowId, "MAXIMIZED"),
+      maximize: windowSettingsOf(state, windowId).can_maximize
+        ? () => current.setWindowState(windowId, "MAXIMIZED")
+        : null,
       unmaximize: () => current.toggleMaximized(windowId),
       close: () => void current.closeOrMinimizeWindow(windowId),
       presentation:
@@ -749,22 +819,21 @@ export function App(): m.Component<AppAttrs> {
     const app = appByName(state, shortcut.target.app);
     const launchPath = app === undefined ? null : launchPathOf(app, shortcut.target.launch);
     const recent = app === undefined ? null : mostRecentlyFocusedWindowOfApp(state.layout, desktop, app.name);
-    const otherMode = shortcut.mode === "focus" ? "new" : "focus";
     const rows: MenuRow[] = [
       { kind: "action", key: "open", label: "Open", onSelect: () => void current.runShortcut(shortcut) },
     ];
-    if (shortcut.mode === "focus" && launchPath !== null) {
+    if (app !== undefined && shortcut.mode === "focus" && launchPath !== null) {
       rows.push({
         kind: "action",
         key: "open-new",
-        label: launchPath.label,
+        label: "New window",
         onSelect: () => void current.runLaunch(shortcut.target.app, shortcut.target.launch, "new"),
       });
-    } else if (shortcut.mode === "new" && app !== undefined) {
+    } else if (app !== undefined && shortcut.mode === "new") {
       rows.push({
         kind: "action",
         key: "focus-last",
-        label: `Focus last ${app.display_name}`,
+        label: SHORTCUT_MODE_LABELS.focus,
         isDisabled: recent === null,
         onSelect: () => {
           if (recent !== null) current.raiseWindow(recent.id);
@@ -772,11 +841,22 @@ export function App(): m.Component<AppAttrs> {
       });
     }
     rows.push(
+      { kind: "divider" },
       {
-        kind: "action",
-        key: "change-mode",
-        label: otherMode === "new" ? "Always open a new window" : "Focus the last window instead",
-        onSelect: () => void current.setShortcut(desktop.id, { ...shortcut, mode: otherMode }),
+        kind: "submenu",
+        key: "default-mode",
+        label: "Default",
+        value: SHORTCUT_MODE_LABELS[shortcut.mode],
+        rows: () =>
+          SHORTCUT_MODES.map((mode) => ({
+            kind: "action" as const,
+            key: `default-mode-${mode}`,
+            label: SHORTCUT_MODE_LABELS[mode],
+            trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 16 })) : null,
+            onSelect: () => {
+              if (shortcut.mode !== mode) void current.setShortcut(desktop.id, { ...shortcut, mode });
+            },
+          })),
       },
       { kind: "divider" },
       removeFromDesktopRow(current, shortcut.target.app, shortcut.target.launch),
@@ -917,6 +997,8 @@ export function App(): m.Component<AppAttrs> {
         return withReferenceRows(rowsOfOverviewDesktopMenu(current, open.desktopId), open.referenceRows);
       case "element":
         return [...open.rows];
+      case "tray-card":
+        return trayCardRows(current, open.card, new Date());
     }
   }
 
@@ -958,50 +1040,38 @@ export function App(): m.Component<AppAttrs> {
     return document.querySelector(selector)?.getBoundingClientRect() ?? null;
   }
 
-  function trayCardView(current: DesktopStore, open: OpenCard, now: Date): m.Children {
+  /** The rows of a tray entry's card; null once what it was opened for has gone. An action row closes the menu
+   *  on its own after it runs. */
+  function trayCardRows(current: DesktopStore, open: OpenCard, now: Date): MenuRow[] | null {
     const state = current.getState();
-    const frame = { anchor: trayCard.anchor(), onEnter: trayCard.enterCard, onLeave: trayCard.leaveCard };
     if (open.kind === "agent") {
-      return m(AgentCard, {
-        ...frame,
+      return agentCardRows({
         avatar: state.avatar,
         workspaceName: state.workspaceName,
         workingOn: workingOn(),
         needsYou: needsYou(),
-        onChangeAvatar: () => {
-          trayCard.close();
-          openAvatarChooser(current);
-        },
-        onFloat: () => {
-          trayCard.close();
-          floatAvatar(current);
-        },
-        onOpenChat: (chatId) => {
-          trayCard.close();
-          void current.showChat(chatId);
-        },
+        onChangeAvatar: () => openAvatarChooser(current),
+        onFloat: () => floatAvatar(current),
+        onOpenChat: (chatId) => void current.showChat(chatId),
       });
     }
     if (open.kind === "resources") {
       const view = currentResourceGauge();
       if (view === null) return null;
-      return m(ResourceCard, {
-        ...frame,
+      return resourceCardRows({
         view,
         isStale: isResourceGaugeStale(now.getTime()),
         now,
         canChangeSettings: isViewerOwner(),
         onOpen: (resource) => openSystemMonitorOn(current, resource),
         onOpenSettings: () => {
-          trayCard.close();
           isResourceGaugeDialogOpen = true;
         },
       });
     }
     const entry = rosterEntry(open.key);
     if (entry === null) return null;
-    return m(PersonCard, {
-      ...frame,
+    return personCardRows({
       entry,
       isOwn: entry.key === getOwnParticipant(),
       now,
@@ -1009,14 +1079,8 @@ export function App(): m.Component<AppAttrs> {
       desktops: state.desktops,
       apps: state.apps,
       activeDesktopId: state.activeDesktopId,
-      onOpenDesktop: (desktopId) => {
-        trayCard.close();
-        void current.switchDesktop(desktopId);
-      },
-      onNewDesktop: () => {
-        trayCard.close();
-        void current.createNextDesktop();
-      },
+      onOpenDesktop: (desktopId) => void current.switchDesktop(desktopId),
+      onNewDesktop: () => void current.createNextDesktop(),
     });
   }
 
@@ -1097,7 +1161,7 @@ export function App(): m.Component<AppAttrs> {
     return {
       desktop: viewed,
       owner,
-      color: owner?.color ?? "var(--c-text-faint)",
+      color: owner?.color ?? "var(--color-content-subtlest)",
       onStopViewing: () => void current.stopViewing(),
     };
   }
@@ -1193,7 +1257,7 @@ export function App(): m.Component<AppAttrs> {
   }
 
   function openSystemMonitorOn(current: DesktopStore, resource: GaugeResource): void {
-    trayCard.close();
+    closeTrayCard();
     void current.showAppPage(SYSTEM_MONITOR_APP_NAME, systemMonitorPathOf(resource), SYSTEM_MONITOR_PAGES);
   }
 
@@ -1272,11 +1336,22 @@ export function App(): m.Component<AppAttrs> {
     return defaultHighlightIndex(rows);
   }
 
-  /** Run a row (plan section 4.3): the menu closes and the field is cleared first, whatever the row does. */
+  /** Run a row (plan section 4.3): the menu closes and the field is cleared first, whatever the row does, but for
+   *  a free-text row, whose text stays in the field until the shell has taken it. No row runs while one is on its
+   *  way: the field holds its text. */
   function runLauncherRow(current: DesktopStore, row: LauncherRow): void {
+    if (current.isLauncherSending()) return;
     closeLauncher();
-    launcherQuery = "";
     launcherHighlight = null;
+    if (row.kind === "text") {
+      void current.sendLauncherText(row.app.name, row.launchPath.id, row.text).then((isSent) => {
+        if (!isSent) return;
+        launcherQuery = "";
+        m.redraw();
+      });
+      return;
+    }
+    launcherQuery = "";
     switch (row.kind) {
       case "launch":
         void current.runLaunchRow(row.app.name, row.launchPath.id);
@@ -1288,23 +1363,43 @@ export function App(): m.Component<AppAttrs> {
           current.restoreWindow(row.window.id);
         }
         return;
-      case "text":
-        void current.runFreeText(row.app.name, row.launchPath.id, row.text);
-        return;
       case "tour":
         tour?.start();
         return;
     }
   }
 
-  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown. */
+  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown,
+   *  and the ring around the control of the agent's chat a card points at. */
   function tourCardView(current: DesktopStore, shownTour: TourController): m.Children {
     if (shownTour.getState().phase === "idle") return null;
-    return m(TourCard, {
-      tour: shownTour,
-      avatarDesign: current.getState().avatar.design,
-      openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
-    });
+    const avatarWindowId = avatarPinnedWindow(current.getState())?.id ?? null;
+    const pageTargets: PageTargets = {
+      boxOf: (target) => {
+        const known = pageTourTarget;
+        if (pages === null || known === null || known.box === null) return null;
+        if (known.windowId !== avatarWindowId || known.target !== target) return null;
+        return pages.pageBoxOnScreen(known.windowId, known.box);
+      },
+      locate: (target) => {
+        if (avatarWindowId !== null) pages?.locateTourTarget(avatarWindowId, target);
+      },
+    };
+    const chrome: ChromeTargets = {
+      boxOf: (anchor) => current.getChromeAnchorBox(anchor),
+      locate: (anchor) => locateChromeAnchor(current, anchor),
+      isMac: isApplePlatform(),
+    };
+    return [
+      m(TourRing, { tour: shownTour, avatarWindowId, pageTargets }),
+      m(TourCard, {
+        tour: shownTour,
+        avatarWindowId,
+        pageTargets,
+        chrome,
+        openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
+      }),
+    ];
   }
 
   function runHighlightedRow(current: DesktopStore): void {
@@ -1433,7 +1528,6 @@ export function App(): m.Component<AppAttrs> {
       resizeObserver?.disconnect();
       pages?.stop();
       if (travelFrame !== null) cancelAnimationFrame(travelFrame);
-      trayCard.dispose();
       stopCardRefresh();
     },
     view(vnode) {
@@ -1444,7 +1538,7 @@ export function App(): m.Component<AppAttrs> {
       const soloWindowId = current.getSoloWindowId();
       if (soloWindowId !== null) {
         // A pulled-out window's own desktop window: that one window edge to edge, and the banners above it.
-        return m("div", { class: "app-layout flex h-dvh flex-col overflow-clip bg-page" }, [
+        return m("div", { class: "app-layout flex h-svh flex-col overflow-clip bg-surface" }, [
           m(UpdateStalenessBanner),
           m(UpdateNoticeBanner, { store: current }),
           m(SoloView, {
@@ -1486,24 +1580,21 @@ export function App(): m.Component<AppAttrs> {
       const roster = getRoster();
       const now = new Date();
       const pinnedChat = avatarPinnedEntryOf(state);
-      const openCard = trayCard.current();
+
       const viewed = current.viewedDesktop();
       const viewing = viewingChipAttrs(current, viewed);
       overviewTiling = desktop !== null && current.isOverviewOpen() ? overviewTilingOf(current) : null;
-      // The wallpaper is painted here rather than on the backdrop so it spans the whole viewport:
-      // the taskbar's translucent surface then has the desktop behind it to blur, and the backdrop
-      // stays the viewport less the taskbar height that the geometry rules measure.
+      // The wallpaper is the backdrop area's, the desktop above the taskbar, so the default's wordmark sits on the
+      // desktop's bottom edge rather than under the bar; the layout behind the bar wears the backdrop colour.
       const wallpaperStyle =
         desktop?.wallpaper == null ? {} : { backgroundImage: wallpaperBackgroundImage(desktop.wallpaper) };
       return m(
         "div",
         {
           ...partAttrs("desktop"),
-          class:
-            "app-layout relative flex h-dvh flex-col overflow-clip bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)",
+          class: "app-layout relative flex h-svh flex-col overflow-clip bg-(--desk-backdrop)",
           // A fullscreen window paints over the taskbar's band, which the backdrop otherwise clips (style.css).
           [FULLSCREEN_WINDOW_ATTRIBUTE]: current.isFullscreenShown() ? "" : undefined,
-          style: wallpaperStyle,
           "data-viewing": viewed === null ? undefined : viewed.id,
         },
         [
@@ -1514,7 +1605,10 @@ export function App(): m.Component<AppAttrs> {
             {
               [BACKDROP_AREA_ATTRIBUTE]: "",
               // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
-              class: "backdrop-area relative min-h-0 flex-1 overflow-clip",
+              class:
+                "backdrop-area relative min-h-0 flex-1 overflow-clip bg-cover bg-center " +
+                "bg-(image:--desk-default-wallpaper)",
+              style: wallpaperStyle,
               oncreate: (created: m.VnodeDOM) => {
                 backdropArea = created.dom as HTMLElement;
                 observeBackdropSize(current, backdropArea);
@@ -1529,7 +1623,7 @@ export function App(): m.Component<AppAttrs> {
               desktop === null
                 ? m(
                     "div",
-                    { class: "flex h-full items-center justify-center text-(length:--font-size-row) text-faint" },
+                    { class: "flex h-full items-center justify-center type-body text-content-subtlest" },
                     state.isDesktopsLoaded ? "No desktop yet." : "Loading…",
                   )
                 : m(Backdrop, {
@@ -1597,6 +1691,7 @@ export function App(): m.Component<AppAttrs> {
             launcher: {
               query: launcherQuery,
               isOpen: isLauncherOpen,
+              isSending: current.isLauncherSending(),
               onOpen: () => current.openLauncher(),
               onClose: closeLauncher,
               onQuery: (query) => {
@@ -1637,20 +1732,18 @@ export function App(): m.Component<AppAttrs> {
               isAgentAttending: pinnedChat !== null && pinnedChat.isFocused && !pinnedChat.isMinimized,
               isAvatarFloating: pinnedChat !== null && isEntryFloating(pinnedChat),
               onPersonClick: (entry) => {
-                trayCard.close();
+                closeTrayCard();
                 void current.mentionPerson(entry.handle);
               },
               onAgentClick: () => {
-                trayCard.close();
+                closeTrayCard();
                 void current.openAgentChat();
               },
               onAgentContextMenu: (x, y) => {
-                trayCard.close();
                 openMenuAt({ kind: "element", rows: trayAgentMenuRows(current) }, anchorForPoint(x, y));
               },
-              onPersonHoverStart: (entry, element) => trayCard.enterEntry({ kind: "person", key: entry.key }, element),
-              onAgentHoverStart: (element) => trayCard.enterEntry({ kind: "agent" }, element),
-              onHoverEnd: trayCard.leaveEntry,
+              personCardTrigger: (entry) => trayCardTrigger({ kind: "person", key: entry.key }),
+              agentCardTrigger: trayCardTrigger({ kind: "agent" }),
               resourceGauge: {
                 view: currentResourceGauge(),
                 isStale: isResourceGaugeStale(now.getTime()),
@@ -1658,11 +1751,9 @@ export function App(): m.Component<AppAttrs> {
                 onContextMenu: (x, y) => {
                   const rows = resourceGaugeSettingsRows("resource-gauge-settings", "Resource gauge settings...");
                   if (rows.length === 0) return;
-                  trayCard.close();
                   openMenuAt({ kind: "element", rows }, anchorForPoint(x, y));
                 },
-                onHoverStart: (element) => trayCard.enterEntry({ kind: "resources" }, element),
-                onHoverEnd: trayCard.leaveEntry,
+                cardTrigger: trayCardTrigger({ kind: "resources" }),
               },
             },
             onEntryClick,
@@ -1675,7 +1766,7 @@ export function App(): m.Component<AppAttrs> {
             onOpen: (speaker) => current.openBubble(speaker),
             onDismiss: (speaker) => current.dismissBubble(speaker),
           }),
-          openCard === null ? null : trayCardView(current, openCard, now),
+
           m(Toasts, {
             toasts: current.toasts.current(),
             placementClass: "fixed bottom-[calc(var(--desk-taskbar-height)+var(--desk-toast-gap))]",
@@ -1695,7 +1786,7 @@ export function App(): m.Component<AppAttrs> {
             ? null
             : m("div", {
                 "data-viewing-outline": viewed.id,
-                class: "pointer-events-none absolute inset-0 z-(--z-sticky) border-(length:--desk-viewing-outline)",
+                class: "pointer-events-none absolute inset-0 z-floating border-(length:--desk-viewing-outline)",
                 style: { borderColor: viewing.color },
               }),
         ],

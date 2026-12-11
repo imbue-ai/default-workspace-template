@@ -34,12 +34,14 @@ format. In brief:
 - A **placement** is where one client keeps one window: its frame in fractions
   of the backdrop, whether it is snapped, maximized, or fullscreen, whether it is
   minimized, whether it is pulled out into a desktop window of the Imbue Studio app's
-  own; the order is the stack. A **client** is one browser context,
-  identified by a stored id, with an active desktop. Truth is shared,
+  own; the order is the stack. A **client** is one person's view of the
+  workspace in one browser, with an active desktop. Truth is shared,
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
-  when it has none) or `new` mode (always open one).
+  when it has none) or `new` mode (always open one). The shortcut of an app
+  that is internal at the moment (a UI sketch's app while its frame is up) is
+  not drawn, and is drawn again once the app is an ordinary one.
 - Titles come from the pages, icons and launch paths from the manifests, and
   liveness from supervisord. The shell stores no status and no recency of its
   own.
@@ -70,8 +72,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   windows (`/api/desktops/<id>/windows`, `.../windows/<window>/close|location`),
   placements (`/api/placements/<desktop>`), wallpapers (`/api/wallpapers`,
   `/wallpapers/<kind>/<name>`), the per-app Stop, Start, and Quit
-  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, and the arrival
-  `/api/clients/<client>/arrive` a page posts first), client activity
+  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, the arrival
+  `/api/browsers/<browser>/arrive` a page posts first, and
+  `/api/browsers/<browser>/client`, which a page whose arrival failed asks
+  which client it is), client activity
   (`/api/client-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
@@ -114,7 +118,11 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   handed at create (`initial_data`, read from `workspace_initial_data`); a
   client calls a route only for an operation named there. The
   rest are who the workspace is shared with and which of its apps can be
-  shared (`sharing`, `sharing/grants`), the profile snapshot and the user's
+  shared (`sharing`, `sharing/grants`; the read names a `grants_revision`, and
+  a save that names the one it was built on as `expected_revision` is refused
+  with `409 GRANTS_MOVED` and the grants as they now stand when another writer
+  has changed them since, so that one client's save cannot undo another's),
+  the profile snapshot and the user's
   timezone (`profile`, `timezone`), the backups (`backups`, which answers where
   they go, how the workspace's own setup of them stands, how the backup runs
   stand and how often they run;
@@ -141,7 +149,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `workspace_backups`, `workspace_update_control`). The suggestion switches are the settings of
   whichever registered app names a `suggestion_settings_path`, and the shell
   passes a read and a write there over loopback
-  (`shell/suggestion_settings.py`), naming no app. A message for a chat is
+  (`shell/suggestion_settings.py`), naming no app. Whether the workspace's
+  agents load their provider accounts' cloud connections (`cloud-connections`,
+  for the owner alone) is passed the same way to whichever registered app
+  names a `cloud_connections_path` (`shell/cloud_connections.py`). A message for a chat is
   passed the same way to whichever registered app names a `chat_message_path`
   (`shell/chat_messages.py`), with the identity the request arrived under, and
   what that app answers is passed back under its status. A preview shell names
@@ -158,52 +169,109 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   (`/api/roster`): who is connected right now, with their identity and
   profile, and everyone who may be here (see "Who is here").
 - The show-around tour's record (`GET` and `POST /api/tour`, `{"is_seen",
-  "resume_index", "is_finished"}`): whether the tour of the desktop
-  (`frontend/src/model/tourCards.ts`) has run in this workspace, the card it
-  resumes at, and whether it has nothing left to show. A tour that waits to
-  resume is not finished. A record written with `is_finished` true also sets
-  the `tour_finished` marker (see the state paragraph below), which outlives
-  a later record that asks for the tour again. A new workspace (one the bootstrap marked with `offer_tour` on its
-  first boot) runs it by itself the first time its agent goes to work (so the
-  owner learns the product while waiting for a reply; the page's
-  `tour_start_ms` query parameter makes it wait for a task that is taking a
-  while instead); the agent answering interrupts it, and the next time the
-  agent works it resumes from the card that would have come next. An agent
-  is at work while the avatar's status says so or a page the shell frames
-  does (`frontend/src/model/agentWorking.ts`): the status follows mngr's
-  agent events, which are prompt only for an agent that reports its activity
-  there, and a page says `shell:agent-working {isWorking}` when an agent
-  starts or stops working in what it shows. The shell keeps each page's last
-  word, and drops it when the page's frame loads again or its window goes;
-  a message with no boolean is dropped. The tour neither begins nor resumes
-  by itself while a page says the workspace's first conversation is still
-  following its script (`shell:first-conversation-step {isPending}`, kept and
-  dropped per page the same way): when a page says that conversation is over
-  the tour begins right then if an agent is already at work, and with the
-  next work otherwise, while a word dropped with its page only stops holding
-  it. The
-  launcher's "Show me around" row runs it again from the first card any time.
-  A card about a control of the Imbue Studio chrome asks the chrome to ring it
-  (`minds:highlight-chrome`); the chat card's Next snaps the pinned chat to the
-  right half of the desktop, revealing the shortcuts. The page records the
-  tour as finished when Done on the last card or Exit walkthrough is pressed,
-  and the owner's page does so for a record that reads seen with nothing to
-  resume, when it is a page the tour could begin on (the desktop layout, not a
-  pulled-out window). The last card tells the user to click the entries of
-  the onboarding checklist. As that card shows, and when Exit walkthrough is
-  pressed on a card before it, the page relays `onboarding:show-checklist` to
-  whichever app registered it and puts the window that opens down the left of
-  the desktop (30% of its width, 85% of its height), in front, with no other
-  window moved (`frontend/src/store/tourActions.ts`, and the store's
-  `showRegisteredPageAt`); the shell holds the message's type, never an app's
-  name, nothing happens when no app registered it, and a relay that fails is
-  logged to the console with no notice.
+  "resume_card_id", "is_finished", "is_checklist_offered"}`): whether the tour
+  of the desktop (`frontend/src/model/tourCards.ts`) has run in this
+  workspace, the id of the card it resumes at, whether it has nothing left to
+  show, and whether the shell has put the onboarding checklist on screen by
+  itself. A tour that waits to resume is not finished. A record written with
+  `is_finished` true also sets the `tour_finished` marker (see the state
+  paragraph below), which outlives a later record that asks for the tour
+  again. The first time the agent of a new workspace (one the bootstrap
+  marked with `offer_tour` on its first boot) goes to work, the page has the
+  onboarding checklist put on screen, once per workspace (so the owner has
+  something to try while waiting for a reply; the page's `tour_start_ms`
+  query parameter makes it wait for a task that is taking a while instead).
+  The tour begins by itself in the checklist's place only when the
+  workspace's first conversation ended asking to see what Studio can do and
+  the tour has never run; the agent answering interrupts it, and the next
+  time the agent works it resumes from the card that would have come next.
+  An agent is at work while the avatar's status says so or a page the shell
+  frames does (`frontend/src/model/agentWorking.ts`): the status follows
+  mngr's agent events, which are prompt only for an agent that reports its
+  activity there, and a page says `shell:agent-working {isWorking}` when an
+  agent starts or stops working in what it shows. The shell keeps each page's
+  last word, and drops it when the page's frame loads again or its window
+  goes; a message with no boolean is dropped. Neither the checklist nor the
+  tour comes up by itself while a page says the workspace's first
+  conversation is still following its script
+  (`shell:first-conversation-step {isPending, isTourAsked}`, kept and dropped
+  per page the same way), nor before any page has said anything of it since
+  the shell's page loaded, for up to 10 seconds
+  (`FIRST_CONVERSATION_WORD_WAIT_MS`): the shell hears that an agent works
+  sooner than its chat page can say that conversation is under way, and a
+  shell with no chat window on screen is never told. When a page says that
+  conversation is over, or the wait ends with no page having spoken, the
+  shell acts right then if an agent is already at work, and with the next
+  work otherwise, while a word dropped with its page only stops holding it.
+  The launcher's "Show me around" row, and a page's `shell:start-tour` (the
+  checklist's "Take a quick tour"), run the tour from the first card any time
+  on the desktop layout; a page's request is ignored in the phone layout and
+  in a pulled-out window. Each card points an arrow at what it is about. A
+  card the avatar says stands beside the avatar, as a speech bubble. A card
+  about a control of the Imbue Studio chrome asks the chrome to ring it
+  (`minds:highlight-chrome`) and stands under it, its arrow at where the
+  chrome says the control is (`minds:locate-chrome-anchor`, answered with
+  `minds:chrome-anchor-box`; the shell asks about every control as the
+  tour's box comes up and every 400 ms while it is up). A chrome that does
+  not say, or has not said yet, gets the places of its title bar on a Mac,
+  moved left by its own window buttons elsewhere (`guessChromeControl` in
+  `frontend/src/model/tourPlacement.ts`); the workspace switcher, which
+  follows the account's name, then gets the top-left corner and no arrow, as
+  does a control the chrome says it does not show. A card about a
+  control in the agent's chat (the model under the composer, the composer's
+  "+") has the shell put the window the avatar stands for on screen, in
+  front, as it shows, and ask that window's page where the control is
+  (`shell:locate-tour-target`, which the app contract answers with
+  `shell:tour-target`) as it shows and every 400 ms while it is up. The card
+  points at the control and rings it. Until the page says where the control
+  is, and while the window is behind the windows in front of it, the card
+  stands beside the window, or over its right edge when the window leaves no
+  room, and rings the window; with the window not drawn on the desktop
+  (minimized, or pulled out), the avatar says the card and nothing is ringed.
+  The page records the tour as finished as its last card shows and when Exit
+  is pressed, and the owner's page does so for a record that reads seen with
+  nothing to resume, when it is a page the tour could begin on (the desktop
+  layout, not a pulled-out window). As the last card shows, and when
+  Exit is pressed on a card before it, the page writes the record and
+  then relays `onboarding:show-checklist` to whichever app registered it, so
+  the checklist reads its tour item done. The page places nothing itself: the
+  shell puts the window the relay shows on screen as it does any it opens or
+  raises for this client, a new one in front where the checklist's manifest
+  says its windows first open (the desktop's bottom-left corner), and one
+  already open raised where this client has it
+  (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
+  The last card and the exit badge stand above the launcher field, their
+  arrow at it, which puts them over the checklist window while they are up.
+  The shell holds the message's type, never an app's name, nothing happens
+  when no app registered it, and a relay that fails is logged to the console
+  with no notice.
+- A window's height drawn to its page's
+  (`shell:content-height {height, width}`, the page's content height in CSS
+  pixels and the width it measured it at, which a page sends with the
+  contract's `reportContentHeight`): a window whose app declares
+  `fits_content_height = true` is drawn, while normal, so its content area is
+  that tall, keeping its bottom edge and clamped between the minimum height its
+  title bar allows and the desktop's (`renderedRect`, which a window is drawn by
+  on the desktop and as an overview tile, and sized by when pulled out; a
+  desktop's thumbnail sketches each window's stored frame). Nothing is saved:
+  the store keeps each page's last size until its window closes
+  (`noteContentHeight`) and the chrome height the page layer measures after each
+  redraw (`noteWindowChromeHeight`), and leaves the stored frame as the person
+  or an op left it, so each window of a client, and a viewer, draws the page at
+  its own size. A resize that changes the window's height or un-snaps it (from
+  the height it was drawn at), or a size picked from the size menu
+  (`setWindowFrame`), is the person's own height, drawn as the frame has it,
+  until the page says a new height at the width it said the last one at (its
+  content changed; a new height at a new width is the same content rewrapped).
+  The store holds that height in memory (`heightsSetByHand`), so a reload draws
+  the window at its page's height again. A page in any other window, or a
+  message whose height or width is not a positive number, changes nothing.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue
-  Studio chrome it names (`chromeAnchor`: at the left end of the title bar
-  for the workspace's name, at the right end for every other control), which
-  the chrome rings until the card goes, or popping out of the agent's avatar (`target: "avatar"`), whose
+  Studio chrome it names (`chromeAnchor`), placed as a tour card about that
+  control is, which the chrome rings until the card goes, or said by the
+  agent's avatar (`target: "avatar"`), beside it with its arrow at it, whose
   window the shell first brings forward. It is drawn in the tour's box: while
   the tour shows nothing, in place of a coach card that is up, and in place of
   the tour's last card or its exit badge, which it closes as that card's own
@@ -219,7 +287,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `themes_changed`, `keybindings_changed`, and `layout_op` (contracts section
   6); it accepts each client's `client_state` report.
 
-Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, where it resumes, and whether it is finished), `offer_tour` (the bootstrap's mark on a new workspace, without which the tour never starts by itself),
+Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, where it resumes, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself),
 `desktop_themes.json` (the workspace's default theme and each desktop's own),
 `default_shortcuts_offered.json` (the default shortcuts the shell has
 offered), `placements/<desktop>/<client>.json`,
@@ -278,17 +346,17 @@ shell only writes them; what reads them is each reader's own business.
   stays removed. The same pass drops the shortcuts of an app no registry row
   names (an app a release retired, whose row the update removed), and takes
   those shortcuts off the record so they are offered again if it comes back.
-  A client record holds the client's active desktop, when it was last seen,
-  and the user it last arrived as;
+  A client is one person's view in one browser: its record holds its active
+  desktop, when it was last seen, and whose it is;
   clients unseen for a while are pruned with their placement files.
   `users.json` holds the desktop made for each visiting user (see "Who is
   here").
 - **The pure editor** (`shell/desktop_document.py`): every verb (open, close,
   focus, minimize, restore, maximize, snap, place, detach, reattach, the
   shortcut edits) and
-  every geometry rule (cascade, fit, snap zones, un-snap, the grid, nearest
-  free cell, reading order, shortcut placement) as pure functions over the
-  records. The rules the frontend also applies pass the shared vectors in
+  every geometry rule (cascade, open frame, fit, snap zones, un-snap, the grid,
+  nearest free cell, reading order, shortcut placement) as pure functions over
+  the records. The rules the frontend also applies pass the shared vectors in
   `docs/system/blueprint/desktop-interface/geometry_vectors.json`. Whose a
   desktop is, and the reorder that moves only the requester's own, are the
   pure functions of `shell/ownership.py`, which the editor stays apart from.
@@ -555,7 +623,8 @@ and an answer under the current version is cached by the page for good (one
 under an older version, or none, is the same bytes uncached).
 
 The same header decides where a page lands. A shell page posts its arrival
-(`POST /api/clients/<client_id>/arrive`) before it reads the inventory
+(`POST /api/browsers/<browser_id>/arrive`, which also answers which client the
+page is: one per person in a browser) before it reads the inventory
 (`GET /api/inventory`: the desktops, the apps, and the clients in one answer,
 so the seeded desktop is in it). The
 owner, and any request without a user id, land on the client's recorded
@@ -566,8 +635,8 @@ display name, else the email's local part, else `Guest`, made unique; the
 profile is resolved before the arrival takes the state lock), seeded from the
 first desktop: its shortcuts, its wallpaper, and a new window at the path of
 each window open there. It is remembered in `users.json`, every later client
-of that user lands on it, a returning client keeps the desktop it was on (when
-it last arrived as that same user), and if it has been deleted, or the
+of that user lands on it, a returning client keeps the desktop it was on, and
+if it has been deleted, or the
 desktop under its id is no longer theirs (a desktop the owner makes later can
 take a deleted one's id), the next arrival seeds another and says so. Every
 desktop stays shared and reachable from everyone's launcher; there is no
@@ -585,14 +654,25 @@ be viewed and deleted.
 The backdrop shows the active desktop's shortcuts and windows; each window is an
 iframe of an app page under a title bar with the window menu, Refresh, and "Chat
 about this app" on the left while it is focused, the page's title centred, and
-the window controls on the right. The taskbar shows the launcher field, the
-overview button, one entry per window of the active desktop, and the tray. A
-pinned window's entry is a plain entry like any other window's, except that its
-Close closes the window for this client alone (minimized, and the entry out of
-this client's bar until something shows the window again); the entry's context
-menu moves the app's creature -- the workspace's avatar, docked in the tray by
-default -- between the tray and a spot floating above the windows, and opens the
-avatar chooser. Shortcuts are added, moved, and removed on the backdrop.
+the window controls on the right. An app's manifest may change that with its
+`[window]` table, each setting on its own: `title_bar = "compact"` gives a small
+panel's bar, its icon and title at the left, then the window controls, no window
+menu or Refresh, and under the standard theme no rule under the bar, and lets
+the window shrink below the usual minimum size; `can_maximize = false` leaves
+out the maximize control, and any way to maximize, snap, or go fullscreen;
+`fits_content_height = true` lets the page set the window's height; and
+`opens_at`, `open_width` and `open_height` say where (along the cascade, or in
+the backdrop's bottom-left corner) and at what size in pixels a window first
+opens for a client that has not placed it (`open_frame` in
+`shell/desktop_document.py`). The onboarding checklist declares them all.
+The taskbar shows the launcher field, the overview button, one entry per window
+of the active desktop, and the tray. A pinned window's entry is a plain entry
+like any other window's, except that its Close closes the window for this client
+alone (minimized, and the entry out of this client's bar until something shows
+the window again); the entry's context menu moves the app's creature -- the
+workspace's avatar, docked in the tray by default -- between the tray and a spot
+floating above the windows, and opens the avatar chooser. Shortcuts are added,
+moved, and removed on the backdrop.
 
 **Desktops** (the multiplayer spec, section 8; `frontend/src/views/Overview.ts`,
 `model/Ownership.ts`). The overview button (four squares, "Manage Desktops")
@@ -663,23 +743,26 @@ viewer's. The phone layout offers no overview.
 **App chat** (the multiplayer spec, section 9; `frontend/src/views/TitleBar.ts`,
 `store/DesktopStore.ts` `openAppChat`). Every window of an app that is not
 internal carries "Chat about this app" (a speech balloon) in its focused title
-bar, the chat app's windows included. It runs the first launch path of the
-machine that declares `app_params` (the chat app's `app-chat`, which names the
-window's app and its display name in the params the path declares) through the
-launch route's `show` target: the shell shows the answered page as the `show` op
-would (a window already at the path raised, else the pinned window pointed at
-it, else a window opened) and lays the two windows out for this client, the chat
-snapped to the half of the backdrop its frame's centre was already on (the right
-when it is minimized or was never placed) and the app's window to the other, the
-chat on top; the pinned window's own balloon, whose show navigates that very
-window, lays nothing out, and neither does a show whose window, or the window
-beside it, is pulled out into a window of the chrome's own. The chat app answers
-the chat about the app: the one labelled `app_chat` with the app's name (so a
-renamed app keeps its chat), else the one titled "<App display name> Chat", made
-with both on the default provider when there is none (so the chat app's own
-windows open "Chat Chat"), with a pending intake whose `hint` the chat root puts
-on the composer as its placeholder, "How do you want to change <App>?", and
-focuses. The shell names no app in any of this.
+bar, the chat app's windows included, except under the compact title bar, which
+draws none. It runs the first launch path of the machine that declares
+`app_params` (the chat app's `app-chat`, which names the window's app and its
+display name in the params the path declares) through the launch route's `show`
+target: the shell shows the answered page as the `show` op would (a window
+already at the path raised, else the pinned window pointed at it, else a window
+opened) and lays the two windows out for this client, the chat snapped to the
+half of the backdrop its frame's centre was already on (the right when it is
+minimized or was never placed) and the app's window to the other, the chat on
+top (a window whose app declares `can_maximize = false` keeps its frame and
+state, and the other still takes its half); the pinned window's own balloon,
+whose show navigates that very window, lays nothing out, and neither does a show
+whose window, or the window beside it, is pulled out into a window of the
+chrome's own. The chat app answers the chat about the app: the one labelled
+`app_chat` with the app's name (so a renamed app keeps its chat), else the one
+titled "<App display name> Chat", made with both on the default provider when
+there is none (so the chat app's own windows open "Chat Chat"), with a pending
+intake whose `hint` the chat root puts on the composer as its placeholder, "How
+do you want to change <App>?", and focuses. The shell names no app in any of
+this.
 
 **The tray** (the multiplayer spec, section 6; `frontend/src/views/SystemTray.ts`
 and `views/tray/`) is where the people and the agent live: the share button (a
@@ -755,7 +838,14 @@ the page rather than opening a new one (this client's view alone when the
 window is independent), and a text whose encoded GET path would pass the
 window path bound is disabled with its reason. One row is always
 highlighted; the arrows move it, hovering moves it, Enter or a click runs it,
-and a run closes the menu and clears the field. A framed page starts a chat
+and a run closes the menu and clears the field. A free-text row's text stays
+in the field, read-only beside a spinner, until the shell has taken it: a
+launch that failed before any app took it (no answer, a gateway's bare `502`,
+`503` or `504`, or the shell's `502` for an app that refused the connection,
+could not be woken, or answered `503`) is asked again for up to a minute, as a
+workspace that was just started draws its desktop before every app is ready,
+and after any other failure, or that minute, the toast says why and the text
+is still there to send again. A framed page starts a chat
 without naming the chat app through `shell:start-with-text`, which the shell
 answers by running the primary free-text row (the Getting Started app's
 intents and templates use it), and drafts a text into the chat on screen
@@ -763,8 +853,12 @@ through `shell:draft-text`, which the shell answers by running the pinned
 app's launch path with a `draft_param` into the pinned window, as the avatar
 dialog's "Design your own..." does (the element context menu's "Explain..."
 uses it). The shell names no app in any of this. A
-fresh install lands on its `Home` desktop with the Getting Started window
-open, placed there once by that app for the first client that connects.
+fresh install lands on its `Home` desktop with the welcome chat in the chat's
+pinned window, which a client that has never placed it first sees centred over
+most of the backdrop, and no larger than 1400 by 1000 pixels on a large one
+(`pinned_window_frame` in `shell/desktop_document.py`, from the backdrop size
+the client last reported). Getting Started opens at the cascade, as the window
+of any app that declares no open frame does.
 
 A refused operation (an open, a close, a shortcut move) says so in a toast at
 the foot of the screen (the shared toasts of `system/libs/workspace_ui`) rather
@@ -784,6 +878,14 @@ first desktop, placed minimized for itself alone, and it follows the `show`,
 `open`, and `focus` ops an agent aims at it. Only the shown window's page and
 the pinned chat window's are mounted (`pages/livePages.ts`, the `shown` mount
 policy).
+
+One phone-sized viewport keeps the desktop: on a touchscreen, a desktop-sized
+page that became phone-sized by getting shorter at the same width is a page
+whose soft keyboard came up (a browser that resizes the layout viewport for it,
+as on an unfolded foldable in desktop-site mode), and switching layouts there
+would unmount the page being typed into. A turn, a change of width, and any
+change of a mouse-driven window are judged by size alone (`followRenderModes`
+in `frontend/src/theme/metrics.ts`).
 
 ## Running and developing
 
@@ -808,12 +910,12 @@ and the workspace's `package-lock.json`), each as *committed*, not as the
 files just built. The update apply compares that stamp against the merged
 tree, so commit before building a bundle that will be handed to the apply.
 
-The frontend styles in the markup: Tailwind utilities over a semantic token
-layer (`system/libs/workspace_ui/src/base.css`), with shared primitives
-(Button, Modal, the input and badge recipes) for repeated looks. Prefer them
-when extending the default look; see [`frontend/style_guide.md`](frontend/style_guide.md).
-It is a convention, not a rule: a user who wants their interface restyled gets
-that, tokens or not.
+The frontend styles in the markup: Tailwind utilities over the design system's
+tokens (`system/libs/workspace_ui/src/tokens.css`, exposed by `base.css`), with
+the shared components for repeated looks; see `docs/system/design-system.md` and
+[`frontend/style_guide.md`](frontend/style_guide.md). The template's own apps
+are held to it by the design check; a user who wants their interface restyled
+gets that, tokens or not.
 
 ## Driving the desktop from an agent
 

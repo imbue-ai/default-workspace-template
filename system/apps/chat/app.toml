@@ -19,6 +19,11 @@ system = true
 # and every open chat page hears of a change.
 suggestion_settings_path = "/api/settings/suggestions"
 
+# Whether the workspace's agents load their provider accounts' cloud connections is this app's setting too. The
+# shell's workspace routes (/api/workspace/cloud-connections) pass the owner's read and write to this path, since a
+# client outside the workspace cannot call this app itself.
+cloud_connections_path = "/api/cloud-connections"
+
 # This app's own send route. The shell's workspace route for a message to a chat
 # (/api/workspace/chats/<chat id>/message) passes its owner's message here, since a client outside the workspace
 # cannot call this app itself.
@@ -28,7 +33,7 @@ chat_message_path = "/api/chats/{chat_id}/message"
 # intake route below.
 [default_shortcut]
 launch = "root"
-mode = "new"
+mode = "focus"
 
 # The chat's pinned taskbar entry (docs/system/blueprint/pinned-taskbar-entries/): one root window on
 # every desktop, never closed, showing each viewer their own selected chat.
@@ -124,7 +129,8 @@ app_params = {name = "app", display_name = "app_display_name"}
 
 # The keystrokes a person may re-bind in the Keyboard shortcuts dialog (the user-profile-state spec in the mngr
 # repository, section 10). Enter sends, and so does the Cmd/Ctrl pair other chat apps taught; Shift+Enter stays the
-# fixed line break, since a keystroke that matches no action falls through to the composer.
+# fixed line break, since a keystroke that matches no action falls through to the composer. On a touchscreen a bare
+# Enter is the on-screen keyboard's return key, so it breaks the line rather than sending, except while dictating.
 [[keybindings]]
 id = "send-message"
 label = "Send the message"
@@ -160,7 +166,7 @@ note = "Writes the resume note whose tag and outcomes harnesses/message_display.
 type = "minds:focus-chat"
 path = "/api/focus-chat"
 
-# Another app's ask to point the user at the chat list's New chat button (the onboarding checklist's first entry):
+# Another app's ask to point the user at the chat list's New chat button (an entry of the onboarding checklist's):
 # the shell posts it here, and this app has the shell bring the chat root forward at a path that tells the root to
 # draw its coach mark.
 [[message_handlers]]

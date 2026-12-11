@@ -360,6 +360,13 @@ class ScreenStack(MutableModel):
         self._remember_stop_reason(reason)
         self._set_lifecycle(Lifecycle.STOPPED, None, reason)
 
+    def session_pid(self) -> int | None:
+        """The session program's pid while the stack is starting or running, and None otherwise without asking
+        supervisord, which the band sweep would otherwise ask every ten seconds on an idle workspace."""
+        if self.lifecycle not in (Lifecycle.STARTING, Lifecycle.RUNNING):
+            return None
+        return self.supervisor.program_pid(SESSION_PROGRAM)
+
     def is_any_member_running(self) -> bool:
         return any(
             self.supervisor.program_state(program) in (ProgramState.RUNNING, ProgramState.STARTING)

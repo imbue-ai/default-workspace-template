@@ -18,7 +18,8 @@ needs a directory put on `sys.path`, and each stub says which. See
   which the apply runs as a self-contained unit), and the boot-convergence units in
   `env.d/`.
 - Cross-harness agent policy hooks (`agent_*.sh` / `agent_*.py`), wired in
-  `.claude/settings.json` for claude and `.codex/hooks.json` for codex; pi's
+  `.claude/settings.json` for claude, `.codex/hooks.json` for codex and
+  `.grok/hooks/policy.json` (through `agent_grok_policy_guards.py`) for grok; pi's
   `.pi/extensions/policy_guards.ts` and agy's `agy_shim/bash` feed the same
   scripts the payload they read on stdin. See `tool-call-policies.md` for what
   each one enforces.
@@ -35,9 +36,11 @@ needs a directory put on `sys.path`, and each stub says which. See
   Re-provisioning restores plugin enablement after mngr rewrites the config.
   Install failures warn without blocking launch; use `--strict` for verification.
   The marketplace source and plugin enablement are declared in the Codex agent
-  type's `config_overrides`. Existing reviewer settings still control gates;
-  the worker's disabled review/CI/fetch gates are unchanged. mngr's existing
-  workspace-trust consent governs hook execution.
+  type's `config_overrides`, which also turn off every other plugin (including
+  those the ChatGPT account enables) and Codex's bundled skills. Existing
+  reviewer settings still control gates; the worker's disabled review/CI/fetch
+  gates are unchanged. mngr's existing workspace-trust consent governs hook
+  execution.
 - Session start: `session_start_sync.sh`, claude's and codex's `SessionStart`
   hook (wired in `.claude/settings.json` and `.codex/hooks.json`). It never
   relocks: it syncs the venv `--frozen` from the committed `uv.lock`, and when
@@ -52,7 +55,19 @@ needs a directory put on `sys.path`, and each stub says which. See
   conversation, resending anything queued for it and rewriting its
   mngr-written files with the workspace's mngr unless
   `system/config/updates.toml` turns that off, with
-  `mngr start --restart` as the backoff), `rename_chat.py` (rename the
+  `mngr start --restart` as the backoff; `--recurrence-key KEY` starts the
+  next recurrence of the recurring chat under that key through the chat app's
+  `POST /api/recurring-chats/<key>/recurrences`, with no backoff: `--name`,
+  `--label`, `--template` (`chat` when absent) and the message are the recipe
+  and the opening message, and `--interrupt`, `--account`, `--adopt-chat` and
+  `--request-id` (minted once when absent) the call's terms. It prints the
+  route's answer as one JSON line and exits 0 for `started`, 9 for `refused`,
+  and 1 for `failed` or `invalid`; it also exits 1, printing nothing, for a key
+  it cannot accept, any other argument error, or a call left with no answer.
+  It exits 2 when the chat app cannot take the call (it cannot be reached or
+  has no such route), and the caller gives the update a chat of its own. A request whose connection
+  dropped is repeated with the same request id, and from then on the script
+  never exits 2), `rename_chat.py` (rename the
   chat under one title to another through the chat app's rename route, for an
   app whose display name changed; the `build-app` skill runs it),
   `workspace_bare_scripts/room_agent.py` (the `room` agent type's process: it

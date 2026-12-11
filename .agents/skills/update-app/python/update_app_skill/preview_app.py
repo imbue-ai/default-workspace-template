@@ -21,8 +21,10 @@ the root venv):
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py up \\
         --app <name> --worktree <dir> [--with <name>]... [--instance-key <key>] \\
         [--title <label> | --private] [--repo-root PATH]
+    uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilding --app <name> [--repo-root PATH]
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py refresh --app <name> [--repo-root PATH]
-    uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py down --app <name> [--repo-root PATH]
+    uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilt --app <name> [--repo-root PATH]
+    uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py down --app <name> [--close-windows] [--repo-root PATH]
 
 ``up`` prints the preview's app name (``<name>-preview``) on stdout; open a window
 of it with ``uv run --no-sync workspace-layout open <name>-preview``. A preview the
@@ -32,15 +34,25 @@ boots the same instance with no window, for an agent to drive on its loopback po
 from wherever it runs, and prints that loopback URL on stdout in place of the app
 name; its data copies and secrets still come from the live checkout. ``refresh``
 re-boots the inner process in place after a rebuild, leaving the ports, the wrapper,
-the registrations, and the window untouched. ``down`` tears the preview down together
-with the siblings it booted, and verifies the processes died.
+the registrations, and the window untouched. ``rebuilding``, run as feedback arrives
+and before the worktree changes, keeps the preview's window up with a loading
+animation and "Rebuilding based on your feedback" in place of the app and its answers
+(or, once the chat that ran it goes idle first, says the rebuild stopped); ``refresh``
+leaves that showing, so the round can be checked on the preview's own port first, and
+``rebuilt`` ends it, the same window loading the rebuilt preview. ``down`` tears the preview down together
+with the siblings it booted, and verifies the processes died; while a window still
+shows the preview it refuses, unless ``--close-windows`` closes it first.
 
 Exit codes:
     0  Success.
     1  The manifest could not be read, the table could not be resolved, another
        pass's preview is up, a preview with a window was asked for from a git
        worktree, ``--private`` was given with ``--with`` or over a preview that has
-       a window, or the shared boot failed (which quotes the boot log).
+       a window, or the shared boot failed (which quotes the boot log); or, for
+       ``down``, a window still shows the preview or one of its siblings (without
+       ``--close-windows``, or one could not be closed), or a process survived
+       SIGKILL. A re-run reaches the siblings not yet torn down. For
+       ``rebuilding``, no preview with a frame is up (a ``--private`` one has none).
 """
 
 from __future__ import annotations
@@ -56,6 +68,7 @@ from pathlib import Path
 from agents_shared import serve_isolated_instance
 from app_manifest.errors import ManifestLoadError
 from app_registration import forward_port
+from workspace_layout.agent_identity import chat_id_from_environment
 
 from update_app_skill.errors import PreviewError
 
@@ -78,11 +91,13 @@ SHELL_APP_NAME = "system_interface"
 
 @dataclass(frozen=True)
 class PreviewWindow:
-    """How a preview surfaces: the inner app's registration, the frame's, and the frame's label."""
+    """How a preview surfaces: the inner app's registration, the frame's, what the frame shows, and the chat its
+    answer buttons act on (None: no buttons)."""
 
     service_name: str
     preview_service_name: str
     title: str
+    chat_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +137,7 @@ class Instances:
                 window.preview_service_name if window is not None else None
             ),
             preview_title=window.title if window is not None else None,
+            preview_chat_id=window.chat_id if window is not None else None,
             inner_path=spec.inner_path,
             theming_mode=spec.theming_mode,
             project=spec.project,
@@ -142,12 +158,20 @@ class Instances:
             venv_linker=serve_isolated_instance.VenvLinker(),
         )
 
-    def down(self, name: str, repo_root: Path) -> int:
+    def mark_rebuilding(self, name: str, repo_root: Path, chat_id: str | None) -> int:
+        return serve_isolated_instance.mark_rebuilding(name, repo_root, chat_id)
+
+    def end_rebuilding(self, name: str, repo_root: Path) -> bool:
+        return serve_isolated_instance.end_rebuilding(name, repo_root)
+
+    def down(self, name: str, repo_root: Path, *, close_windows: bool) -> int:
         return serve_isolated_instance.down(
             name,
             repo_root,
             runner=serve_isolated_instance.Runner(),
             registry=serve_isolated_instance.Registry(),
+            desktops=serve_isolated_instance.Desktops(),
+            close_windows=close_windows,
         )
 
 
@@ -304,6 +328,20 @@ def refresh(app_name: str, repo_root: Path, *, instances: Instances) -> int:
     return instances.refresh(instance_name(app_name), repo_root)
 
 
+def rebuilding(
+    app_name: str, repo_root: Path, *, chat_id: str | None, instances: Instances
+) -> int:
+    """Show the preview's window as being rebuilt by the chat ``chat_id`` until ``rebuilt``."""
+    return instances.mark_rebuilding(instance_name(app_name), repo_root, chat_id)
+
+
+def rebuilt(app_name: str, repo_root: Path, *, instances: Instances) -> int:
+    """End the preview's rebuild, so its window loads the rebuilt preview in place."""
+    if not instances.end_rebuilding(instance_name(app_name), repo_root):
+        sys.stderr.write(f"preview: no rebuild of {app_name!r} was in progress.\n")
+    return 0
+
+
 def _recorded_siblings(repo_root: Path, app_name: str) -> list[str]:
     """The siblings the app's preview record says were booted with it."""
     state = _read_json(_preview_state_path(repo_root, app_name))
@@ -318,25 +356,38 @@ def down(
     repo_root: Path,
     *,
     instances: Instances,
+    close_windows: bool = False,
     dump_registry: Callable[[list[dict[str, object]]], str] | None = None,
 ) -> int:
     """Tear the preview down, then the siblings it booted; keep everything a survivor still needs.
 
-    A preview that another live preview frames (a chat taken down on its own under a
-    shell preview) leaves that preview's registry copy pointing at the live app again.
+    A preview with a window still open refuses unless ``close_windows``, which closes
+    it first (``serve_isolated_instance.down``). The preview's record outlives a
+    sibling that would not come down, since it is the only way a re-run reaches that
+    sibling. A preview that another live preview frames (a chat taken down on its own
+    under a shell preview) leaves that preview's registry copy pointing at the live
+    app again.
     """
     siblings = _recorded_siblings(repo_root, app_name)
     dump = dump_registry if dump_registry is not None else forward_port.dump_registry
-    code = instances.down(instance_name(app_name), repo_root)
+    code = instances.down(
+        instance_name(app_name), repo_root, close_windows=close_windows
+    )
     if code != 0:
         return code
     _registry_copy_path(repo_root, app_name).unlink(missing_ok=True)
-    _preview_state_path(repo_root, app_name).unlink(missing_ok=True)
     _reframe_previews_naming(repo_root, app_name, dump)
     for sibling in siblings:
-        code = down(sibling, repo_root, instances=instances, dump_registry=dump)
+        code = down(
+            sibling,
+            repo_root,
+            instances=instances,
+            close_windows=close_windows,
+            dump_registry=dump,
+        )
         if code != 0:
             return code
+    _preview_state_path(repo_root, app_name).unlink(missing_ok=True)
     return 0
 
 
@@ -387,7 +438,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     surfacing.add_argument(
         "--title",
         default=None,
-        help="The label shown in the preview frame (default: '<app> (preview)').",
+        help="What the preview shows, in its window title 'Preview · <title>' (default: "
+        "the app's display name).",
     )
     surfacing.add_argument(
         "--private",
@@ -399,6 +451,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _add_repo_root_arg(up_parser)
 
+    rebuilding_parser = subparsers.add_parser(
+        "rebuilding",
+        help="Before you change the worktree for the user's feedback: keep the preview's "
+        "window up but show a loading animation and 'Rebuilding based on your feedback' in place "
+        "of the app and its answers, until 'rebuilt'.",
+    )
+    rebuilding_parser.add_argument(
+        "--app", required=True, help="The app's registered name."
+    )
+    _add_repo_root_arg(rebuilding_parser)
+
     refresh_parser = subparsers.add_parser(
         "refresh", help="Re-boot the preview's inner process in place after a rebuild."
     )
@@ -407,10 +470,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _add_repo_root_arg(refresh_parser)
 
+    rebuilt_parser = subparsers.add_parser(
+        "rebuilt",
+        help="End the rebuild: the preview's window loads the rebuilt preview in place, "
+        "with its answers.",
+    )
+    rebuilt_parser.add_argument(
+        "--app", required=True, help="The app's registered name."
+    )
+    _add_repo_root_arg(rebuilt_parser)
+
     down_parser = subparsers.add_parser(
         "down", help="Tear the preview down, with the siblings it booted. Idempotent."
     )
     down_parser.add_argument("--app", required=True, help="The app's registered name.")
+    down_parser.add_argument(
+        "--close-windows",
+        action="store_true",
+        help="Close the windows still showing the preview or the siblings it booted "
+        "first; without it, an open one refuses the teardown.",
+    )
     _add_repo_root_arg(down_parser)
 
     args = parser.parse_args(argv)
@@ -426,13 +505,28 @@ def main(argv: Sequence[str] | None = None) -> int:
                 with_apps=args.with_apps,
                 instance_key=args.instance_key,
                 title=args.title,
+                chat_id=chat_id_from_environment(),
                 is_private=args.private,
+                instances=Instances(),
+            )
+        if args.command == "rebuilding":
+            return rebuilding(
+                args.app,
+                repo_root,
+                chat_id=chat_id_from_environment(),
                 instances=Instances(),
             )
         if args.command == "refresh":
             return refresh(args.app, repo_root, instances=Instances())
+        if args.command == "rebuilt":
+            return rebuilt(args.app, repo_root, instances=Instances())
         if args.command == "down":
-            return down(args.app, repo_root, instances=Instances())
+            return down(
+                args.app,
+                repo_root,
+                instances=Instances(),
+                close_windows=args.close_windows,
+            )
     except (PreviewError, ManifestLoadError) as exc:
         sys.stderr.write(f"preview: {exc}\n")
         return 1

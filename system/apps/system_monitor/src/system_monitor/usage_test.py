@@ -1,10 +1,9 @@
 """Tests for the rows of the breakdown: the grouping, the exact split, the scaled fallback, the scratch
 space, the CPU column adding up, and the stop targets the items carry."""
 
-from pathlib import Path
+from oom_priority.processes import Process
 
 from system_monitor import usage
-from system_monitor.programs import Process
 
 _MIB = 1024 * 1024
 _CHAT_STOP = {"kind": "chat", "id": "agent-abc"}
@@ -59,7 +58,8 @@ def test_exact_usage_counts_anonymous_memory_per_group_and_shared_memory_once() 
     by_id = {group["id"]: group for group in groups}
     assert [group["id"] for group in groups] == [
         "chats",
-        "checkers",
+        "code_helpers",
+        "checks",
         "workspace",
         "apps",
         "shared",
@@ -136,40 +136,56 @@ def test_memory_is_grouped_by_the_chat_app_or_program_each_process_descends_from
         50: Process(50, 10, 120 * _MIB, ["chat-app"]),
         51: Process(51, 50, 30 * _MIB, ["mngr", "observe"]),
         60: Process(60, 10, 40 * _MIB, ["earlyoom"]),
+        # A built-in app.
+        70: Process(70, 10, 80 * _MIB, ["files"]),
     }
 
     groups = usage.group_usage(
         procs,
         {"agent-abc": "Budget"},
         {"budget": "Budget app"},
-        {"budget": 30, "chat": 50, "earlyoom": 60, "gone": 99},
+        {"budget": 30, "chat": 50, "earlyoom": 60, "files": 70, "gone": 99},
         chat_ids={"agent-abc": "chat-123"},
-        program_names={"chat": "Chat", "earlyoom": "Memory guard", "gone": "Gone"},
+        program_names={
+            "chat": "Chat",
+            "earlyoom": "Memory guard",
+            "files": "Files",
+            "gone": "Gone",
+        },
     )
 
     by_id = {group["id"]: group for group in groups}
     assert [group["id"] for group in groups] == [
         "chats",
-        "checkers",
+        "code_helpers",
+        "checks",
         "workspace",
         "apps",
     ]
     assert by_id["chats"]["items"] == [
         {
             "name": "Budget",
-            "bytes": 700 * _MIB,
+            "bytes": 500 * _MIB,
             "cpu": None,
             "stop": {"kind": "chat", "id": "chat-123"},
         }
     ]
-    assert by_id["checkers"]["items"] == [
+    # A chat's code helpers and its test run, each a row of their own; the code helpers stop by its agent id.
+    assert by_id["code_helpers"]["items"] == [
         {
             "name": "Budget",
             "bytes": 300 * _MIB,
             "cpu": None,
-            "stop": {"kind": "checkers", "id": "agent-abc"},
-        },
-        {"name": "Other", "bytes": 70 * _MIB, "cpu": None, "stop": None},
+            "stop": {"kind": "code-helpers", "id": "agent-abc"},
+        }
+    ]
+    assert by_id["checks"]["items"] == [
+        {
+            "name": "Budget",
+            "bytes": 200 * _MIB,
+            "cpu": None,
+            "stop": None,
+        }
     ]
     assert by_id["apps"]["items"] == [
         {
@@ -179,18 +195,64 @@ def test_memory_is_grouped_by_the_chat_app_or_program_each_process_descends_from
             "stop": {"kind": "app", "id": "budget"},
         }
     ]
-    # The workspace's own programs, largest first, and what no program started by its command;
-    # none of them can be stopped from the page.
-    assert by_id["workspace"]["bytes"] == 290 * _MIB
+    # The workspace's own programs, largest first, and what no program started by its command (a language
+    # server no chat started among it); none carries a target.
+    assert by_id["workspace"]["bytes"] == 440 * _MIB
     assert by_id["workspace"]["items"] == [
         {"name": "Chat", "bytes": 150 * _MIB, "cpu": None, "stop": None},
         {"name": "Internal system", "bytes": 100 * _MIB, "cpu": None, "stop": None},
+        {"name": "Files", "bytes": 80 * _MIB, "cpu": None, "stop": None},
+        {"name": "Other", "bytes": 70 * _MIB, "cpu": None, "stop": None},
         {"name": "Memory guard", "bytes": 40 * _MIB, "cpu": None, "stop": None},
     ]
     assert (
         by_id["workspace"]["hint"]
         == "chat app, desktop, built-in apps, background services"
     )
+
+
+def test_each_browser_on_the_screen_is_a_workspace_item_of_its_own() -> None:
+    profile = (
+        "--user-data-dir=/home/user/.mngr/browser-profiles/browser-use-user-data-dir-"
+    )
+    procs = {
+        10: Process(10, 1, 0, ["supervisord"]),
+        20: Process(
+            20, 10, 100 * _MIB, ["claude", "/home/user/.mngr/agents/agent-w/x"]
+        ),
+        30: Process(30, 10, 10 * _MIB, ["screen"]),
+        31: Process(31, 30, 400 * _MIB, ["tilion", f"{profile}browser-1"]),
+        32: Process(
+            32, 31, 100 * _MIB, ["tilion", "--type=renderer", f"{profile}browser-1"]
+        ),
+        33: Process(33, 30, 200 * _MIB, ["tilion", f"{profile}research"]),
+    }
+
+    groups = usage.group_usage(
+        procs,
+        {"agent-w": "Fix the tests"},
+        {},
+        {"screen": 30},
+        program_names={"screen": "Screen"},
+    )
+
+    by_id = {group["id"]: group for group in groups}
+    assert [item["name"] for item in by_id["chats"]["items"]] == ["Fix the tests"]
+    assert by_id["workspace"]["items"] == [
+        {"name": "Browser (browser-1)", "bytes": 500 * _MIB, "cpu": None, "stop": None},
+        {"name": "Browser (research)", "bytes": 200 * _MIB, "cpu": None, "stop": None},
+        {"name": "Screen", "bytes": 10 * _MIB, "cpu": None, "stop": None},
+    ]
+
+    # A lone browser is simply the Browser.
+    del procs[33]
+    alone = {
+        group["id"]: group for group in usage.group_usage(procs, {}, {}, {"screen": 30})
+    }
+    assert [item["name"] for item in alone["workspace"]["items"]] == [
+        "Browser",
+        "screen",
+    ]
 
 
 def test_scaling_shrinks_every_figure_to_the_memory_in_use_and_never_grows_them() -> (
@@ -209,24 +271,6 @@ def test_scaling_shrinks_every_figure_to_the_memory_in_use_and_never_grows_them(
         600,
         400,
     ]
-
-
-def test_scratch_space_counts_as_memory_only_when_tmp_is_a_tmpfs(
-    tmp_path: Path,
-) -> None:
-    mounts = tmp_path / "mounts"
-    mounts.write_text(
-        "/dev/vda1 / ext4 rw 0 0\ntmpfs /tmp tmpfs rw,nosuid,nodev,size=2009212k 0 0\n"
-    )
-    assert usage.scratch_in_memory(mounts)
-
-    mounts.write_text("/dev/vda1 / ext4 rw 0 0\n/dev/vdb1 /tmp ext4 rw 0 0\n")
-    assert not usage.scratch_in_memory(mounts)
-
-    # The last mount on /tmp is the one in effect.
-    mounts.write_text("/dev/vdb1 /tmp ext4 rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n")
-    assert usage.scratch_in_memory(mounts)
-    assert not usage.scratch_in_memory(tmp_path / "missing")
 
 
 def test_scratch_space_gets_its_own_row_taken_out_of_system() -> None:
@@ -294,7 +338,9 @@ def test_chats_on_any_harness_are_grouped_from_their_registered_main_processes()
         10: Process(10, 1, 100 * _MIB, ["supervisord"]),
         20: Process(20, 10, 300 * _MIB, ["codex", "--remote"]),
         21: Process(21, 10, 200 * _MIB, ["codex", "app-server"]),
-        22: Process(22, 21, 50 * _MIB, ["pytest"]),  # started by the codex chat
+        22: Process(
+            22, 21, 50 * _MIB, ["pytest"]
+        ),  # the codex chat's test run, a row of its own
         30: Process(30, 10, 120 * _MIB, ["node", "/usr/lib/pi/cli.js"]),
     }
     names = {"agent-codex": "Budget", "agent-pi": "Notes"}
@@ -305,7 +351,7 @@ def test_chats_on_any_harness_are_grouped_from_their_registered_main_processes()
     assert by_id["chats"]["items"] == [
         {
             "name": "Budget",
-            "bytes": 550 * _MIB,
+            "bytes": 500 * _MIB,
             "cpu": None,
             "stop": {"kind": "chat", "id": "agent-codex"},
         },
@@ -315,6 +361,14 @@ def test_chats_on_any_harness_are_grouped_from_their_registered_main_processes()
             "cpu": None,
             "stop": {"kind": "chat", "id": "agent-pi"},
         },
+    ]
+    assert by_id["checks"]["items"] == [
+        {
+            "name": "Budget",
+            "bytes": 50 * _MIB,
+            "cpu": None,
+            "stop": None,
+        }
     ]
     assert by_id["workspace"]["bytes"] == 100 * _MIB
 
@@ -326,8 +380,12 @@ def test_cpu_shares_roll_up_to_the_group_of_whatever_started_the_process() -> No
             10, 1, 100 * _MIB, ["supervisord"], private=60 * _MIB, pss=70 * _MIB
         ),
         20: Process(20, 10, 500 * _MIB, chat_main, private=300 * _MIB, pss=400 * _MIB),
-        # The chat's test run: its memory and its CPU land with the chat.
+        # The chat's test run: its memory and its CPU land in the chat's tests and checks.
         21: Process(21, 20, 50 * _MIB, ["pytest"], private=40 * _MIB, pss=45 * _MIB),
+        # A child of the chat that is no test run: its memory and its CPU land with the chat.
+        22: Process(
+            22, 20, 30 * _MIB, ["git", "status"], private=20 * _MIB, pss=25 * _MIB
+        ),
         # A process with CPU but no memory of its own still shows in the breakdown's CPU.
         30: Process(30, 10, 0, ["node", "server.js"], private=0, pss=0),
     }
@@ -338,13 +396,22 @@ def test_cpu_shares_roll_up_to_the_group_of_whatever_started_the_process() -> No
         {"notes": "Notes"},
         {"notes": 30},
         1000 * _MIB,
-        cpu_by_pid={20: 0.2, 21: 0.05, 30: 0.01, 10: 0.004},
+        cpu_by_pid={20: 0.2, 21: 0.05, 22: 0.03, 30: 0.01, 10: 0.004},
     )
 
     by_id = {group["id"]: group for group in groups}
-    assert by_id["chats"]["cpu"] == 0.25
+    assert by_id["chats"]["cpu"] == 0.23
     assert by_id["chats"]["items"] == [
-        {"name": "Budget", "bytes": 340 * _MIB, "cpu": 0.25, "stop": _CHAT_STOP}
+        {"name": "Budget", "bytes": 320 * _MIB, "cpu": 0.23, "stop": _CHAT_STOP}
+    ]
+    assert by_id["checks"]["cpu"] == 0.05
+    assert by_id["checks"]["items"] == [
+        {
+            "name": "Budget",
+            "bytes": 40 * _MIB,
+            "cpu": 0.05,
+            "stop": None,
+        }
     ]
     assert by_id["apps"]["cpu"] == 0.01
     assert by_id["workspace"]["cpu"] == 0.004
@@ -388,27 +455,6 @@ def test_the_system_row_takes_the_cpu_the_rows_fall_short_of_the_whole() -> None
     assert {group["id"]: group["cpu"] for group in over}["system"] == 0.0
 
 
-def test_a_chats_code_checkers_are_found_by_pid_for_stopping() -> None:
-    chat_main = ["claude", "--settings", "/home/user/.mngr/agents/agent-abc/x"]
-    procs = {
-        10: Process(10, 1, 0, ["supervisord"]),
-        20: Process(20, 10, 0, chat_main),
-        21: Process(21, 20, 0, ["node", "pyright-langserver", "--stdio"]),
-        22: Process(22, 21, 0, ["node", "pyright-langserver", "--worker"]),
-        23: Process(23, 20, 0, ["pytest"]),
-        30: Process(30, 10, 0, ["codex"]),
-        31: Process(31, 30, 0, ["rust-analyzer"]),
-        40: Process(40, 10, 0, ["node", "pyright-langserver"]),
-    }
-
-    assert usage.checker_pids_of_chat(procs, {30: "agent-codex"}, "agent-abc") == [
-        21,
-        22,
-    ]
-    assert usage.checker_pids_of_chat(procs, {30: "agent-codex"}, "agent-codex") == [31]
-    assert usage.checker_pids_of_chat(procs, {}, "agent-nobody") == []
-
-
 def test_processes_no_program_started_are_named_by_their_command() -> None:
     procs = {
         1: Process(1, 0, 10 * _MIB, ["/sbin/tini", "--"]),
@@ -433,3 +479,27 @@ def test_processes_no_program_started_are_named_by_their_command() -> None:
         ("SSH access", 35),
         ("Other", 30),
     ]
+
+
+def test_the_screens_browsers_are_one_browser_item_apart_from_the_screens_service() -> (
+    None
+):
+    profile = "--user-data-dir=/home/user/.mngr/browser-profiles/browser-use-user-data-dir-browser-1"
+    procs = {
+        10: Process(10, 1, 100 * _MIB, ["python3", "/usr/bin/supervisord"]),
+        20: Process(20, 10, 30 * _MIB, ["screen-service"]),
+        # The Screen's service starts the browser, whose renderer carries no profile of its own.
+        21: Process(21, 20, 400 * _MIB, ["/opt/fortress/chrome", profile]),
+        22: Process(22, 21, 200 * _MIB, ["/opt/fortress/chrome", "--type=renderer"]),
+    }
+
+    groups = usage.group_usage(
+        procs, {}, {}, {"screen": 20}, program_names={"screen": "Screen"}
+    )
+
+    workspace = next(group for group in groups if group["id"] == "workspace")
+    assert {item["name"]: item["bytes"] for item in workspace["items"]} == {
+        "Browser": 600 * _MIB,
+        "Internal system": 100 * _MIB,
+        "Screen": 30 * _MIB,
+    }

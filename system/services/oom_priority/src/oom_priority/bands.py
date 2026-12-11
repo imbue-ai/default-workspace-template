@@ -95,6 +95,14 @@ AGENT_SUBPROCESS: Final[int] = 900
 # stack is an ordinary service (``SERVICE_BANDS["screen"]``): it holds little
 # memory and brings the stack back with Chromium's tabs.
 SCREEN_STACK: Final[int] = 850
+# The stack's programs: the ``screen-stack`` group in system/supervisord.conf.d/screen.conf, which the Screen
+# service starts.
+SCREEN_STACK_PROGRAMS: Final[tuple[str, ...]] = (
+    "screen-xorg",
+    "screen-session",
+    "screen-pulse",
+    "screen-neko",
+)
 
 # The chat's dynamic band, as the stages of a chat nobody is engaging with.
 # Every knob of the chat policy lives in this table and the next. A chat
@@ -124,6 +132,13 @@ CHAT_STAGES: Final[dict[str, ChatStage]] = {
     # whatever its engagement. The highest ``oom_score_adj`` the kernel accepts.
     "aged": ChatStage(idle_seconds=8 * _HOUR, adj=1000, freshness=0.0),
 }
+
+# A recurring chat while it is idle. The workspace's own programs start a
+# recurring chat, never a user directly, so an open or visible window or a recent
+# message is no sign that anyone is waiting on it: while it is idle it is shed
+# first, earning no protection from any of them, and ties with an ordinary chat
+# that has aged.
+IDLE_RECURRING_CHAT: Final[int] = 1000
 
 # How much each engagement signal protects a *fresh* chat, subtracted from the
 # band idle time has carried it to. The recency bonus starts at its max for the
@@ -175,6 +190,9 @@ CHAT_ENGAGEMENT: Final[ChatEngagement] = ChatEngagement(
 # more expendable (browsers, agent subprocesses, agents, user services) is gone.
 USER_SERVICE: Final[int] = 200
 SERVICE_BANDS: Final[dict[str, int]] = {
+    # The disk ballast: a loop that deletes a reserved file when the disk fills. It holds almost
+    # no memory and is what gives the chats room on a full disk, so it is the last service shed.
+    "disk_ballast": 5,
     "terminal": 10,
     # ttyd, on its own origin, framed by the terminal app's wrapper page: a shed pty drops
     # every terminal pane's connection (the tmux sessions survive), so it sits right beside
@@ -301,10 +319,7 @@ _NON_SERVICE_PROGRAM_BANDS: Final[dict[str, int]] = {
     # The Screen's stack and its watcher: the group ends together, so every member
     # shares the one band, and it is the stack's own rather than the Screen service's
     # (see SCREEN_STACK). Each program passes its own name to the tagging wrapper.
-    "screen-xorg": SCREEN_STACK,
-    "screen-session": SCREEN_STACK,
-    "screen-pulse": SCREEN_STACK,
-    "screen-neko": SCREEN_STACK,
+    **{program: SCREEN_STACK for program in SCREEN_STACK_PROGRAMS},
     "screen-watch": SCREEN_STACK,
 }
 
@@ -369,6 +384,7 @@ def chat_agent_oom_score_adj(
     recency_rank: int | None,
     idle_seconds: float | None,
     is_mid_turn: bool,
+    is_idle_recurring: bool = False,
     stages: Mapping[str, ChatStage] = CHAT_STAGES,
 ) -> int:
     """Map a chat agent's live activity to its ``oom_score_adj``.
@@ -395,7 +411,12 @@ def chat_agent_oom_score_adj(
 
     The result is clamped between ``CHAT_ENGAGEMENT.floor`` and the last stage's
     band.
+
+    An idle recurring chat (``is_idle_recurring``) scores ``IDLE_RECURRING_CHAT``
+    whatever the other signals say; any other chat is scored as above.
     """
+    if is_idle_recurring:
+        return IDLE_RECURRING_CHAT
     engagement_bonus = 0
     if is_open:
         engagement_bonus += CHAT_ENGAGEMENT.open_bonus

@@ -1,8 +1,10 @@
 # Skill outline fields
 
 The contents of the outline you present at the `outline-approval` gate when the
-creation is a **skill**. (Your operation reference says when this gate fires and
-how to write the gate report; this reference only defines what goes inside it.)
+creation is a **skill**. Its reader is your lead, which answers the gate and
+takes it to the user only when it must. (Your operation reference says when
+this gate fires and how to write the gate report; this reference only defines
+what goes inside it.)
 
 The outline contains:
 
@@ -34,10 +36,11 @@ The outline contains:
   noticeable time** (a metered model call, a paid API, a slow batch). Do not
   guess: run one real unit, measure its actual cost and wall-clock, and
   extrapolate to a full run (`N x per-unit`, plus expected retries and any
-  per-call fees). This lets the user approve the run cost at the outline gate
-  rather than discovering it after the creation is built. For a step that calls
-  a model, the AI-specific measurement technique is in the `use-ai-integration`
+  per-call fees). The lead always takes an estimate to the user, so that they
+  approve the run cost before the creation is built. For a step that calls a
+  model, the AI-specific measurement technique is in the `use-ai-integration`
   skill.
+- Your open questions, each with the answer you would pick.
 
 When the outline is for a change to an existing skill, it also states the
 decision -- update-in-place of `<existing-name>`, or a new sibling named

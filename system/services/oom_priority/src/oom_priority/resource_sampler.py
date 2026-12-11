@@ -15,8 +15,8 @@ program it runs under. A snapshot of the largest holders is recorded every ten m
 so a slow leak shows as one holder climbing, and a memory stretch (memory held above 85%
 for a minute) records its holders when it opens and at its peak.
 
-Stdlib-only (see ``paths``): the ``resource_sampler`` supervisord program runs this under
-a plain ``python3``.
+Stdlib-only (see ``paths``), beyond the stdlib-only ``supervisord_client``: the
+``resource_sampler`` supervisord program runs this under a plain ``python3``.
 """
 
 import collections
@@ -30,14 +30,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final, NamedTuple
 
-from oom_priority import registry, supervisor_rpc
+from supervisord_client.rpc import SUPERVISOR_SOCKET, supervised_pids
+
+from oom_priority import registry
 from oom_priority.cgroup_meminfo import HOST_MEMINFO_PATH, write_replacing
-from oom_priority.meminfo import (
-    KIB,
-    PROC,
-    read_meminfo,
-    read_process_anonymous_kib,
-)
+from oom_priority.meminfo import PROC, read_meminfo
+from oom_priority.processes import read_rollup, read_smaps
 
 # Where the sampler writes and the app reads, relative to the repo root (the cwd of every
 # supervised program): machine state the app rebuilds nothing from.
@@ -344,16 +342,15 @@ RootsReader = Callable[[], dict[int, Root]]
 
 
 def read_roots(
-    supervisor_socket: Path = supervisor_rpc.SUPERVISOR_SOCKET,
+    supervisor_socket: Path = SUPERVISOR_SOCKET,
     proc: Path = PROC,
 ) -> dict[int, Root]:
     """The processes a stretch's CPU is credited to: each registered agent's main pid and each supervised program's."""
     roots: dict[int, Root] = {}
-    for program, pid in supervisor_rpc.supervised_pids(supervisor_socket).items():
+    for program, pid in supervised_pids(supervisor_socket).items():
         roots[pid] = {"kind": "program", "program": program}
-    for agent_id, pids in registry.live_pids_by_agent_id(proc).items():
-        for pid in pids:
-            roots[pid] = {"kind": "chat", "agent_id": agent_id}
+    for pid, agent_id in registry.agent_ids_by_pid(proc).items():
+        roots[pid] = {"kind": "chat", "agent_id": agent_id}
     return roots
 
 
@@ -532,10 +529,13 @@ HoldersReader = Callable[[], MemoryHolders]
 def read_anonymous_bytes(pids: Iterable[int], proc: Path = PROC) -> dict[int, int]:
     """Each process's anonymous memory in bytes; a process that is gone or unreadable is left out."""
     sizes: dict[int, int] = {}
+    counted_segment_kib: dict[str, int] = {}
     for pid in pids:
-        kib = read_process_anonymous_kib(pid, proc)
-        if kib is not None:
-            sizes[pid] = kib * KIB
+        memory = read_rollup(proc / str(pid)) or read_smaps(
+            pid, proc, counted_segment_kib
+        )
+        if memory is not None and memory.anonymous is not None:
+            sizes[pid] = memory.anonymous
     return sizes
 
 

@@ -35,6 +35,38 @@ export type PinStyle = "plain" | "avatar";
 /** Where one client shows a pinned entry: in the taskbar, or floating above the windows. */
 export type EntryMode = "bar" | "floating";
 
+/** The title bar over an app's windows: the standard one, or a compact one for a small panel beside the work. */
+export type TitleBarStyle = "standard" | "compact";
+
+/** Where a window of an app first shows for a client that has not placed it: along the cascade, or in the
+ *  backdrop's bottom-left corner. */
+export type WindowOpensAt = "cascade" | "bottom_left";
+
+/** How the shell draws an app's windows and what a person may do with them: the manifest's ``[window]`` table
+ *  (desktop contracts.md section 2). Each setting stands on its own. */
+export interface WindowSettings {
+  readonly title_bar: TitleBarStyle;
+  /** Whether a person may maximize, snap, or make fullscreen the app's windows. */
+  readonly can_maximize: boolean;
+  /** Whether the page sets its window's height, by saying how tall its content is (``shell:content-height``). */
+  readonly fits_content_height: boolean;
+  readonly opens_at: WindowOpensAt;
+  /** The width in CSS pixels a window of the app first shows at; null for the cascade's. */
+  readonly open_width: number | null;
+  /** The height in CSS pixels a window of the app first shows at; null for the cascade's. */
+  readonly open_height: number | null;
+}
+
+/** The standard window's settings: what an app that declares no ``[window]`` table gets. */
+export const STANDARD_WINDOW_SETTINGS: WindowSettings = {
+  title_bar: "standard",
+  can_maximize: true,
+  fits_content_height: false,
+  opens_at: "cascade",
+  open_width: null,
+  open_height: null,
+};
+
 /** A window's rectangle in fractions of the backdrop, wholly inside the unit square. */
 export interface Frame {
   readonly x: number;
@@ -84,7 +116,7 @@ export interface Desktop {
   readonly color: string;
   readonly glyph: number;
   readonly wallpaper: Wallpaper | null;
-  /** The theme the desktop wears by its own choice (Desktop settings); null wears the workspace's default. */
+  /** The theme the desktop wears by its own choice (the theme chooser); null wears the workspace's default. */
   readonly theme: string | null;
   readonly shortcuts: readonly DesktopShortcut[];
   readonly windows: readonly WindowRecord[];
@@ -218,6 +250,7 @@ export interface AppRecord {
   readonly default_shortcuts: readonly DefaultShortcut[];
   readonly launcher_rank: number | null;
   readonly pin: AppPin | null;
+  readonly window: WindowSettings;
   /** The messages the app takes, from the Imbue Studio chrome or from other apps' pages, which the shell relays. */
   readonly message_handlers: readonly MessageHandler[];
   readonly is_running: boolean;
@@ -278,9 +311,11 @@ export interface ClientRecord {
 /** The ``shown_history`` entry that stands for the phone's home grid rather than a window. */
 export const SHOWN_HOME = "home";
 
-/** What the shell answers when this client's page arrives (contracts.md section 5.5): where it lands, the desktop
- *  seeded for a first-time user, and the name of the user's earlier desktop when it had been deleted meanwhile. */
+/** What the shell answers when a page arrives (contracts.md section 5.5): the client the page's browser is for
+ *  whoever is signed in, where that client lands, the desktop seeded for a first-time user, and the name of the
+ *  user's earlier desktop when it had been deleted meanwhile. */
 export interface ClientArrival {
+  readonly client_id: string;
   readonly desktop_id: string | null;
   readonly created_desktop: Desktop | null;
   readonly replaced_desktop_name: string | null;
@@ -626,6 +661,19 @@ function parsePin(raw: unknown): AppPin | null {
   };
 }
 
+function parseWindowSettings(raw: unknown): WindowSettings {
+  if (raw === undefined) return STANDARD_WINDOW_SETTINGS;
+  const record = asObject(raw, "app.window");
+  return {
+    title_bar: asOneOf(record.title_bar, ["standard", "compact"], "app.window.title_bar"),
+    can_maximize: asBoolean(record.can_maximize, "app.window.can_maximize"),
+    fits_content_height: asBoolean(record.fits_content_height, "app.window.fits_content_height"),
+    opens_at: asOneOf(record.opens_at, ["cascade", "bottom_left"], "app.window.opens_at"),
+    open_width: record.open_width === null ? null : asNumber(record.open_width, "app.window.open_width"),
+    open_height: record.open_height === null ? null : asNumber(record.open_height, "app.window.open_height"),
+  };
+}
+
 function parseMessageHandler(raw: unknown): MessageHandler {
   const record = asObject(raw, "message handler");
   return {
@@ -655,6 +703,7 @@ export function parseAppRecord(raw: unknown): AppRecord {
     default_shortcuts: asArray(record.default_shortcuts ?? [], "app.default_shortcuts").map(parseDefaultShortcut),
     launcher_rank: typeof rank === "number" && Number.isFinite(rank) ? rank : null,
     pin: parsePin(record.pin),
+    window: parseWindowSettings(record.window),
     message_handlers: asArray(record.message_handlers ?? [], "app.message_handlers").map(parseMessageHandler),
     is_running: record.is_running === true,
     share_url: typeof record.share_url === "string" && record.share_url !== "" ? record.share_url : null,
@@ -771,6 +820,7 @@ export function parseAvatarCatalog(raw: unknown): AvatarCatalog {
 export function parseClientArrival(raw: unknown): ClientArrival {
   const record = asObject(raw, "arrival");
   return {
+    client_id: asString(record.client_id, "arrival.client_id"),
     desktop_id: asOptionalString(record.desktop_id, "arrival.desktop_id"),
     created_desktop:
       record.created_desktop === null || record.created_desktop === undefined
@@ -778,6 +828,11 @@ export function parseClientArrival(raw: unknown): ClientArrival {
         : parseDesktop(record.created_desktop),
     replaced_desktop_name: asOptionalString(record.replaced_desktop_name, "arrival.replaced_desktop_name"),
   };
+}
+
+/** The client a browser is for whoever is signed in, as the lookup route answers it (contracts.md section 5.5). */
+export function parseBrowserClient(raw: unknown): string {
+  return asString(asObject(raw, "browser client").client_id, "browser client.client_id");
 }
 
 export function parseInventory(raw: unknown): Inventory {

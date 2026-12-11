@@ -44,7 +44,7 @@ kbd {
 }
 [data-part="window-title"] {
   margin-left: 3px;
-  font-family: var(--font-display);
+  font-family: var(--font-control);
   font-size: 11px;
   font-weight: 700;
   opacity: 1;
@@ -154,7 +154,7 @@ kbd {
 }
 /* A button that destroys something says so in the danger colour, on the raised gray face. */
 [data-part="button"]:is([data-variant="destructive"], [data-variant="ghost-destructive"]) {
-  color: var(--c-danger);
+  color: var(--color-content-danger);
 }
 /* Keyboard focus: the dotted focus rectangle inside the face, in the glyph's colour. */
 [data-part="button"]:focus-visible {
@@ -200,7 +200,10 @@ select {
   appearance: none;
   padding-left: 5px;
   padding-right: 22px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='17' shape-rendering='crispEdges'%3E%3Cpath fill='%23d4d0c8' d='M0 0h16v17H0z'/%3E%3Cpath fill='%23ffffff' d='M1 1h14v1H1zM1 1h1v15H1z'/%3E%3Cpath fill='%23404040' d='M0 16h16v1H0zM15 0h1v17h-1z'/%3E%3Cpath fill='%23808080' d='M1 15h14v1H1zM14 1h1v15h-1z'/%3E%3Cpath d='M5 7h7v1H5zM6 8h5v1H6zM7 9h3v1H7zM8 10h1v1H8z'/%3E%3C/svg%3E") right 2px center / 16px 17px no-repeat, #ffffff;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='17' shape-rendering='crispEdges'%3E%3Cpath fill='%23d4d0c8' d='M0 0h16v17H0z'/%3E%3Cpath fill='%23ffffff' d='M1 1h14v1H1zM1 1h1v15H1z'/%3E%3Cpath fill='%23404040' d='M0 16h16v1H0zM15 0h1v17h-1z'/%3E%3Cpath fill='%23808080' d='M1 15h14v1H1zM14 1h1v15h-1z'/%3E%3Cpath d='M5 7h7v1H5zM6 8h5v1H6zM7 9h3v1H7zM8 10h1v1H8z'/%3E%3C/svg%3E")
+      right 2px center / 16px 17px no-repeat,
+    #ffffff;
 }
 
 /* Menus: win95.css's raised gray card; the row under the pointer, or the one the arrow keys reach, turns navy. */
@@ -214,9 +217,8 @@ select {
 [data-part="menu-item"]:not([aria-disabled="true"]):is(:hover, [data-highlighted="true"]) {
   background: #0a246a;
   color: #ffffff;
-  /* The accent is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
-  --c-accent: #ffffff;
-  --c-accent-hover: #ffffff;
+  /* The primary is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
+  --color-surface-primary-bold: #ffffff;
 }
 /* Only the text inside turns: a dot drawn in a colour other than the accent keeps it. */
 [data-part="menu-item"]:not([aria-disabled="true"]):is(:hover, [data-highlighted="true"]) * {
@@ -226,14 +228,12 @@ select {
 /* Dialogs: a compact raised gray frame in 8-point type, whose header is a caption across its full width;
    fields 21px tall and push buttons 75 by 23, as Windows 2000 sized them. */
 [data-part="dialog"] {
-  --font-size-heading-lg: 12px;
-  --font-size-heading: 12px;
-  --font-size-body: 12px;
-  --font-size-row: 12px;
-  --font-size-helper: 11px;
+  font-size: 12px;
   padding: 0 10px 10px;
   border: none;
-  box-shadow: var(--theme-raised), 1px 1px 0 #000000;
+  box-shadow:
+    var(--theme-raised),
+    1px 1px 0 #000000;
 }
 [data-part="dialog-header"] {
   margin: 3px -7px 10px;
@@ -302,9 +302,8 @@ select {
 [data-part="list-row"][aria-current="true"] {
   background: #0a246a;
   color: #ffffff;
-  /* The accent is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
-  --c-accent: #ffffff;
-  --c-accent-hover: #ffffff;
+  /* The primary is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
+  --color-surface-primary-bold: #ffffff;
 }
 /* Only the text inside turns: a status dot drawn in a colour other than the accent keeps it. */
 [data-part="list-row"][aria-current="true"] * {
@@ -328,4 +327,9 @@ select {
 }
 [data-part="avatar"][data-avatar-kind="image"] {
   image-rendering: pixelated;
+}
+
+/* Dialog text is 8-point: every role inside one comes down to it. */
+[data-part="dialog"] * {
+  font-size: 12px;
 }

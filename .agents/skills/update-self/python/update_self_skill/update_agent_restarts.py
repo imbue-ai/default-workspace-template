@@ -55,8 +55,12 @@ SELF_RESTART_LOG_NAME = "helper.log"
 # answers). A ``system/apps/chat`` server test runs ``restart_idle_agents`` against the real app, so
 # it fails when these drift from it.
 STOPPED_CHAT_STATUS = "stopped"
+# A chat whose agent died mid-turn and has not been resumed; a restart would drop its offer to resume.
+INTERRUPTED_CHAT_STATUS = "interrupted"
 ROOM_CHAT_KIND = "room"
 ACTIVE_AGENT_FIELD = "active_agent"
+LABELS_FIELD = "labels"
+RECURRENCE_ID_LABEL = "recurrence_id"
 INTERRUPT_IF_IDLE_REQUEST: Mapping[str, object] = {"only_if_idle": True}
 UPGRADE_AGENT_FILES_FIELD = "upgrade_agent_files"
 AGENT_FILES_FIELD = "agent_files"
@@ -100,6 +104,16 @@ class ListedChat:
     kind: str
     # The id of the agent the chat runs on; empty when the list names none.
     agent_id: str
+    # The recurrence that agent belongs to (its ``recurrence_id`` label); empty when it carries none.
+    recurrence_id: str
+
+
+@dataclass(frozen=True)
+class AnotherRecurrence:
+    """The chat a self-restart waits on now runs another recurrence than the lead that started it: a later
+    update's."""
+
+    recurrence_id: str
 
 
 class InterruptVerdict(Enum):
@@ -145,6 +159,7 @@ def parse_chat_list(answer_text: str) -> list[ListedChat]:
         if not isinstance(chat_id, str) or not chat_id:
             raise ValueError(f"a chat in the list has no id: {raw!r}")
         active_agent = raw.get(ACTIVE_AGENT_FIELD)
+        labels = raw.get(LABELS_FIELD)
         chats.append(
             ListedChat(
                 chat_id=chat_id,
@@ -154,6 +169,9 @@ def parse_chat_list(answer_text: str) -> list[ListedChat]:
                 kind=str(raw.get("kind") or ""),
                 agent_id=str(active_agent.get("agent_id") or "")
                 if isinstance(active_agent, dict)
+                else "",
+                recurrence_id=str(labels.get(RECURRENCE_ID_LABEL) or "")
+                if isinstance(labels, dict)
                 else "",
             )
         )
@@ -250,7 +268,7 @@ def restart_idle_agents(
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RestartReport:
-    """Restart each idle chat but the pass's, its worker's and rooms, with ``is_only_out_of_date`` only out-of-date ones; the report."""
+    """Restart each idle chat but the pass's, its worker's, rooms and interrupted ones, with ``is_only_out_of_date`` only out-of-date ones; the report."""
     report: RestartReport = {
         "restarted": [],
         "left_running": [],
@@ -266,7 +284,7 @@ def restart_idle_agents(
         for chat in chats
         if chat.chat_id != own_chat_id
         and chat.name != UPDATE_WORKER_NAME
-        and chat.status != STOPPED_CHAT_STATUS
+        and chat.status not in (STOPPED_CHAT_STATUS, INTERRUPTED_CHAT_STATUS)
         and chat.kind != ROOM_CHAT_KIND
         and chat.chat_id not in started_after_landing
     ]
@@ -450,20 +468,29 @@ def restart_when_idle(
     chat_id: str,
     http: HttpClient,
     is_agent_files_upgrade_asked: bool,
+    recurrence_id: str | None,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
-) -> InterruptOutcome | str:
+) -> InterruptOutcome | AnotherRecurrence | str:
     """Keep asking the chat app to restart ``chat_id`` if idle until it does; its answer once it has,
-    else why it never did.
+    the recurrence it runs once that is not ``recurrence_id``, else why it never did.
 
     A busy chat and a chat app that cannot answer right now are both asked again; only a chat
-    that no longer exists, or the deadline, ends the wait.
+    that no longer exists, another recurrence, or the deadline, ends the wait.
     """
     started_at = monotonic()
     while True:
-        outcome = interrupt_if_idle(
-            repo_root, chat_id, http, is_agent_files_upgrade_asked
+        outcome = _interrupt_if_idle_in_recurrence(
+            repo_root,
+            chat_id,
+            http,
+            is_agent_files_upgrade_asked,
+            recurrence_id,
+            monotonic,
+            sleep,
         )
+        if isinstance(outcome, AnotherRecurrence):
+            return outcome
         match outcome.verdict:
             case InterruptVerdict.RESTARTED:
                 return outcome
@@ -480,25 +507,66 @@ def restart_when_idle(
         sleep(SELF_RESTART_POLL_SECONDS)
 
 
+def _interrupt_if_idle_in_recurrence(
+    repo_root: Path,
+    chat_id: str,
+    http: HttpClient,
+    is_agent_files_upgrade_asked: bool,
+    recurrence_id: str | None,
+    monotonic: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> InterruptOutcome | AnotherRecurrence:
+    """``interrupt_if_idle``, unless ``chat_id``'s active agent carries another recurrence id than
+    ``recurrence_id``: then that recurrence, and the chat app is asked nothing."""
+    if recurrence_id:
+        try:
+            chats = fetch_chat_list(repo_root, http, monotonic, sleep)
+        except ChatListUnavailableError as exc:
+            return InterruptOutcome(InterruptVerdict.FAILED, str(exc))
+        reported = next(
+            (chat.recurrence_id for chat in chats if chat.chat_id == chat_id), ""
+        )
+        if reported and reported != recurrence_id:
+            return AnotherRecurrence(reported)
+    # CLEANUP: once the oldest release the app updates in place starts every agent of a recurring chat with
+    # its recurrence id, an id on one side alone means another recurrence, and the chat is restarted
+    # unmatched only when neither side has one (a pass outside a recurring chat).
+    return interrupt_if_idle(repo_root, chat_id, http, is_agent_files_upgrade_asked)
+
+
 def restart_self_when_idle(
     repo_root: Path,
     chat_id: str,
     http: HttpClient,
     runner: Runner,
     is_agent_files_upgrade_asked: bool,
+    recurrence_id: str | None,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """The detached helper's work: restart the chat once its turn has ended, then send it the note.
 
     A restart that does not happen is told to the chat instead, in a note of its own. Agent files
-    the restart did not upgrade are only logged.
+    the restart did not upgrade are only logged. A chat that runs another recurrence than
+    ``recurrence_id``, the one the lead that started the helper belongs to, is a later update's,
+    and is left alone, told nothing.
     """
     _log(f"Waiting for chat {chat_id} to end its turn")
     work_dir = repo_root / SELF_RESTART_DIR_REL
     restart = restart_when_idle(
-        repo_root, chat_id, http, is_agent_files_upgrade_asked, monotonic, sleep
+        repo_root,
+        chat_id,
+        http,
+        is_agent_files_upgrade_asked,
+        recurrence_id,
+        monotonic,
+        sleep,
     )
+    if isinstance(restart, AnotherRecurrence):
+        _log(
+            f"Chat {chat_id} now runs {restart.recurrence_id}, not {recurrence_id}; left it alone"
+        )
+        return 0
     if isinstance(restart, InterruptOutcome):
         if restart.agent_files in (AGENT_FILES_FAILED, AGENT_FILES_UNSUPPORTED):
             _log(

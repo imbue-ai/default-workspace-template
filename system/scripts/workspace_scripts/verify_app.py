@@ -18,21 +18,28 @@ Usage:
 """
 
 import argparse
-import http.client
 import json
-import os
 import re
-import socket
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import xmlrpc.client
 from collections.abc import Callable
 from pathlib import Path
-from typing import Optional
 
+from supervisord_client.data_types import SupervisorMethod
+from supervisord_client.errors import (
+    SupervisorError,
+    SupervisorFaultError,
+    SupervisorUnreachableError,
+)
+from supervisord_client.rpc import (
+    SUPERVISOR_LOG_DIR,
+    process_info,
+    restart_program,
+    supervisor_socket_path,
+)
 from workspace_layout.cli import (
     LayoutCliContext,
     context_from_environment,
@@ -43,14 +50,6 @@ LOCALHOST_PORT_RE = re.compile(r"http://(?:localhost|127\.0\.0\.1):(\d+)")
 SUPERVISOR_URL_RE = re.compile(r"--url\s+http://(?:localhost|127\.0\.0\.1):(\d+)")
 PORT_ASSIGN_RE = re.compile(r"PORT\s*=\s*(?:int\(.*,\s*)?(\d+)")
 DEFAULT_FORTRESS_PATH = Path("/opt/fortress/tilion-fortress/tilion")
-# The socket supervisord's [unix_http_server] binds (system/supervisord.conf);
-# the env var names another one, as it does for the shell app's liveness probes.
-SUPERVISOR_SOCKET = "/var/run/supervisor.sock"
-SUPERVISOR_SOCKET_ENV = "MINDS_SUPERVISOR_SOCKET"
-SUPERVISOR_LOG_DIR = Path("/var/log/supervisor")
-# A program in one of these states is (still) running as far as supervisord's
-# stopProcess is concerned; a start on it is refused as ALREADY_STARTED.
-_STOPPABLE_STATES = frozenset({"RUNNING", "STARTING", "BACKOFF"})
 # After a start, any of these means the program died (or never ran) instead
 # of settling: supervisord reports BACKOFF within a tenth of a second of a
 # crash, long before the startsecs window would have made supervisorctl
@@ -58,10 +57,6 @@ _STOPPABLE_STATES = frozenset({"RUNNING", "STARTING", "BACKOFF"})
 _DEAD_AFTER_START_STATES = frozenset(
     {"BACKOFF", "FATAL", "EXITED", "STOPPED", "UNKNOWN"}
 )
-# supervisord's fault codes (supervisor.xmlrpc.Faults) for the two races a
-# restart tolerates.
-_FAULT_ALREADY_STARTED = 60
-_FAULT_NOT_RUNNING = 70
 # --restart needs room for an interpreter to import the app and bind; the
 # plain check keeps the short default.
 RESTART_MIN_TIMEOUT = 15.0
@@ -84,7 +79,7 @@ def _find_repo_root() -> Path:
 
 def _resolve_target(
     target: str, repo_root: Path
-) -> tuple[int, Optional[str], Optional[Path]]:
+) -> tuple[int, str | None, Path | None]:
     """Resolves target (name, port, or URL) to (port, app_name, runner_path)."""
     # 1. URL input
     if target.startswith("http://") or target.startswith("https://"):
@@ -145,44 +140,6 @@ def _resolve_target(
     )
 
 
-class _UnixSocketTransport(xmlrpc.client.Transport):
-    """XML-RPC over supervisord's unix socket (the stdlib transport only speaks TCP)."""
-
-    def __init__(self, socket_path: str) -> None:
-        super().__init__()
-        self._socket_path = socket_path
-
-    def make_connection(
-        self, host: str | tuple[str, dict[str, str]]
-    ) -> http.client.HTTPConnection:
-        socket_path = self._socket_path
-
-        class _Connection(http.client.HTTPConnection):
-            def connect(self) -> None:
-                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                self.sock.connect(socket_path)
-
-        return _Connection("localhost")
-
-
-def supervisor_socket_path() -> str:
-    """The socket to reach supervisord on: the env override when set, else the default."""
-    return os.environ.get(SUPERVISOR_SOCKET_ENV) or SUPERVISOR_SOCKET
-
-
-def _supervisor(socket_path: str):
-    """The ``supervisor`` namespace of supervisord's RPC interface."""
-    proxy = xmlrpc.client.ServerProxy(
-        "http://localhost/RPC2", transport=_UnixSocketTransport(socket_path)
-    )
-    return proxy.supervisor
-
-
-def needs_stop(statename: str) -> bool:
-    """True when supervisord must stop the program before it can be started again."""
-    return statename in _STOPPABLE_STATES
-
-
 def is_dead_after_start(statename: str) -> bool:
     """True when a program started a moment ago has already died or given up."""
     return statename in _DEAD_AFTER_START_STATES
@@ -201,57 +158,46 @@ def _stderr_tail(name: str, lines: int = 20) -> str:
     return f"--- last {len(tail)} lines of {log_path} ---\n" + "\n".join(tail)
 
 
-def _restart_program(sup, name: str) -> Callable[[], Optional[str]]:
+def _restart_failure(
+    name: str,
+    socket_path: Path,
+    error: SupervisorFaultError | SupervisorUnreachableError,
+) -> str:
+    """What to tell the agent when the restart failed, by the call that failed."""
+    if isinstance(error, SupervisorFaultError):
+        if error.method is SupervisorMethod.GET_PROCESS_INFO:
+            return f"supervisord knows no program {name!r} ({error.fault_string}); is its .conf loaded (supervisorctl reread && supervisorctl update)?"
+        if error.method is SupervisorMethod.STOP_PROCESS:
+            return f"supervisord could not stop {name}: {error.fault_string}"
+        # SPAWN_ERROR, ABNORMAL_TERMINATION, ...: a start that failed at once.
+        return f"supervisord could not start {name}: {error.fault_string}\n{_stderr_tail(name)}"
+    if error.method is SupervisorMethod.GET_PROCESS_INFO:
+        return f"cannot reach supervisord at {socket_path} ({error.reason}); is it running?"
+    if error.method is SupervisorMethod.STOP_PROCESS:
+        return (
+            f"lost supervisord at {socket_path} while stopping {name} ({error.reason})"
+        )
+    return f"lost supervisord at {socket_path} while starting {name} ({error.reason})"
+
+
+def _restart_program(name: str, socket_path: Path) -> Callable[[], str | None]:
     """Bounce ``name`` without waiting out ``startsecs``; return a check that reports an early death.
 
     supervisorctl's ``restart`` blocks until the program has been up ``startsecs``
     (30 s for a scaffolded app), although the port answers within a second. The
-    RPC start with ``wait=False`` returns at once, and the caller reads readiness
-    from the port instead; the returned callable is polled meanwhile so a program
-    that dies on start fails the call immediately, stderr log attached.
+    restart starts it without waiting, and the caller reads readiness from the
+    port instead; the returned callable is polled meanwhile so a program that
+    dies on start fails the call immediately, stderr log attached.
     """
     try:
-        state = sup.getProcessInfo(name)["statename"]
-    except OSError as error:
-        sys.exit(
-            f"error: cannot reach supervisord at {supervisor_socket_path()} ({error}); is it running?"
-        )
-    except xmlrpc.client.Fault as fault:
-        sys.exit(
-            f"error: supervisord knows no program {name!r} ({fault.faultString}); is its .conf loaded (supervisorctl reread && supervisorctl update)?"
-        )
-    if needs_stop(state):
-        try:
-            sup.stopProcess(name, True)
-        except xmlrpc.client.Fault as fault:
-            # It exited on its own between the state read and the stop.
-            if fault.faultCode != _FAULT_NOT_RUNNING:
-                sys.exit(
-                    f"error: supervisord could not stop {name}: {fault.faultString}"
-                )
-        except OSError as error:
-            sys.exit(
-                f"error: lost supervisord at {supervisor_socket_path()} while stopping {name} ({error})"
-            )
-    try:
-        sup.startProcess(name, False)
-    except xmlrpc.client.Fault as fault:
-        # ALREADY_STARTED: autorestart brought it back meanwhile, which is the
-        # restart this call wanted. Anything else (SPAWN_ERROR,
-        # ABNORMAL_TERMINATION, ...) is a start that failed at once.
-        if fault.faultCode != _FAULT_ALREADY_STARTED:
-            sys.exit(
-                f"error: supervisord could not start {name}: {fault.faultString}\n{_stderr_tail(name)}"
-            )
-    except OSError as error:
-        sys.exit(
-            f"error: lost supervisord at {supervisor_socket_path()} while starting {name} ({error})"
-        )
+        restart_program(name, wait_for_start=False, socket_path=socket_path)
+    except (SupervisorFaultError, SupervisorUnreachableError) as error:
+        sys.exit(f"error: {_restart_failure(name, socket_path, error)}")
 
-    def early_death() -> Optional[str]:
+    def early_death() -> str | None:
         try:
-            statename = sup.getProcessInfo(name)["statename"]
-        except (OSError, xmlrpc.client.Fault) as error:
+            statename = process_info(name, socket_path, timeout=None)["statename"]
+        except SupervisorError as error:
             return f"lost track of {name} in supervisord after the restart: {error}"
         if is_dead_after_start(statename):
             return f"{name} is {statename} after the restart: it died before answering.\n{_stderr_tail(name)}"
@@ -269,7 +215,7 @@ def _surface(name: str, mode: str, context: LayoutCliContext) -> None:
 
 
 def _poll_health_for_reload(
-    port: int, runner_path: Optional[Path], timeout: float, interval: float
+    port: int, runner_path: Path | None, timeout: float, interval: float
 ) -> None:
     """If runner_path was recently modified, ensure the server has reloaded with started_at >= mtime."""
     if not runner_path or not runner_path.exists():
@@ -307,10 +253,10 @@ def _poll_health_for_reload(
 
 def _poll_http(
     url: str,
-    marker: Optional[str],
+    marker: str | None,
     timeout: float,
     interval: float,
-    abort_check: Optional[Callable[[], Optional[str]]] = None,
+    abort_check: Callable[[], str | None] | None = None,
 ) -> tuple[int, str]:
     """Actively polls the target URL until 200 OK and optional marker is found.
 
@@ -361,8 +307,8 @@ def _poll_http(
 
 def _run_playwright_check(
     url: str,
-    marker: Optional[str],
-    screenshot_path: Optional[Path],
+    marker: str | None,
+    screenshot_path: Path | None,
     timeout: float,
 ) -> None:
     """Run headless Playwright check with fast launch flags and domcontentloaded."""
@@ -471,7 +417,7 @@ def main() -> None:
     abort_check = None
     if args.restart:
         assert app_name is not None
-        abort_check = _restart_program(_supervisor(supervisor_socket_path()), app_name)
+        abort_check = _restart_program(app_name, supervisor_socket_path())
 
     # 1. Reload verification if applicable (a fresh restart needs none)
     if (args.wait_reload or runner_path) and not args.restart:

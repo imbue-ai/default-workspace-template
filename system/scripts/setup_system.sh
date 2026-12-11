@@ -52,7 +52,7 @@ provision_drop_inherited_pins
 : "${TTYD_VERSION:=1.7.7}"
 : "${UV_VERSION:=0.13.4}"
 : "${NODE_VERSION:=24.22.1}"
-: "${CLAUDE_CODE_VERSION:=2.1.323}"
+: "${CLAUDE_CODE_VERSION:=2.1.331}"
 : "${CODEX_VERSION:=0.169.0}"
 : "${PI_VERSION:=0.87.1}"
 : "${PLAYWRIGHT_CLI_VERSION:=0.1.18}"
@@ -61,7 +61,7 @@ provision_drop_inherited_pins
 : "${GH_VERSION:=2.96.0}"
 : "${CADDY_VERSION:=2.11.4}"
 : "${FRP_VERSION:=0.70.1}"
-: "${LATCHKEY_VERSION:=3.30.1}"
+: "${LATCHKEY_VERSION:=3.32.0}"
 : "${RESTIC_VERSION:=0.18.1}"
 
 # Shared curl flags for the pinned-binary downloads below. --retry-all-errors
@@ -323,6 +323,14 @@ fi
 # list, so a missing binary sailed past and the build verification could not fail. Bare,
 # a missing agy is a 127 and `set -e` fires.
 agy --version >/dev/null
+
+# Grok Build CLI (grok), pinned and sha256-verified by install_grok.sh.
+if [ -f "$sources_dir/install_grok.sh" ]; then
+    bash "$sources_dir/install_grok.sh"
+else
+    bash "$sources_dir/default-workspace-template-install-grok"
+fi
+grok --version >/dev/null
 
 # Bake the pi extension packages (subagents, web access) into the image at a
 # NON-home path: the runtime volume shadows the build-time HOME, so ~/.pi cannot

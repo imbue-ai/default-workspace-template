@@ -815,6 +815,7 @@ priority = "files"
 launcher_rank = 20
 window_closed_path = "/api/window-closed"
 suggestion_settings_path = "/api/settings/suggestions"
+cloud_connections_path = "/api/cloud-connections"
 chat_message_path = "/api/chats/{chat_id}/message"
 
 [default_shortcut]
@@ -865,6 +866,14 @@ path = "/"
 style = "avatar"
 scope = "independent"
 default_mode = "floating"
+
+[window]
+title_bar = "compact"
+can_maximize = false
+fits_content_height = true
+opens_at = "bottom_left"
+open_width = 260
+open_height = 220
 
 [[message_handlers]]
 type = "minds:focus-chat"
@@ -917,8 +926,17 @@ def test_manifest_registration_copies_every_field_onto_the_row(tmp_path: Path) -
     # Written in the order the contract spells the inline table (tomllib keeps file order).
     assert list(row["default_shortcuts"][0]) == ["launch", "mode"]
     assert row["launcher_rank"] == 20
+    assert row["window"] == {
+        "title_bar": "compact",
+        "can_maximize": False,
+        "fits_content_height": True,
+        "opens_at": "bottom_left",
+        "open_width": 260,
+        "open_height": 220,
+    }
     assert row["window_closed_path"] == "/api/window-closed"
     assert row["suggestion_settings_path"] == "/api/settings/suggestions"
+    assert row["cloud_connections_path"] == "/api/cloud-connections"
     assert row["chat_message_path"] == "/api/chats/{chat_id}/message"
     assert row["description"] == "Browse and open the files in this workspace."
     assert row["api_schema_path"] == "/api/schema"
@@ -1031,6 +1049,23 @@ def test_manifest_registration_copies_only_the_pin_keys_the_manifest_wrote(
 
     assert result.returncode == 0, result.stderr
     assert _read_apps(apps_file)[0]["pin"] == {"path": "/inbox"}
+
+
+def test_manifest_registration_copies_only_the_window_keys_the_manifest_wrote(
+    tmp_path: Path,
+) -> None:
+    apps_file = tmp_path / "apps.toml"
+    manifest = _write_manifest(
+        tmp_path,
+        'name = "files"\ndisplay_name = "Files"\nicon = "icon.svg"\n\n[window]\ncan_maximize = false\n',
+    )
+
+    result = _run(
+        ["--manifest", str(manifest), "--url", "http://localhost:8300"], apps_file
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert _read_apps(apps_file)[0]["window"] == {"can_maximize": False}
 
 
 def test_manifest_registration_copies_the_theming_mode_and_leaves_it_off_an_app_without_one(
@@ -1158,6 +1193,41 @@ def test_manifest_registration_copies_the_theming_mode_and_leaves_it_off_an_app_
             "pin.scope must be a string",
             id="pin-scope-not-a-string",
         ),
+        pytest.param(
+            'window = "compact"\n',
+            "window must be a table",
+            id="window-not-a-table",
+        ),
+        pytest.param(
+            "[window]\ntitle_bar = true\n",
+            "window.title_bar must be a string",
+            id="window-title-bar-not-a-string",
+        ),
+        pytest.param(
+            '[window]\ncan_maximize = "no"\n',
+            "window.can_maximize must be a boolean",
+            id="window-can-maximize-not-a-boolean",
+        ),
+        pytest.param(
+            "[window]\nfits_content_height = 1\n",
+            "window.fits_content_height must be a boolean",
+            id="window-fits-content-height-not-a-boolean",
+        ),
+        pytest.param(
+            "[window]\nopens_at = 1\n",
+            "window.opens_at must be a string",
+            id="window-opens-at-not-a-string",
+        ),
+        pytest.param(
+            "[window]\nopen_width = true\n",
+            "window.open_width must be an integer",
+            id="window-open-width-a-boolean",
+        ),
+        pytest.param(
+            "[window]\nopen_height = 220.5\n",
+            "window.open_height must be an integer",
+            id="window-open-height-not-an-integer",
+        ),
     ],
 )
 def test_manifest_registration_refuses_a_malformed_manifest_declaration(
@@ -1219,8 +1289,10 @@ def test_manifest_registration_is_authoritative_on_every_call(tmp_path: Path) ->
         "launch_paths",
         "launcher_rank",
         "pin",
+        "window",
         "window_closed_path",
         "suggestion_settings_path",
+        "cloud_connections_path",
         "chat_message_path",
         "message_handlers",
         "keybindings",

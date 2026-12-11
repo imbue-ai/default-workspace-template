@@ -16,22 +16,28 @@
    Their size and selection ring are utilities and a swatch's image is inline, leaving the grids'
    shared feedback here. */
 .modal-card button[aria-pressed] {
-  transition: transform var(--dur-fast) ease-out;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .modal-card button[aria-pressed]:hover {
   transform: scale(1.08);
 }
 
+/* Pressed: the tile settles back to its resting size under the press. */
+.modal-card button[aria-pressed]:active {
+  transform: none;
+}
+
 /* Both a ring and an outline: a selected swatch's own ring is a ``box-shadow`` utility this rule
    stands in for, and a selected design cell's is a border, so on either the outline still shows
-   the focus beside the selection. */
+   the focus beside the selection. The focus ring's width and colour, clear of the tile by a gap of the dialog's
+   own surface. */
 .modal-card button[aria-pressed]:focus-visible {
-  outline: 2px solid var(--c-accent);
-  outline-offset: 2px;
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: var(--focus-width);
   box-shadow:
-    0 0 0 2px var(--c-surface),
-    0 0 0 4px var(--c-accent);
+    0 0 0 var(--focus-width) var(--color-surface-overlay),
+    0 0 0 calc(2 * var(--focus-width)) var(--focus-color);
 }
 
 /* The taskbar's entries scroll sideways with no scrollbar of their own; a cut-off entry is what
@@ -53,7 +59,7 @@
 }
 
 [data-fullscreen-window] .backdrop-area {
-  z-index: 1;
+  z-index: var(--layer-content);
 }
 
 /* The closed hand for as long as a window is being dragged by its title bar. The window follows
@@ -76,8 +82,8 @@
 /* Share with its word, in a title bar: tighter than a small button's 12px sides and 6px gap, as Imbue Studio's own
    Share is. Outside the utilities layer, so it wins over the button's own padding and gap. */
 .window-share--labelled {
-  padding-inline: 8px;
-  gap: 4px;
+  padding-inline: calc(2 * var(--space-unit));
+  gap: var(--space-unit);
 }
 
 /* A window travels to its new rectangle rather than appearing at it, so a move the user did not
@@ -104,10 +110,11 @@
   }
 }
 
-/* The phone's sheets rise from the foot of the screen over a scrim that fades in (views/phone/Sheet.ts). */
+/* The phone's sheets rise from the foot of the screen over a scrim that fades in (views/phone/Sheet.ts): the
+   toast's own rise. */
 @keyframes phone-sheet-rise {
   from {
-    transform: translateY(24px);
+    transform: translateY(calc(6 * var(--space-unit)));
     opacity: 0.6;
   }
 }
@@ -143,6 +150,106 @@
   .tray-hop {
     animation: none;
   }
+}
+
+/* The ring the tour draws around the control of the agent's chat a card points at, or around the chat's window
+   (views/TourCard.ts ``TourRing``, which gives the element the control's box, or the window's): a band of every hue at
+   one lightness and chroma, so none shouts, turning slowly where motion is welcome. The band is the element's
+   transparent border, held outside that box by a margin as wide as the band so it covers none of what it rings,
+   painted by the gradient and cut out of the gradient's fill by the mask; the turn is a registered angle, since a
+   plain custom property does not animate. The band's inner corner is the window's own, or a control's small one, so
+   its outer corner is rounder by the band's width: the inner radius is the outer one less the border. */
+@property --tour-ring-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes tour-ring-turn {
+  to {
+    --tour-ring-angle: 360deg;
+  }
+}
+
+.tour-ring {
+  --tour-ring-band: 4px;
+  box-sizing: content-box;
+  margin: calc(-1 * var(--tour-ring-band));
+  border: var(--tour-ring-band) solid transparent;
+  border-radius: calc(var(--tour-ring-inner-radius, var(--desk-window-radius)) + var(--tour-ring-band));
+  background: conic-gradient(
+      from var(--tour-ring-angle),
+      oklch(0.7 0.16 0),
+      oklch(0.7 0.16 60),
+      oklch(0.7 0.16 120),
+      oklch(0.7 0.16 180),
+      oklch(0.7 0.16 240),
+      oklch(0.7 0.16 300),
+      oklch(0.7 0.16 360)
+    )
+    border-box;
+  mask:
+    linear-gradient(black 0 0) padding-box,
+    linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tour-ring {
+    animation: tour-ring-turn 4s linear infinite;
+  }
+}
+
+.tour-ring-control {
+  --tour-ring-inner-radius: 5px;
+}
+
+/* The tour's card (views/TourCard.ts) is filled with the accent's solid, on which the buttons it borrows would read as
+   a grey word and a grey box: its quiet buttons (Exit, Back) take the card's own words' colour, with a wash of it on
+   hover, and its main one (Next, Done, Got it) is a pill of that colour with the card's fill for its words. Its link
+   out to Discord wears Discord's own colour. The primary's focus ring reads on neither fill, so the quiet buttons and
+   the link ring in the card's words' colour; Next's ring stays the primary, dark against its pill. */
+.tour-card [data-tour-exit],
+.tour-card [data-tour-back],
+.tour-card [data-tour-count] {
+  color: var(--color-content-inverse);
+}
+
+.tour-card [data-tour-exit],
+.tour-card [data-tour-back],
+.tour-card [data-tour-link] {
+  --focus-color: var(--color-content-inverse);
+}
+
+.tour-card [data-tour-count] {
+  opacity: 0.75;
+}
+
+.tour-card [data-tour-exit]:hover,
+.tour-card [data-tour-back]:hover {
+  background-color: color-mix(in oklab, var(--color-content-inverse) 15%, transparent);
+}
+
+.tour-card [data-tour-next] {
+  border-color: transparent;
+  background-color: var(--color-content-inverse);
+  color: var(--color-surface-accent-bold);
+  font-weight: var(--font-weight-bold);
+}
+
+.tour-card [data-tour-next]:hover {
+  background-color: color-mix(in oklab, var(--color-content-inverse) 85%, var(--color-surface-accent-bold));
+}
+
+.tour-card [data-tour-link] {
+  border-color: transparent;
+  background-color: #5865f2;
+  color: var(--color-content-inverse);
+  font-weight: var(--font-weight-bold);
+}
+
+.tour-card [data-tour-link]:hover {
+  background-color: #4752c4;
 }
 
 /* A viewed desktop is read-only (the multiplayer spec, section 8.3): the stage the windows sit on is inert, and

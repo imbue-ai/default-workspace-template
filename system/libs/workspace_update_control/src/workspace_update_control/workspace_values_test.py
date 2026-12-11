@@ -108,7 +108,7 @@ def test_arming_with_nothing_named_takes_the_channels_version_the_settings_windo
         schedule["is_backup_configured"],
         schedule["is_auto_armed"],
     ) == (_ON_THE_CHANNEL, 2 * 60, 3 * 60, True, False)
-    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-web.json"]
+    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-workspace.json"]
     assert staged.read_state("schedule-origin.json") == {
         "schema": 1,
         "armed_at": _NOW,
@@ -338,7 +338,7 @@ def test_starting_with_no_version_named_updates_to_the_channels_version(
     answer = _start(staged, RecordingFeed(_ON_THE_CHANNEL))
 
     assert answer["outcome"] == "STARTING"
-    message = staged.chat_creates()[0][-1]
+    message = staged.recurrence_calls()[0][-1]
     assert f"- Target: {_ON_THE_CHANNEL}\n- Ceiling: {_ON_THE_CHANNEL}" in message
     assert NO_BACKUP_NOTE not in message
     dispatch = staged.read_state("last-dispatch.json")
@@ -354,7 +354,7 @@ def test_starting_with_no_backup_flag_named_looks_for_the_workspaces_own_credent
 ) -> None:
     _start(staged, RecordingFeed(None), ceiling="minds-v0.9.5")
 
-    assert NO_BACKUP_NOTE in staged.chat_creates()[0][-1]
+    assert NO_BACKUP_NOTE in staged.recurrence_calls()[0][-1]
 
 
 def test_starting_with_no_version_named_and_none_read_says_so_and_starts_nothing(
@@ -366,7 +366,7 @@ def test_starting_with_no_version_named_and_none_read_says_so_and_starts_nothing
 
     assert answer["outcome"] == "NO_CHANNEL_VERSION"
     assert "name no release feed" in answer["detail"]
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
     assert staged.read_state("last-start.json") is None
 
 
@@ -376,7 +376,7 @@ def test_starting_at_a_version_the_user_named_needs_no_channel(
     answer = _start(staged, RecordingFeed(None), override_ref="minds-v0.9.7")
 
     assert answer["outcome"] == "STARTING"
-    message = staged.chat_creates()[0][-1]
+    message = staged.recurrence_calls()[0][-1]
     assert "- Target: minds-v0.9.7\n- Ceiling: minds-v0.9.7" in message
 
 

@@ -16,12 +16,13 @@ existing app, use the `update-app` skill.
 
 ## Standing instructions
 
-- **Building an app is a live loop**, not "scaffold, implement, ship":
-  confirm the look and feel on a cheap throwaway mock, build to a usable state
-  in the chat, and leave thorough testing and the review gates to a background
+- **Building an app is a live loop**, not "scaffold, implement, ship": show
+  the look and feel on a cheap throwaway mock, build to a usable state in the
+  chat, and leave thorough testing and the review gates to a background
   harden pass.
-- **Build nothing real before the user confirms the mock.** Scaffolding is
-  cheap and reversible; a data layer or a state architecture is not.
+- **Build nothing real before the user has reacted to the first sketch.**
+  Scaffolding is cheap and reversible; a data layer or a state architecture
+  is not.
 - **One delivery at a time.** A confirmation approves what the user saw: each
   further piece (a second view, a follow-up action, a schedule) is built,
   shown and confirmed on its own.
@@ -29,12 +30,14 @@ existing app, use the `update-app` skill.
   reads records from outside itself (an upload, an export, an API, a
   third-party service) and that skill did not send you here, stop and run it:
   an app whose ingestion was written here has no entry point anyone can re-run
-  when the next batch lands. Its confirmed `sample.json` confirms the data's
-  shape, not the UI's, so step 4 still runs, rendering the sample.
-- **A mock is shown only inside the mock frame**, which labels it a "UI
-  Sketch" and says what is not real yet. Never open the app itself
-  (`verify_app.py --open`, `workspace-layout open <name>`) while any of it is a
-  mock. To the user it is a UI sketch: never call it a mock in chat.
+  when the next batch lands. It hands over the fetched `sample.json`, which
+  step 4's sketch renders.
+- **A mock is shown only inside the mock frame**, a window titled "UI
+  Preview · <app>" that carries no text but the user's two answers as
+  buttons; what is not real yet is said in the chat (step 4). The app itself
+  (`verify_app.py --open`, `workspace-layout open <name>`) is opened only once
+  it is real; between the sketch coming down and then, nothing of it is on
+  screen. To the user it is a UI sketch: never call it a mock in chat.
 - **Check, then show.** A window is on the user's screen the moment `--open`
   or `workspace-layout open` returns. Do your own checks before that call, and
   never tell the user to open a window you opened.
@@ -43,8 +46,8 @@ existing app, use the `update-app` skill.
 - **Never extend `system/apps/system_interface/`** to add an app: it is the
   shell. A new app is its own package under `system/apps/<package>/`, with its
   own window and origin.
-- **Ask in the user's terms**, who may not be technical: "should everyone see
-  the same list?", never "do we need multi-tenancy?".
+- **Ask in the user's terms**, who may not be technical: "should this show
+  your work calendar or your personal one?", never "which calendar ID?".
 
 ## Other tasks
 
@@ -56,31 +59,31 @@ existing app, use the `update-app` skill.
 
 ## Steps
 
-1. Clarify and plan. *Ends the turn* only when a question blocks.
+1. Decide what blocks. *Ends the turn* only when a question blocks.
 2. Choose the path, the name and the icon. Wrapping an existing server replaces
    steps 3 to 5 with `references/wrap-existing-server.md`.
 3. Scaffold the app.
-4. Confirm a mock. *Hard gate; every round ends the turn* until the user
-   explicitly confirms the look and feel.
-5. Build the real app, framed until it is really hooked up.
+4. Show a sketch. *The first one waits; each further round ends the turn.*
+5. Take the sketch down and build the real app.
 6. Verify, then show. *Ends the turn:* ask whether the working app is right.
 7. Hand off to the harden pass, only on the user's explicit confirmation of
    the working app.
 
-## Step 1: Clarify and plan
+## Step 1: Decide what blocks
 
-Ask only the questions that block: a fork both genuinely uncertain and
-expensive to reverse. Most apps have none. Default to the simplest conventional
-choice and to a **single user**. Choices that are cheap to reverse
-(persistence, auto-reload or reload-to-refresh, latest-only or history) do not
-block: pick the obvious default and let them surface in the mock loop or as a
-later follow-up, where the user reacts to something concrete.
+Before you start your first progress step, read
+`.agents/shared/references/stopping-for-the-user.md`: it names the only
+reasons to stop before the user has seen the sketch, and when to say your
+assumptions. Most apps have none. Default everything else to the simplest
+conventional choice and to a **single user**, and let it surface at the sketch
+or as a later follow-up, where the user reacts to something concrete.
 
-Ask a blocking question and end the turn. With none, go on to step 2 in the
-same turn: the user approves the shape at the mock.
+Ask a blocking question and end the turn. With none, say your assumptions in
+one line, before that first step starts, and go on to step 2 in the same turn.
+When `fetch-process-show` sent you here, it has said them already.
 
 Record the defaults you chose: they are the architecture you build once, after
-the mock converges.
+the sketch.
 
 ## Step 2: Choose the path, the name and the icon
 
@@ -94,13 +97,13 @@ the mock converges.
 - **Name.** Kebab-case: lowercase letters and digits with single hyphens,
   starting with a letter, at most 32 characters. It seeds the hostname label of
   the app's origin, so it must not start with `host-` or `agent-` (workspace
-  hostname coordinates) or be `localhost`, `auth` or `machine` (the row of the
-  workspace's machine). It must not be the first label of a standalone service
+  hostname coordinates) or be `localhost`, `auth` or `machine` (the
+  workspace's machine row), nor the first label of a standalone service
   (`share`, `app`, `owner`, `vm`, `host`, `env`, `agent`, `github`), which
-  would claim that service as the app's sidecar. Nor may it be a name the
-  template uses (`system-interface`, `terminal`, `bootstrap` and the like),
-  one another app or program holds, or one that differs from another app's
-  only by a hyphenated suffix. The scaffolder refuses all of these.
+  would claim that service as its sidecar, nor a name the template uses
+  (`system-interface`, `terminal`, `bootstrap` and the like), one another app
+  or program holds, or one that differs from another app's only by a
+  hyphenated suffix. The scaffolder refuses them all.
 - **Icon.** Draw one specific to what this app does, to the rules in
   `docs/system/app-icons.md`: a 216 by 216 two-layer SVG tile with one
   fill-only glyph, coloured from that doc's palette. A brand-new registration
@@ -130,60 +133,76 @@ the app starts, adding a dependency and a credential. Read it when you change
 something the scaffold wrote other than routes, or when the scaffolder or a
 start fails.
 
-## Step 4: Confirm a mock
+## Step 4: Show a sketch
 
 Serve a throwaway mock of the proposed UI as a route of the scaffolded app, so
 the user reacts to the real look and feel in a real window. Before you first
-edit the app's code, read `.agents/shared/references/apps/code.md` (what every
-page keeps) and `references/frontend-choices.md` (the design defaults).
-
-- **A page, not a picture.** Never draw the screen as an image (an SVG, a PNG,
-  a generated image) in place of the page: a picture cannot be clicked, so it
-  shows none of the interactions the user is judging, and it is thrown away
-  instead of growing into the real page. Only when the user asks for images,
-  show them in the chat (the `show-files-in-chat` skill) and loop on them like
-  any mock; once they confirm a look, build the served mock from it and show
-  that.
-- **Static content only**: no real fetching, no persistence, no backend logic.
-  Render the confirmed `sample.json` if you were handed one; otherwise
-  placeholder data covering the shapes the real app will show, including an
-  empty state and a busy or overflowing one.
-- **Still mostly frontend when feedback asks for a feature.** Show how it would
-  look and roughly work, and confirm the user is happy with that before the
-  heavy backend work.
+edit the app's code, read `references/sketch-content.md` (what a sketch holds,
+what works in it, and what to tell the user), `.agents/shared/references/apps/code.md`
+(what every page keeps) and `references/frontend-choices.md` (the design
+defaults).
 
 Check the page, then frame it and open the frame beside the chat, in one call:
 
 ```bash
-uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<expected-heading-or-text>" --screenshot /tmp/<name>-mock.png && uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py up --app <name> --note "<what is not real yet>" --open
+uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<expected-heading-or-text>" --screenshot /tmp/<name>-mock.png && uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py up --app <name> --open
 ```
-
-The note is one plain sentence in the user's terms naming what is not real:
-whether the content is made up or a sample of their real data (and how much of
-it), and which controls do nothing yet ("Showing 20 of your emails as a sample;
-refresh and archive don't work yet.").
 
 **Do not test the mock yourself.** Your check ends at that call: driving the
 page in a browser costs the speed this step exists for.
 
-Then loop: take feedback, change the mock so the change is *visible*, show it
-again. Never accept feedback and move on having only said you will apply it.
-Each later round is the same call without `--screenshot`, ending in
-`mock_frame.py refresh --app <name>` in place of `mock_frame.py up ... --open`.
-Why every restart needs it, and the frame's other commands (a new note, a
-closed window, taking it down), are in
+End the turn with one plain sentence on what is made up and what is not built
+yet (`references/sketch-content.md`), then point at the buttons under the
+sketch, in one line: they can press "Looks good, build it" when it is right, or
+tell you what to change. The frame itself carries no text, so the chat is the
+only place the user learns what is not real. Repeat the assumptions that shaped
+the sketch, three at most, and ask the one question `fetch-process-show` handed
+over when it doubted the data's content. When `fetch-process-show` sent you
+here, this message is not the turn's last: its "Start the pipeline worker"
+says where the message goes and what follows it.
+
+Feedback arrives as a chat message ("Request changes" only brings the chat
+forward). Before you act on any reaction, read
+`.agents/shared/references/after-a-sketch.md` and do what it says. Where it
+says to build the real thing, that is step 5; where it says another sketch,
+that is the round below.
+
+For another sketch round, show the rebuild first (the window stays up, a
+loading animation in the sketch's place):
+
+```bash
+uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py rebuilding --app <name>
+```
+
+Change the mock so the change is *visible*, then show it again in the same turn
+with the same check-and-frame call as the first round, without `--screenshot`:
+its `up` ends the rebuild, loading the round in place. Say what is not real
+again only when it has changed. The frame's other commands are in
 `.agents/shared/references/apps/mock-frame.md`.
 
-**Hard gate.** Loop until the user **explicitly confirms** the look and feel;
-no real routes, data or state before that. The confirmed mock is the source of
-truth for the UI's shape: if later work changes the look and feel, confirm
-again before calling the app done.
+No real routes, data or state before the user's first reaction. The sketch
+they reacted to, with their changes, is the source of truth for the UI's
+shape.
 
-## Step 5: Build the real app
+## Step 5: Take the sketch down and build the real app
+
+You are here on the button, an explicit yes, or a requested change that is
+not one of `after-a-sketch.md`'s three exceptions; in that last case say the
+line it gives for building for real, and build the change into the real app.
+Take the frame down first, in its own call, so the sketch leaves the screen as
+building starts:
+
+```bash
+uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
+```
+
+The user sees nothing of the app again until it is real (step 6): never put it
+back in a frame, or open it, while some of it works and some does not.
 
 Replace the mock with real routes and wire in the data and state decisions
-recorded in step 1. The goal is a *usable* app the user can try, not a hardened
-one.
+recorded in step 1. Remove every `data-not-built` marker: a control the real
+app shows does what it says. The goal is a *usable* app the user can try, not a
+hardened one.
 
 - Read `.agents/shared/references/apps/api-schema.md` before adding a route:
   each owes the app's API document a docstring and a route-table entry ("The
@@ -192,20 +211,15 @@ one.
   document.
 - `.agents/shared/references/apps/code.md` has the other rules: state under
   `DATA_DIR`, the content-security policy, a "view raw" control on derived
-  data, using another app, calling a model.
+  data, using another app, running a skill, calling a model.
 - `.agents/shared/references/apps/manifest.md` says when an app that works
   between requests needs `stop_when_no_windows = false`, what goes in the
   app's directory, what is recorded as a reference, and how it runs.
 
-**The mock frame stays until the app is really hooked up.** Confirming the mock
-does not take it down. The app stays framed while any of it is not real, above
-all its data: an app showing a confirmed `sample.json` is still a mock until it
-reads the real source (the crystallized pipeline's output, the live API),
-however real its routes are. Each time a piece becomes real, say what still is
-not in a new note ("Your real inbox loads now; archive doesn't work yet.").
-Once the app reads its real data and does what the user will use it for, take
-the frame down and open the app in its place: read
-`.agents/shared/references/apps/mock-frame.md` for both commands.
+**Real means its real data.** An app showing `sample.json` is not
+done until it reads the real source (the crystallized pipeline's output, the
+live API), however real its routes are. Show it in step 6 once it reads its
+real data and does what the user will use it for.
 
 ## Step 6: Verify, then show
 
@@ -217,26 +231,26 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart
 ```
 
 - `.agents/shared/references/apps/verify.md` has the call's other forms (an app already on screen
-  is refreshed, not opened; a framed app takes neither flag), the manual
-  checks, and the window commands after a check done another way. Always
-  refresh after a change, so the user sees it.
+  is refreshed, not opened), the manual checks, and the window commands after
+  a check done another way. Always refresh after a change, so the user sees
+  it.
 - For a symptom in the window (stuck on the loading page, broken WebSockets),
   read `.agents/shared/references/apps/gotchas.md`.
 
 Skip the window only for an app with no UI (a JSON API, a webhook receiver).
 
 Then stop and hand the running app to the user: ask a plain "this generally
-looks good?". The test gate for the change (`uv run --no-sync app-manifest
-select-tests --diff-base <the commit before the change>`, once the change is
-committed) runs in the background, through
-`system/scripts/workspace_bare_scripts/run_in_background.py`: start it last,
-once the app is on the user's screen, and write your reply without waiting for
-it. It is not the harden pass, but the worker may never be dispatched.
+looks good?". With the change committed and the app on their screen, start
+its test gate last: run what `uv run --no-sync app-manifest select-tests
+--diff-base <the commit before the change>` prints through
+`system/scripts/workspace_bare_scripts/run_in_background.py`. Reply without
+waiting for it. It is not the harden pass, but the worker may never be
+dispatched.
 
 ## Step 7: Hand off to the harden pass
 
 **The trigger is the user's explicit confirmation of the *working* app, never
-your own sense that the code looks done.** The mock confirmed the shape; this
+your own sense that the code looks done.** The sketch settled the shape; this
 confirms the real behaviour, where deep changes surface, so an earlier pass
 risks hardening an architecture the user is about to invalidate.
 

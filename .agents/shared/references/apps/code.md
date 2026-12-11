@@ -12,15 +12,38 @@ What a scaffolded app's starter sets up, and the rules the app's code keeps.
 - The content-security policy
 - Raw data and its source
 - Using another app
+- Running a skill
 - Calling a model
 
 ## The starter
 
 `system/apps/<package>/src/<package>/runner.py` builds a `Flask` app and serves
 it with `werkzeug.serving.run_simple(..., threaded=True)`. A freshly scaffolded
-one has `GET /` (a placeholder page, which the app's own routes replace) and
-`GET /health` (returns `{"status": "ok"}`).
+one has `GET /` (a placeholder page, which the app's own routes replace),
+`GET /health` (returns `{"status": "ok"}`), and the web app manifest
+(`GET /manifest.webmanifest`) with the PNG icons it names
+(`GET /icons/<name>`).
 
+- **Keep the starter's viewport tag** (`VIEWPORT_TAG`) in every page's
+  `<head>`, and size a full-height layout with `100svh`: what a phone needs
+  is in `.agents/shared/references/phone-layout.md`.
+- **Keep the manifest and its links.** The manifest makes the app
+  installable to a phone's home screen. Its icons are rendered from the
+  app's `icon.svg`, so a redrawn icon reaches them on the app's next start.
+  Keep `INSTALL_LINK_TAGS` in every page's `<head>`: the manifest link's
+  `crossorigin="use-credentials"` is what lets a shared workspace's gateway
+  answer the manifest fetch.
+- **Set how the installed app opens.** `DISPLAY_MODE` is `"standalone"`
+  (the phone's status bar and navigation bar stay visible), right for most
+  apps. Set `"fullscreen"` only for a reader, a game or a kiosk-style screen,
+  after reading "Installed apps" in `phone-layout.md`. `THEME_COLOR` is the
+  colour the phone paints its bars in: keep it the colour of the page's top
+  edge, and change it, and `PAGE_BACKGROUND_COLOR`, when those change.
+- **Pad by the safe-area insets.** With `viewport-fit=cover` the page can
+  draw under system UI (the status bar full screen, an iPhone's home
+  indicator), so the starter pads its body with `env(safe-area-inset-*)`
+  (`PAGE_STYLE`). Keep that padding, or move it to the element that frames
+  the page's content; do not lay out from the display mode.
 - **Use sync handlers** (`def`, not `async def`). The threaded Werkzeug server
   handles concurrent requests on separate threads, so no asyncio is needed.
 - **`HOST` and `PORT`** are read from the `<PACKAGE_UPPER>_HOST` env var
@@ -76,7 +99,11 @@ the runner), a module script that:
   chat as a `REF-<id>.json` attachment an agent can resolve
   (`.agents/shared/references/element-references.md`,
   `docs/system/blueprint/element-reference-menu/`);
-- opens the page's links where the workspace opens them.
+- opens the page's links where the workspace opens them;
+- tells the UI sketch frame about a control marked `data-not-built`, which
+  the frame labels "Not built yet" on hover and answers when it is clicked,
+  and keeps the click from the control (the `build-app` skill's sketch; a real
+  app marks nothing).
 
 The rules that follow from it:
 
@@ -171,6 +198,32 @@ workspace has no such app.
   `uv run --no-sync python -c 'from imbue.app_sdk.apps import resolve_app_url; print(resolve_app_url("<name>"))'`.
 - **For a person** (a chat reply, a doc), write the `link` that
   `uv run --no-sync workspace-layout list` prints for the app.
+
+## Running a skill
+
+An app that does a skill's work (a Refresh button that reruns a crystallized
+pipeline, a pull on a timer) imports the skill's package and calls the
+function its `run.py` subcommand calls. It never starts `run.py`, `uv run` or
+`python3` on the skill as a process: `system/test_python_launch_rules.py`
+fails on that, for the reasons `.agents/shared/references/running-python.md`
+gives ("Calling workspace code from Python").
+
+The app is its own uv project, so it declares the skill's package by editable
+path, then runs `uv lock` and `uv sync` in its own directory:
+
+```toml
+[project]
+dependencies = ["<name>-skill"]
+
+[tool.uv.sources]
+<name>-skill = { path = "../../../.agents/skills/<name>/python", editable = true }
+```
+
+Then record the skill as one of the app's references (`manifest.md`), so a
+change to the skill selects the app's tests:
+`uv run --no-sync app-install reference add <app> .agents/skills/<name> --note "<what the app calls>"`.
+When you hand a harden worker the skill, ask it for the function the app
+should call, not a command line.
 
 ## Calling a model
 

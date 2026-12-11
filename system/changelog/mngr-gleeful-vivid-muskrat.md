@@ -1,1 +1,1 @@
-The workspace lock gives the use-ai-integration skill's package litellm and openai, and the root workspace sources name that package so a skill's project can depend on it.
+The root workspace gains `system/libs/ai_integration` as a member and `ai-integration` as a workspace source, so skills can depend on it; the lock adds it with imbue-common, litellm, openai and pydantic and drops the use-ai-integration skill's package; the chat app depends on it. `system/libs/README.md` lists the library.

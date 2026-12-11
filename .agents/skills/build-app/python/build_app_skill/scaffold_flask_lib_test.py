@@ -46,14 +46,17 @@ from app_manifest.manifest import load_manifest
 from app_manifest.primitives import MAX_APP_DESCRIPTION_LENGTH, MAX_DISPLAY_NAME_LENGTH
 from app_manifest.records import AppOrigin, load_record, record_path
 from app_manifest.testing import commit_everything, init_git_repository
+from flask.testing import FlaskClient
 from imbue.app_sdk.api_schema import NO_SCHEMA_KEY
 from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from loguru import logger
 from onboarding_activity.markers import MARKER_DIR_ENV, Marker, marked_at
+from supervisord_client.rpc import FAILED_FAULT, SUPERVISOR_SOCKET_ENV
+from supervisord_client.testing import fake_supervisord
 from workspace_bare_scripts import venv_links
 
 from build_app_skill import scaffold_flask_lib
-from build_app_skill.testing import ShellStandIn
+from build_app_skill.testing import ShellStandIn, png_size, png_top_left_rgba
 
 _SCRIPT = Path(__file__).resolve().with_name("scaffold_flask_lib.py")
 
@@ -731,9 +734,7 @@ def test_the_scaffold_does_not_register_a_manifest_the_library_would_skip(
     (lib_dir / "icon.svg").unlink()
 
     with pytest.raises(SystemExit) as refused:
-        scaffold_flask_lib._register_app(
-            tmp_path, "inbox_status", None, _nothing_bound
-        )
+        scaffold_flask_lib._register_app(tmp_path, "inbox_status", None, _nothing_bound)
 
     assert str(refused.value).startswith(
         "error: the workspace refused to register the app, so system/apps/inbox_status "
@@ -753,9 +754,7 @@ def test_the_scaffold_does_not_register_a_manifest_key_the_library_does_not_know
     manifest_path.write_text('no_such_key = "x"\n' + manifest_path.read_text())
 
     with pytest.raises(SystemExit) as refused:
-        scaffold_flask_lib._register_app(
-            tmp_path, "inbox_status", None, _nothing_bound
-        )
+        scaffold_flask_lib._register_app(tmp_path, "inbox_status", None, _nothing_bound)
 
     assert "no_such_key" in str(refused.value)
     assert not lib_dir.exists()
@@ -979,21 +978,95 @@ def test_a_declared_secrets_file_is_in_the_manifest_and_wraps_the_entry_point_in
     )
 
 
-def _import_scaffolded_runner(tmp_path: Path) -> ModuleType:
-    """Write a scaffolded runner.py into ``tmp_path`` and import it."""
-    source = scaffold_flask_lib._lib_runner(
+_HOUSE_ICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="216" height="216" viewBox="0 0 216 216" fill="none">'
+    '<rect width="216" height="216" rx="69.12" fill="#0B292B"/>'
+    '<path d="M70 40h76v136H70z" fill="#F5D6A0"/>'
+    "</svg>"
+)
+
+
+def _write_scaffolded_runner(tmp_path: Path, icon: str = _HOUSE_ICON) -> Path:
+    """Write a scaffolded app into ``tmp_path`` with ``icon``; returns its runner's path."""
+    lib_dir = scaffold_flask_lib._write_lib(
+        tmp_path,
         "inbox-status",
-        "inbox_status",
         "inbox status dashboard",
         "inbox status dashboard",
+        [],
+        icon,
+        None,
+        [],
     )
-    runner = tmp_path / "runner.py"
-    runner.write_text(source)
-    spec = importlib.util.spec_from_file_location("scaffolded_runner", runner)
+    return lib_dir / "src/inbox_status/runner.py"
+
+
+def _import_runner(runner_path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location("scaffolded_runner", runner_path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _import_scaffolded_runner(tmp_path: Path, icon: str = _HOUSE_ICON) -> ModuleType:
+    """Write a scaffolded app into ``tmp_path`` with ``icon`` and import its runner."""
+    return _import_runner(_write_scaffolded_runner(tmp_path, icon))
+
+
+_ROUTE_GUIDE = _REPO_ROOT / ".agents" / "shared" / "references" / "apps" / "api-schema.md"
+_TABLE_OPENING = "ROUTE_TABLE: RouteTable = {\n"
+# What the guide leaves to the app: where its notes are kept.
+_NOTE_STORE = (
+    "_NOTES = {}\n\n\n"
+    "def save_note(note):\n    _NOTES[note.id] = note\n\n\n"
+    "def load_note(note_id):\n    return _NOTES.get(note_id)\n\n\n"
+)
+
+
+def test_the_route_guides_worked_route_runs_as_written_in_a_scaffolded_runner(
+    tmp_path: Path,
+) -> None:
+    """The guide's example is what an agent copies for its first JSON route, so it is put
+    into a scaffolded runner the way the guide lays it out (models above the table, its two
+    entries in the table, views below) and each answer it promises is asked for."""
+    guide = _ROUTE_GUIDE.read_text()
+    section = guide.split("## A worked route\n", 1)[1].split("\n## ", 1)[0]
+    (example,) = re.findall(r"```python\n(.*?)```", section, re.DOTALL)
+    models, rest = example.split(_TABLE_OPENING)
+    table_body, views = rest.split("\n}\n", 1)
+    entries = "".join(
+        line + "\n" for line in table_body.splitlines() if line.startswith('    ("')
+    )
+    assert entries.count("RouteModels(") == 2
+    runner_path = _write_scaffolded_runner(tmp_path)
+    scaffolded = runner_path.read_text()
+    assert scaffolded.count(_TABLE_OPENING) == 1
+    above_table, below_table = scaffolded.split(_TABLE_OPENING)
+    runner_path.write_text(
+        above_table + models + _NOTE_STORE + _TABLE_OPENING + entries + below_table + views
+    )
+
+    client = _import_runner(runner_path).app.test_client()
+
+    added = client.post("/api/notes", data='{"text": " milk "}')
+    assert added.status_code == 201
+    note = added.get_json()
+    assert note["text"] == "milk"
+    assert client.get(f"/api/notes/{note['id']}").get_json() == note
+    blank = client.post("/api/notes", data='{"text": "  "}')
+    assert (blank.status_code, blank.get_json()) == (400, {"detail": "a note needs some text"})
+    unreadable = {
+        body: client.post("/api/notes", data=body).get_json() for body in ("{}", "milk")
+    }
+    assert unreadable == {
+        "{}": {"detail": "field 'text': Field required"},
+        "milk": {"detail": "the request body must be a JSON object"},
+    }
+    unknown = client.get("/api/notes/nope")
+    assert (unknown.status_code, unknown.get_json()) == (404, {"detail": "there is no note nope"})
+    document = client.get("/api/schema").get_json()
+    assert {"/api/notes", "/api/notes/{note_id}", "/health"} <= set(document["paths"])
 
 
 def test_the_runner_serves_the_shell_modules_and_nothing_else(
@@ -1031,6 +1104,8 @@ def test_the_runner_serves_the_shell_modules_and_nothing_else(
         "/_csp-report",
         "/_static/{basename}",
         "/health",
+        "/icons/{name}",
+        "/manifest.webmanifest",
     }
     # The scaffold's route table: the health probe answers its model through the table, and the page and the
     # shell modules say why they carry no schema.
@@ -1071,6 +1146,93 @@ def test_the_runner_serves_its_page_with_no_shell_to_fetch_the_modules_from(
     assert client.get("/_static/context_menu.js").status_code == 404
     assert client.get("/").status_code == 200
     assert client.get("/health").get_json() == {"status": "ok"}
+
+
+# An icon to the house style (docs/system/app-icons.md): a rounded tile of one colour and a glyph of another.
+def _scaffolded_app_client(tmp_path: Path, icon: str) -> FlaskClient:
+    """A test client of the runner the scaffold writes, in an app directory it writes with ``icon``."""
+    return _import_scaffolded_runner(tmp_path, icon).app.test_client()
+
+
+def test_the_runner_serves_a_web_manifest_that_installs_the_app_standalone(
+    tmp_path: Path,
+) -> None:
+    client = _scaffolded_app_client(tmp_path, _HOUSE_ICON)
+
+    response = client.get("/manifest.webmanifest")
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/manifest+json"
+    assert response.headers["Cache-Control"] == "no-cache"
+    manifest = json.loads(response.data)
+    assert (manifest["id"], manifest["start_url"], manifest["scope"]) == ("/", "/", "/")
+    assert (manifest["name"], manifest["short_name"]) == (
+        "inbox status dashboard",
+        "inbox status dashboard",
+    )
+    assert manifest["display"] == "standalone"
+    assert "display_override" not in manifest
+    assert manifest["theme_color"] == manifest["background_color"] == "#ffffff"
+    assert {
+        (icon["sizes"], icon["type"], icon["purpose"]) for icon in manifest["icons"]
+    } == {
+        ("192x192", "image/png", "any"),
+        ("512x512", "image/png", "any"),
+        ("192x192", "image/png", "maskable"),
+        ("512x512", "image/png", "maskable"),
+    }
+    for icon in manifest["icons"]:
+        served = client.get(icon["src"])
+        assert (served.status_code, served.mimetype) == (200, "image/png")
+        size = int(icon["sizes"].split("x")[0])
+        assert png_size(served.data) == (size, size)
+    assert client.get("/icons/runner.py").status_code == 404
+
+
+def test_the_maskable_icons_fill_the_square_with_the_tiles_colour_and_the_others_keep_its_rounded_corners(
+    tmp_path: Path,
+) -> None:
+    client = _scaffolded_app_client(tmp_path, _HOUSE_ICON)
+
+    assert png_top_left_rgba(client.get("/icons/maskable-512.png").data) == (
+        11,
+        41,
+        43,
+        255,
+    )
+    assert png_top_left_rgba(client.get("/icons/icon-512.png").data)[3] == 0
+
+
+def test_an_icon_with_no_background_rect_is_made_maskable_on_white(
+    tmp_path: Path,
+) -> None:
+    client = _scaffolded_app_client(tmp_path, _ICON)
+
+    assert png_top_left_rgba(client.get("/icons/maskable-192.png").data) == (
+        255,
+        255,
+        255,
+        255,
+    )
+
+
+def test_the_runner_page_links_its_manifest_with_credentials_and_pads_by_the_safe_area(
+    tmp_path: Path,
+) -> None:
+    """The gateway of a shared workspace answers only a fetch that carries the cookie, which a manifest fetch sends
+    only when the link asks for credentials; with viewport-fit=cover the page can draw under system UI (the status bar
+    full screen, an iPhone's home indicator), so it keeps its content clear of the insets."""
+    page = _scaffolded_app_client(tmp_path, _HOUSE_ICON).get("/").get_data(as_text=True)
+
+    head = page.split("</head>", 1)[0]
+    assert (
+        '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">'
+        in head
+    )
+    assert '<link rel="apple-touch-icon" href="/icons/maskable-192.png">' in head
+    assert "viewport-fit=cover" in head
+    for side in ("top", "right", "bottom", "left"):
+        assert f"env(safe-area-inset-{side})" in head
 
 
 def test_the_runner_logs_what_its_policy_blocked(tmp_path: Path) -> None:
@@ -1178,8 +1340,12 @@ def _evaluated_runner(tmp_path: Path) -> dict[str, object]:
         "inbox status dashboard",
         "inbox status dashboard",
     )
-    namespace: dict[str, object] = {"__name__": "inbox_status.runner"}
-    exec(compile(source, str(tmp_path / "runner.py"), "exec"), namespace)
+    runner = tmp_path / "runner.py"
+    namespace: dict[str, object] = {
+        "__name__": "inbox_status.runner",
+        "__file__": str(runner),
+    }
+    exec(compile(source, str(runner), "exec"), namespace)
     return namespace
 
 
@@ -1218,7 +1384,10 @@ def test_the_runner_holds_no_port_of_its_own(
         "inbox status dashboard",
         "inbox status dashboard",
     )
-    assert re.findall(r"\d{4,5}", source) == []
+    # The SVG namespace URL the icon code names carries a year, which is no port.
+    assert (
+        re.findall(r"\d{4,5}", source.replace("http://www.w3.org/2000/svg", "")) == []
+    )
 
 
 def _workspace_for_a_real_lock(root: Path) -> Path:
@@ -1245,6 +1414,7 @@ def _workspace_for_a_real_lock(root: Path) -> Path:
         "system/libs/app_schema",
         "system/libs/app_manifest",
         "system/libs/app_registration",
+        "system/libs/disk_headroom",
         "system/libs/workspace_layout",
     ):
         shutil.rmtree(root / library)
@@ -1383,3 +1553,37 @@ def _scaffold_for_real(
         capture_output=True,
         text=True,
     )
+
+
+def test_a_started_app_that_never_answers_exits_with_the_state_supervisord_reports(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    added: list[str] = []
+
+    def add_group(name: str) -> bool:
+        added.append(name)
+        return True
+
+    def stop_group(name: str) -> list[dict[str, object]]:
+        return [{"name": name, "group": name, "status": FAILED_FAULT, "description": "FAILED"}]
+
+    with socket.socket() as unused:
+        unused.bind(("127.0.0.1", 0))
+        port = unused.getsockname()[1]
+    with fake_supervisord(
+        reloadConfig=lambda: [[["inbox-status"], [], ["old-digest"]]],
+        addProcessGroup=add_group,
+        stopProcessGroup=stop_group,
+        getProcessInfo=lambda name: {
+            "name": name,
+            "statename": "BACKOFF",
+            "description": "Exited too quickly",
+        },
+    ) as sock:
+        monkeypatch.setenv(SUPERVISOR_SOCKET_ENV, str(sock))
+        with pytest.raises(SystemExit) as exited:
+            scaffold_flask_lib._start_and_wait("inbox-status", port, timeout=0.2)
+
+    assert added == ["inbox-status"]
+    assert str(exited.value).endswith("status: BACKOFF Exited too quickly")
+    assert "warning: supervisord could not stop old-digest" in capsys.readouterr().err

@@ -14,6 +14,8 @@ import json
 from pathlib import Path
 from typing import Final
 
+from ai_integration.account_index import NumberedAccount
+from ai_integration.account_index import numbered_provider
 from flask import Flask
 from flask import Response
 from loguru import logger as _loguru_logger
@@ -41,7 +43,6 @@ from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.lanes import LaneNotFoundError
 from imbue.chat.harnesses.lanes import PasteMethod
 from imbue.chat.harnesses.lanes import get_lane
-from imbue.chat.harnesses.lanes import numbered_provider
 from imbue.chat.harnesses.registry import list_account_options
 from imbue.chat.identity import forbid_unless_owner
 from imbue.chat.models import ModelOptionsResponse
@@ -64,7 +65,9 @@ class SignInMethodRow(FrozenModel):
     description: str = Field(description="What the method asks of the user, in a line")
     signup_url: str = Field(description="Where to get a key for a paste method; '' for the others")
     note: str = Field(description="A note shown beside an app-server method; '' for the others")
-    shape: FlowShape = Field(description="What the dialog renders for the flow: a link and a code, a code, or a paste")
+    shape: FlowShape = Field(
+        description="What the dialog renders for the flow: a link and a code, a link to approve, a code, or a paste"
+    )
     is_primary: bool = Field(description="Whether this is the lane's first, recommended method")
 
 
@@ -214,27 +217,8 @@ def list_accounts() -> Response:
     """
     index = accounts.read_index()
     # An account on a lane this build no longer has is left out rather than a 500, so the user
-    # can still see and delete their other accounts (``harness_for`` logs it).
-    rows = tuple(
-        AccountRow(
-            id=numbered.account.id,
-            lane=numbered.account.lane,
-            harness=numbered.harness,
-            # The number rides `provider` rather than `label` alone. Every surface that shows an
-            # account renders the provider and the harness as two spans at different sizes, so a
-            # number that lives only in the composed string is a number nothing displays -- which
-            # is exactly how two "Anthropic (Claude Code)" rows ended up indistinguishable. The
-            # composed label serves anything showing one string.
-            provider=numbered_provider(numbered.display, numbered.number),
-            harness_label=HARNESS_LABEL[numbered.harness],
-            seq=numbered.number,
-            name=numbered.account.name,
-            label=numbered.label,
-            reauth_method=_reauth_method_id(numbered.account, numbered.harness),
-            signed_in_at=accounts.read_signed_in_at(numbered.account.id),
-        )
-        for numbered in accounts.number_accounts(index.accounts)
-    )
+    # can still see and delete their other accounts.
+    rows = tuple(_account_row(numbered) for numbered in accounts.number_accounts(index.accounts))
     return model_response(
         AccountsResponse(
             accounts=rows,
@@ -242,6 +226,27 @@ def list_accounts() -> Response:
             default=index.default_account,
             is_first_run_provider_step_pending=get_state().agent_manager.is_first_run_provider_step_pending(),
         )
+    )
+
+
+def _account_row(numbered: NumberedAccount) -> AccountRow:
+    harness = HarnessType(numbered.harness)
+    return AccountRow(
+        id=numbered.account.id,
+        lane=numbered.account.lane,
+        harness=harness,
+        # The number rides `provider` rather than `label` alone. Every surface that shows an
+        # account renders the provider and the harness as two spans at different sizes, so a
+        # number that lives only in the composed string is a number nothing displays -- which
+        # is exactly how two "Anthropic (Claude Code)" rows ended up indistinguishable. The
+        # composed label serves anything showing one string.
+        provider=numbered_provider(numbered.display, numbered.number),
+        harness_label=HARNESS_LABEL[harness],
+        seq=numbered.number,
+        name=numbered.account.name,
+        label=numbered.label,
+        reauth_method=_reauth_method_id(numbered.account, harness),
+        signed_in_at=accounts.read_signed_in_at(numbered.account.id),
     )
 
 
@@ -294,8 +299,9 @@ def account_model_options(account_id: str) -> Response:
     """The models a switch onto ``account_id`` can pick from: the switch dialog's offer for a handoff or a rebind.
 
     The account-level twin of the per-chat ``/model-options``. A static harness offers its whole
-    catalog (``models`` and ``options`` both null). A harness whose set is account-derived (codex)
-    has no catalog to offer, so the account's own codex is asked for it.
+    catalog (``models`` and ``options`` both null). A harness whose set is account-derived (codex,
+    antigravity, grok) asks the account's own codex, agy or grok for it; grok's catalog stands in
+    when its account has no list.
 
     The question is put to the ACCOUNT, never to some other account's agent: the two accounts of one
     provider can be on different subscriptions and genuinely offer different models, so an answer

@@ -4,17 +4,24 @@
 # rest for the skill), one pinned release for both so the UI and the agent's
 # tools never disagree about the store format, datalib's guide for agents,
 # and the Node runtime a sync shells out to. Then it adds the Datalib app's
-# program to supervisord, which starts it. Nothing here runs at boot, so a
-# workspace that never uses datalib downloads nothing and has no datalib
-# program.
+# program to supervisord, which starts it. Nothing here runs at boot in a
+# workspace that never used datalib, so such a workspace downloads nothing
+# and has no datalib program.
 #
-# Safe to run every time: each half checks what is already in place first.
+# Safe to run every time: each part checks what is already in place first.
 #
-# The release lands in a directory named after the pin, under the persistent
-# home, and that home's .local/bin gets one symlink per binary, so a pin bump
-# installs beside the old release and relinks. datalib-http finds its sibling
-# binaries through the resolved executable path, which is why the binaries
-# themselves stay together in that directory.
+# Later runs also move a workspace to a new pin. The release lands in a
+# directory named after the pin, under the persistent home, and that home's
+# .local/bin gets one symlink per binary, so a pin bump installs beside the old
+# release, relinks, restarts the Datalib app (its datalib-http is the old
+# release until then, and a newer datalib upgrades the store on its first open,
+# after which an older one cannot read it) and then removes the old release.
+# datalib-http finds its sibling binaries through the resolved executable path,
+# which is why the binaries themselves stay together in that directory, and why
+# the old release stays until the restart. A switch waits while a sync is
+# running: `datalib-pipeline status` of the release in use lists the open
+# requests and the running steps, and a run that finds any leaves everything as
+# it is and says so; the next run switches once the syncs are over.
 #
 # The persistent home is the workspace's parent, /home/user, and not $HOME: an
 # agent's shell has HOME=/root, while the Datalib app under supervisord looks
@@ -24,7 +31,7 @@ set -euo pipefail
 
 # The skill (../SKILL.md) names the same version;
 # system/apps/datalib/test_datalib_pin.py fails when the two disagree.
-readonly PINNED_VERSION="v0.58.0"
+readonly PINNED_VERSION="v0.61.0"
 
 # This script is .agents/skills/datalib/scripts/install_datalib.sh.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
@@ -34,9 +41,23 @@ readonly WORKSPACE_HOME
 readonly INSTALL_ROOT="${DATALIB_INSTALL_ROOT:-$WORKSPACE_HOME/.local/share/datalib}"
 readonly BIN_DIR="${DATALIB_BIN_DIR:-$WORKSPACE_HOME/.local/bin}"
 readonly RELEASE_DIR="$INSTALL_ROOT/$PINNED_VERSION"
+# The store the app serves (system/apps/datalib/launch_datalib_http.py, DATA_ROOT).
+readonly DATA_ROOT="${DATALIB_DATA_ROOT:-$REPO_ROOT/data/.mirrored-data}"
+# The release the running Datalib app was last started on. Written once the
+# program runs the pinned release, so a run that was deferred or failed before
+# that point tries again next time.
+readonly SERVING_FILE="$INSTALL_ROOT/serving"
 readonly PROGRAM_SOURCE="$REPO_ROOT/system/apps/datalib/datalib.conf"
 readonly PROGRAM_DIR="${DATALIB_PROGRAM_DIR:-$REPO_ROOT/system/supervisord.conf.d}"
+readonly INSTALLED_PROGRAM="$PROGRAM_DIR/datalib.conf"
 readonly SUPERVISORCTL="${DATALIB_SUPERVISORCTL:-supervisorctl}"
+# The one way an app is restarted in this workspace (AGENTS.md, "Manual
+# verification and testing"): it does not wait out the program's start window
+# and fails at once, stderr log attached, when the program dies on start.
+# /agent.md is the route datalib-http answers without its token.
+readonly VERIFY_APP="${DATALIB_VERIFY_APP:-}"
+readonly VERIFY_APP_SCRIPT="system/scripts/workspace_scripts/verify_app.py"
+readonly RESTART_TIMEOUT_SECONDS=60
 
 _log() {
     printf '[install_datalib] %s\n' "$*"
@@ -52,6 +73,53 @@ _link_binaries() {
     done
 }
 
+_program_state() {
+    "$SUPERVISORCTL" status datalib | awk '{print $2}' || true
+}
+
+_is_program_up() {
+    case "$1" in
+        RUNNING | STARTING) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Whether the Datalib app in use has a sync open or a step running, read with
+# the datalib-pipeline it runs with (the linked one), which reads the store's
+# own record and needs no server. No config, or a release too old to have
+# `datalib-pipeline status`, means nothing can be running.
+_is_syncing() {
+    local pipeline="$BIN_DIR/datalib-pipeline" status
+    [ -f "$DATA_ROOT/config.toml" ] || return 1
+    [ -x "$pipeline" ] || return 1
+    status="$("$pipeline" status "$DATA_ROOT/config.toml" 2>/dev/null)" || return 1
+    printf '%s\n' "$status" | grep -qE '^(request|running) '
+}
+
+_restart_program() {
+    if [ -n "$VERIFY_APP" ]; then
+        "$VERIFY_APP" datalib --restart --path /agent.md --timeout "$RESTART_TIMEOUT_SECONDS"
+    else
+        (cd "$REPO_ROOT" && uv run --no-sync "$VERIFY_APP_SCRIPT" datalib --restart --path /agent.md --timeout "$RESTART_TIMEOUT_SECONDS")
+    fi
+}
+
+_remove_other_releases() {
+    local release
+    for release in "$INSTALL_ROOT"/v*/; do
+        [ -d "$release" ] || continue
+        [ "${release%/}" = "$RELEASE_DIR" ] && continue
+        rm -rf "$release"
+        _log "removed datalib $(basename "$release")"
+    done
+}
+
+serving="$(cat "$SERVING_FILE" 2>/dev/null || true)"
+is_switch=false
+if [ -f "$INSTALLED_PROGRAM" ] && [ "$serving" != "$PINNED_VERSION" ]; then
+    is_switch=true
+fi
+
 if [ -x "$RELEASE_DIR/datalib-http" ]; then
     _log "datalib $PINNED_VERSION already installed at $RELEASE_DIR"
 else
@@ -66,6 +134,14 @@ else
         _log "the installer did not produce $RELEASE_DIR/datalib-http"
         exit 1
     }
+fi
+
+# A switch of a workspace whose Datalib app is up waits for its syncs: the
+# binaries stay the release the app runs, so the skill's tools and the UI keep
+# agreeing, and the new release is in place for the next run.
+if [ "$is_switch" = true ] && _is_program_up "$(_program_state)" && _is_syncing; then
+    _log "datalib ${serving:-of an unknown version} is syncing; it stays in use until the sync is over, and the next run switches to $PINNED_VERSION"
+    exit 0
 fi
 _link_binaries
 _log "binaries linked into $BIN_DIR"
@@ -106,8 +182,8 @@ fi
 # when told to, so `reread` picks up the new or changed file and `update`
 # loads it, which starts it (it autostarts). `update` leaves a program it
 # already has unchanged alone, stopped or not, so a stopped one is started
-# here. Installed last: the program needs the binaries above.
-readonly INSTALLED_PROGRAM="$PROGRAM_DIR/datalib.conf"
+# here, and one up on an older release is restarted. Installed last: the
+# program needs the binaries above.
 if ! cmp -s "$PROGRAM_SOURCE" "$INSTALLED_PROGRAM"; then
     # Copied under a name supervisord's *.conf glob does not match first.
     cp "$PROGRAM_SOURCE" "$INSTALLED_PROGRAM.partial"
@@ -116,9 +192,14 @@ if ! cmp -s "$PROGRAM_SOURCE" "$INSTALLED_PROGRAM"; then
 fi
 "$SUPERVISORCTL" reread >/dev/null
 "$SUPERVISORCTL" update datalib
-program_state="$("$SUPERVISORCTL" status datalib | awk '{print $2}')" || true
-case "$program_state" in
-    RUNNING | STARTING) ;;
-    *) "$SUPERVISORCTL" start datalib ;;
-esac
-_log "the Datalib app's program is running"
+if _is_program_up "$(_program_state)"; then
+    if [ "$is_switch" = true ]; then
+        _log "restarting the Datalib app on datalib $PINNED_VERSION"
+        _restart_program
+    fi
+else
+    "$SUPERVISORCTL" start datalib
+fi
+printf '%s\n' "$PINNED_VERSION" > "$SERVING_FILE"
+_log "the Datalib app's program is running datalib $PINNED_VERSION"
+_remove_other_releases

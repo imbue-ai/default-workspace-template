@@ -1,5 +1,8 @@
 """Lanes: the (AI provider + harness) pairings a user can sign in to, and how each signs in.
 
+Which lanes there are, and each one's provider, harness and key providers, is the
+``ai_integration`` library's data (``account_types``); this module adds how each signs in.
+
 The UI calls these "providers". Internally they are lanes, because "provider" is already
 three other things in this tree -- a compute provider in mngr, an AI vendor, and one of pi's
 own provider ids -- and because a lane is what a chat picks and then stays in.
@@ -20,6 +23,11 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import Final
+
+from ai_integration.account_types import ACCOUNT_TYPES
+from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
+from ai_integration.account_types import HARNESS_LABELS
+from ai_integration.account_types import KeyProvider
 
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.pty_auth import DEFAULT_PTY_COLUMNS
@@ -123,6 +131,9 @@ class PtyMethod(FrozenModel):
     # The CLI opens its sign-in page through `$BROWSER` and listens for the provider's loopback
     # callback itself, so the minds desktop app can open the page and relay the callback here.
     relays_browser_sign_in: bool = False
+    # Whether the page hands the user a code to paste back into the CLI. A CLI that asks its provider
+    # whether the page was approved takes none, and finishes on its own.
+    is_code_pasted_back: bool = True
 
 
 class PasteMethod(FrozenModel):
@@ -167,20 +178,6 @@ class AppServerMethod(FrozenModel):
 SignInMethod = PtyMethod | PasteMethod | AppServerMethod
 
 
-class KeyProvider(FrozenModel):
-    """One provider a bring-your-own-key sign-in can target.
-
-    `provider_id` is pi's own id and becomes the key in its auth.json; `display` is what the
-    account is then called, so two keys read "OpenRouter (Pi)" and "Groq (Pi)" rather than
-    two indistinguishable "API key (Pi)" rows.
-    """
-
-    provider_id: str
-    display: str
-    env_var: str
-    hint: str
-
-
 class Lane(FrozenModel):
     id: str
     provider_name: str
@@ -192,12 +189,22 @@ class Lane(FrozenModel):
     key_providers: tuple[KeyProvider, ...] = ()
 
 
+def _lane(lane_id: str, subtitle: str, methods: tuple[SignInMethod, ...]) -> Lane:
+    """The library's account type ``lane_id``, with the chooser's subtitle and ways to sign in."""
+    account_type = ACCOUNT_TYPES_BY_ID[lane_id]
+    return Lane(
+        id=account_type.id,
+        provider_name=account_type.provider_name,
+        subtitle=subtitle,
+        harness=HarnessType(account_type.harness),
+        methods=methods,
+        key_providers=account_type.key_providers,
+    )
+
+
 # The harness name shown in parentheses after a provider.
 HARNESS_LABEL: Final[dict[HarnessType, str]] = {
-    HarnessType.CLAUDE: "Claude Code",
-    HarnessType.CODEX: "Codex",
-    HarnessType.PI_CODING: "Pi",
-    HarnessType.ANTIGRAVITY: "Antigravity CLI",
+    **{HarnessType(harness): label for harness, label in HARNESS_LABELS.items()},
     HarnessType.OPENCODE: "OpenCode",
     HarnessType.SEED: "Imbue Studio",
     HarnessType.ROOM: "Chat room",
@@ -234,14 +241,12 @@ _CLAUDE_FAILURES: Final = (
     (r"Login failed: ?([^\r\n]*)", "{1}"),
 )
 
-LANE_ANTHROPIC = Lane(
-    id="anthropic",
-    provider_name="Anthropic",
+LANE_ANTHROPIC = _lane(
+    "anthropic",
     # Every row carries a subtitle, and what it says is what you GET: a subscription you may
     # already pay for, a free tier, a price, a scope. The provider name alone does not tell
     # someone deciding between these whether their existing plan is usable here.
     subtitle="Use your Claude Pro or Max subscription, or pay per token.",
-    harness=HarnessType.CLAUDE,
     methods=(
         PtyMethod(
             id="subscription",
@@ -288,11 +293,9 @@ LANE_ANTHROPIC = Lane(
 # loopback callback; the device login works anywhere, which is why it stays. Pasting a key skips
 # all of that -- it is a plain file write.
 
-LANE_OPENAI = Lane(
-    id="openai",
-    provider_name="OpenAI",
+LANE_OPENAI = _lane(
+    "openai",
     subtitle="Use your ChatGPT Plus or Pro subscription, or pay per token.",
-    harness=HarnessType.CODEX,
     methods=(
         AppServerMethod(
             id="chatgpt",
@@ -333,11 +336,9 @@ _AGY_FAILURES: Final = ((r"Got an error: ([^\r\n]*)", "{1}"),)
 _AGY_MENU = r"Select login method:"
 _AGY_PTY_COLUMNS: Final = 1000
 
-LANE_GOOGLE = Lane(
-    id="google",
-    provider_name="Google",
+LANE_GOOGLE = _lane(
+    "google",
     subtitle="Use your Google AI subscription. All Google accounts have some limited free usage.",
-    harness=HarnessType.ANTIGRAVITY,
     methods=(
         PtyMethod(
             id="oauth",
@@ -370,100 +371,45 @@ LANE_GOOGLE = Lane(
     ),
 )
 
+# grok
+# `grok login` prints a page to open and then asks its sign-in server whether the page was approved,
+# so the page can be approved on any device and nothing comes back to the CLI. The binding pins
+# grok's sign-in menu off (``GrokAccountBinding.cli_env``), so the page is always Cursor's.
+
+_GROK_URL_CHARSET: Final = r"[A-Za-z0-9%&=?_.~/:+#-]"
+_GROK_URL_SCRAPE = Scrape(
+    trigger=r"https://cursor\.com/\S*",
+    strict=rf"https://cursor\.com/{_GROK_URL_CHARSET}*",
+    continuation=rf"^{_GROK_URL_CHARSET}+$",
+)
+_GROK_FAILURES: Final = ((r"Sign-in failed: ?([^\r\n]*)", "{1}"),)
+
+LANE_GROK = _lane(
+    "grok",
+    subtitle="Signs in through Cursor. Free accounts have some limited usage.",
+    methods=(
+        PtyMethod(
+            id="cursor",
+            label="Continue with Cursor",
+            description="Approve the sign-in on Cursor's page, from any device.",
+            argv=("login",),
+            scrape=_GROK_URL_SCRAPE,
+            success=r"Signed in",
+            failures=_GROK_FAILURES,
+            # grok prints its page as plain lines, with no frames.
+            frame_marker=None,
+            is_code_pasted_back=False,
+        ),
+    ),
+)
+
 # pi
 # Both pi lanes are plain file writes. pi's auth.json is a map keyed by provider id, so
 # "one provider per account folder" is our rule, not pi's -- we simply never write two.
 
-# Every provider pi can be handed a plain API key for, taken from its own registry rather
-# than from a list we curated: `pi-ai/dist/providers/<id>.models.js` names each provider and
-# the module beside it names the environment variable its key is read from. The id is what
-# matters -- `auth.json` is keyed by it, so a display name we invent is cosmetic but an id we
-# invent is a credential pi will never find.
-#
-# Deliberately absent, and why:
-#   amazon-bedrock, cloudflare-*   need cloud credentials, not one key
-#   azure-openai-responses         needs an endpoint and a deployment alongside the key
-#   google-vertex                  needs a project and a location
-#   github-copilot, openai-codex   OAuth only (and codex is its own lane)
-#   opencode-go                    has its own lane, so listing it here would duplicate it
-#
-# Sorted by display name: this is a list you scan for a name you already have in mind.
-_PI_KEY_PROVIDERS: Final = tuple(
-    sorted(
-        (
-            KeyProvider(provider_id="ant-ling", display="Ant Ling", env_var="ANT_LING_API_KEY", hint=""),
-            KeyProvider(provider_id="anthropic", display="Anthropic", env_var="ANTHROPIC_API_KEY", hint="sk-ant-..."),
-            KeyProvider(provider_id="cerebras", display="Cerebras", env_var="CEREBRAS_API_KEY", hint="csk-..."),
-            KeyProvider(provider_id="deepseek", display="DeepSeek", env_var="DEEPSEEK_API_KEY", hint="sk-..."),
-            KeyProvider(provider_id="fireworks", display="Fireworks", env_var="FIREWORKS_API_KEY", hint="fw_..."),
-            KeyProvider(provider_id="google", display="Google Gemini", env_var="GEMINI_API_KEY", hint="AIza..."),
-            KeyProvider(provider_id="groq", display="Groq", env_var="GROQ_API_KEY", hint="gsk_..."),
-            KeyProvider(provider_id="kimi-coding", display="Kimi For Coding", env_var="KIMI_API_KEY", hint="sk-..."),
-            KeyProvider(provider_id="minimax", display="MiniMax", env_var="MINIMAX_API_KEY", hint="eyJ..."),
-            KeyProvider(
-                provider_id="minimax-cn", display="MiniMax (China)", env_var="MINIMAX_CN_API_KEY", hint="eyJ..."
-            ),
-            KeyProvider(provider_id="mistral", display="Mistral", env_var="MISTRAL_API_KEY", hint=""),
-            KeyProvider(provider_id="moonshotai", display="Moonshot AI", env_var="MOONSHOT_API_KEY", hint="sk-..."),
-            KeyProvider(
-                provider_id="moonshotai-cn", display="Moonshot AI (China)", env_var="MOONSHOT_API_KEY", hint="sk-..."
-            ),
-            KeyProvider(provider_id="nvidia", display="NVIDIA NIM", env_var="NVIDIA_API_KEY", hint="nvapi-..."),
-            KeyProvider(provider_id="openai", display="OpenAI", env_var="OPENAI_API_KEY", hint="sk-..."),
-            KeyProvider(provider_id="opencode", display="OpenCode Zen", env_var="OPENCODE_API_KEY", hint=""),
-            KeyProvider(
-                provider_id="openrouter", display="OpenRouter", env_var="OPENROUTER_API_KEY", hint="sk-or-..."
-            ),
-            KeyProvider(
-                provider_id="qwen-token-plan", display="Qwen Token Plan", env_var="QWEN_TOKEN_PLAN_API_KEY", hint=""
-            ),
-            KeyProvider(
-                provider_id="qwen-token-plan-cn",
-                display="Qwen Token Plan (China)",
-                env_var="QWEN_TOKEN_PLAN_CN_API_KEY",
-                hint="",
-            ),
-            KeyProvider(provider_id="together", display="Together AI", env_var="TOGETHER_API_KEY", hint=""),
-            KeyProvider(
-                provider_id="vercel-ai-gateway", display="Vercel AI Gateway", env_var="AI_GATEWAY_API_KEY", hint=""
-            ),
-            KeyProvider(provider_id="xai", display="xAI", env_var="XAI_API_KEY", hint="xai-..."),
-            KeyProvider(provider_id="xiaomi", display="Xiaomi MiMo", env_var="XIAOMI_API_KEY", hint=""),
-            KeyProvider(
-                provider_id="xiaomi-token-plan-ams",
-                display="Xiaomi MiMo Token Plan (Amsterdam)",
-                env_var="XIAOMI_TOKEN_PLAN_AMS_API_KEY",
-                hint="",
-            ),
-            KeyProvider(
-                provider_id="xiaomi-token-plan-cn",
-                display="Xiaomi MiMo Token Plan (China)",
-                env_var="XIAOMI_TOKEN_PLAN_CN_API_KEY",
-                hint="",
-            ),
-            KeyProvider(
-                provider_id="xiaomi-token-plan-sgp",
-                display="Xiaomi MiMo Token Plan (Singapore)",
-                env_var="XIAOMI_TOKEN_PLAN_SGP_API_KEY",
-                hint="",
-            ),
-            KeyProvider(provider_id="zai", display="ZAI Coding Plan (Global)", env_var="ZAI_API_KEY", hint=""),
-            KeyProvider(
-                provider_id="zai-coding-cn",
-                display="ZAI Coding Plan (China)",
-                env_var="ZAI_CODING_CN_API_KEY",
-                hint="",
-            ),
-        ),
-        key=lambda provider: provider.display.lower(),
-    )
-)
-
-LANE_OPENCODE_GO = Lane(
-    id="opencode-go",
-    provider_name="Opencode Go",
+LANE_OPENCODE_GO = _lane(
+    "opencode-go",
     subtitle="A subscription to a selection of open models.",
-    harness=HarnessType.PI_CODING,
     methods=(
         PasteMethod(
             id="api_key",
@@ -473,20 +419,15 @@ LANE_OPENCODE_GO = Lane(
             signup_url="https://opencode.ai/go",
         ),
     ),
-    key_providers=(
-        KeyProvider(provider_id="opencode-go", display="Opencode Go", env_var="OPENCODE_API_KEY", hint=""),
-    ),
 )
 
 # Same shape as Opencode Go, because it is the same thing: a named provider that runs on pi
 # and signs in by pasting a key. Its own row rather than an entry in the generic API-key list
 # so it can carry a subtitle saying what the account gets you -- the generic row cannot, since
 # it speaks for twenty-eight providers at once.
-LANE_OPENROUTER = Lane(
-    id="openrouter",
-    provider_name="OpenRouter",
+LANE_OPENROUTER = _lane(
+    "openrouter",
     subtitle="Models from many providers on one key.",
-    harness=HarnessType.PI_CODING,
     methods=(
         PasteMethod(
             id="api_key",
@@ -496,16 +437,11 @@ LANE_OPENROUTER = Lane(
             signup_url="https://openrouter.ai/keys",
         ),
     ),
-    key_providers=(
-        KeyProvider(provider_id="openrouter", display="OpenRouter", env_var="OPENROUTER_API_KEY", hint="sk-or-..."),
-    ),
 )
 
-LANE_API_KEY = Lane(
-    id="api-key",
-    provider_name="API key",
+LANE_API_KEY = _lane(
+    "api-key",
     subtitle="Paste any provider's key directly",
-    harness=HarnessType.PI_CODING,
     methods=(
         PasteMethod(
             id="api_key",
@@ -514,21 +450,24 @@ LANE_API_KEY = Lane(
             sink=PasteSink.PI_AUTH_JSON,
         ),
     ),
-    key_providers=_PI_KEY_PROVIDERS,
 )
 
 
-# Display order in the provider chooser.
-LANES: Final[tuple[Lane, ...]] = (
-    LANE_ANTHROPIC,
-    LANE_OPENAI,
-    LANE_GOOGLE,
-    LANE_OPENCODE_GO,
-    LANE_OPENROUTER,
-    LANE_API_KEY,
-)
+_LANES_BY_ID: Final[dict[str, Lane]] = {
+    lane.id: lane
+    for lane in (
+        LANE_ANTHROPIC,
+        LANE_OPENAI,
+        LANE_GOOGLE,
+        LANE_GROK,
+        LANE_OPENCODE_GO,
+        LANE_OPENROUTER,
+        LANE_API_KEY,
+    )
+}
 
-_LANES_BY_ID: Final[dict[str, Lane]] = {lane.id: lane for lane in LANES}
+# In the provider chooser's display order, which is the library's.
+LANES: Final[tuple[Lane, ...]] = tuple(_LANES_BY_ID[account_type.id] for account_type in ACCOUNT_TYPES)
 
 
 def get_lane(lane_id: str) -> Lane:
@@ -544,19 +483,3 @@ def get_method(lane_id: str, method_id: str) -> SignInMethod:
         if method.id == method_id:
             return method
     raise LaneNotFoundError(f"lane {lane_id} has no method {method_id}")
-
-
-def numbered_provider(provider_display: str, seq: int) -> str:
-    """ "Anthropic", and "Anthropic 2" for the second one.
-
-    The number sits on the provider noun rather than after the harness parenthetical because
-    every surface that shows an account renders those as two spans at different sizes. A
-    number trailing the whole composed string has no span to live in, so it was simply never
-    drawn -- which is how two "Anthropic (Claude Code)" rows ended up indistinguishable.
-    """
-    return provider_display if seq <= 1 else f"{provider_display} {seq}"
-
-
-def account_label(provider_display: str, harness: HarnessType, seq: int) -> str:
-    """ "Anthropic (Claude Code)", and "Anthropic 2 (Claude Code)" for the second one."""
-    return f"{numbered_provider(provider_display, seq)} ({HARNESS_LABEL[harness]})"

@@ -6,7 +6,7 @@
  * the shell to open beside it are named by path: the chat root's path for a sibling chat, and the
  * three-part subagent key's path for a sub-agent view.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 
 vi.mock("mithril", () => ({ default: { redraw: vi.fn() } }));
@@ -31,6 +31,11 @@ const ensureParticipants = vi.fn(() => Promise.resolve());
 vi.mock("./models/Participants", () => ({ ensureParticipants }));
 const rereadNextStepSuggestions = vi.fn();
 vi.mock("./models/Suggestions", () => ({ rereadNextStepSuggestions }));
+const focusComposerUnasked = vi.fn(() => false);
+vi.mock("./views/MessageInput", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./views/MessageInput")>()),
+  focusComposerUnasked,
+}));
 
 import { CHAT_ON_SCREEN, PROVIDER_CHOOSER_ON_SCREEN } from "@imbue/workspace-ui/src/embed";
 import { SHELL_HANDSHAKE, SHELL_HIDDEN, SHELL_LOCATION, SHELL_SHOWN } from "@imbue/workspace-ui/src/app_contract";
@@ -102,6 +107,12 @@ function windowListenersAddedBy(connect: () => void): (type: string) => Array<(e
 function deliver(data: unknown, source: unknown): void {
   window.dispatchEvent(new MessageEvent("message", { data, source: source as Window }));
 }
+
+// Transform the module graph once, under the hook's longer timeout: the first test's cold import could otherwise run
+// past the 5 s test timeout when the whole suite loads the machine, and leave its connection to fail the next test.
+beforeAll(async () => {
+  await import("./shell");
+}, 60_000);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -414,19 +425,6 @@ describe("whether the chrome draws coach marks on its own controls", () => {
       coachMark: "mobile-access",
     });
   });
-
-  it("asks the shell for a coach card under a control of the chrome", async () => {
-    const parent = framed();
-    const shell = await loadConnectedShell();
-
-    shell.showCoachCard("Your connections live here.", "permissions");
-
-    expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
-      type: "shell:show-coach-card",
-      text: "Your connections live here.",
-      chromeAnchor: "permissions",
-    });
-  });
 });
 
 describe("what the page tells the shell of its chat's agent", () => {
@@ -559,6 +557,23 @@ describe("the embed API", () => {
     const readsBeforeFocus = ensureParticipants.mock.calls.length;
     window.dispatchEvent(new Event("focus"));
     expect(ensureParticipants.mock.calls.length).toBeGreaterThan(readsBeforeFocus);
+  });
+
+  it.each([
+    ["leaves the keyboard in the composer that took it", true, 0],
+    ["takes the page's own focus when the composer did not take the keyboard, as on a touch device", false, 1],
+  ])("%s", async (_name, isTakenByComposer, pageFocuses) => {
+    framed();
+    const focusPage = vi.spyOn(window, "focus").mockImplementation(() => undefined);
+    focusComposerUnasked.mockReturnValue(isTakenByComposer);
+    const { connectChatToShell } = await loadShell();
+    connection = connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+
+    window.chatPageEmbed?.focus();
+
+    expect(focusComposerUnasked).toHaveBeenCalledTimes(1);
+    expect(focusPage).toHaveBeenCalledTimes(pageFocuses);
+    focusPage.mockRestore();
   });
 
   it("is absent on a top-level visit, which no root drives", async () => {

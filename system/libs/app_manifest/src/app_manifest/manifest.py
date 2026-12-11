@@ -151,6 +151,63 @@ class EntryMode(LowerCaseStrEnum):
     FLOATING = auto()
 
 
+class TitleBarStyle(LowerCaseStrEnum):
+    """The title bar the shell draws over an app's windows: the standard one, or a compact one for a small panel
+    that sits beside the work."""
+
+    STANDARD = auto()
+    COMPACT = auto()
+
+
+class WindowOpensAt(LowerCaseStrEnum):
+    """Where the shell puts a window of the app that a client has not placed yet."""
+
+    CASCADE = auto()
+    BOTTOM_LEFT = auto()
+
+
+class WindowSettings(FrozenModel):
+    """The manifest's ``[window]`` table: how the shell draws the app's windows and what a person may do with them.
+    Each key stands on its own, and the defaults are the standard window's."""
+
+    title_bar: TitleBarStyle = Field(
+        default=TitleBarStyle.STANDARD,
+        description="The title bar over the app's windows: the standard one, or a compact one (the icon and title at "
+        "the left, the window controls, no rule under it) that also lets a window be smaller",
+    )
+    can_maximize: bool = Field(
+        default=True,
+        description="Whether a person may maximize, snap, or make fullscreen the app's windows; they move and "
+        "resize either way",
+    )
+    fits_content_height: bool = Field(
+        default=False,
+        description="Whether the app's pages set the height of their windows: a page that says how tall its content "
+        "is (shell:content-height) has its window drawn so the page is that tall under the title bar, the window's "
+        "bottom edge kept where it is, until a person sets the window's height (a resize, or a size picked from the "
+        "size menu), which is kept until the page's content changes",
+    )
+    opens_at: WindowOpensAt = Field(
+        default=WindowOpensAt.CASCADE,
+        description="Where a window of the app first shows for a client that has not placed it: along the "
+        "cascade, or in the backdrop's bottom-left corner",
+    )
+    open_width: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description="The width in CSS pixels a window of the app first shows at, at most the backdrop's; absent, "
+        "the cascade's",
+    )
+    open_height: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description="The height in CSS pixels a window of the app first shows at, at most the backdrop's; absent, "
+        "the cascade's",
+    )
+
+
 class Pin(FrozenModel):
     """An app's pinned taskbar entry (pinned-taskbar-entries plan section 3.1): one window of the app on every
     desktop, never closed, drawn in the bar or floating."""
@@ -813,6 +870,10 @@ class AppManifest(FrozenModel):
         "an app without one follows every ranked app",
     )
     pin: Pin | None = Field(default=None, description="The app's pinned taskbar entry, when it declares one")
+    window: WindowSettings = Field(
+        default_factory=WindowSettings,
+        description="How the shell draws the app's windows and what a person may do with them",
+    )
     window_closed_path: LaunchPathValue | None = Field(
         default=None,
         description="The path under the app's origin the shell posts to when a window of the app closes; "
@@ -823,6 +884,12 @@ class AppManifest(FrozenModel):
         description="The path under the app's origin that reads (GET) and changes (PUT) the workspace's "
         "suggestion switches, for the app that holds them; the shell's workspace routes pass a client's read "
         "and write there",
+    )
+    cloud_connections_path: LaunchPathValue | None = Field(
+        default=None,
+        description="The path under the app's origin that reads (GET) and changes (PUT) whether the workspace's "
+        "agents load their provider accounts' cloud connections, for the app that holds that setting; the "
+        "shell's workspace routes pass the owner's read and write there",
     )
     chat_message_path: ChatMessagePath | None = Field(
         default=None,

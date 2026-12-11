@@ -1,24 +1,20 @@
 ---
 name: do-something-new
-description: Use immediately when the user asks you to do something net-new -- a task you haven't done before, no existing skill or app applies, and getting it right will require nontrivial research, exploration, or experimentation. Routes the request to the right interactive flow. When doing this, give a very short confirmation message to the user's request, then load this immediately before responding further. Your confirmation message shouldn't mention loading the skill. Skip when an applicable skill or app already exists or for pure dev/code-writing work.
+description: Use immediately when the user asks for something net-new -- a task not done before, where no existing skill or app applies and getting it right will require nontrivial research, exploration, or experimentation. Routes the request to the right interactive flow. Skip when an applicable skill or app already exists or for pure dev/code-writing work.
 metadata:
   author: imbue
-  exempt-checks: contents
-  exempt-reason: awaiting-restructure
 ---
 
 # Doing something new
 
 A net-new task that needs research or experimentation has landed. This skill is a
 thin **router**: it scans for an existing skill, then sends you to the right
-interactive flow. The actual flow lives in the specialization you route to (or,
-for the rare task that fits neither, in the shared principles).
+interactive flow. The actual flow lives in the skill you route to (or, for the
+rare task that fits neither, in the list under "Neither cleanly applies").
 
 The overriding goal of any net-new interactive task is the same: deliver a result
-the user cares about *fast*, confirm the basic shape cheaply, and defer the
-expensive thorough work to the background. That shape is documented once in
-`.agents/shared/references/interactive-delivery.md` -- **read it**; every route
-below is a specialization of it.
+the user cares about *fast*, settle the basic shape cheaply, and defer the
+expensive thorough work to the background.
 
 ## Step 0: Existing-skill scan
 
@@ -38,20 +34,40 @@ Pick the flow that fits the ask:
   the result." Route to **`fetch-process-show`**.
 
 - **Build a web view** -- the ask is "build me a page / dashboard / app I can
-  look at." Route to **`build-app`**. It owns the interactive
-  mock-confirmation flow for web work.
+  look at." Route to **`build-app`**. It owns the sketch-then-build flow for
+  web work.
 
-- **A hybrid: a web view over fetched data** -- start with `fetch-process-show`
-  to confirm the data sample, then it hands the surface to `build-app`
-  (which runs its own UI-mock confirmation on top of the confirmed data). Begin
-  with `fetch-process-show`.
+- **A hybrid: a web view over fetched data** -- `fetch-process-show` fetches
+  the data and hands `build-app` the real slice for its sketch. Begin with
+  `fetch-process-show`.
 
 - **Neither cleanly applies** -- the task is genuinely net-new and not a data
-  fetch or a web view. Apply the interactive-delivery skeleton directly from
-  `.agents/shared/references/interactive-delivery.md`: clarify only what blocks,
-  a fast feasibility pass, a small plan, validate the risky dependency first, a
-  cheap throwaway creation looped to explicit confirmation, then hardening in the
-  background. Fill in the skeleton's phases with the specifics of the task at hand.
+  fetch or a web view. Run the same loop yourself, in this order:
+  1. Before you start your first progress step, read
+     `.agents/shared/references/stopping-for-the-user.md`: it names the only
+     reasons to stop before the user has seen a result, and how and when to
+     state the defaults you chose in their place.
+  2. A fast feasibility pass: a few minutes, enough to know the task is
+     possible.
+  3. Say the approach and your assumptions in a line, and carry on. There is
+     no plan to approve.
+  4. Exercise first whatever could sink the task and is not under your control
+     (an external API, an auth flow).
+  5. Put the smallest real, throwaway version in front of the user and end the
+     turn. A hand-built page goes up as a window, as
+     `.agents/shared/references/apps/mock-frame.md` ("A hand-built page")
+     gives. Before you act on their reaction, read
+     `.agents/shared/references/after-a-sketch.md`: the first version
+     waits, and after their first reaction you build the real thing unless
+     the reaction is one of its three exceptions. Build nothing
+     production-grade before that first reaction. Your own check ends at "it
+     came up", before they see it: once it is in front of them, do not drive
+     it yourself.
+  6. Once they say the real thing is right, harden it (tests, review gates),
+     in a background worker through the `crystallize-creation` skill, never
+     in this chat.
+  7. Each further capability is its own delivery with its own confirmation:
+     ask whether to build the next one, and wait.
 
 Load the routed skill and proceed; do not re-implement its flow here.
 

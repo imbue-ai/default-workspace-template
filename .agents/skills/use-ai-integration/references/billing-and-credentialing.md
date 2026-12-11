@@ -90,7 +90,7 @@ Each sign-in through the provider chooser is an account: a folder
 one holds an index (a Google chat runs its tools under a relocated `$HOME`). The library
 reads the index on every call and picks the account as SKILL.md says; it never
 takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
-`CODEX_HOME` or `PI_CODING_AGENT_DIR`.
+`CODEX_HOME`, `PI_CODING_AGENT_DIR` or `GROK_AUTH_PATH`.
 
 - **Anthropic.** `read_workspace_ai_credentials(account_dir=...)` resolves the
   key: the `data/.secrets/anthropic.env` snapshot first (with the snapshot's
@@ -117,16 +117,13 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
 - **OpenAI.** The account folder is a `CODEX_HOME`, and its `auth.json` says
   which kind it is. A pasted key (`{"auth_mode": "apikey", "OPENAI_API_KEY":
   "sk-..."}`) is called through litellm by `complete()` and through `codex exec`
-  by `run_task()`, both at the endpoint the folder's `config.toml` names as
-  `openai_base_url` (codex's own key for it, for a proxy), else at OpenAI;
-  `codex exec` runs with that config ignored, so it is given the endpoint as
-  `-c openai_base_url=...`. A ChatGPT sign-in is only ever used by
-  `codex exec`, with `CODEX_HOME` set to the account folder; the library never
-  reads its tokens.
-- **Google.** The account folder is agy's home; its sign-in is
-  `.gemini/antigravity-cli/antigravity-oauth-token` there, and an account
-  without it is signed out. `agy` runs with `HOME` set to the folder,
-  `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and without the variables that would
+  by `run_task()`. A ChatGPT sign-in is only ever used by `codex exec`, with
+  `CODEX_HOME` set to the account folder; the library never reads its tokens.
+- **Google.** The account folder's sign-in is
+  `.gemini/antigravity-cli/antigravity-oauth-token`, and an account without it
+  is signed out. `agy` runs with `HOME` set to a temporary folder holding only
+  a link to that file (providers.md), `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and
+  without the variables that would
   sign it in some other way or route it elsewhere: Gemini and Google API keys
   (`GEMINI_API_KEY`, `GOOGLE_API_KEY`), Google Cloud default credentials
   (`GOOGLE_APPLICATION_CREDENTIALS`, `AGY_ADC_AUTH`, `CLOUDSDK_*`), Vertex and

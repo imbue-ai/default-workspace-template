@@ -38,6 +38,8 @@ declare module "@minds/embed-contract" {
   export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities";
   export const REATTACH_WINDOW: "minds:reattach-window";
   export const TEAR_OUT: "minds:tear-out";
+  // The workspace colour (the design system rollout). Probed like the ones above.
+  export const WORKSPACE_COLOR: "minds:workspace-color";
   // The provider sign-in set (contract v7). Probed like the ones above.
   export const PROVIDER_SIGN_IN: "minds:provider-sign-in";
   export const PROVIDER_SIGN_IN_ACK: "minds:provider-sign-in-ack";
@@ -53,6 +55,9 @@ declare module "@minds/embed-contract" {
   export const MAX_IMMERSIVE_ERROR_LENGTH: number;
   // The chrome ring a workspace's tour asks for (contract v9). Probed like the ones above.
   export const HIGHLIGHT_CHROME: "minds:highlight-chrome";
+  // Where one of the chrome's controls is drawn, and the ask for it (contract v21). Probed like the ones above.
+  export const LOCATE_CHROME_ANCHOR: "minds:locate-chrome-anchor";
+  export const CHROME_ANCHOR_BOX: "minds:chrome-anchor-box";
   // Opening the chrome's settings for files shared from the user's computer (contract v11). Probed like the ones above.
   export const OPEN_LOCAL_FILES: "minds:open-local-files";
   // Opening the chrome's workspace settings at a group (contract v18). Probed like the ones above.

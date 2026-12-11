@@ -48,7 +48,7 @@ Rerun only the tests that failed (their node ids, from the same directory the
 line ran in) before anything else. Add `--no-cov` when the line's run reported
 coverage (the chat app's, the shell's and Getting Started's do): a run of only
 some tests fails the coverage floor. In the chat app's or the shell's suite
-add `-m ''` too, or a browser test named in it is deselected (AGENTS.md). A
+add `-m ''` too, or a browser test named in it is deselected. A
 test that passes on that rerun without any change of yours is flaky, not
 broken: name it as flaky in your report, where your guide says (your lead
 reports or tickets it), and move on, without rerunning its suite. Check the
@@ -105,7 +105,7 @@ uv run --no-sync app-manifest select-tests --diff-base <breaking commit>^ --diff
 ```
 
 If the test's suite is not among the lines, declare the coupling that would
-have selected it, the same way.
+have selected it, the same way as for a suite the selector left out.
 
 ## A command that dies from a signal
 
@@ -130,7 +130,7 @@ run the same check when failures look unrelated to your change. Then judge
 whether a rerun would be shed again, from the ledger (are shed records still
 arriving, for processes other than yours?) and from the free memory the guard
 acts on,
-`python3 system/services/oom_priority/bin/memory_candidates.py --free-memory`
+`python3 system/services/oom_priority/bin/workspace_memory.py free`
 (is it recovering since the shed, or still falling?). Not `/proc/meminfo` or
 `free`: under a memory cap they read far more free memory than the guard
 sees. If things are settling, rerun the shed command. If they are not, or the

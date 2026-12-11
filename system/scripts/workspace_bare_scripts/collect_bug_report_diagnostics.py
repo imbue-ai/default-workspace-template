@@ -2,8 +2,12 @@
 
 Invoked by the Imbue Studio desktop app via a small ``mngr exec`` as
 ``python3 system/scripts/collect_bug_report_diagnostics.py [--logs]
-[--transcript] [--scan-timeout=<seconds>]``. Stdlib only (no venv, no
-third-party imports), targeting the container's system python3 (3.11+).
+[--transcript] [--scan-timeout=<seconds>] [--budget-seconds=<seconds>]``.
+Under --budget-seconds the collection works to that deadline and ships what it
+gathered in time rather than nothing. No venv and no third-party imports: beyond
+the standard library it imports only the stdlib-only ``supervisord_client``,
+which its entry file puts on sys.path, targeting the container's system python3
+(3.11+).
 
 Prints exactly one line -- the base64 of a zip -- and nothing at all when no
 content type was requested. Under --logs the zip holds ``metadata.json`` plus
@@ -20,13 +24,17 @@ first -- one member per conversation the user held, which is one member per
 agent only until a chat is handed to another harness. With BOTH flags each
 running agent also contributes an ``agent-logs/<agent-name>/pane.txt``: a TUI
 harness renders the conversation into its pane, so its scrollback needs the
-chats consent as well as the logs one. The workspace logs, the update records,
-the harness logs, the log databases and the chats are each scanned, and every
-file in them is released or withheld on its own. Anything requested that is not
-in the archive -- a file withheld by the secret scan, or one the size budget
-could not fit -- is a plain-words line in the archive's own
-``collection-notes.txt`` member, so the archive explains itself; a content type
-that was not requested appears in neither the members nor the notes.
+chats consent as well as the logs one. An image inlined as a ``data:`` URL in
+anything collected rides as a short stub naming its type and size, not its
+bytes. The workspace logs, the update records, the harness logs, the log
+databases and the chats are each scanned, and every file in them is released or
+withheld on its own; a chat the scan flags on specific lines can instead ship
+without just those records. Anything requested that is not in the archive -- a
+file or chat record withheld by the secret scan, one the size budget could not
+fit, or a part the deadline did not reach -- is a plain-words line in the
+archive's own ``collection-notes.txt`` member, so the archive explains itself; a
+content type that was not requested appears in neither the members nor the
+notes.
 
 Nothing leaves the container unscanned: every chat, the logs text, and each
 future zip member's own filename are staged as PLAINTEXT and run through the
@@ -45,17 +53,19 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import time
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import NamedTuple, TypeVar
+from pathlib import Path
+from typing import Any, NamedTuple, TypeVar
+
+from supervisord_client.errors import SupervisorError
+from supervisord_client.rpc import all_process_info, supervisor_socket_path
 
 WORKSPACE_DIR = "/home/user/workspace"
-# The workspace's own service definitions, read for the supervisorctl status in
-# the report's metadata.
-SUPERVISORD_CONF = WORKSPACE_DIR + "/system/supervisord.conf"
 SHED_LEDGER = WORKSPACE_DIR + "/data/.state/oom_priority/events/shed.jsonl"
 SUPERVISOR_LOG_DIR = "/var/log/supervisor"
 
@@ -100,6 +110,18 @@ TRANSCRIPT_RECENCY_WINDOW_SECONDS = 2 * 60 * 60
 # reconstruct from anything else. A workspace with fewer chats sends them all.
 MIN_TRANSCRIPT_COUNT = 5
 
+# An image inlined as a ``data:`` URL into anything the report collects (codex
+# keeps the screenshots and generated images its tools return that way, in its
+# transcript and its logs). These are most of a busy codex chat's bytes, and long
+# random base64 runs, which the secret scanners' shorter random-token rules match
+# by chance. A reader of a report needs to know an image was there, not its
+# pixels, so each one is replaced by INLINE_IMAGE_STUB before anything is staged.
+# Plain base64 characters only, with no ``\/`` escape: ``mngr transcript``
+# writes json.dumps output, which never escapes ``/``. An image a log wrote with
+# that escape is left in place, and the scan reads it like any other content.
+INLINE_IMAGE = re.compile(r"data:(image/[A-Za-z0-9.+-]+);base64,([A-Za-z0-9+/]*={0,2})")
+INLINE_IMAGE_STUB = "[{media_type} image, {size} bytes, left out of the bug report]"
+
 # How far back a service log still describes the workspace the bug was filed
 # from: a log nothing has written to in over a day is history, not diagnostics,
 # and only pads the archive.
@@ -135,7 +157,17 @@ MAX_LOG_CLASS_BYTES = 4 * 1024 * 1024
 # it via --scan-timeout to keep it the same fraction of whatever budget it runs
 # under.
 DEFAULT_SCAN_TIMEOUT_SECONDS = 12
-SUPERVISORCTL_TIMEOUT_SECONDS = 2
+# Under --budget-seconds (the time the host gives the whole collection, less its
+# own exec overhead) the collection works to a deadline instead of to each call's
+# own timeout, so a slow workspace ships what it gathered rather than nothing:
+# gathering stops at the cutoff below and the rest of the budget is kept for the
+# secret scan and for packing what passed it. Without the flag (an older host)
+# there is no deadline.
+SCAN_AND_PACK_RESERVE_FRACTION = 0.25
+PACK_RESERVE_FRACTION = 0.05
+# A call that would get less than this before the cutoff is not started at all.
+MIN_MNGR_CALL_SECONDS = 1.0
+SUPERVISOR_STATUS_TIMEOUT_SECONDS = 2
 DF_TIMEOUT_SECONDS = 2
 GIT_TIMEOUT_SECONDS = 2
 # How long a log-db read waits on SQLite's own lock. Short because a live
@@ -278,6 +310,12 @@ ZIP_MAX_TIMESTAMP = 4354819199
 # Plain-words notes for the ``collection-notes.txt`` member. The archive is
 # the only channel back to the report, so anything withheld says so here.
 NOTES_MEMBER_NAME = "collection-notes.txt"
+NOTE_LISTING_OUT_OF_TIME = "agents: the agent list could not be read before the collection's time ran out, so no {} were collected"
+NOTE_CHATS_OUT_OF_TIME = "recent chats: {} chat(s) could not be read in full before the collection's time ran out"
+NOTE_PANES_OUT_OF_TIME = "agent logs: {} agent pane(s) could not be captured before the collection's time ran out"
+NOTE_RECORDS_WITHHELD = (
+    "{} record(s) left out: the secret scan reported findings in them"
+)
 NOTE_SCANNER_UNAVAILABLE = "withheld: the secret scanner could not run, so nothing it was to check was released"
 NOTE_SECRETS_FOUND = "withheld: the secret scan reported findings"
 NOTE_NO_CHAT_TRANSCRIPT = "no chat transcripts exist in this workspace"
@@ -301,6 +339,16 @@ URL_CREDENTIAL_PARAMETER = re.compile(
 )
 REDACTED_URL_CREDENTIAL = "REDACTED"
 
+# What a chat record the scan flagged is replaced with when the rest of the chat
+# can still ship. One JSON object per line, like every other record, so the
+# member stays JSONL.
+WITHHELD_RECORD = json.dumps(
+    {
+        "type": "withheld",
+        "note": "a record the secret scan flagged was left out of the bug report",
+    }
+)
+
 FINDING_MARKER = "SECRET SCAN FINDING"
 # Every marker scan_secrets.sh prints for "one of my two mandatory scanners did
 # not run to completion": a target/scanner/config precondition it refused to
@@ -319,16 +367,33 @@ UNPARSEABLE_REPORT_MARKER = "SECRET SCAN FAILED"
 
 
 def read_bounded(path: str, from_end: bool) -> str:
-    """At most MAX_READ_BYTES of a file, taken from either its start or its end."""
+    """At most MAX_READ_BYTES of a file, taken from either its start or its end, its images stubbed.
+
+    Stubbed here, as it is read, so a class's byte budget costs each file at the
+    size it will ship. Read from partway into a file, the line the read begins
+    inside is dropped: it is a fragment, and a fragment of an inlined image has
+    lost the ``data:`` prefix stub_inline_images recognizes, so its bare base64
+    would reach the scan.
+    """
+    is_mid_file = False
     try:
         size = os.path.getsize(path)
         with open(path, "rb") as fh:
             if from_end and size > MAX_READ_BYTES:
-                fh.seek(size - MAX_READ_BYTES)
-            data = fh.read(MAX_READ_BYTES)
+                # One byte before the window too, so a window that starts on a
+                # line boundary keeps its first line: that byte is the newline
+                # ending the line before, and only it is dropped.
+                fh.seek(size - MAX_READ_BYTES - 1)
+                is_mid_file = True
+                data = fh.read(MAX_READ_BYTES + 1)
+            else:
+                data = fh.read(MAX_READ_BYTES)
     except OSError as e:
         return "(unreadable: {!r})".format(e)
-    return data.decode("utf-8", errors="replace")
+    if is_mid_file:
+        newline = data.find(b"\n")
+        data = data[newline + 1 :] if newline >= 0 else b""
+    return stub_inline_images(data.decode("utf-8", errors="replace"))
 
 
 def read_tail(path: str, max_lines: int) -> str:
@@ -404,7 +469,8 @@ def read_log_db(path: str, max_bytes: int = MAX_READ_BYTES) -> str:
     # drops the oldest rows -- the same end-is-the-news rule read_tail applies to
     # the text logs. Whole rows only: a byte-offset trim would leave the first
     # line a fragment starting mid-timestamp, and unlike a text log this one is
-    # being rendered here, so it can be cut where a reader would cut it.
+    # being rendered here, so it can be cut where a reader would cut it. Each row
+    # is costed with its images already stubbed, as they will ship.
     newest_first: list[str] = []
     budget = max_bytes
     for ts, ts_nanos, level, target, body in rows:
@@ -419,7 +485,9 @@ def read_log_db(path: str, max_bytes: int = MAX_READ_BYTES) -> str:
         # bump could take. Nothing here touches the filesystem (the rows are
         # already fetched), so there is no file-level OSError for it to swallow.
         try:
-            line = format_log_db_row(ts, ts_nanos, level, target, body or "")
+            line = stub_inline_images(
+                format_log_db_row(ts, ts_nanos, level, target, body or "")
+            )
         except (TypeError, ValueError, OverflowError, OSError) as e:
             return "(unreadable: {!r})".format(e)
         cost = len(line.encode("utf-8")) + 1
@@ -437,6 +505,24 @@ def run_command(argv: Sequence[str], timeout: float) -> str:
     except Exception as e:
         return "(failed: {!r})".format(e)
     return (proc.stdout + proc.stderr).strip()
+
+
+def format_supervisor_status(infos: Sequence[Mapping[str, Any]]) -> str:
+    """supervisord's programs as ``supervisorctl status`` prints them: name (``group:name``
+    when the two differ), state, and supervisord's description of it."""
+    names = [
+        "{}".format(info.get("name"))
+        if info.get("group") == info.get("name")
+        else "{}:{}".format(info.get("group"), info.get("name"))
+        for info in infos
+    ]
+    width = max([30, *(len(name) for name in names)]) + 3
+    return "\n".join(
+        "{}{:<10}{}".format(
+            name.ljust(width), info.get("statename", ""), info.get("description", "")
+        ).rstrip()
+        for name, info in zip(names, infos)
+    )
 
 
 def safe_mtime(path: str) -> float:
@@ -548,6 +634,17 @@ class ListedAgent(NamedTuple):
     chat_seq: int
     # mngr's lifecycle state for the agent (``RUNNING``, ``STOPPED``, ...).
     state: str
+    # mngr's ``agent_activity_time`` for the agent, as an epoch; None when mngr
+    # reports none (a harness that does not keep that clock).
+    active_at: float | None
+
+
+def parse_listed_time(raw: str) -> float | None:
+    """An epoch from a datetime ``mngr list`` printed; None when it printed nothing or something unreadable."""
+    try:
+        return datetime.fromisoformat(raw).timestamp()
+    except ValueError:
+        return None
 
 
 def parse_chat_seq(raw: str) -> int:
@@ -603,8 +700,9 @@ def newest_event_time(events: str) -> float:
     """When this conversation was last written to, as an epoch; 0.0 when unknown.
 
     Read from the events themselves rather than mngr's ``user_activity_time``,
-    which is unpopulated on the agents this runs against, and rather than a file
-    mtime, which the collector no longer resolves paths for.
+    which is unpopulated on the agents this runs against. mngr's
+    ``agent_activity_time`` only decides which chats are fetched
+    (``Collector.select_chats_to_read``); this is what ranks the ones that were.
     """
     newest = 0.0
     for line in events.splitlines():
@@ -623,6 +721,16 @@ def newest_event_time(events: str) -> float:
             continue
         newest = max(newest, parsed.timestamp())
     return newest
+
+
+def kept_chat_count(stamps: Iterable[float]) -> int:
+    """How many of the newest chats a report keeps, given when each was last written.
+
+    Every chat inside the recency window, and never fewer than
+    MIN_TRANSCRIPT_COUNT (all of them, when there are fewer).
+    """
+    cutoff = time.time() - TRANSCRIPT_RECENCY_WINDOW_SECONDS
+    return max(sum(1 for stamp in stamps if stamp >= cutoff), MIN_TRANSCRIPT_COUNT)
 
 
 def build_zip(members: Sequence[tuple[str, str, float]]) -> bytes:
@@ -686,6 +794,31 @@ def parse_scan_timeout(flags: Sequence[str]) -> float:
     return DEFAULT_SCAN_TIMEOUT_SECONDS
 
 
+def parse_budget_seconds(flags: Sequence[str]) -> float | None:
+    """The host's --budget-seconds=<seconds>, or None (no deadline) when absent or unusable."""
+    for flag in flags:
+        if flag.startswith("--budget-seconds="):
+            try:
+                budget = float(flag.split("=", 1)[1])
+            except ValueError:
+                return None
+            return budget if budget > 0 else None
+    return None
+
+
+def strip_records(content: str, line_numbers: Collection[int]) -> str | None:
+    """``content`` with each numbered line (1-based) replaced by WITHHELD_RECORD; None when one is out of range.
+
+    Lines are counted at ``\\n``, as both scanners count them.
+    """
+    lines = content.split("\n")
+    for number in line_numbers:
+        if not 1 <= number <= len(lines):
+            return None
+        lines[number - 1] = WITHHELD_RECORD
+    return "\n".join(lines)
+
+
 def map_concurrently(
     function: Callable[[_Item], _Result], items: Sequence[_Item]
 ) -> list[_Result]:
@@ -694,6 +827,33 @@ def map_concurrently(
         return []
     with ThreadPoolExecutor(max_workers=MNGR_CALL_CONCURRENCY) as executor:
         return list(executor.map(function, items))
+
+
+class ScanOutcome(NamedTuple):
+    """What one run of the scan gate said about its targets.
+
+    ``verdicts`` maps every target to the reason it is withheld, or None when it
+    scanned clean. ``flagged_lines`` maps a target the findings named to the
+    1-based lines they flagged in it, or to None when any of them named no line
+    (a path-only rule); a target withheld for any other reason is absent.
+    """
+
+    verdicts: dict[str, str | None]
+    flagged_lines: dict[str, frozenset[int] | None]
+
+
+def flagged_line_numbers(
+    path: str, finding_lines: Sequence[str]
+) -> frozenset[int] | None:
+    """The line numbers these finding lines give for ``path``; None when one of them gives none."""
+    located = re.compile(re.escape(path) + r":(\d+) ")
+    numbers: set[int] = set()
+    for line in finding_lines:
+        match = located.search(line)
+        if match is None:
+            return None
+        numbers.add(int(match.group(1)))
+    return frozenset(numbers)
 
 
 class StagedMember(NamedTuple):
@@ -765,6 +925,17 @@ def release_scanned_members(
     return released, notes
 
 
+def stub_inline_images(text: str) -> str:
+    """``text`` with every inline ``data:image`` URL replaced by a stub naming its type and decoded size."""
+
+    def stub(match: re.Match[str]) -> str:
+        payload = match.group(2)
+        size = len(payload) * 3 // 4 - payload.count("=")
+        return INLINE_IMAGE_STUB.format(media_type=match.group(1), size=size)
+
+    return INLINE_IMAGE.sub(stub, text)
+
+
 def redact_url_credentials(text: str) -> str:
     """``text`` with the value of every credential-named URL query parameter replaced."""
     return URL_CREDENTIAL_PARAMETER.sub(r"\1" + REDACTED_URL_CREDENTIAL, text)
@@ -781,7 +952,7 @@ class Collector:
         self,
         *,
         workspace_dir: str = WORKSPACE_DIR,
-        supervisord_conf: str = SUPERVISORD_CONF,
+        supervisor_socket: str | None = None,
         supervisor_log_dir: str = SUPERVISOR_LOG_DIR,
         scan_gate_dir: str = SCAN_GATE_DIR,
         mngr_binary: str = MNGR_BINARY,
@@ -790,7 +961,11 @@ class Collector:
         max_pane_class_bytes: int = MAX_PANE_CLASS_BYTES,
     ) -> None:
         self.workspace_dir = workspace_dir
-        self.supervisord_conf = supervisord_conf
+        self.supervisor_socket = (
+            supervisor_socket
+            if supervisor_socket is not None
+            else str(supervisor_socket_path())
+        )
         self.supervisor_log_dir = supervisor_log_dir
         self.scan_gate_dir = scan_gate_dir
         self.mngr_binary = mngr_binary
@@ -798,6 +973,12 @@ class Collector:
         self.max_log_class_bytes = max_log_class_bytes
         self.max_pane_class_bytes = max_pane_class_bytes
         self._listed_agents: tuple[ListedAgent, ...] | None = None
+        # The monotonic time gathering must stop by, set by ``run`` under
+        # --budget-seconds; None is no deadline.
+        self._gather_by: float | None = None
+        # The mngr calls the deadline cut short, as subcommand -> targets.
+        self._cut_short: dict[str, set[str]] = {}
+        self._cut_short_lock = threading.Lock()
 
     def select_agent_log_dbs(self, agent_id: str) -> list[str]:
         """One agent's harness log databases, newest first.
@@ -838,7 +1019,7 @@ class Collector:
 
         A json member rather than headed sections in a text blob, so a reader (or a
         tool) gets fields instead of something to re-parse. Values that are
-        inherently command output -- df, meminfo, supervisorctl -- stay as their own
+        inherently text -- df, meminfo, supervisord's status -- stay as their own
         string fields rather than being given an invented schema; what matters is
         that they are separately addressable instead of concatenated together.
         """
@@ -883,13 +1064,20 @@ class Collector:
                 "recent_memory_shed_events": read_tail(SHED_LEDGER, MAX_SHED_LINES),
             },
             "services": {
-                "status": run_command(
-                    ["supervisorctl", "-c", self.supervisord_conf, "status"],
-                    SUPERVISORCTL_TIMEOUT_SECONDS,
-                ),
+                "status": self.supervisor_status(),
                 "log_lines_per_file": MAX_LINES_PER_LOG,
             },
         }
+
+    def supervisor_status(self) -> str:
+        """supervisord's programs, or a note when it could not be asked."""
+        try:
+            infos = all_process_info(
+                Path(self.supervisor_socket), SUPERVISOR_STATUS_TIMEOUT_SECONDS
+            )
+        except SupervisorError as e:
+            return "(failed: {})".format(e)
+        return format_supervisor_status(infos)
 
     def collect_log_members(self) -> tuple[list[tuple[str, str, float]], int]:
         """One member per log file, as ``(member name, content, mtime)``, and the budget's drop count.
@@ -1080,7 +1268,24 @@ class Collector:
         either from the files under ~/.mngr. Any failure returns None and the
         caller reports no transcript: a collector that guessed at mngr's state
         would be the duplicate this exists to avoid.
+
+        Under a deadline the call gets no longer than the time left before the
+        gathering cutoff, and is not started at all when that is under
+        MIN_MNGR_CALL_SECONDS. A call never started, or stopped by that shortened
+        timeout, is recorded as cut short (see ``was_cut_short``), so the archive
+        can say what is missing for want of time rather than leave it to read as
+        absent.
         """
+        subcommand, target = args[0], args[1] if len(args) > 1 else ""
+        is_deadline_bound = False
+        if self._gather_by is not None:
+            remaining = self._gather_by - time.monotonic()
+            if remaining < MIN_MNGR_CALL_SECONDS:
+                self._record_cut_short(subcommand, target)
+                return None
+            if remaining < timeout:
+                timeout = remaining
+                is_deadline_bound = True
         try:
             proc = subprocess.run(
                 [self.mngr_binary, *args],
@@ -1088,11 +1293,25 @@ class Collector:
                 text=True,
                 timeout=timeout,
             )
+        except subprocess.TimeoutExpired:
+            if is_deadline_bound:
+                self._record_cut_short(subcommand, target)
+            return None
         except Exception:
             return None
         if proc.returncode != 0:
             return None
         return proc.stdout
+
+    def _record_cut_short(self, subcommand: str, target: str) -> None:
+        with self._cut_short_lock:
+            self._cut_short.setdefault(subcommand, set()).add(target)
+
+    def was_cut_short(self, subcommand: str, target: str | None = None) -> bool:
+        """Whether a ``subcommand`` call (for ``target``, or for any target) ran out of the collection's time."""
+        with self._cut_short_lock:
+            targets = self._cut_short.get(subcommand, set())
+            return bool(targets) if target is None else target in targets
 
     def _query_agents(self, timeout: float) -> tuple[ListedAgent, ...]:
         """Ask mngr which agents exist, at most once per run.
@@ -1127,7 +1346,8 @@ class Collector:
         the json path fails outright on that where the template still answers from
         local state. A label the agent does not carry renders empty rather than
         failing the listing, so the chat columns cost nothing in a workspace whose
-        agents have none.
+        agents have none. ``agent_activity_time`` is what picks the chats worth
+        fetching.
         """
         if self._listed_agents is not None:
             return self._listed_agents
@@ -1137,7 +1357,7 @@ class Collector:
                 "--provider",
                 "local",
                 "--format",
-                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}",
+                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}",
             ],
             timeout,
         )
@@ -1147,16 +1367,22 @@ class Collector:
         agents: list[ListedAgent] = []
         for line in listed.splitlines():
             parts = line.split("|")
-            if len(parts) != 6:
+            if len(parts) != 7:
                 continue
-            name, agent_id, target, chat_id, chat_seq, state = (
+            name, agent_id, target, chat_id, chat_seq, state, active = (
                 p.strip() for p in parts
             )
             if not name or not agent_id or not target:
                 continue
             agents.append(
                 ListedAgent(
-                    name, agent_id, target, chat_id, parse_chat_seq(chat_seq), state
+                    name,
+                    agent_id,
+                    target,
+                    chat_id,
+                    parse_chat_seq(chat_seq),
+                    state,
+                    parse_listed_time(active),
                 )
             )
         self._listed_agents = tuple(agents)
@@ -1186,11 +1412,45 @@ class Collector:
         itself, so the harness stays mngr's business rather than a list kept here
         (an agent of type ``chat`` writes its events under ``claude/``), and the
         converter's own stdout under ``logs/`` is already not what it reads.
+
+        Inline images are stubbed here, as soon as mngr answers, so a chat's image
+        bytes are never held beside the rest of the collection.
         """
         events = self.run_mngr(["transcript", target, "--format", "jsonl"], timeout)
         if events is None or not events.strip():
             return None
-        return events
+        return stub_inline_images(events)
+
+    def select_chats_to_read(
+        self, chats: Sequence[Sequence[ListedAgent]]
+    ) -> list[Sequence[ListedAgent]]:
+        """The chats worth fetching, in their listed order: those that could be selected.
+
+        Each fetch is a whole mngr CLI start, and a busy workspace holds far more
+        chats than a report keeps, so the selection ``collect_transcript_members``
+        makes is applied here first, by when mngr last saw each chat's agents
+        working: every chat inside the recency window, and the newest up to the
+        floor. That clock is refreshed on a poll while an agent works, so it can
+        trail a chat's newest event by an interval and miss a turn shorter than
+        one; a chat whose recent turns were all that short can be left out. That
+        is accepted: this only narrows what is fetched.
+
+        A chat any of whose segments mngr reports no activity time for is always
+        fetched: its recency is unknown, and ``mngr transcript`` is the authority on
+        whether it has a conversation.
+        """
+        known: list[tuple[float, int]] = []
+        unknown: set[int] = set()
+        for index, segments in enumerate(chats):
+            active_times = [s.active_at for s in segments if s.active_at is not None]
+            if len(active_times) < len(segments):
+                unknown.add(index)
+            else:
+                known.append((max(active_times), index))
+        known.sort(reverse=True)
+        kept = kept_chat_count(stamp for stamp, _ in known)
+        chosen = unknown | {index for _, index in known[:kept]}
+        return [chat for index, chat in enumerate(chats) if index in chosen]
 
     def read_chat(
         self, segments: Sequence[ListedAgent], timeout: float
@@ -1233,11 +1493,12 @@ class Collector:
         chat written to inside the recency window rides along, newest first -- and
         never fewer than the ``MIN_TRANSCRIPT_COUNT`` newest (all of them, when the
         workspace holds fewer), so a report filed from a quiet workspace still
-        carries its recent history rather than nothing.
+        carries its recent history rather than nothing. Only the chats that could
+        make that cut are fetched at all (see ``select_chats_to_read``).
         """
         fetched = []
         used_names: set[str] = set()
-        chats = group_into_chats(self.list_agents(timeout))
+        chats = self.select_chats_to_read(group_into_chats(self.list_agents(timeout)))
         for segments, chat in zip(
             chats,
             map_concurrently(lambda segments: self.read_chat(segments, timeout), chats),
@@ -1252,21 +1513,20 @@ class Collector:
         if not fetched:
             return []
         fetched.sort(key=lambda item: item[2], reverse=True)
-        cutoff = time.time() - TRANSCRIPT_RECENCY_WINDOW_SECONDS
         # Sorted newest first, so the in-window chats are a prefix: one slice keeps
         # every recent chat and tops up to the floor from the newest of the rest.
-        recent_count = sum(1 for item in fetched if item[2] >= cutoff)
-        return fetched[: max(recent_count, MIN_TRANSCRIPT_COUNT)]
+        return fetched[: kept_chat_count(item[2] for item in fetched)]
 
     def scan_targets(
         self, target_paths: Sequence[str], timeout_seconds: float
-    ) -> dict[str, str | None]:
-        """Run the template's secret-scan gate over the staged files; path -> reason or None.
+    ) -> ScanOutcome:
+        """Run the template's secret-scan gate over the staged files; each path's verdict, and the lines flagged in it.
 
         One invocation covers every file (several would multiply the scanners'
         startup cost against a budget that cannot afford it) and findings are
         attributed back to a file by the path in scan_secrets.sh's own finding
-        lines, which print a file target exactly as it was passed.
+        lines, which print a file target exactly as it was passed, followed by the
+        flagged line's number when the scanner gives one.
 
         scan_secrets.sh exits 1 both for findings and for a scanner it could not run,
         and the two can happen in the same run: one scanner can break while the other
@@ -1276,44 +1536,176 @@ class Collector:
         ambiguous -- findings that match no target, or a nonzero exit with no marker
         and no findings (including the gate script itself being absent) -- also drops
         every file: a file must only be released on positive evidence that it is clean.
+        Only a verdict reached from attributed finding lines carries flagged lines.
         """
         script = os.path.join(self.scan_gate_dir, "scan_secrets.sh")
         config = os.path.join(self.scan_gate_dir, "betterleaks.toml")
         argv = ["bash", script, "--config", config] + list(target_paths)
+
+        def every_target(reason: str | None) -> ScanOutcome:
+            return ScanOutcome({path: reason for path in target_paths}, {})
+
         try:
             proc = subprocess.run(
                 argv, capture_output=True, text=True, timeout=timeout_seconds
             )
         except Exception:
-            return {path: NOTE_SCANNER_UNAVAILABLE for path in target_paths}
+            return every_target(NOTE_SCANNER_UNAVAILABLE)
         if proc.returncode == 0:
-            return {path: None for path in target_paths}
+            return every_target(None)
         # scan_secrets.sh reports on stderr, but stdout is folded in so that a
         # failure printed anywhere still counts against the scan.
         output = proc.stdout + "\n" + proc.stderr
         if any(marker in output for marker in SCANNER_MALFUNCTION_MARKERS):
-            return {path: NOTE_SCANNER_UNAVAILABLE for path in target_paths}
+            return every_target(NOTE_SCANNER_UNAVAILABLE)
         if UNPARSEABLE_REPORT_MARKER in output:
-            return {path: NOTE_SECRETS_FOUND for path in target_paths}
+            return every_target(NOTE_SECRETS_FOUND)
         finding_lines = [line for line in output.splitlines() if FINDING_MARKER in line]
         if not finding_lines:
-            return {path: NOTE_SCANNER_UNAVAILABLE for path in target_paths}
-        verdicts = {}
-        for path in target_paths:
-            matched = [line for line in finding_lines if path in line]
-            verdicts[path] = NOTE_SECRETS_FOUND if matched else None
+            return every_target(NOTE_SCANNER_UNAVAILABLE)
         unattributed = [
             line
             for line in finding_lines
             if not any(path in line for path in target_paths)
         ]
         if unattributed:
-            return {path: NOTE_SECRETS_FOUND for path in target_paths}
-        return verdicts
+            return every_target(NOTE_SECRETS_FOUND)
+        verdicts: dict[str, str | None] = {}
+        flagged_lines: dict[str, frozenset[int] | None] = {}
+        for path in target_paths:
+            matched = [line for line in finding_lines if path in line]
+            verdicts[path] = NOTE_SECRETS_FOUND if matched else None
+            if matched:
+                flagged_lines[path] = flagged_line_numbers(path, matched)
+        return ScanOutcome(verdicts, flagged_lines)
+
+    def release_flagged_records(
+        self,
+        staging_dir: str,
+        label: str,
+        class_members: Sequence[tuple[str, str, float]],
+        staged: Sequence[StagedMember],
+        outcome: ScanOutcome,
+        timeout_seconds: float,
+    ) -> tuple[
+        list[tuple[str, str, float]],
+        list[StagedMember],
+        dict[str, str | None],
+        list[str],
+    ]:
+        """The chats the scan flagged, with only the flagged records left out where that is enough.
+
+        A chat is JSONL, one record per line, so a finding's line is one record.
+        For each chat whose content was flagged on lines the findings name (and
+        whose member name scanned clean), those records are replaced with
+        WITHHELD_RECORD and the result is scanned again; a chat whose rescan is
+        clean ships that way. Anything else -- a finding with no line, a line the
+        content does not have, a rescan that still flags it or could not run --
+        leaves the chat withheld whole. Nothing a scanner flagged
+        ships: the flagged lines are gone, and what remains has passed a scan of
+        its own.
+
+        Returns the class's members and staged files with the stripped chats
+        swapped in, the verdicts for the newly staged files, and a note per chat
+        saying how many of its records were left out.
+        """
+        members = list(class_members)
+        staged_members = list(staged)
+        candidates: list[tuple[int, str, int]] = []
+        for index, ((_name, content, _mtime), staged_member) in enumerate(
+            zip(members, staged_members, strict=True)
+        ):
+            name_reason = outcome.verdicts.get(
+                staged_member.name_path, NOTE_SCANNER_UNAVAILABLE
+            )
+            if name_reason is not None:
+                continue
+            if outcome.verdicts.get(staged_member.content_path) != NOTE_SECRETS_FOUND:
+                continue
+            line_numbers = outcome.flagged_lines.get(staged_member.content_path)
+            if not line_numbers:
+                continue
+            stripped = strip_records(content, line_numbers)
+            if stripped is not None:
+                candidates.append((index, stripped, len(line_numbers)))
+        rescan_path_by_index: dict[int, str] = {}
+        for index, stripped, _count in candidates:
+            path = stage_for_scan(
+                staging_dir, "{}-{}-records".format(TRANSCRIPT_KEY, index), stripped
+            )
+            if path is not None:
+                rescan_path_by_index[index] = path
+        if not rescan_path_by_index:
+            return members, staged_members, {}, []
+        rescan = self.scan_targets(list(rescan_path_by_index.values()), timeout_seconds)
+        verdicts: dict[str, str | None] = {}
+        notes: list[str] = []
+        for index, stripped, count in candidates:
+            path = rescan_path_by_index.get(index)
+            if (
+                path is None
+                or rescan.verdicts.get(path, NOTE_SCANNER_UNAVAILABLE) is not None
+            ):
+                continue
+            name, _content, mtime = members[index]
+            members[index] = (name, stripped, mtime)
+            staged_members[index] = staged_members[index]._replace(content_path=path)
+            verdicts[path] = None
+            notes.append(
+                "{}: {}: {}".format(label, name, NOTE_RECORDS_WITHHELD.format(count))
+            )
+        return members, staged_members, verdicts, notes
+
+    def notes_for_time_run_out(
+        self, *, is_logs_requested: bool, is_chats_requested: bool
+    ) -> list[str]:
+        """A note for each part of the collection the deadline cut short; empty when it cut nothing."""
+        if self.was_cut_short("list"):
+            unlisted = [
+                what
+                for what, is_requested in (
+                    ("agent logs", is_logs_requested),
+                    ("chats", is_chats_requested),
+                )
+                if is_requested
+            ]
+            return [NOTE_LISTING_OUT_OF_TIME.format(" or ".join(unlisted))]
+        notes: list[str] = []
+        agents = self._listed_agents or ()
+        chats_cut = sum(
+            1
+            for segments in group_into_chats(agents)
+            if any(self.was_cut_short("transcript", s.target) for s in segments)
+        )
+        if chats_cut:
+            notes.append(NOTE_CHATS_OUT_OF_TIME.format(chats_cut))
+        panes_cut = sum(
+            1 for agent in agents if self.was_cut_short("capture", agent.target)
+        )
+        if panes_cut:
+            notes.append(NOTE_PANES_OUT_OF_TIME.format(panes_cut))
+        return notes
 
     def run(self, argv: Sequence[str]) -> None:
         flags = set(argv)
         scan_timeout_seconds = parse_scan_timeout(list(flags))
+        budget_seconds = parse_budget_seconds(list(flags))
+        started = time.monotonic()
+        scan_by: float | None = None
+        if budget_seconds is not None:
+            self._gather_by = started + budget_seconds * (
+                1 - SCAN_AND_PACK_RESERVE_FRACTION
+            )
+            scan_by = started + budget_seconds * (1 - PACK_RESERVE_FRACTION)
+
+        # --scan-timeout is the scan's whole share, the rescan of flagged chats
+        # included, so both passes are timed from when the first one starts.
+        def scan_time_left(scan_started: float) -> float:
+            scan_ends_by = scan_started + scan_timeout_seconds
+            if scan_by is not None:
+                scan_ends_by = min(scan_ends_by, scan_by)
+            return max(0.0, scan_ends_by - time.monotonic())
+
         # Plain-words lines for the notes member: whenever something requested is
         # not in the archive, one line here says so. The archive is the only
         # channel back to the report.
@@ -1326,9 +1718,15 @@ class Collector:
 
         # The classes the archive is built from. Every file in them is released or
         # withheld on its own, so one chat carrying a secret costs the report that
-        # chat alone. The label is what a note calls the class in plain words;
-        # members ride the archive in this order.
+        # chat alone, or only its flagged records. The label is what a note calls
+        # the class in plain words; members ride the archive in this order.
         collected: list[tuple[str, str, list[tuple[str, str, float]]]] = []
+        # Chats are gathered before the agent logs, though they ride after them:
+        # under a deadline whatever is gathered first is what a slow workspace
+        # still sends, and the conversation is what a report most often needs.
+        chat_members: list[tuple[str, str, float]] = []
+        if "--transcript" in flags:
+            chat_members = self.collect_transcript_members(scan_timeout_seconds)
         if "--logs" in flags:
             log_members, dropped_logs = self.collect_log_members()
             dropped_by_key[WORKSPACE_LOGS_KEY] = dropped_logs
@@ -1358,7 +1756,7 @@ class Collector:
             agent_log_members, dropped_agent_logs = self.collect_agent_log_members(
                 scan_timeout_seconds, is_pane_included="--transcript" in flags
             )
-            if not agent_log_members:
+            if not agent_log_members and not self.was_cut_short("list"):
                 notes.append("agent logs: " + NOTE_NO_AGENT_LOGS)
             dropped_by_key[AGENT_LOGS_KEY] = dropped_agent_logs
             collected.append((AGENT_LOGS_KEY, "agent logs", agent_log_members))
@@ -1372,9 +1770,17 @@ class Collector:
             dropped_by_key[AGENT_LOG_DB_KEY] = dropped_log_dbs
             collected.append((AGENT_LOG_DB_KEY, "agent log databases", log_db_members))
 
+        notes.extend(
+            self.notes_for_time_run_out(
+                is_logs_requested="--logs" in flags,
+                is_chats_requested="--transcript" in flags,
+            )
+        )
         if "--transcript" in flags:
-            chat_members = self.collect_transcript_members(scan_timeout_seconds)
-            if not chat_members:
+            were_chats_cut_short = self.was_cut_short("list") or self.was_cut_short(
+                "transcript"
+            )
+            if not chat_members and not were_chats_cut_short:
                 notes.append("recent chats: " + NOTE_NO_CHAT_TRANSCRIPT)
             collected.append((TRANSCRIPT_KEY, "recent chats", chat_members))
 
@@ -1382,13 +1788,16 @@ class Collector:
         # a link pasted into a chat or logged by a service costs the report that
         # value rather than the whole file the scan would otherwise withhold. The
         # scan still reads the result, so a credential the blanking misses is still
-        # withheld.
+        # withheld. Inline images are stubbed here too, for every class: files, log
+        # dbs and chats were stubbed as they were read, and this catches anything
+        # read another way, such as a pane. A pane wraps a long image onto several
+        # lines, so only its first is stubbed; the scan reads the rest.
         collected = [
             (
                 key,
                 label,
                 [
-                    (name, redact_url_credentials(content), mtime)
+                    (name, redact_url_credentials(stub_inline_images(content)), mtime)
                     for name, content, mtime in class_members
                 ],
             )
@@ -1421,7 +1830,26 @@ class Collector:
                     for staged_member in staged
                     for path in (staged_member.name_path, staged_member.content_path)
                 ]
-                verdicts = self.scan_targets(targets, scan_timeout_seconds)
+                scan_started = time.monotonic()
+                outcome = self.scan_targets(targets, scan_time_left(scan_started))
+                verdicts = dict(outcome.verdicts)
+                for position, (key, label, class_members) in enumerate(collected):
+                    if key != TRANSCRIPT_KEY or key not in staged_by_key:
+                        continue
+                    released_members, restaged, rescan_verdicts, record_notes = (
+                        self.release_flagged_records(
+                            staging_dir,
+                            label,
+                            class_members,
+                            staged_by_key[key],
+                            outcome,
+                            scan_time_left(scan_started),
+                        )
+                    )
+                    collected[position] = (key, label, released_members)
+                    staged_by_key[key] = restaged
+                    verdicts.update(rescan_verdicts)
+                    notes.extend(record_notes)
         finally:
             shutil.rmtree(staging_dir, ignore_errors=True)
 

@@ -45,6 +45,7 @@ def _aged(
 # User-created services (the "user" key) are excluded -- they are asserted
 # separately as sitting above every one of these.
 _BUILTIN_SERVICE_ORDER = (
+    "disk_ballast",
     "terminal",
     "terminal-pty",
     "system_interface",
@@ -364,6 +365,22 @@ def test_unknown_idle_time_is_treated_as_fresh() -> None:
         idle_seconds=None,
         is_mid_turn=False,
     )
+
+
+def test_an_idle_recurring_chat_is_shed_first_however_engaged_it_looks() -> None:
+    adj = bands.chat_agent_oom_score_adj(
+        is_open=True,
+        is_visible=True,
+        recency_rank=0,
+        idle_seconds=0.0,
+        is_mid_turn=False,
+        is_idle_recurring=True,
+    )
+    assert adj == bands.IDLE_RECURRING_CHAT
+
+
+def test_an_idle_recurring_chat_ties_with_an_aged_ordinary_chat() -> None:
+    assert bands.IDLE_RECURRING_CHAT == list(bands.CHAT_STAGES.values())[-1].adj == 1000
 
 
 def test_a_registered_apps_priority_resolves_its_program_through_the_band_table() -> (

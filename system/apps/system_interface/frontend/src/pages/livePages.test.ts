@@ -6,8 +6,9 @@
  * parked while the windows in front cover them, destroyed when closed; they are greeted after
  * every load, told shown and hidden, and follow their windows' stored paths in place or by
  * reload; their own ``shell:location``, ``shell:focused``, ``shell:open``, and
- * ``shell:start-with-text`` reach the store; and the window whose page the document's focus lands
- * in is raised.
+ * ``shell:start-with-text`` reach the store; they are asked where a control the tour points at is,
+ * and their answers are placed on the shell's viewport; and the window whose page the document's
+ * focus lands in is raised.
  */
 import "../testing/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +29,10 @@ import {
   SHELL_SHOW_COACH_CARD,
   SHELL_AGENT_WORKING,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_CONTENT_HEIGHT,
+  SHELL_START_TOUR,
+  SHELL_LOCATE_TOUR_TARGET,
+  SHELL_TOUR_TARGET,
   SHELL_THEME,
   SHELL_START_WITH_TEXT,
 } from "@imbue/workspace-ui/src/app_contract";
@@ -37,6 +42,7 @@ import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { pendingInputReportsForTesting, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { resetThemeClientForTests, wearTheme } from "@imbue/workspace-ui/src/themes/themeClient";
 import type { Placement } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { activeFocusedWindowId, activePlacements } from "../reducers/desktopState";
 import { DesktopStore } from "../store/DesktopStore";
 import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
@@ -45,7 +51,9 @@ import {
   desktopRecord,
   launchPathRecord,
   placementRecord,
+  themeCatalog,
   themeMetricsRecord,
+  themeRecord,
   windowRecord,
 } from "../testing/records";
 import {
@@ -78,15 +86,24 @@ let coachCards: [string, ShellCoachCardPlace][] = [];
 /** What the layers said, each time they said it, of whether any page has an agent working in it. */
 let pagesAgentWorking: boolean[] = [];
 /** What the layers said, each time they said it, of whether any page says the workspace's first conversation is
- *  still following its script, and whether a page's own report brought the answer. */
-let pagesFirstConversation: { isPending: boolean; isSaidByPage: boolean }[] = [];
+ *  still following its script, whether a page's own report brought the answer, and whether any page says that
+ *  conversation asked for the tour. */
+let pagesFirstConversation: { isPending: boolean; isSaidByPage: boolean; isTourAsked: boolean }[] = [];
+/** How many times a page asked the layer to start the tour. */
+let tourStarts = 0;
+/** What the pages said of where their controls for the tour are: the window, the control, and its box or null. */
+let tourTargets: [string, string, unknown][] = [];
 const PAGE_OPTIONS: LivePagesOptions = {
   host: "127.0.0.1:8000",
   protocol: "http:",
   showCoachCard: (text, place) => coachCards.push([text, place]),
   notePagesAgentWorking: (isWorking) => pagesAgentWorking.push(isWorking),
-  notePagesFirstConversationPending: (isPending, isSaidByPage) =>
-    pagesFirstConversation.push({ isPending, isSaidByPage }),
+  notePagesFirstConversationPending: (isPending, isSaidByPage, isTourAsked) =>
+    pagesFirstConversation.push({ isPending, isSaidByPage, isTourAsked }),
+  startTour: () => {
+    tourStarts += 1;
+  },
+  noteTourTarget: (windowId, target, box) => tourTargets.push([windowId, target, box]),
 };
 /** Longer than the schedule the shell posts a raised window's page its focus grants over. */
 const FOCUS_GRANT_SCHEDULE_MS = 2000;
@@ -126,6 +143,18 @@ function wrapperOf(windowId: string): HTMLElement {
   return frameOf(windowId).parentElement as HTMLElement;
 }
 
+/** Draw ``windowId``'s frame at ``rect`` on the viewport, laid out ``layoutWidth`` wide (wider than ``rect`` when the
+ *  frame is drawn scaled down, as in an overview tile). */
+function drawFrameAt(
+  windowId: string,
+  rect: { left: number; top: number; width: number; height: number },
+  layoutWidth = rect.width,
+): void {
+  const frame = frameOf(windowId);
+  frame.getBoundingClientRect = () => rect as DOMRect;
+  Object.defineProperty(frame, "offsetWidth", { configurable: true, get: () => layoutWidth });
+}
+
 /** Whether a page is parked out of the browser's rendering: moved out of the viewport and invisible. */
 function isParked(wrapper: HTMLElement): boolean {
   return wrapper.style.visibility === "hidden" && wrapper.style.transform !== "";
@@ -156,7 +185,8 @@ function lastToldOfPages(): boolean | undefined {
   return pagesAgentWorking[pagesAgentWorking.length - 1];
 }
 
-function lastToldOfFirstConversation(): { isPending: boolean; isSaidByPage: boolean } | undefined {
+function lastToldOfFirstConversation():
+  { isPending: boolean; isSaidByPage: boolean; isTourAsked: boolean } | undefined {
   return pagesFirstConversation[pagesFirstConversation.length - 1];
 }
 
@@ -276,6 +306,8 @@ beforeEach(async () => {
   coachCards = [];
   pagesAgentWorking = [];
   pagesFirstConversation = [];
+  tourStarts = 0;
+  tourTargets = [];
   layer = new LivePagesLayer(host, store, PAGE_OPTIONS);
   layer.start();
   await store.start(NO_LINK);
@@ -694,6 +726,16 @@ describe("covered pages", () => {
     expect(isParked(wrapperOf("win-1"))).toBe(true);
   });
 
+  it("places no box of a covered page's on screen, but does of the page in front of it", () => {
+    drawChromeAt("win-2", CASCADE_RECT);
+    layer.reconcile();
+    const box = { left: 10, top: 300, width: 120, height: 24 };
+    drawFrameAt("win-1", { left: 50, top: 84, width: 600, height: 524 });
+    drawFrameAt("win-2", { left: 50, top: 84, width: 600, height: 524 });
+    expect(layer.pageBoxOnScreen("win-1", box)).toBeNull();
+    expect(layer.pageBoxOnScreen("win-2", box)).toEqual({ left: 60, top: 384, width: 120, height: 24 });
+  });
+
   it("keeps parked, while another window is moved, a page that a window staying put covers", () => {
     // win-2 covers win-1 and stays put; win-3, raised in front of both and clear of them, is the one dragged.
     store.restoreWindow("win-3");
@@ -805,7 +847,7 @@ describe("the contract", () => {
     spy.mockClear();
     void wearTheme({ id: "mac-classic", revision: "r1" });
     expect(spy.mock.calls.map((call) => call[0])).toEqual([
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: null },
     ]);
 
     spy.mockClear();
@@ -832,9 +874,28 @@ describe("the contract", () => {
     void wearTheme({ id: "mac-classic", revision: "r1" });
     const themeMessages = spy.mock.calls.map((call) => call[0]).filter((message) => message.type === SHELL_THEME);
     expect(themeMessages).toEqual([
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true },
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true },
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true, workspaceColor: null },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true, workspaceColor: null },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: null },
+    ]);
+  });
+
+  it("tells the pages the workspace colour their theme wears, and again when only the colour changes", () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    spy.mockClear();
+    const catalogAt = (workspaceColor: string) => ({ ...themeCatalog(themeRecord("mac-classic")), workspaceColor });
+
+    socket.deliver().onThemesChanged(catalogAt("1-0b292b"));
+    socket.deliver().onThemesChanged(catalogAt("1-0b292b"));
+    socket.deliver().onThemesChanged(catalogAt("1-3c3d06"));
+    void wearTheme({ id: "mac-classic", revision: "r1" });
+
+    const themeMessages = spy.mock.calls.map((call) => call[0]).filter((message) => message.type === SHELL_THEME);
+    expect(themeMessages).toEqual([
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: "1-0b292b" },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: "1-3c3d06" },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: "" },
     ]);
   });
 
@@ -856,7 +917,7 @@ describe("the contract", () => {
         isViewing: false,
       },
       // The theme the page wears follows every handshake (workspace-themes plan section 5.3).
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_SHOWN },
     ]);
     store.minimizeWindow("win-1");
@@ -878,7 +939,7 @@ describe("the contract", () => {
         declinesProviderRelay: false,
         isViewing: false,
       },
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_HIDDEN },
     ]);
   });
@@ -1518,7 +1579,7 @@ describe("the contract", () => {
     store.restoreWindow("win-2");
     layer.reconcile();
     // A layer starts from no page having said anything, which is no page's word.
-    expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false }]);
+    expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false, isTourAsked: false }]);
 
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: true });
     // The same word again changes nothing, and is not passed on.
@@ -1528,10 +1589,22 @@ describe("the contract", () => {
     messageFromPage("win-2", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
 
     expect(pagesFirstConversation.slice(1)).toEqual([
-      { isPending: true, isSaidByPage: true },
-      { isPending: true, isSaidByPage: true },
-      { isPending: true, isSaidByPage: true },
-      { isPending: false, isSaidByPage: true },
+      { isPending: true, isSaidByPage: true, isTourAsked: false },
+      { isPending: true, isSaidByPage: true, isTourAsked: false },
+      { isPending: true, isSaidByPage: true, isTourAsked: false },
+      { isPending: false, isSaidByPage: true, isTourAsked: false },
+    ]);
+  });
+
+  it("passes on a page's first word that the conversation is over, and that word once more after its frame loads again", () => {
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+    load("win-1");
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+
+    expect(pagesFirstConversation.slice(1)).toEqual([
+      { isPending: false, isSaidByPage: true, isTourAsked: false },
+      { isPending: false, isSaidByPage: true, isTourAsked: false },
     ]);
   });
 
@@ -1550,7 +1623,7 @@ describe("the contract", () => {
     await store.closeWindow("win-1");
     layer.reconcile();
 
-    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false, isTourAsked: false });
   });
 
   it("drops it when the page's frame loads again, before greeting the fresh page, which says it again", () => {
@@ -1563,24 +1636,200 @@ describe("the contract", () => {
 
     load("win-1");
 
-    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false, isTourAsked: false });
     expect(toldBeforeGreeting).toEqual([false]);
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: true });
-    expect(lastToldOfFirstConversation()).toEqual({ isPending: true, isSaidByPage: true });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: true, isSaidByPage: true, isTourAsked: false });
   });
 
   it("drops it when the layer stops, and a layer that replaces another starts from no page holding", () => {
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: true });
 
     new LivePagesLayer(document.createElement("div"), store, PAGE_OPTIONS).start();
-    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false, isTourAsked: false });
 
     pagesFirstConversation = [];
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
     // The replaced layer no longer hears its pages.
     expect(pagesFirstConversation).toEqual([]);
     layer.stop();
-    expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false }]);
+    expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false, isTourAsked: false }]);
+  });
+
+  it("passes on that a page's first conversation asked for the tour, until that page's word is dropped", () => {
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: true, isTourAsked: true });
+
+    // A page that leaves the flag out (an older one) says the tour was not asked for.
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: true, isTourAsked: false });
+
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true });
+    load("win-1");
+    expect(lastToldOfFirstConversation()).toEqual({ isPending: false, isSaidByPage: false, isTourAsked: false });
+  });
+
+  it("starts the tour for a page's shell:start-tour", () => {
+    messageFromPage("win-1", { type: SHELL_START_TOUR });
+
+    expect(tourStarts).toBe(1);
+  });
+
+  it("asks a page where a control the tour points at is, and passes on what the page says", () => {
+    const spy = spyOnFrame("win-1");
+    layer.locateTourTarget("win-1", "model-picker");
+    expect(spy.mock.calls.map((call) => call[0])).toContainEqual({
+      type: SHELL_LOCATE_TOUR_TARGET,
+      target: "model-picker",
+    });
+    // A window with no page in this client is asked nothing.
+    layer.locateTourTarget("win-9", "model-picker");
+
+    const box = { left: 10, top: 300, width: 120, height: 24 };
+    messageFromPage("win-1", { type: SHELL_TOUR_TARGET, target: "model-picker", box });
+    messageFromPage("win-1", { type: SHELL_TOUR_TARGET, target: "composer-plus", box: null });
+    // A control this shell does not know is dropped, and a box with no size reads as none.
+    messageFromPage("win-1", { type: SHELL_TOUR_TARGET, target: "send-button", box });
+    messageFromPage("win-1", { type: SHELL_TOUR_TARGET, target: "model-picker", box: { ...box, width: 0 } });
+    expect(tourTargets).toEqual([
+      ["win-1", "model-picker", box],
+      ["win-1", "composer-plus", null],
+      ["win-1", "model-picker", null],
+    ]);
+  });
+
+  it("places a box a page gave on the shell's viewport, scaled with the page's frame, while the page is on screen", () => {
+    const box = { left: 10, top: 300, width: 120, height: 24 };
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
+    expect(layer.pageBoxOnScreen("win-1", box)).toEqual({ left: 110, top: 360, width: 120, height: 24 });
+    // Laid out twice as wide as it is drawn (an overview tile): the box is drawn at half its size too.
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 }, 1000);
+    expect(layer.pageBoxOnScreen("win-1", box)).toEqual({ left: 105, top: 210, width: 60, height: 12 });
+
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
+    // A box reaching past the frame's edge is not on screen; nor is any box of a frame not laid out.
+    expect(layer.pageBoxOnScreen("win-1", { ...box, left: 450 })).toBeNull();
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 }, 0);
+    expect(layer.pageBoxOnScreen("win-1", box)).toBeNull();
+    expect(layer.pageBoxOnScreen("win-9", box)).toBeNull();
+
+    drawFrameAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
+    store.minimizeWindow("win-1");
+    layer.reconcile();
+    expect(layer.pageBoxOnScreen("win-1", box)).toBeNull();
+  });
+
+  function firstWindowRect(): { y: number; height: number } {
+    return store.windowRect("win-1");
+  }
+
+  const fittedDocs = { ...docs, window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true } };
+
+  /** win-1's chrome drawn around the 400-high content box ``renderChrome`` stands in: 36 taller. */
+  const FITTED_CHROME_RECT = { left: 100, top: 24, width: 500, height: 436 };
+
+  function fitFirstWindowTo(height: number): void {
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
+    layer.reconcile();
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height, width: 480 });
+  }
+
+  it("draws a window whose app asks as tall as its page's content, its chrome as drawn added, its bottom kept", () => {
+    const before = firstWindowRect();
+
+    fitFirstWindowTo(250.4);
+
+    const after = firstWindowRect();
+    expect(after.height).toBeCloseTo(251 + 36);
+    expect(after.y + after.height).toBeCloseTo(before.y + before.height);
+  });
+
+  it("keeps a height said before the window's chrome is drawn, and draws the window at it once a redraw has drawn it", () => {
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
+    const before = firstWindowRect();
+
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+    expect(firstWindowRect()).toEqual(before);
+
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
+    layer.reconcile();
+
+    const after = firstWindowRect();
+    expect(after.height).toBeCloseTo(250 + 36);
+    expect(after.y + after.height).toBeCloseTo(before.y + before.height);
+  });
+
+  it("measures the chrome of a maximized window too, so a drag that un-snaps it carries it at its page's height and drops it there", () => {
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
+    store.toggleMaximized("win-1");
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
+    layer.reconcile();
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+
+    store.beginWindowMove("win-1", { x: 500, y: 10 });
+    store.updateWindowMove({ x: 500, y: 300 });
+    const carried = firstWindowRect();
+    expect(carried.height).toBeCloseTo(250 + 36);
+
+    store.endWindowMove({ x: 500, y: 300 });
+    layer.reconcile();
+    const dropped = firstWindowRect();
+    expect(dropped.y).toBeCloseTo(carried.y);
+    expect(dropped.height).toBeCloseTo(carried.height);
+  });
+
+  it("measures no chrome while the window is fullscreen, which draws no title bar, so it comes back at its page's height and the chrome measured before", () => {
+    fitFirstWindowTo(250);
+
+    store.toggleFullscreen("win-1");
+    drawChromeAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
+    layer.reconcile();
+    store.toggleFullscreen("win-1");
+
+    expect(firstWindowRect().height).toBeCloseTo(250 + 36);
+  });
+
+  it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a report whose height or width is not a positive number", () => {
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
+    layer.reconcile();
+    const before = firstWindowRect();
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+    expect(firstWindowRect()).toEqual(before);
+    const compactDocs = {
+      ...docs,
+      window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" as const, can_maximize: false },
+    };
+    socket.deliver().onAppsUpdated([compactDocs, notes]);
+    layer.reconcile();
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+    expect(firstWindowRect()).toEqual(before);
+
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
+    layer.reconcile();
+    for (const height of [0, -5, "150", null, Number.NaN]) {
+      messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height, width: 480 });
+    }
+    for (const width of [0, -5, "480", null, Number.NaN, undefined]) {
+      messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width });
+    }
+    expect(firstWindowRect()).toEqual(before);
+  });
+
+  it("hands the store the width the page measured at, so a height a person set holds until the content changes", () => {
+    fitFirstWindowTo(250);
+    store.beginWindowResize("win-1", "s");
+    store.endWindowResize({ x: 0, y: 60 });
+    const setByHand = firstWindowRect();
+    expect(setByHand.height).toBeCloseTo(250 + 36 + 60);
+
+    // The content rewrapped at a narrower width: the person's height holds.
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 270, width: 420 });
+    expect(firstWindowRect()).toEqual(setByHand);
+
+    // A new height at that same width is the content changing: the window is drawn at it again.
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 300, width: 420 });
+    expect(firstWindowRect().height).toBeCloseTo(300 + 36);
   });
 
   it("reloads pages for the agent's refresh op at their windows' stored paths", async () => {
@@ -1691,6 +1940,45 @@ describe("raising the window the document's focus lands in", () => {
     expect(document.activeElement).toBe(host);
     tick();
     expect(activeFocusedWindowId(store.getState())).toBe("win-1");
+  });
+
+  it("takes the focus back from the page of a window that was raised and covered again before a reconcile", () => {
+    frameOf("win-2").focus();
+    pastThePromptSettle();
+    // A press into win-1's page whose click has the shell raise win-2 again, with no redraw between the two raises.
+    frameOf("win-1").focus();
+    messageFromPage("win-1", { type: SHELL_FOCUSED });
+    expect(topWindowId()).toBe("win-1");
+    store.showWindow("win-2");
+    const grants = spyOnFrame("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+    vi.advanceTimersByTime(0);
+    expect(grantsSeen(grants)).toBe(1);
+    tick(WATCHER_RAISE_HOLD_TICKS + 1);
+    expect(topWindowId()).toBe("win-2");
+  });
+
+  it("raises nothing for the focus a window raised and covered again still holds, in a tick before the reconcile", () => {
+    frameOf("win-2").focus();
+    pastThePromptSettle();
+    frameOf("win-1").focus();
+    messageFromPage("win-1", { type: SHELL_FOCUSED });
+    store.showWindow("win-2");
+    tick(WATCHER_RAISE_HOLD_TICKS + 1);
+    expect(topWindowId()).toBe("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+  });
+
+  it("raises for a press into the page of a window raised and covered again, once a reconcile has passed", () => {
+    frameOf("win-1").focus();
+    messageFromPage("win-1", { type: SHELL_FOCUSED });
+    store.showWindow("win-2");
+    layer.reconcile();
+    pastThePromptSettle();
+    blurIntoFrameOf("win-1");
+    expect(topWindowId()).toBe("win-1");
   });
 
   it("raises nothing during a gesture, nor while another window is being moved", () => {
@@ -2250,7 +2538,7 @@ describe("the overview (the multiplayer spec, section 8.2)", () => {
       expect(wrapper.style.transform).toBe("scale(0.5)");
       expect(wrapper.style.transformOrigin).toBe("top left");
       expect(wrapper.style.pointerEvents).toBe("none");
-      expect(wrapper.style.zIndex).toBe("calc(var(--z-sticky) + 1)");
+      expect(wrapper.style.zIndex).toBe("calc(var(--layer-floating) + 1)");
     }
     expect(wrapperOf("win-1").style.left).toBe("40px");
     expect(wrapperOf("win-2").style.left).toBe("340px");

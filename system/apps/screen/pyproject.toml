@@ -25,11 +25,15 @@ dependencies = [
     # neko's configuration file is YAML, the one format that carries its pipeline list.
     "pyyaml>=6",
     "simple-websocket>=1.0",
+    # Starting, stopping and reading the stack's programs over supervisord's control socket.
+    "supervisord-client",
     # The reverse proxy's upstream WebSocket to neko and the service's own event subscription.
     "websockets>=13",
     "werkzeug>=3.1",
     # The ``screen open`` verb opens the Screen's window through the shell's op route.
     "workspace-layout",
+    # The design system's fonts route (/_static/fonts/), served from this app's origin.
+    "workspace-themes",
 ]
 
 [dependency-groups]
@@ -50,20 +54,11 @@ dev = [
 screen-service = "screen.main:main"
 screen-watch = "screen.watch:main"
 screen = "screen.cli:main"
-agentic-browser-fleet = "screen.fleet_cli:main"
+browser = "screen.fleet_cli:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build]
-artifacts = [
-    "src/screen/static/**",
-    "src/screen/extensions/**",
-]
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/screen"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 timeout_func_only = true
@@ -115,6 +110,7 @@ known-first-party = [
     "imbue",
     "app_manifest",
     "oom_priority",
+    "supervisord_client",
     "workspace_layout",
 ]
 

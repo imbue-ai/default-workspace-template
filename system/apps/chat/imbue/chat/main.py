@@ -34,12 +34,16 @@ from imbue.chat.chat_records import CHAT_RECORDS_DIRNAME
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_settings import ChatSettingsStore
 from imbue.chat.chat_settings import SETTINGS_FILENAME
+from imbue.chat.cloud_connections import CONNECTOR_CHOICE_FILENAME
+from imbue.chat.cloud_connections import ConnectorChoiceStore
+from imbue.chat.cloud_connections import record_connected_in_background
 from imbue.chat.config import Config
 from imbue.chat.config import load_config
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_boot_welcome import start_opening_welcome_chat_owed_from_first_boot
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.auth_flows import reap_orphaned_auth_processes
+from imbue.chat.harnesses.binding import ensure_every_account_settings
 from imbue.chat.harnesses.claude.auth import ClaudeAuthService
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.one_shot import OneShotCompletion
@@ -50,12 +54,17 @@ from imbue.chat.main_chat import MainChatStore
 from imbue.chat.mentions import MENTIONS_DIRNAME
 from imbue.chat.mentions import MentionStore
 from imbue.chat.message_stamps import MessageStampStore
+from imbue.chat.message_stamps import REPLY_STAMPS_FILENAME
+from imbue.chat.message_stamps import REPLY_STAMPS_KEY
 from imbue.chat.message_stamps import STAMPS_FILENAME
+from imbue.chat.recurring_chats import FileRecurringChatsStore
+from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
 from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import DEFAULT_SECRETS_DIRECTORY
 from imbue.chat.secret_requests import SECRET_REQUESTS_DIRNAME
 from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.server import create_application
+from imbue.chat.server import publish_switch
 from imbue.chat.server import read_chat_tail_events
 from imbue.chat.shell_client import build_live_chat_shell_client
 from imbue.chat.state import ChatAppState
@@ -151,6 +160,7 @@ def build_production_state(
     agent_manager = AgentManager.build(
         broadcaster,
         message_stamps=MessageStampStore(path=data_dir / STAMPS_FILENAME),
+        reply_stamps=MessageStampStore(path=data_dir / REPLY_STAMPS_FILENAME, key=REPLY_STAMPS_KEY),
         main_chat=MainChatStore(path=data_dir / MAIN_CHAT_FILENAME),
         # The main chat never sleeps; a secondary's chats are a preview's, so it wakes nothing.
         keeps_main_chat_awake=not is_secondary,
@@ -167,12 +177,10 @@ def build_production_state(
         # Reading a chat marks it read in the Imbue Studio app; a secondary's windows are a preview's, not the user's.
         imbue_studio_gateway=None if is_secondary else GatewayAccess.from_environ(os.environ),
         background_tasks=BackgroundTaskReader(root=data_dir / BACKGROUND_TASKS_DIRNAME),
+        # Which chat each recurring chat's key names, beside the main chat's pointer.
+        recurring_chats_store=FileRecurringChatsStore(path=data_dir / RECURRING_CHATS_FILENAME),
     )
-    # The codex ledger owns live user-turns; route each committed user-turn it emits onto
-    # the same per-chat event fan-out the session watchers use. Wired here (not at manager build)
-    # because the manager is constructed before its event-queue collaborator.
     event_queues = AgentEventQueues()
-    agent_manager.set_transcript_broadcaster(event_queues.broadcast_batch)
     # The shell's tray hears every message and every chat-list change from here; a secondary's are a preview's.
     tray_feed = None if is_secondary else TrayFeed(shell=shell)
     if tray_feed is not None:
@@ -206,8 +214,10 @@ def build_production_state(
         # One long-lived service per app: it holds the in-flight sign-in PTY between the
         # start call and the polls that advance it. A successful re-auth restarts the live agents
         # bound to that account -- they do not pick up a swapped credential until they next start.
+        # A sign-in also has the account's cloud connections read, once, on a thread of its own.
         auth_flows=AuthFlowService.create(
             restart_bound_agents=agent_manager.restart_agents_on_account_in_background,
+            on_signed_in=record_connected_in_background,
             is_first_run_provider_step_pending=agent_manager.is_first_run_provider_step_pending,
         ),
         # Read-only: it reports claude's auth state and writes and restarts nothing, so it
@@ -224,6 +234,7 @@ def build_production_state(
         authors=authors,
         roster=RosterClient(shell=shell),
         mentions=MentionStore(root=data_dir / MENTIONS_DIRNAME),
+        connector_choice=ConnectorChoiceStore(path=data_dir / CONNECTOR_CHOICE_FILENAME),
         tray_feed=tray_feed,
         lounge=lounge,
     )
@@ -237,6 +248,13 @@ def build_production_state(
     agent_manager.set_unviewed_transcript_release(state.release_unviewed_stopped_transcripts)
     agent_manager.set_session_watcher_check(state.has_watcher)
     agent_manager.set_chat_stream_ender(state.event_queues.end_streams)
+    # The codex ledger owns live user-turns; route each committed user-turn it emits onto the same
+    # stream the session watchers' events take. Wired here (not at manager build) because the manager
+    # is constructed before the state that holds the streams.
+    agent_manager.set_transcript_broadcaster(state.stream_agent_events)
+    agent_manager.set_switch_publisher(
+        lambda chat_id, retiring_seq, append_successor: publish_switch(state, chat_id, retiring_seq, append_successor)
+    )
     # A secondary's chats are the live chat's, which works out their suggestions.
     if not is_secondary:
         install_suggestion_generator(state, build_one_shot_completion, DaemonThreadExecutor())
@@ -290,7 +308,8 @@ def _reconcile_account_store() -> None:
     An account is a row plus a folder, and boot is where the two are made to agree. A
     folder with no row is an abandoned sign-in nothing can reach; a row with no folder is
     an account that LOOKS usable and silently is not, which is worse. `reconcile` logs
-    both, so a dropped row is visible rather than a mystery.
+    both, so a dropped row is visible rather than a mystery. Each surviving account's harness
+    settings are then brought up to what this build needs (``ensure_every_account_settings``).
 
     The workspace's `mngr create` defaults are then rewritten from the index, whether or not
     the sweep changed it: a workspace updated onto this build has accounts that no file yet
@@ -310,6 +329,7 @@ def _reconcile_account_store() -> None:
         if reaped:
             logger.warning("Reaped {} sign-in process(es) left by a previous run", reaped)
         reconcile()
+        ensure_every_account_settings()
         regenerate_create_defaults()
     except (AccountError, OSError) as e:
         # OSError as well as AccountError: the sweep walks the accounts root, reads and writes

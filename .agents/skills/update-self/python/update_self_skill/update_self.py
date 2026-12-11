@@ -64,6 +64,12 @@ belong in tested code rather than agent prose:
     -- the raw input for the worker's "what's new" report. ``--out`` writes their text
     to one file.
 
+``retired-names``
+    List the names the tree itself declares that the target no longer has: the
+    ``[project.scripts]`` commands of every ``pyproject.toml`` and the skill
+    directories under ``.agents/skills/``, each renamed skill with its new name.
+    The worker's impact analysis searches the user's creations for each.
+
 ``pending-rollbacks``
     List the rollbacks of earlier updates that nothing has undone yet, newest
     first -- the commits the worker reverts before it merges, since until then git
@@ -166,9 +172,10 @@ belong in tested code rather than agent prose:
     (emergency recorded, marker cleared).
 
 Impact analysis -- which services and skills depend on a changed file -- is
-deliberately NOT scripted here: it requires open-ended exploration (imports,
-shelled-out scripts, API-surface coupling) that a deterministic helper would
-only pretend to cover. The worker reference owns that recipe.
+deliberately NOT scripted here beyond ``retired-names``: it requires open-ended
+exploration (imports, shelled-out scripts, API-surface coupling) that a
+deterministic helper would only pretend to cover. The worker reference owns that
+recipe.
 
 This module is the command line: argument parsing and the git-touching wrappers;
 ``scripts/update_self.py`` is its entry stub, run with the system ``python3`` and
@@ -181,8 +188,9 @@ verdict and record the Imbue Studio app, bootstrap and the system interface read
 ``update_layout``, ``update_banding``, ``update_runtime``,
 ``update_environment``, ``update_probes``, ``update_ledger``,
 ``update_history_bridge``, ``update_whats_new`` (what ``changelog-entries``
-lists), ``update_machine`` (asking the machine for the doorway a release
-names), ``update_apply`` (the apply and recover
+lists), ``update_retired_names`` (the commands and skills a release drops),
+``update_machine`` (asking the machine for the doorway a release names),
+``update_apply`` (the apply and recover
 orchestration), ``update_chat_pause`` (``run-status stop-chats`` /
 ``resume-chats``), ``update_app_pause`` (``run-status stop-apps`` /
 ``resume-apps``), ``update_resume_note`` (the note a resumed chat is
@@ -240,8 +248,10 @@ from update_self_skill.update_apply_contract import (
     STARTED_BY_VALUES,
     RunStatus,
     StoppedAgent,
+    describe_run,
     dispatched_started_by,
     read_run_status,
+    recurrence_id_from_environ,
     run_status_path,
     write_run_status,
 )
@@ -282,6 +292,15 @@ from update_self_skill.update_machine import (
     MachineUpdateStoppedError,
     stop_detail,
     update_machine_for_release,
+)
+from update_self_skill.update_retired_names import (
+    SKILLS_DIR,
+    EntryPoint,
+    UnreadablePyprojectError,
+    entry_points,
+    is_pyproject,
+    removed_entry_points,
+    retired_skills,
 )
 from update_self_skill.update_runtime import (
     ApplyPreconditionError,
@@ -724,6 +743,76 @@ def _cmd_changelog_entries(args: argparse.Namespace) -> int:
     return 0
 
 
+def _entry_points_at(ref: str, repo_root: Path) -> tuple[list[EntryPoint], list[str]]:
+    """Every entry point the tree at ``ref`` declares, and the manifests that do not parse."""
+    found: list[EntryPoint] = []
+    unreadable: list[str] = []
+    tracked = _list_names(
+        _git(["ls-tree", "-r", "--full-tree", "--name-only", ref], repo_root)
+    )
+    for path in filter(is_pyproject, tracked):
+        try:
+            found.extend(entry_points(path, _git(["show", f"{ref}:{path}"], repo_root)))
+        except UnreadablePyprojectError:
+            unreadable.append(path)
+    return found, unreadable
+
+
+def _skills_at(ref: str, repo_root: Path) -> list[str]:
+    listed = _git(
+        ["ls-tree", "-d", "--full-tree", "--name-only", ref, f"{SKILLS_DIR}/"],
+        repo_root,
+    )
+    return [Path(path).name for path in _list_names(listed)]
+
+
+def _cmd_retired_names(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args)
+    base_entries, base_unreadable = _entry_points_at(args.base, repo_root)
+    target_entries, target_unreadable = _entry_points_at(args.target, repo_root)
+    # ``-l0`` lifts the rename limit, so a release that moves many skill files at once
+    # is still traced; ``top`` anchors the pathspec at the repository root.
+    renames = _list_names(
+        _git(
+            [
+                "diff",
+                "--name-status",
+                "-M",
+                "-l0",
+                "--diff-filter=R",
+                args.base,
+                args.target,
+                "--",
+                f":(top){SKILLS_DIR}",
+            ],
+            repo_root,
+        )
+    )
+    renamed_files = [
+        (old_path, new_path)
+        for _, old_path, new_path in (line.split("\t") for line in renames)
+    ]
+    removed_skills, renamed_skills = retired_skills(
+        _skills_at(args.base, repo_root),
+        _skills_at(args.target, repo_root),
+        renamed_files,
+    )
+    print(
+        json.dumps(
+            {
+                "removed_entry_points": removed_entry_points(
+                    base_entries, target_entries
+                ),
+                "removed_skills": removed_skills,
+                "renamed_skills": renamed_skills,
+                "unreadable_pyprojects": sorted({*base_unreadable, *target_unreadable}),
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
 def _cmd_pending_rollbacks(args: argparse.Namespace) -> int:
     for rollback in pending_update_rollbacks(
         args.target, "HEAD", _repo_root(args), Runner()
@@ -889,6 +978,7 @@ def _cmd_restart_self(args: argparse.Namespace) -> int:
             HttpClient(),
             Runner(),
             is_agent_upgrade_on(repo_root),
+            recurrence_id_from_environ(),
         )
     if not args.reason or args.restart_report is None:
         print(
@@ -1139,16 +1229,16 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     # (re-taking its lease, resuming after an override) or a lead's that ended before its resume:
     # nothing else could ever resume them.
     earlier = read_run_status(repo_root)
+    recurrence_id = recurrence_id_from_environ()
+    is_earlier_another_run = earlier is not None and not earlier.is_run_of(
+        chat_agent_name, recurrence_id
+    )
     still_paused = (
         [entry for entry in earlier.stopped_agents if not entry.is_resume_done]
         if earlier is not None
         else []
     )
-    if (
-        still_paused
-        and earlier is not None
-        and earlier.chat_agent_name != chat_agent_name
-    ):
+    if still_paused and earlier is not None and is_earlier_another_run:
         print(
             f"Carried over {len(still_paused)} chat(s) or agent(s) {earlier.chat_agent_name} paused and "
             "did not bring back; this run's resume-chats brings them back."
@@ -1156,11 +1246,7 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     # Apps an earlier start stopped and did not bring back carry over for the same reason the
     # chats do, and more sharply: nothing else ever starts them.
     still_stopped = list(earlier.stopped_programs) if earlier is not None else []
-    if (
-        still_stopped
-        and earlier is not None
-        and earlier.chat_agent_name != chat_agent_name
-    ):
+    if still_stopped and earlier is not None and is_earlier_another_run:
         print(
             f"Carried over {len(still_stopped)} app(s) {earlier.chat_agent_name} stopped and did "
             "not start again; this run's resume-apps starts them."
@@ -1172,7 +1258,9 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
             started_at=now(),
             updated_at=0.0,
             started_by=args.started_by
-            or dispatched_started_by(repo_root, chat_agent_name, lead.chat_id),
+            or dispatched_started_by(
+                repo_root, chat_agent_name, lead.chat_id, recurrence_id
+            ),
             stopped_agents=still_paused,
             stopped_programs=still_stopped,
         ),
@@ -1191,12 +1279,15 @@ def _record_run_verdict(
     detail: str = "",
     resulting_ref: str = "",
     in_place_compatible_ref: str = "",
+    recurrence_id: str | None = None,
 ) -> None:
     """Record the run's one terminal verdict onto ``recorder``'s record."""
     now = time.time
     # A verdict with no record of its own start still deserves one: the app
     # can at least report how the run ended, and the env names the agent.
-    status = _run_status_for_recorder(repo_root, recorder, now)
+    status = _run_status_for_recorder(
+        repo_root, recorder, now, recurrence_id=recurrence_id
+    )
     status.verdict = verdict
     status.detail = detail
     status.resulting_ref = resulting_ref
@@ -1211,32 +1302,63 @@ def _record_run_verdict(
 
 
 def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args).resolve()
+    # A recorder outside the run that names its recurrence is closing out that run alone: a
+    # record of another recurrence is a run started since, which a fresh record would replace.
+    current = read_run_status(repo_root)
+    if (
+        args.recurrence_id
+        and current is not None
+        and current.recurrence_id not in (None, args.recurrence_id)
+    ):
+        print(
+            f"error: {run_status_path(repo_root)} records "
+            f"{describe_run(current.chat_agent_name, current.recurrence_id)}, another run than "
+            f"{args.recurrence_id}'s; recorded nothing.",
+            file=sys.stderr,
+        )
+        return 1
     _record_run_verdict(
-        _repo_root(args).resolve(),
+        repo_root,
         args.chat or os.environ.get(ENV_DRI_AGENT, ""),
         args.verdict,
         detail=args.detail,
         resulting_ref=args.resulting_ref,
         in_place_compatible_ref=args.in_place_compatible_ref,
+        recurrence_id=args.recurrence_id,
     )
     print(f"Recorded the {args.verdict} verdict.")
     return 0
 
 
 def _run_status_for_recorder(
-    repo_root: Path, recorder: str, now: Callable[[], float]
+    repo_root: Path,
+    recorder: str,
+    now: Callable[[], float],
+    *,
+    recurrence_id: str | None = None,
 ) -> RunStatus:
-    """The current run record if it is ``recorder``'s, else a fresh one under that name.
+    """The current run record if it is ``recorder``'s run, else a fresh one under that name.
 
-    The app matches a record to a workspace's row by chat name, so writing
-    this pass's facts onto another pass's record would file them under a run
-    the app is not watching.
+    ``recurrence_id`` is the run's recurrence, for a recorder outside it; by default, this
+    process's own.
+
+    The app matches a record to a workspace's row by its recurrence id, or by chat name when
+    it has none, so writing this pass's facts onto another pass's record would file them under
+    a run the app is not watching.
     """
     status = read_run_status(repo_root)
-    if status is not None and recorder and status.chat_agent_name != recorder:
+    recurrence_id = recurrence_id or recurrence_id_from_environ()
+    if (
+        status is not None
+        and recorder
+        and not status.is_run_of(recorder, recurrence_id)
+    ):
+        recorded = describe_run(status.chat_agent_name, status.recurrence_id)
+        writer = describe_run(recorder, recurrence_id)
         sys.stderr.write(
-            f"warning: {run_status_path(repo_root)} records {status.chat_agent_name or '<unnamed>'}, "
-            f"not {recorder}; recording under {recorder} instead.\n"
+            f"warning: {run_status_path(repo_root)} records {recorded}, "
+            f"not {writer}; recording under {writer} instead.\n"
         )
         status = None
     if status is None:
@@ -1335,6 +1457,7 @@ def _cmd_run_status_started_by(args: argparse.Namespace) -> int:
             repo_root,
             args.chat or lead.agent_name,
             args.chat_id or lead.chat_id,
+            recurrence_id_from_environ(),
         )
         or "unknown"
     )
@@ -1543,6 +1666,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     changelog_parser.set_defaults(func=_cmd_changelog_entries)
 
+    retired_parser = sub.add_parser(
+        "retired-names",
+        help="List the commands ([project.scripts] of every pyproject.toml) and the "
+        "skill directories the target no longer has, as JSON. Reads only.",
+        parents=[common],
+    )
+    retired_parser.add_argument("--base", required=True, help="Base ref.")
+    retired_parser.add_argument("--target", required=True, help="Target ref.")
+    retired_parser.set_defaults(func=_cmd_retired_names)
+
     pending_parser = sub.add_parser(
         "pending-rollbacks",
         help="List the rollbacks of earlier updates that nothing has undone yet, "
@@ -1701,7 +1834,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="An app's already-built static/ bundle from the worker (the artifact "
         "the worker validated): system_interface=<path>, chat=<path>, "
         "getting_started=<path>, files=<path>, routines=<path>, style_guide=<path>, onboarding_checklist=<path>, "
-        "or screen=<path>, once per app. "
+        "system_monitor=<path>, or screen=<path>, once per app. "
         "Installed as-is only when every "
         "app's is given and verified; a live build is the fallback.",
     )
@@ -1831,6 +1964,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="The ref the workspace is on now (success verdicts).",
     )
     verdict_parser.add_argument(
+        "--recurrence-id",
+        default=None,
+        help="The recurrence of the run this verdict is for, from a recorder outside it (the "
+        "template's update dispatcher): a record of another recurrence is left as it is and the "
+        "command exits 1, and a record with no recurrence id is matched by --chat.",
+    )
+    verdict_parser.add_argument(
         "--in-place-compatible-ref",
         default="",
         help="On REFUSED/NEEDS_RECREATION: the newest ref that could still be "
@@ -1953,7 +2093,7 @@ def build_parser() -> argparse.ArgumentParser:
     stop_apps_parser.add_argument(
         "program",
         nargs="+",
-        help="The supervisord program of an app the candidates command lists.",
+        help="The supervisord program of an app the workspace's memory listing shows.",
     )
     stop_apps_parser.add_argument(
         "--chat",

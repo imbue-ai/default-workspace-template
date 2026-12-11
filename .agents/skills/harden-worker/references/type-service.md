@@ -1,6 +1,6 @@
 # Type: service
 
-A background service -- a supervisord `[program:<name>]` with no tab. Two
+A background service -- a supervisord `[program:<name>]` with no window. Two
 homes: standalone services live under `system/services/<package>/` (a built-in
 one is a root uv workspace member, e.g. `host_backup`, `share_gateway`; a
 user-built one is its own uv project); a service that exists
@@ -32,14 +32,15 @@ solely to support one app lives in that app's folder under
 
 - A user-built service is a standalone uv project
   (`.agents/shared/references/running-python.md`, "User packages are standalone
-  projects"): the worktree's setup syncs its venv from its own lock (`uv sync
-  --locked` in its directory does it again), and a new dependency is `uv add
+  projects"): your worktree links its venv and leaves it empty, so fill it
+  from the service's own lock once, with `uv sync --locked` in its directory,
+  before anything runs from it; a new dependency is `uv add
   ...` **in its directory**, committing its own `pyproject.toml` and `uv.lock`,
   never the root's. A built-in service is a root workspace member: a fresh
   worktree has no root `.venv`, so run `uv sync --all-packages` once before any
   `uv run`, and `uv add` at the root. An app-owned service shares its app's
   package and follows the app (`type-app.md`).
-- There is no tab and no frontend: test the service's logic directly with unit
+- There is no window and no frontend: test the service's logic directly with unit
   tests in its package, and exercise its entry point with a bounded invocation
   where feasible -- a user-built service's from its own venv (`uv run --no-sync
   --project system/services/<package> <name>`), a built-in one's from the root
@@ -51,7 +52,7 @@ solely to support one app lives in that app's folder under
   run by path from the repo root collects nothing.
 
   ```bash
-  (cd system/services/<package> && uv run --no-sync pytest)   # a user-built service
+  (cd system/services/<package> && uv sync --locked && uv run --no-sync pytest)   # a user-built service
   uv run --no-sync pytest system/services/<package>           # a built-in service
   ```
 

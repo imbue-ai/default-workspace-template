@@ -1,6 +1,6 @@
 ---
 name: use-ai-integration
-description: Use when writing or reasoning about code that calls an AI model -- an AI-driven app or service, an AI integration, or a skill's scripted [ai-script] step. Covers the library that calls any of the workspace's signed-in AI accounts (Anthropic, OpenAI, Google, Opencode Go, OpenRouter, API keys), which account a call uses, what each account type supports from code, the three scenarios (one-shot completion, one-shot agentic task, full agent), and the cost and usage-limit model.
+description: Use when writing or reasoning about code that calls an AI model -- an AI-driven app or service, an AI integration, or a skill's scripted [ai-script] step. Covers the library that calls any of the workspace's signed-in AI accounts (Anthropic, OpenAI, Gemini, Opencode Go, OpenRouter, API keys), which account a call uses, what each account type supports from code, the three scenarios (one-shot completion, one-shot agentic task, full agent), and the cost and usage-limit model.
 metadata:
   author: imbue
 ---
@@ -12,13 +12,13 @@ here -- building an AI-driven app or service, scripting a skill's `[ai-script]`
 step, or adding an AI integration elsewhere -- supplies the framing; this skill
 is the how.
 
-One library does it: `use_ai_integration_skill.ai`, with `complete()` and
-`run_task()`. Each call runs on one of the workspace's signed-in accounts:
+One library does it: `ai_integration.ai` (in `system/libs/ai_integration`), with
+`complete()` and `run_task()`. Each call runs on one of the workspace's signed-in accounts:
 through the vendor's own CLI (`claude -p`, `codex exec`, `agy`, `pi`) on a
 sign-in or key, and through litellm on an Anthropic or OpenAI API key. Never
 hand-roll a litellm or CLI call: the library picks the account and its
 credential, keeps the child process from being mistaken for the agent that
-started it, and reports how the call was billed.
+started it, keeps no transcript of the call, and reports how it was billed.
 
 ## Contents
 
@@ -52,24 +52,30 @@ needs. Pick the weakest -- it is cheaper, faster, and simpler.
 
 ## Which account a call uses
 
+An app or skill passes `provider=` (or `account=`, to keep one particular key)
+from a named constant at the top of the file, so the account it calls is
+chosen on purpose and in plain sight.
+
 With neither `account` nor `provider`, a call runs on the workspace's default
-account: the pinned default, else the most recently used, else the oldest. The
-chat's own account and any credential in the process environment are ignored,
-so a call can run on another account than its chat. Accounts are read on every
-call, and with none pinned the default follows the user's latest chat.
+account: the pinned default, else the oldest. Unlike a new chat, it never runs
+on an account for having been used last. The chat's own account and any
+credential in the process environment are ignored, so a call can run on
+another account than its chat. Accounts are read on every call. Code cannot
+call a Grok account: the default passes over one, and a call naming one raises
+`UnsupportedProviderError`.
 
 To stay on one provider, pass it: `provider="openai"` (or `anthropic`,
-`google`, `opencode-go`, `openrouter`, `api-key`) runs on the pinned default
-if it is one of that provider's accounts, else the most recently used if it
-is, else the provider's oldest. A provider can hold a plan sign-in and a key
-(Anthropic, OpenAI), and `api-key` holds keys of different vendors: to keep one
-account, pass `account="<id>"` (an id lasts until its account is removed). An
-app whose user picks lists `list_providers()` by `label` and passes the chosen
-row's `provider` as `provider=`; its `account_id` is the account that call runs
-on (`list_accounts()` lists every account):
+`google` for Gemini, `opencode-go`, `openrouter`, `api-key`) runs on the pinned
+default if it is one of that provider's accounts, else the provider's oldest.
+A provider can hold a plan sign-in and a key (Anthropic, OpenAI), and
+`api-key` holds keys of different vendors: to keep one account, pass
+`account="<id>"` (an id lasts until its account is removed). An app whose user
+picks lists `list_providers()` by `label` and passes the chosen row's
+`provider` as `provider=`; its `account_id` is the account that call runs on
+(`list_accounts()` lists every account):
 
 ```bash
-uv run --no-sync python -c "from use_ai_integration_skill.ai import list_providers; [print(row) for row in list_providers()]"
+uv run --no-sync python -c "from ai_integration.ai import list_providers; [print(row) for row in list_providers()]"
 ```
 
 ## What each account type supports
@@ -80,13 +86,13 @@ uv run --no-sync python -c "from use_ai_integration_skill.ai import list_provide
 | Anthropic: API key (also through a proxy) | litellm, no tools | `claude -p` on the key | yes | per token |
 | Anthropic: Console sign-in | `claude -p`, no tools | `claude -p` | yes | per token |
 | OpenAI: ChatGPT plan | `codex exec`, an agent | `codex exec` | -- | the plan's usage limits |
-| OpenAI: API key (also through a proxy) | litellm, no tools | `codex exec` on the key | `complete()` only | per token |
-| Google sign-in | `agy`, an agent | `agy` | -- | the plan's usage limits |
+| OpenAI: API key | litellm, no tools | `codex exec` on the key | `complete()` only | per token |
+| Gemini: Google sign-in | `agy`, an agent | `agy` | -- | the plan's usage limits |
 | Opencode Go | `pi`, no tools | `pi` | -- | the subscription |
 | OpenRouter, or a key added through the API key option | `pi`, no tools | `pi` | yes | per token |
 
 On a ChatGPT or Google sign-in a completion is an agent turn that can still
-read files (and, on Google, fetch web pages), so untrusted text (emails, web
+read files (and, on Gemini, fetch web pages), so untrusted text (emails, web
 pages, other people's messages) goes to an account whose `complete()` has no
 tools: Anthropic or a `pi` provider (`provider=`), or an OpenAI key
 (`account=`).
@@ -96,19 +102,21 @@ folder: [references/providers.md](references/providers.md).
 
 ## Adding the library
 
-- **A skill**: add `"use-ai-integration-skill"` to the dependencies in its
+- **A skill**: add `"ai-integration"` to the dependencies in its
   `python/pyproject.toml`, run `uv lock` and then `uv sync --all-packages` at the
-  repo root, and import `use_ai_integration_skill.ai` inside the subcommand
-  function that calls the model: importing it loads pydantic, which an entry
-  point may not load at import (`.agents/shared/references/running-python.md`).
+  repo root, and import `ai_integration.ai` inside the subcommand function that
+  calls the model: importing it loads pydantic, which an entry point may not
+  load at import (`.agents/shared/references/running-python.md`).
 - **An app or service** (its own uv project under `system/apps/<name>/` or
   `system/services/<name>/`): from that directory run
 
   ```bash
-  uv add --editable ../../../.agents/skills/use-ai-integration/python
+  uv add --editable ../../libs/ai_integration
   ```
 
-  and restart it the usual way; its program syncs its own venv at start.
+  and restart it the usual way; its program syncs its own venv at start. A
+  published app that keeps this dependency runs only inside an Imbue Studio
+  workspace.
 
 New code imports the library rather than copying `claude_p.py`; existing
 copies keep working.
@@ -116,7 +124,7 @@ copies keep working.
 ## Scenario 1: one-shot completion
 
 ```python
-from use_ai_integration_skill.ai import complete
+from ai_integration.ai import complete
 
 CLASSIFY_PROVIDER = "anthropic"  # complete() has no tools there: the email is untrusted
 CLASSIFY_MODEL = None  # None runs the account's default model
@@ -133,13 +141,13 @@ print(result.text, result.billing, result.usage)
 - **Tools**: none on Anthropic, a `pi` account or an API key; an agent on a
   ChatGPT or Google sign-in, where `system` only leads the prompt. A step that
   needs a tool, web search included, is scenario 2.
+- **Usage can be missing**: `result.usage` is `None` when the account's CLI
+  reports no token counts; check it before reading its fields.
 - **One prompt, no streaming**: put a conversation's earlier turns in the
   prompt text; the answer arrives whole.
-- **The model is set in the code**: a top-of-file constant plus a `--model`
-  override, independent of the chat's `/model`. Code that sets a model id also
-  passes `provider=`, so the provider cannot change under it, or `account=`
-  where the provider holds several kinds of account (above). Each account
-  type's default for `None` is in providers.md.
+- **The model is set in the code**: a top-of-file constant beside the
+  provider's, plus a `--model` override, independent of the chat's `/model`.
+  Each account type's default for `None` is in providers.md.
 - **Calls are synchronous.** Once a few items give good results, run a batch on
   a `concurrent.futures.ThreadPoolExecutor`: dozens of workers on an API key
   through litellm, but a few on a CLI account (`claude -p`, `codex`, `agy`,
@@ -147,9 +155,9 @@ print(result.text, result.billing, result.usage)
   rate limits.
 - **Structured output**: ask for JSON matching a pydantic model, validate it,
   and on a validation error retry once with the error appended to the prompt.
-- **Errors** (`use_ai_integration_skill.errors`): `AICallError` and its
-  subclasses `NoUsableAccountError`, `UnsupportedProviderError` (an unknown
-  account type or `provider`), `AccountAndProviderBothNamedError`,
+- **Errors** (`ai_integration.errors`): `AICallError` and its
+  subclasses `NoUsableAccountError`, `UnsupportedProviderError` (an account
+  type code cannot call, or an unknown `provider`), `AccountAndProviderBothNamedError`,
   `EmptySystemPromptError`, `ModelRequiredError` (a `pi` provider with no
   default model), `ProviderCallError` and `ProviderTimeoutError`. Let them
   fail the step loudly.
@@ -157,11 +165,14 @@ print(result.text, result.billing, result.usage)
 ## Scenario 2: one-shot agentic task
 
 ```python
-from use_ai_integration_skill.ai import run_task
+from ai_integration.ai import run_task
+
+DRAFT_PROVIDER = "anthropic"
 
 result = run_task(
     "Read data/.apps/email-triage/latest.json and draft a reply using templates/.",
     instructions="Only touch files under data/.apps/email-triage/.",
+    provider=DRAFT_PROVIDER,
     cwd="/home/user/workspace",
 )
 ```
@@ -205,7 +216,7 @@ its listing shows `billing` `api_key`, pin its key once, while setting up, so
 the integration keeps billing that key after the user switches sign-in:
 
 ```bash
-uv run --no-sync python -c "from use_ai_integration_skill.ai import pin_anthropic_key; print(pin_anthropic_key())"
+uv run --no-sync python -c "from ai_integration.ai import pin_anthropic_key; print(pin_anthropic_key())"
 ```
 
 That pins the account a `provider="anthropic"` call runs on, the default too

@@ -21,7 +21,12 @@
  */
 
 import m from "mithril";
+import { activityDotClass, statusDotClass } from "@imbue/workspace-ui/src/components/activityDot";
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { listRowClass } from "@imbue/workspace-ui/src/components/page";
+import { ResizeHandle } from "@imbue/workspace-ui/src/components/ResizeHandle";
 import { createMenu, type MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { elementReferenceRows, targetOfEvent } from "@imbue/workspace-ui/src/context_menu_rows";
 import { describeElement, type ReferenceClick, type ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
@@ -32,7 +37,8 @@ import { kebabGlyph, peopleGlyph, plusGlyph } from "../glyphs";
 import { isUnread } from "./chatUnread";
 import { dropPendingDelete, showPendingDelete } from "./pendingDeletes";
 import { acceptPendingRename, dropPendingRename, showPendingRename } from "./pendingRenames";
-import { destroyChat, makeMainChat, renameChat, startChat, stopChat } from "./verbs";
+import { failureBody, holdRootNotices, raiseRootNotice } from "./rootNotice";
+import { NameTakenError, destroyChat, makeMainChat, renameChat, restartChat, startChat, stopChat } from "./verbs";
 import { foldOwnerKey, getParticipant, participantName } from "../models/Participants";
 import { participantPicture } from "../views/participant-picture";
 import { isAgentStarted, isRoom, startsWithMainChat } from "./rows";
@@ -46,6 +52,7 @@ import {
 } from "./railWidth";
 import type { ChatRow } from "./rows";
 import { LIST_ROW_PART } from "@imbue/workspace-ui/src/themes/parts";
+import { Age, shortAge } from "../views/relativeTime";
 
 export interface ChatRailAttrs {
   /** The rows in display order. */
@@ -68,15 +75,16 @@ export interface ChatRailAttrs {
   isReferenceDraftAvailable: boolean;
 }
 
-/** The status each dot stands for: working is the accent and breathes; background (no turn, but a
- *  pending task will start one) is a dashed accent ring that turns slowly; done (a finished turn
- *  the user has not looked at, see ``chatUnread``) is a green check; attention is amber; idle
- *  is a hollow grey ring; error is red; stopped wears a pause mark. */
+/** The status each dot stands for: working is the pulsing dot; background (no turn, but a pending task will start
+ *  one) is a dashed ring that turns slowly; done (a finished turn the user has not looked at, see ``chatUnread``)
+ *  is a green check; attention is amber; error and interrupted (the agent stopped mid-turn) are red. Idle and
+ *  stopped leave the slot empty. */
 const DOT_CLASS_BY_STATUS: Readonly<Record<string, string>> = {
-  working: "chat-rail-dot--pulse bg-accent",
-  background: "chat-rail-dot--dashed",
-  attention: "bg-warning",
-  error: "bg-danger",
+  working: activityDotClass("chat-rail-dot--pulse size-2"),
+  background: statusDotClass("primary", { dashed: true, extra: "chat-rail-dot--dashed" }),
+  attention: statusDotClass("warning"),
+  error: statusDotClass("danger"),
+  interrupted: statusDotClass("danger"),
 };
 
 function displayStatus(row: ChatRow): string {
@@ -88,10 +96,20 @@ function displayStatus(row: ChatRow): string {
 interface RenameState {
   chatId: string;
   draft: string;
+  /** Why the name typed cannot be used, shown under the field until the name is edited; null otherwise. */
   error: string | null;
 }
 
 let rename: RenameState | null = null;
+// The root's state as the list or header last drew it: the names a typed name is checked against, and what a field
+// reopened or a delete tried again after the chat app answers works from, since by then the rows and the chat on
+// screen may differ from when the rename or delete was chosen.
+let latestMenuContext: RowMenuContext | null = null;
+
+/** Note the root's state as it is drawn now; the list and the phone header call it on every draw. */
+export function noteRowMenuContext(context: RowMenuContext): void {
+  latestMenuContext = context;
+}
 
 // The row whose menu is up, or null. Which row it belongs to is this file's; opening, placing,
 // dismissing and closing are the component's, and its `onClose` keeps the two in step.
@@ -112,8 +130,21 @@ const railMenu = createMenu({
   },
 });
 
-function beginRename(row: ChatRow): void {
-  rename = { chatId: row.chatId, draft: row.title, error: null };
+// Notices wait while a name field is open: a notice would take the focus from the field, and its blur would save
+// whatever is half typed there.
+function beginRename(row: ChatRow, draft: string = row.title, error: string | null = null): void {
+  rename = { chatId: row.chatId, draft, error };
+  holdRootNotices(true);
+}
+
+function endRename(): void {
+  rename = null;
+  holdRootNotices(false);
+}
+
+/** A chat list arrived: a chat that left it takes its name field with it, which would otherwise hold notices for good. */
+export function endRenameOfUnlisted(listed: ReadonlySet<string>): void {
+  if (rename !== null && !listed.has(rename.chatId)) endRename();
 }
 
 /** Whether ``chatId`` is being renamed. */
@@ -121,30 +152,69 @@ export function isRenaming(chatId: string): boolean {
   return rename !== null && rename.chatId === chatId;
 }
 
-/** Keep the typed name: the field closes at once on the new name, and a refusal brings back the old name and
- *  the field with the reason. */
-function commitRename(row: ChatRow): void {
+/** The sentence for a name another chat in the list already has, or null. Compared without case, a subset of the
+ *  chat app's own rule, which also catches names that differ only in punctuation and answers ``NameTakenError``. */
+function takenNameError(row: ChatRow, title: string): string | null {
+  const key = title.toLowerCase();
+  const rows = latestMenuContext?.rows ?? [];
+  const isTaken = rows.some((other) => other.chatId !== row.chatId && other.title.trim().toLowerCase() === key);
+  return isTaken ? takenNameSentence(title) : null;
+}
+
+function takenNameSentence(title: string): string {
+  return `A chat named "${title}" already exists. Pick another name.`;
+}
+
+/** Keep the typed name: the field closes at once on the new name, and a refusal brings back the old name. A name
+ *  another chat has keeps the field open with a line saying so (Enter) or puts the old name back (leaving the field);
+ *  any other refusal says why in a notice. */
+function commitRename(row: ChatRow, isLeaving: boolean): void {
   if (rename === null || rename.chatId !== row.chatId) return;
   const title = rename.draft.trim();
-  rename = null;
-  if (title !== "" && title !== row.title) showPendingRename(row.chatId, title);
+  const takenError = title === "" || title === row.title ? null : takenNameError(row, title);
+  if (takenError !== null && !isLeaving) {
+    rename = { ...rename, error: takenError };
+    return;
+  }
+  endRename();
   m.redraw();
-  if (title === "" || title === row.title) return;
+  if (title === "" || title === row.title || takenError !== null) return;
+  showPendingRename(row.chatId, title);
   renameChat(row.chatId, title).then(
     () => acceptPendingRename(row.chatId, title),
     (error: unknown) => refuseRename(row, title, error),
   );
 }
 
+/** Reopen the field on ``title`` with ``error`` under it, for a chat still listed while no other name is being typed;
+ *  false when that cannot be done. On a phone only the header draws a field once the drawer is closed, and only for
+ *  the chat on screen, so the chat is shown first, but only when ``mayShowChat``: the user asked for the field. */
+function reopenRename(row: ChatRow, title: string, error: string | null, mayShowChat: boolean): boolean {
+  const context = latestMenuContext;
+  if (rename !== null || context === null || !context.rows.some((listed) => listed.chatId === row.chatId))
+    return false;
+  const mustShowChat = context.isInDrawer && context.selectedChatId !== row.chatId;
+  if (mustShowChat && !mayShowChat) return false;
+  if (mustShowChat) context.onPick(row.chatId);
+  beginRename(row, title, error);
+  return true;
+}
+
 function refuseRename(row: ChatRow, title: string, error: unknown): void {
   dropPendingRename(row.chatId, title);
-  if (rename !== null) {
-    // Another row's rename has the field: the refusal cannot be shown there, so it is logged.
-    console.warn(`Could not rename chat ${row.chatId}`, error);
-  } else {
-    rename = { chatId: row.chatId, draft: title, error: error instanceof Error ? error.message : String(error) };
+  console.warn(`[chat-root] could not rename chat ${row.chatId}`, error);
+  if (error instanceof NameTakenError && reopenRename(row, title, takenNameSentence(title), false)) {
+    m.redraw();
+    return;
   }
-  m.redraw();
+  raiseRootNotice({
+    title: isRoom(row) ? "Couldn't rename the room" : "Couldn't rename the chat",
+    body: failureBody(error, {
+      refused: `"${row.title}" was not renamed to "${title}".`,
+      unanswered: `The workspace didn't answer, so it isn't known whether "${row.title}" was renamed to "${title}".`,
+    }),
+    retry: { label: "Rename again", run: () => void reopenRename(row, title, null, true) },
+  });
 }
 
 function setRunningFromMenu(row: ChatRow, isRunning: boolean): void {
@@ -156,14 +226,31 @@ function setRunningFromMenu(row: ChatRow, isRunning: boolean): void {
   });
 }
 
+/** Restart a running chat's agent, asking first when that would cut short what it is doing. */
+function restartFromMenu(row: ChatRow): void {
+  if (
+    row.status === "working" &&
+    !confirm(`"${row.title}" is in the middle of something. Restarting it stops what it is doing.\n\nRestart anyway?`)
+  ) {
+    return;
+  }
+  restartChat(row.chatId).catch((error: unknown) => {
+    alert(`Could not restart "${row.title}".\n\n${error instanceof Error ? error.message : String(error)}`);
+  });
+}
+
 function makeMainFromMenu(row: ChatRow): void {
   makeMainChat(row.chatId).catch((error: unknown) => {
     alert(`Could not make "${row.title}" the main chat.\n\n${error instanceof Error ? error.message : String(error)}`);
   });
 }
 
-/** What a row's menu needs of the root: the rows, the one shown, how to show another, and word of a refused delete. */
-export type RowMenuContext = Pick<ChatRailAttrs, "rows" | "selectedChatId" | "onPick" | "onDeleteRefused">;
+/** What a row's menu needs of the root: the rows, the one shown, how to show another, word of a refused delete, and
+ *  whether the root draws its phone layout. */
+export type RowMenuContext = Pick<
+  ChatRailAttrs,
+  "rows" | "selectedChatId" | "onPick" | "onDeleteRefused" | "isInDrawer"
+>;
 
 /** What a reference to an element of the list needs of the root, as its right-click menu does. */
 export type RowReferenceContext = Pick<
@@ -178,14 +265,18 @@ export function referenceRowsFor(attrs: RowReferenceContext, element: Element, c
 }
 
 /** Delete from the menu, after asking: the chat leaves the list at once, and when it is the chat the root shows, the
- *  root moves to the next one in the list (to none, for the last chat). A refusal brings the chat back and says why. */
+ *  root moves to the next one in the list (to none, for the last chat). A refusal brings the chat back and says why in
+ *  a notice, which can try again. */
 function deleteFromMenu(attrs: RowMenuContext, row: ChatRow): void {
   const isConfirmed = window.confirm(
     isRoom(row)
       ? `Delete "${row.title}"?\n\nThis removes the room and its messages. It cannot be undone.`
       : `Delete "${row.title}"?\n\nThis ends its agent and removes its conversation. It cannot be undone.`,
   );
-  if (!isConfirmed) return;
+  if (isConfirmed) deleteChat(attrs, row);
+}
+
+function deleteChat(attrs: RowMenuContext, row: ChatRow): void {
   const next = attrs.rows.find((candidate) => candidate.chatId !== row.chatId);
   showPendingDelete(row.chatId);
   if (row.chatId === attrs.selectedChatId) attrs.onPick(next?.chatId ?? null);
@@ -193,16 +284,31 @@ function deleteFromMenu(attrs: RowMenuContext, row: ChatRow): void {
   destroyChat(row.chatId).catch((error: unknown) => {
     dropPendingDelete(row.chatId);
     attrs.onDeleteRefused();
-    // Synchronous, so the chat is back behind the alert rather than after it.
-    m.redraw.sync();
-    alert(`Could not delete "${row.title}".\n\n${error instanceof Error ? error.message : String(error)}`);
+    console.warn(`[chat-root] could not delete chat ${row.chatId}`, error);
+    raiseRootNotice({
+      title: isRoom(row) ? "Couldn't delete the room" : "Couldn't delete the chat",
+      body: failureBody(error, {
+        refused: `"${row.title}" was not deleted.`,
+        unanswered: `The workspace didn't answer, so it isn't known whether "${row.title}" was deleted.`,
+      }),
+      retry: {
+        label: "Try again",
+        // A chat gone from the list was deleted after all or is being deleted again, so there is nothing to retry.
+        run: () => {
+          const context = latestMenuContext ?? attrs;
+          const listed = context.rows.find((candidate) => candidate.chatId === row.chatId);
+          if (listed !== undefined) deleteChat(context, listed);
+        },
+      },
+    });
   });
 }
 
 /** The rows a chat's menu offers, ending with ``referenceRows``: the reference rows for the element right-clicked,
  *  and none for a menu opened from a kebab. */
 export function rowMenuRows(attrs: RowMenuContext, row: ChatRow, referenceRows: readonly MenuRow[] = []): MenuRow[] {
-  const isStopped = row.status === "stopped";
+  // An interrupted chat stays interrupted after its agent is started again, so its verb follows the process.
+  const isStopped = row.status === "stopped" || (row.status === "interrupted" && row.isAgentProcessDead);
   return [
     { kind: "action", key: "rename", label: "Rename", onSelect: () => beginRename(row) },
     // A helper another agent started cannot be the main chat, a room never is, and the main chat needs no offer to
@@ -215,6 +321,19 @@ export function rowMenuRows(attrs: RowMenuContext, row: ChatRow, referenceRows: 
             key: "make-main",
             label: "Make main chat",
             onSelect: () => makeMainFromMenu(row),
+          } as MenuRow,
+        ]),
+    // A chat whose agent is running can be restarted in place, the main chat included: that is how a chat picks
+    // up what agents read only as they start. A chat that is not an agent yet has nothing to restart, a stopped
+    // one is restarted by the row below, and a room has a reader, not an agent of its own.
+    ...(isStopped || row.kind !== "agent"
+      ? []
+      : [
+          {
+            kind: "action",
+            key: "restart",
+            label: "Restart chat",
+            onSelect: () => restartFromMenu(row),
           } as MenuRow,
         ]),
     // The main chat is kept running (the chat app wakes it whenever it is found stopped), and a chat that is not an
@@ -258,12 +377,15 @@ function statusDot(row: ChatRow, extraClass: string): m.Vnode {
   if (status === "done") {
     return m(
       "span",
-      { class: `chat-rail-dot -mx-0.5 flex size-3 items-center text-success ${extraClass}`, "data-status": status },
+      {
+        class: `chat-rail-dot -mx-0.5 flex size-3 items-center text-content-success ${extraClass}`,
+        "data-status": status,
+      },
       m.trust(icon("check", { size: 12, strokeWidth: 3 })),
     );
   }
   return m("span", {
-    class: `chat-rail-dot size-2 rounded-full ${DOT_CLASS_BY_STATUS[status] ?? ""} ${extraClass}`,
+    class: `chat-rail-dot ${DOT_CLASS_BY_STATUS[status] ?? "size-2"} ${extraClass}`,
     "data-status": status,
   });
 }
@@ -282,19 +404,20 @@ export const ChatRail: m.Component<ChatRailAttrs> = {
     // A menu still open when the rail unmounts would keep its Escape listener on the window.
     railMenu.dispose();
     // A drag whose edge goes with the rail (Escape closing the drawer mid-drag) never sees its release.
-    if (resizeDrag !== null) {
-      resizeDrag = null;
+    if (isResizing) {
+      isResizing = false;
       saveRailWidth();
     }
   },
   view({ attrs }) {
+    noteRowMenuContext(attrs);
     const menuRow = menuChatId === null ? undefined : attrs.rows.find((row) => row.chatId === menuChatId);
     return m(
       "nav",
       {
         class: [
-          "chat-rail relative flex h-full flex-none flex-col bg-surface",
-          attrs.isTouch ? "w-full" : "border-r border-default",
+          "chat-rail relative flex h-full flex-none flex-col",
+          attrs.isTouch ? "w-full" : "border-r border-border",
           // The drawer leaves a strip of the scrim to click away on, however wide the list was dragged.
           attrs.isInDrawer && !attrs.isTouch ? "max-w-[calc(100vw-3rem)]" : "",
         ].join(" "),
@@ -327,24 +450,15 @@ function railGroups(attrs: ChatRailAttrs): m.Vnode[] {
   return [
     m(
       "div",
-      { key: "main", class: "chat-rail-main-group mb-1 border-b border-default pb-1" },
+      { key: "main", class: "chat-rail-main-group mb-1 border-b border-border pb-1" },
       attrs.rows.slice(0, split).map((row) => railRow(attrs, row)),
     ),
     m("div", { key: "rest" }, rest),
   ];
 }
 
-/** How far one arrow key moves the list's edge. */
-const RESIZE_KEY_STEP_PX = 16;
-
-// The drag on the list's edge being followed, from its pointerdown to its release; null between drags.
-let resizeDrag: { pointerId: number; startX: number; startWidth: number } | null = null;
-
-function endResize(event: PointerEvent): void {
-  if (resizeDrag === null || event.pointerId !== resizeDrag.pointerId) return;
-  resizeDrag = null;
-  saveRailWidth();
-}
+// Whether a drag on the list's edge has moved it without yet being released.
+let isResizing = false;
 
 /** The width the list is drawn at, which a drag or an arrow key moves from: the drawer can draw it narrower than its
  *  width, held back from the window's edge. */
@@ -353,47 +467,26 @@ function drawnRailWidth(handle: HTMLElement): number {
   return drawnWidth > 0 ? Math.min(railWidth(), drawnWidth) : railWidth();
 }
 
-/** The list's right edge, dragged to resize it. The pointer is captured for the drag, so it keeps coming here while
- *  it crosses the chat's frame; the drawer's own drag never sees the press. */
-function resizeHandle(): m.Vnode {
-  return m("div", {
-    class:
-      "chat-rail-resize absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none " +
-      "after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-accent after:opacity-0 " +
-      "after:transition-opacity hover:after:opacity-100 focus-visible:after:opacity-100 focus-visible:outline-none",
-    role: "separator",
-    tabindex: 0,
-    "aria-orientation": "vertical",
-    "aria-label": "Resize the chat list",
-    "aria-valuenow": railWidth(),
-    "aria-valuemin": MIN_RAIL_WIDTH_PX,
-    "aria-valuemax": MAX_RAIL_WIDTH_PX,
-    onpointerdown: (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const handle = event.currentTarget as HTMLElement;
-      handle.setPointerCapture(event.pointerId);
-      resizeDrag = { pointerId: event.pointerId, startX: event.clientX, startWidth: drawnRailWidth(handle) };
+/** The list's right edge, dragged to resize it. The drawer's own drag never sees the press. */
+function resizeHandle(): m.Children {
+  return m(ResizeHandle, {
+    edge: "right",
+    width: railWidth(),
+    min: MIN_RAIL_WIDTH_PX,
+    max: MAX_RAIL_WIDTH_PX,
+    drawnWidth: drawnRailWidth,
+    label: "Resize the chat list",
+    extra: "chat-rail-resize",
+    onResize: (width: number) => {
+      isResizing = true;
+      setRailWidth(width);
     },
-    onpointermove: (event: PointerEvent & { redraw?: boolean }) => {
-      if (resizeDrag === null || event.pointerId !== resizeDrag.pointerId) {
-        event.redraw = false;
-        return;
-      }
-      setRailWidth(resizeDrag.startWidth + event.clientX - resizeDrag.startX);
-    },
-    onpointerup: endResize,
-    onpointercancel: endResize,
-    ondblclick: () => {
-      setRailWidth(DEFAULT_RAIL_WIDTH_PX);
+    onCommit: () => {
+      isResizing = false;
       saveRailWidth();
     },
-    onkeydown: (event: KeyboardEvent) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      event.preventDefault();
-      const step = event.key === "ArrowRight" ? RESIZE_KEY_STEP_PX : -RESIZE_KEY_STEP_PX;
-      setRailWidth(drawnRailWidth(event.currentTarget as HTMLElement) + step);
+    onReset: () => {
+      setRailWidth(DEFAULT_RAIL_WIDTH_PX);
       saveRailWidth();
     },
   });
@@ -405,10 +498,10 @@ function railHead(attrs: ChatRailAttrs): m.Vnode {
       "button",
       {
         type: "button",
-        class: [
-          "chat-rail-new flex flex-none items-center gap-2 rounded-md px-2 py-1.5",
-          "text-(length:--font-size-row) text-secondary hover:bg-fill-hover hover:text-primary",
-        ].join(" "),
+        class: listRowClass({
+          extra:
+            "chat-rail-new flex h-control-row min-w-0 flex-1 items-center gap-2 px-2 type-body text-content-subtle hover:text-content",
+        }),
         "aria-label": "New chat",
         onclick: () => attrs.onNew(),
       },
@@ -417,18 +510,21 @@ function railHead(attrs: ChatRailAttrs): m.Vnode {
   ]);
 }
 
-/** A button in the phone layout's bars on a touchscreen, the header's and the drawer's, which read as one bar. */
-export const BAR_ICON_BUTTON_CLASS =
-  "flex size-9 flex-none items-center justify-center rounded-lg text-primary hover:bg-fill-hover";
+/** A button in the phone layout's bars on a touchscreen, the header's and the drawer's, which read as one bar: a
+ *  ghost icon button at the touch size. */
+export const BAR_ICON_BUTTON_CLASS = buttonClass("ghost", { icon: true, touch: true });
 
 /** The drawer's header: its name, and "New chat" as a plus at the far end. As tall as the phone header it opens
  *  over, so the two read as one bar. */
 function drawerHead(attrs: ChatRailAttrs): m.Vnode {
   return m(
     "div",
-    { class: "chat-rail-head flex h-11 flex-none items-center justify-between border-b border-default pr-2 pl-4" },
+    {
+      class:
+        "chat-rail-head flex h-control-touch flex-none items-center justify-between border-b border-border pr-2 pl-4",
+    },
     [
-      m("h1", { class: "type-heading text-primary" }, "Chats"),
+      m("h1", { class: "type-heading text-content" }, "Chats"),
       m(
         "button",
         {
@@ -452,21 +548,22 @@ function railRow(attrs: ChatRailAttrs, row: ChatRow): m.Vnode {
     {
       key: row.chatId,
       type: "button",
-      class: [
-        "chat-rail-row group flex w-full items-center gap-1.5 rounded-md py-1.5 text-left",
-        // A finger's height in the drawer; the rail's rows stay dense under a pointer.
-        attrs.isTouch ? "min-h-11" : "",
-        isAgentStarted(row) ? "chat-rail-row--nested pr-2 pl-5" : "px-2",
-        // The selected row wears the same grey as a not-yours bubble (one fill for "where you are" and "what
-        // someone else said", per the design), so the rows' hover has to read lighter than it.
-        status === "done"
-          ? `chat-rail-row--done font-semibold text-success ${isSelected ? "bg-bubble-other" : "hover:bg-fill-faint"}`
-          : isSelected
-            ? "chat-rail-row--selected bg-bubble-other text-primary"
-            : "text-primary hover:bg-fill-faint",
-        row.status === "stopped" ? "chat-rail-row--stopped opacity-50" : "",
-        row.isMain ? "chat-rail-row--main font-medium" : "",
-      ].join(" "),
+      class: listRowClass({
+        current: isSelected,
+        extra: [
+          "chat-rail-row group flex w-full items-center gap-1.5 py-1.5 text-left",
+          // A finger's height in the drawer; the rail's rows stay dense under a pointer.
+          attrs.isTouch ? "min-h-control-touch" : "",
+          isAgentStarted(row) ? "chat-rail-row--nested pr-2 pl-5" : "px-2",
+          isSelected ? "chat-rail-row--selected" : "text-content",
+          status === "done" ? "chat-rail-row--done font-bold" : "",
+          // Stopped works, but is not running: dimmed.
+          row.status === "stopped" ? "chat-rail-row--stopped opacity-dimmed" : "",
+          row.isMain ? "chat-rail-row--main font-medium" : "",
+        ]
+          .filter((part) => part !== "")
+          .join(" "),
+      }),
       "data-chat-id": row.chatId,
       "data-status": status,
       "data-main": row.isMain ? "true" : undefined,
@@ -489,13 +586,27 @@ function railRow(attrs: ChatRailAttrs, row: ChatRow): m.Vnode {
       isRoom(row) && status === "idle"
         ? m(
             "span",
-            { class: "chat-rail-room-glyph -mx-0.5 flex size-3 flex-none items-center text-faint" },
-            peopleGlyph(13),
+            { class: "chat-rail-room-glyph -mx-0.5 flex size-3 flex-none items-center text-content-subtlest" },
+            peopleGlyph(14),
           )
         : statusDot(row, "flex-none"),
-      m("span", { class: "chat-rail-title min-w-0 flex-1 truncate text-(length:--font-size-row)" }, row.title),
+      m(
+        "span",
+        {
+          class: `chat-rail-title min-w-0 flex-1 truncate type-body${status === "done" ? " text-content-success" : ""}`,
+        },
+        row.title,
+      ),
       row.hasMention ? mentionMark() : null,
       participantPhotos(row),
+      row.lastActiveMs === null
+        ? null
+        : m(Age, {
+            atMs: row.lastActiveMs,
+            format: shortAge,
+            tooltipLead: "Last message",
+            class: "chat-rail-age flex-none type-caption text-content-subtlest tabular-nums group-hover:hidden",
+          }),
       attrs.isTouch ? rowKebab(row) : [renamePencil(row), hoverKebab(row)],
     ],
   );
@@ -519,7 +630,7 @@ function participantPhotos(row: ChatRow): m.Vnode | null {
         pictureUrl: entry?.profile_picture_url ?? null,
         color: entry?.color ?? null,
         size: 16,
-        extra: "ring-1 ring-sidebar" + (index > 0 ? " -ml-1" : ""),
+        extra: "ring-1 ring-surface-raised" + (index > 0 ? " -ml-1" : ""),
       });
     }),
   );
@@ -530,7 +641,7 @@ function mentionMark(): m.Vnode {
   return m(
     "span",
     {
-      class: "chat-rail-mention flex-none rounded px-1 text-(length:--font-size-helper) font-semibold text-accent",
+      class: "chat-rail-mention flex-none rounded-sm px-1 type-caption font-bold text-content-accent",
       "data-chat-row-mention": "",
       ...hoverTooltipAttrs("You were mentioned here", "above"),
     },
@@ -557,36 +668,47 @@ function innerButtonAttrs(label: string, onPress: (element: HTMLElement) => void
   };
 }
 
-function renamePencil(row: ChatRow): m.Vnode {
+/** A control at the row's end that shows only while the row is under the pointer or the control has the keyboard.
+ *  Out of sight it takes no room, the row's gap included, so the title runs to the row's end. Narrowed to nothing
+ *  rather than hidden, so a tab still reaches it. */
+function revealedOnHover(control: m.Vnode): m.Vnode {
   return m(
     "span",
     {
-      // Out of sight it takes no room, the row's gap included, so the title runs to the row's end; it opens up, and
-      // the title shortens, only while the row is under the pointer or the pencil has the keyboard. Narrowed to
-      // nothing rather than hidden, so a tab still reaches it.
       class:
-        "chat-rail-rename -ml-2 w-0 flex-none overflow-hidden rounded p-0 text-faint opacity-0 " +
-        "hover:bg-fill-hover hover:text-primary group-hover:ml-0 group-hover:w-auto group-hover:p-0.5 " +
-        "group-hover:opacity-100 focus-visible:ml-0 focus-visible:w-auto focus-visible:p-0.5 focus-visible:opacity-100",
-      ...innerButtonAttrs("Rename chat", () => beginRename(row)),
+        "-ml-2 flex w-0 flex-none overflow-hidden opacity-0 group-hover:ml-0 group-hover:w-auto " +
+        "group-hover:overflow-visible group-hover:opacity-100 focus-within:ml-0 focus-within:w-auto " +
+        "focus-within:overflow-visible focus-within:opacity-100",
     },
-    m.trust(icon("edit", { size: 13 })),
+    control,
+  );
+}
+
+function renamePencil(row: ChatRow): m.Vnode {
+  return revealedOnHover(
+    m(
+      "span",
+      {
+        class: buttonClass("ghost", { icon: true, xs: true, extra: "chat-rail-rename" }),
+        ...innerButtonAttrs("Rename chat", () => beginRename(row)),
+      },
+      m.trust(icon("edit", { size: 16 })),
+    ),
   );
 }
 
 /** The row's menu under a pointer: shown beside the pencil while the row is under the pointer, as the pencil is. */
 function hoverKebab(row: ChatRow): m.Vnode {
-  return m(
-    "span",
-    {
-      class:
-        "chat-rail-row-menu -ml-2 w-0 flex-none overflow-hidden rounded p-0 text-faint opacity-0 " +
-        "hover:bg-fill-hover hover:text-primary group-hover:ml-0 group-hover:w-auto group-hover:p-0.5 " +
-        "group-hover:opacity-100 focus-visible:ml-0 focus-visible:w-auto focus-visible:p-0.5 focus-visible:opacity-100",
-      "data-chat-row-menu": row.chatId,
-      ...innerButtonAttrs("Chat actions", (kebab) => openRowMenu(row, kebab)),
-    },
-    kebabGlyph(13),
+  return revealedOnHover(
+    m(
+      "span",
+      {
+        class: buttonClass("ghost", { icon: true, xs: true, extra: "chat-rail-row-menu" }),
+        "data-chat-row-menu": row.chatId,
+        ...innerButtonAttrs("Chat actions", (kebab) => openRowMenu(row, kebab)),
+      },
+      kebabGlyph(14),
+    ),
   );
 }
 
@@ -595,9 +717,7 @@ function rowKebab(row: ChatRow): m.Vnode {
   return m(
     "span",
     {
-      class:
-        "chat-rail-row-menu -my-1 flex flex-none items-center justify-center rounded-md p-1 text-faint " +
-        "hover:bg-fill-hover hover:text-primary",
+      class: buttonClass("ghost", { icon: true, sm: true, extra: "chat-rail-row-menu -my-1" }),
       "data-chat-row-menu": row.chatId,
       ...innerButtonAttrs("Chat actions", (kebab) => openRowMenu(row, kebab)),
     },
@@ -609,39 +729,44 @@ function rowKebab(row: ChatRow): m.Vnode {
 export function renameField(row: ChatRow): m.Vnode {
   const state = rename;
   if (state === null) throw new Error("renameField rendered with no rename in progress");
-  return m("input", {
-    class: [
-      "chat-rail-rename-input min-w-0 flex-1 rounded bg-surface px-1 text-(length:--font-size-row) text-primary outline-none ring-1",
-      state.error === null ? "ring-accent" : "ring-danger",
-    ].join(" "),
-    type: "text",
-    value: state.draft,
-    "aria-label": "Chat name",
-    "aria-invalid": state.error === null ? undefined : "true",
-    title: state.error ?? undefined,
-    maxlength: 256,
-    oncreate: ({ dom }: m.VnodeDOM) => {
-      const input = dom as HTMLInputElement;
-      input.focus();
-      input.select();
-    },
-    oninput: (event: InputEvent) => {
-      if (rename === null) return;
-      rename = { ...rename, draft: (event.target as HTMLInputElement).value, error: null };
-    },
-    onkeydown: (event: KeyboardEvent) => {
-      event.stopPropagation();
-      if (isHandledByInputMethod(event)) return;
-      if (event.key === "Enter") {
-        event.preventDefault();
-        commitRename(row);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        rename = null;
-      }
-    },
-    onblur: () => commitRename(row),
-  });
+  return m("span", { class: "chat-rail-rename-field flex min-w-0 flex-1 flex-col gap-0.5" }, [
+    m("input", {
+      class: inputClass({ inline: true, extra: "chat-rail-rename-input" }),
+      type: "text",
+      value: state.draft,
+      "aria-label": "Chat name",
+      "aria-invalid": state.error === null ? undefined : "true",
+      maxlength: 256,
+      oncreate: ({ dom }: m.VnodeDOM) => {
+        const input = dom as HTMLInputElement;
+        input.focus();
+        input.select();
+      },
+      oninput: (event: InputEvent) => {
+        if (rename === null) return;
+        rename = { ...rename, draft: (event.target as HTMLInputElement).value, error: null };
+      },
+      onkeydown: (event: KeyboardEvent) => {
+        event.stopPropagation();
+        if (isHandledByInputMethod(event)) return;
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commitRename(row, false);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          endRename();
+        }
+      },
+      onblur: () => commitRename(row, true),
+    }),
+    state.error === null
+      ? null
+      : m(
+          "span",
+          { class: "chat-rail-rename-error px-1 type-caption text-content-danger", role: "alert" },
+          state.error,
+        ),
+  ]);
 }
 
 function renameRow(row: ChatRow, isSelected: boolean, isTouch: boolean): m.Vnode {
@@ -650,10 +775,10 @@ function renameRow(row: ChatRow, isSelected: boolean, isTouch: boolean): m.Vnode
     {
       key: row.chatId,
       class: [
-        "chat-rail-row chat-rail-row--renaming flex w-full items-center gap-1.5 rounded-md py-1.5",
-        isTouch ? "min-h-11" : "",
+        "chat-rail-row chat-rail-row--renaming flex w-full items-center gap-1.5 rounded-md py-1.5 text-content",
+        isTouch ? "min-h-control-touch" : "",
         isAgentStarted(row) ? "pr-2 pl-5" : "px-2",
-        isSelected ? "bg-fill-active text-primary" : "text-primary",
+        isSelected ? "bg-surface-selected" : "",
       ].join(" "),
       "data-chat-id": row.chatId,
     },

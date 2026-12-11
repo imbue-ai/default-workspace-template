@@ -57,12 +57,12 @@ RUNTIME_CRON_DIR = STATE_DIR / "cron.d"
 # names; install only names it will accept and warn about the rest.
 _CRON_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
-# The user's timezone, written once: by the boot itself from the initial data
-# the workspace was handed at create, or by a client's request to the shell
-# (the user-profile-state spec, section 8.4; the old boot-time fetch cached the
-# same file). /etc/localtime lives on the container rootfs and is lost when the
-# container is recreated, so each boot re-applies this instead of leaving the
-# container on UTC.
+# The workspace's timezone: written by the boot itself from the initial data the
+# workspace was handed at create, or by a client's request to the shell, and
+# again when the user changes it from Imbue Studio (the user-profile-state spec,
+# section 8.4). /etc/localtime lives on the container rootfs and is lost when
+# the container is recreated, so each boot re-applies this instead of leaving
+# the container on UTC.
 USER_TIMEZONE_FILE = STATE_DIR / "user_timezone"
 
 # The in-flight update-apply marker and the script that rolls a stale one
@@ -132,10 +132,10 @@ MAIN_BRANCH_SIGNAL = STATE_DIR / "workspace_main_branch_initialized"
 # still counts as done. Kept as a bare path rather than a re-exported constant because nothing
 # writes it any more; it exists only to be recognised.
 _LEGACY_MAIN_BRANCH_SIGNAL = STATE_DIR / "initial_chat_created"
-# Tells the system interface this workspace is new, so its show-around tour may start by itself. A
-# workspace that already existed when an update brought the tour in never gets it. The directory is
-# system_interface's ``DEFAULT_STATE_DIRECTORY``, spelled out rather than imported to keep this
-# first-boot program's dependencies minimal.
+# Tells the system interface this workspace is new, so its onboarding checklist may come up by itself. A
+# workspace that already existed never gets it. The directory is system_interface's
+# ``DEFAULT_STATE_DIRECTORY``, spelled out rather than imported to keep this first-boot program's
+# dependencies minimal.
 OFFER_TOUR_SIGNAL = STATE_DIR / "system_interface" / "offer_tour"
 # Tells the chat app that this workspace owes its owner a welcome chat (its
 # ``first_boot_welcome.OWES_WELCOME_CHAT_RELATIVE_PATH``), which that app opens and then removes this.
@@ -251,7 +251,7 @@ def _is_main_branch_initialized() -> bool:
 
 
 def _offer_tour_on_first_boot() -> None:
-    """Mark a workspace booting for the first time as new, for the system interface's tour.
+    """Mark a workspace booting for the first time as new, for the system interface's onboarding checklist.
 
     Must run before ``_initialize_workspace_main_branch``, whose signal is what tells a first boot apart.
     """
@@ -428,9 +428,10 @@ def _set_container_timezone(
 ) -> None:
     """Apply the user timezone the file under ``data/.state`` names, when there is one.
 
-    The file is written exactly once, when the workspace is made: by this boot's
+    The file is written when the workspace is made: by this boot's
     ``_apply_initial_data`` from the document the creator left, or by a client's
-    request (the user-profile-state spec, section 8.4); a workspace created by an
+    request (the user-profile-state spec, section 8.4); Imbue Studio rewrites it
+    when the user changes the workspace's timezone. A workspace created by an
     older client holds whatever the old boot-time fetch last cached there. Best-effort
     throughout: an absent or unreadable file leaves the container on its
     current zone, never raises.

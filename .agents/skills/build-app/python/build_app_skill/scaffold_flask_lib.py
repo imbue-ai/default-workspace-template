@@ -56,6 +56,10 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Iterable
 
+from agents_shared.preview_frame import (
+    NOT_BUILT_HOVER_MESSAGE_TYPE,
+    NOT_BUILT_MESSAGE_TYPE,
+)
 from app_registration import forward_port
 from onboarding_activity.markers import (
     Marker,
@@ -63,6 +67,8 @@ from onboarding_activity.markers import (
     mark,
     marker_dir,
 )
+from supervisord_client.errors import SupervisorError
+from supervisord_client.rpc import process_info, supervisor_socket_path, update_programs
 from workspace_bare_scripts import venv_links
 
 # The template's own app and service names, which forward_port.py has no reason
@@ -175,6 +181,9 @@ def _format_dep_list(extras: Iterable[str]) -> str:
         '"imbue-common"',
         '"loguru>=0.7"',
         '"pydantic>=2.0"',
+        # Rasterizes icon.svg to the PNG icons the web app manifest offers; its wheels bundle
+        # resvg, so it needs no system library, and the shell's lock already holds it.
+        '"resvg-py>=0.5.0"',
         '"werkzeug>=3.0"',
     ]
     extras_lines = [f'"{dep}"' for dep in extras]
@@ -198,11 +207,8 @@ dependencies = [
 {name} = "{package}.runner:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/{package}"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
@@ -224,7 +230,7 @@ dev = [
 # rather than the workspace's root configuration.
 [tool.pytest.ini_options]
 testpaths = ["."]
-# The test gate selects by these marks (AGENTS.md, "Manual verification and testing").
+# The test gate selects by these marks (.agents/shared/references/web-frontend-testing.md).
 markers = [
     "browser: drives a browser",
     "frontend: reads the app's frontend source",
@@ -263,6 +269,9 @@ def _lib_runner(
     # Python literals for the generated source: the document's title is the manifest's display name.
     title_literal = repr(display_name)
     description_literal = repr(description)
+    # The messages the UI sketch's frame listens for (JS string literals).
+    not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
+    not_built_hover_literal = json.dumps(NOT_BUILT_HOVER_MESSAGE_TYPE)
     return f'''"""{description}.
 
 Services run from /home/user/workspace (the repo root). Conventions:
@@ -298,9 +307,13 @@ WebSockets.
 
 import base64
 import hashlib
+import json
 import os
+from functools import cache
 from pathlib import Path
+from xml.etree import ElementTree
 
+import resvg_py
 from flask import Flask, Response, request
 from imbue.app_sdk.api_schema import (
     DEFAULT_API_SCHEMA_PATH,
@@ -337,11 +350,18 @@ DATA_DIR = Path(os.environ.get("{env_var}", "data/.apps/{name}"))
 HOST = os.environ.get("{host_env_var}", "127.0.0.1")
 PORT = int(os.environ.get("{port_env_var}", "0"))
 
+# What the app is called and what it is for: its manifest's display_name and description.
+DISPLAY_NAME = {title_literal}
+DESCRIPTION = {description_literal}
+
 # The script every page serves (keep it on every page): it connects the page to
 # the shell, reports where the page is on the handshake so the shell can reopen
 # this app's window at the same place, and installs the element context menu.
 # A page visited outside the shell runs it harmlessly: nothing arrives, and the
-# menu's Explain and Modify rows grey out.
+# menu's Explain and Modify rows grey out. While the app is a UI sketch, a control
+# marked ``data-not-built`` does nothing when used except make the sketch's frame
+# say it is not built yet, where it was used; the frame also labels it while the
+# pointer or keyboard focus is on it.
 SHELL_PAGE_SCRIPT_BODY = """
   import {{ connectToShell }} from "/_static/app_contract.js";
   import {{ installElementContextMenu }} from "/_static/context_menu.js";
@@ -353,6 +373,38 @@ SHELL_PAGE_SCRIPT_BODY = """
     }},
   }});
   installElementContextMenu({{ connection, handshake: () => handshake }});
+  const notBuiltControl = (target) => target instanceof Element ? target.closest("[data-not-built]") : null;
+  let labelled = null;
+  const label = (control) => {{
+    if (control === labelled) return;
+    labelled = control;
+    const box = control === null ? null : control.getBoundingClientRect();
+    window.parent.postMessage({{
+      type: {not_built_hover_literal},
+      box: box === null ? null : {{ left: box.left, top: box.top, width: box.width }},
+    }}, "*");
+  }};
+  document.addEventListener("pointerover", (event) => label(notBuiltControl(event.target)), true);
+  document.documentElement.addEventListener("pointerleave", () => label(null));
+  document.addEventListener("focusin", (event) => {{
+    if (event.target instanceof Element && event.target.matches(":focus-visible")) label(notBuiltControl(event.target));
+  }}, true);
+  document.addEventListener("focusout", () => label(null), true);
+  window.addEventListener("scroll", () => label(null), true);
+  document.addEventListener("click", (event) => {{
+    const control = notBuiltControl(event.target);
+    if (control === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    // A press from the keyboard has no pointer position: say it at the control instead.
+    const box = control.getBoundingClientRect();
+    const isFromPointer = event.detail > 0;
+    window.parent.postMessage({{
+      type: {not_built_literal},
+      x: isFromPointer ? event.clientX : box.left,
+      y: isFromPointer ? event.clientY : box.bottom,
+    }}, "*");
+  }}, true);
 """
 SHELL_PAGE_SCRIPT = f'<script type="module">{{SHELL_PAGE_SCRIPT_BODY}}</script>'
 
@@ -364,8 +416,8 @@ def inline_script_source(body: str) -> str:
 
 # Every HTML page is served under this policy (the app is reachable from the
 # internet once the workspace is shared): scripts only from this origin plus the
-# inline blocks listed here by hash, fetches, sockets and images only from this
-# origin, inline styles, frames of any http(s) page, no plugins. Anything else a
+# inline blocks listed here by hash, fetches, sockets, images and the web app
+# manifest (``default-src``) only from this origin, inline styles, frames of any http(s) page, no plugins. Anything else a
 # page pulls in (a CDN script, Google Fonts, an image hosted elsewhere, a
 # third-party API called from the browser) is blocked until its origin is added
 # to the matching directive; a new inline <script> needs its
@@ -397,6 +449,8 @@ class HealthResponse(FrozenModel):
 ROUTE_TABLE: RouteTable = {{
     ("GET", "/"): SchemalessRoute(reason="the app's page"),
     ("GET", "/health"): RouteModels(response_model=HealthResponse),
+    ("GET", "/manifest.webmanifest"): SchemalessRoute(reason="the web app manifest a phone installs the app from"),
+    ("GET", "/icons/{{name}}"): SchemalessRoute(reason="a PNG home-screen icon the web app manifest names"),
     SHELL_MODULE_ROUTE_KEY: SchemalessRoute(reason="a browser-side module the shell builds"),
     ("POST", "/_csp-report"): SchemalessRoute(reason="the browser's report of what the page's policy blocked"),
 }}
@@ -405,7 +459,7 @@ app = Flask("{package}", static_folder=None)
 # The app describes its own API: an OpenAPI document of every route below, served at the
 # manifest's api_schema_path.
 register_api_schema_route(
-    app, DEFAULT_API_SCHEMA_PATH, title={title_literal}, description={description_literal}, route_table=ROUTE_TABLE
+    app, DEFAULT_API_SCHEMA_PATH, title=DISPLAY_NAME, description=DESCRIPTION, route_table=ROUTE_TABLE
 )
 # The browser-side modules the workspace shell builds, served from this app's
 # own origin at ``/_static/``: the app contract (how a page talks to the shell
@@ -424,11 +478,102 @@ def add_content_security_policy(response: Response) -> Response:
     return response
 
 
+# Keep this viewport tag on every page: it is what lays the page out at a phone's width, lets it draw
+# under the status bar (pad with env(safe-area-inset-*)), and shrinks the page above the soft keyboard.
+# Size a full-height layout with 100svh, never 100vh or 100dvh (.agents/shared/references/phone-layout.md).
+VIEWPORT_TAG = (
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, '
+    'interactive-widget=resizes-content">'
+)
+
+# Keep these links on every page as well. The manifest link is what lets a phone install the app to its home screen
+# (served by ``web_manifest`` below), and its ``crossorigin="use-credentials"`` sends the cookie with the fetch, without
+# which a shared workspace's gateway refuses it. iOS takes its home-screen icon from the touch icon link.
+INSTALL_LINK_TAGS = (
+    '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">'
+    '<link rel="icon" type="image/png" href="/icons/icon-192.png">'
+    '<link rel="apple-touch-icon" href="/icons/maskable-192.png">'
+)
+
+# The colour the page's body is painted, which the manifest also gives the phone for the installed app's launch screen.
+PAGE_BACKGROUND_COLOR = "#ffffff"
+# The colour an installed app's status bar (and, in Android Chrome, its navigation bar) is painted: the colour of the
+# page's top edge, so the bar reads as part of the app. Change it with the top bar's or the background's colour.
+THEME_COLOR = PAGE_BACKGROUND_COLOR
+# How the installed app opens. "standalone" keeps the phone's status bar and navigation bar, which suits most apps.
+# "fullscreen" hides both, for a reader, a game or a kiosk screen; read "Installed apps" in
+# .agents/shared/references/phone-layout.md first.
+DISPLAY_MODE = "standalone"
+
+# The viewport tag's viewport-fit=cover lets the page draw under whatever system UI the phone draws over it (the
+# status bar and cutout full screen, the home indicator on an iPhone), so the body is padded by the safe-area insets.
+# Pad from the insets, never from the display mode: a person swiping the system bars in sets the insets to 0 while the
+# page is still full screen.
+PAGE_STYLE = (
+    "<style>body{{margin:0;padding:calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) "
+    "calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));"
+    "background:" + PAGE_BACKGROUND_COLOR + "}}</style>"
+)
+
+# The app's icon (the manifest's ``icon``), which the home-screen icons are rendered from.
+ICON_SVG_PATH = Path(__file__).resolve().parents[2] / "icon.svg"
+# The PNG icons the web app manifest lists, by file name: each one's size and purpose. Android Chrome installs the app
+# as a real Android app only with a 192 and a 512, and a launcher crops a maskable icon to its own shape, which the
+# tile's rounded corners would otherwise show inside.
+MANIFEST_ICONS: dict[str, tuple[int, str]] = {{
+    "icon-192.png": (192, "any"),
+    "icon-512.png": (512, "any"),
+    "maskable-192.png": (192, "maskable"),
+    "maskable-512.png": (512, "maskable"),
+}}
+SVG_NAMESPACE = "http://www.w3.org/2000/svg"
+# Every launcher's crop keeps at least the centred circle of 80 percent of a maskable icon's width, so its tile is
+# shrunk to 80 percent on a square of the tile's background colour, which keeps the glyph inside that circle.
+MASKABLE_TILE_SCALE = 0.8
+
+
+def maskable_icon_svg(markup: str) -> str:
+    """The icon ``markup`` shrunk onto a square of its background colour: the house style's first <rect>, else white."""
+    tile = ElementTree.fromstring(markup)
+    left, top, width, height = (float(part) for part in tile.get("viewBox", "0 0 216 216").replace(",", " ").split())
+    background = next((rect.get("fill") for rect in tile.iter(f"{{{{{{SVG_NAMESPACE}}}}}}rect")), None) or "#ffffff"
+    margin = (1 - MASKABLE_TILE_SCALE) / 2
+    tile.attrib.update(
+        {{
+            "x": str(left + width * margin),
+            "y": str(top + height * margin),
+            "width": str(width * MASKABLE_TILE_SCALE),
+            "height": str(height * MASKABLE_TILE_SCALE),
+        }}
+    )
+    square = ElementTree.Element(f"{{{{{{SVG_NAMESPACE}}}}}}svg", {{"viewBox": f"{{left}} {{top}} {{width}} {{height}}"}})
+    ElementTree.SubElement(
+        square,
+        f"{{{{{{SVG_NAMESPACE}}}}}}rect",
+        {{"x": str(left), "y": str(top), "width": str(width), "height": str(height), "fill": background}},
+    )
+    square.append(tile)
+    return ElementTree.tostring(square, encoding="unicode")
+
+
+@cache
+def manifest_icon_png(file_name: str) -> bytes:
+    """One of ``MANIFEST_ICONS``, rendered from the app's icon.svg once per run of the app."""
+    size, purpose = MANIFEST_ICONS[file_name]
+    markup = ICON_SVG_PATH.read_text()
+    svg = maskable_icon_svg(markup) if purpose == "maskable" else markup
+    return resvg_py.svg_to_bytes(svg_string=svg, width=size, height=size)
+
+
 @app.route("/")
 def index() -> Response:
     """The app's page."""
     return Response(
-        "<!doctype html><html><head><title>{name}</title></head><body>"
+        "<!doctype html><html><head><title>{name}</title>"
+        + VIEWPORT_TAG
+        + INSTALL_LINK_TAGS
+        + PAGE_STYLE
+        + "</head><body>"
         "<h1>{name}</h1>"
         "<p>{description}</p>"
         + SHELL_PAGE_SCRIPT
@@ -469,6 +614,39 @@ def content_security_policy_report() -> Response:
 def health() -> Response:
     """Whether the app is up."""
     return model_response(HealthResponse(status="ok"))
+
+
+@app.route("/manifest.webmanifest")
+def web_manifest() -> Response:
+    """The web app manifest: what a phone installs the app to its home screen from."""
+    manifest = {{
+        "id": "/",
+        "name": DISPLAY_NAME,
+        "short_name": DISPLAY_NAME,
+        "description": DESCRIPTION,
+        "start_url": "/",
+        "scope": "/",
+        "display": DISPLAY_MODE,
+        "background_color": PAGE_BACKGROUND_COLOR,
+        "theme_color": THEME_COLOR,
+        "icons": [
+            {{"src": f"/icons/{{file_name}}", "sizes": f"{{size}}x{{size}}", "type": "image/png", "purpose": purpose}}
+            for file_name, (size, purpose) in MANIFEST_ICONS.items()
+        ],
+    }}
+    response = Response(json.dumps(manifest), mimetype="application/manifest+json")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.route("/icons/<name>")
+def manifest_icon(name: str) -> Response:
+    """A PNG home-screen icon the web app manifest names, rendered from the app's icon.svg."""
+    if name not in MANIFEST_ICONS:
+        return Response(status=404)
+    response = Response(manifest_icon_png(name), mimetype="image/png")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 def main() -> None:
@@ -846,11 +1024,17 @@ def _create_project_env(repo_root: Path, package: str) -> None:
     )
 
 
-def _start_and_wait(
-    repo_root: Path, name: str, port: int, timeout: float = 10.0
-) -> None:
-    _run_checked(["supervisorctl", "reread"], repo_root, "supervisorctl reread")
-    _run_checked(["supervisorctl", "update"], repo_root, "supervisorctl update")
+def _start_and_wait(name: str, port: int, timeout: float = 10.0) -> None:
+    socket_path = supervisor_socket_path()
+    try:
+        update = update_programs(socket_path)
+    except SupervisorError as e:
+        sys.exit(f"error: supervisord did not pick up the new program: {e}")
+    if update.not_removed:
+        sys.stderr.write(
+            f"warning: supervisord could not stop {', '.join(update.not_removed)}, whose program files are gone,"
+            " so it left them running\n"
+        )
 
     url = f"http://127.0.0.1:{port}/health"
     deadline = time.time() + timeout
@@ -865,12 +1049,14 @@ def _start_and_wait(
             last_err = e
             time.sleep(0.05)
 
-    status_res = subprocess.run(
-        ["supervisorctl", "status", name], cwd=repo_root, capture_output=True, text=True
-    )
+    try:
+        info = process_info(name, socket_path)
+        status = f"{info['statename']} {info['description']}".strip()
+    except SupervisorError as e:
+        status = f"unknown ({e})"
     sys.exit(
         f"error: service {name} failed to become healthy at {url} within {timeout}s (last error: {last_err})\n"
-        f"status: {status_res.stdout.strip()}"
+        f"status: {status}"
     )
 
 
@@ -982,7 +1168,7 @@ def main() -> None:
         _create_project_env(repo_root, package)
 
     if args.start:
-        _start_and_wait(repo_root, args.name, port)
+        _start_and_wait(args.name, port)
 
     start_msg = (
         f"Service `{args.name}` started and healthy on http://127.0.0.1:{port}/.\n"

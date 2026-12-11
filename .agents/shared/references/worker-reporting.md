@@ -50,7 +50,7 @@ At each gate or terminal status:
 
 1. Write the report **body** to a file in your worktree (the body only, no
    frontmatter): the message the user needs to see, addressing the user
-   directly.
+   directly, unless your flow's guide names your lead as its reader.
 
 2. Hand that file to the launcher, which builds the report, delivers it, and
    prints where it landed:
@@ -81,10 +81,10 @@ At each gate or terminal status:
    your chat and you resume; for terminal reports, the lead acts on the report
    and the run ends -- unless its base moved before it could merge you, in
    which case it asks you to catch up and report again (your flow's catch-up
-   section; for a harden pass, `harden-creation.md`'s "Catching up to a moved
-   base"). Only gates and terminal statuses stop your turn: the
-   milestone reports below are non-blocking, and you keep working straight
-   through one.
+   section), or its reply asks for a change before it can apply your work, in
+   which case you make it and report again. Only gates and terminal statuses
+   stop your turn: the milestone reports below are non-blocking, and you keep
+   working straight through one.
 
 The delivery is the ready signal -- it only happens once you are finished
 writing. Do not report a partial.
@@ -99,7 +99,8 @@ type: gate | status
 name: <skill-specific marker>
 ---
 
-<body: the message the user needs to see, addressing the user directly>
+<body: the message the user needs to see, addressing the user directly, or
+the lead where your flow's guide says so>
 ```
 
 `type: gate` means you are stopping for an answer; `type: status` is terminal.
@@ -108,10 +109,22 @@ name: <skill-specific marker>
 
 Whatever `name:` values your worker SKILL.md and operation reference list,
 `question` (`type: gate`) is always available in addition to them: any worker
-may stop mid-flight and ask its lead, on every operation. Use it when the
-answer is not in your task file or the repo. Your lead answers what it can
-itself; a lead that is itself a worker re-raises the question to its own lead
-and forwards the answer back down.
+may stop mid-flight and ask its lead, on every operation. Use it for what you
+cannot go on without and cannot find in your task file or the repo.
+
+A choice between options is rarely that. Pick the option you would recommend
+and carry on. When the user could see the choice in what the work does, shows
+or keeps, or would want it the other way, name it and the alternative on your
+`done` report's `Decisions made:` line, so it can be changed afterwards. A
+choice about how the work is built (code layout, a library, which call fetches
+the data) is not named there. Ask about a choice only when:
+
+- choosing wrong cannot be put back later (data lost, something sent, money
+  spent); or
+- you cannot name an option you would recommend.
+
+Your lead answers what it can itself; a lead that is itself a worker re-raises
+the question to its own lead and forwards the answer back down.
 
 ## Milestone reports (non-blocking)
 
@@ -207,8 +220,8 @@ git merge --no-ff "$RESTORED" -m "Catch up to <the revert commit's short sha>"
 ```
 
 The work reaches the lead again only with the next report of yours it
-merges. A harden pass does this as `harden-creation.md`'s "A reverted
-milestone" says, which adds what its test gate then covers.
+merges. A harden pass does this as its own guide's "A reverted milestone"
+says, which adds what its test gate then covers.
 
 ## Terminal status report bodies
 
@@ -219,11 +232,16 @@ shapes are shared:
 
 ```
 Committed on branch `<branch-name>`. Ready to merge.
+- Decisions made: <none, or each choice the user could see or would want reversed, with the alternative>
 ```
 
 For verify-only flows (no new worker commits), substitute "Verified on branch
 `<branch-name>`. Ready to merge." and optionally add: "No follow-up commits
 needed; the substantive change is already on the branch from the live commit."
+
+`Decisions made:` lists the choices this file's rule for a `question` has you
+name there, so that each can still be changed. A flow whose guide gives
+`done` a body of its own names them in that body too.
 
 ### `name: stuck`
 

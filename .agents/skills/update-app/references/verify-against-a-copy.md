@@ -101,8 +101,10 @@ scratch copy of the directories the table names:
 uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py up \
     --app <name> --worktree <dir>          # prints <name>-preview
 uv run --no-sync workspace-layout open <name>-preview   # puts a window of it in front of the user
+uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilding --app <name>   # as feedback arrives, before you change the worktree
 uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py refresh --app <name>   # after a rebuild, in place
-uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py down --app <name>
+uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilt --app <name>   # the round is ready: the window loads it in place
+uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py down --app <name> --close-windows   # closes its window too
 ```
 
 - **Every `up` and `refresh` syncs the app's venv in the worktree and then
@@ -116,6 +118,15 @@ uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.p
   Otherwise a built-in app's preview boots without the change, and a
   user-built app's fails its `--locked` sync.
 - If the app has a frontend, build it in the worktree too.
+- The preview's window, "Preview · <app>", carries the user's answers under
+  the app: "Looks good, apply it" sends that message to the chat that ran
+  `up`, and "Request changes" brings that chat forward. Run outside a chat, it
+  carries none.
+- **Never close the window between rounds.** `rebuilding` keeps it up with a
+  loading animation in the app's place and "Rebuilding based on your feedback" in
+  place of its answers until `rebuilt`, so the user never sees a half-built
+  round. End each round you start in the same turn: once your chat goes idle,
+  the window says the rebuild stopped.
 - `--with <sibling>` boots a sibling app's preview from the same worktree
   first and points the app's copied registry at it.
 - `--instance-key <key>` names the instance the window opens on, for an app

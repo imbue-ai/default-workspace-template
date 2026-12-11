@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseBrowserClient,
   parseClientArrival,
   WireShapeError,
   isSamePlacement,
@@ -20,6 +21,7 @@ import {
   parseRoster,
   parseWallpaperListings,
   shortcutKey,
+  STANDARD_WINDOW_SETTINGS,
 } from "./records";
 
 const DESKTOP_WIRE = {
@@ -86,9 +88,15 @@ describe("parseDesktop", () => {
 
 describe("parseClientArrival", () => {
   it("reads the arrival with and without a seeded desktop, and refuses the wrong shape", () => {
-    const plain = parseClientArrival({ desktop_id: "home", created_desktop: null, replaced_desktop_name: null });
-    expect(plain).toEqual({ desktop_id: "home", created_desktop: null, replaced_desktop_name: null });
+    const plain = parseClientArrival({
+      client_id: "c1",
+      desktop_id: "home",
+      created_desktop: null,
+      replaced_desktop_name: null,
+    });
+    expect(plain).toEqual({ client_id: "c1", desktop_id: "home", created_desktop: null, replaced_desktop_name: null });
     const seeded = parseClientArrival({
+      client_id: "c1",
       desktop_id: "alice",
       created_desktop: { ...DESKTOP_WIRE, id: "alice", name: "Alice" },
       replaced_desktop_name: "Alice",
@@ -96,9 +104,18 @@ describe("parseClientArrival", () => {
     expect(seeded.created_desktop?.name).toBe("Alice");
     expect(seeded.replaced_desktop_name).toBe("Alice");
     expect(
-      parseClientArrival({ desktop_id: null, created_desktop: null, replaced_desktop_name: null }).desktop_id,
+      parseClientArrival({ client_id: "c1", desktop_id: null, created_desktop: null, replaced_desktop_name: null })
+        .desktop_id,
     ).toBeNull();
     expect(() => parseClientArrival({ desktop_id: 7 })).toThrow(WireShapeError);
+  });
+});
+
+describe("parseBrowserClient", () => {
+  it("reads the client the shell names, and refuses an answer that names none", () => {
+    expect(parseBrowserClient({ client_id: "c1" })).toBe("c1");
+    expect(() => parseBrowserClient({})).toThrow(WireShapeError);
+    expect(() => parseBrowserClient({ client_id: 7 })).toThrow(WireShapeError);
   });
 });
 
@@ -220,6 +237,7 @@ describe("parseAppRecord", () => {
     expect(app.uses_microphone).toBe(false);
     expect(app.system).toBe(false);
     expect(app.pin).toBeNull();
+    expect(app.window).toEqual(STANDARD_WINDOW_SETTINGS);
     const bare = parseAppRecord({ name: "docs", url: "http://127.0.0.1:1", stop_when_no_windows: true });
     expect(bare.stop_when_no_windows).toBe(true);
     expect(bare.default_shortcuts).toEqual([]);
@@ -258,6 +276,42 @@ describe("parseAppRecord", () => {
     expect(() =>
       parseAppRecord({ ...wire, pin: { path: "/", style: "dot", scope: "linked", default_mode: "bar" } }),
     ).toThrow(WireShapeError);
+  });
+
+  it("reads an app's window settings, absent as the standard window's, and refuses one outside the vocabulary", () => {
+    const wire = { name: "checklist", url: "http://127.0.0.1:1" };
+    expect(parseAppRecord(wire).window).toEqual({
+      title_bar: "standard",
+      can_maximize: true,
+      fits_content_height: false,
+      opens_at: "cascade",
+      open_width: null,
+      open_height: null,
+    });
+    const standard = STANDARD_WINDOW_SETTINGS;
+    for (const window of [
+      { ...standard, title_bar: "compact" },
+      { ...standard, can_maximize: false },
+      { ...standard, fits_content_height: true },
+      { ...standard, opens_at: "bottom_left" },
+      { ...standard, open_width: 260 },
+      { ...standard, open_height: 220 },
+    ]) {
+      expect(parseAppRecord({ ...wire, window }).window).toEqual(window);
+    }
+    for (const window of [
+      null,
+      "compact",
+      { ...standard, title_bar: "tall" },
+      { ...standard, can_maximize: "no" },
+      { ...standard, fits_content_height: "yes" },
+      { ...standard, opens_at: "top_right" },
+      { ...standard, open_width: "260" },
+      { ...standard, open_height: true },
+      { title_bar: "compact", can_maximize: true },
+    ]) {
+      expect(() => parseAppRecord({ ...wire, window }), JSON.stringify(window)).toThrow(WireShapeError);
+    }
   });
 
   it("reads several shortcuts and a null rank", () => {

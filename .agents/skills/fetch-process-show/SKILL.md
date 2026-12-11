@@ -1,41 +1,33 @@
 ---
 name: fetch-process-show
-description: "Fetch data from somewhere (an external service, an API, a third-party source, uploaded data) validating auth, process it, and show it to the user -- the \"go get all this stuff, do something to it, and put it in front of me\" task. Use when the ask is to retrieve real data or process real data the user uploaded, transform/summarize/classify it, and surface the result. Start here even when the ask names the surface rather than the data (\"build me a dashboard over this dump\"): this skill hands build-app the confirmed sample."
+description: "Fetch data from somewhere (an external service, an API, a third-party source, uploaded data), process it, and show it to the user -- the \"go get all this stuff, do something to it, and put it in front of me\" task. Use when the ask is to retrieve real data or process real data the user uploaded, transform/summarize/classify it, and surface the result. Comes before build-app even when the ask names the surface rather than the data (\"build me a dashboard over this dump\")."
 metadata:
   author: imbue
-  exempt-checks: size contents
-  exempt-reason: awaiting-restructure
 ---
 
 # Fetch, process, and show data
 
-The data specialization of the interactive-delivery shape. The ask is "go get
-this data, do something to it, and show me." The goal is to put a real result in
-front of the user *fast*, confirm the processing is right against a sample, then
-crystallize the pipeline in the background while you build the surface the user
-interacts with.
+The ask is "go get this data, do something to it, and show me." The goal is a
+real result in front of the user *fast*, and the expensive work in the
+background: the user sees a first version built on the real data, and while
+they look at it a worker starts turning the fetch into a tested, reusable
+pipeline.
 
-**Read `.agents/shared/references/interactive-delivery.md` first.** It carries
-the generic skeleton (the 8 phases) and the cross-cutting principles. This file
-only fills in that skeleton's phases for data work. Where a phase below says
-"(skeleton phase N)", the generic behavior lives in that reference; this file
-adds the data-specific filling.
-
-The non-negotiable data principle on top of the skeleton: **the confirmed sample
-is the single source of truth.** It gates crystallization, seeds the first
-surface, and defines the shape the pipeline must reproduce. Nothing downstream may
-invent a second, different way of producing the data.
+**The fetched sample is the single source of truth.** `sample.json` seeds the
+first surface and defines the shape the pipeline must reproduce, and every
+surface renders it until the pipeline's output replaces it. Nothing downstream
+may invent a second, different way of producing the data.
 
 ## Contents
 
 - Conventions
-- Clarify and scope (skeleton phases 1-3)
-- Validate auth/latchkey first (skeleton phase 4)
-- The sample loop (skeleton phase 5)
-- After confirmation: crystallize (background) and start surfaces (foreground)
-- Deliver surfaces -- one at a time, all from the single source of truth (skeleton phase 8)
+- Clarify and scope
+- Validate auth/latchkey first
+- After the first fetch
+- A result with no web view
+- Start the pipeline worker
+- Deliver surfaces -- one at a time, all from the single source of truth
 - Re-fetch while crystallize is running
-- Background crystallize gates
 
 ## Conventions
 
@@ -44,12 +36,22 @@ Pick a short kebab-case slug `$SLUG` for the task (e.g. `fetch-emails`,
 
 - Runtime path: `data/.tasks/fetch-process-show/$SLUG/`
 - Sample data path: `data/.tasks/fetch-process-show/$SLUG/sample.json`
-- Slug passed to `crystallize-creation` at the end (reused as its `$NAME`)
+- Slug passed to `crystallize-creation` (reused as its `$NAME`)
 
-## Clarify and scope (skeleton phases 1-3)
+## Clarify and scope
 
-Ask only what blocks (phase 1). Then a small research pass (phase 2) and a
-proposed plan (phase 3), with these data specifics:
+Before you start your first progress step, read
+`.agents/shared/references/stopping-for-the-user.md`: it names the only
+reasons to stop before the user has seen a result, and how and when to state
+the defaults you chose in their place. There is no plan to approve. Do a small
+research pass, with these data specifics:
+
+When the data comes from a service datalib supports (Slack, Linear, email,
+GitHub, Notion, chat history and more), first decide with the `datalib`
+skill's "When datalib fits" whether to fetch it through datalib's local copy
+instead of the service's API: a copy that is kept current, searched or shown
+in a page usually belongs there. Its sources sign in through the same
+connections, so the auth check below still comes first.
 
 For external services, load the `connect-external-service` skill first (it routes
 you to the user's connected accounts, a new connection, an MCP server, a key on
@@ -62,34 +64,19 @@ latchkey services list
 latchkey services info <svc>   # REQUIRED for each obviously-involved service
 ```
 
-Running `info` is essential: `list` only names the services latchkey knows; it
-doesn't tell you whether the specific service the user needs is already set up.
-Run `info` on each involved service to see its actual credential state and whether
-you'll need to trigger an auth flow next.
+`list` only names the services latchkey knows; `info` shows a service's actual
+credential state and whether you'll need to trigger an auth flow next.
 
 For a service latchkey does not cover, the skill's routing table names the next
 row to try; 1-2 web/docs searches are enough to tell which is workable. Stop as
-soon as you can propose a plausible plan.
+soon as you know a workable way in.
 
-Show the plan as two sections (phrase the data choices in business terms per the
-skeleton's principles):
+Say how you will reach the data in your one line of assumptions ("I'll read
+these from your Gmail; you'll get a card to approve"). The card, the sign-in or
+the key is the stop, not a description of it. For `latchkey auth set`, give the
+exact command for the user to run.
 
-```
-Auth: <how authentication will work>
-
-Plan:
-1. <step>
-2. <step>
-...
-
-You'll see at the end: <one line on what data you'll show them>
-```
-
-For browser auth, add: "Need to launch the latchkey setup flow -- sign in in the
-pop-up browser." For `latchkey auth set`, include the exact command for the user
-to run. Wait for approval before any further work.
-
-## Validate auth/latchkey first (skeleton phase 4)
+## Validate auth/latchkey first
 
 The risky dependency for data work is **the data source's auth**.
 
@@ -111,139 +98,152 @@ combined operation.
 Keep validation code simple -- inline bash, `uv run --no-sync python -c`, or short scripts
 under `data/.tasks/fetch-process-show/$SLUG/` if substantive.
 
-## The sample loop (skeleton phase 5)
+## After the first fetch
 
-The throwaway creation for data work is a **small real sample** put in front of
-the user in their intended delivery channel. It is a *feedback instrument, not
-the product*: its job is to let the user confirm the process is right *before*
-you build or automate anything. Keep it throwaway -- no production scripts,
-services, tests, or commits yet; producing the sample by hand (you, the agent,
-doing the processing in-context) is completely fine, as long as the *output* is
-real.
+Fetch a small real slice and process it. Keep it throwaway: no production
+scripts, services, tests or commits yet, and doing the processing by hand, in
+context, is fine as long as the *output* is real. Save it to
+`data/.tasks/fetch-process-show/$SLUG/sample.json`, with each record's **raw
+payload and a source reference** beside the processed fields: the first
+surface renders this file, and per the preserve-and-surface principle it
+must be able to show the raw record and link to its source.
 
-**Demonstrate, don't assert.** Every claim about how the data will be processed
-must be visible in the sample. If you say "I'll resolve tracking links" or
-"newsletters become article lists," the sample must *show* a resolved link and an
-extracted article list. A sentence describing what will happen is not a sample.
+What the sample, and so the first surface, must show:
 
-**Cover every shape, not the first N.** The sample must exercise every distinct
-data shape the task involves -- both the kinds the user named (e.g.
-"newsletters, action items, GitHub, events" are four *different* processing
-paths) and structural edge cases (an empty/edge variant, a malformed or
-plain-text-only record, a single-item vs multi-item case). Sample the
-*shape-space*; do not just grab the most recent N records, which silently omits
-whatever didn't happen to appear recently. **A path not shown is a path not
-verified** -- and the newest/most-novel path is usually the riskiest one.
+- **Demonstrate, don't assert.** Every claim about how the data will be
+  processed is visible in it. If you say "newsletters become article lists,"
+  it *shows* an extracted article list.
+- **Cover every shape, not the first N.** It exercises every distinct data
+  shape the task involves: the kinds the user named ("newsletters, action
+  items, GitHub, events" are four processing paths) and structural edge cases
+  (an empty variant, a malformed or plain-text-only record, single-item and
+  multi-item). The most recent N records silently omit whatever did not
+  happen to appear recently. **A path not shown is a path not verified.**
+- **Missing shape: flag it.** A shape the task implies with no real instance
+  available is not skipped: show what your processing would produce for a
+  made-up one, say it is made up, and invite a real example.
 
-**Missing shape -> flag, demonstrate, invite.** If a shape the task implies has
-no real instance available (e.g. the user asked about newsletters but the inbox
-currently has none), do NOT silently skip it. Tell the user that path is
-unverified, show what your processing *would* produce for it based on your
-expectation of the input, and give them the chance to supply a real example. An
-unflagged missing shape propagates -- the crystallized pipeline and every surface
-inherit an untested path and nobody knows to look.
+Then, for a result with a web view, go on by what you doubt about the data:
 
-**Iterate every feedback round.** Each time the user gives feedback, produce an
-*updated sample that visibly applies it* and put it back in front of them. Loop
--- present, feedback, updated sample -- until the user **explicitly confirms** the
-sample looks right across all shapes. Only that confirmation unlocks the next
-phase. If the user rejects the sample outright, go back to the plan and
-re-propose (re-run research only if the new ask needs it).
+- **No specific doubt.** Hand `sample.json` to `build-app`, whose sketch
+  renders it, and start the pipeline worker (below) once that sketch is on
+  the user's screen. Do not paste a sample into the chat, and do not ask the
+  user to confirm the data first.
+- **A doubt about the content** (which records belong, how they are
+  categorized) while the shape is right. The same, and give `build-app` the
+  one question to ask beside the sketch. If the user accepts the sketch
+  without answering, your default stands.
+- **A doubt about the fundamental shape** (you may be fetching the wrong kind
+  of thing). Stop before any sketch: one question in the user's terms when
+  the doubt fits in a sentence, a short inline sample with that question when
+  they have to see records to judge.
 
-Save the raw sample to `data/.tasks/fetch-process-show/$SLUG/sample.json` so the user
-can ask to see it and so it can **seed the first surface**. Include in each
-sampled record its **raw payload and a source reference**, not only the processed
-fields -- the first surface renders this sample, and per the preserve-and-surface
-principle (AGENTS.md) that surface must be able to show the raw record and link
-to its source. If the sample carries only extracted fields, the raw/source
-affordance has nothing to point at. Default presentation is a brief
-natural-language summary; pick a table / inline JSON / structured prose if the
-data or the user's preference makes it clearer.
+A doubt is something you can name. Not being certain is not one.
 
 ### Cost gate for metered batch steps
 
 When the real processing method is a *metered* automated call (an LLM completion,
-a paid API) -- as opposed to you doing it in-context -- measure its cost and
-runtime on the small sample and report an extrapolation to the full set before
-scaling ("classifying 5 items took 12s and cost $0.013 -- extrapolated to 150
-items, ~$0.40 and ~6 min"). Only scale after a thumbs-up. Apply by default to any
-metered batch step, whether it comes up here or later in a surface -- don't
-pre-judge whether it's "long enough" to need this. When the work later
-crystallizes into a pipeline, make sure the worker included this cost/time
-estimate in its Gate 1 outline **and surface that estimate to the user** -- a
-metered pipeline is a spend the user is signing up for, so a crystallize run with
-a metered AI step should generally *not* have an auto-approved Gate 1; escalate
-it for their approval rather than answering the gate yourself.
+a paid API) -- as opposed to you doing it in-context -- follow
+`references/cost-gate.md` before scaling it, here or later in a surface: measure
+cost and runtime on the small sample, report an extrapolation to the full set,
+and scale only after a thumbs-up.
 
-## After confirmation: crystallize (background) and start surfaces (foreground)
+## A result with no web view
 
-**Hard gate (skeleton phase 6): do not begin this until the user has explicitly
-confirmed the sample across every data shape.** Crystallizing or building a
-surface on an unconfirmed process bakes the wrong process into code *and* into a
-background worker that cannot see the corrections the user hasn't made yet.
+A digest, a summary or a list delivered in chat is its own first result.
+Deliver it, in the channel the user asked for (a brief natural-language
+summary by default; a table or structured prose when clearer), with the
+assumptions that shaped it. Do not show a sample and wait for it to be
+confirmed first: feedback on the result changes the result, and you deliver
+it again with the change visibly applied.
 
-Once the user has confirmed, the harden/ratify pass (skeleton phase 7) runs as
-a **`crystallize-creation` worker** (the crystallize operation, creation = a
-script-centric **skill**):
+Process a sample ahead of the full set only when the full set is a spend or a
+long metered run (the cost gate above).
+
+No pipeline worker starts from here. When the result is something the user
+will want again, `crystallize-creation` offers to make it reusable, and its
+worker starts on their yes.
+
+## Start the pipeline worker
+
+The thorough pass (real tests, review gates, polish) runs in the background,
+never in this chat, as a **`crystallize-creation` worker** (the crystallize
+operation, creation = a script-centric **skill**).
+
+**Start it once the first sketch is on the user's screen and you have told
+the user about it, before you end that turn**, so they are reading and
+looking at the sketch while the launch runs, which takes minutes. Words
+written after the launch reach them only when it is over. So write the
+message that presents the sketch, with everything `build-app` step 4 puts in
+it, as the last thing in the progress step that showed it; close that
+progress step, launch in one of its own, and end the turn with one line. Hold
+the worker back only while you can name a doubt about the data's shape, and
+start it once that is settled. When the user has ruled a sketch out, there is
+nothing to show them first: start the worker as soon as the real slice is
+fetched and processed, before you build the app, and say what it is for where
+you tell them you are building.
+
+Say what the worker is for in one line of that message, in the terms of the
+ask ("While you look at this, I'm setting up the part that pulls the live
+stories"). It is how the thing they asked for becomes real, never a feature
+of its own: in your message and in any progress title, no "refresh",
+"pipeline" or "background process", and nothing the user did not ask for.
 
 1. **Kick off `crystallize-creation`** with `type=skill` and
    `source_artifacts_dir: data/.tasks/fetch-process-show/$SLUG/` in the task
    frontmatter, reusing `$SLUG` as its `$NAME`.
 2. **Launch the lead-proxy poll** (through `system/scripts/workspace_bare_scripts/run_in_background.py --waiter`)
    for worker reports, per `crystallize-creation` Step 5 /
-   `.agents/shared/references/lead-proxy.md`.
-   Do this *before* returning to the user. The poll does not block subsequent
-   steps. Without it, Gate 1 / Gate 2 reports never reach the user and the worker
-   deadlocks waiting for approval.
-3. **Begin surfaces.** The first surface renders the *confirmed sample data*
-   directly -- you do not need to wait for the crystallized pipeline to exist,
-   and you must not re-implement the processing a second (cheaper) way to feed
-   it. Either follow up on the interface the user named in their original prompt,
-   or ask how they'd like to interact with the thing.
+   `.agents/shared/references/lead-proxy.md`, *before* you end the turn.
+   Without it the worker's outline is never answered and its pipeline never
+   applied. When the pipeline has a metered step, read
+   `references/cost-gate.md` before you answer the outline.
 
-Crystallization is essential: your work up to this point was potentially ad-hoc,
-with rounds of revisions, and any scripts you created may lack testing and review.
-That's fine -- you now delegate that work to a background agent while you move on
-to building surfaces.
+While the worker runs:
 
-The skill's *flow* responsibility ends here; lead-proxy ownership for the
-dispatched worker continues until that worker reports terminal status.
+- **A reaction that changes what is fetched or how it is processed** goes to
+  the worker as a correction ("Re-fetch while crystallize is running"). Once
+  the pipeline is merged and its worker gone, it is an `update-creation` pass.
+- **A redirect of the basic idea** ends the pass: destroy the worker with its
+  work (`create_worker.py destroy --name crystallize-$SLUG --delete-branches
+  --discard-unmerged`), close its ticket, and put back anything of it you
+  merged (`git revert -m 1 <merge commit>` for each merge of its branch,
+  newest first). Its armed poll then ends with no report, which is not a
+  failure to act on.
+- **A result that arrives while the first sketch is still waiting** is
+  applied like any other.
 
-## Deliver surfaces -- one at a time, all from the single source of truth (skeleton phase 8)
+Lead-proxy ownership of the worker continues until it reports a terminal
+status.
 
-**Single source of truth.** Every surface renders the *confirmed sample data*
-(`sample.json`), and once it lands, the crystallized pipeline's output -- never a
-parallel re-implementation. The first surface is literally `render(sample.json)`:
-it shows exactly what the user approved, leaving *no gap* to fill with a cheaper
-stand-in (heuristics, regex, a stub classifier). When the pipeline is ready, point
-the surface at its output -- but crystallization is exactly when the worker may
-rethink and improve the output schema, so diff the new output against the
-confirmed sample; if the shape changed, update the surface and **re-confirm with
-the user**. If you ever feel the urge to write a second way of producing the data
-to feed a surface, stop -- that divergence is the bug this rule exists to prevent.
+## Deliver surfaces -- one at a time, all from the single source of truth
+
+**Single source of truth.** Every surface renders `sample.json`, and once it
+lands, the crystallized pipeline's output -- never a parallel
+re-implementation (heuristics, regex, a stub classifier). When the pipeline is
+ready, point the surface at its output. Crystallization is when the worker may
+improve the output schema, so diff the new output against the sample; if the
+shape changed, adapt the surface, and the line you tell the user when the pass
+is live says what is different and offers to put it back.
 
 **Surface the raw data and its source from the first version.** Per the
-preserve-and-surface principle (AGENTS.md), the first surface -- not just the
+preserve-and-surface principle, the first surface -- not just the
 crystallized one -- includes a clean, unprompted affordance to view each record's
 raw payload (rendered in its native format -- "view raw email" shows the rendered
-email, not HTML source) and jump to its source (e.g. "open in Gmail"). Build it in
-quietly from the confirmed sample, so the throwaway and crystallized versions
-agree; this depends on the sample carrying the raw payload + source reference.
-**If the surface is a web view, use the `build-app` skill** -- it runs its
-own UI-mock confirmation (the data sample confirms the data *shape*, not the UI
-shape) and covers the same raw-data requirement, including rendering untrusted HTML
-safely. Hand it the confirmed `sample.json` so the mock renders real data.
-A surface rendering the sample is still a mock, however real its routes are:
-`build-app` keeps it inside its labeled mock frame, with a note saying it shows a
-sample and what does not work yet, until you point it at the pipeline's output.
-Only then take the frame down, with `build-app`'s `mock_frame.py down` (its
-step 5).
+email, not HTML source) and jump to its source (e.g. "open in Gmail").
+**If the surface is a web view, use the `build-app` skill**: hand it
+`sample.json` so its sketch renders real data, with the one question when you
+have a content doubt. It covers the same raw-data requirement, including
+rendering untrusted HTML safely. A surface rendering the sample is still a
+sketch, however real its routes are: `build-app` takes the sketch down when
+the real build starts and shows the app again only when it reads the
+pipeline's output (its steps 5 and 6).
 
 Additional surfaces (scheduling, persistence, history, live integration) each get
 their *own* delivery and feedback gate -- even when the user's original prompt
-enumerated several. A single approval on the sample is not blanket approval for
-the rest. Build one, ship it, ask "want me to add scheduling next, or stop
-here?", wait, then build the next.
+enumerated several. An approval of one is not blanket approval for the rest.
+Build one, ship it, ask "want me to add scheduling next, or stop here?", wait,
+then build the next.
 
 ## Re-fetch while crystallize is running
 
@@ -261,12 +261,5 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py reply \
 ```
 
 This keeps the crystallized skill up-to-date with the user's requirements. When
-you review crystallization gates, check that the worker incorporated the newer
-requirements.
-
-## Background crystallize gates
-
-The standard lead-proxy mechanics for `crystallize-creation` apply -- nothing
-special. By default Gate 1 outline-approval is answered by the lead unless the
-worker has a genuine process question, and Gate 2 final-creation escalates to the
-user but is deferred until the user isn't actively working on something else.
+the worker's outline or its finished pipeline reaches you, check that it
+incorporated the newer requirements.

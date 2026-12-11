@@ -6,7 +6,7 @@ folder. SKILL.md has the summary table.
 
 - [Anthropic](#anthropic)
 - [OpenAI](#openai)
-- [Google sign-in](#google-sign-in)
+- [Gemini (Google sign-in)](#gemini-google-sign-in)
 - [Opencode Go, OpenRouter, and keys added through the API key option](#opencode-go-openrouter-and-keys-added-through-the-api-key-option)
 
 ## Anthropic
@@ -33,17 +33,22 @@ folder. SKILL.md has the summary table.
   commands that read files, and `system` only leads the prompt. Default model:
   the account's own (`result.model` is `None`).
 - **API key**: `complete()` calls litellm (default `DEFAULT_OPENAI_API_MODEL`);
-  `run_task()` runs `codex exec` on the key, which reports no cost. Both send
-  the key to the endpoint the account folder's `config.toml` names as
-  `openai_base_url` (codex's own key for it), else to OpenAI.
+  `run_task()` runs `codex exec` on the key, which reports no cost.
 - `run_task()` on either runs `codex exec` in `cwd` with codex's own sandbox
   off (`danger-full-access`).
 
-## Google sign-in
+## Gemini (Google sign-in)
 
-`agy` (the Antigravity CLI) in print mode, with `HOME` set to the account
-folder and its self-updater off. The prompt goes on standard input; agy has no
-system-prompt option, so `system` (or `instructions`) leads the prompt.
+`agy` (the Antigravity CLI) in print mode, with its self-updater off and `HOME`
+set to a new temporary folder that holds only a link to the account's sign-in
+(`.gemini/antigravity-cli/antigravity-oauth-token`). agy writes its token in
+place, so a token refresh reaches the account through the link. The folder is
+deleted when the call ends, however it ends, with everything agy saved under
+it (the conversation, its subagents' conversations, the conversation index, the
+logs). Nothing carries over between calls: agy downloads its browser into its
+home on first use, so a `run_task()` that drives a browser downloads it on
+every call. The prompt goes on standard input; agy has no system-prompt option,
+so `system` (or `instructions`) leads the prompt.
 
 - `complete()` runs from an empty directory with session settings that pin
   agy's Default mode and ask for approval of every command and file edit, which
@@ -60,8 +65,6 @@ system-prompt option, so `system` (or `instructions`) leads the prompt.
   tokens, not dollars. A Workspace sign-in on a Google Cloud project's Pay As
   You Go is billed per token at Cloud API prices instead, which the library
   cannot tell apart.
-- agy keeps each run's conversation and logs under `.gemini/antigravity-cli/`
-  in the account folder, as chats on that account do.
 
 ## Opencode Go, OpenRouter, and keys added through the API key option
 

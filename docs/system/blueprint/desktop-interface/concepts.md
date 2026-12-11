@@ -9,7 +9,7 @@ It supersedes the tabbed-dock vocabulary of the [workspace app model](../workspa
 ## 1. What stays
 
 An **app** is a supervised program with a manifest, a registry row, an icon, and its own origin.
-A **client** is one browser context with a stored id.
+A **client** is one person's view of the workspace in one browser context.
 The **registry**, the **inventory** of apps and whether they run, the **browser-side contract** between the shell and the pages it frames, and the **embedder relay** to the minds chrome all stay, with the contract revised as section 7 of the plan says.
 
 The principles stay: one owner per fact, the shell is generic and names no app, truth is shared while arrangement is scoped, minimal shell state, no two-phase commits.
@@ -70,7 +70,7 @@ The frame is kept through every state, so restore always has somewhere to go, an
 A layout is one client's placements for one desktop, in stacking order, last on top.
 Raising, minimizing, maximizing, snapping, moving, and resizing are per client and never leave the client.
 
-A window that a client has no placement for is minimized with a default cascaded frame.
+A window that a client has no placement for is minimized with a default frame: the pinned frame for a pinned window, where its app says its windows first open (section 2.7) for one whose app says so, else a cascaded frame.
 That one rule makes a window opened from another client, or by an agent, appear in this client's taskbar without moving anything under its pointer, and it is why no seed files are needed.
 
 ### 2.4 Backdrop and wallpaper
@@ -108,6 +108,7 @@ A theme that sets the title in the bar's own run always gets the word.
 The Classic Mac and Windows 2000 themes, whose title bar controls have no room for a word, hide it and leave Share to the window menu.
 "Chat about this app" opens the chat about the app (the one labelled `app_chat` with the app's name, else the one titled "<App display name> Chat", made with both on the default provider when there is none; the chat app's own windows open "Chat Chat") through the chat app's `app-chat` launch path, and lays the two windows out side by side for this client, the chat on the half it was already nearer and on top (section 9.2 of the spec).
 The title bar is the drag handle; double-click toggles maximize; dragging to the left or right edge snaps to that half, and to the top edge maximizes.
+An app's manifest may declare **window settings** (its `[window]` table; contracts section 2), each on its own; the onboarding checklist, a small panel that sits beside the work rather than a window to work in, declares all four. A **compact title bar** (`title_bar = "compact"`) draws the app icon and the title at the left, then the window controls: no window menu, Refresh, or title actions, and, under the standard theme, no rule under the bar and the bar's colour carried on into the page; the window may be smaller than a standard one. A window that **cannot maximize** (`can_maximize = false`) has no maximize control under either bar: a double click on its bar does nothing, a drag to an edge does not snap it, no menu offers to maximize it or make it fullscreen, and an agent's layout op that would is refused. A window that **fits its content's height** (`fits_content_height = true`) takes the height its page says its content needs, its bottom edge kept where it is; a person may still make it taller or shorter, by dragging an edge or picking a size under Move and resize, and it keeps that height until the page's content changes. An app may also say **where and at what size its windows first open** (`opens_at = "bottom_left"`, `open_width`, `open_height`, in pixels), in place of the cascade, for a client that has not placed one yet. Whichever it declares, the window still moves and resizes, and keeps its title bar, which no setting removes.
 A fullscreen window has no title bar: a strip at its top edge shows on hover with Exit fullscreen and, where the Imbue Studio chrome can take the whole app window with the keyboard locked, Immersive (the Screen spec, section 12; mngr's `specs/screen-studio-integration/spec.md`).
 The window menu offers Move and resize, Fullscreen, Immersive (where the chrome can), Open in its own window (where the embedding chrome can pull windows out), Share (for every app that is not internal), Quit the app (which closes every window of it and stops it; `docs/system/specs/stop-when-no-windows.md`), and Close.
 Close removes the window from the desktop for everyone; there is no separate "remove from desktop".
@@ -238,7 +239,7 @@ Recorded here so the spec need not re-argue them.
 12. Agent verbs are window and desktop verbs only; `split` and `move` become `place`.
 13. Every desktop is shared; there is no sharing mode. A visiting user gets a desktop of their own on arrival instead.
 14. A window's URL is followed live by every client, navigated in-app where the page can and by reload otherwise, never echoed back to the client that drove it. The independent scope is the one exception: such a window's path is each client's own, and only an agent's `navigate` moves one client's page.
-15. Every seeded shortcut opens a new window of its app, labelled with the app's name; the app decides what a new window holds (the chat's is its list, never a new chat). The browser's and Getting Started's are the two focus-mode shortcuts, each an app one window is enough of (`docs/system/specs/window-bound-resources.md`, launcher-and-getting-started plan section 3.6).
+15. A seeded shortcut opens a new window of its app, labelled with the app's name; the app decides what a new window holds (the chat's is its list, never a new chat). The browser's, Getting Started's, and the chat's are focus-mode shortcuts, each an app one window is enough of (the chat's raises its pinned list) (`docs/system/specs/window-bound-resources.md`, launcher-and-getting-started plan section 3.6).
 16. A terminal is window-bound: the app collects the resource once a window has shown it and none does any more, told of closes by the shell and sweeping the shell's windows regardless; the shell destroys nothing. The browser was window-bound too until the Screen spec (`docs/system/specs/screen/spec.md`, D3 and D15): it runs on the Screen now, whose stack never stops for emptiness, so no window close collects it.
 17. The fleet holds one browser; closing its last window stops it and keeps its profile, and its next window starts it again. Superseded by the Screen spec (`docs/system/specs/screen/spec.md`, D3 and D15): the browser is a launch path of the Screen, whose stack never stops for emptiness, so closing the last Screen window stops nothing.
 18. An agent that wants a terminal, or the Screen (the browser runs on it), opens a window for it, minimized, and with nobody connected the window is still opened, unplaced.

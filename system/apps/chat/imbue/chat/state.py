@@ -25,6 +25,8 @@ from imbue.chat.authors import AuthorStore
 from imbue.chat.chat_intakes import PendingIntakeStore
 from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_settings import ChatSettingsStore
+from imbue.chat.cloud_connections import ConnectorChoiceStore
+from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
 from imbue.chat.config import Config
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.harnesses.auth_flows import AuthFlowService
@@ -143,6 +145,12 @@ class ChatAppState(MutableModel):
     # the router's bridge the routes reach the chats through (attached by ``create_application``).
     secret_requests: SecretRequestStore
     secret_request_bridge: SecretRequestChatBridge | None = None
+    # The router's bridge the cloud-connection routes reach the chats through (attached by ``create_application``).
+    cloud_connections_bridge: CloudConnectionsChatBridge | None = None
+    connector_choice: ConnectorChoiceStore = Field(
+        default_factory=ConnectorChoiceStore,
+        description="What the user chose when asked whether to use their provider account's cloud connections",
+    )
     mention_handler: MentionHandler | None = Field(
         default=None,
         description="What a room send's mentions do; attached by ``create_application`` beside the routes",
@@ -180,6 +188,8 @@ class ChatAppState(MutableModel):
     # get_or_create_watcher starting it.
     _starting_watchers: dict[int, AgentSessionWatcher] = PrivateAttr(default_factory=dict)
     _latchkey_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    # Lock order: this lock, then the agent manager's lock.
+    _stream_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _reply_draft_publisher: ReplyDraftPublisher | None = PrivateAttr(default=None)
     _is_shut_down: bool = PrivateAttr(default=False)
 
@@ -219,10 +229,8 @@ class ChatAppState(MutableModel):
                 self.post_agents_room_posts(chat_id, agent_id, events)
                 self.agent_manager.report_sign_in_failures(chat_id, events)
                 # Deliver-live-only: session events are persisted in JSONL and recoverable
-                # via the REST /events endpoint, so nothing is buffered for replay. The
-                # fan-out is keyed by chat, so a page's stream follows the chat across a
-                # handoff rather than the agent it happened to open on.
-                self.event_queues.broadcast_batch(str(chat_id), events)
+                # via the REST /events endpoint, so nothing is buffered for replay.
+                self.stream_agent_events(agent_id, events)
                 # Fold the delta into the per-agent activity signals. The tracker is
                 # incremental (seeded with the full backlog below), so it only ever
                 # needs the newly parsed events.
@@ -245,6 +253,7 @@ class ChatAppState(MutableModel):
             watcher.set_watch_observer(self.watch_observer)
             self.agent_manager.register_queue_idle_handler(agent_info.id, watcher.notify_idle)
             self.agent_manager.register_queue_busy_handler(agent_info.id, watcher.notify_busy)
+            self.agent_manager.register_main_session_filter(agent_info.id, watcher.is_main_session_event)
             # A harness that holds the queue on its agent's behalf (antigravity) also needs to
             # DELIVER it, which needs the manager's send path and a liveness check. No-op for
             # every other harness, whose queue its own harness consumes.
@@ -273,6 +282,7 @@ class ChatAppState(MutableModel):
         # Seeding also keeps the indicator from lagging a turn behind on first
         # connect. Done outside the watchers lock to avoid holding it across the
         # agent manager's own lock.
+        is_started = False
         try:
             backlog = watcher.get_all_events()
             # A compaction that finished while no watcher ran (a chat nobody had open) ends here.
@@ -286,13 +296,42 @@ class ChatAppState(MutableModel):
                 self.agent_manager.clear_chat_awaiting(backlog_chat_id)
             self.agent_manager.update_session_events(agent_info.id, backlog)
             watcher.start()
+            is_started = True
         finally:
             with self._watchers_lock:
                 del self._starting_watchers[id(watcher)]
                 is_evicted = self.watchers.get(agent_info.id) is not watcher
-            if is_evicted:
+                # A watcher whose build raised is dropped, so the next call builds it again rather than getting back
+                # one that never started.
+                if not is_started and not is_evicted:
+                    del self.watchers[agent_info.id]
+                    self.agent_manager.unregister_watcher_callbacks(agent_info.id)
+            if is_evicted or not is_started:
                 watcher.stop()
         return watcher
+
+    def stream_agent_events(self, agent_id: str, events: list[dict[str, Any]]) -> None:
+        """Put an agent's events on the streams of the chat whose transcript holds the agent; the successor a switch is
+        still making has its events streamed by the switch's publishing (``stream_switch``), after the switch's marker.
+
+        Keyed by chat, so a page's stream follows the chat across a switch rather than the agent it opened on.
+        """
+        with self._stream_lock:
+            chat_id = self.agent_manager.transcript_chat_of_agent(agent_id)
+            if chat_id is not None:
+                self.event_queues.broadcast_batch(str(chat_id), events)
+
+    def stream_switch(
+        self,
+        chat_id: ChatId,
+        append_successor: Callable[[], object],
+        read_from_switch: Callable[[], list[dict[str, Any]]],
+    ) -> None:
+        """Append a switch's successor to the chat's record, then stream what ``read_from_switch`` reads: with no
+        event of the successor's streamed before the append, nor between it and these."""
+        with self._stream_lock:
+            append_successor()
+            self.event_queues.broadcast_batch(str(chat_id), read_from_switch())
 
     def post_agents_room_posts(self, chat_id: ChatId, agent_id: str, events: list[dict[str, Any]]) -> None:
         """Post every message the workspace agent posts into a room to the tray (the multiplayer spec, section 6.5),
@@ -389,7 +428,8 @@ class ChatAppState(MutableModel):
         self._reply_draft_publisher.start()
 
     def list_watched_agents(self) -> list[tuple[str, str, ReplyDraftReader]]:
-        """``(chat id, agent id, watcher)`` for every running watcher whose chat a user is looking at now.
+        """``(chat id, agent id, watcher)`` for every running watcher whose agent's events a chat a user is looking at
+        now streams (``stream_agent_events``).
 
         Looking at means a page streams the chat and a page reports it shown and focused
         (``AgentManager.chat_watchers``): a chat in a hidden or unfocused window, one the chat root
@@ -410,9 +450,9 @@ class ChatAppState(MutableModel):
             ]
         watched: list[tuple[str, str, ReplyDraftReader]] = []
         for agent_id, watcher in running:
-            chat_id = str(self.agent_manager.chat_id_of_agent(agent_id))
-            if chat_id in watched_chat_ids:
-                watched.append((chat_id, agent_id, watcher))
+            chat_id = self.agent_manager.transcript_chat_of_agent(agent_id)
+            if chat_id is not None and str(chat_id) in watched_chat_ids:
+                watched.append((str(chat_id), agent_id, watcher))
         return watched
 
     def capture_agent_pane(self, agent_id: str) -> str | None:
@@ -505,6 +545,9 @@ class ChatAppState(MutableModel):
             watcher = self.watchers.pop(agent_id, None)
             loader = self.loaders.pop(agent_id, None)
             is_watcher_starting = id(watcher) in self._starting_watchers
+            # Under the lock a watcher build registers under, so this drops the popped watcher's, never a new one's.
+            if watcher is not None:
+                self.agent_manager.unregister_watcher_callbacks(agent_id)
         if watcher is not None:
             logger.debug("Evicting the session watcher for agent {}", agent_id)
             if not is_watcher_starting:

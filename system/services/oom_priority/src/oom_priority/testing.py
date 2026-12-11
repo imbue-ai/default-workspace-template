@@ -2,19 +2,17 @@
 
 The cgroup headroom publisher's policy (``cgroup_meminfo``) and the supervisord program that
 runs it (``bin/publish_cgroup_meminfo.py``) are tested against the same fake cgroup v2 memory
-controller; the supervisord socket reader (``supervisor_rpc``) and the System Monitor app's
-Stop actions against the same stand-in for supervisord's control socket; the agent-pid
-registry and its readers against the same fake ``/proc`` processes.
+controller; the memory command against a stand-in for the owners it reads; the agent-pid registry
+and its readers against the same fake ``/proc`` processes.
 """
 
-import socketserver
-import tempfile
+import json
 import threading
-from collections.abc import Callable, Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import Any
-from xmlrpc.server import SimpleXMLRPCDispatcher, SimpleXMLRPCRequestHandler
+from typing import Any, NamedTuple
 
 
 def write_fake_cgroup(
@@ -65,45 +63,94 @@ def write_fake_process(
         f"Name:\t{comm}\nTgid:\t{tgid if tgid is not None else pid}\nPid:\t{pid}\n"
     )
     (entry / "environ").write_bytes(
-        b"".join(
-            f"{key}={value}\0".encode() for key, value in (environ or {}).items()
-        )
+        b"".join(f"{key}={value}\0".encode() for key, value in (environ or {}).items())
     )
 
 
-class _UnixRequestHandler(SimpleXMLRPCRequestHandler):
-    # The stock handler sets a TCP-only socket option, which a Unix socket refuses.
-    disable_nagle_algorithm = False
+def chat_app_agent(
+    agent_id: str,
+    name: str | None = None,
+    state: str = "WAITING",
+    kind: str = "chat",
+    chat_id: str | None = None,
+    title: str | None = None,
+    is_busy: bool = False,
+    is_archived: bool = False,
+    is_main_chat: bool = False,
+    last_engaged_at: float | None = None,
+) -> dict[str, Any]:
+    """One agent as the chat app's ``GET /api/agents`` lists it (its ``AgentListItem``)."""
+    return {
+        "id": agent_id,
+        "name": name or agent_id,
+        "state": state,
+        "chat_id": chat_id or agent_id,
+        "is_busy": is_busy,
+        "background_tasks": [],
+        "kind": kind,
+        "title": title or name or agent_id,
+        "is_archived": is_archived,
+        "is_main_chat": is_main_chat,
+        "last_engaged_at": last_engaged_at,
+    }
 
 
-class _UnixXMLRPCServer(socketserver.UnixStreamServer, SimpleXMLRPCDispatcher):
-    def __init__(self, path: str) -> None:
-        SimpleXMLRPCDispatcher.__init__(self, allow_none=True)
-        socketserver.UnixStreamServer.__init__(self, path, _UnixRequestHandler)
-        self.logRequests = False
+def screen_state(
+    controller: str = "nobody", agent_name: str | None = None
+) -> dict[str, Any]:
+    """The Screen service's ``GET /api/state``, as far as its control lease goes."""
+    return {
+        "lifecycle": "running",
+        "control": {
+            "controller": controller,
+            "agent_name": agent_name,
+            "agent_id": None if agent_name is None else f"agent-{agent_name}",
+        },
+    }
+
+
+class FakeOwnerRoutes(NamedTuple):
+    """The stand-in's base URL, and the documents it answers GETs with, by path, which a test may change between
+    requests."""
+
+    url: str
+    documents: dict[str, Any]
 
 
 @contextmanager
-def fake_supervisord(**methods: Callable[..., Any]) -> Generator[Path, None, None]:
-    """A stand-in for supervisord's control socket that answers the given XML-RPC methods, served on a
-    thread for the duration of the block; yields the socket's path.
+def fake_owner_routes(
+    documents: Mapping[str, Any] | None = None,
+) -> Generator[FakeOwnerRoutes, None, None]:
+    """A stand-in for the chat app, the shell and the Screen service, served on a thread for the duration of
+    the block: it answers a GET with the JSON ``documents`` holds for its path (query included), else 404."""
+    served = dict(documents or {})
 
-    Each keyword names a method of the ``supervisor`` namespace (``stopProcess=...`` answers
-    ``supervisor.stopProcess``). The socket sits in a short directory under ``/tmp``, since a Unix
-    socket path cannot be long; a sibling path there (``sock.with_name(...)``) is a socket nobody serves.
-    """
-    with tempfile.TemporaryDirectory(dir="/tmp") as short_dir:
-        sock = Path(short_dir) / "s.sock"
-        server = _UnixXMLRPCServer(str(sock))
-        for name, method in methods.items():
-            server.register_function(method, f"supervisor.{name}")
-        serving = threading.Thread(
-            target=server.serve_forever, kwargs={"poll_interval": 0.05}
-        )
-        serving.start()
-        try:
-            yield sock
-        finally:
-            server.shutdown()
-            serving.join(timeout=5)
-            server.server_close()
+    class _Handler(BaseHTTPRequestHandler):
+        def _answer(self, status: int, body: Any) -> None:
+            payload = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self) -> None:
+            if self.path in served:
+                self._answer(200, served[self.path])
+            else:
+                self._answer(404, {"detail": "not found"})
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), _Handler)
+    serving = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}
+    )
+    serving.start()
+    try:
+        yield FakeOwnerRoutes(f"http://127.0.0.1:{server.server_port}", served)
+    finally:
+        server.shutdown()
+        serving.join(timeout=5)
+        server.server_close()
