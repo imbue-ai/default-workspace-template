@@ -175,9 +175,8 @@ the one workspace lock and its package installs into the root venv:
   The backend builds the package named for the project, and `module-root = ""`
   is what makes it look beside `pyproject.toml` (its default is `src/`). uv
   builds such a project itself, in milliseconds; any other backend costs every
-  new checkout (a worker's worktree, an update) a build process per project. A
-  skill built earlier with hatchling
-  (`[tool.hatch.build.targets.wheel] packages`) stays valid.
+  new checkout (a worker's worktree, an update) a build process per project,
+  so the checks refuse one.
   Never leave a `python/` dir without its `pyproject.toml`: uv refuses a
   member directory without one, and that breaks every `uv` command in the
   workspace. A skill whose `scripts/` holds only shell scripts needs no
