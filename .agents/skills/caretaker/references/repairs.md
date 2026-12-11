@@ -80,8 +80,12 @@ they do:
 Otherwise find the cause and fix what is the workspace's own:
 
 - `update:schedule`, `LEASE_HELD`: an `updating workspace` lease held the
-  update back. Deal with the lease as a stale one (`references/tickets.md`):
-  close it when its holder is not in a turn.
+  update back. The dispatcher counts it only while its holder is still there,
+  and an update pass holds it across turns, so close it only as
+  `references/tickets.md` says for that lease: when its holder is `GONE` or
+  `ARCHIVED`. A holder still there is an update of its own in flight: leave
+  the lease, record the problem `failed`, and say in the summary which chat
+  is updating the workspace.
 - `update:schedule`, `NOT_STARTED` or `WINDOW_CLOSED`, or `update:dispatcher`,
   `NO_CRON_LINE`: the dispatcher did not run, or stopped running before the
   window closed. A missing line is written back by
