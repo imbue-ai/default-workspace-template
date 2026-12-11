@@ -72,9 +72,9 @@ the sketch in the same turn.
 
 ## A redirect of the basic idea
 
-When most of the contract is thrown away (a different kind of app, a
-different main screen), write the new contract to a file and replace the
-worker:
+When most of the contract is thrown away but the app is still the one its
+name says (a different main screen, another way of doing the same job), write
+the new contract to a file and replace the worker:
 
 ```bash
 APP_BUILD relaunch --app <name> --contract <new-contract-file>
@@ -84,6 +84,9 @@ The old worker is destroyed and its branch kept: the new worker's task names
 it as work to draw on. Draw the new sketch meanwhile. Anything smaller is an
 `amend`. The old worker's armed wait ends later with no report, which is not a
 failure to act on.
+
+When the user wants another app altogether, one the name no longer fits, it
+is "A dropped idea", below, followed by a new build from the skill's step 1.
 
 ## The worker's reports
 
