@@ -8,6 +8,7 @@ record the outcome before the next one. The `weekly_note` entries come last.
 
 - Recording an outcome
 - A routine that needs attention
+- An update that did not go through
 - A service in a bad state
 - A nearly full disk
 - The weekly note
@@ -52,6 +53,64 @@ see whether it fails again.
 When the cause is something only the user can do (an expired or missing
 connection, a sign-in, a choice the routine is waiting on), it is `failed`:
 say plainly in the summary what they need to do.
+
+## An update that did not go through
+
+Kind `UPDATE`. The check waited for the night's update before it woke you, so
+none is running beside you unless the briefing's `update` says one still is.
+Read what the update left before you change anything: the files under
+`data/.state/update-apply/` (`run.json` for the run and its verdict,
+`schedule.json` for the armed update and why its window passed,
+`last-start.json` for a start's outcome and detail, `dispatcher.log` for what
+the dispatcher did each minute), and the update's own chat when the problem
+names one. Never edit those files and never run the update yourself in this
+chat: the update keeps its own record, which Imbue Studio reads.
+
+When the cause is the user's to deal with, record the problem `failed` and say
+in the summary what they need to do, and that updates cannot go ahead until
+they do:
+
+- `update:run`, `WAITING` or `NEEDS_DECISION`: the update is waiting for the
+  user's answer in its own chat. Say what it is asking, from its hold detail
+  or the verdict's.
+- `update:schedule`, `NEEDS_SIGN_IN`: no AI account is signed in.
+
+Otherwise find the cause and fix what is the workspace's own:
+
+- `update:schedule`, `LEASE_HELD`: an `updating workspace` lease held the
+  update back. Deal with the lease as a stale one (`references/tickets.md`):
+  close it when its holder is not in a turn.
+- `update:schedule`, `NOT_STARTED`, or `update:dispatcher`, `NO_CRON_LINE`:
+  the dispatcher did not run. A missing line is written back by
+  `python3 system/scripts/install_update_dispatcher_cron.py /etc/cron.d` from
+  the workspace root; a cron daemon that is not running is restarted as a
+  service is.
+- `update:start` (`CREATE_FAILED`, `CHAT_APP_UNREACHABLE`), `update:schedule`
+  (`DISPATCH_FAILED`), `update:run` (`STALLED`): the update's chat was never
+  made or went away. The detail says why; a chat app that is down is repaired
+  as a service is.
+- `update:run`, `STUCK`, `REFUSED` or `NEEDS_RECREATION`: the run ended
+  without updating. Read its verdict detail and its chat for the cause.
+- `update:channel`: the workspace has not read which version is current for a
+  day. A fault in the address or the network setup is built-in: escalate it.
+- `update:run`, `STILL_RUNNING`: leave the update alone; it is the update's
+  own work. Record it `failed` and say how long it has been going.
+
+Once the cause is fixed, start the update again, the way the user's update
+button does:
+
+```bash
+uv run --no-sync caretaker start-update
+```
+
+It starts it only in a workspace that updates itself or has an update
+scheduled, and exits 0 once the update's chat is made. Start one after a run
+that ended `STUCK`, `REFUSED` or `NEEDS_RECREATION` only when you found and
+fixed a cause you can name; without one, starting it again would fail the
+same way. An update you start is the update's own from then on: record the
+problem `resolved`, do not wait for it, and start no harden pass beside it
+(`caretaker next-pass` refuses while it runs). Say in the summary what was
+wrong and that the update is under way.
 
 ## A service in a bad state
 

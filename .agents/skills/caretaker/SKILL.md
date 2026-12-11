@@ -144,8 +144,12 @@ uv run --no-sync caretaker next-pass
 ```
 
 It prints the pass to start now, or why none may start: oldest unhardened work
-first, never two at once, never outside quiet hours, never a pass that failed
-and whose creations have not changed. Run it again after every pass ends, and
+first, never two at once, never outside quiet hours, never beside the
+workspace's update, never a pass that failed and whose creations have not
+changed. On a night the check waited for an update, the briefing's
+`update.harden_until` is when quiet hours end tonight instead: the update took
+that much of them, and passes may start until then. That is no news for the
+user. Run it again after every pass ends, and
 go to Step 6 when it prints no pass. A pass that is already running is
 finished however late it gets.
 
