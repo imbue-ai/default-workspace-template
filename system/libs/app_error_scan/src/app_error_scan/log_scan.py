@@ -22,11 +22,10 @@ from app_error_scan.data_types import (
 )
 from app_error_scan.errors import SurveyPartError
 
-# Hard errors and soft failures, both in any case: a homemade script prints "error: ..." as often as a logging
-# library prints "ERROR". "error", "critical" and "fatal" match as whole words, so "errors=0" and "error_rate"
-# do not; "Exception" matches inside a class name such as "RuntimeException". A soft failure is a step that
-# reports failing in prose, exits 0 and carries on (a pipeline keeping its last good copy looks exactly like
-# "nothing changed"). Both patterns are plain POSIX extended syntax, so ``grep -niE`` lists the same lines.
+# Hard errors and soft failures, both in any case. "error", "critical" and "fatal" match as whole words, so
+# "errors=0" and "error_rate" do not; "Exception" matches inside a name such as "RuntimeException". A soft
+# failure is a step that reports failing in prose, exits 0 and carries on (a pipeline keeping its last good
+# copy looks exactly like "nothing changed"). Both patterns must stay valid for ``grep -niE``.
 ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"traceback|exception|\b(error|critical|fatal)\b", re.IGNORECASE
 )
