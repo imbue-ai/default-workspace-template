@@ -413,6 +413,18 @@ describe("discovering what the workspace's worker holds", () => {
     expect(channel.posted).toEqual([{ type: "speech-model-loaded", engineId: ENGINE_ID }]);
   });
 
+  it("answers another page's question while its own load is on its way, so the asking page hears it finish", async () => {
+    const { models, port, channel } = harness();
+    await discoverUnanswered(models);
+    const requested = models.request(OPTIONS);
+    await settled();
+    channel.posted.length = 0;
+    channel.hear({ type: "speech-model-query", engineId: ENGINE_ID });
+    expect(channel.posted).toEqual([{ type: "speech-model-requested", engineId: ENGINE_ID }]);
+    port().say(READY);
+    await requested;
+  });
+
   it("connects to nothing for a model it never asked after, or for anything else said on the channel", async () => {
     const { models, ports, channel } = harness();
     await discoverUnanswered(models);

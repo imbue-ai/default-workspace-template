@@ -206,12 +206,17 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       const { type, engineId } = data as { type?: unknown; engineId?: unknown };
       if (typeof engineId !== "string") return;
       switch (type) {
-        case "speech-model-query":
+        case "speech-model-query": {
           // A page cannot tell the model is loaded from its own device, where the store may have kept nothing.
-          if (queryClient.getQueryData(loadQueryKey({ engineId })) !== undefined) {
+          const key = loadQueryKey({ engineId });
+          if (queryClient.getQueryData(key) !== undefined) {
             channel?.postMessage({ type: "speech-model-loaded", engineId });
+          } else if (queryClient.isFetching({ queryKey: key, exact: true }) > 0) {
+            // A load this page asked for is still on its way: connected, the asking page hears the worker finish it.
+            channel?.postMessage({ type: "speech-model-requested", engineId });
           }
           break;
+        }
         case "speech-model-requested":
         case "speech-model-loaded": {
           // The worker is loading or holds a model: connected, this page hears it from the worker.
