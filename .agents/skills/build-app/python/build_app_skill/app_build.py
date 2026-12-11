@@ -413,6 +413,20 @@ def _branch_exists(runner: Runner, branch: str, repo_root: Path) -> bool:
     return code == 0
 
 
+def _may_have_a_worker(
+    app_name: str, repo_root: Path, generation: int, runner: Runner
+) -> bool:
+    """Whether an agent of that generation's worker may exist with nothing recorded of it: its launch was
+    tried (one that fails partway leaves its agent behind, stopped), or its branch is there."""
+    name = worker_name(app_name, generation)
+    was_launched = (
+        repo_root / launch_log_path(name, _task_file(app_name, generation))
+    ).is_file()
+    return was_launched or _branch_exists(
+        runner, worker_branch(app_name, generation), repo_root
+    )
+
+
 def _app_paths(app_name: str) -> list[str]:
     """What the scaffold writes for an app: its directory, its record and its generated program."""
     return [
@@ -860,13 +874,15 @@ def relaunch(
     else:
         old_branch = worker_branch(app_name, record.generation)
         has_branch = _branch_exists(runner, old_branch, repo_root)
-        if record.worker_agent_id is not None or has_branch:
+        if record.worker_agent_id is not None or _may_have_a_worker(
+            app_name, repo_root, record.generation, runner
+        ):
             code = runner.destroy_worker(
                 worker_name(app_name, record.generation),
                 delete_branches=False,
                 discard_unmerged=False,
             )
-            # A launch that failed may have left no agent behind, only its branch.
+            # A launch that failed may have left no agent behind.
             if code != 0 and record.worker_agent_id is not None:
                 return code
         record = record._replace(
@@ -924,14 +940,15 @@ def take_over(app_name: str, repo_root: Path, *, runner: Runner) -> int:
         return _refuse(
             f"{app_name} has changes that are not committed; commit them first."
         )
-    branch = worker_branch(app_name, record.generation)
-    if record.worker_agent_id is not None or _branch_exists(runner, branch, repo_root):
+    if record.worker_agent_id is not None or _may_have_a_worker(
+        app_name, repo_root, record.generation, runner
+    ):
         code = runner.destroy_worker(
             worker_name(app_name, record.generation),
             delete_branches=False,
             discard_unmerged=False,
         )
-        # A launch that failed may have left no agent behind, only its branch.
+        # A launch that failed may have left no agent behind.
         if code != 0 and record.worker_agent_id is not None:
             return code
     update_record(
@@ -961,13 +978,14 @@ def _remove_worker_and_branches(
     """Remove the build's worker and every branch the build made; the first failure's exit code, after
     everything was attempted. ``discard`` drops work nothing else holds."""
     worst = 0
-    current_branch = worker_branch(app_name, generation)
-    if has_worker or _branch_exists(runner, current_branch, repo_root):
-        worst = runner.destroy_worker(
+    if has_worker or _may_have_a_worker(app_name, repo_root, generation, runner):
+        code = runner.destroy_worker(
             worker_name(app_name, generation),
             delete_branches=True,
             discard_unmerged=discard,
         )
+        # A launch that failed may have left no agent behind.
+        worst = code if has_worker else 0
     # Earlier workers were destroyed with their branches kept, as references.
     for earlier in range(1, generation + 1):
         branch = worker_branch(app_name, earlier)

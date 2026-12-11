@@ -102,6 +102,8 @@ class _BuildRunner(app_build.Runner):
         return self._called([_ARM_WAIT, app_name])
 
     def launch_worker(self, name: str, task_file: Path) -> int:
+        # The real launch keeps a log whether or not it succeeds.
+        (self.repo / app_build.launch_log_path(name, task_file)).write_text("")
         return self._called(
             [_CREATE_WORKER, "launch", "--name", name, "--task-file", str(task_file)]
         )
@@ -208,10 +210,9 @@ class _BuildRunner(app_build.Runner):
                 consumed / f"{len(list(consumed.iterdir())):04d}-{kind}-{report}.md"
             ).write_text(f"{report}\n")
         elif _CREATE_WORKER in argv and "destroy" in argv:
-            if "--delete-branches" in argv:
-                _git(
-                    self.repo, "branch", "-D", f"mngr/{argv[argv.index('--name') + 1]}"
-                )
+            branch = f"mngr/{argv[argv.index('--name') + 1]}"
+            if "--delete-branches" in argv and branch in _branches(self.repo):
+                _git(self.repo, "branch", "-D", branch)
 
     def commands(self, *words: str) -> list[list[str]]:
         """The recorded commands containing every one of ``words``."""
@@ -846,8 +847,9 @@ def test_a_build_whose_worker_never_launched_can_be_taken_over_and_go_real(
     assert app_build.wait(_APP, repo, runner=runner) == 2
     runner.calls.clear()
 
+    # A launch that fails partway leaves its agent behind, so the worker is destroyed all the same.
     assert app_build.take_over(_APP, repo, runner=runner) == 0
-    assert runner.commands(_CREATE_WORKER, "destroy") == []
+    assert len(runner.commands(_CREATE_WORKER, "destroy")) == 1
     _lead_commits(repo, _RUNNER_PY, "ROUTES = ['/api/items']\n")
 
     assert app_build.go_real(_APP, repo, runner=runner) == 0
