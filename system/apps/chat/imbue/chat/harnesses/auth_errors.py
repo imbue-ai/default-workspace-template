@@ -57,7 +57,8 @@ _SOURCES: Final[tuple[str, ...]] = (
     # family. Neither is an authentication failure in the HTTP sense -- Anthropic reports
     # exhausted third-party usage as a 400 `invalid_request_error` -- but the only way forward
     # for both is different credentials, which is exactly what the subtext offers. A plan's
-    # usage limit is not here: it lifts on its own, so it is `error_patterns`' usage-limit kind.
+    # usage limit is not here: signing in again would not lift it, so it is `error_patterns`'
+    # usage-limit kind.
     r"credit balance is too low",
     r"exceeded your current quota",
     # LiteLLM proxy rejections. The Imbue sign-in mode routes claude through a proxy with a
