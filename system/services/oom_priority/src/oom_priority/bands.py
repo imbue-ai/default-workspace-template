@@ -133,6 +133,13 @@ CHAT_STAGES: Final[dict[str, ChatStage]] = {
     "aged": ChatStage(idle_seconds=8 * _HOUR, adj=1000, freshness=0.0),
 }
 
+# A recurring chat while it is idle. The workspace's own programs start a
+# recurring chat, never a user directly, so an open or visible window or a recent
+# message is no sign that anyone is waiting on it: while it is idle it is shed
+# first, earning no protection from any of them, and ties with an ordinary chat
+# that has aged.
+IDLE_RECURRING_CHAT: Final[int] = 1000
+
 # How much each engagement signal protects a *fresh* chat, subtracted from the
 # band idle time has carried it to. The recency bonus starts at its max for the
 # most recently messaged chat and decays by one step per rank.
@@ -377,6 +384,7 @@ def chat_agent_oom_score_adj(
     recency_rank: int | None,
     idle_seconds: float | None,
     is_mid_turn: bool,
+    is_idle_recurring: bool = False,
     stages: Mapping[str, ChatStage] = CHAT_STAGES,
 ) -> int:
     """Map a chat agent's live activity to its ``oom_score_adj``.
@@ -403,7 +411,12 @@ def chat_agent_oom_score_adj(
 
     The result is clamped between ``CHAT_ENGAGEMENT.floor`` and the last stage's
     band.
+
+    An idle recurring chat (``is_idle_recurring``) scores ``IDLE_RECURRING_CHAT``
+    whatever the other signals say; any other chat is scored as above.
     """
+    if is_idle_recurring:
+        return IDLE_RECURRING_CHAT
     engagement_bonus = 0
     if is_open:
         engagement_bonus += CHAT_ENGAGEMENT.open_bonus

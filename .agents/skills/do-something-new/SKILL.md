@@ -38,15 +38,15 @@ Pick the flow that fits the ask:
   web work.
 
 - **A hybrid: a web view over fetched data** -- `fetch-process-show` fetches
-  the data and hands `build-app` the real slice for its sketch. Begin with
-  `fetch-process-show`.
+  the data and hands `build-app` the real slice for its sketch and the staged
+  fetch scripts for its worker. Begin with `fetch-process-show`.
 
 - **Neither cleanly applies** -- the task is genuinely net-new and not a data
   fetch or a web view. Run the same loop yourself, in this order:
-  1. Before you ask the user anything, read
+  1. Before you start your first progress step, read
      `.agents/shared/references/stopping-for-the-user.md`: it names the only
-     reasons to stop before they have seen a result, and how to state the
-     defaults you chose in their place.
+     reasons to stop before the user has seen a result, and how and when to
+     state the defaults you chose in their place.
   2. A fast feasibility pass: a few minutes, enough to know the task is
      possible.
   3. Say the approach and your assumptions in a line, and carry on. There is
@@ -57,10 +57,11 @@ Pick the flow that fits the ask:
      turn. A hand-built page goes up as a window, as
      `.agents/shared/references/apps/mock-frame.md` ("A hand-built page")
      gives. Before you act on their reaction, read
-     `.agents/shared/references/after-a-sketch.md`: the first version
-     waits, and after their first reaction you build the real thing unless
-     the reaction is one of its three exceptions. Build nothing
-     production-grade before that first reaction. Your own check ends at "it
+     `.agents/shared/references/after-a-sketch.md` ("Nothing behind it"):
+     the first version waits, a yes builds the real thing, a small change on
+     its own gets the question whether to build for real or keep sketching,
+     and a big change gets another version. Build nothing production-grade
+     before that first reaction. Your own check ends at "it
      came up", before they see it: once it is in front of them, do not drive
      it yourself.
   6. Once they say the real thing is right, harden it (tests, review gates),

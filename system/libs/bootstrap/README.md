@@ -22,8 +22,8 @@ service.
    `data/.state/workspace_main_branch_initialized`), commits the rsynced workspace
    onto a clean `main` branch. It creates no chat: the chat app creates chats on
    demand. The same first boot writes `data/.state/system_interface/offer_tour`,
-   which tells the system interface the workspace is new, so its show-around tour
-   may start by itself; a workspace that already existed never gets it. It also
+   which tells the system interface the workspace is new, so its onboarding
+   checklist may come up by itself; a workspace that already existed never gets it. It also
    writes `data/.state/chat/owes_welcome_chat`, which tells the chat app to open
    the workspace's welcome chat once it is running.
 3. **Initial data** - on every boot, once the workspace's Python packages are

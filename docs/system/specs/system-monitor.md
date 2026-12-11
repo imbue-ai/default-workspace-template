@@ -273,7 +273,7 @@ Every item a chat, a chat's code helpers or one of the user's apps owns ends in 
 
 - `chat`: `POST /api/chats/<id>/stop` on the chat app (its URL from the app registry), the reversible `mngr stop` the chat's own Stop runs; the chat app's refusal (converging, unknown) is relayed with its status.
 - `code-helpers`: `SIGTERM` to every process of the code helpers (the language servers) the chat's agent started, found by a fresh walk of `/proc` through the same owner walk as the breakdown (`oom_priority.processes.place`); 404 when it has none.
-- `app`: supervisord's `stopProcess` over its socket (`supervisor_rpc.stop_program`), only for a program the registry lists in the user band; anything else is 403. The shell starts the app again when a window opens it.
+- `app`: supervisord's `stopProcess` over its socket (`supervisord_client.rpc.stop_program`), only for a program the registry lists in the user band; anything else is 403. The shell starts the app again when a window opens it.
 
 The workspace's own programs carry no target: nothing on the page can stop the chat app, the desktop, or a service.
 
