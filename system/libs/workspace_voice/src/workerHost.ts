@@ -161,13 +161,13 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
       case "detector-score": {
         const job = async (): Promise<void> => {
           const state = detectors.get(message.detectorId);
-          const model = detectorModel === null ? null : await detectorModel;
+          const model = detectorModel;
           if (state === undefined || model === null) {
             port.postMessage({ type: "detector-error", id: message.id, message: "The voice detector is not open" });
             return;
           }
           try {
-            const speechProbability = await model.score(state, new Float32Array(message.frame));
+            const speechProbability = await (await model).score(state, new Float32Array(message.frame));
             port.postMessage({ type: "detector-result", id: message.id, speechProbability });
           } catch (error) {
             port.postMessage({ type: "detector-error", id: message.id, message: describeError(error) });
