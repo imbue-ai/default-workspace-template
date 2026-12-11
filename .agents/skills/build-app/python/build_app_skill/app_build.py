@@ -54,7 +54,7 @@ Run from the repo root via ``uv run --no-sync``:
     uv run --no-sync $APP_BUILD amend --app <name> -m "<the change>"
     uv run --no-sync $APP_BUILD relaunch --app <name> [--contract <file>]
     uv run --no-sync $APP_BUILD side --app <name> [--with-worker | --checked]
-    uv run --no-sync $APP_BUILD go-real --app <name> [--marker "<text the real page shows>"]
+    uv run --no-sync $APP_BUILD go-real --app <name> [--marker "<text in the served page>"]
     uv run --no-sync $APP_BUILD stop --app <name>
     python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Build the real app" \\
         --waiter -- uv run --no-sync $APP_BUILD wait --app <name>
@@ -855,7 +855,9 @@ def go_real(
     if code != 0:
         sys.stderr.write(
             f"app build: the real {app_name} is merged but did not come up (see above); "
-            "the sketch's window still says it is being finalized. Fix it in "
+            "the sketch's window still says it is being finalized. If only the marker "
+            "was not found, and it is text a script draws after the page loads, run "
+            "`go-real` again with text the served page holds. Otherwise fix it in "
             f"{side_checkout_path(app_name)} and commit there, check it again, run "
             "`side --checked`, then run `go-real` again.\n"
         )
@@ -959,7 +961,7 @@ def build_parser() -> argparse.ArgumentParser:
     go_real_parser.add_argument(
         "--marker",
         default=None,
-        help="Text the real app's page shows, checked once it has restarted.",
+        help="Text in the real app's page as it is served (not drawn later by a script), checked once it has restarted.",
     )
 
     stop_parser = subparsers.add_parser(

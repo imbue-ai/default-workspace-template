@@ -214,7 +214,7 @@ answering the user:
 - **Not held**: swap the real app in, whether or not the user said yes.
 
   ```bash
-  APP_BUILD go-real --app <name> --marker "<text the real page shows>"
+  APP_BUILD go-real --app <name> --marker "<text in the served page>"
   ```
 
 - **Held**: an app that would act on the user's real accounts (send, post,
