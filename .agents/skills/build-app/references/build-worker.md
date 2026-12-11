@@ -94,7 +94,7 @@ contract describes, and declare a milestone named `spend-estimate` with that
 estimate, without stopping. Say in it what the step draws on: an API key's
 account, or with no key the plan's credit for programmatic use (the
 `use-ai-integration` skill gives how to tell), where a dollar figure is credit
-used and no charge. Never run the full set: what it writes in your
+used. Never run the full set: what it writes in your
 checkout never reaches the app. Your lead runs it with your fetch command once
 the user agrees and the real app is live.
 

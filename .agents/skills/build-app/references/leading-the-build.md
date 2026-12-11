@@ -99,14 +99,13 @@ is "A dropped idea", below, followed by a new build from the skill's step 1.
 - **`spend-estimate`** (a milestone): the real processing is metered, and the
   worker measured it on the sample. Merge nothing. Ask the user at once, as
   one question with the estimate for the use they asked for, even while they
-  are looking at the sketch. Say what it draws on as the estimate does: money
-  on an API key, or with no key the plan's credit, which is no charge. Ask
+  are looking at the sketch. Say what it draws on as the estimate does: an API
+  key's account, or with no key the plan's credit for programmatic use. Ask
   once, and do not repeat the question while it waits. Until they answer, the
-  app is held. On their yes,
-  run the full set yourself once the real app is live, with the fetch command
-  the worker's `done` report names, from this checkout: the worker's own
-  checkout holds none of the app's data. On a no, `amend` the contract to what
-  they chose.
+  app is held. On their yes, run the full set yourself once the real app is
+  live, with the fetch command the worker's `done` report names, from this
+  checkout: the worker's own checkout holds none of the app's data. On a no,
+  `amend` the contract to what they chose.
 - **`question`** (a gate): the worker cannot go on. Answer it from the chat,
   the contract or the repo, and ask the user only when they do not settle it.
 - **`done`**: "Joining the build", below.
