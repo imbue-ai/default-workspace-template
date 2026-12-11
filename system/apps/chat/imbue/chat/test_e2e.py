@@ -3348,6 +3348,7 @@ _LANES_OUTSIDE_THE_SCROLL_BOX_SCRIPT = """
   return {
     count: lanes.length,
     scrolls: body.scrollHeight > body.clientHeight,
+    blank_below: Math.round(box.bottom - Math.max(...lanes.map((lane) => lane.getBoundingClientRect().bottom))),
     outside: lanes
       .filter((lane) => lane.getBoundingClientRect().bottom > box.bottom || lane.getBoundingClientRect().top < box.top)
       .map((lane) => lane.dataset.e2e),
@@ -3361,7 +3362,8 @@ def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_sta
     tmp_path: Path, page: Page
 ) -> None:
     """Add another AI lays its lanes out as the page's tiles, so on a short laptop window every lane, the last
-    (API key) included, is in view as the dialog opens, with nothing to scroll; a tile drills into its sign-in."""
+    (API key) included, is in view as the dialog opens, with nothing to scroll, and on a tall one the dialog ends
+    under its tiles; a tile drills into its sign-in."""
     page.set_viewport_size({"width": 1280, "height": 640})
     with _running_e2e_server(tmp_path) as server:
         _open_first_run_provider_page(page, server)
@@ -3373,7 +3375,12 @@ def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_sta
 
         fit = chooser.evaluate(_LANES_OUTSIDE_THE_SCROLL_BOX_SCRIPT)
         assert fit["count"] >= 6
-        assert fit == {"count": fit["count"], "scrolls": False, "outside": []}
+        assert (fit["scrolls"], fit["outside"]) == (False, [])
+
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+        # Only the body's own bottom padding (12px) is left under the last row of tiles.
+        assert chooser.evaluate(_LANES_OUTSIDE_THE_SCROLL_BOX_SCRIPT)["blank_below"] <= 12
 
         api_key.click()
 

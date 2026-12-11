@@ -6,7 +6,7 @@
  * `components/Button`, text fields from `components/Input`, the panel frame from
  * `components/Modal`, the key picker from `components/menu`, colour from the
  * semantic utility layer and size from the `type-*` roles. What remains below is
- * the residue: the four panel sizes, the row shapes the flow lists things in, and
+ * the residue: the panel sizes, the row shapes the flow lists things in, and
  * the verdict screen.
  *
  * A note for anyone extending this: nothing here is exempt from the design
@@ -52,7 +52,9 @@ const BODY = "overflow-y-auto overscroll-contain px-4 pb-3 pt-1";
  *  Each is `min(px, vh)` so the tallest screen still fits a laptop; the entry screen's FLOOR is
  *  clamped the same way, or on a short viewport a floor above the ceiling would push the panel
  *  off the bottom of the screen. */
-export function panelBody(screen: "status" | "menu" | "form" | "chooser"): string {
+export type PanelScreen = "status" | "menu" | "form" | "chooser" | "laneTiles";
+
+export function panelBody(screen: PanelScreen): string {
   return {
     status: `${BODY} max-h-[min(320px,60vh)]`,
     menu: `${BODY} max-h-[min(420px,62vh)]`,
@@ -60,6 +62,8 @@ export function panelBody(screen: "status" | "menu" | "form" | "chooser"): strin
     // The one screen the flow always returns to, so it also keeps a floor: a panel that shrinks
     // under the pointer on the way back reads as something having gone wrong.
     chooser: `${BODY} max-h-[min(560px,62vh)] min-h-[min(380px,45vh)]`,
+    // The first run's Add another AI: no floor, which would only pad its tiles with white space.
+    laneTiles: `${BODY} max-h-[min(560px,62vh)]`,
   }[screen];
 }
 
