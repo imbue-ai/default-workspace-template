@@ -83,14 +83,15 @@ discovery_args = "--no-cov --assert=plain -m ''"
 env = { DWT_REQUIRE_WORKSPACE_ENV = "1", MNGR_AGENT_ID = "agent-c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1", MNGR_AGENT_NAME = "ci-not-an-agent", MINDS_CHAT_ID = "agent-c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2" }
 
 # Some real_claude tests need a signed-in Claude account, which CI does not have; the real_codex tests are
-# left out the same way.
+# left out the same way. The real_pi tests, like the real_claude ones, start real agents under mngr and are
+# run by hand.
 [groups.all]
 retry_count = 0
-filters = "-m 'not flaky and not real_claude and not real_codex'"
+filters = "-m 'not flaky and not real_claude and not real_codex and not real_pi'"
 
 [groups.flaky]
 retry_count = 4
-filters = "-m 'flaky and not real_claude and not real_codex'"
+filters = "-m 'flaky and not real_claude and not real_codex and not real_pi'"
 
 [report]
 output_dir = "test-results/chat"

@@ -28,6 +28,7 @@ from datetime import UTC
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from app_manifest.manifest import load_manifest
@@ -58,6 +59,8 @@ from imbue.chat.activity_state import ActivityState
 from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.authors import new_author_annotation
 from imbue.chat.auto_open import chat_root_path
+from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
@@ -73,15 +76,20 @@ from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.primitives import CHAT_APP_NAME
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import CreateTemplate
+from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
+from imbue.chat.testing import FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV
 from imbue.chat.testing import FIXTURE_AGENT_ID
 from imbue.chat.testing import FIXTURE_SESSION_ID
 from imbue.chat.testing import HookedSendMngrMessenger
 from imbue.chat.testing import InlineExecutor
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import RunningWorkspace
+from imbue.chat.testing import SessionWritingMngrMessenger
 from imbue.chat.testing import SummaryWritingMngrMessenger
 from imbue.chat.testing import assistant_record
 from imbue.chat.testing import bash_call_record
@@ -184,6 +192,7 @@ def _running_e2e_server(
     additional_agents: Sequence[tuple[str, str]] = (),
     background_tasks_root: Path | None = None,
     extra_rows: Sequence[str] = (),
+    messenger: MngrMessenger | None = None,
 ) -> AbstractContextManager[RunningWorkspace]:
     """The two-server workspace, the shell and the chat each on a free port of their own."""
     return running_workspace(
@@ -193,6 +202,7 @@ def _running_e2e_server(
         is_account_signed_in=is_account_signed_in,
         background_tasks_root=background_tasks_root,
         extra_rows=extra_rows,
+        messenger=messenger,
     )
 
 
@@ -5505,3 +5515,43 @@ def test_a_chat_whose_session_file_claude_deleted_says_so_instead_of_opening_bla
         expect(notice).to_have_count(1, timeout=15000)
         expect(notice).to_contain_text("no longer available")
         expect(notice).to_contain_text("Ask an agent in another chat to restore them.")
+
+
+def _start_digest_recurrence(server: RunningWorkspace) -> RecurrenceStarted:
+    """One call of the morning digest's routine for its recurring chat, under a request id of its own."""
+    answer = server.chat_state.agent_manager.new_recurrence(
+        RecurringChatKey("routine:morning-digest"),
+        RecurrenceCall(
+            recipe=RecurrenceRecipe(
+                title="Morning digest", template=CreateTemplate.AUTOMATION, labels={"routine": "morning-digest"}
+            ),
+            opening_message="Write today's digest",
+            request_id=uuid4().hex,
+            interrupt=False,
+            account=None,
+        ),
+    )
+    assert isinstance(answer, RecurrenceStarted), answer
+    return answer
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_recurrence_that_lands_while_its_chat_is_open_draws_its_divider_at_once_and_after_a_reload(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page of a key's first chat draws no divider; when the key's second call lands, the divider numbered 2
+    appears without a reload, and a reload draws it again from the read. Each agent takes its opening message into a
+    Claude session, as a recurrence needs."""
+    monkeypatch.setenv(FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV, str(tmp_path / "created_claude_config"))
+    with _running_e2e_server(tmp_path, messenger=SessionWritingMngrMessenger()) as server:
+        chat_id = _start_digest_recurrence(server).chat_id
+        _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(chat_id)}"}))
+        chat = _chat(page, chat_id)
+        expect(chat.locator(".message-input-textbox")).to_be_visible(timeout=15000)
+        expect(chat.locator(".recurrence-divider")).to_have_count(0)
+
+        assert _start_digest_recurrence(server).answer.recurrence == 2
+        expect(chat.locator(".recurrence-divider__title")).to_have_text("Recurrence 2", timeout=15000)
+
+        page.reload()
+        expect(_chat(page, chat_id).locator(".recurrence-divider__title")).to_have_text("Recurrence 2", timeout=15000)
