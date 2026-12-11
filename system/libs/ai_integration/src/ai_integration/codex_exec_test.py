@@ -165,7 +165,16 @@ def test_a_codex_config_that_cannot_be_read_raises(
 
 
 @pytest.mark.parametrize(
-    "value", ['""', '"127.0.0.1:4000/v1"', '"ftp://proxy.example"', "4000"]
+    "value",
+    [
+        '""',
+        '"127.0.0.1:4000/v1"',
+        '"ftp://proxy.example"',
+        "4000",
+        '"http://:4000/v1"',
+        '"http://[proxy]/v1"',
+        '"http://[::1:4000/v1"',
+    ],
 )
 def test_a_codex_config_naming_an_endpoint_that_is_not_an_http_url_raises(
     tmp_path: Path, value: str

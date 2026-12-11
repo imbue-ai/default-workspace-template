@@ -107,12 +107,20 @@ def read_codex_base_url(account_dir: Path) -> str | None:
     base_url = config.get(_CODEX_BASE_URL_KEY)
     if base_url is None:
         return None
-    parts = urlsplit(base_url.strip()) if isinstance(base_url, str) else None
-    if parts is None or parts.scheme not in _URL_SCHEMES or not parts.netloc:
+    if not isinstance(base_url, str) or not _is_http_url(base_url.strip()):
         raise CodexConfigError(
             f"the codex config {config_path} names an {_CODEX_BASE_URL_KEY} that is not an http(s) URL"
         )
     return base_url.strip().rstrip("/")
+
+
+def _is_http_url(text: str) -> bool:
+    """Whether ``text`` parses as an http(s) URL with a host."""
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return False
+    return parts.scheme in _URL_SCHEMES and parts.hostname is not None
 
 
 def codex_exec_argv(
