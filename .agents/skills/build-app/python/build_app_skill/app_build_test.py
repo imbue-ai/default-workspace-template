@@ -691,8 +691,8 @@ def test_go_real_applies_the_checked_app_swaps_the_window_and_leaves_no_build_be
     assert app_build.read_changed_requirements(_APP, repo) == ["Add a done flag."]
 
 
-def test_a_real_app_that_does_not_come_up_keeps_the_sketchs_window_and_the_build(
-    repo: Path, tmp_path: Path
+def test_a_real_app_that_does_not_come_up_keeps_the_sketchs_window_and_the_build_until_it_is_fixed(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     runner = _BuildRunner(repo, codes={(_RESTART,): 1})
     _joined_and_checked(repo, tmp_path, runner)
@@ -703,6 +703,19 @@ def test_a_real_app_that_does_not_come_up_keeps_the_sketchs_window_and_the_build
     assert runner.commands(_MOCK_FRAME, "down") == []
     assert runner.commands(_CREATE_WORKER, "destroy") == []
     assert build_record.read_record(_APP, repo) is not None
+    assert "side --checked" in capsys.readouterr().err
+
+    # The fix the message asks for goes live on the next go-real.
+    runner.codes.clear()
+    side = repo / app_build.side_checkout_path(_APP)
+    (side / "system" / "apps" / "inbox_status" / "fix.py").write_text("FIXED = 1\n")
+    _git(side, "add", "-A")
+    _git(side, "commit", "-q", "-m", "fix the start")
+    assert app_build.mark_side_checked(_APP, repo, runner=runner) == 0
+
+    assert app_build.go_real(_APP, repo, runner=runner) == 0
+    assert (repo / "system" / "apps" / "inbox_status" / "fix.py").is_file()
+    assert build_record.read_record(_APP, repo) is None
 
 
 def test_stop_leaves_no_worker_branch_or_side_checkout_behind(

@@ -855,8 +855,9 @@ def go_real(
     if code != 0:
         sys.stderr.write(
             f"app build: the real {app_name} is merged but did not come up (see above); "
-            "the sketch's window still says it is being finalized. Fix it in the live "
-            "checkout, then run `go-real` again.\n"
+            "the sketch's window still says it is being finalized. Fix it in "
+            f"{side_checkout_path(app_name)} and commit there, check it again, run "
+            "`side --checked`, then run `go-real` again.\n"
         )
         return code
     for show in (runner.take_frame_down, runner.open_window):
