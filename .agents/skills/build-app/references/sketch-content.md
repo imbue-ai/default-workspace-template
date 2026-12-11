@@ -45,7 +45,10 @@ import { answerRoutes, respond } from "./sketch_routes.js";
 const items = [{ id: "1", title: "Dune", done: false }];
 
 answerRoutes({
-  "GET /api/items": () => ({ items }),
+  "GET /api/items": ({ query }) => {
+    const wanted = query.get("done");
+    return { items: wanted === null ? items : items.filter((item) => String(item.done) === wanted) };
+  },
   "POST /api/items": ({ body }) => {
     if (!body.title?.trim()) return respond(400, { detail: "a title is needed" });
     const item = { id: String(items.length + 1), title: body.title.trim(), done: false };
@@ -59,9 +62,10 @@ answerRoutes({
 });
 ```
 
-A handler is given the path's `params`, the `query` and the request's parsed
-`body`. What it returns is answered with status 200, and `respond(status,
-value)` answers another status.
+A handler is given the path's `params` (an object), the `query` (a
+`URLSearchParams`, read with `query.get("<name>")`) and the request's parsed
+JSON `body`. What it returns is answered with status 200, and
+`respond(status, value)` answers another status.
 
 - **Placeholder data covers the shapes the real app will show**, including an
   empty state and a busy or overflowing one. Render the `sample.json` if you
