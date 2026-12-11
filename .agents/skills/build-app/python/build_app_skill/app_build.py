@@ -1168,12 +1168,16 @@ def go_real(
         discard=False,
     )
     if code != 0:
+        branches = ", ".join(
+            f"`{worker_branch(app_name, generation)}`"
+            for generation in range(1, record.generation + 1)
+        )
         sys.stderr.write(
-            f"app build: the swap is done, and only removing the build's worker "
-            f"({worker_name(app_name, record.generation)}) or its branches failed "
-            "(see above). Do not run `go-real` again: remove what is left with "
-            "`create_worker.py destroy --name <worker> --delete-branches` and "
-            "`git branch -D <branch>`.\n"
+            "app build: the swap is done, and only removing the build's worker or its "
+            "branches failed (see above). Do not run `go-real` again: remove what is "
+            "left with `uv run --no-sync .agents/skills/launch-task/scripts/"
+            f"create_worker.py destroy --name {worker_name(app_name, record.generation)} "
+            f"--delete-branches`, then `git branch -D` whichever of {branches} is left.\n"
         )
     return code
 

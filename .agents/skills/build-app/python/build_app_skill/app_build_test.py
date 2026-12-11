@@ -919,6 +919,7 @@ def test_a_worker_that_cannot_be_removed_after_the_swap_leaves_the_real_app_on_s
     assert build_record.read_record(_APP, repo) is None
     said = capsys.readouterr().err
     assert "the swap is done" in said and "Do not run `go-real` again" in said
+    assert f"destroy --name {app_build.worker_name(_APP, 1)} --delete-branches" in said
 
 
 def test_an_app_the_lead_built_itself_behind_its_sketch_goes_real_the_same_way(
