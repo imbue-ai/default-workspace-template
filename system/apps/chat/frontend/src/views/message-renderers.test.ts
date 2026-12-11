@@ -719,6 +719,13 @@ function findByClass(node: unknown, name: string): { attrs?: Record<string, unkn
 describe("the auth-error card's switch button", () => {
   const OPENAI_ID = "acct-openai";
   const ANTHROPIC_ID = "acct-anthropic";
+  const PROMPT = {
+    timestamp: "2026-08-05T23:59:59.000Z",
+    type: "user_message",
+    event_id: "prompt-1",
+    source: "test",
+    content: "Summarize the deploy thread",
+  };
 
   function authErrorEvent(): AssistantMessageEvent {
     return { ...apiErrorEvent("API Error: 401 invalid api key", null, false, true), is_auth_error: true };
@@ -836,14 +843,6 @@ describe("the auth-error card's switch button", () => {
   });
 
   describe("a usage limit", () => {
-    const PROMPT = {
-      timestamp: "2026-08-05T23:59:59.000Z",
-      type: "user_message",
-      event_id: "prompt-1",
-      source: "test",
-      content: "Summarize the deploy thread",
-    };
-
     function usageLimit(resetsAt: string | null): AssistantMessageEvent {
       return {
         ...apiErrorEvent("You've hit your 5-hour limit", "usage_limit", false),
@@ -894,14 +893,6 @@ describe("the auth-error card's switch button", () => {
   });
 
   describe("once the account has signed in again", () => {
-    const PROMPT = {
-      timestamp: "2026-08-05T23:59:59.000Z",
-      type: "user_message",
-      event_id: "prompt-1",
-      source: "test",
-      content: "Summarize the deploy thread",
-    };
-
     beforeEach(() => {
       resetResendStatesForTesting();
       transcript.sendMessage.mockClear();
