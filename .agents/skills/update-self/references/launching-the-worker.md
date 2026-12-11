@@ -86,9 +86,7 @@ mngr list --format "{name}	{state}" 2>/dev/null | grep -P "^update-self\t"
 ```
 
 A worker of that name in state `STOPPED` or `DONE` is destroyed through the
-launcher. A launcher from minds-v0.6.2 on also destroys any worker it
-launched, and one released after minds-v0.11.5 also removes a copy of the
-workspace that mngr's destroy left behind:
+launcher:
 
 ```bash
 uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py destroy --name update-self
