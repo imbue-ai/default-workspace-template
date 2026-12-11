@@ -103,9 +103,9 @@ text inputs, selects, checkboxes, and elements marked `data-part="tile"`, `"list
 |---|---|---|
 | `display` | 24/29 bold | the one big title on a page |
 | `heading` | 20/24 bold | dialog and app page titles |
-| `title` | 15/18 bold | card, tile, person and window-tile titles; desktop icon labels |
-| `label` | 15/18 medium | field labels; section headers, in sentence case |
-| `body` | 15/21 regular | all reading text, including menus, lists, dropdown options, the chat and empty states |
+| `title` | 14.5/17 bold | card, tile, person and window-tile titles; desktop icon labels |
+| `label` | 14.5/17 medium | field labels; section headers, in sentence case |
+| `body` | 14.5/20 regular | all reading text, including menus, lists, dropdown options, the chat and empty states |
 | `control` | mono 14/17 medium | buttons, segmented controls, window titles, taskbar entries |
 | `caption` | 13/18 regular | helper text, statuses, tooltips, the tray bubble; badges at 13/16 (`caption-tight`); monograms at medium |
 | `micro` | 11/13 regular | the resource gauge's labels, tags |

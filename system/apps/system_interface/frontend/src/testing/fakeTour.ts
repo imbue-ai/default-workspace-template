@@ -1,14 +1,14 @@
 /**
  * The show-around tour's test doubles: a fake of its two routes (``GET`` and ``POST /api/tour``), whose record is set
- * by hand, whose read can be made to fail, and whose every write is recorded; and a short list of cards, one of
- * each kind the tour draws.
+ * by hand, whose read and writes can be made to fail, and whose every write is recorded; and a short list of cards,
+ * one of each kind the tour draws but a card about the avatar's window, which the tests that need one add to it.
  */
 
 import type { TourApi, TourRecord } from "../model/tour";
 import type { TourCard } from "../model/tourCards";
 
-/** Three cards: one popped out of the avatar whose Next snaps the chat, one about a chrome control with a link, one
- *  at the launcher with a picture, bullets, and the Done label. */
+/** Three cards: one the avatar says, one about a chrome control with a link, one at the launcher with a picture,
+ *  bullets, and the Done label. */
 export const FAKE_TOUR_CARDS: readonly TourCard[] = [
   {
     id: "a",
@@ -18,7 +18,6 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     chromeAnchor: null,
     image: null,
     link: null,
-    action: "snap-avatar-window-right",
     buttonLabel: null,
   },
   {
@@ -29,7 +28,6 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     chromeAnchor: "share",
     image: null,
     link: { label: "Join us", url: "https://example.com/discord" },
-    action: null,
     buttonLabel: null,
   },
   {
@@ -38,9 +36,8 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     bullets: ["Laptops", "Phones"],
     target: "launcher",
     chromeAnchor: null,
-    image: { url: "https://cdn.example/devices.png", alt: "devices" },
+    image: { url: "https://cdn.example/devices.png", alt: "devices", aspect: 2 },
     link: null,
-    action: null,
     buttonLabel: "Done",
   },
 ];
@@ -50,14 +47,27 @@ export class FakeTourApi implements TourApi {
   isFetchFailing = false;
   /** When set, a read answers only once ``resolveFetch`` is called, with the record as it was when the read began. */
   isFetchDeferred = false;
+  /** When set, a write settles only once ``resolveWrites`` is called. */
+  isWriteDeferred = false;
+  /** While set, a write is refused: it is listed as asked for, and the record keeps what it held. */
+  isWriteFailing = false;
   readonly writes: TourRecord[] = [];
   private deferredFetch: (() => void) | null = null;
+  private deferredWrites: (() => void)[] = [];
 
-  constructor(options: { isSeen?: boolean; resumeIndex?: number | null; isFinished?: boolean } = {}) {
+  constructor(
+    options: {
+      isSeen?: boolean;
+      resumeCardId?: string | null;
+      isFinished?: boolean;
+      isChecklistOffered?: boolean;
+    } = {},
+  ) {
     this.record = {
       isSeen: options.isSeen ?? false,
-      resumeIndex: options.resumeIndex ?? null,
+      resumeCardId: options.resumeCardId ?? null,
       isFinished: options.isFinished ?? false,
+      isChecklistOffered: options.isChecklistOffered ?? false,
     };
   }
 
@@ -77,6 +87,13 @@ export class FakeTourApi implements TourApi {
 
   async write(record: TourRecord): Promise<void> {
     this.writes.push(record);
+    if (this.isWriteFailing) throw new Error("down");
     this.record = record;
+    if (!this.isWriteDeferred) return;
+    await new Promise<void>((resolve) => this.deferredWrites.push(resolve));
+  }
+
+  resolveWrites(): void {
+    for (const resolve of this.deferredWrites.splice(0)) resolve();
   }
 }

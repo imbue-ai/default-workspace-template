@@ -19,6 +19,9 @@ Each marker names the pid whose death makes it stale (the runner, or the harness
 and where ``/proc`` has it, that process's start time, so a pid recycled after a restart does not
 bring a marker back. Readers skip a stale marker and never delete it; its writer's next pass does,
 and the chat app takes out a dead runner's to tell the agent its command will never report.
+Before the chat app hands a chat to its next recurrence's agent it ends the chat's runners, their
+commands with them, and removes their markers (``end_runners``), so that no task reports into the
+next recurrence and no dead runner's marker reads to that agent as a task ended without a report.
 
 The marker root is ``data/.apps/chat/background_tasks`` under the workspace's main checkout: the
 repo the caller names (by default the one this package is in), or, when that is a git worktree (a
@@ -30,8 +33,9 @@ import datetime
 import json
 import os
 import re
+import signal
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple, Self
@@ -288,10 +292,13 @@ def read_markers(directory: Path) -> list[BackgroundTask]:
     return tasks
 
 
+def _oldest_first(tasks: Iterable[BackgroundTask]) -> list[BackgroundTask]:
+    return sorted(tasks, key=lambda task: (task.started_at, task.source.value, task.id))
+
+
 def live_tasks_in(directory: Path) -> list[BackgroundTask]:
     """The markers in one chat's directory whose pid is alive, oldest first."""
-    live = [task for task in read_markers(directory) if is_task_live(task)]
-    return sorted(live, key=lambda task: (task.started_at, task.source.value, task.id))
+    return _oldest_first(task for task in read_markers(directory) if is_task_live(task))
 
 
 def list_live_tasks(root: Path, chat_id: str) -> list[BackgroundTask]:
@@ -315,3 +322,49 @@ def live_tasks_by_chat(root: Path) -> dict[str, list[BackgroundTask]]:
         if tasks:
             by_chat[directory.name] = tasks
     return by_chat
+
+
+def end_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
+    """End the chat's ``run_in_background.py`` runners that still run, and remove every one of their
+    markers; returns the runners it signalled, oldest first.
+
+    A runner leads a session of its own and its command is a plain child in its process group, so
+    one SIGTERM to the group ends both. A harness's tasks are left alone: they end with the agent's
+    process and never report.
+
+    A chat with no directory has no runners. Any other OSError from listing the chat's directory or
+    reading a marker in it propagates, since its runners may then still be running.
+    """
+    signalled: list[BackgroundTask] = []
+    for task in _runner_markers(chat_dir(root, chat_id)):
+        if is_task_live(task):
+            try:
+                os.killpg(task.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            signalled.append(task)
+        remove_marker(root, chat_id, task.source, task.id)
+    return _oldest_first(signalled)
+
+
+def _runner_markers(directory: Path) -> list[BackgroundTask]:
+    """The well-formed ``run_in_background`` markers in one chat's directory, read as ``read_markers`` reads
+    them except that an OSError other than a missing directory or marker is not taken for no marker."""
+    try:
+        paths = sorted(directory.iterdir())
+    except FileNotFoundError:
+        return []
+    tasks: list[BackgroundTask] = []
+    for path in paths:
+        if path.name.startswith(".") or path.suffix != MARKER_SUFFIX:
+            continue
+        try:
+            task = BackgroundTask.from_json(
+                json.loads(path.read_text(encoding="utf-8"))
+            )
+        except (FileNotFoundError, ValueError):
+            # Removed once its runner reported, or not a marker.
+            continue
+        if task is not None and task.source is TaskSource.RUN_IN_BACKGROUND:
+            tasks.append(task)
+    return tasks

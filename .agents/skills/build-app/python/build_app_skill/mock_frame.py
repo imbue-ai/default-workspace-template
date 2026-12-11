@@ -1,9 +1,9 @@
-"""Show a new app framed as a UI sketch until the user confirms it, then take the frame down.
+"""Show a new app framed as a UI sketch until the real app takes its place, then take the frame down.
 
 While an app built through ``build-app`` is still a sketch -- made-up content, or a
 sample of real data, with only what the user asked to try working -- the user sees it
 only inside the preview frame, a window titled "UI Preview · <app>" that holds the app
-in a pale frame with the user's two answers as buttons under it: "Looks good, build it",
+in a pale frame with the user's two answers as buttons under it: "Looks good",
 sent to the chat that put the sketch up, and "Request changes", which brings that chat
 forward. The chat is the caller's (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``) when the
 frame first comes up, and stays the recorded one until the frame comes down. ``up``
@@ -18,22 +18,34 @@ next registration from its manifest alone, which its program makes on every star
 ``status`` says whether a frame is up, since no app list shows a framed app.
 
 The frame records its page and chat, so ``refresh`` needs only the app's name: while a
-frame is up it boots the frame again as recorded, hides the app again, and reloads the
-mock window, which is what puts everything back after the app restarts (run it after
-every ``verify_app.py --restart``, in the same call) or the workspace reboots; with no
-frame up it reloads the app's own windows. ``up`` without ``--path`` keeps the current
-page too. ``close`` closes the mock window and leaves the frame up, so the user never
-sees a sketch half-way through a change; ``up --open`` shows the next round. ``down``
-closes the mock window, removes the frame, and registers the app from its manifest
-again, so it is an ordinary app the user can open; for an app that has since been
-removed it takes the frame down and leaves the registry alone.
+frame is up it frames the app again as recorded (booting the frame again only when it
+is not still up and answering), hides the app again, and reloads the mock window, which
+is what puts everything back after the app restarts (run it after every
+``verify_app.py --restart``, in the same call) or the workspace reboots; with no frame
+up it reloads the app's own windows. ``up`` without ``--path`` keeps the current
+page too. ``rebuilding`` keeps the mock window up but puts a loading animation and
+"Rebuilding based on your feedback" in place of the sketch and its buttons, so the user
+never sees a sketch half-way through a change; ``refresh`` leaves that showing, and
+``up --open`` ends it, the window loading the next round in place (or opening, if the
+user closed it). ``finalizing`` puts the animation and "Finalizing your app" there instead,
+for the time between the user accepting the sketch and the real app opening; it lasts
+while the chat that ran it, or the worker building the app behind the sketch, is busy,
+and says it stopped once neither is. ``ready-to-switch`` keeps the sketch on screen with
+"Ready when you are" and a "Use the real app" button, which sends that message to the
+sketch's chat, in place of its buttons: for a real app that is ready but must not
+replace the sketch without the user's word. ``up`` ends either, as it ends a rebuild.
+``down`` closes the mock window, removes the frame, and registers the
+app from its manifest again, so it is an ordinary app the user can open; for an app
+that has since been removed it takes the frame down and leaves the registry alone.
 
 Run from the repo root via ``uv run --no-sync``:
 
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py up \\
         --app <name> [--path /page] [--open | --refresh]
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py refresh --app <name>
-    uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py close --app <name>
+    uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py rebuilding --app <name>
+    uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py finalizing --app <name>
+    uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py ready-to-switch --app <name>
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py status --app <name>
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
 
@@ -44,10 +56,11 @@ Exit codes:
        not be rewritten, the frame did not come up, or the window could not be
        opened or refreshed.
        ``refresh``: the frame's record could not be read, as ``up`` while a frame is
-       up, else the app's windows could not be reloaded. ``close``: no frame is up, or
-       its record could not be read. ``status``: the frame's record could not be
-       read. ``down``: the frame could not be torn down, or the app's registration
-       could not be rewritten.
+       up, else the app's windows could not be reloaded. ``rebuilding``,
+       ``finalizing``, ``ready-to-switch``: no frame is up, or its record could not
+       be read. ``status``: the frame's record could not be read. ``down``: the
+       frame could not be torn down, or the app's registration could not be
+       rewritten.
 """
 
 from __future__ import annotations
@@ -59,11 +72,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agents_shared import serve_isolated_instance
-from agents_shared.preview_frame import FrameKind
+from agents_shared.preview_frame import FrameKind, PhaseRecord, RecordedPhase
 from app_manifest.errors import ManifestLoadError, RegistryReadError
 from app_registration import forward_port
 from workspace_layout.agent_identity import chat_id_from_environment
 from workspace_layout.cli import context_from_environment, run_layout_cli
+
+from build_app_skill.build_record import worker_agent_id
 
 FRAME_SUFFIX = "-sketch"
 # What the app's own registry row says while the frame is up: not an app to open (the
@@ -72,6 +87,8 @@ FRAMED_APP_OVERRIDES: forward_port.ManifestOverrides = {
     "internal": True,
     "stop_when_no_windows": False,
 }
+# The phases whose window shows a loading animation in the sketch's place, so a reload of it would show nothing new.
+_PHASES_IN_THE_SKETCHS_PLACE = (RecordedPhase.REBUILDING, RecordedPhase.FINALIZING)
 
 
 class MockFrameError(Exception):
@@ -132,6 +149,17 @@ class Frames:
             return None
         return RecordedFrame(inner_path=record.inner_path, chat_id=record.chat_id)
 
+    def record_phase(self, app_name: str, record: PhaseRecord, repo_root: Path) -> int:
+        return serve_isolated_instance.record_phase(
+            frame_name(app_name), repo_root, record
+        )
+
+    def clear_phase(self, app_name: str, repo_root: Path) -> bool:
+        return serve_isolated_instance.clear_phase(frame_name(app_name), repo_root)
+
+    def recorded_phase(self, app_name: str, repo_root: Path) -> RecordedPhase | None:
+        return serve_isolated_instance.recorded_phase(frame_name(app_name), repo_root)
+
     def down(self, app_name: str, repo_root: Path) -> int:
         return serve_isolated_instance.down(
             frame_name(app_name),
@@ -159,6 +187,16 @@ class Layout:
             )
         except SystemExit as exc:
             return exc.code if isinstance(exc.code, int) else 1
+
+    def windows_of(
+        self, app_name: str
+    ) -> list[serve_isolated_instance.OpenWindow] | None:
+        """The windows showing ``app_name`` on any desktop; None when the shell cannot be read."""
+        try:
+            return serve_isolated_instance.Desktops().windows_of([app_name])
+        except serve_isolated_instance.InstanceError as exc:
+            sys.stderr.write(f"mock frame: could not read the open windows: {exc}\n")
+            return None
 
 
 def frame_name(app_name: str) -> str:
@@ -230,24 +268,17 @@ def _run_layout(layout: Layout, argv: Sequence[str]) -> int:
     return 0
 
 
-def up(
+def _frame(
     app_name: str,
     repo_root: Path,
     *,
-    inner_path: str | None = None,
-    surface: str | None = None,
-    caller_chat_id: str | None = None,
+    inner_path: str | None,
+    caller_chat_id: str | None,
     frames: Frames,
-    layout: Layout,
 ) -> int:
-    """Frame the app as a mock, then open (``surface="open"``) or reload (``"refresh"``) its window.
-
-    An ``inner_path`` left out is the one the app's frame was last booted with, else
-    ``/``. The answer buttons act on the chat the frame recorded, else on
-    ``caller_chat_id``, so a re-frame from anywhere else (a worker, a later restart)
-    keeps them on the chat that made the sketch. Refused from a git worktree, whose
-    registry the workspace never reads.
-    """
+    """Frame the app as a mock on ``inner_path`` (the recorded page when None, else ``/``), its answer buttons on
+    the chat the frame recorded, else on ``caller_chat_id``. Refused from a git worktree, whose registry the
+    workspace never reads."""
     if serve_isolated_instance.refuses_registering_from_a_worktree(
         repo_root, "mock frame", ""
     ):
@@ -272,53 +303,148 @@ def up(
     if frames.up(app, inner_path, chat_id, repo_root) != 0:
         _register(app, repo_root, None)
         return 1
+    return 0
+
+
+def up(
+    app_name: str,
+    repo_root: Path,
+    *,
+    inner_path: str | None = None,
+    surface: str | None = None,
+    caller_chat_id: str | None = None,
+    frames: Frames,
+    layout: Layout,
+) -> int:
+    """Frame the app as a mock, put the frame back to the sketch and its answers (ending a rebuild, a finalizing or
+    a wait for the switch), then open (``surface="open"``) or reload (``"refresh"``) its window.
+
+    An ``inner_path`` left out is the one the app's frame was last booted with, else
+    ``/``. The answer buttons act on the chat the frame recorded, else on
+    ``caller_chat_id``, so a re-frame from anywhere else (a worker, a later restart)
+    keeps them on the chat that made the sketch. A window already showing the frame
+    loads the round in place, so ``open`` only raises it.
+    """
+    code = _frame(
+        app_name,
+        repo_root,
+        inner_path=inner_path,
+        caller_chat_id=caller_chat_id,
+        frames=frames,
+    )
+    if code != 0:
+        return code
+    frames.clear_phase(app_name, repo_root)
     if surface is None:
         sys.stderr.write(
             f"mock frame up: open it with `uv run --no-sync workspace-layout open {frame_name(app_name)} --beside`.\n"
         )
         return 0
-    return _run_layout(
-        layout,
-        ["open", frame_name(app_name), "--beside"]
-        if surface == "open"
-        else ["refresh", "--app", frame_name(app_name)],
-    )
+    if surface == "refresh":
+        return _run_layout(layout, ["refresh", "--app", frame_name(app_name)])
+    windows = layout.windows_of(frame_name(app_name))
+    if windows:
+        # A window id is looked up on the desktop the op names (else the user's current one), and the user is
+        # brought to that desktop: the frame's window may be on a desktop they have since left.
+        return _run_layout(
+            layout, ["focus", windows[0].window_id, "--desktop", windows[0].desktop_id]
+        )
+    return _run_layout(layout, ["open", frame_name(app_name), "--beside"])
 
 
 def refresh(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> int:
     """Reload what the user sees of the app: its mock frame while one is up, else its own windows.
 
-    With a frame up, the frame is booted again with its recorded page and chat and the
-    app hidden again, so this is also what puts both back after the app restarts or the
-    workspace reboots.
+    With a frame up, the app is framed again with its recorded page and chat (the frame
+    booted again only when it is not still up and answering) and hidden again, so this
+    is also what puts both back after the app restarts or the workspace reboots. A
+    rebuild or a finalizing stays on screen and its window is not reloaded: the window
+    loads the sketch again once ``up`` ends it.
     """
     recorded = frames.recorded(app_name, repo_root)
-    if recorded is not None:
-        return up(
-            app_name,
-            repo_root,
-            inner_path=recorded.inner_path,
-            surface="refresh",
-            frames=frames,
-            layout=layout,
-        )
-    return _run_layout(layout, ["refresh", "--app", app_name])
+    if recorded is None:
+        return _run_layout(layout, ["refresh", "--app", app_name])
+    code = _frame(
+        app_name,
+        repo_root,
+        inner_path=recorded.inner_path,
+        caller_chat_id=None,
+        frames=frames,
+    )
+    if (
+        code != 0
+        or frames.recorded_phase(app_name, repo_root) in _PHASES_IN_THE_SKETCHS_PLACE
+    ):
+        return code
+    return _run_layout(layout, ["refresh", "--app", frame_name(app_name)])
 
 
-def close(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> int:
-    """Close the mock window and leave the frame up, so the next round is shown with ``up --open``.
+def rebuilding(
+    app_name: str,
+    repo_root: Path,
+    *,
+    caller_chat_id: str | None,
+    frames: Frames,
+) -> int:
+    """Show the mock window as being rebuilt by the chat ``caller_chat_id``, until ``up`` shows the next round.
 
-    A window that is already closed (the user closed it) is not a failure.
+    The window stays up, with a loading animation in the sketch's place and
+    "Rebuilding based on your feedback" in its buttons' place; once that chat goes
+    idle before ``up``, it says the rebuild stopped.
     """
+    return _record_phase(
+        app_name,
+        repo_root,
+        PhaseRecord(RecordedPhase.REBUILDING, chat_id=caller_chat_id),
+        frames,
+    )
+
+
+def finalizing(
+    app_name: str,
+    repo_root: Path,
+    *,
+    caller_chat_id: str | None,
+    worker_agent_id: str | None,
+    frames: Frames,
+) -> int:
+    """Show the mock window as finalizing the app the user accepted, until ``down`` (or ``up``, for another round).
+
+    The window stays up, with a loading animation in the sketch's place and
+    "Finalizing your app" in its buttons' place, while the chat ``caller_chat_id`` or
+    the worker ``worker_agent_id`` (the one building the real app, when there is one)
+    is busy; once neither is, it says the work stopped.
+    """
+    return _record_phase(
+        app_name,
+        repo_root,
+        PhaseRecord(
+            RecordedPhase.FINALIZING,
+            chat_id=caller_chat_id,
+            worker_agent_id=worker_agent_id,
+        ),
+        frames,
+    )
+
+
+def ready_to_switch(app_name: str, repo_root: Path, *, frames: Frames) -> int:
+    """Keep the sketch on screen with "Ready when you are" and a "Use the real app" button in its buttons' place.
+
+    For a real app that is ready behind the sketch but replaces it only on the user's
+    word; the button sends "Use the real app" to the chat that put the sketch up.
+    """
+    return _record_phase(
+        app_name, repo_root, PhaseRecord(RecordedPhase.REAL_APP_READY), frames
+    )
+
+
+def _record_phase(
+    app_name: str, repo_root: Path, record: PhaseRecord, frames: Frames
+) -> int:
     if frames.recorded(app_name, repo_root) is None:
         sys.stderr.write(f"mock frame: no mock frame is up for {app_name!r}.\n")
         return 1
-    if layout.run(["close", frame_name(app_name)]) != 0:
-        sys.stderr.write(
-            f"note: the {frame_name(app_name)} window was not closed (see above; most "
-            "often none was open).\n"
-        )
-    return 0
+    return frames.record_phase(app_name, record, repo_root)
 
 
 def status(app_name: str, repo_root: Path, *, frames: Frames) -> int:
@@ -361,7 +487,7 @@ def down(app_name: str, repo_root: Path, *, frames: Frames) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Show a new app framed as a UI sketch, or take the frame down once the user confirms it."
+        description="Show a new app framed as a UI sketch, or take the frame down once the real app takes its place."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -393,12 +519,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--app", required=True, help="The app's registered name."
     )
 
-    close_parser = subparsers.add_parser(
-        "close",
-        help="Close the mock window while you change the sketch, leaving the frame up; "
-        "show the next round with `up --open`.",
+    rebuilding_parser = subparsers.add_parser(
+        "rebuilding",
+        help="Before you change the sketch: keep the mock window up but show a loading "
+        "animation and 'Rebuilding based on your feedback' in place of the sketch and its buttons, "
+        "until `up --open` shows the next round.",
     )
-    close_parser.add_argument("--app", required=True, help="The app's registered name.")
+    rebuilding_parser.add_argument(
+        "--app", required=True, help="The app's registered name."
+    )
+
+    finalizing_parser = subparsers.add_parser(
+        "finalizing",
+        help="The user accepted the sketch and the real app is not on screen yet: keep the "
+        "mock window up but show a loading animation and 'Finalizing your app' in place of the "
+        "sketch and its buttons, until `down`.",
+    )
+    finalizing_parser.add_argument(
+        "--app", required=True, help="The app's registered name."
+    )
+
+    ready_to_switch_parser = subparsers.add_parser(
+        "ready-to-switch",
+        help="The real app is ready but waits for the user's word: keep the sketch on "
+        "screen with 'Ready when you are' and a 'Use the real app' button in place of "
+        "its buttons.",
+    )
+    ready_to_switch_parser.add_argument(
+        "--app", required=True, help="The app's registered name."
+    )
 
     status_parser = subparsers.add_parser(
         "status",
@@ -417,7 +566,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     for subparser in (
         up_parser,
         refresh_parser,
-        close_parser,
+        rebuilding_parser,
+        finalizing_parser,
+        ready_to_switch_parser,
         status_parser,
         down_parser,
     ):
@@ -443,8 +594,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         if args.command == "refresh":
             return refresh(args.app, repo_root, frames=Frames(), layout=layout)
-        if args.command == "close":
-            return close(args.app, repo_root, frames=Frames(), layout=layout)
+        if args.command == "rebuilding":
+            return rebuilding(
+                args.app,
+                repo_root,
+                caller_chat_id=chat_id_from_environment(),
+                frames=Frames(),
+            )
+        if args.command == "finalizing":
+            return finalizing(
+                args.app,
+                repo_root,
+                caller_chat_id=chat_id_from_environment(),
+                worker_agent_id=worker_agent_id(args.app, repo_root),
+                frames=Frames(),
+            )
+        if args.command == "ready-to-switch":
+            return ready_to_switch(args.app, repo_root, frames=Frames())
         if args.command == "status":
             return status(args.app, repo_root, frames=Frames())
         return down(args.app, repo_root, frames=Frames())

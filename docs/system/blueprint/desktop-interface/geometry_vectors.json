@@ -1,5 +1,5 @@
 {
-  "description": "Shared test vectors for the geometry rules of contracts.md section 10. Both editors (shell/desktop_document.py and frontend/src/geometry/) run every case here; a rule is changed by changing this file first. Frames and pointer fractions are fractions of the backdrop; pixel cases carry their backdrop and metrics. The fullscreen frame is the viewport, the backdrop plus the taskbar's band below it, which no frame in fractions of the backdrop reaches, so snap_frames spells it \"viewport\" and the fullscreen cases give it in pixels.",
+  "description": "Shared test vectors for the geometry rules of contracts.md section 10. Both editors (shell/desktop_document.py and frontend/src/geometry/) run every case here; a rule is changed by changing this file first. Frames and pointer fractions are fractions of the backdrop; pixel cases carry their backdrop and metrics. The fullscreen frame is the viewport, the backdrop plus the taskbar's band below it, which no frame in fractions of the backdrop reaches, so snap_frames spells it \"viewport\" and the fullscreen cases give it in pixels. An open_frame case gives the app's [window] table as its manifest writes it, and a null backdrop for a client that has not reported its size.",
   "cascade": [
     {"placed_count": 0, "expected": {"x": 0.05, "y": 0.06, "width": 0.6, "height": 0.7}},
     {"placed_count": 1, "expected": {"x": 0.08, "y": 0.1, "width": 0.6, "height": 0.7}},
@@ -12,6 +12,16 @@
     {"frame": {"x": -0.2, "y": -0.1, "width": 0.5, "height": 0.5}, "expected": {"x": 0.0, "y": 0.0, "width": 0.5, "height": 0.5}},
     {"frame": {"x": 0.1, "y": 0.1, "width": 1.4, "height": 1.2}, "expected": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}},
     {"frame": {"x": 0.2, "y": 0.3, "width": 0.4, "height": 0.4}, "expected": {"x": 0.2, "y": 0.3, "width": 0.4, "height": 0.4}}
+  ],
+  "open_frame": [
+    {"name": "an app that declares nothing opens at the cascade", "window": {}, "backdrop": {"width": 1000, "height": 800}, "placed_count": 1, "expected": {"x": 0.08, "y": 0.1, "width": 0.6, "height": 0.7}},
+    {"name": "a declared frame opens at the cascade while the backdrop's size is unknown", "window": {"opens_at": "bottom_left", "open_width": 260, "open_height": 220}, "backdrop": null, "placed_count": 1, "expected": {"x": 0.08, "y": 0.1, "width": 0.6, "height": 0.7}},
+    {"name": "a declared corner and size open there, inset from the backdrop's edges", "window": {"opens_at": "bottom_left", "open_width": 260, "open_height": 220}, "backdrop": {"width": 1280, "height": 672}, "placed_count": 3, "expected": {"x": 0.0125, "y": 0.6488095238095238, "width": 0.203125, "height": 0.3273809523809524}},
+    {"name": "a declared corner alone keeps the cascade's size", "window": {"opens_at": "bottom_left"}, "backdrop": {"width": 1000, "height": 800}, "placed_count": 3, "expected": {"x": 0.016, "y": 0.28, "width": 0.6, "height": 0.7}},
+    {"name": "a declared width alone keeps the cascade's place and height", "window": {"open_width": 400}, "backdrop": {"width": 1000, "height": 800}, "placed_count": 1, "expected": {"x": 0.08, "y": 0.1, "width": 0.4, "height": 0.7}},
+    {"name": "a declared height alone keeps the cascade's place and width", "window": {"open_height": 200}, "backdrop": {"width": 1000, "height": 800}, "placed_count": 1, "expected": {"x": 0.08, "y": 0.1, "width": 0.6, "height": 0.25}},
+    {"name": "a declared width past the cascade step's room is pulled back inside", "window": {"open_width": 900}, "backdrop": {"width": 1000, "height": 800}, "placed_count": 5, "expected": {"x": 0.1, "y": 0.26, "width": 0.9, "height": 0.7}},
+    {"name": "a declared size larger than the backdrop is held to it", "window": {"opens_at": "bottom_left", "open_width": 1400, "open_height": 900}, "backdrop": {"width": 1000, "height": 800}, "placed_count": 0, "expected": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}}
   ],
   "snap_frames": {
     "SNAPPED_LEFT": {"x": 0.0, "y": 0.0, "width": 0.5, "height": 1.0},
