@@ -1,5 +1,0 @@
-The onboarding checklist is a plain compact list of five items, in order: "Take a quick tour", "Build an app", "Connect your data", "Access Studio on mobile" and "Work in parallel". A done item is checked and crossed off, and one the page has shown not done pops its check in when the page next shows it done, also after a reload (not under reduced motion). The page has no heading.
-
-A click on "Take a quick tour" starts the desktop's tour, again when it is done. The page reports its list's height through the app contract's `reportContentHeight`, and its manifest declares `fits_content_height = true`, so the window is drawn as tall as the list, and a height the user drags the window to stays until the list's height changes. A checklist the desktop raises reloads, so the tour item pops its check in as the tour ends.
-
-Its manifest declares where its window first shows (`opens_at = "bottom_left"`, `open_width = 260`, `open_height = 220`): in the desktop's bottom-left corner, 260 pixels wide, however it is opened, from the launcher, on the agent's first work, as the tour ends, by an agent's `workspace-layout open`, or in another browser that has not placed it yet.

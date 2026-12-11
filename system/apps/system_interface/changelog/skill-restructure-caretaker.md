@@ -1,1 +1,0 @@
-The shell's browser test of a round trip through another desktop is marked flaky: its wait for the overview to show the newly created desktop timed out in CI on code that does not touch the shell (MIND-952).
