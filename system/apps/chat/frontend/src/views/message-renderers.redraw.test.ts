@@ -14,10 +14,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const store = vi.hoisted(() => ({ chat: undefined as unknown }));
+const store = vi.hoisted(() => ({ chat: undefined as unknown, account: null as unknown }));
 vi.mock("../models/Chats", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Chats")>()),
   getChatById: () => store.chat,
+}));
+vi.mock("../models/Providers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/Providers")>()),
+  accountForAgent: () => store.account,
 }));
 vi.mock("../shell", () => ({ openSubagentView: vi.fn(), startChatOnAccount: vi.fn() }));
 // A mounted tree instantiates its components, so this stand-in has to be a real one
@@ -29,6 +33,7 @@ import m from "mithril";
 
 import { USAGE_LIMIT_KIND, appendEvents } from "../models/Response";
 import type { AssistantMessageEvent, ToolResultEvent } from "../models/Response";
+import type { ProviderAccount } from "../models/Providers";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { toggleComposerFragment } from "../models/ComposerDraft";
 import { closeProviderChooser, getUnpickableAccount } from "../models/Providers";
@@ -69,7 +74,23 @@ function switchLink(): HTMLElement | null {
   return buttons.find((b) => b.textContent?.trim() === "Switch to another provider") ?? null;
 }
 
+function accountNamed(provider: string): ProviderAccount {
+  return {
+    id: ACCOUNT_ID,
+    lane: "openai",
+    harness: "codex",
+    provider,
+    harness_label: "Codex",
+    seq: 1,
+    name: "",
+    label: `${provider} (Codex)`,
+    reauth_method: "subscription",
+    signed_in_at: null,
+  };
+}
+
 beforeEach(() => {
+  store.account = null;
   closeProviderChooser();
   const previous = document.getElementById("root");
   if (previous !== null) m.mount(previous, null);
@@ -125,6 +146,20 @@ describe.each([
     await settle();
 
     expect(getUnpickableAccount()).toEqual({ accountId: "acct-other", reason });
+  });
+
+  it("names the account as it is called now, after a rename", async () => {
+    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    store.account = accountNamed("OpenAI");
+    m.redraw();
+    await settle();
+    expect(document.querySelector(".provider-error")?.textContent).toContain("OpenAI");
+
+    store.account = accountNamed("Work");
+    m.redraw();
+    await settle();
+
+    expect(document.querySelector(".provider-error")?.textContent).toContain("Work");
   });
 });
 
