@@ -14,12 +14,17 @@ import http.client
 import logging
 import os
 import socket
+import xml.parsers.expat
 import xmlrpc.client
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final, cast
 
-from supervisord_client.data_types import ProcessState, SupervisorMethod
+from supervisord_client.data_types import (
+    ProcessState,
+    ProgramsUpdate,
+    SupervisorMethod,
+)
 from supervisord_client.errors import (
     SupervisorError,
     SupervisorFaultError,
@@ -35,6 +40,7 @@ SUPERVISOR_LOG_DIR: Final[Path] = Path("/var/log/supervisor")
 DEFAULT_TIMEOUT_SECONDS: Final[float] = 2.0
 # supervisord's fault codes (supervisor.xmlrpc.Faults), pinned because the supervisor package is not a
 # dependency: the RPC protocol is the contract.
+FAILED_FAULT: Final[int] = 30
 ALREADY_STARTED_FAULT: Final[int] = 60
 NOT_RUNNING_FAULT: Final[int] = 70
 # The states in which supervisord counts a program as running: it refuses a start (ALREADY_STARTED) until the
@@ -91,7 +97,12 @@ def _call(
         raise SupervisorFaultError(
             method, fault.faultCode, fault.faultString
         ) from fault
-    except (OSError, xmlrpc.client.Error, http.client.HTTPException) as error:
+    except (
+        OSError,
+        xmlrpc.client.Error,
+        http.client.HTTPException,
+        xml.parsers.expat.ExpatError,
+    ) as error:
         raise SupervisorUnreachableError(method, socket_path, str(error)) from error
 
 
@@ -208,16 +219,113 @@ def needs_stop(statename: str) -> bool:
 
 def restart_program(
     name: str,
+    *,
+    wait_for_start: bool,
     socket_path: Path = SUPERVISOR_SOCKET,
     timeout: float | None = None,
 ) -> None:
-    """Stop ``name`` if supervisord counts it as running, waiting for it to exit, then start it without waiting
-    out ``startsecs``: the caller reads readiness from the program itself (``supervisorctl restart`` blocks
-    for ``startsecs``, 30 s for a scaffolded app). The stop waits, so the default timeout is none.
+    """Stop ``name`` if supervisord counts it as running, waiting for it to exit, then start it. The stop
+    waits, so the default timeout is none.
+
+    With ``wait_for_start`` the start answers once the program has been up ``startsecs``, and a program that
+    dies first is a fault, as with ``supervisorctl restart``; without it the start answers at once and the
+    caller reads readiness from the program itself (``startsecs`` is 30 s for a scaffolded app).
 
     An error's ``method`` says which call failed: reading the program's state (a fault there is an unknown
     program), stopping it, or starting it."""
     statename = process_info(name, socket_path, timeout)["statename"]
     if needs_stop(statename):
         stop_program(name, wait=True, socket_path=socket_path, timeout=timeout)
-    start_program(name, wait=False, socket_path=socket_path, timeout=timeout)
+    start_program(name, wait=wait_for_start, socket_path=socket_path, timeout=timeout)
+
+
+def _group_names(
+    method: SupervisorMethod, value: object, socket_path: Path
+) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+        raise SupervisorUnreachableError(
+            method,
+            socket_path,
+            f"answered {value!r} where a list of group names was expected",
+        )
+    return tuple(cast(list[str], value))
+
+
+def update_programs(
+    socket_path: Path = SUPERVISOR_SOCKET,
+    timeout: float | None = None,
+) -> ProgramsUpdate:
+    """Have supervisord reread its config files and act on what changed, as ``supervisorctl update`` does:
+    a group gone from the config is stopped and removed (left in place when a stop fails), a changed one is
+    stopped, removed and added again, and a new one is added, which starts its autostart programs. The
+    stops wait for the programs to exit, so the default timeout is none."""
+    answer = _call(
+        SupervisorMethod.RELOAD_CONFIG, socket_path=socket_path, timeout=timeout
+    )
+    if not (
+        isinstance(answer, list)
+        and len(answer) == 1
+        and isinstance(answer[0], list)
+        and len(answer[0]) == 3
+    ):
+        raise SupervisorUnreachableError(
+            SupervisorMethod.RELOAD_CONFIG,
+            socket_path,
+            f"answered {answer!r} where [[added, changed, removed]] was expected",
+        )
+    added, changed, removed = (
+        _group_names(SupervisorMethod.RELOAD_CONFIG, names, socket_path)
+        for names in answer[0]
+    )
+    not_removed: list[str] = []
+    for group in removed:
+        results = _call(
+            SupervisorMethod.STOP_PROCESS_GROUP,
+            group,
+            socket_path=socket_path,
+            timeout=timeout,
+        )
+        if isinstance(results, list) and any(
+            isinstance(result, dict) and result.get("status") == FAILED_FAULT
+            for result in results
+        ):
+            not_removed.append(group)
+            continue
+        _call(
+            SupervisorMethod.REMOVE_PROCESS_GROUP,
+            group,
+            socket_path=socket_path,
+            timeout=timeout,
+        )
+    for group in changed:
+        _call(
+            SupervisorMethod.STOP_PROCESS_GROUP,
+            group,
+            socket_path=socket_path,
+            timeout=timeout,
+        )
+        _call(
+            SupervisorMethod.REMOVE_PROCESS_GROUP,
+            group,
+            socket_path=socket_path,
+            timeout=timeout,
+        )
+        _call(
+            SupervisorMethod.ADD_PROCESS_GROUP,
+            group,
+            socket_path=socket_path,
+            timeout=timeout,
+        )
+    for group in added:
+        _call(
+            SupervisorMethod.ADD_PROCESS_GROUP,
+            group,
+            socket_path=socket_path,
+            timeout=timeout,
+        )
+    return ProgramsUpdate(
+        added=added,
+        changed=changed,
+        removed=tuple(group for group in removed if group not in not_removed),
+        not_removed=tuple(not_removed),
+    )

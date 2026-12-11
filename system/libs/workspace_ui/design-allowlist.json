@@ -197,7 +197,8 @@
       "bottom-edge-hold",
       "pt-BR",
       "font-src",
-      "right-click"
+      "right-click",
+      "border-box"
     ]
   }
 }

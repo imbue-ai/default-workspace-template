@@ -40,8 +40,8 @@ pipeline is part of this skill, not a separate creation:
   `.agents/skills/<name>/python/<name_with_underscores>_skill/`, with its
   dependencies in `python/pyproject.toml` and `run.py` in the package as its
   entry point (layout and rules: `spec-summary.md`, "Packaging").
-- Its tests go in the package too: where data-pipeline-builder says
-  `tests/test_parse.py`, write `.agents/skills/<name>/python/<name_with_underscores>_skill/test_parse.py`.
+- Its tests go in the package too, beside those modules:
+  `.agents/skills/<name>/python/<name_with_underscores>_skill/test_parse.py`.
   pytest imports it as `<name_with_underscores>_skill.test_parse`, so the name cannot collide
   with another skill's.
 - Fixtures go in `.agents/skills/<name>/tests/fixtures/` as usual.

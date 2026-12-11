@@ -164,7 +164,7 @@ export class InnerFramePool {
     return true;
   }
 
-  /** Hand the keyboard to the shown chat's composer; false when no loaded chat is shown. */
+  /** Hand the keyboard to the shown chat's page (``ChatPageEmbedApi.focus``); false when no loaded chat is shown. */
   focusShown(): boolean {
     if (this.shownChatId === null) return false;
     const api = this.api(this.shownChatId);

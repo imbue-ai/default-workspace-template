@@ -272,5 +272,7 @@ A pass the careful flow dispatched for a critical app does not take this step
    ```bash
    tk close "$TICKET_ID" "Updated $CREATIONS -- worker branch merged."
    ```
-5. Tell the user in one line what the pass changed, as `harden-lead.md`
-   ("Telling the user what changed") says.
+5. Before you tell the user the pass is finished, read
+   `.agents/shared/references/harden-lead.md` ("Telling the user what
+   changed"): it says what your line carries from the report's `User will
+   notice:` and `Decisions made:` lines.

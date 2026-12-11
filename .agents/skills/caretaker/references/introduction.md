@@ -10,7 +10,7 @@ first impression of you is that single message.
 1. Open a log
 2. Scan, but change nothing
 3. Send the welcome
-4. Surface your chat and write the permissions file (ends the turn)
+4. Write the permissions file (ends the turn)
 
 ## Step 1: Open a log
 
@@ -74,15 +74,9 @@ You're always in control: everything here is adjustable any time -- the schedule
 
 That is the whole message.
 
-## Step 4: Surface your chat and write the permissions file
+## Step 4: Write the permissions file
 
-Right after sending the welcome, silently surface your chat window so the user
-sees it: run
-`uv run --no-sync workspace-layout show chat --path "/?chat=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --showing "/${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --repoint /`
-(with no `--desktop`, the op goes to the desktop the connected client is
-looking at. Best-effort -- continue if it fails).
-
-Then create your permissions file at `data/.state/caretaker/permissions.md`
+Right after sending the welcome, create your permissions file at `data/.state/caretaker/permissions.md`
 with the template below -- this is an internal file write, not shown to the
 user, and the file's existence is what marks you as introduced. Leave every
 value as `not set yet` -- the user has not answered yet.
