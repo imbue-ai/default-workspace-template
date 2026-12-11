@@ -300,7 +300,9 @@ def run_agy(
             timeout_seconds=timeout_seconds,
         )
     except subprocess.TimeoutExpired as e:
-        remove_agy_conversation(account_dir, None)
+        # It holds what agy printed before the timeout, as bytes even in text mode
+        printed = e.stdout.decode("utf-8", errors="replace") if e.stdout else ""
+        remove_agy_conversation(account_dir, _conversation_id(printed))
         raise ProviderTimeoutError(f"agy did not finish within {e.timeout:g}s") from e
     except OSError as e:
         raise ProviderCallError(f"could not start agy: {e}") from e

@@ -193,7 +193,7 @@ sys.exit(3)
 """
 
 # Stands in for agy saving a conversation in its home: writes its store and brain folder,
-# then hangs when STUB_HANG is set, else names it in its result and exits STUB_EXIT.
+# names it in its result and exits STUB_EXIT, hanging before or after the result as STUB_HANG says.
 _STUB_AGY_SAVING_A_CONVERSATION = """
 import json, os, pathlib, signal, sys
 conversation_id = os.environ["STUB_CONVERSATION_ID"]
@@ -206,7 +206,8 @@ if os.environ.get("STUB_STORE_IS_A_FOLDER"):
 else:
     store.write_text("steps")
 (data_dir / "brain" / conversation_id).mkdir(parents=True)
-if os.environ.get("STUB_HANG"):
+hang = os.environ.get("STUB_HANG")
+if hang == "before_result":
     signal.pause()
 exit_code = int(os.environ.get("STUB_EXIT", "0"))
 print(json.dumps({
@@ -215,7 +216,9 @@ print(json.dumps({
     "response": "ok",
     "error": "quota exhausted" if exit_code == 1 else "",
     "finished_reason": "print_timeout" if exit_code == 3 else None,
-}))
+}), flush=True)
+if hang == "after_result":
+    signal.pause()
 sys.exit(exit_code)
 """
 
@@ -1263,7 +1266,7 @@ def test_an_agy_call_that_fails_deletes_the_conversation_it_saved(
     assert chat_store.exists()
 
 
-def test_an_agy_call_that_times_out_deletes_no_conversation(
+def test_an_agy_call_that_times_out_before_its_result_deletes_no_conversation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     stub_bin_dir: Path,
@@ -1272,7 +1275,7 @@ def test_an_agy_call_that_times_out_deletes_no_conversation(
     account_dir, chat_store = _google_root_with_a_chat_conversation(
         tmp_path, monkeypatch, stub_bin_dir
     )
-    monkeypatch.setenv("STUB_HANG", "1")
+    monkeypatch.setenv("STUB_HANG", "before_result")
 
     with (
         caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"),
@@ -1286,6 +1289,22 @@ def test_an_agy_call_that_times_out_deletes_no_conversation(
     )
     assert chat_store.exists()
     assert "agy named no conversation" in caplog.text
+
+
+def test_an_agy_call_that_times_out_after_its_result_deletes_the_conversation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    account_dir, chat_store = _google_root_with_a_chat_conversation(
+        tmp_path, monkeypatch, stub_bin_dir
+    )
+    monkeypatch.setenv("STUB_HANG", "after_result")
+
+    with pytest.raises(ProviderTimeoutError, match="did not finish within 3s"):
+        complete("hello", system="Answer briefly.", timeout_seconds=3.0)
+
+    call_paths = _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
+    assert [path for path in call_paths if path.exists()] == []
+    assert chat_store.exists()
 
 
 def test_an_agy_call_whose_conversation_cannot_be_deleted_still_answers(
