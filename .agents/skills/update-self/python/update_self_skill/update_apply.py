@@ -1609,9 +1609,6 @@ def apply_update(
                 "not before this apply either, so it was not rolled back for it: "
                 f"{unresolved_frontend_failure}\n"
             )
-        _restart_programs_the_restart_stopped(
-            repo_root, runner, marker.programs_started_before_restart
-        )
         # Past the last rollback point: nothing after the probes can raise
         # ApplyFailed, so the interruption marker and the snapshots come
         # down NOW -- before the view refresh (a shell reloading into a
@@ -1632,6 +1629,11 @@ def apply_update(
         # rather than to a recovery that would switch back to it.
         if marker.venv_swap is not None:
             finish_venv_swap(marker.venv_swap)
+        # After the marker: a start can take minutes, and a kill during it must not roll
+        # back an update that already settled healthy.
+        _restart_programs_the_restart_stopped(
+            repo_root, runner, marker.programs_started_before_restart
+        )
         if keep_rollback_point and not name_status:
             # A merge that changed nothing landed no commit: ``rollback_to`` is
             # HEAD, and a record naming it would offer to revert whatever merge

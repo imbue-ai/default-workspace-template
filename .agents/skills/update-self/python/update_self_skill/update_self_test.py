@@ -8642,7 +8642,9 @@ def _write_programs_a_restart_leaves_stopped(repo_root: Path) -> None:
     _write_program(repo_root, "nightly", autostart=True)
     _write_program(repo_root, "idle", autostart=False)
     # The Screen's real manifest, so the test reads its stack where the manifest declares it.
-    screen_manifest = Path(update_layout.APPS_DIR) / "screen" / update_layout.MANIFEST_FILENAME
+    screen_manifest = (
+        Path(update_layout.APPS_DIR) / "screen" / update_layout.MANIFEST_FILENAME
+    )
     (repo_root / screen_manifest).parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(_WORKSPACE_ROOT / screen_manifest, repo_root / screen_manifest)
 
@@ -8656,12 +8658,21 @@ def test_an_apply_starts_again_a_program_the_restart_left_stopped(
     runner = _restart_stops_runner(
         apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
     )
+    # A start can take minutes; the marker is already down, so a kill then cannot roll
+    # back an update that settled healthy.
+    is_marker_present_at_start: list[bool] = []
+    runner.on_command = lambda argv: (
+        is_marker_present_at_start.append(_marker_exists(apply_repo))
+        if argv[:2] == ["supervisorctl", "start"]
+        else None
+    )
 
     assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
 
     assert runner.argvs_starting("supervisorctl", "start") == [
         ["supervisorctl", "start", "vote"]
     ]
+    assert is_marker_present_at_start == [False]
     assert "started vote again" in capsys.readouterr().err
 
 
