@@ -61,10 +61,15 @@ system-prompt option, so `system` (or `instructions`) leads the prompt.
 - agy has no option to skip saving a conversation, so after each call the
   library deletes the one agy names in its result (its store under
   `conversations/`, its presence lock and its `brain/` folder) from
-  `.gemini/antigravity-cli/` in the account folder, and nothing else: a call
-  that times out before agy names it leaves it there. agy's logs, and any
-  entry for the call in its conversation index (`conversation_summaries.db`),
-  stay.
+  `.gemini/antigravity-cli/` in the account folder, and nothing else. These
+  stay there:
+  - the conversation of a call that times out before agy names it;
+  - the conversations of any subagents the call starts, each a full
+    transcript with its own `brain/` folder;
+  - any entry for the call in agy's conversation index
+    (`conversation_summaries.db`), which can hold a preview of the
+    conversation and its text for search;
+  - agy's logs.
 
 ## Opencode Go, OpenRouter, and keys added through the API key option
 
