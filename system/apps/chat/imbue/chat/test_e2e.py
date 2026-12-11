@@ -3341,7 +3341,7 @@ def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and
             expect(chooser.locator(f'[data-e2e="lane-{lane_id}"]')).to_be_visible()
 
 
-_LANES_OUTSIDE_THE_SCROLL_BOX_SCRIPT = """
+_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT = """
 (dialog) => {
   const lanes = [...dialog.querySelectorAll('[data-e2e^="lane-"]')];
   const body = lanes[0].closest('.overflow-y-auto');
@@ -3374,14 +3374,14 @@ def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_sta
         api_key = chooser.locator('[data-e2e="lane-api-key"]')
         expect(api_key).to_be_visible()
 
-        fit = chooser.evaluate(_LANES_OUTSIDE_THE_SCROLL_BOX_SCRIPT)
+        fit = chooser.evaluate(_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT)
         assert fit["count"] == len(LANES)
         assert (fit["scrolls"], fit["outside"]) == (False, [])
 
         page.set_viewport_size({"width": 1440, "height": 900})
 
         # Only the body's own bottom padding (12px) is left under the last row of tiles.
-        assert chooser.evaluate(_LANES_OUTSIDE_THE_SCROLL_BOX_SCRIPT)["blank_below"] <= 12
+        assert chooser.evaluate(_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT)["blank_below"] <= 12
 
         api_key.click()
 
