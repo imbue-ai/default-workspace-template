@@ -1,14 +1,14 @@
 /**
  * The show-around tour's test doubles: a fake of its two routes (``GET`` and ``POST /api/tour``), whose record is set
  * by hand, whose read and writes can be made to fail, and whose every write is recorded; and a short list of cards,
- * one of each kind the tour draws.
+ * one of each kind the tour draws but a card about the avatar's window, which the tests that need one add to it.
  */
 
 import type { TourApi, TourRecord } from "../model/tour";
 import type { TourCard } from "../model/tourCards";
 
-/** Three cards: one popped out of the avatar, one about a chrome control with a link, one at the launcher with a
- *  picture, bullets, and the Done label. */
+/** Three cards: one the avatar says, one about a chrome control with a link, one at the launcher with a picture,
+ *  bullets, and the Done label. */
 export const FAKE_TOUR_CARDS: readonly TourCard[] = [
   {
     id: "a",
@@ -36,7 +36,7 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     bullets: ["Laptops", "Phones"],
     target: "launcher",
     chromeAnchor: null,
-    image: { url: "https://cdn.example/devices.png", alt: "devices" },
+    image: { url: "https://cdn.example/devices.png", alt: "devices", aspect: 2 },
     link: null,
     buttonLabel: "Done",
   },
