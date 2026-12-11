@@ -1,9 +1,9 @@
 # Lead-side proxy flow
 
-How a lead drives its worker to completion and brings the worker's gate and
-status reports to the user. The skill that sent you here supplies the
-substitutions: the worker's name, its branch, the task file, the reports
-directory, and which gate names and terminal statuses apply.
+How a lead drives its worker to completion, answers its gates, and applies its
+finished work. The skill that sent you here supplies the substitutions: the
+worker's name, its branch, the task file, the reports directory, and which
+gate names and terminal statuses apply.
 
 **None of this machinery reaches the user.** Leases, polls, `await`, milestones,
 merges, review gates and worker names are how the work gets done, not what got
@@ -14,7 +14,7 @@ Two things to settle before you launch, when they apply:
 
 - **You are a worker yourself**, leading a worker of your own (an intermediate
   lead). Everything below holds unchanged, and
-  `.agents/shared/references/lead-proxy/intermediate-lead.md` adds four rules:
+  `.agents/shared/references/lead-proxy/intermediate-lead.md` adds five rules:
   read it before you launch.
 - **The launcher's copy of the runtime dir to the worker went wrong, or you are
   writing a sync of your own.** `launch` makes that copy itself, so no lead
@@ -72,9 +72,9 @@ one-line summary. Read the exit code first:
   pending. Diagnose it the same way, at once rather than after the timeout.
 - **75** -- the worker's own agent was **shed by the OOM daemon** to relieve
   memory pressure: it will not report until revived. This is not a worker bug.
-  Free memory with the user per `freeing-memory.md` first, since a revival
-  into the same pressure is shed again, then revive the
-  worker by nudging it to continue with `create_worker.py reply --task-file
+  Free memory with the user per the `free-workspace-memory` skill first, since
+  a revival into the same pressure is shed again, then revive the worker by
+  nudging it to continue with `create_worker.py reply --task-file
   <TASK_FILE> -m continue`, whose send relaunches a shed agent. You do not need
   to resend the task: it survives in the worker's conversation history, and a
   SessionStart hook already tells the revived worker it was paused, so it
@@ -115,8 +115,9 @@ user's current request is complete.
 ## Parsing the report
 
 Parse the YAML frontmatter: `type` (`gate`, `milestone`, or `status`) and `name`
-(skill-specific). The body is the message the user needs to see. A `milestone`
-report also carries `commit:` and `branch:`. Then, by `type`:
+(skill-specific). The body is the worker's message, to the user unless its
+guide makes you its reader (an outline). A `milestone` report also carries
+`commit:` and `branch:`. Then, by `type`:
 
 - `gate`: "Deciding: answer gate yourself vs. escalate".
 - `milestone`: the worker is not asking for anything; it committed something
@@ -144,27 +145,35 @@ On `type: gate`:
   or anything you can determine from reading files or applying your skill's own
   guidelines.
 - **Escalate to the user** for user intent, scope, subjective preference, or
-  domain knowledge you do not have. `final-creation` gates always escalate,
-  and only the user's reply to the approval question you asked approves one.
-  Nothing earlier carries over: not their go-ahead before dispatch, not an
-  outline they approved, not a change they saw working live. A reply about
-  something else is not a yes, even when the finished work already covers it:
-  answer that message, ask for the approval again in the same reply, and keep
-  the gate open until they answer. Never forward a new request, or an earlier
-  approval of something else, to the worker as a yes.
-  `outline-approval` gates default to answer-yourself; only escalate if the
-  worker has surfaced a *genuine process question* (a decision about user
-  intent, scope, or domain that you cannot make from context). Most
-  outline gates do not contain such questions and should not be forwarded. **One
-  exception: an outline that carries a cost/time estimate the user will incur (a
-  metered pipeline, a paid API) is a spend decision -- surface that estimate and
-  get their approval rather than auto-answering the gate.**
-- **Mix**: if a gate bundles an approval (escalate) with implementation
-  sub-questions, pre-answer the sub-questions in the message you forward to the
-  user so they do not have to weigh in on them.
+  domain knowledge you do not have, and only when the chat does not already
+  settle it. Ask one question, in the user's terms, with the answer you would
+  pick; never forward the worker's report in its place. Only the user's reply
+  to that question answers it. A reply about something else is not a yes:
+  answer that message, ask again in the same reply, and keep the gate open
+  until they answer. Never forward a new request, or an earlier approval of
+  something else, to the worker as a yes.
+- **`outline-approval` is yours to answer, always.** The worker wrote the
+  outline for you. Correct what it could not know (a standing rule of the
+  user's, how its output will be read, what changed since it started), answer
+  its questions from the chat, and approve the rest. It reaches the user in
+  two cases only:
+  - it carries a cost or time estimate the user will incur (a metered
+    pipeline, a paid API): that is a spend decision, so give them the estimate
+    and get their approval;
+  - it is an emergent update's design, which nobody discussed with the user,
+    and it changes what they see or what the creation does (its outline says
+    whether it does): tell them the change in a line and get their yes.
 
-The worker is framed as addressing the user directly. When you answer, write
-your reply in the user's voice and forward it to the worker's chat. Write
+  A question in it that only the user can answer is asked on its own, in one
+  line. You answer the rest, and the outline itself is never forwarded.
+- **`question`**: answer it from the chat, the task file or the repo when they
+  settle it, and ask the user only when they do not.
+- **Mix**: when a gate bundles something for the user with questions you can
+  answer, answer yours and ask the user only theirs.
+
+A worker's report addresses the user directly unless its guide makes you its
+reader, as for an outline. Either way, write your reply as the answer the
+worker is waiting for, in the user's voice, and forward it to its chat. Write
 "approved" or "the user confirmed" only when the user's own reply says so: a
 gate you answer yourself carries your decision, not a claim about what the user
 said.
@@ -210,18 +219,19 @@ On `type: status`:
 
 - `name: done` -- read its `Undeclared couplings:` and `Flaky tests:` lines
   (and, for an app's crystallize pass, its `Phone:` and `Sharing:` lines)
-  from its body, or, when that body is only "Committed on branch" or
-  "Verified on branch", from the worker's last `final-creation` gate (under
-  `<REPORTS_DIR>/consumed/`), which carries them instead. If it lists
-  `Undeclared couplings:`, they are built-in defects (a built-in suite
-  observes a path nothing declares, so the test selector missed it): add them
-  to the pass's single report per `report-built-in-issues.md`. If it lists
+  from its body. If it lists `Undeclared couplings:`, they are built-in
+  defects (a built-in suite observes a path nothing declares, so the test
+  selector missed it): add them to the pass's single report per
+  `report-built-in-issues.md`. If it lists
   `Flaky tests:`, the worker left them unfixed: a test of a built-in suite is
   a built-in defect and goes in that same report; a test of a creation the
   workspace built goes in a regular ticket (`tk create`), so it is fixed later
   rather than lost with the report. If its `Phone:` or `Sharing:` line names
   something the worker could not fix, that goes in a regular ticket the same
   way.
+  A `Decisions made:` line lists the choices the worker made that the user
+  could see or would want reversed: when you tell the user the work is done,
+  name each with the alternative on offer.
   Then, after the checks in "Before a merge", merge the worker's branch:
   ```bash
   git merge --no-ff <WORKER_BRANCH>

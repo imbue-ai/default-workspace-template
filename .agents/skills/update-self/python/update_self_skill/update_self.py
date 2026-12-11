@@ -1834,7 +1834,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="An app's already-built static/ bundle from the worker (the artifact "
         "the worker validated): system_interface=<path>, chat=<path>, "
         "getting_started=<path>, files=<path>, routines=<path>, style_guide=<path>, onboarding_checklist=<path>, "
-        "or screen=<path>, once per app. "
+        "system_monitor=<path>, or screen=<path>, once per app. "
         "Installed as-is only when every "
         "app's is given and verified; a live build is the fallback.",
     )
@@ -2093,7 +2093,7 @@ def build_parser() -> argparse.ArgumentParser:
     stop_apps_parser.add_argument(
         "program",
         nargs="+",
-        help="The supervisord program of an app the candidates command lists.",
+        help="The supervisord program of an app the workspace's memory listing shows.",
     )
     stop_apps_parser.add_argument(
         "--chat",

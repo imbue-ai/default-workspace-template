@@ -5,6 +5,7 @@ import queue
 
 from imbue.chat.agent_manager import _ResolvedChat
 from imbue.chat.agent_manager import chat_snapshot_for_active_agent
+from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.models import AgentStateItem
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatAsShown
@@ -76,17 +77,21 @@ def test_broadcast_chats_updated() -> None:
         is_waking_up=False,
         is_resending_after_sign_in=False,
         last_messaged_at=None,
+        last_replied_at=None,
         background_tasks=(),
         compaction_cause=None,
         is_interrupted=False,
     )
-    broadcaster.broadcast_chats_updated([snapshot], ChatId("a1"), is_first_conversation_pending=True)
+    broadcaster.broadcast_chats_updated(
+        [snapshot], ChatId("a1"), FirstConversationState(is_pending=False, is_tour_asked=True)
+    )
 
     msg = json.loads(_get_message(q))
     assert msg["type"] == "chats_updated"
     assert msg["chats"] == [snapshot.model_dump(mode="json")]
     assert msg["main_chat_id"] == "a1"
-    assert msg["is_first_conversation_pending"] is True
+    assert msg["is_first_conversation_pending"] is False
+    assert msg["is_tour_asked_by_first_conversation"] is True
     assert msg["chats"][0]["chat_id"] == "a1"
     assert msg["chats"][0]["active_agent"]["agent_id"] == "a1"
 

@@ -421,7 +421,9 @@ Valid `name:` values:
   - A **customization the update cannot keep** (the 4b verdict): what the
     user built, what the update does to it, the adaptation you attempted and
     why it failed, the before/after evidence (paths in your worktree), and
-    the options. Only this one reaches the user.
+    the options. Only this one reaches the user. An app you cannot convert to
+    a record (`references/worker/validation.md`, "The workspace's apps") is
+    one: name it, with `migrate`'s JSON line and the `app.toml` you tried.
 - **`done`** (`type: status`): merged, triaged and validated on
   `mngr/update-self`. Before you write its body, read
   `references/worker/report.md`, which lists the sections it must carry; a

@@ -140,6 +140,8 @@ class FlowShape(StrEnum):
     URL_THEN_CODE = "url_then_code"
     # Here is a link and a one-time code; type it there and we will wait.
     CODE_THEN_WAIT = "code_then_wait"
+    # Here is a link; approve there and we will wait. The CLI learns of the approval itself.
+    URL_THEN_WAIT = "url_then_wait"
     # Paste a key.
     PASTE = "paste"
     # Here is a page to finish in a browser; the sign-in completes by itself. Only a relay from
@@ -151,7 +153,9 @@ class FlowStart(FrozenModel):
     """What starting a sign-in answers: the flow's id and what it asks the user for next."""
 
     flow_id: str = Field(description="The flow, for the polls and the submit that follow")
-    shape: FlowShape = Field(description="What the dialog renders: a link and a code, a code to type, or a paste")
+    shape: FlowShape = Field(
+        description="What the dialog renders: a link and a code, a link to approve, a code to type, or a paste"
+    )
     url: str | None = Field(default=None, description="The sign-in page to open, when the shape has one")
     code: str | None = Field(
         default=None, description="The one-time code the user types on that page, when there is one"
@@ -176,7 +180,7 @@ def flow_shape(method: SignInMethod) -> FlowShape:
         return FlowShape.PASTE
     if isinstance(method, AppServerMethod):
         return FlowShape.BROWSER if method.login is CodexLogin.BROWSER else FlowShape.CODE_THEN_WAIT
-    return FlowShape.URL_THEN_CODE
+    return FlowShape.URL_THEN_CODE if method.is_code_pasted_back else FlowShape.URL_THEN_WAIT
 
 
 def _never_done(_buffer: str) -> bool:
@@ -285,6 +289,9 @@ class AuthFlowService:
     # Returns nothing: the restart runs on its own thread, because it is serial subprocesses
     # with a 60s timeout each and this service holds one lock across every route.
     _restart_bound_agents: Callable[[str], None]
+    # Told of every account a flow signs in, new or signed in again, once its row is committed.
+    # Injected for the same reasons, and must return at once: it is called under this service's lock.
+    _on_signed_in: Callable[[accounts.Account], None]
     # Whether the first run's provider page is still owed: a sign-in made while it is pins its
     # account as the default when nothing is pinned. Injected for the same reason as the restart.
     _is_first_run_provider_step_pending: Callable[[], bool]
@@ -304,6 +311,7 @@ class AuthFlowService:
         spawner: Callable[..., Any] | None = None,
         probe: Callable[[HarnessType, Path], SignedIn] | None = None,
         restart_bound_agents: Callable[[str], None] | None = None,
+        on_signed_in: Callable[[accounts.Account], None] | None = None,
         is_first_run_provider_step_pending: Callable[[], bool] | None = None,
         fetch_callback: CallbackFetcher | None = None,
         clock: Callable[[], float] | None = None,
@@ -324,6 +332,7 @@ class AuthFlowService:
         service._spawner = spawner or spawn_pty
         service._probe = probe or is_signed_in
         service._restart_bound_agents = restart_bound_agents or (lambda _account_id: None)
+        service._on_signed_in = on_signed_in or (lambda _account: None)
         service._is_first_run_provider_step_pending = is_first_run_provider_step_pending or (lambda: False)
         service._fetch_callback = fetch_callback or fetch_loopback_callback
         service._clock = clock or time.monotonic
@@ -413,8 +422,7 @@ class AuthFlowService:
         session.scratch_dir = Path(tempfile.mkdtemp(prefix="minds-sign-in-"))
         socket_path = session.scratch_dir / APP_SERVER_SOCKET_FILENAME
         env = {
-            **os.environ,
-            **build_account_binding(session.lane.harness).cli_env(account_path),
+            **build_account_binding(session.lane.harness).process_env(account_path),
             BROWSER_ENV_VAR: str(self._work_dir / BROWSER_SHIM_RELATIVE_PATH),
             SIGN_IN_URL_FILE_ENV_VAR: str(session.scratch_dir / SIGN_IN_URL_FILENAME),
             SIGN_IN_FLOW_ENV_VAR: "1",
@@ -475,7 +483,7 @@ class AuthFlowService:
 
     def _drive_locked(self, session: _Session, method: PtyMethod, account_path: Path) -> tuple[str | None, str | None]:
         """Spawn the CLI, get it to the point of showing something, and scrape it."""
-        env = {**os.environ, **build_account_binding(session.lane.harness).cli_env(account_path)}
+        env = build_account_binding(session.lane.harness).process_env(account_path)
         url_file: Path | None = None
         if method.relays_browser_sign_in:
             session.scratch_dir = Path(tempfile.mkdtemp(prefix="minds-sign-in-"))
@@ -579,7 +587,7 @@ class AuthFlowService:
         with self._lock:
             session = self._require_locked(flow_id, must_be_pending=True)
             method = session.method
-            if not isinstance(method, PtyMethod):
+            if not isinstance(method, PtyMethod) or not method.is_code_pasted_back:
                 raise FlowError("this sign-in does not take a code")
             # Two writes: the code, then Enter separately, or the paste heuristic swallows it.
             session.process.send(code)
@@ -857,6 +865,7 @@ class AuthFlowService:
             self._home,
             is_default_when_none_pinned=self._is_first_run_provider_step_pending(),
         )
+        self._on_signed_in(account)
         # A re-auth is only worth doing if the chats on that account come back. They do not on
         # their own: claude reads its settings env at process start, and nothing shows codex's
         # daemon re-reading a swapped credential either. One rule for every harness rather than

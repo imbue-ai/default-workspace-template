@@ -8,6 +8,7 @@ name.
 """
 
 import ast
+import fnmatch
 import re
 import tomllib
 from pathlib import Path
@@ -19,6 +20,9 @@ from app_manifest.manifest import (
     MANIFEST_FILENAME,
     AppManifest,
     ManifestReadMode,
+    TitleBarStyle,
+    WindowOpensAt,
+    WindowSettings,
     load_manifest,
 )
 from app_manifest.primitives import RESERVED_APP_NAMES
@@ -91,6 +95,47 @@ def _installed_app_packages(repo_root: Path) -> frozenset[str]:
         for record in load_all_records(repo_root)
         if record.origin is AppOrigin.INSTALLED
     )
+
+
+# Built-in apps the root project does not name, besides the manifest-only ones: Datalib is installed by its
+# skill and runs its own server.
+_UNNAMED_BUILT_IN_APPS = (*_MANIFEST_ONLY_BUILT_IN_APPS, "datalib")
+
+
+_PROGRAM_APP_DIRECTORY_PATTERN = re.compile(r"system/apps/([A-Za-z0-9_.-]+)")
+
+
+def _apps_without_a_record(repo_root: Path) -> list[str]:
+    """The directories under system/apps of the apps the workspace built that have no record: each one no
+    built-in app that holds a manifest or a Python project, which every app the workspace builds or installs
+    has, or that a supervisord program runs from, as an app built before either did."""
+    run_by_a_program = {
+        match.group(1)
+        for line in user_packages.program_commands(repo_root)
+        for match in _PROGRAM_APP_DIRECTORY_PATTERN.finditer(line.command)
+    }
+    built_in = [
+        *user_packages.built_in_members(repo_root),
+        *user_packages.built_in_standalone_projects(repo_root),
+        *(f"system/apps/{package}" for package in _UNNAMED_BUILT_IN_APPS),
+    ]
+    recorded = {record.package for record in load_all_records(repo_root)}
+    apps_directory = repo_root / "system" / "apps"
+    return [
+        directory.name
+        for directory in sorted(apps_directory.iterdir())
+        if directory.is_dir()
+        and (
+            (directory / MANIFEST_FILENAME).is_file()
+            or (directory / "pyproject.toml").is_file()
+            or directory.name in run_by_a_program
+        )
+        and directory.name not in recorded
+        and not any(
+            fnmatch.fnmatchcase(f"system/apps/{directory.name}", member.rstrip("/"))
+            for member in built_in
+        )
+    ]
 
 
 def _manifest_read_mode(manifest_path: Path, repo_root: Path) -> ManifestReadMode:
@@ -357,6 +402,44 @@ def test_a_record_reference_that_no_longer_exists_fails_the_check_of_its_app(
     guide.unlink()
     with pytest.raises(RecordLoadError, match="docs/notes-guide.md"):
         _check_app_loads(manifest_path, tmp_path)
+
+
+def test_every_app_the_workspace_built_has_a_record() -> None:
+    # An app built before apps had records runs from a hand-written program file the
+    # template no longer maintains; an update converts it before it lands.
+    unrecorded = _apps_without_a_record(_REPO_ROOT)
+
+    assert unrecorded == [], (
+        "apps with no record under system/config/apps; write an app.toml for one that has "
+        "none, then convert each with "
+        f"`uv run --no-sync app-install migrate <package>`: {unrecorded}"
+    )
+
+
+def test_an_app_with_a_manifest_a_project_or_a_program_and_no_record_is_found(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.uv.workspace]\nmembers = ["system/apps/chat"]\n'
+    )
+    for name in ("chat", "notes", "journal"):
+        write_app_manifest(tmp_path, name, _named_manifest(name), is_icon_written=True)
+    _write_app_record(tmp_path, "notes", AppOrigin.LOCAL)
+    ledger = tmp_path / "system" / "apps" / "ledger"
+    ledger.mkdir()
+    (ledger / "pyproject.toml").write_text('[project]\nname = "ledger"\n')
+    board = tmp_path / "system" / "apps" / "board"
+    board.mkdir()
+    (board / "server.js").write_text("")
+    dropins = tmp_path / "system" / "supervisord.conf.d"
+    dropins.mkdir(parents=True)
+    (dropins / "board.conf").write_text(
+        '[program:board]\ncommand=bash -c "cd system/apps/board && exec node server.js"\n'
+    )
+    leftover = tmp_path / "system" / "apps" / "browser" / "src"
+    leftover.mkdir(parents=True)
+
+    assert _apps_without_a_record(tmp_path) == ["board", "journal", "ledger"]
 
 
 def test_a_tree_with_no_app_records_has_no_installed_app(tmp_path: Path) -> None:
@@ -769,6 +852,17 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
     assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
+    # The onboarding checklist is the one built-in drawn as a small panel.
+    assert {name: manifest.window for name, manifest in by_name.items() if manifest.window != WindowSettings()} == {
+        "onboarding-checklist": WindowSettings(
+            title_bar=TitleBarStyle.COMPACT,
+            can_maximize=False,
+            fits_content_height=True,
+            opens_at=WindowOpensAt.BOTTOM_LEFT,
+            open_width=260,
+            open_height=220,
+        )
+    }
     # Where the minds Share tab lists each built-in: never for an internal one, under its System group for the
     # interfaces the workspace is built out of, and up front for the rest.
     assert {
@@ -819,9 +913,9 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         for shortcut in by_name["onboarding-checklist"].default_shortcuts
     ] == [("open", "focus")]
     assert [
-        (handler.type, handler.show)
+        (handler.type, handler.show, handler.reload_when_raised)
         for handler in by_name["onboarding-checklist"].message_handlers
-    ] == [("onboarding:show-checklist", "/")]
+    ] == [("onboarding:show-checklist", "/", True)]
     # Every other built-in leaves its shortcuts to be seeded.
     assert {
         name for name, manifest in by_name.items() if not manifest.seeds_shortcuts

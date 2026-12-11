@@ -26,7 +26,7 @@ import {
   setEmbedderMessageHandler,
 } from "@imbue/workspace-ui/src/embed";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellChromeAnchor, ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
+import type { ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import {
   currentPresenceState,
@@ -38,7 +38,12 @@ import {
 import type { ChatPageEmbedApi } from "./embedApi";
 import { setCompactFromRoot } from "./compactLayout";
 import { rootPathFor } from "./root/selection";
-import { focusComposer, prependToComposer, setComposerHint, stopDictationWhenHidden } from "./views/MessageInput";
+import {
+  focusComposerUnasked,
+  prependToComposer,
+  setComposerHint,
+  stopDictationWhenHidden,
+} from "./views/MessageInput";
 import { mirrorParentTheme, wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 
 /** The path of a sub-agent view: the chat, the agent whose session it is, and the session. */
@@ -83,19 +88,14 @@ export function openShareSettingsWithCoachMark(coachMark: ShareSettingsCoachMark
   sendToEmbedder(OPEN_SHARE_SETTINGS, { coachMark });
 }
 
-/** Ask the shell to show ``text`` as a one-button card under ``chromeAnchor``, a control of the chrome. */
-export function showCoachCard(text: string, chromeAnchor: ShellChromeAnchor): void {
-  connection?.showCoachCard(text, { chromeAnchor });
-}
-
 // What this page last told the shell of its chat's agent. No to begin with, which is what a shell that has not heard
 // from a page takes it to say.
 let isAgentWorkingReported = false;
 
 /**
  * After a look at this page's chat: tell the shell whether a reply is under way in it, when that has changed since
- * the shell was last told. The shell's show-around tour begins when an agent goes to work, and a chat page knows a
- * turn's start and end on every harness.
+ * the shell was last told. The shell puts the onboarding checklist up, or begins the show-around tour, when an agent
+ * goes to work, and a chat page knows a turn's start and end on every harness.
  */
 export function reportAgentWorking(isWorking: boolean): void {
   if (isWorking === isAgentWorkingReported) return;
@@ -106,6 +106,11 @@ export function reportAgentWorking(isWorking: boolean): void {
 // Whether the shell says this page is on screen: true until told otherwise on a top-level
 // visit, and false from the moment a framed page connects, until the shell says shown.
 let isShown = true;
+
+/** Whether this page is on screen, as the shell or the chat root framing it last said. */
+export function isPageShown(): boolean {
+  return isShown;
+}
 
 /**
  * Whether the frame's document is laid out at all: what the transcript's scroll management
@@ -203,7 +208,8 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     onHandshake,
     onShown,
     onHidden,
-    onTheme: (theme, revision, isPreview) => void wearThemeFromMessage({ theme, revision, isPreview }),
+    onTheme: (theme, revision, isPreview, workspaceColor) =>
+      void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
     onKeybindingsChanged: () => void refreshKeybindings(),
   });
   void refreshKeybindings();
@@ -228,7 +234,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
         m.redraw();
       },
       focus: () => {
-        if (!focusComposer()) window.focus();
+        if (!focusComposerUnasked()) window.focus();
       },
     };
     window.chatPageEmbed = embedApi;

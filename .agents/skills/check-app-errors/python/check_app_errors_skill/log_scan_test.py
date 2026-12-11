@@ -1,0 +1,344 @@
+"""The error-line scan and the recent tails, over a directory of real log files."""
+
+import time
+from pathlib import Path
+
+import pytest
+
+from check_app_errors_skill.data_types import LineKind
+from check_app_errors_skill.errors import SurveyPartError
+from check_app_errors_skill.log_scan import (
+    _TAIL_READ_BYTES,
+    MAX_GROUPS_PER_KIND,
+    MAX_LINE_CHARS,
+    TAIL_LINE_COUNT,
+    survey_logs,
+)
+from check_app_errors_skill.testing import (
+    TRACEBACK_LINES,
+    survey_live_logs,
+    write_log,
+)
+
+_HOUR = 3600.0
+
+
+def test_a_traceback_and_soft_failure_prose_are_found_and_told_apart(
+    log_dir: Path,
+) -> None:
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        ["Serving on port 8090", *TRACEBACK_LINES],
+        age_seconds=60,
+    )
+    write_log(
+        log_dir,
+        "inbox-sync-stdout.log",
+        [
+            "synced 3 messages",
+            "fetch failed: connection refused; keeping last copy",
+            "synced 0 messages",
+        ],
+        age_seconds=120,
+    )
+    write_log(log_dir, "notes-stdout.log", ["all good"], age_seconds=180)
+
+    survey = survey_live_logs(log_dir)
+
+    assert survey.scanned_log_count == 3
+    budget, inbox = survey.errors
+    assert budget.path == log_dir / "budget-stderr.log"
+    # The exception's own line matches no pattern; it names the traceback's entry, at the header's line.
+    assert [
+        (group.kind, group.text, group.first_line_number) for group in budget.groups
+    ] == [
+        (LineKind.ERROR, "Traceback ending in: KeyError: 'BUDGET_TOKEN'", 2),
+    ]
+    (group,) = inbox.groups
+    assert (group.kind, group.first_line_number, inbox.total_lines) == (
+        LineKind.SOFT,
+        2,
+        3,
+    )
+    assert survey.unreadable == ()
+
+
+def test_ten_thousand_repeats_collapse_to_one_group_with_their_count_and_line_numbers(
+    log_dir: Path,
+) -> None:
+    repeats = [
+        f"2026-11-{1 + index // 1000:02d} 10:00:{index % 60:02d},123 WARNING fetch failed, keeping last"
+        for index in range(10_000)
+    ]
+    write_log(
+        log_dir, "news-stderr.log", ["starting", *repeats, "idle"], age_seconds=60
+    )
+
+    survey = survey_live_logs(log_dir)
+
+    (news,) = survey.errors
+    (group,) = news.groups
+    assert (
+        group.count,
+        group.first_line_number,
+        group.last_line_number,
+        news.total_lines,
+    ) == (10_000, 2, 10_001, 10_002)
+    # The entry shows the newest occurrence, timestamp and all, so a stale repeat is told from a fresh one.
+    assert group.text == repeats[-1]
+
+
+def test_rotated_backups_are_scanned_only_when_asked(log_dir: Path) -> None:
+    write_log(log_dir, "budget-stderr.log", ["Serving on port 8090"], age_seconds=60)
+    write_log(
+        log_dir, "budget-stderr.log.1", TRACEBACK_LINES, age_seconds=3 * 24 * _HOUR
+    )
+
+    live_only = survey_live_logs(log_dir)
+    with_rotated = survey_logs(
+        log_dir, is_rotated_included=True, program_name=None, now_epoch=time.time()
+    )
+
+    assert (live_only.scanned_log_count, live_only.errors) == (1, ())
+    assert with_rotated.scanned_log_count == 2
+    assert [errors.path.name for errors in with_rotated.errors] == [
+        "budget-stderr.log.1"
+    ]
+
+
+def test_only_logs_changed_in_the_last_day_have_their_tails_read_newest_first(
+    log_dir: Path,
+) -> None:
+    write_log(
+        log_dir,
+        "older-stdout.log",
+        [f"line {index}" for index in range(20)],
+        age_seconds=2 * _HOUR,
+    )
+    write_log(
+        log_dir, "newer-stdout.log", ["started", "fetched 0 items"], age_seconds=60
+    )
+    write_log(log_dir, "stale-stdout.log", ["last words"], age_seconds=25 * _HOUR)
+    write_log(log_dir, "empty-stderr.log", [], age_seconds=30)
+
+    survey = survey_live_logs(log_dir)
+
+    assert [(tail.path.name, tail.lines) for tail in survey.tails] == [
+        ("newer-stdout.log", ("started", "fetched 0 items")),
+        ("older-stdout.log", ("line 15", "line 16", "line 17", "line 18", "line 19")),
+    ]
+    assert 2 * _HOUR - 5 <= survey.tails[1].seconds_since_change <= 2 * _HOUR + 5
+
+
+@pytest.mark.parametrize(
+    ("line_bytes", "whole_line_count"),
+    [
+        # The read from the end holds three and a half lines: it starts inside one, which is left out.
+        (_TAIL_READ_BYTES * 2 // 7, 3),
+        # The read holds exactly four lines: it starts where one starts, which is whole and shown.
+        (_TAIL_READ_BYTES // 4, 4),
+    ],
+)
+def test_a_log_of_huge_lines_tails_only_whole_lines_never_one_cut_by_the_read(
+    log_dir: Path, line_bytes: int, whole_line_count: int
+) -> None:
+    # Each line is "entry NN " plus padding and its newline, line_bytes in all.
+    lines = [f"entry {index:02d} {'x' * (line_bytes - 10)}" for index in range(20)]
+    write_log(log_dir, "importer-stdout.log", lines, age_seconds=60)
+
+    survey = survey_live_logs(log_dir)
+
+    (tail,) = survey.tails
+    assert whole_line_count < TAIL_LINE_COUNT
+    assert tail.lines == tuple(
+        f"{line[:MAX_LINE_CHARS]}..." for line in lines[-whole_line_count:]
+    )
+
+
+def test_a_program_filter_keeps_only_that_programs_logs(log_dir: Path) -> None:
+    write_log(log_dir, "chat-stderr.log", TRACEBACK_LINES, age_seconds=60)
+    write_log(log_dir, "chat-stderr.log.2", TRACEBACK_LINES, age_seconds=60)
+    write_log(log_dir, "chat-indexer-stderr.log", TRACEBACK_LINES, age_seconds=60)
+    write_log(log_dir, "budget-stderr.log", TRACEBACK_LINES, age_seconds=60)
+
+    survey = survey_logs(
+        log_dir, is_rotated_included=True, program_name="chat", now_epoch=time.time()
+    )
+    in_group = survey_logs(
+        log_dir,
+        is_rotated_included=False,
+        program_name="apps:chat",
+        now_epoch=time.time(),
+    )
+
+    assert sorted(errors.path.name for errors in survey.errors) == [
+        "chat-stderr.log",
+        "chat-stderr.log.2",
+    ]
+    # The name supervisorctl prints for a program in a group finds the same logs.
+    assert [errors.path.name for errors in in_group.errors] == ["chat-stderr.log"]
+    with pytest.raises(SurveyPartError, match="no log of a program named 'ghost'"):
+        survey_logs(
+            log_dir,
+            is_rotated_included=False,
+            program_name="ghost",
+            now_epoch=time.time(),
+        )
+
+
+def test_each_kind_is_capped_on_its_own_so_errors_cannot_hide_soft_failures(
+    log_dir: Path,
+) -> None:
+    errors = [f"ERROR: job {index} aborted" for index in range(MAX_GROUPS_PER_KIND + 2)]
+    write_log(
+        log_dir, "importer-stdout.log", ["item 7 skipped", *errors], age_seconds=60
+    )
+
+    survey = survey_live_logs(log_dir)
+
+    (importer,) = survey.errors
+    shown_errors = [group for group in importer.groups if group.kind is LineKind.ERROR]
+    assert len(shown_errors) == MAX_GROUPS_PER_KIND
+    assert shown_errors[0].text == f"ERROR: job {MAX_GROUPS_PER_KIND + 1} aborted"
+    assert importer.groups[-1].text == "item 7 skipped"
+    assert importer.hidden_group_count == 2
+
+
+def test_each_traceback_is_named_by_its_exception_and_its_frames_are_not_scanned(
+    log_dir: Path,
+) -> None:
+    other_traceback = [
+        "Traceback (most recent call last):",
+        '  File "/home/user/workspace/system/apps/budget/sync.py", line 40, in fetch',
+        '    raise SyncFailed("the bank refused the token")',
+        "budget.sync.SyncFailed: the bank refused the token",
+    ]
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        [*TRACEBACK_LINES, "retrying", *other_traceback, *TRACEBACK_LINES],
+        age_seconds=60,
+    )
+
+    survey = survey_live_logs(log_dir)
+
+    (budget,) = survey.errors
+    assert [
+        (group.text, group.count, group.first_line_number, group.last_line_number)
+        for group in budget.groups
+    ] == [
+        ("Traceback ending in: KeyError: 'BUDGET_TOKEN'", 2, 1, 10),
+        (
+            "Traceback ending in: budget.sync.SyncFailed: the bank refused the token",
+            1,
+            6,
+            6,
+        ),
+    ]
+
+
+def test_a_loguru_traceback_is_named_by_its_exception_like_a_plain_one(
+    log_dir: Path,
+) -> None:
+    loguru_traceback = [
+        "ERROR    | budget.sync:run:9 - the sync stopped",
+        "Traceback (most recent call last):",
+        "",
+        '> File "/home/user/workspace/system/apps/budget/sync.py", line 7, in run',
+        "    share(total, 0)",
+        "    └ <function share at 0x102d994e0>",
+        "",
+        '  File "/home/user/workspace/system/apps/budget/sync.py", line 5, in share',
+        "    return total / people",
+        "           │       └ 0",
+        "           └ 120",
+        "",
+        "ZeroDivisionError: division by zero",
+    ]
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        [*loguru_traceback, *TRACEBACK_LINES],
+        age_seconds=60,
+    )
+
+    survey = survey_live_logs(log_dir)
+
+    (budget,) = survey.errors
+    assert [(group.text, group.first_line_number) for group in budget.groups] == [
+        ("Traceback ending in: KeyError: 'BUDGET_TOKEN'", 14),
+        ("Traceback ending in: ZeroDivisionError: division by zero", 2),
+        ("ERROR    | budget.sync:run:9 - the sync stopped", 1),
+    ]
+
+
+def test_an_exception_group_is_named_by_its_own_exception_and_the_next_line_still_scanned(
+    log_dir: Path,
+) -> None:
+    # As Python prints an ExceptionGroup: boxed and indented throughout, sub-exceptions included.
+    exception_group_traceback = [
+        "  + Exception Group Traceback (most recent call last):",
+        '  |   File "/home/user/workspace/system/apps/budget/server.py", line 30, in serve',
+        "  |     async with anyio.create_task_group() as group:",
+        "  | ExceptionGroup: unhandled errors in a TaskGroup (2 sub-exceptions)",
+        "  +-+---------------- 1 ----------------",
+        "    | Traceback (most recent call last):",
+        '    |   File "/home/user/workspace/system/apps/budget/sync.py", line 2, in fetch',
+        "    |     raise ValueError('bad value')",
+        "    | ValueError: bad value",
+        "    +---------------- 2 ----------------",
+        "    | KeyError: 'k'",
+        "    +------------------------------------",
+    ]
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        [*exception_group_traceback, "ERROR: database is locked"],
+        age_seconds=60,
+    )
+
+    survey = survey_live_logs(log_dir)
+
+    (budget,) = survey.errors
+    assert [(group.text, group.first_line_number) for group in budget.groups] == [
+        ("ERROR: database is locked", 13),
+        (
+            "Traceback ending in: ExceptionGroup: unhandled errors in a TaskGroup (2 sub-exceptions)",
+            1,
+        ),
+    ]
+
+
+def test_an_indented_traceback_ends_at_its_own_exception_and_the_next_line_still_scanned(
+    log_dir: Path,
+) -> None:
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        [
+            *(f"  {line}" for line in TRACEBACK_LINES),
+            "ERROR: database is locked",
+        ],
+        age_seconds=60,
+    )
+
+    survey = survey_live_logs(log_dir)
+
+    (budget,) = survey.errors
+    assert [(group.text, group.first_line_number) for group in budget.groups] == [
+        ("ERROR: database is locked", 5),
+        ("Traceback ending in: KeyError: 'BUDGET_TOKEN'", 1),
+    ]
+
+
+def test_a_log_directory_that_cannot_be_listed_is_a_part_that_could_not_run(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(SurveyPartError, match="cannot list"):
+        survey_logs(
+            tmp_path / "missing",
+            is_rotated_included=False,
+            program_name=None,
+            now_epoch=time.time(),
+        )

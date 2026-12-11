@@ -123,11 +123,25 @@ def test_only_the_stopped_agents_are_upgraded_and_none_is_forced(
     for argv in mngr.calls:
         assert_mngr_argv_valid(argv)
     assert all(kwargs["cwd"] == str(tmp_path) for kwargs in mngr.kwargs)
-    assert all(
-        kwargs["timeout"] == update_agent_upgrade.MNGR_UPGRADE_TIMEOUT_SECONDS
+    assert [
+        kwargs["timeout"]
         for argv, kwargs in zip(mngr.calls, mngr.kwargs)
         if argv[1] == "upgrade"
-    )
+    ] == [90.0]
+
+
+def test_the_upgrade_deadline_grows_with_the_stopped_agents(
+    tmp_path: Path, capsys
+) -> None:
+    mngr = _FakeMngr("".join(_row(f"agent-{index}", "STOPPED") for index in range(20)))
+
+    _pass_output(mngr, tmp_path, capsys)
+
+    assert [
+        kwargs["timeout"]
+        for argv, kwargs in zip(mngr.calls, mngr.kwargs)
+        if argv[1] == "upgrade"
+    ] == [360.0]
 
 
 def test_a_recurrences_archived_agent_is_not_upgraded_and_an_archived_worker_is(
@@ -300,7 +314,7 @@ def test_a_timed_out_upgrade_relays_what_it_printed_and_warns(
 
     assert _pass_output(mngr, tmp_path, capsys) == [
         "agent upgrade: upgraded a (stopped)",
-        "warning: agent upgrade: mngr upgrade did not finish within 60 s",
+        "warning: agent upgrade: mngr upgrade did not finish within 75 s",
     ]
 
 
@@ -414,7 +428,7 @@ def test_a_dry_run_asked_about_no_agent_runs_nothing(tmp_path: Path) -> None:
                 output=_outcome("agent_upgraded", "agent-a", dry_run=True).encode(),
             ),
             {"agent-a"},
-            "warning: agent upgrade: mngr upgrade did not finish within 60 s",
+            "warning: agent upgrade: mngr upgrade did not finish within 90 s",
         ),
         (
             FileNotFoundError("mngr"),

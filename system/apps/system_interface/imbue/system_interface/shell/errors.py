@@ -111,6 +111,10 @@ class GridSearchExhaustedError(ShellError, AssertionError):
     """The unbounded nearest-free-cell search ran out of rings without finding a free cell, which cannot happen."""
 
 
+class CharacterStillError(ShellError, AssertionError):
+    """The character's bundled still does not hold the one body fill the shell repaints, which a shipped asset must."""
+
+
 class UpdateNoticeRecordError(ShellError, ValueError):
     """The kept rollback point's file does not hold a record."""
 
@@ -139,6 +143,16 @@ class SuggestionSettingsUnavailableError(ShellError, RuntimeError):
 class SuggestionSettingsUnsupportedError(ShellError, LookupError):
     """No registered app holds suggestion switches the shell can read and change, or the one that does is from
     before it could (answered 501)."""
+
+
+class CloudConnectionsUnavailableError(ShellError, RuntimeError):
+    """The app that holds the workspace's cloud connections setting could not be asked: it is not running, timed
+    out, or answered something other than the setting (answered 503)."""
+
+
+class CloudConnectionsUnsupportedError(ShellError, LookupError):
+    """No registered app holds a cloud connections setting the shell can read and change, or the one that does is
+    from before it could (answered 501)."""
 
 
 class ChatAppUnavailableError(ShellError, RuntimeError):

@@ -29,7 +29,7 @@ Every step title and summary is user-facing copy: plain English for a non-techni
 
 On any prompt that warrants real work, create the steps before doing any of it; they are the user-visible plan:
 
-1. Optionally, one short line of acknowledgement, not the plan.
+1. Optionally, one short line of acknowledgement, not the plan. A line the skill you follow has you say before you start (its stated assumptions) goes here or after the `tk create`s, before the first `tk start`; after a quick check the skill runs first, at that check's end, before its `tk close`.
 2. `tk create --step "<title>"` for every step you expect, in order: one `tk create` per step (several may share a tool call, on separate lines or joined with `;`; tk rejects several `--step`s in one). Note the ids; start none yet.
 3. `tk start <id>` the first step **in the same message as its first real command** (two tool calls: the start, then the work). Move on with **one** call, `tk close <id> "<summary>"; tk start <next-id>`, in the same message as the next step's first command. One step in progress at a time. The last `tk close` stands alone, before your wrap-up reply.
 
@@ -49,6 +49,8 @@ Skip records for chitchat, acknowledgements, trivial answers, a clarifying quest
 ## Regular tickets
 
 `tk ls` / `ready` / `blocked` list tickets (steps only with `--include-steps` / `--only-steps`), `tk show <id>` shows one, `tk start <id>` picks one up and assigns you, `tk close <id> [summary]` closes it; tickets may stay in progress across turns. Avoid `deps`, `links`, `types` and `priorities`.
+
+Before you file a ticket for a problem you found, look for an open one about it (`tk ls | grep -i <the file, test or app it names>`): when one exists, `tk add-note <id> "<what you saw>"` on it instead of filing another.
 
 # Important commands and conventions:
 
@@ -130,6 +132,5 @@ Commit every logical unit of work locally without waiting to be asked; extra com
 # When something goes wrong
 
 - A command of yours that dies with exit 137 or a signal you did not send, a tool that will not run (`strace`, `gdb`, `perf`, eBPF, FUSE, docker) or runs far slower than expected (`find`, `tar`, `git status` on big trees), a write to `/tmp` that fails with ENOSPC, a `ModuleNotFoundError` from a command this repo defines (like `mngr`), a spurious-looking `test_no_type_errors` failure, or a commit that fails the first time: read `.agents/shared/references/runtime-failures.md` before you retry anything.
-- An agent reports a shed: free memory with the user per `.agents/shared/references/freeing-memory.md`.
 - `/tmp` is a ~1 GiB RAM disk counted against memory: keep it to small files. A big throwaway file (a clone, a download, a backup export) goes under `/var/tmp`, and a copy of an app's data through `serve_isolated_instance.py --copy` (`update-app`).
 - A slow backup (`host-backup-now`, a `BACKUP_SLOW` event) comes from the number of files: see "Slow backups" in `system/services/host_backup/README.md`.

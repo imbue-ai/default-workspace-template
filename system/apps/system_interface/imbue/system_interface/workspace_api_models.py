@@ -62,6 +62,8 @@ OPERATION_UPDATE_DISMISS: Final[str] = "update.dismiss"
 OPERATION_UPDATE_SETTINGS_WRITE: Final[str] = "update.settings.write"
 OPERATION_SUGGESTIONS_READ: Final[str] = "suggestions.read"
 OPERATION_SUGGESTIONS_WRITE: Final[str] = "suggestions.write"
+OPERATION_CLOUD_CONNECTIONS_READ: Final[str] = "cloud_connections.read"
+OPERATION_CLOUD_CONNECTIONS_WRITE: Final[str] = "cloud_connections.write"
 OPERATION_APPS_READ: Final[str] = "apps.read"
 OPERATION_WALLPAPER_READ: Final[str] = "wallpaper.read"
 OPERATION_CHATS_MESSAGE_SEND: Final[str] = "chats.message.send"
@@ -90,6 +92,8 @@ WORKSPACE_OPERATIONS: Final[tuple[str, ...]] = (
     OPERATION_UPDATE_SETTINGS_WRITE,
     OPERATION_SUGGESTIONS_READ,
     OPERATION_SUGGESTIONS_WRITE,
+    OPERATION_CLOUD_CONNECTIONS_READ,
+    OPERATION_CLOUD_CONNECTIONS_WRITE,
     OPERATION_APPS_READ,
     OPERATION_WALLPAPER_READ,
     OPERATION_CHATS_MESSAGE_SEND,
@@ -117,6 +121,8 @@ CODE_INVALID_UPDATE_SETTINGS: Final[str] = "INVALID_UPDATE_SETTINGS"
 CODE_WRITE_FAILED: Final[str] = "WRITE_FAILED"
 CODE_SUGGESTIONS_UNAVAILABLE: Final[str] = "SUGGESTIONS_UNAVAILABLE"
 CODE_SUGGESTIONS_UNSUPPORTED: Final[str] = "SUGGESTIONS_UNSUPPORTED"
+CODE_CLOUD_CONNECTIONS_UNAVAILABLE: Final[str] = "CLOUD_CONNECTIONS_UNAVAILABLE"
+CODE_CLOUD_CONNECTIONS_UNSUPPORTED: Final[str] = "CLOUD_CONNECTIONS_UNSUPPORTED"
 CODE_CHAT_UNAVAILABLE: Final[str] = "CHAT_UNAVAILABLE"
 CODE_NOT_AT_WORKSPACE_ROOT: Final[str] = "NOT_AT_WORKSPACE_ROOT"
 
@@ -384,7 +390,7 @@ class UpdateSettingsModel(FrozenModel):
 
     channel: str = Field(min_length=1, description="The release channel the workspace follows")
     feed_base_url: str = Field(
-        description="Where that channel's file is read from (<feed_base_url>/<channel>-web.json); '' on a tier that "
+        description="Where that channel's file is read from (<feed_base_url>/<channel>-workspace.json); '' on a tier that "
         "publishes none, where the workspace reads no version"
     )
     is_auto_update_enabled: StrictBool = Field(description="Whether the account's workspaces arm their own updates")
@@ -434,6 +440,23 @@ class SuggestionSettingsResponse(FrozenModel):
     )
     is_new_chat_suggestions_enabled: bool = Field(
         description="Whether things to try are offered on a chat with no message yet"
+    )
+
+
+class CloudConnectionsRequest(FrozenModel):
+    """Whether the workspace's agents are to load their provider accounts' cloud connections."""
+
+    is_enabled: StrictBool = Field(
+        description="True to turn the workspace's cloud connections on; False to turn them off, after which no "
+        "permission request offers them"
+    )
+
+
+class CloudConnectionsResponse(FrozenModel):
+    """The workspace's cloud connections setting, as it stands."""
+
+    is_enabled: bool = Field(
+        description="Whether agents load their provider account's cloud connections as they start"
     )
 
 

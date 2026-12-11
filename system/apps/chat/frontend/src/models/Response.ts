@@ -43,14 +43,13 @@ export interface ToolCall {
   action_verb?: string;
   action_target?: string;
   // The agent's OWN words for why it made this call, present only where the tool
-  // records them (claude's shell and delegation tools ask for a description; no
-  // other tool takes one). Never inferred, so an absent note means the chip says
-  // what the call did instead of why.
+  // records them. Never inferred, so an absent note means the chip says what the
+  // call did instead of why.
   action_note?: string;
-  // For Agent tool calls: the description and subagent_type from the tool input, present
-  // as soon as the call appears so the rich card can render before the subagent session is
-  // linked. subagent_metadata (with the session_id for the click-through) is filled in once
-  // the linkage is resolved.
+  // For a call that delegates to a sub-agent, and no other: the description and subagent_type
+  // from the tool input, present as soon as the call appears so the rich card can render before
+  // the subagent session is linked. subagent_metadata (with the session_id for the click-through)
+  // is filled in once the linkage is resolved.
   description?: string;
   subagent_type?: string;
   subagent_metadata?: SubagentMetadata;
@@ -119,9 +118,9 @@ export interface UserMessageEvent extends BaseTranscriptEvent {
   // secret_resolution, the notice without the reports a harness flushed with it.
   display_body?: string;
   // permission_resolution / secret_resolution only: the verdict written onto the
-  // earlier card (granted / denied / error for a permission card; stored / declined /
-  // superseded for a secret card).
-  resolution?: "granted" | "denied" | "error" | "stored" | "declined" | "superseded";
+  // earlier card (granted / denied / error / cloud_connections for a permission card;
+  // stored / declined / superseded for a secret card).
+  resolution?: "granted" | "denied" | "error" | "cloud_connections" | "stored" | "declined" | "superseded";
   // permission_resolution / secret_resolution only: the resolved request's own id,
   // when the notice carries one (absent for a permission notice recorded before
   // request-id embedding shipped, which the walk instead correlates by arrival
@@ -217,6 +216,12 @@ export interface ToolResultEvent extends BaseTranscriptEvent {
   // NEVER on the wire: only the frontend-synthesized skill-expansion results (see
   // buildToolResultsWithSkillExpansions) carry inline output.
   output?: string;
+}
+
+/** Whether a result says its call never ran: it failed with neither tk output nor an error snippet, and the
+ *  backend gives a hook's or a guard's refusal neither. */
+export function isRefusedResult(toolResult: ToolResultEvent | null | undefined): boolean {
+  return toolResult?.is_error === true && !toolResult.tk_stamp && !toolResult.error_snippet;
 }
 
 /**

@@ -64,7 +64,7 @@ where supervisord runs the shell and where the cron line changes to.
   leaves one of them out keeps what is stored, and one that sends null clears it
   (`take_update_settings`).
 - `channel` -- the version the release channel is on, read off the feed
-  (`<feed>/<channel>-web.json`) at most once an hour and kept with how the last read
+  (`<feed>/<channel>-workspace.json`) at most once an hour and kept with how the last read
   went, and the newest version a client from before all this last named, which
   bounds the channel's for `CLIENT_CEILING_HOLD_SECONDS` after that client last
   asked.

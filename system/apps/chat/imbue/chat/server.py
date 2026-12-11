@@ -31,6 +31,7 @@ from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.registry import read_origin_label
 from app_manifest.registry_location import registry_path
+from disk_headroom.full import is_disk_full_error
 from flask import Flask
 from flask import Response
 from flask import current_app
@@ -68,6 +69,7 @@ from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.routes import parse_request_body
 from imbue.chat import accounts_endpoints
+from imbue.chat import cloud_connections_endpoints
 from imbue.chat import focus_chat
 from imbue.chat import keybindings_endpoints
 from imbue.chat import latchkey_endpoints
@@ -93,6 +95,7 @@ from imbue.chat.agent_discovery import start_agent_for_send
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import CHAT_CREATION_WAIT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import HandoffCapabilities
+from imbue.chat.agent_manager import agent_kind
 from imbue.chat.api_models import HarnessCatalogEntry
 from imbue.chat.api_models import HarnessCatalogsResponse
 from imbue.chat.attachments import delete_upload
@@ -132,6 +135,8 @@ from imbue.chat.chat_transcript import TranscriptSegment
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
+from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
+from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
 from imbue.chat.compaction_status import compact_command_instructions
 from imbue.chat.compaction_status import is_compact_command
 from imbue.chat.compaction_status import is_context_compacted_event
@@ -242,6 +247,7 @@ from imbue.chat.models import RecurringChatKeyRemoved
 from imbue.chat.models import RefusedRecurrenceResponse
 from imbue.chat.models import RenameChatRequest
 from imbue.chat.models import RenameChatResponse
+from imbue.chat.models import RenameRefusalResponse
 from imbue.chat.models import ScreenCaptureResponse
 from imbue.chat.models import SendFailureResponse
 from imbue.chat.models import SendMessageRequest
@@ -274,6 +280,7 @@ from imbue.chat.recurring_chats import InvalidRecurringChatKeyError
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.request_helpers import answer_chat_app_error
+from imbue.chat.request_helpers import answer_disk_full
 from imbue.chat.request_helpers import handle_unhandled_exception
 from imbue.chat.request_helpers import json_response
 from imbue.chat.request_helpers import require_loopback
@@ -917,6 +924,38 @@ class _ServerSecretRequestBridge(SecretRequestChatBridge):
             raise NoticeDeliveryError(accepted.answer.detail)
 
 
+class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
+    """The router's side of the cloud-connection routes: the chat's agent, its restart, and sends through the ordinary send path."""
+
+    def find_agent(self, chat_id: str) -> AgentInfo | None:
+        return _find_active_agent(chat_id)
+
+    def refuse_restart(self, chat_id: str, agent_info: AgentInfo) -> Response | None:
+        converging = _refuse_while_converging(chat_id)
+        if converging is not None:
+            return converging
+        return _refuse_queue_action_on_primary(agent_info, "restart")
+
+    def restart(self, chat_id: str, agent_info: AgentInfo) -> str:
+        watcher, restart_process, settle_activity = _interrupt_capabilities(agent_info)
+        with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
+            return restart_drain(agent_info, watcher, restart_process, settle_activity)
+
+    def send(self, chat_id: str, text: str) -> None:
+        message_id = uuid4().hex
+        accepted = _send_to_chat(
+            get_state(),
+            ChatId(chat_id),
+            SendMessageRequest(message=text, message_id=message_id),
+            message_id,
+            # What is sent answers the agent's own permission request, or was already queued for it.
+            is_refused_on_signed_out_account=False,
+            delivered_text=text,
+        )
+        if isinstance(accepted, _SendRefused):
+            raise ChatSendRefusedError(accepted.answer.detail)
+
+
 def _build_handoff_capabilities(state: ChatAppState) -> HandoffCapabilities:
     """What the manager's handoffs borrow from the app state and these routes."""
     return HandoffCapabilities(
@@ -974,6 +1013,8 @@ ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND: Final[str] = "account_signed_out"
 # page asks for a provider, rather than showing the refusal. A create naming a signed-out account answers
 # ``ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND``, like a send to a chat on one.
 NO_PROVIDER_ACCOUNT_CREATE_REFUSAL_KIND: Final[str] = "no_provider_account"
+# A rename refused because another chat has the name (or one that differs only in case or punctuation).
+NAME_TAKEN_RENAME_REFUSAL_KIND: Final[str] = "name_taken"
 
 
 def _is_account_signed_out(agent_info: AgentInfo) -> bool:
@@ -1477,15 +1518,17 @@ def _get_harnesses_endpoint() -> Response:
 
 
 def _agent_switch_options(agent_manager: "AgentManager", agent_info: AgentInfo) -> tuple[ModelOption, ...]:
-    """The option set the switch endpoint validates against: per-agent for codex, static otherwise.
+    """The option set the switch endpoint validates against: per-agent for codex, antigravity and grok, static otherwise.
 
     Codex has no static catalog, so its valid model/effort/fast set is per-agent -- the ONE reconciled
     set (:meth:`AgentManager.get_codex_model_options`) that the picker offered and the chip matches
     against, seeded on connect and refreshed by each picker-open (D2), falling back to the persisted
     sidecar while that in-memory set is empty (post-restart). Empty (no set and no sidecar) only until
     first populated -- a switch then fails validation, which is correct: nothing to switch to until a
-    connect, a picker-open, or a persisted sidecar supplies the account's ``model/list``. Every other
-    harness validates against its static catalog options.
+    connect, a picker-open, or a persisted sidecar supplies the account's ``model/list``. Antigravity
+    validates against the last list its agent's account fetched from agy. Grok's set is the model list
+    its agent's grok caches, with its catalog standing in until there is one. Every other harness
+    validates against its static catalog options.
     """
     return agent_manager.get_or_create_session(agent_info).switch_options()
 
@@ -1539,9 +1582,12 @@ def _get_model_options_endpoint(chat_id: str) -> Response:
 
     Recomputed per request (the frontend calls it each time the picker opens). Two shapes:
 
-    * a DYNAMIC harness (codex) has no static catalog, so it returns the FULL per-agent
-      :class:`ModelOption`s (``options``) -- id, label, per-model efforts, fast support -- fetched
-      fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up live.
+    * a DYNAMIC harness (codex, antigravity, grok) returns the FULL per-agent :class:`ModelOption`s
+      (``options``) -- id, label, per-model efforts, fast support. Codex has no static catalog and
+      fetches them fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up
+      live; antigravity answers the last listing its agent's account kept and refreshes it behind, so
+      the next open shows the change; grok reads the model list its agent's grok caches, or its
+      catalog until there is one.
     * a static/catalog-backed harness (claude, pi) returns ``models`` -- the ids to offer, matched
       back to the static catalog for labels/efforts (``null`` = offer the whole catalog). This
       reflects an account-gated set (pi's authenticated models) on a fresh login without a refetch.
@@ -1616,12 +1662,10 @@ def _get_suggestions_endpoint(chat_id: str) -> Response:
 
 def _get_new_chat_suggestions_endpoint() -> Response:
     """``GET /api/suggestions/new-chat?chat_id=<chat-id>``: the things to try in Studio offered to the requester
-    on a chat nobody has spoken in, every onboarding item that is not done, in their fixed order.
+    on a chat nobody has spoken in, every onboarding item but the tour that is not done, in their fixed order.
 
-    The list is empty when none is offered here at all: the requester is not the workspace's owner, new-chat
-    suggestions are switched off, the tour has not finished, or ``chat_id`` names the first-run chat while its
-    first conversation still follows its tree. ``chat_id`` may be left out, or name a chat this app does not know
-    (one its page has not created yet), which no tree holds back."""
+    The list is empty when none is offered here at all (``reason_no_new_chat_suggestions`` says why). ``chat_id``
+    may be left out, or name a chat this app does not know (one its page has not created yet)."""
     state = get_state()
     chat_ref = request.args.get("chat_id", "")
     # Only an id of a chat's shape can name a folder of this app's, which is where a tree's step is kept.
@@ -1629,6 +1673,7 @@ def _get_new_chat_suggestions_endpoint() -> Response:
     withheld_reason = reason_no_new_chat_suggestions(
         is_owner=is_owner_participant(request_identity()),
         tour_finished=read_marker(Marker.TOUR_FINISHED),
+        is_first_conversation_pending=state.agent_manager.get_first_conversation_state().is_pending,
         tree_step=None if chat_id is None else state.agent_manager.get_first_run_tree_step(chat_id),
         is_switched_on=state.chat_settings.read().is_new_chat_suggestions_enabled,
     )
@@ -1774,6 +1819,8 @@ def _store_upload(uploads_directory: Path) -> Response:
     try:
         stored_path = store_uploaded_file(uploads_directory, file_storage.filename, file_storage)
     except AttachmentError as e:
+        if is_disk_full_error(e):
+            return answer_disk_full(e)
         return error_response(str(e), 500)
     size_bytes = stored_path.stat().st_size
     return model_response(AttachmentUploadResponse(path=str(stored_path), size=size_bytes), 201)
@@ -3040,7 +3087,8 @@ def _discover_with_filters() -> list[AgentInfo]:
 
 
 def _list_agents_endpoint() -> Response:
-    """List all mngr-managed agents, each with its chat, whether it is busy, and its chat's pending background tasks.
+    """List all mngr-managed agents, each with its chat, whether it is busy, its chat's pending background tasks, what
+    kind of agent it is, and when its chat was last engaged with.
 
     By default a fresh discovery, under the app's agent filters: the loopback callers that wait on an
     agent's lifecycle (the evals bridge, the deployment tests) read its state from mngr itself, and see an
@@ -3053,11 +3101,16 @@ def _list_agents_endpoint() -> Response:
     if request.args.get("tracked") == "true":
         if not agent_manager.is_agent_list_known():
             return _agent_list_not_known_response()
-        listed = [(agent.id, agent.name, agent.state, agent.labels) for agent in agent_manager.get_agents()]
+        listed = [
+            (agent.id, agent.name, agent.state, agent.labels, agent.harness) for agent in agent_manager.get_agents()
+        ]
     else:
-        listed = [(agent.id, agent.name, agent.state, agent.labels) for agent in _discover_with_filters()]
+        listed = [
+            (agent.id, agent.name, agent.state, agent.labels, agent.harness) for agent in _discover_with_filters()
+        ]
+    main_chat_id = agent_manager.get_main_chat_id()
     items: list[AgentListItem] = []
-    for agent_id, name, state, labels in listed:
+    for agent_id, name, state, labels, harness in listed:
         busy = agent_manager.busy_state_of_agent(agent_id, labels)
         items.append(
             AgentListItem(
@@ -3067,6 +3120,10 @@ def _list_agents_endpoint() -> Response:
                 chat_id=busy.chat_id,
                 is_busy=busy.is_busy,
                 background_tasks=busy.background_tasks,
+                kind=agent_kind(labels, harness),
+                title=labels.get("display_name") or name,
+                is_main_chat=busy.chat_id == main_chat_id,
+                last_engaged_at=agent_manager.last_engaged_at_of_chat(busy.chat_id),
             )
         )
     return model_response(AgentListResponse(agents=items))
@@ -3158,7 +3215,9 @@ def _rename_chat(chat_id: str) -> Response:
     rename_request = parse_request_body(RenameChatRequest)
     try:
         agent_manager.rename_chat(chat_id, rename_request.title)
-    except (ChatConvergingError, AgentNameConflictError) as e:
+    except AgentNameConflictError as e:
+        return model_response(RenameRefusalResponse(detail=str(e), kind=NAME_TAKEN_RENAME_REFUSAL_KIND), 409)
+    except ChatConvergingError as e:
         return error_response(str(e), 409)
     except AgentRenameError as e:
         return error_response(str(e), 400)
@@ -3561,7 +3620,7 @@ def _run_ws_broadcast_loop(websocket: Any, agent_manager: AgentManager) -> None:
                     chats_updated_message(
                         agent_manager.get_chat_snapshots(),
                         agent_manager.get_main_chat_id(),
-                        agent_manager.is_first_conversation_pending(),
+                        agent_manager.get_first_conversation_state(),
                     )
                 )
             )
@@ -3711,7 +3770,9 @@ _ROUTE_TABLE: Final[RouteTable] = {
         ),
     ),
     ("POST", "/api/chats/{chat_id}/rename"): RouteModels(
-        request_model=RenameChatRequest, response_model=RenameChatResponse
+        request_model=RenameChatRequest,
+        response_model=RenameChatResponse,
+        alternate_responses=(AlternateResponse(status=409, model=RenameRefusalResponse),),
     ),
     ("POST", "/api/chats/{chat_id}/launch-choice"): RouteModels(
         request_model=SetLaunchChoiceRequest, response_model=OkResponse
@@ -3806,6 +3867,7 @@ ROUTE_TABLE: Final[RouteTable] = merge_route_tables(
     new_chat_pointer.ROUTE_TABLE,
     keybindings_endpoints.ROUTE_TABLE,
     secret_requests_endpoints.ROUTE_TABLE,
+    cloud_connections_endpoints.ROUTE_TABLE,
     mentions_endpoints.ROUTE_TABLE,
     THEME_STATIC_ROUTE_TABLE,
 )
@@ -3964,6 +4026,8 @@ def create_application(state: ChatAppState) -> Flask:
     keybindings_endpoints.register_routes(application)
     state.secret_request_bridge = _ServerSecretRequestBridge()
     secret_requests_endpoints.register_routes(application)
+    state.cloud_connections_bridge = _ServerCloudConnectionsBridge()
+    cloud_connections_endpoints.register_routes(application)
     state.mention_handler = MentionHandler(
         agent_manager=state.agent_manager,
         roster=state.roster,

@@ -30,6 +30,9 @@ from typing import Generator
 
 import pytest
 from app_manifest.manifest import RESERVED_LAUNCH_PARAM_NAMES
+from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowOpensAt
+from app_manifest.manifest import WindowSettings
 from flask import Flask
 from flask import Response
 from flask import jsonify
@@ -39,6 +42,7 @@ from playwright.sync_api import FloatRect
 from playwright.sync_api import Frame
 from playwright.sync_api import Locator
 from playwright.sync_api import Page
+from playwright.sync_api import Position
 from playwright.sync_api import WebSocket
 from playwright.sync_api import WebSocketRoute
 from playwright.sync_api import expect
@@ -53,6 +57,7 @@ from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.config import Config
 from imbue.system_interface.profiles import DEFAULT_SHARE_ENV_PATH
 from imbue.system_interface.server import create_application
+from imbue.system_interface.shell.desktop_document import OPEN_CORNER_INSET_PIXELS
 from imbue.system_interface.shell.share_grants import DEFAULT_SHARE_GRANTS_PATH
 from imbue.system_interface.shell.testing import files_registry_row
 from imbue.system_interface.shell.testing import identity_headers
@@ -63,6 +68,7 @@ from imbue.system_interface.shell.testing import write_registry
 from imbue.system_interface.shell.testing import write_rollback_point
 from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
+from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
 from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import is_e2e_browser_installed
 from imbue.system_interface.testing import is_server_answering
@@ -137,6 +143,18 @@ _CELL_HEIGHT = 112
 _GRID_INSET = 16
 _SNAP_THRESHOLD = 16
 _GEOMETRY_TOLERANCE_PX = 4
+# The most the compact title bar's own padding sets its icon in from the bar's left edge.
+_COMPACT_BAR_INSET_MAX_PX = 16
+# The heights in CSS pixels a fitted window's page says its content needs: first, then after its content grows.
+_FIRST_CONTENT_HEIGHT = 180
+_GROWN_CONTENT_HEIGHT = 260
+# How much taller than its page's content a person drags a fitted window.
+_DRAGGED_EXTRA_HEIGHT = 60
+# The size, in pixels, of the window the corner-panel test's stub app declares it first opens at.
+_OPEN_WIDTH = 260
+_OPEN_HEIGHT = 220
+# The window settings of a small panel whose page sets its window's height.
+_FITTED_WINDOW = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
 # imbue/system_interface/test_e2e.py -> the template's root, whose built-in theme folders a themed shell copies.
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
 _BUILTIN_THEMES = ("standard", "mac-classic", "windows-2000")
@@ -193,6 +211,8 @@ def _running_e2e_server(
     stub_shortcut_mode: str = "focus",
     # A built-in theme the workspace wears by default; None leaves the standard look and no theme folders.
     theme: str | None = None,
+    # The stub app's ``[window]`` table; None leaves it out of its row, which reads as the standard window.
+    stub_window: WindowSettings | None = None,
 ) -> Generator[E2EServer, None, None]:
     """Run the shell on a free port over the stub app (and the second one when asked).
 
@@ -228,6 +248,7 @@ def _running_e2e_server(
                     default_shortcuts=[(_STUB_LAUNCH_ID, stub_shortcut_mode)],
                     display_name=_STUB_APP_DISPLAY_NAME,
                     launch_paths=((_STUB_LAUNCH_ID, _STUB_LAUNCH_LABEL, _STUB_LAUNCH_PATH),),
+                    window=stub_window,
                 )
             ]
             if second_served is not None:
@@ -293,6 +314,7 @@ def _running_e2e_server(
                 shell_state_directory=state_dir,
                 repo_root=repo_root,
                 agent_events_path=agent_events_path,
+                wallpaper_files_directory=repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY,
             )
             app = create_application(state)
             # Started here, inside the stubs' contexts, so the shutdown below owns it whatever fails first.
@@ -352,7 +374,8 @@ def themed_e2e_server(tmp_path: Path, request: pytest.FixtureRequest) -> Generat
 # told, and each press and wheel it receives, and its body is taller than the frame so a wheel scrolls it. It
 # installs the served element context menu as a scaffolded app's page does, so a right-click in the frame drafts
 # through the shell. A terminal-like page nests a frame (``_PTY_PAGE``) and passes both its ``shell:shown`` and the
-# shell's ``ttyd-focus`` on to it.
+# shell's ``ttyd-focus`` on to it. ``__fitContentTo(height)`` makes a block at the top of the page that tall and has
+# the shell told its size (``reportContentHeight``), as a page whose window fits its content does.
 _STUB_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Stub</title></head><body>
 <div id="where"></div><input id="held" value="" /><div style="height: 4000px"></div>
 <script type="module">
@@ -408,6 +431,15 @@ window.__navigateTo = (path) => {
   connection.location(path, titleOf(path));
 };
 window.__openPath = (path, ifPresent) => connection.openPath(path, ifPresent);
+let fittedContent = null;
+window.__fitContentTo = (height) => {
+  if (fittedContent === null) {
+    fittedContent = document.createElement("div");
+    document.body.prepend(fittedContent);
+    connection.reportContentHeight(fittedContent);
+  }
+  fittedContent.style.height = `${height}px`;
+};
 </script></body></html>"""
 
 # How long a terminal-like page's pty keeps the thread busy after it takes the focus, as a terminal client starting does.
@@ -545,6 +577,20 @@ def _wait_for_stored_placement(
 
     wait_for(_saved, timeout=15.0, poll_interval=0.1, error_message=f"autosave never wrote {what} for {window_id}")
     return _stored_placements(server.state_dir, client_id, desktop_id)[window_id]
+
+
+def _wait_for_reported_backdrop(server: E2EServer, client_id: str) -> None:
+    """Wait until the shell knows the backdrop size the client's page reports once it has arrived, which the shell
+    sizes a window's first frame by."""
+    wait_for(
+        lambda: any(
+            client["id"] == client_id and client["viewport"] is not None
+            for client in _get_json(f"{server.base_url}/api/clients")["clients"]
+        ),
+        timeout=15.0,
+        poll_interval=0.1,
+        error_message=f"the page of {client_id} never reported its backdrop size",
+    )
 
 
 def _assert_no_further_window(page: Page, server: E2EServer, expected_ids: list[str]) -> None:
@@ -785,6 +831,19 @@ def _assert_close(actual: float, expected: float, what: str) -> None:
     assert abs(actual - expected) <= _GEOMETRY_TOLERANCE_PX, f"{what}: {actual} is not within tolerance of {expected}"
 
 
+def _fit_page_content(shell_page: Page, window_id: str, height: int) -> None:
+    """Make the block the window's stub page reports ``height`` tall, and wait until the shell draws the page that
+    tall."""
+    _page_frame(shell_page, window_id).evaluate("(height) => window.__fitContentTo(height)", height)
+    content = shell_page.locator(f'iframe[data-live-page="{window_id}"]')
+    wait_for(
+        lambda: abs(_box(content)["height"] - height) <= _GEOMETRY_TOLERANCE_PX,
+        timeout=15.0,
+        poll_interval=0.1,
+        error_message=f"the page of {window_id} was never drawn {height}px tall",
+    )
+
+
 def _assert_same_box(actual: FloatRect, expected: FloatRect, what: str) -> None:
     for key in ("x", "y", "width", "height"):
         _assert_close(actual[key], expected[key], f"{what} {key}")
@@ -873,7 +932,7 @@ def _second_client(
 def test_fresh_browser_lands_on_home_with_the_seeded_shortcut_and_registers_as_a_client(
     e2e_server: E2EServer, page: Page
 ) -> None:
-    """A fresh browser lands on the home desktop over the bundled wallpaper: the seeded shortcut sits in the first
+    """A fresh browser lands on the home desktop over the default wallpaper: the seeded shortcut sits in the first
     cell, nothing is open, the taskbar carries the launcher field and the overview button, and the shell soon
     knows the client with home as its active desktop."""
     _land(page, e2e_server)
@@ -885,11 +944,11 @@ def test_fresh_browser_lands_on_home_with_the_seeded_shortcut_and_registers_as_a
     expect(page.locator("[data-taskbar] [data-launcher-field]")).to_be_visible()
     expect(page.locator('[data-taskbar] [data-tray-widget="overview"]')).to_be_visible()
     expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible()
-    # The wallpaper is the app layout's, so it spans the taskbar too; the backdrop is clear over it.
+    # The wallpaper is the desktop's, above the taskbar, so the default's wordmark sits on its bottom edge.
     assert (
-        page.locator(".app-layout")
+        page.locator(".backdrop-area")
         .evaluate("(el) => getComputedStyle(el).backgroundImage")
-        .endswith('/wallpapers/bundled/arcs")')
+        .endswith('/_static/desktop_wallpaper.svg")')
     )
     client_id = _client_id(page)
     wait_for(
@@ -929,13 +988,13 @@ def test_the_tray_stacks_four_people_and_opens_a_persons_card_on_hover(e2e_serve
     expect(entries.last).to_have_attribute("data-tray-self", "true")
     expect(page.locator("[data-tray-agent]")).to_be_visible()
     expect(page.locator("[data-tray-share]")).to_have_count(0)
-    expect(page.locator("[data-tray-card]")).to_have_count(0)
+    expect(page.locator(".tray-card-menu")).to_have_count(0)
 
     # The row spreads under the pointer, which slides the first entry out from under it (the row's right end stays
     # put); the second hover lands on the spread row.
     entries.first.hover()
     entries.first.hover()
-    card = page.locator("[data-tray-card]")
+    card = page.locator(".tray-card-menu")
     expect(card).to_be_visible(timeout=5000)
     expect(card.locator("[data-tray-card-name]")).to_have_text(entries.first.get_attribute("aria-label") or "")
     page.mouse.move(0, 0)
@@ -1499,6 +1558,213 @@ def test_title_bar_double_click_and_controls_toggle_maximize_and_minimize(e2e_se
     )
 
 
+@pytest.mark.timeout(90, func_only=False)
+def test_a_compact_window_that_cannot_maximize_moves_and_shrinks_but_is_never_maximized_or_snapped(
+    tmp_path: Path, page: Page
+) -> None:
+    """An app whose manifest asks for the compact title bar and says its windows cannot maximize (the onboarding
+    checklist's settings) opens under a bar with its icon and title at the left, only minimize and close, and no
+    rule under it. A double click on the bar does nothing, a drag to the top edge offers no snap and lands as a move,
+    its entry's menu offers no Maximize, and a resize takes it below the standard minimum size, down to the compact
+    bar's."""
+    compact = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
+    with _running_e2e_server(tmp_path, stub_window=compact) as server:
+        _land(page, server)
+        window_id = _open_via_shortcut(page, server)
+        client_id = _client_id(page)
+        window = _window(page, window_id)
+        title_bar = window.locator("[data-drag-handle]")
+        expect(window).to_have_attribute("data-title-bar", "compact")
+        expect(window.locator("[data-window-control]")).to_have_count(2)
+        assert window.locator("[data-window-control]").evaluate_all(
+            "(controls) => controls.map((control) => control.dataset.windowControl)"
+        ) == ["minimize", "close"]
+        bar_box = _box(title_bar)
+        icon_box = _box(title_bar.locator('[data-part="window-icon"]'))
+        title_box = _box(title_bar.locator('[data-part="window-title"]'))
+        assert icon_box["x"] - bar_box["x"] < _COMPACT_BAR_INSET_MAX_PX, "the icon is not at the bar's left edge"
+        assert icon_box["x"] < title_box["x"] < bar_box["x"] + bar_box["width"] / 4, "the title is not at the left"
+        assert title_bar.evaluate("(bar) => getComputedStyle(bar).borderBottomWidth") == "0px"
+
+        normal = _box(window)
+        title_bar.dblclick(position={"x": bar_box["width"] / 2, "y": bar_box["height"] / 2})
+        page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        _assert_same_box(_box(window), normal, "after a double click")
+
+        backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+        start = _center(_box(title_bar))
+        _drag(page, start, (start[0] + 100, backdrop["y"] + _SNAP_THRESHOLD / 2), is_released=False)
+        expect(page.locator("[data-snap-preview]")).to_be_hidden()
+        page.mouse.up()
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        moved = _box(window)
+        _assert_close(moved["x"], normal["x"] + 100, "moved x")
+        _assert_close(moved["width"], normal["width"], "moved width")
+
+        menu = _open_entry_menu(page, _taskbar_entry(page, window_id))
+        expect(menu.locator('[data-menu-row="minimize"]')).to_be_visible()
+        expect(menu.locator('[data-menu-row="maximize"]')).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(menu).to_be_hidden()
+
+        corner = _center(_box(window.locator('[data-resize-edge="se"]')))
+        _drag(page, corner, (corner[0] - moved["width"], corner[1] - moved["height"]))
+        shrunk = _box(window)
+        _assert_close(shrunk["width"], 200, "the compact minimum width")
+        _assert_close(shrunk["height"], 120, "the compact minimum height")
+        _wait_for_stored_placement(
+            server,
+            client_id,
+            window_id,
+            lambda placement: (
+                placement["state"] == "NORMAL"
+                and abs(placement["frame"]["width"] * backdrop["width"] - 200) <= _GEOMETRY_TOLERANCE_PX
+            ),
+            "the shrunk frame",
+        )
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_window_whose_app_fits_its_height_is_as_tall_as_its_page_says_in_every_window_of_the_client(
+    tmp_path: Path, page: Page
+) -> None:
+    """An app whose manifest declares ``fits_content_height`` has its window drawn as tall as its page says its
+    content is (``reportContentHeight``): the page gets exactly that height and the window's bottom edge stays where
+    it was, in each of the client's shell windows whatever its height, and when the content grows the window follows
+    it. The fit is drawn, never saved: the window's stored frame is the one it opened at."""
+    with _running_e2e_server(tmp_path, stub_window=_FITTED_WINDOW) as server:
+        _land(page, server)
+        window_id = _open_via_shortcut(page, server)
+        client_id = _client_id(page)
+        opened_frame = _wait_for_stored_placement(server, client_id, window_id, lambda _: True, "the opened frame")[
+            "frame"
+        ]
+        shorter = page.context.new_page()
+        shorter.set_viewport_size({"width": 1280, "height": 600})
+        _land(shorter, server)
+        expect(_window(shorter, window_id)).to_be_visible(timeout=15000)
+        bottoms: dict[Page, float] = {}
+        for shell_page in (page, shorter):
+            opened = _box(_window(shell_page, window_id))
+            assert opened["height"] > _GROWN_CONTENT_HEIGHT * 1.2, "the window opened too short to show a fit"
+            bottoms[shell_page] = opened["y"] + opened["height"]
+
+        for height in (_FIRST_CONTENT_HEIGHT, _GROWN_CONTENT_HEIGHT):
+            for shell_page in (page, shorter):
+                _fit_page_content(shell_page, window_id, height)
+                fitted_box = _box(_window(shell_page, window_id))
+                _assert_close(
+                    fitted_box["y"] + fitted_box["height"], bottoms[shell_page], f"the bottom edge fitted to {height}"
+                )
+
+        # A save of the fit would land within the autosave's debounce.
+        page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        assert _stored_placements(server.state_dir, client_id)[window_id]["frame"] == opened_frame
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content_changes(
+    tmp_path: Path, page: Page
+) -> None:
+    """A person may drag a fitted window taller than its page's content: the window keeps that height once the drag
+    ends, and fits its page again when the page's content changes (a new height at the width it measured the last
+    one at)."""
+    with _running_e2e_server(tmp_path, stub_window=_FITTED_WINDOW) as server:
+        _land(page, server)
+        window_id = _open_via_shortcut(page, server)
+        window = _window(page, window_id)
+        _fit_page_content(page, window_id, _FIRST_CONTENT_HEIGHT)
+        fitted_box = _box(window)
+
+        top = _edge_rim(_box(window.locator('[data-resize-edge="n"]')), "n")
+        _drag(page, top, (top[0], top[1] - _DRAGGED_EXTRA_HEIGHT))
+        # A refit the drag's end set off would be drawn on the next redraw: the height is read once one had time to.
+        page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+
+        dragged = _box(window)
+        _assert_close(dragged["height"], fitted_box["height"] + _DRAGGED_EXTRA_HEIGHT, "the dragged height")
+        _fit_page_content(page, window_id, _GROWN_CONTENT_HEIGHT)
+        refitted = _box(window)
+        _assert_close(refitted["y"] + refitted["height"], dragged["y"] + dragged["height"], "the bottom edge")
+
+
+def _is_corner_panel_frame(frame: dict[str, float], backdrop: FloatRect) -> bool:
+    """Whether a stored frame is the corner panel's: ``_OPEN_WIDTH`` by ``_OPEN_HEIGHT`` pixels of ``backdrop``, in its
+    bottom-left corner, ``OPEN_CORNER_INSET_PIXELS`` in from its edges."""
+    pixels = (
+        frame["x"] * backdrop["width"],
+        (1 - frame["y"] - frame["height"]) * backdrop["height"],
+        frame["width"] * backdrop["width"],
+        frame["height"] * backdrop["height"],
+    )
+    expected = (OPEN_CORNER_INSET_PIXELS, OPEN_CORNER_INSET_PIXELS, _OPEN_WIDTH, _OPEN_HEIGHT)
+    return all(abs(actual - wanted) <= _GEOMETRY_TOLERANCE_PX for actual, wanted in zip(pixels, expected, strict=True))
+
+
+def _assert_shows_as_the_corner_panel(page: Page, window_id: str, what: str) -> FloatRect:
+    """The window is drawn as the corner panel on the page's backdrop; answers the backdrop's box."""
+    backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+    shown = _box(_window(page, window_id))
+    _assert_close(shown["x"] - backdrop["x"], OPEN_CORNER_INSET_PIXELS, f"{what}: left inset")
+    _assert_close(
+        backdrop["y"] + backdrop["height"] - (shown["y"] + shown["height"]),
+        OPEN_CORNER_INSET_PIXELS,
+        f"{what}: bottom inset",
+    )
+    _assert_close(shown["width"], _OPEN_WIDTH, f"{what}: width")
+    _assert_close(shown["height"], _OPEN_HEIGHT, f"{what}: height")
+    return backdrop
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_window_whose_app_declares_its_open_frame_opens_there_and_restores_there_for_another_client(
+    tmp_path: Path, page: Page
+) -> None:
+    """An app whose manifest declares where and at what size its windows first open (``opens_at``, ``open_width``,
+    ``open_height``: the onboarding checklist's corner panel) opens in the backdrop's bottom-left corner at that
+    size, inset from its edges, and the shell stores it there. Another client, which never placed the window,
+    restores it from its taskbar to the same corner of its own backdrop."""
+    corner_panel = WindowSettings(
+        title_bar=TitleBarStyle.COMPACT,
+        can_maximize=False,
+        opens_at=WindowOpensAt.BOTTOM_LEFT,
+        open_width=_OPEN_WIDTH,
+        open_height=_OPEN_HEIGHT,
+    )
+    with _running_e2e_server(tmp_path, stub_window=corner_panel) as server:
+        _land(page, server)
+        client_id = _client_id(page)
+        _wait_for_reported_backdrop(server, client_id)
+        window_id = _open_via_shortcut(page, server)
+        backdrop = _assert_shows_as_the_corner_panel(page, window_id, "the opening client's window")
+        # The frame the page drew at once is the one the shell stored, so reading the layout back moves nothing.
+        _wait_for_stored_placement(
+            server,
+            client_id,
+            window_id,
+            lambda placement: not placement["is_minimized"] and _is_corner_panel_frame(placement["frame"], backdrop),
+            "the corner panel's frame",
+        )
+        _assert_shows_as_the_corner_panel(page, window_id, "the opening client's window once stored")
+
+        with _second_client(page, server) as other_page:
+            other_client_id = _client_id(other_page)
+            _wait_for_reported_backdrop(server, other_client_id)
+            _taskbar_entry(other_page, window_id).click()
+            expect(_window(other_page, window_id)).to_be_visible(timeout=15000)
+            other_backdrop = _assert_shows_as_the_corner_panel(other_page, window_id, "the other client's window")
+            _wait_for_stored_placement(
+                server,
+                other_client_id,
+                window_id,
+                lambda placement: (
+                    not placement["is_minimized"] and _is_corner_panel_frame(placement["frame"], other_backdrop)
+                ),
+                "the other client's restored corner panel",
+            )
+
+
 # Each resize edge, and which sides of the window it moves: (left, top, right, bottom) as -1, 0, or +1 of the drag.
 _EDGE_SIDES: dict[str, tuple[int, int, int, int]] = {
     "n": (0, 1, 0, 0),
@@ -1573,17 +1839,7 @@ def test_every_theme_keeps_a_window_movable_resizable_from_every_edge_and_its_co
     _drag_title_bar(page, window_id, _OPEN_SPOT[0] - opened["x"], _OPEN_SPOT[1] - opened["y"])
     page.mouse.move(0, 0)
 
-    # The page wears the theme the fixture made the default, its bundle and every file it imports loaded, before
-    # anything is measured: the bundle's own sheet parses before the files it imports arrive.
-    page.wait_for_function(
-        "(theme) => document.documentElement.getAttribute('data-ui-theme') === theme", arg=themed_e2e_server.theme
-    )
-    page.wait_for_function(
-        """() => [...document.querySelectorAll('link[data-workspace-theme]')].every(
-            (link) => link.sheet !== null
-                && [...link.sheet.cssRules].every((rule) => !(rule instanceof CSSImportRule) || rule.styleSheet !== null)
-        )"""
-    )
+    _wait_for_worn_theme(page, themed_e2e_server)
     bar = window.locator("[data-drag-handle]")
 
     # Every control takes the pointer across a square around its centre, however small a theme draws it.
@@ -1669,6 +1925,100 @@ def test_every_theme_keeps_a_window_movable_resizable_from_every_edge_and_its_co
     _open_via_shortcut(page, themed_e2e_server)
 
 
+# Each window setting on its own, with the controls a focused bar of the stub app draws under it.
+_WINDOW_SETTING_CASES: dict[str, tuple[WindowSettings, frozenset[str]]] = {
+    "compact": (WindowSettings(title_bar=TitleBarStyle.COMPACT), frozenset({"minimize", "maximize", "close"})),
+    "no-maximize": (WindowSettings(can_maximize=False), frozenset({"menu", "refresh", "minimize", "close"})),
+}
+
+
+@pytest.mark.timeout(90, func_only=False)
+@pytest.mark.parametrize(
+    ("theme", "case"),
+    [
+        *(pytest.param(theme, "compact", id=f"{theme}-compact") for theme in _BUILTIN_THEMES),
+        pytest.param("standard", "no-maximize", id="standard-no-maximize"),
+    ],
+)
+def test_each_window_setting_holds_on_its_own_and_the_compact_bar_under_every_theme(
+    tmp_path: Path, page: Page, theme: str, case: str
+) -> None:
+    """Each window setting holds without the other, and the compact bar under every built-in theme: it draws its
+    title in the bar's own run and only the window controls, the maximize control among them exactly when the app
+    can maximize, in the theme's order; each control is what the pointer lands on; the bar still drags; and a double
+    click maximizes and restores the window exactly when the app can maximize, as the maximize control does."""
+    settings, drawn = _WINDOW_SETTING_CASES[case]
+    with _running_e2e_server(tmp_path, theme=theme, stub_window=settings) as server:
+        _land(page, server)
+        window_id = _open_via_shortcut(page, server)
+        window = _window(page, window_id)
+        _wait_for_worn_theme(page, server)
+        bar = window.locator("[data-drag-handle]")
+        expect(window).to_have_attribute("data-title-bar", str(settings.title_bar))
+
+        controls = window.locator("[data-window-control]")
+        assert controls.evaluate_all("(controls) => controls.map((control) => control.dataset.windowControl)") == [
+            slot for slot in _worn_theme_slots(server) if slot in drawn
+        ]
+        for control in controls.all():
+            name = control.get_attribute("data-window-control")
+            hit = _hit_at(page, _center(_box(control)), "[data-window-control]")
+            assert hit is not None and f'data-window-control="{name}"' in hit, (name, hit)
+        if settings.title_bar is TitleBarStyle.COMPACT:
+            title = bar.locator("[data-part='window-title']")
+            assert title.evaluate("(title) => getComputedStyle(title).position") != "absolute"
+
+        before = _box(window)
+        start = _center(_box(bar.locator("[data-part='window-title']")))
+        _drag(page, start, (start[0] + 40, start[1] + 30))
+        moved = _box(window)
+        _assert_close(moved["x"], before["x"] + 40, "moved x")
+        _assert_close(moved["y"], before["y"] + 30, "moved y")
+
+        bar.dblclick(position=_bare_bar_offset(page, bar))
+        if settings.can_maximize:
+            expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+            window.locator('[data-window-control="restore"]').click()
+            expect(window).to_have_attribute("data-window-state", "NORMAL")
+            window.locator('[data-window-control="maximize"]').click()
+            expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+            bar.dblclick(position=_bare_bar_offset(page, bar))
+            expect(window).to_have_attribute("data-window-state", "NORMAL")
+        else:
+            page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+            expect(window).to_have_attribute("data-window-state", "NORMAL")
+        _assert_same_box(_box(window), moved, "after the double clicks")
+
+
+def _wait_for_worn_theme(page: Page, server: E2EServer) -> None:
+    """Wait until the page wears the theme the server made the default, its bundle and every file it imports loaded:
+    the bundle's own sheet parses before the files it imports arrive, and nothing measures right until they have."""
+    page.wait_for_function(
+        "(theme) => document.documentElement.getAttribute('data-ui-theme') === theme", arg=server.theme
+    )
+    page.wait_for_function(
+        """() => [...document.querySelectorAll('link[data-workspace-theme]')].every(
+            (link) => link.sheet !== null
+                && [...link.sheet.cssRules].every((rule) => !(rule instanceof CSSImportRule) || rule.styleSheet !== null)
+        )"""
+    )
+
+
+def _worn_theme_slots(server: E2EServer) -> list[str]:
+    """The title bar slots of the theme the server made the default, leading then trailing, as the shell serves
+    them."""
+    themes = _get_json(f"{server.base_url}/api/themes")["themes"]
+    (chrome,) = [theme["chrome"] for theme in themes if theme["id"] == server.theme]
+    return [*chrome["leading"], *chrome["trailing"]]
+
+
+def _bare_bar_offset(page: Page, bar: Locator) -> Position:
+    """A point on the title bar's own surface, as an offset from the bar's top-left corner."""
+    x, y = _bare_bar_point(page, bar)
+    box = _box(bar)
+    return {"x": x - box["x"], "y": y - box["y"]}
+
+
 @pytest.mark.timeout(60, func_only=False)
 def test_pressing_a_lower_window_reaches_its_page_and_raises_it(e2e_server: E2EServer, page: Page) -> None:
     """Two windows: the later one is focused. No shield lies over the earlier one's content, so a real press there
@@ -1742,6 +2092,57 @@ def test_on_a_touch_client_the_first_tap_on_an_unfocused_window_only_raises_it(
 
         touch_page.touchscreen.tap(*point)
         first_frame.wait_for_function("() => window.__presses === 1", timeout=15000)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leaving_closes_it(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """The mouse resting on a window's maximize control opens the window's size menu under it, the menu stays up
+    while the mouse crosses onto it and straight back onto the control, and the mouse leaving both takes it down."""
+    _land(page, e2e_server)
+    window = _window(page, _open_via_shortcut(page, e2e_server))
+    maximize = window.locator('[data-window-control="maximize"]')
+    size_menu = page.locator(".size-menu")
+    expect(size_menu).to_have_count(0)
+
+    maximize.hover()
+    zone = size_menu.locator("[data-window-zone]").first
+    expect(zone).to_be_visible(timeout=5000)
+
+    zone.hover()
+    maximize.hover()
+    page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+    expect(size_menu).to_have_count(1)
+
+    page.mouse.move(0, 0)
+    expect(size_menu).to_have_count(0, timeout=5000)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_on_a_touch_client_a_tap_on_the_maximize_or_restore_control_opens_no_size_menu(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A tap on a window's maximize control maximizes it and a tap on its restore control restores it, and neither
+    leaves the size menu open: a finger does not rest on a control, so a tap is only the press."""
+    with _second_client(page, e2e_server, has_touch=True) as touch_page:
+        expect(touch_page.locator("html")).to_have_attribute("data-touch", "")
+        window_id = _broadcast_op(
+            e2e_server.base_url, "open", {"app": _STUB_APP_NAME, "path": "/", "client": _client_id(touch_page)}
+        )["window_id"]
+        window = _window(touch_page, window_id)
+        expect(window).to_be_visible(timeout=15000)
+        size_menu = touch_page.locator(".size-menu")
+
+        window.locator('[data-window-control="maximize"]').tap()
+        expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+        touch_page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(size_menu).to_have_count(0)
+
+        window.locator('[data-window-control="restore"]').tap()
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        touch_page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(size_menu).to_have_count(0)
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -2285,15 +2686,18 @@ def test_the_overview_reorders_the_viewers_desktops_and_the_backdrop_menu_change
     page.keyboard.press("Escape")
     expect(overview).to_have_count(0)
 
+    wallpaper_files = e2e_server.repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY
+    wallpaper_files.mkdir(parents=True, exist_ok=True)
+    (wallpaper_files / "harbour.png").write_bytes(b"png")
     page.locator(".shortcut-grid").click(button="right", position={"x": 400, "y": 300})
     page.locator('[data-menu-row="change-wallpaper"]').click()
     chooser = page.locator(f'[data-wallpaper-chooser="{created["id"]}"]')
     expect(chooser).to_be_visible(timeout=5000)
-    chooser.locator('[data-wallpaper="bundled:arcs"]').click()
+    chooser.locator('[data-wallpaper="file:harbour"]').click()
     chooser.locator(".wallpaper-chooser-save").click()
     expect(chooser).to_be_hidden(timeout=5000)
     wait_for(
-        lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "bundled", "name": "arcs"},
+        lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "file", "name": "harbour"},
         timeout=10.0,
         poll_interval=0.1,
         error_message="the wallpaper never landed",
@@ -2703,6 +3107,31 @@ def test_a_pinned_app_has_one_window_on_every_desktop_whose_entry_restores_minim
         assert [window["id"] for window in _windows(server.base_url, created["id"])] == [born["id"]]
 
 
+@pytest.mark.timeout(90, func_only=False)
+def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_screen(tmp_path: Path, page: Page) -> None:
+    """On a screen with room to spare, the first show of the pinned window for a client (an agent's ``show`` of a
+    chat, as a new workspace's welcome chat is shown) lands centred over the backdrop at 1400 by 1000 pixels, not
+    at most of the backdrop."""
+    page.set_viewport_size({"width": 2400, "height": 1500})
+    with _running_e2e_server(tmp_path, pin=("plain", "independent", "bar")) as server:
+        _land(page, server)
+        pinned = _pinned_window(server.base_url)
+        client_id = _client_id(page)
+        backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+        _wait_for_reported_backdrop(server, client_id)
+
+        _broadcast_op(
+            server.base_url, "show", {"app": _PINNED_APP_NAME, "path": "/?chat=welcome", "client": client_id}
+        )
+        window = _window(page, pinned["id"])
+        expect(window).to_be_visible(timeout=15000)
+        shown = _box(window)
+        _assert_close(shown["width"], 1400, "pinned window width")
+        _assert_close(shown["height"], 1000, "pinned window height")
+        _assert_close(_center(shown)[0], _center(backdrop)[0], "pinned window centre x")
+        _assert_close(_center(shown)[1], _center(backdrop)[1], "pinned window centre y")
+
+
 # Flaky: failed once in CI on a navigate the page never followed (the window showed no "Stub /?doc=1"), and
 # passes locally; likely the same shell navigation race as the chat app's send-picker test (livePages.ts follow()).
 @pytest.mark.flaky
@@ -2907,7 +3336,8 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
     chooser, choosing a design changes every open window, and "Design your own..." drafts the design prompt into
     this client's pinned window, which declares a launch path that takes a draft, rather than opening a chat."""
     with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
-        # A new workspace: the bootstrap marked it on its first boot, so the tour may start by itself.
+        # A new workspace: the bootstrap marked it on its first boot, so the onboarding checklist may come up by
+        # itself.
         server.state_dir.mkdir(parents=True, exist_ok=True)
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
         _land(page, server)
@@ -2923,20 +3353,19 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
         _write_agent_events(server.agent_events_path, "RUNNING")
         expect(entry).to_have_attribute("data-mood", "working", timeout=15000)
         expect(entry).to_have_attribute("data-stale", "false")
-        # The agent's first stretch of work starts the show-around tour, whose intro card pops out of the avatar.
-        tour_card = page.locator("[data-tour-card]")
-        expect(tour_card).to_have_attribute("data-tour-card", "intro", timeout=10000)
+        # The agent's first stretch of work has the shell put the onboarding checklist up, not start the tour. No app
+        # here registers the checklist's message, so the workspace only records that it was put up, and no page here
+        # speaks of a first conversation, so the shell first waits out the time it gives one to.
+        wait_for(
+            lambda: _get_json(f"{server.base_url}/api/tour")["is_checklist_offered"] is True,
+            timeout=25.0,
+            poll_interval=0.1,
+            error_message="the shell never recorded that it put the checklist up",
+        )
+        expect(page.locator("[data-tour-card]")).to_have_count(0)
+        assert _get_json(f"{server.base_url}/api/tour")["is_seen"] is False
         _write_agent_events(server.agent_events_path, "STOPPED")
         expect(entry).to_have_attribute("data-mood", "idle", timeout=15000)
-        # The reply interrupts the tour rather than closing it: the card stays until it is left, which leaves the
-        # badge at the launcher, and Got it clears the desktop for the rest.
-        expect(tour_card).to_have_attribute("data-tour-card", "intro")
-        page.locator("[data-tour-exit]").click()
-        expect(page.locator("[data-tour-badge]")).to_be_visible(timeout=5000)
-        page.locator("[data-tour-next]").click()
-        expect(page.locator("[data-tour-badge]")).to_have_count(0)
-        tour = _get_json(f"{server.base_url}/api/tour")
-        assert (tour["is_seen"], tour["resume_index"]) == (True, None)
 
         with _second_client(page, server) as other:
             other_entry = _pinned_entry(other)
@@ -3080,6 +3509,16 @@ def _shown_history(base_url: str, client_id: str) -> list[str]:
     return list(client["shown_history"])
 
 
+def _resize_and_settle(page: Page, width: int, height: int) -> None:
+    """Resize the page and wait until the shell has drawn for the new size. The size shows before the page's resize
+    event, so a check that nothing changed would otherwise pass on what the last size left."""
+    page.set_viewport_size({"width": width, "height": height})
+    page.wait_for_function(f"() => window.innerWidth === {width} && window.innerHeight === {height}")
+    # The next frame dispatches the resize and the media queries' changes ahead of its callbacks, and a redraw they
+    # asked for lands within two frames.
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer, page: Page) -> None:
     """Phones either way round get the phone layout; a tablet, the Studio's smallest window, and a desktop window
@@ -3103,6 +3542,41 @@ def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer
             expect(page.locator("html"), f"{width}x{height}").to_have_attribute("data-phone", "")
         else:
             expect(page.locator("html"), f"{width}x{height}").not_to_have_attribute("data-phone", "")
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_soft_keyboard_on_a_desktop_sized_touchscreen_keeps_the_desktop_and_its_pages(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """An unfolded foldable in desktop-site mode: a touchscreen just under the phone's long side wide, whose browser
+    shrinks the page for the soft keyboard to under the phone's short side tall. The keyboard keeps the desktop and
+    the open window's page (the phone layout would unmount it, dropping the focus that raised the keyboard), and so
+    does its going away; turning the page phone-sized still makes it the phone."""
+    with _second_client(page, e2e_server, viewport={"width": 980, "height": 816}, has_touch=True) as tablet:
+        expect(tablet.locator("html")).to_have_attribute("data-touch", "")
+        # A touchscreen opens a shortcut on one tap, so a double click would open two.
+        tablet.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]').tap()
+        expect(_shown_windows(tablet)).to_have_count(1, timeout=15000)
+        window_id = _shown_windows(tablet).get_attribute("data-window-id")
+        assert window_id is not None
+        live_page = tablet.locator(f'iframe[data-live-page="{window_id}"]')
+        expect(live_page).to_be_visible(timeout=15000)
+        live_page.evaluate("(frame) => { frame.dataset.keptAcrossKeyboard = 'yes'; }")
+        field = tablet.locator("[data-taskbar] [data-launcher-field] textarea")
+        field.tap()
+        expect(field).to_be_focused()
+
+        _resize_and_settle(tablet, 980, 440)
+        _resize_and_settle(tablet, 980, 816)
+        _resize_and_settle(tablet, 980, 400)
+        expect(tablet.locator("html")).not_to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_have_count(0)
+        expect(live_page).to_have_attribute("data-kept-across-keyboard", "yes")
+        expect(field).to_be_focused()
+
+        tablet.set_viewport_size({"width": 440, "height": 980})
+        expect(tablet.locator("html")).to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_be_visible(timeout=15000)
 
 
 @pytest.mark.timeout(120, func_only=False)
@@ -3505,10 +3979,10 @@ def test_a_persons_card_lists_their_desktops_and_a_click_views_one_with_the_chro
         entry = page.locator('[data-tray-person="user:user-alice"]')
         expect(entry).to_be_visible(timeout=15000)
         entry.hover()
-        card = page.locator("[data-tray-card]")
+        card = page.locator(".tray-card-menu")
         expect(card).to_be_visible(timeout=5000)
-        expect(card.locator("[data-tray-card-desktops]")).to_contain_text("desktops")
-        card.locator('[data-tray-card-desktop="alice"]').click()
+        expect(card.locator('[data-menu-part="section"]')).to_contain_text("desktops")
+        card.locator('[data-menu-row="desktop:alice"] button').click()
         _expect_on_desktop(page, "alice")
         expect(page.locator("[data-overview]")).to_have_count(0)
         expect(page.locator('[data-tray-widget="overview"]')).to_have_count(0)

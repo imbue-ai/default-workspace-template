@@ -16,6 +16,9 @@ from app_manifest.manifest import PreviewSpec
 from app_manifest.manifest import RESERVED_LAUNCH_PARAM_NAMES
 from app_manifest.manifest import ShortcutMode
 from app_manifest.manifest import ThemingMode
+from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowOpensAt
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import load_manifest
 from app_manifest.manifest import manifest_icon_path
 from app_manifest.manifest import scaffold_preview_spec
@@ -63,8 +66,17 @@ def _full_manifest_data() -> dict[str, object]:
             "scope": "independent",
             "default_mode": "floating",
         },
+        "window": {
+            "title_bar": "compact",
+            "can_maximize": False,
+            "fits_content_height": True,
+            "opens_at": "bottom_left",
+            "open_width": 260,
+            "open_height": 220,
+        },
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
+        "cloud_connections_path": "/api/cloud-connections",
         "chat_message_path": "/api/chats/{chat_id}/message",
     }
 
@@ -93,9 +105,103 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.pin.default_mode is EntryMode.FLOATING
     assert manifest.window_closed_path == "/api/window-closed"
     assert manifest.suggestion_settings_path == "/api/settings/suggestions"
+    assert manifest.cloud_connections_path == "/api/cloud-connections"
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
+    assert manifest.window == WindowSettings(
+        title_bar=TitleBarStyle.COMPACT,
+        can_maximize=False,
+        fits_content_height=True,
+        opens_at=WindowOpensAt.BOTTOM_LEFT,
+        open_width=260,
+        open_height=220,
+    )
+
+
+def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -> None:
+    bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
+
+    standard = AppManifest.model_validate(bare).window
+    assert (standard.title_bar, standard.can_maximize, standard.fits_content_height) == (
+        TitleBarStyle.STANDARD,
+        True,
+        False,
+    )
+    assert (standard.opens_at, standard.open_width, standard.open_height) == (WindowOpensAt.CASCADE, None, None)
+    assert AppManifest.model_validate({**bare, "window": {}}).window == standard
+
+
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [
+        pytest.param({"title_bar": "compact"}, WindowSettings(title_bar=TitleBarStyle.COMPACT), id="title-bar"),
+        pytest.param({"can_maximize": False}, WindowSettings(can_maximize=False), id="can-maximize"),
+        pytest.param(
+            {"fits_content_height": True}, WindowSettings(fits_content_height=True), id="fits-content-height"
+        ),
+        pytest.param({"opens_at": "bottom_left"}, WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT), id="opens-at"),
+        pytest.param({"open_width": 260}, WindowSettings(open_width=260), id="open-width"),
+        pytest.param({"open_height": 220}, WindowSettings(open_height=220), id="open-height"),
+    ],
+)
+def test_each_window_setting_is_declared_on_its_own(window: dict[str, object], expected: WindowSettings) -> None:
+    bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
+
+    assert AppManifest.model_validate({**bare, "window": window}).window == expected
+
+
+_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
+_MAXIMIZE_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
+_FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid boolean"
+_NOT_A_CORNER = r"window\.opens_at\n +Input should be 'cascade' or 'bottom_left'"
+_WIDTH_NOT_AN_INTEGER = r"window\.open_width\n +Input should be a valid integer"
+_HEIGHT_NOT_AN_INTEGER = r"window\.open_height\n +Input should be a valid integer"
+
+
+@pytest.mark.parametrize(
+    ("window", "complaint"),
+    [
+        ({"title_bar": "tall"}, _NOT_A_TITLE_BAR),
+        ({"title_bar": "COMPACT"}, _NOT_A_TITLE_BAR),
+        ({"title_bar": ""}, _NOT_A_TITLE_BAR),
+        ({"title_bar": True}, _NOT_A_TITLE_BAR),
+        ({"can_maximize": "sometimes"}, _MAXIMIZE_NOT_A_BOOLEAN),
+        ({"can_maximize": 0.5}, _MAXIMIZE_NOT_A_BOOLEAN),
+        ({"fits_content_height": "sometimes"}, _FIT_NOT_A_BOOLEAN),
+        ({"fits_content_height": 2}, _FIT_NOT_A_BOOLEAN),
+        ({"opens_at": "bottom-left"}, _NOT_A_CORNER),
+        ({"opens_at": "top_right"}, _NOT_A_CORNER),
+        ({"open_width": True}, _WIDTH_NOT_AN_INTEGER),
+        ({"open_width": 2.5}, _WIDTH_NOT_AN_INTEGER),
+        ({"open_height": "220"}, _HEIGHT_NOT_AN_INTEGER),
+        ({"open_width": 0}, r"window\.open_width\n +Input should be greater than or equal to 1"),
+        ({"open_height": -220}, r"window\.open_height\n +Input should be greater than or equal to 1"),
+        ({"shape": "round"}, r"window\.shape\n +Extra inputs are not permitted"),
+        ("compact", r"window\n +Input should be a valid dictionary"),
+    ],
+)
+def test_a_window_table_outside_its_vocabulary_is_refused(window: object, complaint: str) -> None:
+    with pytest.raises(ValidationError, match=complaint):
+        AppManifest.model_validate({"name": "news", "display_name": "News", "icon": "icon.svg", "window": window})
+
+
+def test_a_manifest_file_with_a_window_table_loads_in_the_strict_mode(tmp_path: Path) -> None:
+    manifest_path = _write_manifest_beside_its_icon(
+        tmp_path,
+        'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n[window]\ntitle_bar = "compact"\n'
+        'can_maximize = false\nfits_content_height = true\nopens_at = "bottom_left"\nopen_width = 260\n'
+        "open_height = 220\n",
+    )
+
+    assert load_manifest(manifest_path, mode=ManifestReadMode.STRICT).window == WindowSettings(
+        title_bar=TitleBarStyle.COMPACT,
+        can_maximize=False,
+        fits_content_height=True,
+        opens_at=WindowOpensAt.BOTTOM_LEFT,
+        open_width=260,
+        open_height=220,
+    )
 
 
 def test_an_app_seeds_its_shortcuts_unless_its_manifest_says_otherwise() -> None:
@@ -210,6 +316,13 @@ def test_suggestion_settings_path_follows_the_launch_path_rule() -> None:
     with pytest.raises(ValidationError, match="no query string"):
         AppManifest.model_validate(
             {**_full_manifest_data(), "suggestion_settings_path": "/settings?x=1"}
+        )
+
+
+def test_cloud_connections_path_follows_the_launch_path_rule() -> None:
+    with pytest.raises(ValidationError, match="no query string"):
+        AppManifest.model_validate(
+            {**_full_manifest_data(), "cloud_connections_path": "/connections?x=1"}
         )
 
 
@@ -908,6 +1021,7 @@ def test_minimal_manifest_takes_the_documented_defaults() -> None:
     assert manifest.pin is None
     assert manifest.window_closed_path is None
     assert manifest.suggestion_settings_path is None
+    assert manifest.cloud_connections_path is None
     assert manifest.chat_message_path is None
 
 
@@ -1020,6 +1134,12 @@ _UNKNOWN_KEY_MANIFESTS = (
         "future_rule = true\n",
         "scope.future_rule",
         id="table",
+    ),
+    pytest.param(
+        _NEWS_MANIFEST_HEAD + '[window]\ntitle_bar = "compact"\nfuture_setting = true\n',
+        "future_setting = true\n",
+        "window.future_setting",
+        id="window-table",
     ),
     pytest.param(
         _NEWS_MANIFEST_HEAD + '[default_shortcut]\nlaunch = "open"\nmode = "focus"\nfuture_flag = true\n',

@@ -1,0 +1,771 @@
+{
+ "fetched_at": "2026-12-09T07:01:42.929331Z",
+ "grok_version": "2.0.13",
+ "auth_method": "session",
+ "origin": "https://api2.cursor.sh/aiserver.v1.AiService/AvailableModels",
+ "identity": "0000000000000000000000000000000000000000000000000000000000000000",
+ "models": {
+  "0000": {
+   "name": "default",
+   "defaultOn": true,
+   "supportsAgent": true,
+   "degradationStatus": "DEGRADATION_STATUS_UNSPECIFIED",
+   "supportsThinking": false,
+   "supportsImages": true,
+   "supportsMaxMode": true,
+   "clientDisplayName": "Auto",
+   "serverModelName": "default",
+   "supportsNonMaxMode": true,
+   "isRecommendedForBackgroundComposer": false,
+   "supportsPlanMode": true,
+   "inputboxShortModelName": "Auto",
+   "supportsSandboxing": true,
+   "variants": [
+    {
+     "displayName": "Auto",
+     "isDefaultMaxConfig": true,
+     "isDefaultNonMaxConfig": true,
+     "displayNameOutsidePicker": "Auto",
+     "variantStringRepresentation": "default[]",
+     "legacySlug": "default"
+    }
+   ],
+   "idAliases": [
+    "auto"
+   ],
+   "supportsSmartModeClassifier": true
+  },
+  "0001": {
+   "name": "grok-4.7",
+   "defaultOn": true,
+   "supportsAgent": true,
+   "degradationStatus": "DEGRADATION_STATUS_UNSPECIFIED",
+   "supportsThinking": true,
+   "supportsImages": false,
+   "supportsMaxMode": true,
+   "contextTokenLimit": 256000,
+   "contextTokenLimitForMaxMode": 500000,
+   "clientDisplayName": "Grok 4.7",
+   "serverModelName": "grok-4.7",
+   "supportsNonMaxMode": true,
+   "isRecommendedForBackgroundComposer": false,
+   "supportsPlanMode": true,
+   "inputboxShortModelName": "Grok 4.7",
+   "supportsSandboxing": true,
+   "supportsCmdK": false,
+   "parameterDefinitions": [
+    {
+     "id": "context",
+     "name": "Context",
+     "parameterType": {
+      "enumParameter": {
+       "values": [
+        {
+         "value": "256k",
+         "displayName": "256K"
+        },
+        {
+         "value": "500k",
+         "displayName": "500K",
+         "increasesModelCost": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "reasoning_effort",
+     "name": "Effort",
+     "parameterType": {
+      "enumParameter": {
+       "values": [
+        {
+         "value": "low",
+         "displayName": "Low"
+        },
+        {
+         "value": "medium",
+         "displayName": "Medium"
+        },
+        {
+         "value": "high",
+         "displayName": "High"
+        },
+        {
+         "value": "xhigh",
+         "displayName": "Extra High"
+        }
+       ]
+      }
+     },
+     "isCycleableByHotkey": true
+    },
+    {
+     "id": "fast",
+     "name": "Fast",
+     "parameterType": {
+      "booleanParameter": {
+       "values": [
+        {
+         "value": "false"
+        },
+        {
+         "value": "true",
+         "displayName": "Fast\u200b\u200b",
+         "increasesModelCost": true
+        }
+       ]
+      }
+     },
+     "isCycleableByHotkey": false
+    }
+   ],
+   "variants": [
+    {
+     "parameterValues": [
+      {
+       "id": "context",
+       "value": "256k"
+      },
+      {
+       "id": "reasoning_effort",
+       "value": "low"
+      },
+      {
+       "id": "fast",
+       "value": "false"
+      }
+     ],
+     "displayName": "Grok 4.7 Low",
+     "displayNameOutsidePicker": "Grok 4.7 Low",
+     "variantStringRepresentation": "grok-4.7[context=256k,reasoning_effort=low,fast=false]",
+     "legacySlug": "grok-4.7-low"
+    },
+    {
+     "parameterValues": [
+      {
+       "id": "context",
+       "value": "256k"
+      },
+      {
+       "id": "reasoning_effort",
+       "value": "high"
+      },
+      {
+       "id": "fast",
+       "value": "true"
+      }
+     ],
+     "displayName": "Grok 4.7 High Fast\u200b\u200b",
+     "isDefaultNonMaxConfig": true,
+     "displayNameOutsidePicker": "Grok 4.7 High Fast\u200b\u200b",
+     "variantStringRepresentation": "grok-4.7[context=256k,reasoning_effort=high,fast=true]",
+     "legacySlug": "grok-4.7-high-fast"
+    },
+    {
+     "parameterValues": [
+      {
+       "id": "context",
+       "value": "500k"
+      },
+      {
+       "id": "reasoning_effort",
+       "value": "high"
+      },
+      {
+       "id": "fast",
+       "value": "true"
+      }
+     ],
+     "displayName": "Grok 4.7 High Fast\u200b\u200b",
+     "isMaxMode": true,
+     "isDefaultMaxConfig": true,
+     "displayNameOutsidePicker": "Grok 4.7 High Fast\u200b\u200b",
+     "variantStringRepresentation": "grok-4.7[context=500k,reasoning_effort=high,fast=true]",
+     "legacySlug": "grok-4.7-high-fast"
+    }
+   ],
+   "namedModelSectionIndex": 1,
+   "vendorName": "cursor",
+   "vendor": {
+    "id": "MODEL_VENDOR_ID_CURSOR",
+    "displayName": "Cursor"
+   },
+   "supportsSmartModeClassifier": true
+  },
+  "0002": {
+   "name": "grok-4.6",
+   "defaultOn": true,
+   "supportsAgent": true,
+   "degradationStatus": "DEGRADATION_STATUS_UNSPECIFIED",
+   "supportsThinking": true,
+   "supportsImages": true,
+   "supportsMaxMode": true,
+   "contextTokenLimit": 256000,
+   "contextTokenLimitForMaxMode": 256000,
+   "clientDisplayName": "Grok 4.6",
+   "serverModelName": "grok-4.6",
+   "supportsNonMaxMode": true,
+   "isRecommendedForBackgroundComposer": false,
+   "supportsPlanMode": true,
+   "inputboxShortModelName": "Grok 4.6",
+   "supportsSandboxing": true,
+   "supportsCmdK": false,
+   "parameterDefinitions": [
+    {
+     "id": "effort",
+     "name": "Effort",
+     "parameterType": {
+      "enumParameter": {
+       "values": [
+        {
+         "value": "low",
+         "displayName": "Low"
+        },
+        {
+         "value": "medium",
+         "displayName": "Medium"
+        },
+        {
+         "value": "high",
+         "displayName": "High"
+        },
+        {
+         "value": "xhigh",
+         "displayName": "Extra High"
+        }
+       ]
+      }
+     },
+     "isCycleableByHotkey": true
+    },
+    {
+     "id": "fast",
+     "name": "Fast",
+     "parameterType": {
+      "booleanParameter": {
+       "values": [
+        {
+         "value": "false"
+        },
+        {
+         "value": "true",
+         "displayName": "Fast\u200b\u200b",
+         "increasesModelCost": true
+        }
+       ]
+      }
+     },
+     "isCycleableByHotkey": false
+    }
+   ],
+   "variants": [
+    {
+     "parameterValues": [
+      {
+       "id": "effort",
+       "value": "low"
+      },
+      {
+       "id": "fast",
+       "value": "false"
+      }
+     ],
+     "displayName": "Grok 4.6",
+     "displayNameOutsidePicker": "Grok 4.6",
+     "variantStringRepresentation": "grok-4.6[effort=low,fast=false]",
+     "legacySlug": "cursor-grok-4.6-low"
+    },
+    {
+     "parameterValues": [
+      {
+       "id": "effort",
+       "value": "high"
+      },
+      {
+       "id": "fast",
+       "value": "true"
+      }
+     ],
+     "displayName": "Grok 4.6",
+     "isDefaultMaxConfig": true,
+     "isDefaultNonMaxConfig": true,
+     "displayNameOutsidePicker": "Grok 4.6",
+     "variantStringRepresentation": "grok-4.6[effort=high,fast=true]",
+     "legacySlug": "cursor-grok-4.6-high-fast"
+    }
+   ],
+   "namedModelSectionIndex": 1,
+   "vendorName": "cursor",
+   "vendor": {
+    "id": "MODEL_VENDOR_ID_CURSOR",
+    "displayName": "Cursor"
+   },
+   "supportsSmartModeClassifier": true
+  },
+  "0003": {
+   "name": "composer-2.5",
+   "defaultOn": true,
+   "supportsAgent": true,
+   "degradationStatus": "DEGRADATION_STATUS_UNSPECIFIED",
+   "supportsThinking": true,
+   "supportsImages": false,
+   "supportsMaxMode": true,
+   "contextTokenLimit": 200000,
+   "contextTokenLimitForMaxMode": 200000,
+   "clientDisplayName": "Composer 2.5",
+   "serverModelName": "composer-2.5",
+   "supportsNonMaxMode": true,
+   "isRecommendedForBackgroundComposer": false,
+   "supportsPlanMode": true,
+   "inputboxShortModelName": "Composer 2.5",
+   "supportsSandboxing": true,
+   "supportsCmdK": false,
+   "parameterDefinitions": [
+    {
+     "id": "fast",
+     "name": "Fast",
+     "parameterType": {
+      "booleanParameter": {
+       "values": [
+        {
+         "value": "false"
+        },
+        {
+         "value": "true",
+         "displayName": "Fast",
+         "increasesModelCost": true
+        }
+       ]
+      }
+     },
+     "isCycleableByHotkey": true
+    }
+   ],
+   "variants": [
+    {
+     "parameterValues": [
+      {
+       "id": "fast",
+       "value": "true"
+      }
+     ],
+     "displayName": "Composer 2.5",
+     "isDefaultMaxConfig": true,
+     "isDefaultNonMaxConfig": true,
+     "displayNameOutsidePicker": "Composer 2.5",
+     "variantStringRepresentation": "composer-2.5[fast=true]",
+     "legacySlug": "composer-2.5-fast"
+    }
+   ],
+   "idAliases": [
+    "composer-latest",
+    "composer",
+    "composer-2-5"
+   ],
+   "namedModelSectionIndex": 1,
+   "vendorName": "cursor",
+   "vendor": {
+    "id": "MODEL_VENDOR_ID_CURSOR",
+    "displayName": "Cursor"
+   },
+   "supportsSmartModeClassifier": true
+  },
+  "0004": {
+   "name": "claude-opus-5",
+   "supportsAgent": true,
+   "degradationStatus": "DEGRADATION_STATUS_UNSPECIFIED",
+   "supportsThinking": true,
+   "supportsImages": true,
+   "supportsMaxMode": true,
+   "contextTokenLimit": 300000,
+   "contextTokenLimitForMaxMode": 1000000,
+   "clientDisplayName": "Claude Opus 5",
+   "serverModelName": "claude-opus-5",
+   "supportsNonMaxMode": true,
+   "isRecommendedForBackgroundComposer": false,
+   "supportsPlanMode": true,
+   "inputboxShortModelName": "Claude Opus 5",
+   "supportsSandboxing": true,
+   "supportsCmdK": false,
+   "parameterDefinitions": [
+    {
+     "id": "thinking",
+     "name": "Thinking",
+     "parameterType": {
+      "booleanParameter": {
+       "values": [
+        {
+         "value": "false"
+        },
+        {
+         "value": "true"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "context",
+     "name": "Context",
+     "parameterType": {
+      "enumParameter": {
+       "values": [
+        {
+         "value": "300k",
+         "displayName": "300K"
+        },
+        {
+         "value": "1m",
+         "displayName": "1M",
+         "increasesModelCost": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "effort",
+     "name": "Effort",
+     "parameterType": {
+      "enumParameter": {
+       "values": [
+        {
+         "value": "low",
+         "displayName": "Low"
+        },
+        {
+         "value": "medium",
+         "displayName": "Medium"
+        },
+        {
+         "value": "high",
+         "displayName": "High"
+        },
+        {
+         "value": "xhigh",
+         "displayName": "Extra High"
+        },
+        {
+         "value": "max",
+         "displayName": "Max"
+        }
+       ]
+      }
+     },
+     "isCycleableByHotkey": true
+    },
+    {
+     "id": "fast",
+     "name": "Fast",
+     "parameterType": {
+      "booleanParameter": {
+       "values": [
+        {
+         "value": "false"
+        },
+        {
+         "value": "true",
+         "displayName": "Fast",
+         "increasesModelCost": true
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "variants": [
+    {
+     "parameterValues": [
+      {
+       "id": "thinking",
+       "value": "false"
+      },
+      {
+       "id": "context",
+       "value": "300k"
+      },
+      {
+       "id": "effort",
+       "value": "low"
+      },
+      {
+       "id": "fast",
+       "value": "false"
+      }
+     ],
+     "displayName": "Claude Opus 5",
+     "displayNameOutsidePicker": "Claude Opus 5",
+     "variantStringRepresentation": "claude-opus-5[thinking=false,context=300k,effort=low,fast=false]",
+     "legacySlug": "claude-opus-5-low"
+    },
+    {
+     "parameterValues": [
+      {
+       "id": "thinking",
+       "value": "true"
+      },
+      {
+       "id": "context",
+       "value": "300k"
+      },
+      {
+       "id": "effort",
+       "value": "high"
+      },
+      {
+       "id": "fast",
+       "value": "false"
+      }
+     ],
+     "displayName": "Claude Opus 5",
+     "isDefaultNonMaxConfig": true,
+     "displayNameOutsidePicker": "Claude Opus 5",
+     "variantStringRepresentation": "claude-opus-5[thinking=true,context=300k,effort=high,fast=false]",
+     "legacySlug": "claude-opus-5-thinking-high"
+    },
+    {
+     "parameterValues": [
+      {
+       "id": "thinking",
+       "value": "true"
+      },
+      {
+       "id": "context",
+       "value": "1m"
+      },
+      {
+       "id": "effort",
+       "value": "high"
+      },
+      {
+       "id": "fast",
+       "value": "false"
+      }
+     ],
+     "displayName": "Claude Opus 5",
+     "isMaxMode": true,
+     "isDefaultMaxConfig": true,
+     "displayNameOutsidePicker": "Claude Opus 5",
+     "variantStringRepresentation": "claude-opus-5[thinking=true,context=1m,effort=high,fast=false]",
+     "legacySlug": "claude-opus-5-thinking-high"
+    }
+   ],
+   "idAliases": [
+    "opus-latest",
+    "opus",
+    "opus-5"
+   ],
+   "namedModelSectionIndex": 1,
+   "vendorName": "anthropic",
+   "vendor": {
+    "id": "MODEL_VENDOR_ID_ANTHROPIC",
+    "displayName": "Anthropic"
+   },
+   "supportsSmartModeClassifier": true
+  },
+  "0005": {
+   "name": "gpt-5.5",
+   "supportsAgent": true,
+   "degradationStatus": "DEGRADATION_STATUS_UNSPECIFIED",
+   "supportsThinking": true,
+   "supportsImages": true,
+   "supportsMaxMode": true,
+   "contextTokenLimit": 272000,
+   "contextTokenLimitForMaxMode": 1000000,
+   "clientDisplayName": "GPT-5.5",
+   "serverModelName": "gpt-5.5",
+   "supportsNonMaxMode": true,
+   "isRecommendedForBackgroundComposer": false,
+   "supportsPlanMode": true,
+   "inputboxShortModelName": "GPT-5.5",
+   "supportsSandboxing": true,
+   "parameterDefinitions": [
+    {
+     "id": "context",
+     "name": "Context",
+     "parameterType": {
+      "enumParameter": {
+       "values": [
+        {
+         "value": "272k",
+         "displayName": "272K"
+        },
+        {
+         "value": "1m",
+         "displayName": "1M",
+         "increasesModelCost": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "reasoning",
+     "name": "Reasoning",
+     "parameterType": {
+      "enumParameter": {
+       "values": [
+        {
+         "value": "none",
+         "displayName": "None"
+        },
+        {
+         "value": "low",
+         "displayName": "Low"
+        },
+        {
+         "value": "medium",
+         "displayName": "Medium"
+        },
+        {
+         "value": "high",
+         "displayName": "High"
+        },
+        {
+         "value": "extra-high",
+         "displayName": "Extra High"
+        }
+       ]
+      }
+     },
+     "isCycleableByHotkey": true
+    },
+    {
+     "id": "fast",
+     "name": "Fast",
+     "parameterType": {
+      "booleanParameter": {
+       "values": [
+        {
+         "value": "false"
+        },
+        {
+         "value": "true",
+         "displayName": "Fast",
+         "increasesModelCost": true
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "variants": [
+    {
+     "parameterValues": [
+      {
+       "id": "context",
+       "value": "272k"
+      },
+      {
+       "id": "reasoning",
+       "value": "none"
+      },
+      {
+       "id": "fast",
+       "value": "false"
+      }
+     ],
+     "displayName": "GPT-5.5",
+     "displayNameOutsidePicker": "GPT-5.5",
+     "variantStringRepresentation": "gpt-5.5[context=272k,reasoning=none,fast=false]",
+     "legacySlug": "gpt-5.5-none"
+    },
+    {
+     "parameterValues": [
+      {
+       "id": "context",
+       "value": "272k"
+      },
+      {
+       "id": "reasoning",
+       "value": "medium"
+      },
+      {
+       "id": "fast",
+       "value": "false"
+      }
+     ],
+     "displayName": "GPT-5.5",
+     "isDefaultNonMaxConfig": true,
+     "displayNameOutsidePicker": "GPT-5.5",
+     "variantStringRepresentation": "gpt-5.5[context=272k,reasoning=medium,fast=false]",
+     "legacySlug": "gpt-5.5-medium"
+    },
+    {
+     "parameterValues": [
+      {
+       "id": "context",
+       "value": "1m"
+      },
+      {
+       "id": "reasoning",
+       "value": "medium"
+      },
+      {
+       "id": "fast",
+       "value": "false"
+      }
+     ],
+     "displayName": "GPT-5.5",
+     "isMaxMode": true,
+     "isDefaultMaxConfig": true,
+     "displayNameOutsidePicker": "GPT-5.5",
+     "variantStringRepresentation": "gpt-5.5[context=1m,reasoning=medium,fast=false]",
+     "legacySlug": "gpt-5.5-medium"
+    }
+   ],
+   "upgradeModelId": "gpt-5.6-sol",
+   "idAliases": [
+    "gpt-5-5"
+   ],
+   "namedModelSectionIndex": 1,
+   "vendorName": "openai",
+   "vendor": {
+    "id": "MODEL_VENDOR_ID_OPENAI",
+    "displayName": "OpenAI"
+   },
+   "supportsSmartModeClassifier": true
+  },
+  "0006": {
+   "name": "gemini-3.1-pro",
+   "supportsAgent": true,
+   "degradationStatus": "DEGRADATION_STATUS_UNSPECIFIED",
+   "supportsThinking": true,
+   "supportsImages": true,
+   "supportsMaxMode": true,
+   "contextTokenLimit": 1000000,
+   "contextTokenLimitForMaxMode": 1000000,
+   "clientDisplayName": "Gemini 3.1 Pro",
+   "serverModelName": "gemini-3.1-pro",
+   "supportsNonMaxMode": true,
+   "isRecommendedForBackgroundComposer": false,
+   "supportsPlanMode": true,
+   "inputboxShortModelName": "Gemini 3.1 Pro",
+   "supportsSandboxing": true,
+   "variants": [
+    {
+     "displayName": "Gemini 3.1 Pro",
+     "isDefaultMaxConfig": true,
+     "isDefaultNonMaxConfig": true,
+     "displayNameOutsidePicker": "Gemini 3.1 Pro",
+     "variantStringRepresentation": "gemini-3.1-pro[]",
+     "legacySlug": "gemini-3.1-pro"
+    }
+   ],
+   "idAliases": [
+    "gemini-latest",
+    "gemini-pro-latest",
+    "gemini",
+    "gemini-pro"
+   ],
+   "namedModelSectionIndex": 1,
+   "vendorName": "google",
+   "vendor": {
+    "id": "MODEL_VENDOR_ID_GOOGLE",
+    "displayName": "Google"
+   },
+   "supportsSmartModeClassifier": true
+  }
+ }
+}
