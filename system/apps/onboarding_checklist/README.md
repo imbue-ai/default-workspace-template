@@ -7,15 +7,15 @@ its check in when the page next shows it done (not under reduced motion). There
 is no heading and no progress bar. A click on an entry shows where that thing
 is (its pointer), or for connecting data asks the agent for help, or starts
 the tour, whether or not it is done. It is an app like any other: a desktop is
-given its shortcut, and the launcher lists it, right after the chat
-(`launcher_rank = 12` in `app.toml`), and its window can be closed and opened
-again. Its `[window]` table
-gives its window the compact title bar, keeps it from being maximized, lets
-the page set its height, and has the window first show in the desktop's
-bottom-left corner, 260 pixels wide and 220 high until the page says how tall
-its list is, however it is opened, for a browser that has not placed it yet
-(`title_bar = "compact"`, `can_maximize = false`, `fits_content_height = true`,
-`opens_at = "bottom_left"`, `open_width = 260`, `open_height = 220`).
+seeded with its shortcut and the launcher lists it, both right after the
+chat's (`launcher_rank = 12` in `app.toml`), and its window can be closed and
+opened again. Its `[window]` table gives its window the compact title bar,
+keeps it from being maximized, lets the page set its height, and has the window
+first show in the desktop's bottom-left corner, 260 pixels wide and 220 high
+until the page says how tall its list is, however it is opened, for a browser
+that has not placed it yet (`title_bar = "compact"`, `can_maximize = false`,
+`fits_content_height = true`, `opens_at = "bottom_left"`, `open_width = 260`,
+`open_height = 220`).
 
 The desktop opens it the first time the workspace's agent goes to work, once
 per workspace, and again as the tour ends, by sending the message
