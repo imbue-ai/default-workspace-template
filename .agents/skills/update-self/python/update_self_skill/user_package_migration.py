@@ -931,11 +931,14 @@ def relock_all(repo_root: Path, run: Run) -> int:
             failed.add(package)
             print(f"{package}: error: {exc}", file=sys.stderr)
             continue
-        print(
-            f"{package}: relocked"
-            + (f"; held {', '.join(pinned)} to the root's source" if pinned else "")
-        )
+        print(_relocked_line(package, pinned))
     return 1 if failed else 0
+
+
+def _relocked_line(package: str, held: Sequence[str]) -> str:
+    return f"{package}: relocked" + (
+        f"; held {', '.join(held)} to the root's source" if held else ""
+    )
 
 
 def align_pins(repo_root: Path, relative: str, run: Run) -> list[str]:
@@ -1086,10 +1089,7 @@ def main(argv: Sequence[str] | None = None, run: Run = run_subprocess) -> int:
         except MigrationError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
-        print(
-            f"{relative}: relocked"
-            + (f"; held {', '.join(pinned)} to the root's source" if pinned else "")
-        )
+        print(_relocked_line(relative, pinned))
         return 0
     return migrate(
         repo_root, args.package.rstrip("/"), args.shared_lock, args.dry_run, run
