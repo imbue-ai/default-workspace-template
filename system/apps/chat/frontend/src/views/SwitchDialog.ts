@@ -321,7 +321,7 @@ async function startNewChat(dialog: OpenDialog): Promise<void> {
     return;
   }
   setPendingAccount(dialog.chatId, null);
-  const isStarted = await startChatOnAccount(dialog.target.id, draft.finalText, pick);
+  const isStarted = await startChatOnAccount(dialog.chatId, dialog.target.id, draft.finalText, pick);
   if (!isStarted) restoreComposerDraft(dialog.chatId, draft);
   if (open === dialog) open = null;
   m.redraw();

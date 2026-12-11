@@ -117,7 +117,7 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
                 sm: true,
                 extra: "handoff-new-chat-button",
                 readonly: isRetrying,
-                onclick: () => void startChatOnAccount(chosenAccountId ?? failedTargetId),
+                onclick: () => void startChatOnAccount(chatId, chosenAccountId ?? failedTargetId),
               },
               "Start a new chat instead",
             ),

@@ -345,7 +345,9 @@ async function applyIntake(token: string, pickedChatId: string | null): Promise<
   try {
     takeApplied(await applyPendingIntake(token, pickedChatId));
   } catch (error) {
-    if (!(error instanceof PendingIntakeGoneError)) alert(`Could not take the message: ${(error as Error).message}`);
+    if (!(error instanceof PendingIntakeGoneError)) {
+      raiseRootNotice({ title: "Couldn't take the message", body: [describeRequestError(error)], retry: null });
+    }
     settleIntake(selectedChatId);
   }
 }
@@ -359,7 +361,9 @@ async function takeIntake(token: string): Promise<void> {
   try {
     intake = await fetchPendingIntake(token);
   } catch (error) {
-    if (!(error instanceof PendingIntakeGoneError)) alert(`Could not read the message: ${(error as Error).message}`);
+    if (!(error instanceof PendingIntakeGoneError)) {
+      raiseRootNotice({ title: "Couldn't read the message", body: [describeRequestError(error)], retry: null });
+    }
     settleIntake(selectedChatId);
     return;
   }

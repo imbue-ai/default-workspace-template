@@ -72,25 +72,43 @@ function noticeButton(label: string): HTMLButtonElement {
   return button;
 }
 
-function dismissNotice(): void {
+/** Press the notice's button matching ``selector``, mounting a bare view to draw it when nothing does. */
+function pressNoticeButton(selector: string): void {
   if (root === null) {
-    // Nothing draws the notice: mount a bare view to press its OK.
     const mounted = document.createElement("div");
     document.body.appendChild(mounted);
     m.mount(mounted, RootNoticeView);
-    document.querySelector<HTMLButtonElement>(".notice-dismiss")!.click();
+    document.querySelector<HTMLButtonElement>(selector)!.click();
     m.mount(mounted, null);
     mounted.remove();
     return;
   }
-  document.querySelector<HTMLButtonElement>(".notice-dismiss")!.click();
+  m.redraw.sync();
+  document.querySelector<HTMLButtonElement>(selector)!.click();
   m.redraw.sync();
 }
 
-function deleteFromMenu(context: RowMenuContext, row: ChatRow): void {
+function dismissNotice(): void {
+  pressNoticeButton(".notice-dismiss, .destroy-dialog-btn-cancel");
+}
+
+/** Choose Delete from ``row``'s menu, and answer its question with ``answer``. */
+function deleteFromMenu(context: RowMenuContext, row: ChatRow, answer: "delete" | "cancel" = "delete"): void {
   const deleteRow = rowMenuRows(context, row).find((menuRow) => menuRow.kind === "action" && menuRow.key === "delete");
   if (deleteRow?.kind !== "action") throw new Error("no Delete chat row");
   deleteRow.onSelect();
+  pressNoticeButton(answer === "delete" ? ".destroy-dialog-btn-destroy" : ".destroy-dialog-btn-cancel");
+}
+
+/** Hold the next delete unanswered; the refuser returned refuses it. */
+function holdDelete(): (error: unknown) => void {
+  let refuse: (error: unknown) => void = () => undefined;
+  verbs.destroyChat.mockReturnValueOnce(
+    new Promise<undefined>((_resolve, reject) => {
+      refuse = reject;
+    }),
+  );
+  return refuse;
 }
 
 /** Hold the next ``count`` renames unanswered; the refusers returned refuse them, in order. */
@@ -309,15 +327,16 @@ describe("ChatRail main chat", () => {
     expect(verbs.restartChat).toHaveBeenCalledWith("agent-main");
 
     // A chat in the middle of something is restarted only once the user says so.
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mount([main, working, stopped]);
     restartOf(working)();
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(String(confirmSpy.mock.calls[0]?.[0])).toContain('"Busy" is in the middle of something');
+    m.redraw.sync();
+    expect(noticeText()).toContain("Busy is in the middle of something");
+    dismissNotice();
     expect(verbs.restartChat).not.toHaveBeenCalledWith("agent-working");
-    confirmSpy.mockReturnValue(true);
     restartOf(working)();
+    m.redraw.sync();
+    noticeButton("Restart").click();
     expect(verbs.restartChat).toHaveBeenCalledWith("agent-working");
-    confirmSpy.mockRestore();
   });
 
   it("offers no stop on the main chat, which is kept running", () => {
@@ -403,7 +422,6 @@ describe("ChatRail delete", () => {
   const second = chatRowFixture("agent-second");
 
   it("takes a confirmed chat off the list before the chat app answers, and moves off it when it is on screen", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     verbs.destroyChat.mockReturnValueOnce(new Promise<undefined>(() => undefined));
     const onPick = vi.fn<(chatId: string | null) => void>();
 
@@ -415,7 +433,6 @@ describe("ChatRail delete", () => {
   });
 
   it("stays on the chat on screen when another one is deleted", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     verbs.destroyChat.mockReturnValueOnce(new Promise<undefined>(() => undefined));
     const onPick = vi.fn<(chatId: string | null) => void>();
 
@@ -426,17 +443,15 @@ describe("ChatRail delete", () => {
   });
 
   it("does nothing when the question is declined", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     verbs.destroyChat.mockClear();
 
-    deleteFromMenu(chatRailAttrsFixture({ rows: [first], selectedChatId: first.chatId }), first);
+    deleteFromMenu(chatRailAttrsFixture({ rows: [first], selectedChatId: first.chatId }), first, "cancel");
 
     expect(hasPendingDelete()).toBe(false);
     expect(verbs.destroyChat).not.toHaveBeenCalled();
   });
 
   it("brings the chat back and says why in a notice when the chat app refuses, and tries again from it", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     mount([first, second]);
     verbs.destroyChat.mockClear();
     verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
@@ -461,7 +476,6 @@ describe("ChatRail delete", () => {
   });
 
   it("does not try again to delete a chat that has left the list since", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     let rows: readonly ChatRow[] = [first, second];
     mount(() => rows);
     verbs.destroyChat.mockClear();
@@ -479,7 +493,6 @@ describe("ChatRail delete", () => {
   });
 
   it("names the chat as the list shows it now when Try again is refused too", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     let rows: readonly ChatRow[] = [first, second];
     mount(() => rows);
     verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
@@ -496,7 +509,6 @@ describe("ChatRail delete", () => {
   });
 
   it("says it is not known whether the chat was deleted when nothing answered", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     mount([first, second]);
     verbs.destroyChat.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
@@ -642,13 +654,13 @@ describe("ChatRail refused rename", () => {
   });
 
   it("holds a refused delete's notice while a chat's name is being typed, so the half-typed name is not saved", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     mount([first, second]);
     verbs.renameChat.mockClear();
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    const refuseDelete = holdDelete();
 
-    const field = renameInPlace(second.chatId, "Half typ", null);
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
+    const field = renameInPlace(second.chatId, "Half typ", null);
+    refuseDelete(new HttpError(500, "mngr failed"));
     await vi.waitFor(() => expect(withoutPendingDeletes([first, second])).toEqual([first, second]));
     m.redraw.sync();
 
@@ -662,12 +674,12 @@ describe("ChatRail refused rename", () => {
   });
 
   it("lets held notices show once the chat being renamed leaves the list", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     mount([first, second]);
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    const refuseDelete = holdDelete();
 
-    renameInPlace(second.chatId, "Half typ", null);
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
+    renameInPlace(second.chatId, "Half typ", null);
+    refuseDelete(new HttpError(500, "mngr failed"));
     await vi.waitFor(() => expect(withoutPendingDeletes([first, second])).toEqual([first, second]));
     expect(isRootNoticeUp()).toBe(false);
 
@@ -772,7 +784,6 @@ describe("ChatRail refused rename", () => {
   });
 
   it("names a room as a room when its rename or delete is refused", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const lounge = chatRowFixture("room-0123456789abcdef", { kind: "room", title: "Lounge" });
     mount([lounge, first]);
     verbs.renameChat.mockRejectedValueOnce(new HttpError(409, "the name is taken"));

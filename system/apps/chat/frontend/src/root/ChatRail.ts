@@ -37,8 +37,16 @@ import { kebabGlyph, peopleGlyph, plusGlyph } from "../glyphs";
 import { isUnread } from "./chatUnread";
 import { dropPendingDelete, showPendingDelete } from "./pendingDeletes";
 import { acceptPendingRename, dropPendingRename, showPendingRename } from "./pendingRenames";
-import { failureBody, holdRootNotices, raiseRootNotice } from "./rootNotice";
-import { NameTakenError, destroyChat, makeMainChat, renameChat, restartChat, startChat, stopChat } from "./verbs";
+import { askRootConfirm, failureBody, holdRootNotices, raiseRootNotice } from "./rootNotice";
+import {
+  NameTakenError,
+  destroyChat,
+  makeMainChat,
+  renameChat,
+  restartChat as restartChatVerb,
+  startChat,
+  stopChat,
+} from "./verbs";
 import { foldOwnerKey, getParticipant, participantName } from "../models/Participants";
 import { participantPicture } from "../views/participant-picture";
 import { isAgentStarted, isRoom, startsWithMainChat } from "./rows";
@@ -220,28 +228,57 @@ function refuseRename(row: ChatRow, title: string, error: unknown): void {
 function setRunningFromMenu(row: ChatRow, isRunning: boolean): void {
   const verb = isRunning ? startChat : stopChat;
   verb(row.chatId).catch((error: unknown) => {
-    alert(
-      `Could not ${isRunning ? "restart" : "stop"} "${row.title}".\n\n${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.warn(`[chat-root] could not ${isRunning ? "start" : "stop"} chat ${row.chatId}`, error);
+    raiseRootNotice({
+      title: isRunning ? "Couldn't restart the chat" : "Couldn't stop the chat",
+      body: failureBody(error, {
+        refused: isRunning ? `"${row.title}" was not restarted.` : `"${row.title}" was not stopped.`,
+        unanswered: `The workspace didn't answer, so it isn't known whether "${row.title}" was ${isRunning ? "restarted" : "stopped"}.`,
+      }),
+      retry: { label: "Try again", run: () => setRunningFromMenu(row, isRunning) },
+    });
   });
 }
 
 /** Restart a running chat's agent, asking first when that would cut short what it is doing. */
 function restartFromMenu(row: ChatRow): void {
-  if (
-    row.status === "working" &&
-    !confirm(`"${row.title}" is in the middle of something. Restarting it stops what it is doing.\n\nRestart anyway?`)
-  ) {
+  if (row.status !== "working") {
+    restartChat(row);
     return;
   }
-  restartChat(row.chatId).catch((error: unknown) => {
-    alert(`Could not restart "${row.title}".\n\n${error instanceof Error ? error.message : String(error)}`);
+  askRootConfirm({
+    title: "Restart the chat",
+    question: [m("strong", row.title), " is in the middle of something. Restarting it stops what it is doing."],
+    confirmLabel: "Restart",
+    onConfirm: () => restartChat(row),
+  });
+}
+
+function restartChat(row: ChatRow): void {
+  restartChatVerb(row.chatId).catch((error: unknown) => {
+    console.warn(`[chat-root] could not restart chat ${row.chatId}`, error);
+    raiseRootNotice({
+      title: "Couldn't restart the chat",
+      body: failureBody(error, {
+        refused: `"${row.title}" was not restarted.`,
+        unanswered: `The workspace didn't answer, so it isn't known whether "${row.title}" was restarted.`,
+      }),
+      retry: { label: "Try again", run: () => restartChat(row) },
+    });
   });
 }
 
 function makeMainFromMenu(row: ChatRow): void {
   makeMainChat(row.chatId).catch((error: unknown) => {
-    alert(`Could not make "${row.title}" the main chat.\n\n${error instanceof Error ? error.message : String(error)}`);
+    console.warn(`[chat-root] could not make chat ${row.chatId} the main chat`, error);
+    raiseRootNotice({
+      title: "Couldn't make it the main chat",
+      body: failureBody(error, {
+        refused: `"${row.title}" was not made the main chat.`,
+        unanswered: `The workspace didn't answer, so it isn't known whether "${row.title}" became the main chat.`,
+      }),
+      retry: { label: "Try again", run: () => makeMainFromMenu(row) },
+    });
   });
 }
 
@@ -268,12 +305,15 @@ export function referenceRowsFor(attrs: RowReferenceContext, element: Element, c
  *  root moves to the next one in the list (to none, for the last chat). A refusal brings the chat back and says why in
  *  a notice, which can try again. */
 function deleteFromMenu(attrs: RowMenuContext, row: ChatRow): void {
-  const isConfirmed = window.confirm(
-    isRoom(row)
-      ? `Delete "${row.title}"?\n\nThis removes the room and its messages. It cannot be undone.`
-      : `Delete "${row.title}"?\n\nThis ends its agent and removes its conversation. It cannot be undone.`,
-  );
-  if (isConfirmed) deleteChat(attrs, row);
+  askRootConfirm({
+    title: isRoom(row) ? "Delete room" : "Delete chat",
+    question: ["Delete ", m("strong", row.title), "?"],
+    details: isRoom(row)
+      ? "This removes the room and its messages. It cannot be undone."
+      : "This ends its agent and removes its conversation. It cannot be undone.",
+    confirmLabel: "Delete",
+    onConfirm: () => deleteChat(attrs, row),
+  });
 }
 
 function deleteChat(attrs: RowMenuContext, row: ChatRow): void {

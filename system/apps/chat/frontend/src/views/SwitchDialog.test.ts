@@ -15,6 +15,7 @@ const state = vi.hoisted(() => {
     optionsError: null as string | null,
     switches: [] as unknown[][],
     started: [] as unknown[][],
+    startedFrom: [] as string[],
     notices: [] as unknown[],
     draft: "",
     draftAttachments: [] as unknown[],
@@ -65,7 +66,8 @@ vi.mock("../models/Handoffs", () => ({
   }),
 }));
 vi.mock("../shell", () => ({
-  startChatOnAccount: (...args: unknown[]) => {
+  startChatOnAccount: (fromChatId: string, ...args: unknown[]) => {
+    state.startedFrom.push(fromChatId);
     state.started.push(args);
     return Promise.resolve(state.isStartAccepted);
   },
@@ -204,6 +206,7 @@ describe("the switch dialog", () => {
     state.optionsError = null;
     state.switches.length = 0;
     state.started.length = 0;
+    state.startedFrom.length = 0;
     state.notices.length = 0;
     state.restored.length = 0;
     state.draft = "";
@@ -433,6 +436,8 @@ describe("the switch dialog", () => {
     expect(state.started).toEqual([
       ["acct-openai", "moving house + attachments", { model_id: "gpt-6-astra", effort: "low", fast: false }],
     ]);
+    // A refused create is told in this chat's notice.
+    expect(state.startedFrom).toEqual(["agent-1"]);
     expect(getPendingAccountId("agent-1")).toBeNull();
     expect(state.switches).toEqual([]);
     render();
