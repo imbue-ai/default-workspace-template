@@ -78,8 +78,8 @@ Kind `AGENT_LISTING`, key `chat-app:agent-listing`: the chat app's program is
 up, but `GET /api/agents?tracked=true` did not answer with the agents, so the
 check fell back on `mngr list` to say who is at work. Its summary says why.
 Use the `check-app-errors` skill (`--service chat`) to read the chat app's
-logs. A `503` that says the agent list is not known yet means it is still
-reading its first one: look again in a few minutes. Otherwise restart and
+logs. A `503` in the summary means it has not read its agent list from mngr
+yet: look again in a few minutes. Otherwise restart and
 check it in one call, `uv run --no-sync
 system/scripts/workspace_scripts/verify_app.py chat --restart`. The chat app is
 built in: a cause in its code goes into the pending report with `caretaker
