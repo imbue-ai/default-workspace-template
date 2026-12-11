@@ -1097,8 +1097,8 @@ def user_turns_refused_by_usage_limit(events: list[dict[str, Any]], failed_event
 
 @pure
 def user_turns_refused(events: list[dict[str, Any]], is_failure: Callable[[dict[str, Any]], bool]) -> tuple[str, ...]:
-    """The user turns a failure of ``is_failure``'s family (a sign-in failure, or a spent usage limit) left
-    unanswered at the end of the transcript, oldest first, each as it was sent (machine context included).
+    """The user turns a failure of ``is_failure``'s family left unanswered at the end of the transcript, oldest
+    first, each as it was sent (machine context included).
 
     The unanswered tail is everything after the agent's last reply that was not such a failure. Its user
     turns are the refused ones when it holds such a failure and none of them was sent after the latest one.
@@ -3275,8 +3275,8 @@ class AgentManager:
     def _resend_refused_turn(
         self, agent_id: str, refused_of: Callable[[list[dict[str, Any]]], tuple[str, ...]], occasion: str
     ) -> None:
-        """Send an agent the messages ``refused_of`` its transcript's tail names (those its last reply refused for want
-        of a sign-in, or for a spent usage limit), ``occasion`` saying when for the log.
+        """Send an agent the messages ``refused_of`` names in its transcript's tail; ``occasion`` says when, for the
+        log.
 
         Read just before the send, so a message the user already sent again by hand
         is the transcript's last turn and is not sent a second time.
