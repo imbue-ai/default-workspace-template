@@ -50,7 +50,6 @@ from agents_shared.preview_frame import (
 )
 from agents_shared.testing import (
     RecordingChatSender,
-    StubAvatars,
     StubChatActivity,
     add_linked_worktree,
     answering_gets_on_loopback,
@@ -2715,7 +2714,6 @@ def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
         "inbox",
         rebuilding_marker=marker,
         is_chat_busy=chats,
-        avatars=StubAvatars("jelly-cat"),
     ) as url:
         ready = _frame_state(url)
         write_rebuilding_marker(marker, RebuildingMarker(chat_id="chat-b"))
@@ -2734,18 +2732,12 @@ def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
     assert ready == {
         "phase": "ready",
         "rebuild_chat_id": None,
-        "avatar_design": None,
         "inner_label": _registered_label(apps_file, "inbox"),
         "inner_path": "/",
     }
-    assert (
-        rebuilding["phase"],
-        rebuilding["rebuild_chat_id"],
-        rebuilding["avatar_design"],
-    ) == (
+    assert (rebuilding["phase"], rebuilding["rebuild_chat_id"]) == (
         "rebuilding",
         "chat-b",
-        "jelly-cat",
     )
     assert (stopped["phase"], stopped["rebuild_chat_id"]) == ("stopped", "chat-b")
     # Only the chat app's word shows a rebuild as stopped.
@@ -2782,7 +2774,6 @@ def test_the_frame_page_starts_in_the_rebuild_it_is_opened_during(
         "inbox",
         rebuilding_marker=marker,
         is_chat_busy=StubChatActivity({"chat-b": True}),
-        avatars=StubAvatars("jelly-cat"),
     ) as url:
         with urllib.request.urlopen(url) as response:
             page = response.read().decode("utf-8")
@@ -2792,7 +2783,6 @@ def test_the_frame_page_starts_in_the_rebuild_it_is_opened_during(
     assert json.loads(json.loads(match.group(1))) == {
         "phase": "rebuilding",
         "rebuild_chat_id": "chat-b",
-        "avatar_design": "jelly-cat",
     }
 
 
@@ -2834,57 +2824,3 @@ def test_the_busy_reader_asks_the_registered_chat_app_about_that_chat(
     assert answers == (True, False, False)
     assert set(requested_paths) == {"/api/agents?tracked=true"}
     assert is_busy("chat-a") is None
-
-
-def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
-    tmp_path: Path,
-) -> None:
-    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"/>'
-    listing: dict[str, object] = {
-        "designs": [{"id": "imbue-character"}, {"id": "jelly-cat"}, {"id": "owl"}],
-        "selected": "jelly-cat",
-        "default": "owl",
-    }
-
-    def shell_answer(path: str) -> tuple[bytes, str]:
-        if path == "/api/avatars":
-            return json.dumps(listing).encode(), "application/json"
-        return svg.encode(), "image/svg+xml"
-
-    apps_file = _registry_framing_inbox(tmp_path)
-    with answering_gets_on_loopback(shell_answer) as (shell_url, requested_paths):
-        avatars = wrapper_mod.ShellAvatars(shell_url)
-        selected = avatars.selected_design()
-        with running_wrapper(apps_file, "inbox", avatars=avatars) as url:
-            with urllib.request.urlopen(
-                url + "_avatar/jelly-cat.svg?mood=working"
-            ) as response:
-                image = response.read().decode("utf-8")
-                image_headers = response.headers
-            refused = [
-                _wrapper_error(url + path)[0]
-                for path in (
-                    "_avatar/..%2Fapi.svg?mood=working",
-                    "_avatar/jelly-cat.svg?mood=angry",
-                )
-            ]
-        # A selected design since removed from the catalog gives way to the listing's default.
-        listing["selected"] = "removed-design"
-        selected_once_removed = avatars.selected_design()
-
-    assert selected == "jelly-cat"
-    assert selected_once_removed == "owl"
-    assert image == svg
-    assert image_headers.get_content_type() == "image/svg+xml"
-    assert "sandbox" in image_headers["Content-Security-Policy"]
-    assert refused == [404, 404]
-    assert requested_paths == [
-        "/api/avatars",
-        "/api/avatars/jelly-cat/image.svg?mood=working",
-        "/api/avatars",
-    ]
-    # With no shell to ask, the frame draws the character, the workspace's default.
-    assert (
-        wrapper_mod.ShellAvatars("http://127.0.0.1:9").selected_design()
-        == "imbue-character"
-    )

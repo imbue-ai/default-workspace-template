@@ -122,8 +122,8 @@ uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.p
   the app: "Looks good, apply it" sends that message to the chat that ran
   `up`, and "Request changes" brings that chat forward. Run outside a chat, it
   carries none.
-- **Never close the window between rounds.** `rebuilding` keeps it up with the
-  avatar working in the app's place and "Rebuilding based on your feedback" in
+- **Never close the window between rounds.** `rebuilding` keeps it up with a
+  loading animation in the app's place and "Rebuilding based on your feedback" in
   place of its answers until `rebuilt`, so the user never sees a half-built
   round. End each round you start in the same turn: once your chat goes idle,
   the window says the rebuild stopped.

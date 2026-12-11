@@ -167,8 +167,8 @@ forward). Before you act on any reaction, read
 says to build the real thing, that is step 5; where it says another sketch,
 that is the round below.
 
-For another sketch round, show the rebuild first (the window stays up, the
-avatar working in the sketch's place):
+For another sketch round, show the rebuild first (the window stays up, a
+loading animation in the sketch's place):
 
 ```bash
 uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py rebuilding --app <name>

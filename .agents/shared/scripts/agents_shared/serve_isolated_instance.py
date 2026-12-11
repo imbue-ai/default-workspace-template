@@ -82,7 +82,7 @@ registrations, and the user's window all stay put.
 
 ``rebuilding`` records that the agent is changing what a frame shows in answer to
 the user's feedback, as the chat it runs in (``MINDS_CHAT_ID``, else
-``MNGR_AGENT_ID``): the frame's window stays up, showing the workspace's avatar
+``MNGR_AGENT_ID``): the frame's window stays up, showing a loading animation
 and "Rebuilding based on your feedback" in place of the framed page and its
 answers, or that the rebuild stopped once that chat goes idle first. ``refresh``
 leaves it showing, so the agent can check the rebuilt instance on its own port
@@ -2061,7 +2061,7 @@ def refresh(
 def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
     """Record that what the frame of instance ``name`` shows is being rebuilt by the chat ``chat_id``.
 
-    The frame's page puts the avatar and "Rebuilding based on your feedback" in place of
+    The frame's page puts a loading animation and "Rebuilding based on your feedback" in place of
     the framed page and its answers until ``end_rebuilding``, and shows the rebuild as
     stopped once ``chat_id`` goes idle before then. Returns 1 when the instance has no
     frame up, or its state cannot be read.
@@ -2271,8 +2271,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     rebuilding_parser = subparsers.add_parser(
         "rebuilding",
-        help="Show the instance's frame as being rebuilt (the avatar and 'Rebuilding "
-        "based on your feedback' in place of the page and its answers) until 'rebuilt'.",
+        help="Show the instance's frame as being rebuilt (a loading animation and "
+        "'Rebuilding based on your feedback' in place of the page and its answers) until 'rebuilt'.",
     )
     rebuilding_parser.add_argument(
         "--name", required=True, help="The name passed to 'up'."

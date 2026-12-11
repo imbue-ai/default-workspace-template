@@ -32,8 +32,8 @@ Chain `up` and `refresh` after the restart with `&&`, in the same tool call;
 | The app restarted, its window open | `MOCK_FRAME refresh --app <name>` |
 | The real build starts | `MOCK_FRAME down --app <name>` |
 
-- `rebuilding` keeps the frame's window up but puts the workspace's avatar,
-  working, in the sketch's place and "Rebuilding based on your feedback" in
+- `rebuilding` keeps the frame's window up but puts a loading animation in
+  the sketch's place and "Rebuilding based on your feedback" in
   place of its buttons, so the user never sees a sketch half-way through a
   change. Never close the window between rounds. If your chat goes idle before
   the next `up` (you ended the turn, or were stopped), the window says the

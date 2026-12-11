@@ -21,8 +21,8 @@ answers with a callout by the click. How a send went is a toast over the stage.
 
 While the agent rebuilds what the frame shows in answer to the user's feedback
 (``serve_isolated_instance.py rebuilding``), the window stays up: the page puts
-the workspace's avatar, working, in the framed page's place and "Rebuilding
-based on your feedback" in the answers' place. It learns of a rebuild by asking
+a loading animation (``loading_animation.svg``) in the framed page's place and
+"Rebuilding based on your feedback" in the answers' place. It learns of a rebuild by asking
 this server every second (``FRAME_STATE_PATH``), which reads the rebuild's
 record and asks the chat app whether the chat doing it is still busy; a chat
 that went idle first shows the rebuild as stopped. Once the record is gone, the
@@ -75,9 +75,6 @@ from chat_background_tasks.listing import (
     get_json,
 )
 from workspace_bare_scripts import message_chat
-from workspace_layout.errors import ShellUnreachableError
-from workspace_layout.shell_url import shell_base_url
-from workspace_layout.transport import HTTP_SUCCESS_RANGE, exchange_with_shell
 
 from agents_shared.preview_frame import (
     FRAME_COPY_BY_KIND,
@@ -92,15 +89,10 @@ from agents_shared.preview_frame import (
 
 CONFIRM_PATH: Final[str] = "/api/confirm"
 FRAME_STATE_PATH: Final[str] = "/api/frame-state"
-# Where the page draws an avatar design other than the character, by its design id and mood.
-AVATAR_PATH_PREFIX: Final[str] = "/_avatar/"
-# The design the shell draws as a live rig rather than serving as an image: the page draws it with the
-# ``<imbue-character>`` element (``workspace_character.js``), and it is the design when the shell cannot say.
-IMBUE_CHARACTER_DESIGN_ID: Final[str] = "imbue-character"
-# How long the frame waits on the shell for the avatar: the page asks again a second later.
-_SHELL_TIMEOUT_SECONDS: Final[float] = 3.0
-# A catalog id as the shell mints them (``DesignId``): what may be put into the shell's URL.
-_DESIGN_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"[a-z][a-z0-9-]{0,47}")
+# Inlined into the page rather than loaded as an image, so its strokes take the colour of the text around it.
+LOADING_ANIMATION_SVG: Final[str] = (
+    Path(__file__).with_name("loading_animation.svg").read_text().strip()
+)
 
 
 class ChatSendResult(NamedTuple):
@@ -171,84 +163,21 @@ def chat_busy_reader_through_chat_app(apps_file: Path) -> ChatBusyReader:
     return is_busy
 
 
-class ShellAvatars:
-    """The workspace's avatar, as the shell at ``shell_url`` serves it: which design is chosen, and its images."""
-
-    def __init__(self, shell_url: str | None = None) -> None:
-        self.shell_url = shell_url if shell_url is not None else shell_base_url()
-
-    def selected_design(self) -> str:
-        """The design the workspace shows: the selected one, else the listing's default once the selected one is gone
-        from the catalog; the character, as the shell draws it, when the shell cannot say."""
-        try:
-            status, answer = exchange_with_shell(
-                "GET", f"{self.shell_url}/api/avatars", None, _SHELL_TIMEOUT_SECONDS
-            )
-        except ShellUnreachableError as exc:
-            sys.stderr.write(f"frame state: could not read the avatar: {exc}\n")
-            return IMBUE_CHARACTER_DESIGN_ID
-        if status not in HTTP_SUCCESS_RANGE or not isinstance(answer, dict):
-            sys.stderr.write(
-                f"frame state: the shell answered HTTP {status} without a listing of the avatars\n"
-            )
-            return IMBUE_CHARACTER_DESIGN_ID
-        designs = answer.get("designs")
-        listed_ids = {
-            design.get("id")
-            for design in (designs if isinstance(designs, list) else [])
-            if isinstance(design, dict)
-        }
-        for candidate in (answer.get("selected"), answer.get("default")):
-            if is_design_id(candidate) and candidate in listed_ids:
-                return str(candidate)
-        return IMBUE_CHARACTER_DESIGN_ID
-
-    def design_image(self, design_id: str, mood: str) -> str | None:
-        """The design's SVG image wearing ``mood``, or None when the shell does not serve it."""
-        try:
-            status, answer = exchange_with_shell(
-                "GET",
-                f"{self.shell_url}/api/avatars/{design_id}/image.svg?mood={mood}",
-                None,
-                _SHELL_TIMEOUT_SECONDS,
-            )
-        except ShellUnreachableError as exc:
-            sys.stderr.write(f"frame: could not read avatar {design_id}: {exc}\n")
-            return None
-        if status not in HTTP_SUCCESS_RANGE or not isinstance(answer, str):
-            sys.stderr.write(
-                f"frame: the shell answered HTTP {status} without an image of avatar {design_id}\n"
-            )
-            return None
-        return answer
-
-
-def is_design_id(value: object) -> bool:
-    return isinstance(value, str) and _DESIGN_ID_PATTERN.fullmatch(value) is not None
-
-
 class FrameState(NamedTuple):
     """What the frame shows now, besides where its framed page is."""
 
     phase: FramePhase
     # The chat whose rebuild is in progress or stopped: the one the stopped state's button brings forward.
     rebuild_chat_id: str | None
-    # The avatar design drawn in the framed page's place during a rebuild; None while ready.
-    avatar_design: str | None
 
     def to_json(self) -> dict[str, str | None]:
         """The state as the page reads it, both the one it starts as and each one it polls."""
-        return {
-            "phase": self.phase.value,
-            "rebuild_chat_id": self.rebuild_chat_id,
-            "avatar_design": self.avatar_design,
-        }
+        return {"phase": self.phase.value, "rebuild_chat_id": self.rebuild_chat_id}
 
 
 def read_frame_state(
     rebuilding_marker: Path | None,
     is_chat_busy: ChatBusyReader,
-    avatars: ShellAvatars,
 ) -> FrameState:
     """The frame's phase from its rebuild's record at ``rebuilding_marker`` and the busy state of the chat doing it.
 
@@ -261,11 +190,9 @@ def read_frame_state(
         else None
     )
     if marker is None:
-        return FrameState(FramePhase.READY, rebuild_chat_id=None, avatar_design=None)
+        return FrameState(FramePhase.READY, rebuild_chat_id=None)
     return FrameState(
-        _rebuild_phase(marker, is_chat_busy),
-        rebuild_chat_id=marker.chat_id,
-        avatar_design=avatars.selected_design(),
+        _rebuild_phase(marker, is_chat_busy), rebuild_chat_id=marker.chat_id
     )
 
 
@@ -314,9 +241,7 @@ def build_wrapper_html(
     inner_path: str = "/",
     kind: FrameKind = FrameKind.CHANGE,
     chat_id: str | None = None,
-    state: FrameState = FrameState(
-        FramePhase.READY, rebuild_chat_id=None, avatar_design=None
-    ),
+    state: FrameState = FrameState(FramePhase.READY, rebuild_chat_id=None),
 ) -> str:
     """Build the frame page embedding the service at origin label ``inner_label`` in an iframe.
 
@@ -352,8 +277,6 @@ def build_wrapper_html(
     sketch_literal = json.dumps(kind is FrameKind.MOCK)
     confirm_path_literal = json.dumps(CONFIRM_PATH)
     frame_state_path_literal = json.dumps(FRAME_STATE_PATH)
-    avatar_path_literal = json.dumps(AVATAR_PATH_PREFIX)
-    character_literal = json.dumps(IMBUE_CHARACTER_DESIGN_ID)
     ready_phase_literal = json.dumps(FramePhase.READY.value)
     stopped_phase_literal = json.dumps(FramePhase.STOPPED.value)
     not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
@@ -386,15 +309,16 @@ def build_wrapper_html(
       background: var(--color-surface);
     }}
     .stage-frame {{ display: block; width: 100%; height: 100%; border: 0; }}
-    /* During a rebuild the avatar takes the framed page's place, over the whole stage, on the frame's own colour. */
+    /* During a rebuild the loading animation takes the framed page's place, over the whole stage, on the frame's own
+       colour. */
     .stage:has(> .rebuild:not([hidden])) {{ background: var(--color-surface-warning); }}
     .rebuild {{
       position: absolute; inset: 0;
       display: flex; align-items: center; justify-content: center;
+      color: var(--color-content-on-warning);
     }}
     .rebuild[hidden] {{ display: none; }}
-    .rebuild-avatar {{ width: 96px; height: 96px; }}
-    .rebuild-avatar img {{ display: block; width: 100%; height: 100%; }}
+    .rebuild-animation {{ width: 120px; height: 120px; }}
     .toast {{
       position: absolute; left: 50%; bottom: 12px; translate: -50% 0;
       box-sizing: border-box; width: max-content; max-width: calc(100% - 24px);
@@ -430,12 +354,11 @@ def build_wrapper_html(
   }}
 </style>
 <script src="/_static/workspace_theme.js"></script>
-<script src="/_static/workspace_character.js" defer></script>
 </head>
 <body>
   <div class="stage">
     <iframe class="stage-frame" id="preview-frame" title="{safe_window_title}"></iframe>
-    <div class="rebuild" id="rebuild-panel" hidden><div class="rebuild-avatar" id="rebuild-avatar" aria-hidden="true"></div></div>
+    <div class="rebuild" id="rebuild-panel" hidden><div class="rebuild-animation">{LOADING_ANIMATION_SVG}</div></div>
     <div class="toast" id="frame-toast" role="status" aria-live="polite" hidden></div>
   </div>{answers_html}
   <div class="rebuild-status" id="rebuild-status" role="status" aria-live="polite" hidden><span class="type-body" id="rebuild-text"></span><button type="button" data-variant="ghost" id="open-chat" hidden>Open the chat</button></div>
@@ -546,40 +469,19 @@ def build_wrapper_html(
       }});
     }}
 
-    // A rebuild: the avatar, working, in the framed page's place and a line in the answers' place,
-    // or, once the chat doing it went idle first, the avatar at rest and a way back to that chat.
+    // A rebuild: the loading animation in the framed page's place and a line in the answers' place,
+    // or, once the chat doing it went idle first, the animation held still and a way back to that chat.
     // When the rebuild ends the framed page loads again in place, and is shown once it has loaded.
     var rebuildPanel = document.getElementById("rebuild-panel");
-    var rebuildAvatar = document.getElementById("rebuild-avatar");
+    var rebuildAnimation = rebuildPanel.querySelector(".loading-animation");
     var rebuildStatus = document.getElementById("rebuild-status");
     var rebuildText = document.getElementById("rebuild-text");
-    var characterDesign = {character_literal};
     var readyPhase = {ready_phase_literal};
     var stoppedPhase = {stopped_phase_literal};
     var shownPhase = null;
     var shownTarget = null;
     var rebuildChatId = null;
     var isRevealPending = false;
-    var drawnAvatar = null;
-    function drawAvatar(design, mood) {{
-      var key = design + " " + mood;
-      if (key === drawnAvatar) return;
-      drawnAvatar = key;
-      var drawn = rebuildAvatar.firstElementChild;
-      if (design === characterDesign) {{
-        if (drawn === null || drawn.localName !== "imbue-character") {{
-          drawn = document.createElement("imbue-character");
-          drawn.setAttribute("size", "96");
-          rebuildAvatar.replaceChildren(drawn);
-        }}
-        drawn.setAttribute("mood", mood);
-        return;
-      }}
-      var image = document.createElement("img");
-      image.alt = "";
-      image.src = {avatar_path_literal} + encodeURIComponent(design) + ".svg?mood=" + mood;
-      rebuildAvatar.replaceChildren(image);
-    }}
     function showRebuild(state) {{
       var isStopped = state.phase === stoppedPhase;
       if (shownPhase === readyPhase || shownPhase === null) {{
@@ -591,7 +493,7 @@ def build_wrapper_html(
       isRevealPending = false;
       shownTarget = null;
       rebuildChatId = state.rebuild_chat_id;
-      drawAvatar(state.avatar_design || characterDesign, isStopped ? "idle" : "working");
+      rebuildAnimation.toggleAttribute("data-still", isStopped);
       rebuildPanel.hidden = false;
       rebuildText.textContent = isStopped
         ? "The rebuild stopped before it finished."
@@ -615,9 +517,6 @@ def build_wrapper_html(
     }}
     function reveal() {{
       isRevealPending = false;
-      // Removing the character stops its frame loop, which runs as long as it is in the page.
-      rebuildAvatar.replaceChildren();
-      drawnAvatar = null;
       rebuildPanel.hidden = true;
       rebuildStatus.hidden = true;
       if (answers !== null) answers.hidden = false;
@@ -775,7 +674,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="Where a rebuild of what the frame shows is recorded "
-        "(serve_isolated_instance.py rebuilding): while it is, the page shows the avatar "
+        "(serve_isolated_instance.py rebuilding): while it is, the page shows a loading animation "
         "and 'Rebuilding based on your feedback' in place of the framed page and its answers.",
     )
     args = parser.parse_args(argv)

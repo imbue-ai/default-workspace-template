@@ -73,7 +73,7 @@ REBUILDING_MARKER_FILENAME: Final[str] = "rebuilding.json"
 
 
 class FramePhase(StrEnum):
-    """What a frame shows: the framed page with its answers, or, during a rebuild, the avatar in its place."""
+    """What a frame shows: the framed page with its answers, or, during a rebuild, a loading animation in its place."""
 
     READY = "ready"
     # The agent is changing what the frame shows.

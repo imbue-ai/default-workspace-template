@@ -4,14 +4,12 @@ The real wrapper server is loaded at ``sketch.localhost``, which Chromium resolv
 secure context, so it sends the fetch metadata the server checks, as it does for a workspace's own origins. The
 framed page is a stub served by request routing at the inner app's sibling origin; its controls marked
 ``data-not-built`` post what the scaffolded page script posts for one (build-app's ``test_scaffold_page_script.py``
-runs the real script inside the real frame). The page kit and the character script are the shell's build, which the
-frame serves from the repo root. A rebuild is driven through its real record, with the chat app's word on the chat
-doing it and the shell's avatar stood in for.
+runs the real script inside the real frame). The page kit is the shell's build, which the frame serves from the repo
+root. A rebuild is driven through its real record, with the chat app's word on the chat doing it stood in for.
 """
 
 import contextlib
 import json
-import re
 from collections.abc import Generator
 from pathlib import Path
 from typing import Final
@@ -30,7 +28,6 @@ from agents_shared.preview_frame import (
 )
 from agents_shared.testing import (
     RecordingChatSender,
-    StubAvatars,
     StubChatActivity,
     box_of,
     opened_frame_page,
@@ -319,9 +316,10 @@ def test_on_a_phone_the_frame_takes_the_phones_width_with_touch_sized_answers(
 
 _REBUILDING: Final[str] = "Rebuilding based on your feedback"
 _STOPPED: Final[str] = "The rebuild stopped before it finished."
-_AVATAR_SVG: Final[str] = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">'
-    '<circle cx="50" cy="50" r="40" fill="#5a5"/></svg>'
+# The playing animations of the rebuild's loading animation: none once it is held still or hidden.
+_RUNNING_FRAMES: Final[str] = (
+    "() => document.getAnimations().filter((animation) =>"
+    " animation.effect.target.closest('#rebuild-panel') && animation.playState === 'running').length"
 )
 
 
@@ -362,7 +360,6 @@ def _rebuildable_frame_page(
     tmp_path: Path,
     sketch: _VersionedSketch,
     chats: StubChatActivity,
-    avatars: StubAvatars,
 ) -> Generator[Page]:
     with opened_frame_page(
         context,
@@ -373,7 +370,6 @@ def _rebuildable_frame_page(
         send_to_chat=RecordingChatSender(),
         rebuilding_marker=_rebuild_record(tmp_path),
         is_chat_busy=chats,
-        avatars=avatars,
     ) as page:
         yield page
 
@@ -382,14 +378,12 @@ def _sketch_heading(page: Page) -> Locator:
     return page.frame_locator("#preview-frame").locator("#version")
 
 
-def test_a_rebuild_shows_the_working_character_in_place_and_the_next_round_loads_in_the_same_window(
+def test_a_rebuild_shows_the_loading_animation_in_place_and_the_next_round_loads_in_the_same_window(
     desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
     sketch = _VersionedSketch()
     chats = StubChatActivity({_CHAT_ID: True})
-    with _rebuildable_frame_page(
-        desktop_context, tmp_path, sketch, chats, StubAvatars("imbue-character")
-    ) as page:
+    with _rebuildable_frame_page(desktop_context, tmp_path, sketch, chats) as page:
         expect(_sketch_heading(page)).to_have_text("Version 1")
         # Gone if the window's own page is ever loaded again: the rebuild happens inside it.
         page.evaluate("window.sameFramePage = true")
@@ -402,16 +396,15 @@ def test_a_rebuild_shows_the_working_character_in_place_and_the_next_round_loads
         expect(page.locator("#request-changes")).to_be_hidden()
         expect(page.locator("#open-chat")).to_be_hidden()
         assert page.locator("#preview-frame").get_attribute("src") == "about:blank"
-        character = page.locator('#rebuild-avatar imbue-character[mood="working"]')
-        expect(character.locator("[data-character-path]")).to_have_attribute(
-            "d", re.compile(r"^M")
-        )
-        # In the workspace colour the page wears, as the shell's default theme draws it, not the fixed red.
-        assert character.locator("[data-character-path]").evaluate(
-            "path => getComputedStyle(path).fill"
+        animation = page.locator("#rebuild-panel .loading-animation")
+        expect(animation).to_be_visible()
+        assert page.evaluate(_RUNNING_FRAMES) == 6
+        # Drawn in the colour of the text on the warning surface it stands on, which it inherits.
+        assert animation.locator("path").first.evaluate(
+            "path => getComputedStyle(path).stroke"
         ) == page.evaluate(
             "() => { const probe = document.createElement('i');"
-            " probe.style.color = 'var(--color-surface-primary-bold)'; document.body.append(probe);"
+            " probe.style.color = 'var(--color-content-on-warning)'; document.body.append(probe);"
             " const color = getComputedStyle(probe).color; probe.remove(); return color; }"
         )
         loads_while_rebuilding = sketch.load_count
@@ -422,8 +415,7 @@ def test_a_rebuild_shows_the_working_character_in_place_and_the_next_round_loads
         expect(_sketch_heading(page)).to_have_text("Version 2")
         expect(page.locator("#rebuild-panel")).to_be_hidden()
         expect(page.locator("#rebuild-status")).to_be_hidden()
-        # Gone rather than hidden: a character left in the page animates every frame.
-        expect(page.locator("#rebuild-avatar > *")).to_have_count(0)
+        assert page.evaluate(_RUNNING_FRAMES) == 0
         expect(page.locator("#confirm")).to_be_visible()
         expect(page.locator("#confirm")).to_be_enabled()
         assert page.evaluate("window.sameFramePage") is True
@@ -439,7 +431,6 @@ def test_a_rebuild_whose_chat_went_idle_says_it_stopped_and_brings_the_chat_back
         tmp_path,
         _VersionedSketch(),
         chats,
-        StubAvatars("imbue-character"),
     ) as page:
         page.evaluate(
             "window.toParent = []; addEventListener('message', (event) => toParent.push(event.data))"
@@ -447,9 +438,8 @@ def test_a_rebuild_whose_chat_went_idle_says_it_stopped_and_brings_the_chat_back
         _start_rebuild(tmp_path, "chat-b")
 
         expect(page.locator("#rebuild-text")).to_have_text(_STOPPED)
-        expect(
-            page.locator('#rebuild-avatar imbue-character[mood="idle"]')
-        ).to_be_attached()
+        expect(page.locator(".loading-animation")).to_have_attribute("data-still", "")
+        assert page.evaluate(_RUNNING_FRAMES) == 0
         page.locator("#open-chat").click()
         # A message to the parent arrives on a later task, not within the click.
         page.wait_for_function(
@@ -464,9 +454,10 @@ def test_a_rebuild_whose_chat_went_idle_says_it_stopped_and_brings_the_chat_back
         chats.busy_by_chat["chat-b"] = True
         expect(page.locator("#rebuild-text")).to_have_text(_REBUILDING)
         expect(page.locator("#open-chat")).to_be_hidden()
-        expect(
-            page.locator('#rebuild-avatar imbue-character[mood="working"]')
-        ).to_be_attached()
+        expect(page.locator(".loading-animation")).not_to_have_attribute(
+            "data-still", ""
+        )
+        assert page.evaluate(_RUNNING_FRAMES) == 6
 
 
 def test_a_window_opened_during_a_rebuild_never_loads_the_half_made_sketch(
@@ -479,7 +470,6 @@ def test_a_window_opened_during_a_rebuild_never_loads_the_half_made_sketch(
         tmp_path,
         sketch,
         StubChatActivity({_CHAT_ID: True}),
-        StubAvatars("imbue-character"),
     ) as page:
         expect(page.locator("#rebuild-text")).to_have_text(_REBUILDING)
         # The page asks again only once it has acted on the last answer, so by the second
@@ -497,24 +487,3 @@ def test_a_window_opened_during_a_rebuild_never_loads_the_half_made_sketch(
 
         expect(_sketch_heading(page)).to_have_text("Version 1")
         expect(page.locator("#confirm")).to_be_visible()
-
-
-def test_another_avatar_design_is_drawn_from_the_shells_image_of_it_working(
-    desktop_context: BrowserContext, tmp_path: Path
-) -> None:
-    avatars = StubAvatars("jelly-cat", _AVATAR_SVG)
-    _start_rebuild(tmp_path, _CHAT_ID)
-    with _rebuildable_frame_page(
-        desktop_context,
-        tmp_path,
-        _VersionedSketch(),
-        StubChatActivity({_CHAT_ID: True}),
-        avatars,
-    ) as page:
-        image = page.locator("#rebuild-avatar img")
-        expect(image).to_have_attribute("src", "/_avatar/jelly-cat.svg?mood=working")
-        page.wait_for_function(
-            "() => document.querySelector('#rebuild-avatar img').naturalWidth > 0"
-        )
-
-    assert ("jelly-cat", "working") in avatars.images_asked

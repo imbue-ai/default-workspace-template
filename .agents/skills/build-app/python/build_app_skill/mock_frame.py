@@ -23,7 +23,7 @@ is not still up and answering), hides the app again, and reloads the mock window
 is what puts everything back after the app restarts (run it after every
 ``verify_app.py --restart``, in the same call) or the workspace reboots; with no frame
 up it reloads the app's own windows. ``up`` without ``--path`` keeps the current
-page too. ``rebuilding`` keeps the mock window up but puts the workspace's avatar and
+page too. ``rebuilding`` keeps the mock window up but puts a loading animation and
 "Rebuilding based on your feedback" in place of the sketch and its buttons, so the user
 never sees a sketch half-way through a change; ``refresh`` leaves that showing, and
 ``up --open`` ends it, the window loading the next round in place (or opening, if the
@@ -373,7 +373,7 @@ def rebuilding(
 ) -> int:
     """Show the mock window as being rebuilt by the chat ``caller_chat_id``, until ``up`` shows the next round.
 
-    The window stays up, with the workspace's avatar in the sketch's place and
+    The window stays up, with a loading animation in the sketch's place and
     "Rebuilding based on your feedback" in its buttons' place; once that chat goes
     idle before ``up``, it says the rebuild stopped.
     """
@@ -457,8 +457,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     rebuilding_parser = subparsers.add_parser(
         "rebuilding",
-        help="Before you change the sketch: keep the mock window up but show the avatar "
-        "and 'Rebuilding based on your feedback' in place of the sketch and its buttons, "
+        help="Before you change the sketch: keep the mock window up but show a loading "
+        "animation and 'Rebuilding based on your feedback' in place of the sketch and its buttons, "
         "until `up --open` shows the next round.",
     )
     rebuilding_parser.add_argument(

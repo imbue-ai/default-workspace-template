@@ -92,9 +92,7 @@ A page built as plain HTML loads the page kit (`/_static/workspace_theme.css` an
 It reads the same tokens and fonts, and draws plain controls as the system's components: `<button data-variant="...">`,
 text inputs, selects, checkboxes, and elements marked `data-part="tile"`, `"list-row"`, `"badge"` (with
 `data-tone`), `"menu"`, `"menu-item"`, `"dialog"` and `"tooltip"`, plus the `.banner` and `.toast` classes and the
-`type-*` classes. Style your own elements with `var(--...)` tokens. To draw the workspace's character, serve and load
-the shell's `/_static/workspace_character.js` as well (deferred), and write `<imbue-character mood="working"
-size="96">`.
+`type-*` classes. Style your own elements with `var(--...)` tokens.
 
 ## Type
 
