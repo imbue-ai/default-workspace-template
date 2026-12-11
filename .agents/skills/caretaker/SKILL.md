@@ -33,7 +33,10 @@ it -- so every run starts from that file, never from memory.
 - **Record every outcome through the `caretaker` command**, as each step
   says. Never edit `data/.state/caretaker/state.json`: the check reads it to
   decide whether to wake you tomorrow, and what you leave unrecorded either
-  wakes you again or is lost.
+  wakes you again or is lost. A repair you could not make is recorded
+  `failed` and told in your summary, and your run still did its job: never
+  run `routines report-failure`, which would mark the nightly check-up itself
+  as failed.
 - **Only what is on disk carries over.** Each run starts with an empty
   conversation: every run is a new agent in your chat. If you are interrupted,
   record what is done and stop: a pass left in flight is resumed by the next
