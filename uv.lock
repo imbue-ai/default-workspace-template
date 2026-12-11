@@ -29,6 +29,7 @@ exclude-newer-span = "P14D"
 [manifest]
 members = [
     "agents-shared",
+    "app-error-scan",
     "app-install",
     "app-manifest",
     "app-registration",
@@ -68,6 +69,7 @@ members = [
     "share-gateway",
     "share-grants",
     "style-guide-app",
+    "supervisord-client",
     "system-interface",
     "system-monitor",
     "terminal-app",
@@ -273,6 +275,33 @@ wheels = [
 ]
 
 [[package]]
+name = "app-error-scan"
+version = "0.1.0"
+source = { editable = "system/libs/app_error_scan" }
+dependencies = [
+    { name = "imbue-common" },
+    { name = "pydantic" },
+    { name = "routines" },
+    { name = "supervisord-client" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=3e43f2b03d913f0131179667bc39d67e0eb29e0f" },
+    { name = "pydantic", specifier = ">=2.0" },
+    { name = "routines", editable = "system/libs/routines" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ty", specifier = "==0.0.87" }]
+
+[[package]]
 name = "app-install"
 version = "0.1.0"
 source = { editable = "system/libs/app_install" }
@@ -287,6 +316,7 @@ dependencies = [
     { name = "pathspec" },
     { name = "pydantic" },
     { name = "share-grants" },
+    { name = "supervisord-client" },
     { name = "tomlkit" },
 ]
 
@@ -307,6 +337,7 @@ requires-dist = [
     { name = "pathspec", specifier = ">=1.1" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "share-grants", editable = "system/libs/share_grants" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "tomlkit", specifier = ">=0.12" },
 ]
 
@@ -530,6 +561,7 @@ dependencies = [
     { name = "app-manifest" },
     { name = "app-registration" },
     { name = "onboarding-activity" },
+    { name = "supervisord-client" },
     { name = "workspace-layout" },
     { name = "workspace-scripts" },
 ]
@@ -541,6 +573,7 @@ requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "app-registration", editable = "system/libs/app_registration" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
     { name = "workspace-scripts", editable = "system/scripts" },
 ]
@@ -866,16 +899,18 @@ name = "check-app-errors-skill"
 version = "0.1.0"
 source = { editable = ".agents/skills/check-app-errors/python" }
 dependencies = [
+    { name = "app-error-scan" },
     { name = "imbue-common" },
-    { name = "oom-priority" },
     { name = "routines" },
+    { name = "supervisord-client" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "app-error-scan", editable = "system/libs/app_error_scan" },
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=3e43f2b03d913f0131179667bc39d67e0eb29e0f" },
-    { name = "oom-priority", editable = "system/services/oom_priority" },
     { name = "routines", editable = "system/libs/routines" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
 ]
 
 [[package]]
@@ -2774,6 +2809,9 @@ dev = [
 name = "oom-priority"
 version = "0.1.0"
 source = { editable = "system/services/oom_priority" }
+dependencies = [
+    { name = "supervisord-client" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -2781,6 +2819,7 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "supervisord-client", editable = "system/libs/supervisord_client" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "ty", specifier = "==0.0.87" }]
@@ -4062,6 +4101,7 @@ dependencies = [
     { name = "python-xlib" },
     { name = "pyyaml" },
     { name = "simple-websocket" },
+    { name = "supervisord-client" },
     { name = "websockets" },
     { name = "werkzeug" },
     { name = "workspace-layout" },
@@ -4099,6 +4139,7 @@ requires-dist = [
     { name = "python-xlib", specifier = ">=0.33" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "simple-websocket", specifier = ">=1.0" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "websockets", specifier = ">=13" },
     { name = "werkzeug", specifier = ">=3.1" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
@@ -4314,6 +4355,21 @@ dev = [
 ]
 
 [[package]]
+name = "supervisord-client"
+version = "0.1.0"
+source = { editable = "system/libs/supervisord_client" }
+
+[package.dev-dependencies]
+dev = [
+    { name = "ty" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ty", specifier = "==0.0.87" }]
+
+[[package]]
 name = "system-interface"
 version = "0.1.0"
 source = { editable = "system/apps/system_interface" }
@@ -4336,6 +4392,7 @@ dependencies = [
     { name = "resvg-py" },
     { name = "share-grants" },
     { name = "simple-websocket" },
+    { name = "supervisord-client" },
     { name = "watchdog" },
     { name = "werkzeug" },
     { name = "workspace-backup-setup" },
@@ -4386,6 +4443,7 @@ requires-dist = [
     { name = "resvg-py", specifier = ">=0.5.0" },
     { name = "share-grants", editable = "system/libs/share_grants" },
     { name = "simple-websocket", specifier = ">=1.0" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "watchdog", specifier = ">=4.0" },
     { name = "werkzeug", specifier = ">=3.0" },
     { name = "workspace-backup-setup", editable = "system/libs/workspace_backup_setup" },
@@ -4430,6 +4488,7 @@ dependencies = [
     { name = "imbue-common" },
     { name = "oom-priority" },
     { name = "pydantic" },
+    { name = "supervisord-client" },
     { name = "werkzeug" },
     { name = "workspace-backups" },
     { name = "workspace-themes" },
@@ -4452,6 +4511,7 @@ requires-dist = [
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=3e43f2b03d913f0131179667bc39d67e0eb29e0f" },
     { name = "oom-priority", editable = "system/services/oom_priority" },
     { name = "pydantic", specifier = ">=2.0" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "werkzeug", specifier = ">=3.0" },
     { name = "workspace-backups", editable = "system/libs/workspace_backups" },
     { name = "workspace-themes", editable = "system/libs/workspace_themes" },
@@ -5129,6 +5189,7 @@ source = { editable = "system/scripts" }
 dependencies = [
     { name = "markdown" },
     { name = "playwright" },
+    { name = "supervisord-client" },
     { name = "workspace-layout" },
 ]
 
@@ -5136,6 +5197,7 @@ dependencies = [
 requires-dist = [
     { name = "markdown", specifier = ">=3" },
     { name = "playwright", specifier = "==1.58.0" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
 ]
 

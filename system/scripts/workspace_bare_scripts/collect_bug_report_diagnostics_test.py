@@ -24,41 +24,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from supervisord_client.testing import fake_supervisord
 
 from workspace_bare_scripts import collect_bug_report_diagnostics as diagnostics
 
-# A supervisord.conf in the realistic shape the workspace writes. The collector
-# only consumes it via ``supervisorctl -c`` for the report's metadata, so the
-# programs' commands are never parsed.
-_FIXTURE_SUPERVISORD_CONF = """\
-[supervisord]
-logfile=/var/log/supervisor/supervisord.log
-
-[program:system_interface]
-command=python3 system/services/oom_priority/bin/oom_tag_service.py system_interface uv run system-interface
-
-[program:terminal]
-command=python3 system/services/oom_priority/bin/oom_tag_service.py terminal uv run terminal
-
-[program:xvfb]
-command=python3 system/services/oom_priority/bin/oom_tag_service.py xvfb Xvfb :99 -screen 0 1920x1080x24
-
-[program:cron]
-command=/usr/sbin/cron -f
-
-[program:geopolitical-dashboard]
-command=python3 system/services/oom_priority/bin/oom_tag_service.py user bash -c "uv run geopolitical-dashboard"
-
-[eventlistener:oom-tag-backstop]
-command=python3 system/services/oom_priority/bin/oom_tag_backstop.py
-"""
+# A control socket nobody serves, so no test reads the supervisord of the machine it runs on.
+_NO_SUPERVISORD = Path("/var/empty/no-supervisord.sock")
 
 
 def _collector(
     *,
     supervisor_log_dir: Path | None = None,
     mngr_binary: Path | None = None,
-    supervisord_conf: Path | None = None,
+    supervisor_socket: Path = _NO_SUPERVISORD,
     workspace_dir: Path | None = None,
     scan_gate_dir: Path | None = None,
     agents_dir: Path | None = None,
@@ -75,7 +53,7 @@ def _collector(
     paths = {
         "supervisor_log_dir": supervisor_log_dir,
         "mngr_binary": mngr_binary,
-        "supervisord_conf": supervisord_conf,
+        "supervisor_socket": supervisor_socket,
         "workspace_dir": workspace_dir,
         "scan_gate_dir": scan_gate_dir,
         "agents_dir": agents_dir,
@@ -1142,8 +1120,6 @@ def test_a_collection_that_runs_out_of_its_budget_still_ships_what_it_gathered(
     _write_log(
         log_dir, "system_interface-stdout.log", mtime=time.time(), content="up\n"
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     names = ("first", "second")
     stub = _write_mngr_stub(
         tmp_path,
@@ -1155,7 +1131,6 @@ def test_a_collection_that_runs_out_of_its_budget_still_ships_what_it_gathered(
     collector = _collector(
         supervisor_log_dir=log_dir,
         mngr_binary=stub,
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
     )
@@ -1282,12 +1257,9 @@ def test_an_image_in_a_harness_log_is_stubbed_and_cannot_cost_the_log(
         mtime=time.time(),
         content=f"tool result {data_url}\nturn done\n",
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     collector = _collector(
         supervisor_log_dir=tmp_path / "supervisor",
         mngr_binary=_write_mngr_stub(tmp_path, agents=("viewer",)),
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
         agents_dir=agents_dir,
@@ -1355,12 +1327,9 @@ def test_a_log_tail_that_begins_inside_an_image_cannot_cost_the_log(
         mtime=time.time(),
         content=f"turn started\ntool result {data_url}\nturn done\n",
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     collector = _collector(
         supervisor_log_dir=tmp_path / "supervisor",
         mngr_binary=_write_mngr_stub(tmp_path, agents=("viewer",)),
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
         agents_dir=agents_dir,
@@ -1621,8 +1590,6 @@ def test_main_prints_only_the_base64_zip_line_with_all_content_on_a_clean_scan(
         mtime=time.time(),
         content="interface started\n",
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     now = time.time()
     chats = {
         "agent-older": _chat_events("agent-older", age_seconds=600, source="claude"),
@@ -1648,7 +1615,6 @@ def test_main_prints_only_the_base64_zip_line_with_all_content_on_a_clean_scan(
     collector = _collector(
         supervisor_log_dir=log_dir,
         mngr_binary=mngr_stub,
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
         agents_dir=agents_dir,
@@ -1724,8 +1690,6 @@ def test_main_omits_an_unrequested_content_type_from_both_members_and_notes(
         mtime=time.time(),
         content="interface started\n",
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     chats = {"agent-a": _chat_events("chatty")}
     agents_dir = tmp_path / "agents"
     _write_agent_log(
@@ -1743,7 +1707,6 @@ def test_main_omits_an_unrequested_content_type_from_both_members_and_notes(
             events_by_agent=chats,
             panes_by_agent={"agent-a": "the whole conversation\n"},
         ),
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
         agents_dir=agents_dir,
@@ -1929,8 +1892,6 @@ def test_main_withholds_only_the_log_file_the_finding_is_in(
         mtime=time.time(),
         content=f"token leaked: {secret}\n",
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     chats = {"agent-clean": _chat_events("clean")}
     agents_dir = tmp_path / "agents"
     _write_agent_log(
@@ -1943,7 +1904,6 @@ def test_main_withholds_only_the_log_file_the_finding_is_in(
     collector = _collector(
         supervisor_log_dir=log_dir,
         mngr_binary=_mngr_stub_for_chats(tmp_path, chats),
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
         agents_dir=agents_dir,
@@ -2010,13 +1970,10 @@ def test_the_update_records_ride_with_the_logs_but_never_the_snapshots_or_the_di
     dispatcher program stay behind."""
     gate = tmp_path / "gate"
     _write_stub_scan_gate(gate, exit_code=0)
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     workspace = tmp_path / "workspace"
     collector = _collector(
         supervisor_log_dir=tmp_path / "supervisor",
         mngr_binary=_mngr_stub_for_chats(tmp_path, {}),
-        supervisord_conf=conf,
         workspace_dir=workspace,
         scan_gate_dir=gate,
     )
@@ -2057,13 +2014,10 @@ def test_a_dispatcher_log_as_long_as_a_read_still_rides_beside_the_records(
     that says why, and must not be the one the class budget drops."""
     gate = tmp_path / "gate"
     _write_stub_scan_gate(gate, exit_code=0)
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     workspace = tmp_path / "workspace"
     collector = _collector(
         supervisor_log_dir=tmp_path / "supervisor",
         mngr_binary=_mngr_stub_for_chats(tmp_path, {}),
-        supervisord_conf=conf,
         workspace_dir=workspace,
         scan_gate_dir=gate,
     )
@@ -2089,15 +2043,12 @@ def test_a_secret_in_the_dispatcher_log_withholds_that_log_and_nothing_else(
     _write_content_matching_stub_scan_gate(gate, secret=secret)
     log_dir = tmp_path / "supervisor"
     _write_log(log_dir, "chat-stderr.log", mtime=time.time(), content="chat started\n")
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     workspace = tmp_path / "workspace"
     state = _write_update_apply_state(workspace, log_lines=3)
     (state / "dispatcher.log").write_text(f"created the chat with token {secret}\n")
     collector = _collector(
         supervisor_log_dir=log_dir,
         mngr_binary=_mngr_stub_for_chats(tmp_path, {}),
-        supervisord_conf=conf,
         workspace_dir=workspace,
         scan_gate_dir=gate,
     )
@@ -2135,8 +2086,6 @@ def test_main_reports_everything_scanner_unavailable_when_the_gate_is_missing(
         mtime=time.time(),
         content="interface started\n",
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     chats = {"agent-a": _chat_events("chatty")}
     agents_dir = tmp_path / "agents"
     _write_agent_log(
@@ -2149,7 +2098,6 @@ def test_main_reports_everything_scanner_unavailable_when_the_gate_is_missing(
     collector = _collector(
         supervisor_log_dir=log_dir,
         mngr_binary=_mngr_stub_for_chats(tmp_path, chats),
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=tmp_path / "absent-gate",
         agents_dir=agents_dir,
@@ -2887,8 +2835,6 @@ def test_a_secret_rendered_on_a_pane_withholds_that_pane_and_nothing_else(
         mtime=time.time(),
         content="interface started\n",
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     chats = {"agent-clean": _chat_events("clean")}
     agents_dir = tmp_path / "agents"
     _write_agent_log(
@@ -2906,7 +2852,6 @@ def test_a_secret_rendered_on_a_pane_withholds_that_pane_and_nothing_else(
             events_by_agent=chats,
             panes_by_agent={"agent-clean": f"$ export API_KEY={secret}\n"},
         ),
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
         agents_dir=agents_dir,
@@ -2947,8 +2892,6 @@ def test_a_class_the_budget_could_not_fit_whole_says_so_in_the_notes(
         mtime=time.time(),
         content="interface started\n",
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     agents_dir = tmp_path / "agents"
     now = time.time()
     for index, name in enumerate(("oldest", "newest")):
@@ -2962,7 +2905,6 @@ def test_a_class_the_budget_could_not_fit_whole_says_so_in_the_notes(
     collector = _collector(
         supervisor_log_dir=log_dir,
         mngr_binary=_write_mngr_stub(tmp_path, agents=("oldest", "newest")),
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
         agents_dir=agents_dir,
@@ -3001,8 +2943,6 @@ def test_a_withheld_class_does_not_also_claim_it_was_merely_trimmed(
     _write_log(
         log_dir, "system_interface-stdout.log", mtime=time.time(), content="up\n"
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     agents_dir = tmp_path / "agents"
     now = time.time()
     _write_agent_log(
@@ -3020,7 +2960,6 @@ def test_a_withheld_class_does_not_also_claim_it_was_merely_trimmed(
     collector = _collector(
         supervisor_log_dir=log_dir,
         mngr_binary=_write_mngr_stub(tmp_path, agents=("oldest", "newest")),
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
         agents_dir=agents_dir,
@@ -3055,8 +2994,6 @@ def test_a_whole_collection_asks_mngr_for_the_agent_listing_once(
     _write_log(
         log_dir, "system_interface-stdout.log", mtime=time.time(), content="up\n"
     )
-    conf = tmp_path / "supervisord.conf"
-    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
     chats = {"agent-a": _chat_events("chatty")}
     agents_dir = tmp_path / "agents"
     _write_agent_log(
@@ -3075,7 +3012,6 @@ def test_a_whole_collection_asks_mngr_for_the_agent_listing_once(
             events_by_agent=chats,
             panes_by_agent={"agent-a": "on screen\n"},
         ),
-        supervisord_conf=conf,
         workspace_dir=tmp_path / "workspace",
         scan_gate_dir=gate,
         agents_dir=agents_dir,
@@ -3095,3 +3031,39 @@ def test_a_whole_collection_asks_mngr_for_the_agent_listing_once(
         "list --provider local --format "
         "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}"
     ], invocations
+
+
+def test_the_services_status_lists_supervisords_programs_as_supervisorctl_prints_them() -> (
+    None
+):
+    programs = [
+        {
+            "name": "chat",
+            "group": "chat",
+            "statename": "RUNNING",
+            "description": "pid 25, uptime 1:02:03",
+        },
+        {
+            "name": "screen-xorg",
+            "group": "screen-stack",
+            "statename": "STOPPED",
+            "description": "Not started",
+        },
+        {"name": "notes", "group": "notes", "statename": "FATAL", "description": ""},
+    ]
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
+        status = _collector(supervisor_socket=sock).supervisor_status()
+
+    assert status.splitlines() == [
+        "chat" + " " * 29 + "RUNNING   pid 25, uptime 1:02:03",
+        "screen-stack:screen-xorg" + " " * 9 + "STOPPED   Not started",
+        "notes" + " " * 28 + "FATAL",
+    ]
+
+
+def test_the_services_status_says_why_supervisord_could_not_be_asked() -> None:
+    status = _collector().supervisor_status()
+
+    assert status.startswith(
+        "(failed: cannot reach supervisord at {}: ".format(_NO_SUPERVISORD)
+    )

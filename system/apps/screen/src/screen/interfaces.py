@@ -22,7 +22,7 @@ from screen.primitives import XWindowId
 
 
 class ProgramState(UpperCaseStrEnum):
-    """A supervisord program's state, as ``supervisorctl status`` names it."""
+    """A supervisord program's state, as supervisord names it."""
 
     STOPPED = auto()
     STARTING = auto()
