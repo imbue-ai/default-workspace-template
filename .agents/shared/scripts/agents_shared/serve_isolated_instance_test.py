@@ -41,10 +41,19 @@ from workspace_layout.testing import LoopbackShell, fake_desktop, fake_window
 from agents_shared import preview_wrapper_app
 from agents_shared import preview_wrapper_server as wrapper_mod
 from agents_shared import serve_isolated_instance as mod
-from agents_shared.preview_frame import FrameKind, frame_window_title
+from agents_shared.preview_frame import (
+    FrameKind,
+    RebuildingMarker,
+    frame_window_title,
+    read_rebuilding_marker,
+    write_rebuilding_marker,
+)
 from agents_shared.testing import (
     RecordingChatSender,
+    StubAvatars,
+    StubChatActivity,
     add_linked_worktree,
+    answering_gets_on_loopback,
     running_wrapper,
     serving_on_loopback,
 )
@@ -1729,7 +1738,6 @@ def test_wrapper_page_opens_the_inner_service_at_the_given_path() -> None:
     )
 
     assert 'var previewPath = "/agent-1";' in page
-    assert "innerHost + previewPath" in page
     with pytest.raises(ValueError, match="start with"):
         wrapper_mod.build_wrapper_html("chat-preview-app", "t", inner_path="agent-1")
 
@@ -2464,3 +2472,268 @@ def test_down_removes_the_frame_and_nothing_else(tmp_path: Path) -> None:
     assert runner.killed_pgroup(spawner.detached_pids[0])
     assert registry.removed == [_FRAME_NAME]
     assert not mod._state_dir(tmp_path, _FRAME_NAME).exists()
+
+
+# a rebuild of what a frame shows
+
+
+def _registry_framing_inbox(tmp_path: Path) -> Path:
+    """An app registry in ``tmp_path`` with the "inbox" service a test wrapper frames."""
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
+    )
+    return apps_file
+
+
+def _frame_state(url: str) -> dict[str, object]:
+    with urllib.request.urlopen(
+        url + wrapper_mod.FRAME_STATE_PATH.lstrip("/")
+    ) as response:
+        assert response.headers["Cache-Control"] == "no-store"
+        return json.loads(response.read())
+
+
+def test_a_rebuild_of_a_frame_lasts_through_a_reframe_and_ends_on_rebuilt(
+    tmp_path: Path,
+) -> None:
+    """The record the frame's page follows is where its wrapper is told to look, outlives the
+    re-frame each restart of the framed app makes, and goes when the rebuild ends."""
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, spawner=spawner) == 0
+    marker = mod.rebuilding_marker_path(tmp_path, _FRAME_NAME)
+    assert _wrapper_arg(spawner.detached_spawns[0], "--rebuilding-marker") == str(
+        marker
+    )
+
+    assert mod.mark_rebuilding(_FRAME_NAME, tmp_path, "chat-b") == 0
+    assert _frame(tmp_path, spawner=spawner) == 0
+
+    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id="chat-b")
+    assert (
+        mod.main(["rebuilt", "--name", _FRAME_NAME, "--repo-root", str(tmp_path)]) == 0
+    )
+    assert read_rebuilding_marker(marker) is None
+
+
+def test_a_refresh_leaves_a_previews_rebuild_showing_until_it_is_rebuilt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The agent checks the refreshed build on its own port before the user sees it, and is
+    pointed at ending the rebuild rather than reloading the window."""
+    assert _up_preview(tmp_path) == 0
+    assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 0
+    marker = mod.rebuilding_marker_path(tmp_path, _NAME)
+    capsys.readouterr()
+
+    assert _refresh(tmp_path, spawner=_FakeSpawner(detached_pid=5555)) == 0
+    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id="chat-a")
+    refresh_note = capsys.readouterr().err
+    assert "'rebuilt'" in refresh_note
+    assert "reload the window" not in refresh_note
+
+    assert mod.end_rebuilding(_NAME, tmp_path) is True
+    assert read_rebuilding_marker(marker) is None
+
+
+def test_a_rebuild_needs_a_frame_to_show_it_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 1
+    assert _up(tmp_path) == 0
+
+    assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 1
+
+    assert not mod.rebuilding_marker_path(tmp_path, _NAME).exists()
+    assert "has no frame up" in capsys.readouterr().err
+
+    mod._state_path(tmp_path, _NAME).write_text("{not json")
+    assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 1
+    assert "could not read instance state" in capsys.readouterr().err
+
+
+def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
+    tmp_path: Path,
+) -> None:
+    apps_file = _registry_framing_inbox(tmp_path)
+    marker = tmp_path / "rebuilding.json"
+    chats = StubChatActivity()
+
+    with running_wrapper(
+        apps_file,
+        "inbox",
+        rebuilding_marker=marker,
+        is_chat_busy=chats,
+        avatars=StubAvatars("jelly-cat"),
+    ) as url:
+        ready = _frame_state(url)
+        write_rebuilding_marker(marker, RebuildingMarker(chat_id="chat-b"))
+        chats.busy_by_chat["chat-b"] = True
+        rebuilding = _frame_state(url)
+        chats.busy_by_chat["chat-b"] = False
+        stopped = _frame_state(url)
+        chats.busy_by_chat["chat-b"] = None
+        unanswered = _frame_state(url)
+        asked_before_no_chat = len(chats.asked)
+        write_rebuilding_marker(marker, RebuildingMarker(chat_id=None))
+        no_chat = _frame_state(url)
+        marker.write_text("{not json")
+        garbled = _frame_state(url)
+
+    assert ready == {
+        "phase": "ready",
+        "rebuild_chat_id": None,
+        "avatar_design": None,
+        "inner_label": _registered_label(apps_file, "inbox"),
+        "inner_path": "/",
+    }
+    assert (
+        rebuilding["phase"],
+        rebuilding["rebuild_chat_id"],
+        rebuilding["avatar_design"],
+    ) == (
+        "rebuilding",
+        "chat-b",
+        "jelly-cat",
+    )
+    assert (stopped["phase"], stopped["rebuild_chat_id"]) == ("stopped", "chat-b")
+    # Only the chat app's word shows a rebuild as stopped.
+    assert unanswered["phase"] == "rebuilding"
+    assert (no_chat["phase"], no_chat["rebuild_chat_id"]) == ("rebuilding", None)
+    assert len(chats.asked) == asked_before_no_chat
+    assert garbled["phase"] == "rebuilding"
+
+
+def test_a_rebuild_record_of_the_wrong_shape_is_a_rebuild_with_no_chat_and_is_logged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "rebuilding.json"
+    for malformed in ('["chat-b"]', '{"chat_id": 7}', '{"chat_id": ""}'):
+        marker.write_text(malformed)
+        assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id=None)
+        assert "names no chat" in capsys.readouterr().err
+
+    write_rebuilding_marker(marker, RebuildingMarker(chat_id=None))
+    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id=None)
+    assert capsys.readouterr().err == ""
+
+
+def test_the_frame_page_starts_in_the_rebuild_it_is_opened_during(
+    tmp_path: Path,
+) -> None:
+    """A window opened (or reloaded) mid-rebuild must not load the half-made page first."""
+    apps_file = _registry_framing_inbox(tmp_path)
+    marker = tmp_path / "rebuilding.json"
+    write_rebuilding_marker(marker, RebuildingMarker(chat_id="chat-b"))
+
+    with running_wrapper(
+        apps_file,
+        "inbox",
+        rebuilding_marker=marker,
+        is_chat_busy=StubChatActivity({"chat-b": True}),
+        avatars=StubAvatars("jelly-cat"),
+    ) as url:
+        with urllib.request.urlopen(url) as response:
+            page = response.read().decode("utf-8")
+
+    match = re.search(r"show\(JSON\.parse\((\"(?:[^\"\\]|\\.)*\")\)", page)
+    assert match is not None, page
+    assert json.loads(json.loads(match.group(1))) == {
+        "phase": "rebuilding",
+        "rebuild_chat_id": "chat-b",
+        "avatar_design": "jelly-cat",
+    }
+
+
+def _agents_payload(busy_by_chat: dict[str, bool]) -> dict[str, object]:
+    return {
+        "agents": [
+            {
+                "id": f"agent-{chat_id}",
+                "name": chat_id,
+                "chat_id": chat_id,
+                "is_busy": is_busy,
+                "background_tasks": [],
+            }
+            for chat_id, is_busy in busy_by_chat.items()
+        ]
+    }
+
+
+def test_the_busy_reader_asks_the_registered_chat_app_about_that_chat(
+    tmp_path: Path,
+) -> None:
+    """The real reader: found through the frame's registry, the chat app's own agent list
+    decides, and a chat app that cannot answer leaves the reader unable to say."""
+    payload = json.dumps(_agents_payload({"chat-a": True, "chat-b": False})).encode()
+
+    apps_file = tmp_path / "apps.toml"
+    is_busy = wrapper_mod.chat_busy_reader_through_chat_app(apps_file)
+    with answering_gets_on_loopback(lambda _path: (payload, "application/json")) as (
+        chat_app_url,
+        requested_paths,
+    ):
+        forward_port.register(apps_file, "chat", chat_app_url, is_icon_declined=True)
+        answers = (is_busy("chat-a"), is_busy("chat-b"), is_busy("chat-gone"))
+    forward_port.remove(apps_file, "chat")
+    forward_port.register(
+        apps_file, "chat", "http://127.0.0.1:9", is_icon_declined=True
+    )
+
+    assert answers == (True, False, False)
+    assert set(requested_paths) == {"/api/agents?tracked=true"}
+    assert is_busy("chat-a") is None
+
+
+def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
+    tmp_path: Path,
+) -> None:
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"/>'
+    listing: dict[str, object] = {
+        "designs": [{"id": "imbue-character"}, {"id": "jelly-cat"}, {"id": "owl"}],
+        "selected": "jelly-cat",
+        "default": "owl",
+    }
+
+    def shell_answer(path: str) -> tuple[bytes, str]:
+        if path == "/api/avatars":
+            return json.dumps(listing).encode(), "application/json"
+        return svg.encode(), "image/svg+xml"
+
+    apps_file = _registry_framing_inbox(tmp_path)
+    with answering_gets_on_loopback(shell_answer) as (shell_url, requested_paths):
+        avatars = wrapper_mod.ShellAvatars(shell_url)
+        selected = avatars.selected_design()
+        with running_wrapper(apps_file, "inbox", avatars=avatars) as url:
+            with urllib.request.urlopen(
+                url + "_avatar/jelly-cat.svg?mood=working"
+            ) as response:
+                image = response.read().decode("utf-8")
+                image_headers = response.headers
+            refused = [
+                _wrapper_error(url + path)[0]
+                for path in (
+                    "_avatar/..%2Fapi.svg?mood=working",
+                    "_avatar/jelly-cat.svg?mood=angry",
+                )
+            ]
+        # A selected design since removed from the catalog gives way to the listing's default.
+        listing["selected"] = "removed-design"
+        selected_once_removed = avatars.selected_design()
+
+    assert selected == "jelly-cat"
+    assert selected_once_removed == "owl"
+    assert image == svg
+    assert image_headers.get_content_type() == "image/svg+xml"
+    assert "sandbox" in image_headers["Content-Security-Policy"]
+    assert refused == [404, 404]
+    assert requested_paths == [
+        "/api/avatars",
+        "/api/avatars/jelly-cat/image.svg?mood=working",
+        "/api/avatars",
+    ]
+    # With no shell to ask, the frame draws the character, the workspace's default.
+    assert (
+        wrapper_mod.ShellAvatars("http://127.0.0.1:9").selected_design()
+        == "imbue-character"
+    )

@@ -1,0 +1,1 @@
+The shell's build also produces `/_static/workspace_character.js`, which lets a page built as plain HTML draw the shell's own imbue character with `<imbue-character mood="working">`. A preview's window uses it to show the character working while the agent rebuilds what it shows.

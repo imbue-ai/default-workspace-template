@@ -4,7 +4,11 @@ Kept apart from the server, which loads Flask and the workspace's theme library,
 frame's kind or window title does not pay for either.
 """
 
+import json
+import os
+import sys
 from enum import StrEnum
+from pathlib import Path
 from typing import Final, NamedTuple
 
 from app_registration import forward_port
@@ -61,3 +65,56 @@ def frame_window_title(kind: FrameKind, subject: str) -> str:
     prefix = f"{FRAME_COPY_BY_KIND[kind].title_prefix}{_TITLE_SEPARATOR}"
     room = forward_port.MAX_DISPLAY_NAME_LENGTH - len(prefix)
     return f"{prefix}{subject[:room].rstrip()}"
+
+
+# Where in a frame's state directory its rebuild in progress is recorded, while the agent changes
+# what the frame shows in answer to the user's feedback.
+REBUILDING_MARKER_FILENAME: Final[str] = "rebuilding.json"
+
+
+class FramePhase(StrEnum):
+    """What a frame shows: the framed page with its answers, or, during a rebuild, the avatar in its place."""
+
+    READY = "ready"
+    # The agent is changing what the frame shows.
+    REBUILDING = "rebuilding"
+    # The chat that started the rebuild went idle before ending it.
+    STOPPED = "stopped"
+
+
+class RebuildingMarker(NamedTuple):
+    """A frame's rebuild in progress: the chat doing it, which the frame watches to tell a rebuild still going from
+    one whose agent stopped (None: no chat to watch, so it reads as going until it ends)."""
+
+    chat_id: str | None
+
+
+def write_rebuilding_marker(path: Path, marker: RebuildingMarker) -> None:
+    """Record ``marker`` at ``path`` whole: the frame's server reads it every second, so it is written beside the
+    record and moved into place, never seen half-written."""
+    staged = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    staged.write_text(json.dumps(marker._asdict()))
+    staged.replace(path)
+
+
+def read_rebuilding_marker(path: Path) -> RebuildingMarker | None:
+    """The rebuild recorded at ``path``, or None when none is; a record that cannot be read still counts as a
+    rebuild, with no chat to watch."""
+    try:
+        recorded = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(
+            f"frame state: could not read the rebuild record {path}: {exc}\n"
+        )
+        return RebuildingMarker(chat_id=None)
+    chat_id = recorded.get("chat_id") if isinstance(recorded, dict) else None
+    if not isinstance(recorded, dict) or not (
+        chat_id is None or (isinstance(chat_id, str) and chat_id)
+    ):
+        sys.stderr.write(
+            f"frame state: the rebuild record {path} names no chat: {recorded!r}\n"
+        )
+        return RebuildingMarker(chat_id=None)
+    return RebuildingMarker(chat_id=chat_id)
