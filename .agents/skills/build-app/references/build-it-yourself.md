@@ -35,7 +35,8 @@ frame, or open it, while some of it works and some does not.
 
 ## Verify, then show
 
-Swap the real app in with the same command a worker's build uses:
+Commit, then swap the real app in with the same command a worker's build
+uses:
 
 ```bash
 uv run --no-sync .agents/skills/build-app/python/build_app_skill/app_build.py go-real --app <name> --marker "<text on the page>"
