@@ -57,7 +57,8 @@ export function getVoiceQueryClient(): QueryClient {
   return voiceQueryClient;
 }
 
-/** What the workspace's pages tell one another about its speech models on: that one is asked for, or loaded. */
+/** What the workspace's pages tell one another about its speech models on: that one is asked for or loaded, or
+ *  whether one is. */
 export interface SpeechModelChannel {
   postMessage(message: unknown): void;
   onmessage: ((event: MessageEvent) => void) | null;
@@ -69,7 +70,8 @@ export interface SpeechModelsDeps {
   connect(engineId: EngineId, assetBase: string): EngineWorkerClient;
   /** Whether every page of the workspace reaches the one worker, rather than each a worker of its own. */
   isWorkerShared(): boolean;
-  /** What the workspace's pages tell one another about its speech models on; null where the realm has none. */
+  /** What the workspace's pages tell one another about its speech models on (asked for, loaded, or whether one
+   *  is); null where the realm has none. */
   createChannel(): SpeechModelChannel | null;
 }
 
