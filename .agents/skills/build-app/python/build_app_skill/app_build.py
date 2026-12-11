@@ -588,7 +588,7 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
                 ],
                 repo_root,
             )
-        record = record._replace(
+        record = current._replace(
             worker_agent_id=parse(repo_root / task_file)["worker_agent_id"]
         )
         _write_record(app_name, repo_root, record)

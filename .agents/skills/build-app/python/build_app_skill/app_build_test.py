@@ -426,6 +426,26 @@ def test_a_build_stopped_while_its_worker_was_being_created_leaves_no_worker_beh
     assert app_build.read_record(_APP, repo) is None
 
 
+def test_what_the_lead_records_while_the_worker_is_being_created_survives_the_launch(
+    repo: Path,
+) -> None:
+    class _CheckedDuringLaunch(_BuildRunner):
+        def _stand_in_for(self, argv: list[str]) -> None:
+            if "launch" in argv:
+                app_build._write_record(
+                    _APP, repo, _record(repo)._replace(checked_commit="abc123")
+                )
+            super()._stand_in_for(argv)
+
+    runner = _CheckedDuringLaunch(repo)
+    _started(repo, runner)
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+
+    record = _record(repo)
+    assert (record.worker_agent_id, record.checked_commit) == (_WORKER_ID, "abc123")
+
+
 def test_relaunch_keeps_the_old_workers_branch_and_names_it_in_the_new_task(
     repo: Path,
 ) -> None:
