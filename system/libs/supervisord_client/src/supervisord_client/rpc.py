@@ -14,6 +14,7 @@ import http.client
 import logging
 import os
 import socket
+import xml.parsers.expat
 import xmlrpc.client
 from collections.abc import Mapping
 from pathlib import Path
@@ -96,7 +97,12 @@ def _call(
         raise SupervisorFaultError(
             method, fault.faultCode, fault.faultString
         ) from fault
-    except (OSError, xmlrpc.client.Error, http.client.HTTPException) as error:
+    except (
+        OSError,
+        xmlrpc.client.Error,
+        http.client.HTTPException,
+        xml.parsers.expat.ExpatError,
+    ) as error:
         raise SupervisorUnreachableError(method, socket_path, str(error)) from error
 
 

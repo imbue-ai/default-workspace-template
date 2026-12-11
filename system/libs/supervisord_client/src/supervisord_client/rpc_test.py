@@ -1,6 +1,9 @@
 """The supervisord client against a stand-in for supervisord's control socket."""
 
 import configparser
+import socketserver
+import tempfile
+import threading
 import xmlrpc.client
 from collections.abc import Callable
 from pathlib import Path
@@ -45,6 +48,33 @@ def test_every_programs_info_is_read_and_an_unreachable_supervisord_raises() -> 
         with pytest.raises(SupervisorUnreachableError) as unreachable:
             rpc.all_process_info(refused)
     assert str(unreachable.value).startswith(f"cannot reach supervisord at {refused}: ")
+
+
+class _HtmlAnswer(socketserver.StreamRequestHandler):
+    def handle(self) -> None:
+        self.rfile.read1(65536)
+        body = b"<html><body>not supervisord"
+        self.wfile.write(
+            b"HTTP/1.0 200 OK\r\nContent-Type: text/xml\r\nContent-Length: %d\r\n\r\n%s"
+            % (len(body), body)
+        )
+
+
+def test_an_answer_that_is_not_xml_rpc_counts_as_unreachable() -> None:
+    with tempfile.TemporaryDirectory(dir="/tmp") as short_dir:
+        sock = Path(short_dir) / "s.sock"
+        server = socketserver.UnixStreamServer(str(sock), _HtmlAnswer)
+        serving = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.05}
+        )
+        serving.start()
+        try:
+            with pytest.raises(SupervisorUnreachableError):
+                rpc.all_process_info(sock)
+        finally:
+            server.shutdown()
+            serving.join(timeout=5)
+            server.server_close()
 
 
 def test_the_supervisor_socket_is_the_one_the_workspace_configures() -> None:
