@@ -36,7 +36,8 @@ it -- so every run starts from that file, never from memory.
   wakes you again or is lost. A repair you could not make is recorded
   `failed` and told in your summary, and your run still did its job: never
   run `routines report-failure`, which would mark the nightly check-up itself
-  as failed.
+  as failed, and run a routine's command only through `routines run <id>
+  --wait`, since one run straight from this chat reports its failure as yours.
 - **Only what is on disk carries over.** Each run starts with an empty
   conversation: every run is a new agent in your chat. If you are interrupted,
   record what is done and stop: a pass left in flight is resumed by the next
