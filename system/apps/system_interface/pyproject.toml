@@ -32,6 +32,8 @@ dependencies = [
     # The two grants documents the roster is computed from, parsed as the gateway parses them.
     "share-grants",
     "simple-websocket>=1.0",
+    # App liveness, and starting and stopping an app's program, over supervisord's control socket.
+    "supervisord-client",
     "watchdog>=4.0",
     "werkzeug>=3.0",
     # Serves the workspace's themes from this app's own origin (docs/system/blueprint/workspace-themes/).

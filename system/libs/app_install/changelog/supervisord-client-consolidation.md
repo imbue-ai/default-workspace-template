@@ -1,0 +1,1 @@
+`app-install` picks up an app's program files and restarts its programs over supervisord's control socket (the `supervisord_client` library) instead of running `supervisorctl`; a failure is reported in supervisord's own words.

@@ -11,25 +11,23 @@ workspace, so the best available signal is whether anything answers a TCP
 connect on the row's registered URL.
 """
 
-import os
 import socket
 import urllib.parse
-import xmlrpc.client
 from collections.abc import Sequence
-from http.client import HTTPConnection
 from pathlib import Path
 from typing import Final
 
 from loguru import logger as _loguru_logger
 from pydantic import Field
+from supervisord_client.errors import SupervisorFaultError
+from supervisord_client.errors import SupervisorUnreachableError
+from supervisord_client.rpc import all_process_info
+from supervisord_client.rpc import start_program
+from supervisord_client.rpc import stop_program
+from supervisord_client.rpc import supervisor_socket_path
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.system_interface.shell.errors import SupervisorProgramActionError
-
-# The socket supervisord's ``[unix_http_server]`` section binds (see
-# ``system/supervisord.conf``); override for tests via the env var.
-DEFAULT_SUPERVISOR_SOCKET_PATH: Final[str] = "/var/run/supervisor.sock"
-ENV_SUPERVISOR_SOCKET: Final[str] = "MINDS_SUPERVISOR_SOCKET"
 
 # One probe (RPC call or TCP connect) must never stall the liveness sweep: both
 # targets are loopback-local, so anything slower than this is effectively down.
@@ -60,46 +58,6 @@ class SupervisorProgramState(FrozenModel):
     )
 
 
-def supervisor_socket_path() -> Path:
-    return Path(os.environ.get(ENV_SUPERVISOR_SOCKET, DEFAULT_SUPERVISOR_SOCKET_PATH))
-
-
-class _UnixSocketHttpConnection(HTTPConnection):
-    """An HTTPConnection whose transport is a unix domain socket."""
-
-    def __init__(self, socket_path: Path) -> None:
-        super().__init__("localhost")
-        self._socket_path = socket_path
-
-    def connect(self) -> None:
-        unix_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        unix_socket.settimeout(_PROBE_TIMEOUT_SECONDS)
-        unix_socket.connect(str(self._socket_path))
-        self.sock = unix_socket
-
-
-class _UnixSocketTransport(xmlrpc.client.Transport):
-    """An xmlrpc transport that dials a unix socket instead of a TCP host."""
-
-    def __init__(self, socket_path: Path) -> None:
-        super().__init__()
-        self._socket_path = socket_path
-
-    def make_connection(self, host: str | tuple[str, dict[str, str]]) -> HTTPConnection:
-        return _UnixSocketHttpConnection(self._socket_path)
-
-
-# Fault codes from supervisord's ``supervisor.xmlrpc.Faults`` -- pinned here
-# because the supervisor package is not a dependency of this app; the RPC
-# protocol is the contract.
-_FAULT_ALREADY_STARTED: Final[int] = 60
-_FAULT_NOT_RUNNING: Final[int] = 70
-
-
-def _supervisor_proxy(socket_path: Path) -> xmlrpc.client.ServerProxy:
-    return xmlrpc.client.ServerProxy("http://localhost/RPC2", transport=_UnixSocketTransport(socket_path))
-
-
 def start_supervisor_program(program: str, socket_path: Path) -> None:
     """Ask supervisord to start ``program``. Idempotent: already-started is success.
 
@@ -109,13 +67,11 @@ def start_supervisor_program(program: str, socket_path: Path) -> None:
     refuses (an unknown program, a spawn error) or cannot be reached.
     """
     try:
-        _supervisor_proxy(socket_path).supervisor.startProcess(program, False)
-    except xmlrpc.client.Fault as e:
-        if e.faultCode == _FAULT_ALREADY_STARTED:
-            return
-        raise SupervisorProgramActionError(f"supervisord refused to start {program!r}: {e.faultString}") from e
-    except (OSError, xmlrpc.client.ProtocolError, xmlrpc.client.ResponseError) as e:
-        raise SupervisorProgramActionError(f"could not reach supervisord to start {program!r}: {e}") from e
+        start_program(program, wait=False, socket_path=socket_path, timeout=_PROBE_TIMEOUT_SECONDS)
+    except SupervisorFaultError as e:
+        raise SupervisorProgramActionError(f"supervisord refused to start {program!r}: {e.fault_string}") from e
+    except SupervisorUnreachableError as e:
+        raise SupervisorProgramActionError(f"could not reach supervisord to start {program!r}: {e.reason}") from e
 
 
 def stop_supervisor_program(program: str, socket_path: Path) -> None:
@@ -126,13 +82,11 @@ def stop_supervisor_program(program: str, socket_path: Path) -> None:
     tracks the program through STOPPING anyway.
     """
     try:
-        _supervisor_proxy(socket_path).supervisor.stopProcess(program, False)
-    except xmlrpc.client.Fault as e:
-        if e.faultCode == _FAULT_NOT_RUNNING:
-            return
-        raise SupervisorProgramActionError(f"supervisord refused to stop {program!r}: {e.faultString}") from e
-    except (OSError, xmlrpc.client.ProtocolError, xmlrpc.client.ResponseError) as e:
-        raise SupervisorProgramActionError(f"could not reach supervisord to stop {program!r}: {e}") from e
+        stop_program(program, wait=False, socket_path=socket_path, timeout=_PROBE_TIMEOUT_SECONDS)
+    except SupervisorFaultError as e:
+        raise SupervisorProgramActionError(f"supervisord refused to stop {program!r}: {e.fault_string}") from e
+    except SupervisorUnreachableError as e:
+        raise SupervisorProgramActionError(f"could not reach supervisord to stop {program!r}: {e.reason}") from e
 
 
 def fetch_supervisor_program_states(socket_path: Path) -> dict[str, bool] | None:
@@ -153,38 +107,21 @@ def fetch_supervisor_programs(socket_path: Path) -> dict[str, SupervisorProgramS
     RPCs use (this config defines no supervisord groups).
     """
     try:
-        # ``object`` collapses the marshallable union the proxy stub infers, so
-        # the isinstance checks below are the narrowing the reads rely on.
-        process_infos: object = _supervisor_proxy(socket_path).supervisor.getAllProcessInfo()
-    except xmlrpc.client.Fault as e:
-        _loguru_logger.debug("Supervisord refused getAllProcessInfo: {}", e.faultString)
+        process_infos = all_process_info(socket_path, _PROBE_TIMEOUT_SECONDS)
+    except SupervisorFaultError as e:
+        _loguru_logger.debug("Supervisord refused getAllProcessInfo: {}", e.fault_string)
         return None
-    except (OSError, xmlrpc.client.ProtocolError, xmlrpc.client.ResponseError) as e:
-        _loguru_logger.debug("Failed to reach supervisord for getAllProcessInfo: {}", e)
-        return None
-    if not isinstance(process_infos, list):
+    except SupervisorUnreachableError as e:
+        _loguru_logger.debug("Failed to reach supervisord for getAllProcessInfo: {}", e.reason)
         return None
     state_by_program: dict[str, SupervisorProgramState] = {}
     for process_info in process_infos:
-        if not isinstance(process_info, dict):
-            continue
-        # Read the keys by iteration: the proxy stub's inferred dict
-        # variants make every keyed access an overload mismatch, while an
-        # argument-free ``items()`` walk types cleanly on all of them.
-        program_name = ""
-        statename = ""
-        pid = 0
-        for key, value in process_info.items():
-            if key == "name":
-                program_name = str(value)
-            elif key == "statename":
-                statename = str(value)
-            elif key == "pid" and isinstance(value, int):
-                pid = value
-            else:
-                pass
+        program_name = str(process_info.get("name", ""))
+        pid = process_info.get("pid")
         if program_name:
-            state_by_program[program_name] = SupervisorProgramState(statename=statename, pid=pid)
+            state_by_program[program_name] = SupervisorProgramState(
+                statename=str(process_info.get("statename", "")), pid=pid if isinstance(pid, int) else 0
+            )
     return state_by_program
 
 

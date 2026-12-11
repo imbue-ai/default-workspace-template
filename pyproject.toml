@@ -40,6 +40,9 @@ dependencies = [
     # `uv run --no-sync routines ...` from the repo root, so its console script must
     # survive a sync of the root closure too.
     "routines",
+    # The nightly check-up's routine and the Caretaker's chat run `uv run --no-sync caretaker ...`
+    # from the repo root, so its console script must survive a sync of the root closure too.
+    "caretaker",
     # Agents run `uv run --no-sync disk-headroom` from the repo root where they would run df,
     # so its console script must survive a sync of the root closure too.
     "disk-headroom",
@@ -139,6 +142,7 @@ override-dependencies = ["paramiko==5.0.1"]
 # scripts/ is the standard Agent Skills dir name, so the glob names a dir only this
 # layout uses. The shared skill scripts and system/scripts are a project each too.
 members = [
+    "system/libs/app_error_scan",
     "system/libs/app_install",
     "system/libs/app_manifest",
     "system/libs/app_registration",
@@ -155,6 +159,7 @@ members = [
     "system/libs/pytest_workspace_env",
     "system/libs/routines",
     "system/libs/share_grants",
+    "system/libs/supervisord_client",
     "system/libs/tk_command_parsing",
     "system/libs/workspace_layout",
     "system/libs/workspace_profile",
@@ -203,6 +208,8 @@ onboarding-activity = { workspace = true }
 share-grants = { workspace = true }
 event-streams = { workspace = true }
 oom-priority = { workspace = true }
+supervisord-client = { workspace = true }
+app-error-scan = { workspace = true }
 app-install = { workspace = true }
 app-manifest = { workspace = true }
 app-registration = { workspace = true }
@@ -212,6 +219,7 @@ workspace-layout = { workspace = true }
 workspace-profile = { workspace = true }
 latchkey-access = { workspace = true }
 routines = { workspace = true }
+caretaker = { workspace = true }
 disk-headroom = { workspace = true }
 workspace-backup-setup = { workspace = true }
 workspace-backups = { workspace = true }
