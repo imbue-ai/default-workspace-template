@@ -65,8 +65,9 @@ Your task then names a directory of staged scripts, with the `sample.json`
 your lead fetched and processed with them.
 
 - Turn the scripts into one fetch entry point inside the app's own package,
-  which the app runs and which anyone can run again by hand with one command.
-  It is not a skill of its own.
+  which the app runs and which anyone can run again by hand with one command
+  from the checkout's root, the directory `DATA_DIR` is relative to. It is not
+  a skill of its own.
 - It produces what `sample.json` holds, for the real set: the same shape,
   processed the same way. Where you must depart from that shape, it is a
   departure from the contract.
