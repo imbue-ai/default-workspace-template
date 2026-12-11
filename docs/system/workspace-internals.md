@@ -123,9 +123,11 @@ is named `<app>-<role>`.
   manifest change into a fresh target, pre-flights from it, and switches the
   link just before its restart; a rollback switches it back. A target on a
   different filesystem from the cache gets a warning in the boot log. Every
-  user package's own `.venv` is a link the same way: the boot window links each
-  without syncing it, its program syncs it at start, and worker setup and the
-  build sync each (`system/scripts/workspace_bare_scripts/user_packages.py`).
+  user package's own `.venv` is a link the same way: the boot window and worker
+  setup link each without syncing it, its program syncs it at start, the build
+  syncs each (`system/scripts/workspace_bare_scripts/user_packages.py`), and in
+  a worker's checkout the test gate's sync line for it or an isolated or
+  preview boot of it fills it.
 - `system/vendor/tk/` - A vendored copy of the
   [tk](https://github.com/wedow/ticket) ticket tracker. The `ticket` script
   (also callable as `tk`) manages tickets stored as markdown. We point

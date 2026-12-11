@@ -60,7 +60,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
@@ -329,6 +329,22 @@ def _validate_bare_skill(module: Path) -> str | None:
     return None
 
 
+def _built_packages(config: dict[str, Any]) -> list[str]:
+    """The packages uv's build backend builds for a project, each relative to the project
+    directory."""
+    settings = config.get("tool", {}).get("uv", {}).get("build-backend", {})
+    # The backend looks under src/ for a module named for the project unless told otherwise.
+    module_root = settings.get("module-root", "src")
+    module_names = settings.get(
+        "module-name", str(config.get("project", {}).get("name", "")).replace("-", "_")
+    )
+    if isinstance(module_names, str):
+        module_names = [module_names]
+    return [
+        str(PurePosixPath(module_root, module_name)) for module_name in module_names
+    ]
+
+
 def _validate_python_project(skill_dir: Path, skill_name: str) -> str | None:
     """If the skill has Python, require it to be a bare skill or a ``python/`` uv project
     named for the skill.
@@ -359,18 +375,19 @@ def _validate_python_project(skill_dir: Path, skill_name: str) -> str | None:
     if project_name != expected_project:
         return f"{pyproject} names the project {project_name!r}; it must be {expected_project!r}"
     expected_package = package_name(skill_name)
-    packages = (
-        config.get("tool", {})
-        .get("hatch", {})
-        .get("build", {})
-        .get("targets", {})
-        .get("wheel", {})
-        .get("packages")
-    )
+    build_backend = config.get("build-system", {}).get("build-backend")
+    if build_backend != "uv_build":
+        return (
+            f"{pyproject} builds with {build_backend!r}; a skill's project builds with "
+            'uv\'s own backend (`build-backend = "uv_build"`), which uv runs itself instead of '
+            "starting a build process in every new checkout (see "
+            ".agents/shared/references/spec-summary.md, Packaging)"
+        )
+    packages = _built_packages(config)
     if packages != [expected_package]:
         return (
             f"{pyproject} builds the packages {packages!r}; it must build exactly "
-            f"[{expected_package!r}] (`[tool.hatch.build.targets.wheel] packages`)"
+            f'[{expected_package!r}] (`[tool.uv.build-backend] module-root = ""`)'
         )
     if not (project_dir / expected_package / "__init__.py").is_file():
         return f"{project_dir / expected_package / '__init__.py'} is missing"
