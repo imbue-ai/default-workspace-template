@@ -2083,9 +2083,10 @@ def _remove_worktree_destroy_left(
     mngr removes a worktree only while its host's records list it as one mngr
     made, and those lists can be lost, so a destroy can report success and leave
     the worktree registered, holding its branch. A worktree another listed
-    agent works in is left alone, as mngr would. Uncommitted changes go with it, as the destroy promises;
-    ``_unmerged_work_warning`` named them first. A branch it held stays: mngr
-    deletes only a branch it created, and the listing cannot say which.
+    agent works in is left alone, as mngr would. Uncommitted changes go with
+    it, as the destroy promises; ``_unmerged_work_warning`` named them first.
+    A branch it held stays: mngr deletes only a branch it created, and the
+    listing cannot say which.
     """
     work_dir = _record_field(record, "work_dir")
     if work_dir is None:
