@@ -358,7 +358,7 @@ function markSrc(node: unknown): string | null {
 // Pinned as literals so a card that goes back to a padlock fails here rather
 // than at review. (`lock` is gone from the icon set, so this is a regression
 // guard for re-adding it, not for a name that still resolves.)
-const KEY_PATH = 'd="M2.586 17.414';
+const KEY_PATH = 'd="M7.549 4.687';
 const CUBE_PATH = 'd="M21 8a2 2 0 0 0-1-1.73';
 const LOCK_RECT = '<rect x="3" y="11"';
 

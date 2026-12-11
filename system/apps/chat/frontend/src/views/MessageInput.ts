@@ -1206,7 +1206,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
             ...hoverTooltipAttrs("Remove attachment", "above"),
             onclick: () => removeComposerAttachment(chatId, attachment.localId),
           },
-          m.trust(icon("close", { size: 12, strokeWidth: 2.5 })),
+          m.trust(icon("close", { size: 12 })),
         );
     const putBack =
       isUploading || !isPastedText
@@ -1223,7 +1223,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
               ...hoverTooltipAttrs("Paste as text", "above"),
               onclick: () => putPastedTextBack(attachment.localId),
             },
-            m.trust(icon("edit", { size: 12, strokeWidth: 2.5 })),
+            m.trust(icon("edit", { size: 12 })),
           );
     // The status modifier is an interpolated marker; a failed upload says so in its detail line, not its edge.
     const chipMarker = `composer-attachment composer-attachment--${attachment.status}`;

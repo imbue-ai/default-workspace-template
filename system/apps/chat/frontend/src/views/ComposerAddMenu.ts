@@ -179,7 +179,7 @@ export function ComposerAddMenu(): m.Component<ComposerAddMenuAttrs> {
             oncreate: keepTrigger,
             onupdate: keepTrigger,
           },
-          m.trust(icon("plus", { size: 16, strokeWidth: 1.75 })),
+          m.trust(icon("plus", { size: 16 })),
         ),
         menu.view(menuItems(onConnectData, onAttachFiles)),
       ];

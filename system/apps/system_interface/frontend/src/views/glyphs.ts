@@ -1,23 +1,19 @@
 /**
- * The small glyphs the desktop's chrome draws that the shared icon set does not carry: the
- * window controls (minimize, maximize, restore, fullscreen and its exit), the kebab, the size menu's zone pictograms,
- * the launcher's plus and app fallback, and the phone bar's home. Same Feather-style 24x24 frame as ``icons.ts``,
- * produced as SVG strings for ``m.trust``.
- *
- * Some of these are Lucide's own shapes as well as its frame -- the plus, the minus the minimize
- * control draws -- copied rather than imported; its notice is in THIRD_PARTY_NOTICES.md at the root.
+ * The small glyphs the desktop's chrome draws. The ones the shared icon set carries -- minimize, maximize, the
+ * kebab, the launcher's plus, the phone bar's home, the title bar's speech balloon -- come from it; the rest (restore,
+ * fullscreen and its exit, the size menu's zone pictograms, the app fallback) are drawn here, in the Feather-style
+ * 24x24 frame, as SVG strings for ``m.trust``.
  */
 
 import { appIconMarkupForApp } from "./components/appIcon";
 import type { AppRecord, Frame } from "../model/records";
+import { icon, type IconName, type IconSize } from "@imbue/workspace-ui/src/components/icons";
 import { partAttrs, partAttrsMarkup } from "@imbue/workspace-ui/src/themes/parts";
 import { themedIconFor, type IconSource, type ThemedIcon } from "./themeIcons";
 
 const XMLNS = "http://www.w3.org/2000/svg";
 
 const GLYPH_PATHS = {
-  minimize: '<path d="M5 12h14"/>',
-  maximize: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
   restore:
     '<rect x="3" y="8" width="13" height="13" rx="2"/><path d="M8 8V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3"/>',
   // The four corners of the viewport, pointing out; and pointing back in for the way out of fullscreen.
@@ -27,22 +23,33 @@ const GLYPH_PATHS = {
   "exit-fullscreen":
     '<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/>' +
     '<path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>',
-  // A dot reads lighter than a line of the same width, so these are fatter than the 2px strokes
-  // the rest of the set is drawn with.
-  kebab:
-    '<circle cx="12" cy="5" r="2" fill="currentColor" stroke="none"/>' +
-    '<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>' +
-    '<circle cx="12" cy="19" r="2" fill="currentColor" stroke="none"/>',
-  plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
-  home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
-  // Lucide's message-circle: the speech balloon of the title bar's "Chat about this app".
-  balloon: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   app: '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/>',
 } as const;
 
-export type GlyphName = keyof typeof GLYPH_PATHS;
+/** The chrome's names for the shared set's icons. */
+const SHARED_GLYPHS = {
+  minimize: "minus",
+  maximize: "square",
+  kebab: "kebab",
+  plus: "plus",
+  home: "house",
+  balloon: "message",
+} as const satisfies Record<string, IconName>;
 
+type SharedGlyphName = keyof typeof SHARED_GLYPHS;
+type DrawnGlyphName = keyof typeof GLYPH_PATHS;
+export type GlyphName = DrawnGlyphName | SharedGlyphName;
+
+function isShared(name: GlyphName): name is SharedGlyphName {
+  return name in SHARED_GLYPHS;
+}
+
+/** A chrome glyph. The shared set's glyphs come on its icon scale; the app fallback is drawn at whatever size the
+ *  app's own icon is. */
+export function glyph(name: SharedGlyphName, size: IconSize): string;
+export function glyph(name: DrawnGlyphName, size: number): string;
 export function glyph(name: GlyphName, size: number): string {
+  if (isShared(name)) return icon(SHARED_GLYPHS[name], { size: size as IconSize });
   return (
     `<svg xmlns="${XMLNS}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" ` +
     `stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +

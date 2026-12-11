@@ -178,7 +178,7 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
     // Siblings of the row button rather than children -- buttons cannot nest -- each pinned
     // to its own offset from the right edge so none of the three ever displaces another.
     isCurrent
-      ? m("span", { class: css.SUBMENU_CHECK_PINNED }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
+      ? m("span", { class: css.SUBMENU_CHECK_PINNED }, m.trust(icon("check", { size: 16 })))
       : null,
     m(
       "button",
@@ -205,9 +205,7 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
             });
         },
       },
-      // Outlined always: the pinned class fills it in CSS, which keeps the stroke that `filled`
-      // would drop and with it the size the glyph reads at.
-      m.trust(icon("star", { size: 16 })),
+      m.trust(icon(opts.isDefault ? "star-filled" : "star", { size: 16 })),
     ),
     m(
       "button",
