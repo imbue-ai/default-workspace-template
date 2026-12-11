@@ -554,10 +554,10 @@ def wake_routine_chat(
     timeout: str | None,
     environ: Mapping[str, str],
 ) -> WakeOutcome:
-    """Start a new recurrence of a routine's chat with /<skill> and wait for the agent's turn: what ``routines wake`` does, for a
-    command of a routine that decides for itself whether to wake one. The routine is the one named, else the
-    one the run in ``environ`` belongs to, else the one named like the skill. Inside a run the wait stops short
-    of the run's own deadline, and the run's result file is written from the outcome."""
+    """Start a new recurrence of a routine's chat with /<skill> and wait for the agent's turn: what ``routines
+    wake`` does, for a command of a routine that decides for itself whether to wake one. The routine is the one
+    named, else the one the run in ``environ`` belongs to, else the one named like the skill. Inside a run the
+    wait stops short of the run's own deadline, and the run's result file is written from the outcome."""
     raw_run_id = environ.get(RUN_ID_ENV, "")
     wanted_id = RoutineId(routine_id or environ.get(ROUTINE_ID_ENV) or skill)
     run_id = _run_id_of(raw_run_id) if raw_run_id else None
