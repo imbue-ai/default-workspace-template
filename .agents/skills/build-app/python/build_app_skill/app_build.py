@@ -611,8 +611,10 @@ def _record_new_build(
     staged_scripts: str | None,
     reference_branches: Sequence[str],
 ) -> None:
-    # The name is free, so anything left under it is an earlier app's: a new app has no changed requirements.
+    # The name is free, so anything left under it is an earlier app's: a new app has no contract yet and no changed
+    # requirements.
     _remove_earlier_worker_directories(app_name, repo_root)
+    (repo_root / contract_path(app_name)).unlink(missing_ok=True)
     (repo_root / changed_requirements_path(app_name)).unlink(missing_ok=True)
     _write_task_and_record(
         app_name, repo_root, _new_build(staged_scripts, reference_branches)

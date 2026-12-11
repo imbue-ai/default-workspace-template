@@ -623,6 +623,25 @@ def test_an_earlier_app_of_the_same_names_finished_worker_does_not_finish_the_ne
     assert not _record(repo).is_worker_finished
 
 
+def test_a_launch_relaunched_before_start_is_not_given_an_earlier_apps_contract(
+    repo: Path,
+) -> None:
+    """A removed app of the same name left its contract behind; until ``start`` there is no contract for the
+    new worker to be sent."""
+    earlier = repo / app_build.contract_path(_APP)
+    earlier.parent.mkdir(parents=True)
+    earlier.write_text("GET /api/old answers the removed app's records.\n")
+    runner = _BuildRunner(repo, codes={(_CREATE_WORKER, "launch"): 2})
+    _launched(repo, runner)
+    assert app_build.wait(_APP, repo, runner=runner) == 2
+    runner.codes.clear()
+
+    assert app_build.relaunch(_APP, repo, runner=runner) == 0
+    assert _record(repo).scaffold_commit is None
+    assert app_build.wait(_APP, repo, runner=runner) == 2
+    assert runner.messages() == []
+
+
 def test_recovering_from_a_failed_scaffold_commit_keeps_what_start_was_given_and_nothing_of_an_earlier_app(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
