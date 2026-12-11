@@ -7,19 +7,42 @@ from collections.abc import Callable
 from pathlib import Path
 
 from loguru import logger
+from watchdog.events import DirCreatedEvent
+from watchdog.events import DirDeletedEvent
+from watchdog.events import DirModifiedEvent
+from watchdog.events import DirMovedEvent
+from watchdog.events import FileClosedEvent
+from watchdog.events import FileCreatedEvent
+from watchdog.events import FileDeletedEvent
+from watchdog.events import FileModifiedEvent
 from watchdog.events import FileMovedEvent
 from watchdog.events import FileSystemEvent
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer as _Observer
 from watchdog.observers.api import BaseObserver
 
+# The mutation events the handlers here subscribe to. A watch is scheduled for these alone, so the kernel never
+# queues the open and close events of a read (another process listing a watched folder every second, say),
+# which would wake the observer's threads only for the handlers to drop them.
+MUTATION_EVENT_CLASSES: tuple[type[FileSystemEvent], ...] = (
+    FileCreatedEvent,
+    FileDeletedEvent,
+    FileModifiedEvent,
+    FileMovedEvent,
+    FileClosedEvent,
+    DirCreatedEvent,
+    DirDeletedEvent,
+    DirModifiedEvent,
+    DirMovedEvent,
+)
+
 
 class FileChangeHandler(FileSystemEventHandler):
     """Fires ``on_change`` on mutating events whose path is the watched file.
 
-    Subscribes to the mutation events rather than ``on_any_event``: watchdog's default inotify mask includes the
-    open and close-no-write events a read of the file raises, which would loop. An atomic replacement is a move
-    whose destination is the file, so moves count too, and so does a deletion.
+    Subscribes to the mutation events the watch is scheduled for (``MUTATION_EVENT_CLASSES``) rather than
+    ``on_any_event``: the open and close-no-write events a read of the file raises would loop. An atomic replacement
+    is a move whose destination is the file, so moves count too, and so does a deletion.
     """
 
     basename: str
@@ -72,7 +95,7 @@ def make_tree_change_handler(on_change: Callable[[], None]) -> TreeChangeHandler
 
 def _start_observer(handler: FileSystemEventHandler, directory: Path, is_recursive: bool) -> BaseObserver | None:
     observer = _Observer()
-    observer.schedule(handler, str(directory), recursive=is_recursive)
+    observer.schedule(handler, str(directory), recursive=is_recursive, event_filter=list(MUTATION_EVENT_CLASSES))
     observer.daemon = True
     try:
         observer.start()
