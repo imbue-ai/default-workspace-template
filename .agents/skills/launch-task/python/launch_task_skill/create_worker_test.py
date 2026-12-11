@@ -720,9 +720,7 @@ def test_the_copy_commands_land_each_directory_in_the_worker_worktree(
         "data/.tasks/launch-task/it's a demo/task.md",
     ]
     assert (worker / "data/.tasks/launch-task/it's a demo/reports").is_dir()
-    assert (
-        worker / "data/.tasks/launch-task/it's a demo/task.md"
-    ).read_text() == task.read_text()
+    assert (worker / "data/.tasks/launch-task/it's a demo/task.md").read_text() == task.read_text()
 
 
 def test_relative_runtime_dir_is_copied_from_its_absolute_path(
@@ -3424,9 +3422,7 @@ def test_launch_accepts_a_data_dir_named_absolutely(
 
     assert rc == 0
     create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
-    assert _copied_in(create_argv) == [
-        _copy_in(runtime, "data/.tasks/launch-task/demo")
-    ]
+    assert _copied_in(create_argv) == [_copy_in(runtime, "data/.tasks/launch-task/demo")]
 
 
 def _refused_create(error_class: str) -> subprocess.CalledProcessError:
@@ -3506,10 +3502,7 @@ def test_a_taken_name_is_refused_even_when_the_listing_cannot_describe_its_holde
 
 
 def test_the_name_refusal_is_keyed_on_an_error_class_the_pinned_mngr_raises() -> None:
-    assert (
-        DuplicateAgentNameError.__name__
-        == create_worker_mod._DUPLICATE_NAME_ERROR_CLASS
-    )
+    assert DuplicateAgentNameError.__name__ == create_worker_mod._DUPLICATE_NAME_ERROR_CLASS
 
 
 def test_a_create_that_leaves_a_record_behind_names_it(
