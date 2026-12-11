@@ -1,1 +1,1 @@
-- The hint for a push the gateway refuses as too large (HTTP 413) no longer says the user's Imbue Studio app is too old in every case: in an Imbue Cloud workspace the limit is the workspace's own gateway's, which updating the app does not raise.
+- The hint for a push the gateway refuses as too large (HTTP 413) no longer says the user's Imbue Studio app is too old in every case: a workspace that runs on a machine in the cloud has that machine's own limit, which updating the app does not raise.

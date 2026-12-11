@@ -323,10 +323,11 @@ desktop whenever possible.
 - All curl arguments are passed through unchanged; return code, stdout and
   stderr come back from curl.
 - A request whose body is larger than the gateway reads is answered an HTTP 413
-  with `Request body too large`, and sending it again fails the same way. An
-  Imbue Cloud workspace's gateway reads tens of megabytes at most, so send a
-  larger upload in parts where the service offers that (a resumable or
-  multipart upload), and otherwise tell the user. A response has no such limit.
+  with `Request body too large`, and sending it again fails the same way. The
+  gateway of a workspace that runs on a machine in the cloud reads tens of
+  megabytes at most, so send a larger upload in parts where the service offers
+  that (a resumable or multipart upload), and otherwise tell the user. A
+  response has no such limit.
 - Unless the user explicitly asks about latchkey, do not mention latchkey or
   any of the underlying technical details: latchkey is an implementation
   detail. Unless they show otherwise, assume the user is non-technical. Do not

@@ -42,10 +42,10 @@ _PUSH_FAILURE_HINTS = (
     ),
     (
         ("http 413", "too large"),
-        "the push is larger than the gateway's body cap: an Imbue Cloud workspace's "
-        "gateway has a cap of its own, which updating the user's Imbue Studio app does "
-        "not raise, and anywhere else that app is older than the raised cap; tell the "
-        "user and stop",
+        "the push is larger than the gateway's body cap: a workspace that runs on a "
+        "machine in the cloud has that machine's own cap, which updating the user's "
+        "Imbue Studio app does not raise, and one that runs on the user's computer has "
+        "an app older than the raised cap; tell the user and stop",
     ),
     (
         ("(non-fast-forward)", "fetch first"),
