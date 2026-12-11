@@ -1,1 +1,0 @@
-`forward_port.py` copies a manifest's `window.opens_at`, `window.open_width` and `window.open_height` onto the registry row's `window` table with the other window keys, and refuses an `opens_at` that is not a string and a size that is not an integer (a boolean included).
