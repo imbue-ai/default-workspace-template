@@ -136,6 +136,7 @@ def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -
     ("window", "expected"),
     [
         pytest.param({"title_bar": "compact"}, WindowSettings(title_bar=TitleBarStyle.COMPACT), id="title-bar"),
+        pytest.param({"title_bar": "preview"}, WindowSettings(title_bar=TitleBarStyle.PREVIEW), id="preview-title-bar"),
         pytest.param({"can_maximize": False}, WindowSettings(can_maximize=False), id="can-maximize"),
         pytest.param(
             {"fits_content_height": True}, WindowSettings(fits_content_height=True), id="fits-content-height"
@@ -151,7 +152,7 @@ def test_each_window_setting_is_declared_on_its_own(window: dict[str, object], e
     assert AppManifest.model_validate({**bare, "window": window}).window == expected
 
 
-_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
+_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard', 'compact' or 'preview'"
 _MAXIMIZE_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
 _FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid boolean"
 _NOT_A_CORNER = r"window\.opens_at\n +Input should be 'cascade' or 'bottom_left'"

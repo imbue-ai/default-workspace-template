@@ -16,7 +16,7 @@ import { targetElementOf } from "@imbue/workspace-ui/src/context_menu_rows";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { TaskbarEntry as TaskbarEntryRecord } from "../reducers/desktopState";
-import { appGlyph } from "./glyphs";
+import { windowGlyph } from "./glyphs";
 
 /** The intrinsic size the glyph markup carries; the drawing fills the tile (``[&>svg]:size-full``). */
 const ENTRY_GLYPH_MARKUP_SIZE = 48;
@@ -94,7 +94,7 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
               "justify-center shadow-(--desk-taskbar-entry-shadow) rounded-squircle [&>svg]:size-full " +
               (isDimmed ? "opacity-dimmed group-hover:opacity-100" : ""),
           },
-          m.trust(appGlyph(entry.app, ENTRY_GLYPH_MARKUP_SIZE)),
+          m.trust(windowGlyph(entry.app, ENTRY_GLYPH_MARKUP_SIZE)),
         ),
         m("span", { class: "taskbar-entry-title min-w-0 truncate" }, entry.title),
         // The mark of a window shown in its own desktop window, so the dimmed entry is not read as

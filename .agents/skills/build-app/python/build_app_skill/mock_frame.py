@@ -2,7 +2,7 @@
 
 While an app built through ``build-app`` is still a sketch -- made-up content, or a
 sample of real data, with only what the user asked to try working -- the user sees it
-only inside the preview frame, a window titled "UI Preview · <app>" that holds the app
+only inside the preview frame, a window titled "Sketch: <app>" that holds the app
 in a pale frame with the user's two answers as buttons under it: "Looks good",
 sent to the chat that put the sketch up, and "Request changes", which brings that chat
 forward. The chat is the caller's (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``) when the

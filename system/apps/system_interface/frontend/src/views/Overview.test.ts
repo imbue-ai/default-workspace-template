@@ -3,6 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   appRecord,
   desktopRecord,
@@ -146,6 +147,13 @@ describe("Overview", () => {
     tiles[0].click();
     expect(attrs.onRaiseWindow).toHaveBeenCalledWith("win-1");
     expect(attrs.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws a preview frame's outline for its icon, on its tile and in the desktop's thumbnail", () => {
+    const sketch = appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "preview" } });
+    render({ tiles: [{ ...tile("win-1", "Sketch: Plan"), app: sketch }], apps: [sketch] });
+    expect(query('[data-overview-window="win-1"]').querySelector("[data-preview-outline]")).not.toBeNull();
+    expect(query('[data-overview-mini-window="win-1"]').querySelector("[data-preview-outline]")).not.toBeNull();
   });
 
   it("says when the desktop has no windows, and closes on a click on the bare backdrop", () => {

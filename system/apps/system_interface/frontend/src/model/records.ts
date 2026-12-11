@@ -35,8 +35,9 @@ export type PinStyle = "plain" | "avatar";
 /** Where one client shows a pinned entry: in the taskbar, or floating above the windows. */
 export type EntryMode = "bar" | "floating";
 
-/** The title bar over an app's windows: the standard one, or a compact one for a small panel beside the work. */
-export type TitleBarStyle = "standard" | "compact";
+/** The title bar over an app's windows: the standard one, a compact one for a small panel beside the work, or a
+ *  preview frame's, in the frame's pale warning colour. */
+export type TitleBarStyle = "standard" | "compact" | "preview";
 
 /** Where a window of an app first shows for a client that has not placed it: along the cascade, or in the
  *  backdrop's bottom-left corner. */
@@ -665,7 +666,7 @@ function parseWindowSettings(raw: unknown): WindowSettings {
   if (raw === undefined) return STANDARD_WINDOW_SETTINGS;
   const record = asObject(raw, "app.window");
   return {
-    title_bar: asOneOf(record.title_bar, ["standard", "compact"], "app.window.title_bar"),
+    title_bar: asOneOf(record.title_bar, ["standard", "compact", "preview"], "app.window.title_bar"),
     can_maximize: asBoolean(record.can_maximize, "app.window.can_maximize"),
     fits_content_height: asBoolean(record.fits_content_height, "app.window.fits_content_height"),
     opens_at: asOneOf(record.opens_at, ["cascade", "bottom_left"], "app.window.opens_at"),

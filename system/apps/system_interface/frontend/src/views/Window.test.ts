@@ -84,6 +84,14 @@ describe("Window", () => {
     expect(onToggleMaximize).not.toHaveBeenCalled();
   });
 
+  it("says it wears a preview frame's title bar", () => {
+    const element = render({
+      app: appRecord("inbox-sketch", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "preview" } }),
+    });
+    expect(element.getAttribute("data-title-bar")).toBe("preview");
+    expect(element.querySelector("[data-preview-outline]")).not.toBeNull();
+  });
+
   it("a pinned window is marked and keeps its close control", () => {
     const element = render({ window: windowRecord("win-1", "docs", "/", { is_pinned: true }) });
     expect(element.getAttribute("data-pinned")).toBe("true");

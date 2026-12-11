@@ -296,8 +296,8 @@ def build_wrapper_html(
     has_answers = chat_id is not None
     answers_html = (
         '\n    <div class="answers" id="answers">'
-        f'<button type="button" data-variant="primary" id="confirm">{html.escape(copy.confirm_label)}</button>'
-        '<button type="button" data-variant="ghost" id="request-changes">Request changes</button>'
+        f'<button type="button" data-variant="primary" data-size="sm" id="confirm">{html.escape(copy.confirm_label)}</button>'
+        '<button type="button" data-variant="ghost" data-size="sm" id="request-changes">Request changes</button>'
         "</div>"
         if has_answers
         else ""
@@ -331,20 +331,21 @@ def build_wrapper_html(
   /* In a layer, so a theme's unlayered rules reach the frame wherever they set something. */
   @layer frame {{
     html {{ height: 100%; }}
-    /* The pale frame holds the previewed app on all four sides, so the whole window reads as a preview. */
+    /* The pale frame holds the previewed app on all four sides, so the window reads as a preview whatever title bar
+       is over it, or none (a phone, fullscreen). */
     body {{
       box-sizing: border-box;
-      display: flex; flex-direction: column;
+      display: flex; flex-direction: column; gap: 8px;
       height: 100%; height: 100svh;
-      padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
-        calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+      padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
+        calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
       background: var(--color-surface-warning);
       color: var(--color-content-on-warning);
     }}
     .stage {{
       position: relative;
       flex: 1 1 auto; min-height: 0;
-      border-radius: var(--radius-lg); overflow: hidden;
+      border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden;
       background: var(--color-surface);
     }}
     .stage-frame {{ display: block; width: 100%; height: 100%; border: 0; }}
@@ -380,11 +381,11 @@ def build_wrapper_html(
     @media (prefers-reduced-motion: reduce) {{
       .not-built-callout {{ animation: none; }}
     }}
-    .answers, .phase-status {{ flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; }}
+    .answers, .phase-status {{ flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; }}
     /* The kit gives a button a display of its own, which would outrank the hidden attribute. */
     .answers[hidden], .phase-status[hidden], .phase-status button[hidden] {{ display: none; }}
     /* As tall as the answers it stands in for, so the stage does not move. */
-    .phase-status {{ min-height: var(--control-md); }}
+    .phase-status {{ min-height: var(--control-sm); }}
     /* A phone's width: the answers grow to touch size and share the row, or take a row each. */
     @media (max-width: 479px) {{
       .answers button, .phase-status button {{ flex: 1 1 auto; height: var(--control-touch); }}
@@ -400,7 +401,7 @@ def build_wrapper_html(
     <div class="working" id="working-panel" hidden><div class="working-animation">{LOADING_ANIMATION_SVG}</div></div>
     <div class="toast" id="frame-toast" role="status" aria-live="polite" hidden></div>
   </div>{answers_html}
-  <div class="phase-status" id="phase-status" role="status" aria-live="polite" hidden><span class="type-body" id="phase-text"></span><button type="button" data-variant="ghost" id="open-chat" hidden>Open the chat</button><button type="button" data-variant="primary" id="switch" hidden>{html.escape(SWITCH_LABEL)}</button></div>
+  <div class="phase-status" id="phase-status" role="status" aria-live="polite" hidden><span class="type-body" id="phase-text"></span><button type="button" data-variant="ghost" data-size="sm" id="open-chat" hidden>Open the chat</button><button type="button" data-variant="primary" data-size="sm" id="switch" hidden>{html.escape(SWITCH_LABEL)}</button></div>
   <div class="not-built-tip" data-part="tooltip" id="not-built-tip" role="tooltip" hidden>Not built yet</div>
   <div class="not-built-callout banner" data-tone="warning" id="not-built-callout" role="status" hidden>Not built yet: this sketch only shows how the app will look.</div>
   <script>
@@ -654,7 +655,7 @@ def build_wrapper_html(
       var top = Math.min(offset.top + y + 12, innerHeight - EDGE - callout.offsetHeight);
       callout.style.left = Math.max(left, EDGE) + "px";
       callout.style.top = Math.max(top, EDGE) + "px";
-      calloutTimer = setTimeout(function () {{ callout.hidden = true; }}, 2500);
+      calloutTimer = setTimeout(function () {{ callout.hidden = true; }}, 2000);
     }}
     // A pointer that leaves the stage in one move can skip the sketch page's leave events, so the page
     // never says it left the control. This page sees the pointer only while it is outside the stage,

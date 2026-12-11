@@ -152,11 +152,12 @@ class EntryMode(LowerCaseStrEnum):
 
 
 class TitleBarStyle(LowerCaseStrEnum):
-    """The title bar the shell draws over an app's windows: the standard one, or a compact one for a small panel
-    that sits beside the work."""
+    """The title bar the shell draws over an app's windows: the standard one, a compact one for a small panel
+    that sits beside the work, or a preview frame's, in the frame's own pale warning colour."""
 
     STANDARD = auto()
     COMPACT = auto()
+    PREVIEW = auto()
 
 
 class WindowOpensAt(LowerCaseStrEnum):
@@ -172,8 +173,9 @@ class WindowSettings(FrozenModel):
 
     title_bar: TitleBarStyle = Field(
         default=TitleBarStyle.STANDARD,
-        description="The title bar over the app's windows: the standard one, or a compact one (the icon and title at "
-        "the left, the window controls, no rule under it) that also lets a window be smaller",
+        description="The title bar over the app's windows: the standard one, a compact one (the icon and title at "
+        "the left, the window controls, no rule under it) that also lets a window be smaller, or a preview frame's "
+        "(the standard one in the frame's pale warning colour, with a dashed outline for the icon)",
     )
     can_maximize: bool = Field(
         default=True,
