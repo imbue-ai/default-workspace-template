@@ -188,7 +188,7 @@ def test_a_result_file_cannot_turn_a_failed_exit_into_a_success(
 @pytest.mark.parametrize(
     ("reported", "expected"), [("FAILED", RunOutcome.FAILED), ("TIMED_OUT", RunOutcome.SUCCEEDED)]
 )
-def test_a_result_file_reporting_the_work_failed_fails_a_run_that_exited_0(
+def test_a_result_file_reporting_the_work_failed_fails_a_run_that_exited_0_and_no_other_outcome_does(
     runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, reported: str, expected: RunOutcome
 ) -> None:
     result = f'{{"summary": "Kept the last copy: the fetch was refused", "outcome": "{reported}"}}'
