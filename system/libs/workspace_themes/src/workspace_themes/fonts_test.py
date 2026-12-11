@@ -1,3 +1,4 @@
+import re
 import threading
 from pathlib import Path
 
@@ -107,3 +108,10 @@ def test_the_route_serves_kept_files_and_404s_the_rest_without_fetching(tmp_path
     assert client.get("/_static/fonts/other.woff2").status_code == 404
     assert client.get("/_static/fonts/diatype-700.woff2").status_code == 404
     assert not (kept / "diatype-700.woff2").exists()
+
+
+def test_the_stylesheet_asks_for_exactly_the_files_the_shell_fetches() -> None:
+    stylesheet = Path(__file__).parents[3] / "workspace_ui/src/fonts.css"
+    asked = re.findall(r'url\("/_static/fonts/([^"]+)"\)', stylesheet.read_text())
+    assert sorted(asked) == sorted(DIATYPE_FILES)
+    assert all(url.startswith("https://imbue.com/fonts/") for url in DIATYPE_FILES.values())

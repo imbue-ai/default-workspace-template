@@ -164,6 +164,15 @@ export class InnerFramePool {
     return true;
   }
 
+  /** Attach ``files`` to what the shown chat's composer holds; false when no loaded chat is shown. */
+  attachToShown(files: readonly File[]): boolean {
+    if (this.shownChatId === null) return false;
+    const api = this.api(this.shownChatId);
+    if (api === null) return false;
+    api.attachFiles(files);
+    return true;
+  }
+
   /** Hand the keyboard to the shown chat's page (``ChatPageEmbedApi.focus``); false when no loaded chat is shown. */
   focusShown(): boolean {
     if (this.shownChatId === null) return false;

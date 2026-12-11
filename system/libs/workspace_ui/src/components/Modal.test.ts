@@ -22,6 +22,18 @@ describe("Modal recipe protection", () => {
     m.render(root, []);
   });
 
+  it("dims the page behind it unless asked to leave it clear", () => {
+    const dimmed = renderModal({});
+    expect(dimmed.querySelector(".modal-overlay")?.classList.contains("bg-scrim")).toBe(true);
+    m.render(dimmed, []);
+    const clear = renderModal({ scrim: "clear" });
+    expect(clear.querySelector(".modal-overlay")).not.toBeNull();
+    expect(clear.querySelector(".modal-overlay")?.classList.contains("bg-scrim")).toBe(false);
+    // Both carry the fade, so a dialog that switches while it is up has the dimming ease away.
+    expect(clear.querySelector(".modal-overlay")?.className).toContain("transition-[background-color]");
+    m.render(clear, []);
+  });
+
   it("still passes card lifecycle hooks and aria attrs through", () => {
     const oncreate = vi.fn();
     const root = renderModal({ card: { oncreate, "aria-label": "Probe" } });

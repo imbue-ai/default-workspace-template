@@ -22,6 +22,7 @@ import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows"
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
+import { watchWallpaper, type WallpaperWatch } from "../theme/wallpaperWatch";
 import { appShortcutsOf, launchPathOf } from "../model/launch";
 import { SHELL_APP_NAME } from "../model/UpdateNotice";
 import {
@@ -42,6 +43,7 @@ import type {
   Desktop,
   DesktopShortcut,
   ShortcutMode,
+  Wallpaper,
   WallpaperListing,
 } from "../model/records";
 import { shortcutKey } from "../model/records";
@@ -94,7 +96,7 @@ import type { TourController } from "../model/tour";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
 import type { BackdropLetterbox } from "./Backdrop";
-import { THEME_DESIGN_PROMPT, THEME_PREVIEW_APP, ThemeChooserDialog } from "./ThemeChooserDialog";
+import { THEME_DESIGN_PROMPT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
 import { ResourceGaugeDialog } from "./ResourceGaugeDialog";
 import { resourceCardRows } from "./tray/ResourceCard";
@@ -113,7 +115,13 @@ import type { ChromeTargets, PageTargets } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
-import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
+import {
+  ADD_WALLPAPER_PROMPT,
+  GENERATE_WALLPAPER_PROMPT,
+  WALLPAPER_NOT_ATTACHED_NOTICE,
+  WallpaperChooserDialog,
+  isSameWallpaper,
+} from "./WallpaperChooserDialog";
 import {
   isAppShareable,
   MENU_MIN_WIDTH,
@@ -237,6 +245,8 @@ export function App(): m.Component<AppAttrs> {
   let openMenu: OpenMenu | null = null;
   /** The desktop whose wallpaper chooser is up. */
   let wallpaperDialogDesktopId: string | null = null;
+  /** The wallpaper just picked in the chooser, shown on that desktop for this viewer until the shell has it. */
+  let wallpaperPreview: { readonly desktopId: string; readonly wallpaper: Wallpaper | null } | null = null;
   /** The desktop whose theme chooser is up. */
   let themeDialogDesktopId: string | null = null;
   /** Whether the keyboard shortcuts dialog is up. */
@@ -264,6 +274,9 @@ export function App(): m.Component<AppAttrs> {
   // The window the last redraw painted as dragged, for one more paint once the gesture is gone.
   let draggedWindowId: string | null = null;
   let backdropArea: HTMLElement | null = null;
+  /** The reading of the wallpaper the backdrop area paints, and the area's own wallpaper as last checked. */
+  let wallpaperWatch: WallpaperWatch | null = null;
+  let checkedWallpaper = "";
   let resizeObserver: ResizeObserver | null = null;
   /** How many of a travelling window's properties are still in transition, by window id. A count
    *  rather than a flag: a move runs one transition per property it changes, each ending on its own. */
@@ -1005,6 +1018,7 @@ export function App(): m.Component<AppAttrs> {
   function openWallpaperChooser(desktopId: string | null): void {
     if (desktopId === null) return;
     wallpaperDialogDesktopId = desktopId;
+    wallpaperPreview = null;
     // Read on every open: a file dropped into the wallpapers directory shows up, and a read that failed
     // last time is tried again; the last list stays on screen meanwhile.
     void fetchWallpapers()
@@ -1204,7 +1218,7 @@ export function App(): m.Component<AppAttrs> {
           ? null
           : () => {
               avatarChooser = null;
-              void current.draftIntoPinnedWindow(AVATAR_DESIGN_PROMPT, false);
+              void draftForTyping(current, AVATAR_DESIGN_PROMPT, false);
             },
       onClose: () => {
         avatarChooser = null;
@@ -1213,18 +1227,93 @@ export function App(): m.Component<AppAttrs> {
     });
   }
 
+  /** Draft a request a chooser started into the pinned window's chat, and put the keyboard in that page once it
+   *  has landed: the request is unfinished, and the person goes on typing it. */
+  function draftForTyping(current: DesktopStore, text: string, isAboutPage: boolean): Promise<boolean> {
+    const target = draftTargetOf(current.getState());
+    const drafted = current.draftIntoPinnedWindow(text, isAboutPage);
+    void drafted.then((isDrafted) => {
+      if (isDrafted && target !== null) pages?.focusPage(target.window.id);
+    });
+    return drafted;
+  }
+
+  /**
+   * "Add wallpaper": the request is drafted into the pinned window's chat and a file picker opens beside it; the
+   * picture picked is handed to that window's page, which attaches it to the draft. The picker is the shell's own,
+   * opened in the press itself: a browser opens one only from a press in the same page, and the chat is another.
+   */
+  function addWallpaperFromFile(current: DesktopStore): void {
+    const target = draftTargetOf(current.getState());
+    if (target === null) return;
+    const drafted = draftForTyping(current, ADD_WALLPAPER_PROMPT, false);
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = "image/*";
+    picker.hidden = true;
+    picker.setAttribute("data-add-wallpaper-picker", "");
+    // The picker held the keyboard while it was up, whichever way it closed.
+    picker.addEventListener("cancel", () => {
+      picker.remove();
+      pages?.focusPage(target.window.id);
+    });
+    picker.addEventListener("change", () => {
+      const files = [...(picker.files ?? [])];
+      picker.remove();
+      if (files.length === 0) return;
+      void drafted
+        // With no draft landed there is no request for the picture to join.
+        .then((isDrafted) => (isDrafted ? (pages?.attachFiles(target.window.id, files) ?? false) : false))
+        .then((isAttached) => {
+          if (!isAttached) current.toasts.show(WALLPAPER_NOT_ATTACHED_NOTICE);
+          pages?.focusPage(target.window.id);
+        });
+    });
+    document.body.append(picker);
+    picker.click();
+  }
+
   function wallpaperDialogView(current: DesktopStore, desktopId: string): m.Children {
     const desktop = desktopById(current.getState(), desktopId);
     if (desktop === null) return null;
     return m(WallpaperChooserDialog, {
       desktop,
       wallpapers,
-      onSave: async (wallpaper) => {
-        if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
-        wallpaperDialogDesktopId = null;
+      // The desktop shows the pick at once, for this viewer, while the shell takes it; a refusal puts its own back.
+      onPick: async (wallpaper) => {
+        // A pick made while an earlier one is still on its way is weighed against that one, which the desktop
+        // will have by the time this one is taken.
+        const standing =
+          wallpaperPreview !== null && wallpaperPreview.desktopId === desktop.id
+            ? wallpaperPreview.wallpaper
+            : desktop.wallpaper;
+        const preview = { desktopId: desktop.id, wallpaper };
+        wallpaperPreview = preview;
+        try {
+          if (!isSameWallpaper(wallpaper, standing)) await current.setDesktopWallpaper(desktop.id, wallpaper);
+        } finally {
+          if (wallpaperPreview === preview) wallpaperPreview = null;
+        }
       },
-      onCancel: () => {
+      onAddWallpaper:
+        draftTargetOf(current.getState()) === null
+          ? null
+          : () => {
+              wallpaperDialogDesktopId = null;
+              wallpaperPreview = null;
+              addWallpaperFromFile(current);
+            },
+      onGenerateWallpaper:
+        draftTargetOf(current.getState()) === null
+          ? null
+          : () => {
+              wallpaperDialogDesktopId = null;
+              wallpaperPreview = null;
+              void draftForTyping(current, GENERATE_WALLPAPER_PROMPT, false);
+            },
+      onClose: () => {
         wallpaperDialogDesktopId = null;
+        wallpaperPreview = null;
       },
     });
   }
@@ -1297,13 +1386,12 @@ export function App(): m.Component<AppAttrs> {
         themeDialogDesktopId = null;
       },
       themes: current.isThemeCatalogKnown() ? current.getThemeCatalog() : null,
-      previewApp: appByName(current.getState(), THEME_PREVIEW_APP) ?? null,
       onMakeTheme:
         draftTargetOf(current.getState()) === null
           ? null
           : () => {
               themeDialogDesktopId = null;
-              void current.draftIntoPinnedWindow(THEME_DESIGN_PROMPT);
+              void draftForTyping(current, THEME_DESIGN_PROMPT, true);
             },
       onPreviewTheme: (choice) => current.previewDesktopTheme(desktop.id, choice),
       isDesktopShown: activeDesktop(current.getState())?.id === desktop.id,
@@ -1497,6 +1585,13 @@ export function App(): m.Component<AppAttrs> {
     },
     onupdate(vnode) {
       if (store !== null) bindGestures(store, vnode.dom as HTMLElement, vnode.attrs.gestures);
+      // The wallpaper is read again only when the desktop's own changes: a redraw for anything else costs one
+      // string compare.
+      const ownWallpaper = backdropArea?.style.backgroundImage ?? "";
+      if (ownWallpaper !== checkedWallpaper) {
+        checkedWallpaper = ownWallpaper;
+        wallpaperWatch?.check();
+      }
       if (store !== null) syncElementContextMenu(store);
       // The chrome's word on a tear-out arrives between pointer moves (its window has the cursor by then), so
       // the dragged window is painted here too, hidden or shown as the store now has it. Its word can also end
@@ -1525,6 +1620,7 @@ export function App(): m.Component<AppAttrs> {
       menu.dispose();
       uninstallContextMenu?.();
       detachGestures?.();
+      wallpaperWatch?.stop();
       resizeObserver?.disconnect();
       pages?.stop();
       if (travelFrame !== null) cancelAnimationFrame(travelFrame);
@@ -1586,8 +1682,12 @@ export function App(): m.Component<AppAttrs> {
       overviewTiling = desktop !== null && current.isOverviewOpen() ? overviewTilingOf(current) : null;
       // The wallpaper is the backdrop area's, the desktop above the taskbar, so the default's wordmark sits on the
       // desktop's bottom edge rather than under the bar; the layout behind the bar wears the backdrop colour.
+      const shownWallpaper =
+        desktop !== null && wallpaperPreview?.desktopId === desktop.id
+          ? wallpaperPreview.wallpaper
+          : (desktop?.wallpaper ?? null);
       const wallpaperStyle =
-        desktop?.wallpaper == null ? {} : { backgroundImage: wallpaperBackgroundImage(desktop.wallpaper) };
+        shownWallpaper === null ? {} : { backgroundImage: wallpaperBackgroundImage(shownWallpaper) };
       return m(
         "div",
         {
@@ -1612,11 +1712,21 @@ export function App(): m.Component<AppAttrs> {
               oncreate: (created: m.VnodeDOM) => {
                 backdropArea = created.dom as HTMLElement;
                 observeBackdropSize(current, backdropArea);
+                checkedWallpaper = backdropArea.style.backgroundImage;
+                wallpaperWatch?.stop();
+                wallpaperWatch = watchWallpaper(backdropArea);
                 // The window roots are rendered and re-rendered under here, so the travel is bound
                 // once to the backdrop the events bubble to rather than per window.
                 backdropArea.addEventListener("transitionrun", onWindowTravelStart);
                 backdropArea.addEventListener("transitionend", onWindowTravelEnd);
                 backdropArea.addEventListener("transitioncancel", onWindowTravelEnd);
+              },
+              // The phone layout takes this area away: a watch left on it would read an element off the page.
+              onremove: (removed: m.VnodeDOM) => {
+                if (backdropArea !== removed.dom) return;
+                wallpaperWatch?.stop();
+                wallpaperWatch = null;
+                backdropArea = null;
               },
             },
             [

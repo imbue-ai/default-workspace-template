@@ -650,6 +650,10 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       pool?.setRootShown(false);
       m.redraw();
     },
+    // Files the shell picked for the request it drafted go to the chat on screen, where that draft is. While the
+    // draft is still on its way (being fetched, or waiting for its chat to be picked) the chat on screen is not yet
+    // that one, so the files are refused and the shell offers them again.
+    onAttachFiles: (files) => (isIntakeUnderWay() ? false : (pool?.attachToShown(files) ?? false)),
     onFocusRequest: () => {
       // The shell asks again whenever this window is raised, a press into it included, and again a beat later; once
       // this window holds the keyboard, whoever put it there (the person, or the earlier answer) decides where it is.

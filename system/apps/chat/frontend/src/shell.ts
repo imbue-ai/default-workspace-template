@@ -38,6 +38,7 @@ import {
 import type { ChatPageEmbedApi } from "./embedApi";
 import { setCompactFromRoot } from "./compactLayout";
 import { rootPathFor } from "./root/selection";
+import { uploadFilesToComposer } from "./models/ComposerAttachments";
 import {
   focusComposerUnasked,
   prependToComposer,
@@ -229,6 +230,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
       hidden: onHidden,
       prependDraft: (text) => prependToComposer(chatId, text),
       hintComposer: (hint) => setComposerHint(chatId, hint),
+      attachFiles: (files) => uploadFilesToComposer(chatId, files),
       setCompact: (isCompact) => {
         setCompactFromRoot(isCompact);
         m.redraw();
