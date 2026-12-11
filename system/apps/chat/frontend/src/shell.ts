@@ -276,8 +276,10 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   });
   if (connection.isFramed) {
     // The chat root frames chat pages from this same origin and drives them by calling in
-    // rather than by messaging (of the shell's messages, only the handshake comes down as one);
-    // the shell's own frames ignore this, since a cross-origin parent cannot reach it.
+    // rather than by messaging (of the shell's messages, only the handshake and the answers its
+    // relay passes down, ``shell:keybindings-changed`` and ``shell:avatar-flight-taken``, come down
+    // as messages: ``root/relay.ts``); the shell's own frames ignore this, since a cross-origin
+    // parent cannot reach it.
     const embedApi: ChatPageEmbedApi = {
       shown: onShown,
       hidden: onHidden,
