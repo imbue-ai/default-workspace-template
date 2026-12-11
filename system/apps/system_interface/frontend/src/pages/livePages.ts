@@ -487,6 +487,22 @@ export class LivePagesLayer implements PageDriver {
   }
 
   /**
+   * Ask the page of ``windowId`` to take the keyboard, whether or not its window was just raised: for something the
+   * shell put into the page (a draft) that the person will go on typing into. A page with nowhere to put the
+   * keyboard ignores it, as does a window with no page.
+   */
+  focusPage(windowId: string): void {
+    const page = this.pages.get(windowId);
+    if (page === undefined) return;
+    this.cancelFrameFocus();
+    this.cancelFrameFocus = requestFrameFocus(page.wrapper, {
+      onPosted: () => {
+        page.lastFocusPromptTick = this.watchedTicks;
+      },
+    });
+  }
+
+  /**
    * Hand ``files`` to the page of ``windowId`` to attach to what it is composing (``shell:attach-files``). The page
    * may not be ready for them yet (it is still loading, or still moving to the chat a draft went to), so the
    * hand-over is sent again until the page says it took them; false when it never does, or the window has no page.

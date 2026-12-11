@@ -70,7 +70,6 @@ import {
   floatingEntries,
   isEntryFloating,
   pinnedWindowOf,
-  windowSettingsOf,
 } from "../reducers/desktopState";
 import {
   defaultHighlightIndex,
@@ -715,15 +714,11 @@ export function App(): m.Component<AppAttrs> {
     return [windowSizeRow(actions, () => menu.close())];
   }
 
-  /** Spread onto a window's maximize control: resting on it opens that window's size menu. A tap only presses the
-   *  control: the window menu holds the same grid for a touchscreen. */
+  /** Spread onto a window's maximize control: resting on it opens that window's size menu. */
   function sizeMenuTrigger(windowId: string): m.Attributes {
-    return menu.hoverTriggerAttrs(
-      () => {
-        openMenu = { kind: "size", windowId };
-      },
-      { opensOnTap: false },
-    );
+    return menu.hoverTriggerAttrs(() => {
+      openMenu = { kind: "size", windowId };
+    });
   }
 
   function rowsOfWindowMenu(current: DesktopStore, windowId: string): MenuRow[] | null {
@@ -732,21 +727,17 @@ export function App(): m.Component<AppAttrs> {
     if (window === undefined) return null;
     const app = appByName(state, window.app);
     const isImmersive = current.getImmersive() !== null;
-    // A window whose app declares it cannot maximize is never snapped, maximized, or made fullscreen.
-    const canMaximize = windowSettingsOf(state, windowId).can_maximize;
     return windowMenuRows(app, {
-      size: canMaximize ? sizeActionsOf(current, windowId) : null,
+      size: sizeActionsOf(current, windowId),
       onSized: () => menu.close(),
-      fullscreen: canMaximize
-        ? {
-            isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
-            toggleFullscreen: () => current.toggleFullscreen(windowId),
-            isImmersive,
-            immersive: current.getCanImmerse()
-              ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
-              : null,
-          }
-        : null,
+      fullscreen: {
+        isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
+        toggleFullscreen: () => current.toggleFullscreen(windowId),
+        isImmersive,
+        immersive: current.getCanImmerse()
+          ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
+          : null,
+      },
       share: isAppShareable(app) ? () => openShareSettings(app) : null,
       quit: app !== undefined && current.canStopApp(app) ? () => void current.quitApp(app.name) : null,
       popOut: current.getCanPopOut() ? () => void current.detachWindow(windowId) : null,
@@ -779,9 +770,7 @@ export function App(): m.Component<AppAttrs> {
       bringBack: () => void current.reattachWindow(windowId, null),
       restore: () => current.restoreWindow(windowId),
       minimize: () => current.minimizeWindow(windowId),
-      maximize: windowSettingsOf(state, windowId).can_maximize
-        ? () => current.setWindowState(windowId, "MAXIMIZED")
-        : null,
+      maximize: () => current.setWindowState(windowId, "MAXIMIZED"),
       unmaximize: () => current.toggleMaximized(windowId),
       close: () => void current.closeOrMinimizeWindow(windowId),
       presentation:
@@ -1192,13 +1181,24 @@ export function App(): m.Component<AppAttrs> {
           ? null
           : () => {
               avatarChooser = null;
-              void current.draftIntoPinnedWindow(AVATAR_DESIGN_PROMPT, false);
+              void draftForTyping(current, AVATAR_DESIGN_PROMPT, false);
             },
       onClose: () => {
         avatarChooser = null;
       },
       onDownloadFailed: (note) => current.toasts.show(note),
     });
+  }
+
+  /** Draft a request a chooser started into the pinned window's chat, and put the keyboard in that page once it
+   *  has landed: the request is unfinished, and the person goes on typing it. */
+  function draftForTyping(current: DesktopStore, text: string, isAboutPage: boolean): Promise<boolean> {
+    const target = draftTargetOf(current.getState());
+    const drafted = current.draftIntoPinnedWindow(text, isAboutPage);
+    void drafted.then((isDrafted) => {
+      if (isDrafted && target !== null) pages?.focusPage(target.window.id);
+    });
+    return drafted;
   }
 
   /**
@@ -1209,13 +1209,17 @@ export function App(): m.Component<AppAttrs> {
   function addWallpaperFromFile(current: DesktopStore): void {
     const target = draftTargetOf(current.getState());
     if (target === null) return;
-    const drafted = current.draftIntoPinnedWindow(ADD_WALLPAPER_PROMPT, false);
+    const drafted = draftForTyping(current, ADD_WALLPAPER_PROMPT, false);
     const picker = document.createElement("input");
     picker.type = "file";
     picker.accept = "image/*";
     picker.hidden = true;
     picker.setAttribute("data-add-wallpaper-picker", "");
-    picker.addEventListener("cancel", () => picker.remove());
+    // The picker held the keyboard while it was up, whichever way it closed.
+    picker.addEventListener("cancel", () => {
+      picker.remove();
+      pages?.focusPage(target.window.id);
+    });
     picker.addEventListener("change", () => {
       const files = [...(picker.files ?? [])];
       picker.remove();
@@ -1224,6 +1228,7 @@ export function App(): m.Component<AppAttrs> {
         .then(() => pages?.attachFiles(target.window.id, files) ?? false)
         .then((isAttached) => {
           if (!isAttached) current.toasts.show(WALLPAPER_NOT_ATTACHED_NOTICE);
+          pages?.focusPage(target.window.id);
         });
     });
     document.body.append(picker);
@@ -1260,7 +1265,7 @@ export function App(): m.Component<AppAttrs> {
           : () => {
               wallpaperDialogDesktopId = null;
               wallpaperPreview = null;
-              void current.draftIntoPinnedWindow(GENERATE_WALLPAPER_PROMPT, false);
+              void draftForTyping(current, GENERATE_WALLPAPER_PROMPT, false);
             },
       onClose: () => {
         wallpaperDialogDesktopId = null;
@@ -1342,7 +1347,7 @@ export function App(): m.Component<AppAttrs> {
           ? null
           : () => {
               themeDialogDesktopId = null;
-              void current.draftIntoPinnedWindow(THEME_DESIGN_PROMPT);
+              void draftForTyping(current, THEME_DESIGN_PROMPT, true);
             },
       onPreviewTheme: (choice) => current.previewDesktopTheme(desktop.id, choice),
       isDesktopShown: activeDesktop(current.getState())?.id === desktop.id,

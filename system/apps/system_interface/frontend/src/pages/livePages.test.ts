@@ -1614,6 +1614,20 @@ describe("the contract", () => {
     expect(reloads).toEqual(["http://127.0.0.1:7001/?doc=2", "http://127.0.0.1:7001/?doc=2"]);
   });
 
+  it("asks a window's page to take the keyboard when told to, though its window was not just raised", () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    vi.advanceTimersByTime(2000);
+    spy.mockClear();
+
+    layer.focusPage("win-1");
+    vi.advanceTimersByTime(2000);
+
+    expect(grantsSeen(spy)).toBe(3);
+    // A window with no page is ignored.
+    layer.focusPage("win-none");
+  });
+
   it("hands files to a window's page until the page says it took them", async () => {
     const spy = spyOnFrame("win-1");
     load("win-1");
