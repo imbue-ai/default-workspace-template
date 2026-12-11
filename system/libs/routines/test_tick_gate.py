@@ -118,6 +118,18 @@ def test_a_run_in_flight_needs_the_tick_even_for_a_routine_that_is_off(
     assert _gate(paths) == 0
 
 
+def test_a_run_left_in_the_state_of_a_routine_with_no_definition_needs_no_tick(
+    paths: RoutinesPaths, states: FileStateStore
+) -> None:
+    # The tick reaps only the runs of routines it lists from definition files, so such a run would keep the gate
+    # from ever skipping while the tick did nothing about it.
+    _keep_house_on(paths, _today())
+    current = CurrentRun(run_id=RunId.generate(), pid=1, trigger=RunTrigger.MANUAL, started_at=_today())
+    states.update(RoutineId("digest"), lambda state: state.model_copy(update={"current_run": current}))
+
+    assert _gate(paths) == NOTHING_TO_DO_EXIT_CODE
+
+
 def test_a_switch_the_gate_does_not_understand_runs_the_tick(paths: RoutinesPaths) -> None:
     _keep_house_on(paths, _today())
     _define(paths, "digest", "enabled = false")

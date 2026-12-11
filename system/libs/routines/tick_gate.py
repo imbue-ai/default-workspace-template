@@ -11,7 +11,8 @@ workspace's venv is being rebuilt. It mirrors what the tick reads (``routines.pa
 
 - a definition under ``system/routines/`` or ``system/apps/*/routines/`` is on when its state's ``is_enabled``
   says so, or, with no such switch, when its ``enabled`` is not false;
-- a routine whose state names a ``current_run`` may need closing off;
+- a defined routine whose state names a ``current_run`` may need closing off (the tick never reaps the run of a
+  routine with no definition file);
 - the housekeeping stamp names the UTC day the house was last kept.
 """
 
@@ -34,6 +35,10 @@ def _read_json(path: str) -> object:
         return json.load(handle)
 
 
+def _routine_id_of(definition_path: str) -> str:
+    return os.path.splitext(os.path.basename(definition_path))[0]
+
+
 def is_tick_needed(repo_root: str) -> bool:
     """True unless every routine is off, none has a run in flight, and today's housekeeping is done."""
     state_dir = os.path.join(repo_root, _STATE_DIR)
@@ -45,26 +50,34 @@ def is_tick_needed(repo_root: str) -> bool:
     if not isinstance(stamp, dict) or stamp.get("date") != today:
         return True
 
+    definition_paths = [
+        definition_path
+        for pattern in _DEFINITION_PATTERNS
+        for definition_path in glob.glob(os.path.join(repo_root, pattern), include_hidden=True)
+    ]
+    defined_ids = {_routine_id_of(definition_path) for definition_path in definition_paths}
+
     states: dict[str, dict] = {}
     for state_path in glob.glob(os.path.join(state_dir, "*", "state.json")):
+        routine_id = os.path.basename(os.path.dirname(state_path))
+        if routine_id not in defined_ids:
+            continue
         state = _read_json(state_path)
         if not isinstance(state, dict):
             return True
         if state.get("current_run") is not None:
             return True
-        states[os.path.basename(os.path.dirname(state_path))] = state
+        states[routine_id] = state
 
-    for pattern in _DEFINITION_PATTERNS:
-        for definition_path in glob.glob(os.path.join(repo_root, pattern), include_hidden=True):
-            routine_id = os.path.splitext(os.path.basename(definition_path))[0]
-            switch = states.get(routine_id, {}).get("is_enabled")
-            if switch is not None and switch is not False:
+    for definition_path in definition_paths:
+        switch = states.get(_routine_id_of(definition_path), {}).get("is_enabled")
+        if switch is not None and switch is not False:
+            return True
+        if switch is None:
+            with open(definition_path, "rb") as handle:
+                definition = tomllib.load(handle)
+            if definition.get("enabled", True) is not False:
                 return True
-            if switch is None:
-                with open(definition_path, "rb") as handle:
-                    definition = tomllib.load(handle)
-                if definition.get("enabled", True) is not False:
-                    return True
     return False
 
 

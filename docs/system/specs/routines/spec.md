@@ -193,7 +193,7 @@ The first line is the boot's own `MNGR_HOST_DIR`, which cron would otherwise scr
 The second is a full `PATH`, since cron's own `/usr/bin:/bin` misses the image's `python3`, which runs the gate.
 
 `tick_gate.py` runs first, on the system `python3` with the standard library only, because the tick's own Python start costs most of a second of CPU under gVisor.
-It exits 3, and the tick is skipped, only when every routine is off (the switch in its state, else its definition's `enabled`, else on), no state names a `current_run`, and the housekeeping stamp names today's UTC date.
+It exits 3, and the tick is skipped, only when every routine is off (the switch in its state, else its definition's `enabled`, else on), no defined routine's state names a `current_run`, and the housekeeping stamp names today's UTC date.
 Any other exit, a failure included, runs the tick.
 
 `routines tick`:
