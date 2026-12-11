@@ -21,10 +21,9 @@ import { VideoShowcase } from "./VideoShowcase";
 
 const TITLE = "What will you make?";
 const SUBTITLE = "See how people use Studio, then start from something someone already built.";
-const FEATURED_TITLE = "Featured";
-const FEATURED_CAPTION = "Hand-picked favorites from the Studio team and community.";
-const VIDEOS_TITLE = "See it in use";
-const VIDEOS_CAPTION = "Short videos of people using what they built.";
+// The sections have no visible headings; these name them for assistive tech.
+const APPS_LABEL = "Apps to start from";
+const VIDEOS_LABEL = "See it in use";
 const SEE_MORE_LABEL = "See more";
 /** Where "See more" under Featured goes: the brand's full gallery of what people have built. */
 export const INSPIRATIONS_URL = "https://imbue.com/inspirations";
@@ -62,17 +61,17 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     onStartWithText: (text: string) => void,
   ): m.Vnode | null {
     if (reels.length === 0) return null;
-    return m("section", { class: "getting-started-showcase mt-10", "data-showcase": "videos" }, [
-      m("div", { class: "mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1" }, [
-        m("h2", { class: "getting-started-overline text-content-subtle" }, VIDEOS_TITLE),
-        m("p", { class: "getting-started-body text-content-subtlest" }, VIDEOS_CAPTION),
-      ]),
-      m(VideoShowcase, {
-        reels,
-        apps,
-        onAdd: (app) => onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl)),
-      }),
-    ]);
+    return m(
+      "section",
+      { class: "getting-started-showcase mt-8", "data-showcase": "videos", "aria-label": VIDEOS_LABEL },
+      [
+        m(VideoShowcase, {
+          reels,
+          apps,
+          onAdd: (app) => onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl)),
+        }),
+      ],
+    );
   }
 
   return {
@@ -93,8 +92,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             videos(reels, apps, attrs.onStartWithText),
             m(ShowcaseSection, {
               sectionKey: "featured",
-              title: FEATURED_TITLE,
-              caption: FEATURED_CAPTION,
+              label: APPS_LABEL,
               apps,
               onPick: pick,
               seeMore: { label: SEE_MORE_LABEL, url: INSPIRATIONS_URL },

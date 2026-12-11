@@ -136,57 +136,59 @@ describe("the reel carousel", () => {
   });
 });
 
-describe("the timed flip", () => {
-  it("flips to the next slide on its own, wrapping round", () => {
-    vi.useFakeTimers();
+describe("autoplay and moving on", () => {
+  it("plays each reel by itself, muted, and moves to the next when it ends, wrapping round", () => {
     const { root } = render([reel("a"), reel("b")]);
-    expect(shown(root)).toBe("a");
-    vi.advanceTimersByTime(AUTO_ADVANCE_MS - 500);
-    m.redraw.sync();
-    expect(shown(root)).toBe("a");
-    vi.advanceTimersByTime(500);
+    const video = root.querySelector<HTMLVideoElement>("video")!;
+    expect(video.autoplay).toBe(true);
+    expect(video.muted).toBe(true);
+    expect(video.loop).toBe(false);
+    video.dispatchEvent(new Event("ended"));
     m.redraw.sync();
     expect(shown(root)).toBe("b");
-    vi.advanceTimersByTime(AUTO_ADVANCE_MS);
+    root.querySelector("video")!.dispatchEvent(new Event("ended"));
     m.redraw.sync();
     expect(shown(root)).toBe("a");
   });
 
-  it("holds while the pointer is over it, and a move the person makes starts the slide's time again", () => {
+  it("does not move on by time while a reel is there to play", () => {
     vi.useFakeTimers();
-    const { root } = render([reel("a"), reel("b"), reel("c")]);
+    const { root } = render([reel("a"), reel("b")]);
+    vi.advanceTimersByTime(AUTO_ADVANCE_MS * 3);
+    m.redraw.sync();
+    expect(shown(root)).toBe("a");
+  });
+
+  it("keeps the sound on for the next reel once the person turns it on", () => {
+    const { root } = render([reel("a"), reel("b")]);
+    const video = root.querySelector<HTMLVideoElement>("video")!;
+    video.muted = false;
+    video.dispatchEvent(new Event("volumechange"));
+    video.dispatchEvent(new Event("ended"));
+    m.redraw.sync();
+    expect(shown(root)).toBe("b");
+    expect(root.querySelector<HTMLVideoElement>("video")!.muted).toBe(false);
+  });
+
+  it("moves past a reel that is not uploaded after a few seconds, unless the pointer is over the carousel", () => {
+    vi.useFakeTimers();
+    const { root } = render([reel("a"), reel("b")]);
+    root.querySelector("video")!.dispatchEvent(new Event("error"));
+    m.redraw.sync();
     const carousel = root.querySelector<HTMLElement>("[data-videos]")!;
     carousel.dispatchEvent(new MouseEvent("mouseenter"));
     vi.advanceTimersByTime(AUTO_ADVANCE_MS * 2);
     m.redraw.sync();
     expect(shown(root)).toBe("a");
     carousel.dispatchEvent(new MouseEvent("mouseleave"));
-
-    vi.advanceTimersByTime(AUTO_ADVANCE_MS - 1000);
-    root.querySelectorAll<HTMLElement>(".getting-started-video-dot")[1].click();
+    vi.advanceTimersByTime(AUTO_ADVANCE_MS);
     m.redraw.sync();
     expect(shown(root)).toBe("b");
-    vi.advanceTimersByTime(AUTO_ADVANCE_MS - 1000);
-    m.redraw.sync();
-    expect(shown(root)).toBe("b");
-    vi.advanceTimersByTime(1000);
-    m.redraw.sync();
-    expect(shown(root)).toBe("c");
   });
 
-  it("holds while a reel plays", () => {
-    vi.useFakeTimers();
-    const { root } = render([reel("a"), reel("b")]);
-    root.querySelector("video")!.dispatchEvent(new Event("play"));
-    vi.advanceTimersByTime(AUTO_ADVANCE_MS * 2);
-    m.redraw.sync();
-    expect(shown(root)).toBe("a");
-  });
-
-  it("never flips with one reel", () => {
-    vi.useFakeTimers();
+  it("never moves on with one reel", () => {
     const { root } = render([reel("a")]);
-    vi.advanceTimersByTime(AUTO_ADVANCE_MS * 2);
+    root.querySelector("video")!.dispatchEvent(new Event("ended"));
     m.redraw.sync();
     expect(shown(root)).toBe("a");
   });

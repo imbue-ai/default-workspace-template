@@ -1,14 +1,17 @@
 /**
- * "See it in use", above Featured on the Showcase page: the vertical reels (``SHOWCASE_REELS``), people talking
- * about what they built, one at a time in a carousel on the brand's pale green. Each slide is the reel on
- * the left and, on the right, its title, its category tags, what they do with it, and "Add to my workspace", which adds
- * the app it shows, as the Featured pop-over's button does, when it is one Featured presents. It flips to the next slide by itself every few seconds, holding while
- * the pointer is over it, focus is inside it, or a reel plays, and never for someone who asked for less motion. Arrows on either side and dots under the panel move between slides, wrapping at the ends, as does a
- * sideways swipe; with one reel there is nothing to move between, so they are left out. In a narrow window the
- * panel stacks, the reel centred above its text, and the arrows give way to the dots and the swipe.
+ * The reels at the top of the Showcase page (``SHOWCASE_REELS``): people talking about what they built, one at a
+ * time in a carousel on the brand's pale green. Each slide is the reel on the left and, on the right, its title,
+ * its category tags, what they do with it, and "Add to my workspace", which adds the app it shows, as the
+ * pop-over's button does, when it is one the page presents.
  *
- * The reels play from the media bucket (``mediaUrl``); one not uploaded yet, or one that fails to load, shows a
- * quiet frame that says the video is coming instead.
+ * Each reel plays by itself as its slide comes up (muted, since a browser only lets a page start a video without a
+ * click when it is silent; the person can turn the sound on, and it stays on for the next reel) and the carousel
+ * moves to the next slide when it ends, wrapping round. A slide whose reel is not uploaded yet shows a quiet
+ * placeholder and moves on after a few seconds instead, unless the pointer is over the carousel or focus is in it.
+ * Someone who asked for less motion gets no autoplay: they press play, and the carousel still moves on when the
+ * reel ends. Arrows on either side, dots under the panel and a sideways swipe move between slides too; with one
+ * reel there is nothing to move between, so they are left out. In a narrow window the panel stacks, the reel
+ * centred above its text, and the arrows give way to the dots and the swipe.
  */
 
 import m from "mithril";
@@ -27,7 +30,7 @@ export function stepSlide(index: number, direction: -1 | 1, count: number): numb
 export const REEL_PLACEHOLDER_LABEL = "Video coming soon";
 
 const ARROW_GLYPH_SIZE = 20;
-/** How long a slide stays before the carousel flips to the next, in milliseconds. */
+/** How long a slide whose reel is missing stays before the carousel moves on, in milliseconds. */
 export const AUTO_ADVANCE_MS = 7000;
 // How often the carousel checks whether a slide's time is up.
 const AUTO_ADVANCE_TICK_MS = 250;
@@ -57,31 +60,33 @@ function prefersReducedMotion(): boolean {
 
 export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
   let index = 0;
-  // The timed flip: how long the current slide has been showing, and what holds it still. A slide holds while the
-  // pointer is over the panel or focus is inside it, while its reel plays, and while the page is hidden; any move
-  // the person makes starts the slide's time again.
+  // A slide moves on when its reel ends; a slide with no playable reel moves on after AUTO_ADVANCE_MS instead,
+  // held while the pointer is over the carousel, focus is in it, or the page is hidden.
   let elapsedMs = 0;
   let isHovered = false;
   let isFocused = false;
-  let isPlaying = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   let slideCount = 0;
+  let currentReelSrc = "";
+  // Reels start muted, so the browser lets them play by themselves; the person's choice carries to the next reel.
+  let isMuted = true;
 
   function show(next: number): void {
     index = next;
     elapsedMs = 0;
-    isPlaying = false;
   }
 
-  function isHeld(): boolean {
-    return isHovered || isFocused || isPlaying || document.hidden;
+  function next(): void {
+    if (slideCount < 2) return;
+    show(stepSlide(index, 1, slideCount));
   }
 
   function tick(): void {
-    if (slideCount < 2 || isHeld()) return;
+    if (slideCount < 2 || !brokenReels.has(currentReelSrc)) return;
+    if (isHovered || isFocused || document.hidden) return;
     elapsedMs += AUTO_ADVANCE_TICK_MS;
     if (elapsedMs < AUTO_ADVANCE_MS) return;
-    show(stepSlide(index, 1, slideCount));
+    next();
     m.redraw();
   }
   // Where a touch on the panel began, so a sideways swipe can move between slides on a phone.
@@ -143,22 +148,26 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
             poster: mediaUrl(reel.poster),
             controls: true,
             playsinline: true,
-            preload: "metadata",
+            autoplay: !prefersReducedMotion(),
+            muted: isMuted,
+            preload: "auto",
             "aria-label": reel.title,
+            oncreate: (created: m.VnodeDOM) => {
+              // Muted has to be set on the element itself for a browser to let it start without a click.
+              const video = created.dom as HTMLVideoElement;
+              video.muted = isMuted;
+              if (!prefersReducedMotion()) void video.play?.()?.catch(() => undefined);
+            },
             onerror: () => {
               brokenReels.add(src);
-            },
-            // A playing reel holds its slide; when it pauses or ends, the slide's time starts again.
-            onplay: () => {
-              isPlaying = true;
-            },
-            onpause: () => {
-              isPlaying = false;
               elapsedMs = 0;
             },
+            onvolumechange: (event: Event) => {
+              isMuted = (event.currentTarget as HTMLVideoElement).muted;
+            },
+            // When the reel ends, the carousel moves to the next one.
             onended: () => {
-              isPlaying = false;
-              elapsedMs = 0;
+              next();
             },
           }),
     );
@@ -166,7 +175,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
 
   return {
     oncreate() {
-      if (!prefersReducedMotion()) timer = setInterval(tick, AUTO_ADVANCE_TICK_MS);
+      timer = setInterval(tick, AUTO_ADVANCE_TICK_MS);
     },
     onremove() {
       if (timer !== null) clearInterval(timer);
@@ -179,6 +188,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
       if (slides.length === 0) return null;
       index = Math.min(index, slides.length - 1);
       const reel = slides[index];
+      currentReelSrc = mediaUrl(reel.video);
       // The button adds the slide's app, so it shows only for one Featured presents and that is published.
       const linked = reelApp(reel, apps);
       const app = linked !== null && isPublished(linked) ? linked : null;

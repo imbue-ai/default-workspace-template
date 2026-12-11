@@ -3,20 +3,21 @@
 The Getting Started app, shown to people as "Showcase" (its `display_name`; the app's name and code keep
 `getting-started`): the ways into the workspace, on one page a window of the desktop
 frames at the app's own origin (`docs/system/blueprint/launcher-and-getting-started/`).
-Top to bottom: a heading ("What will you make?") with its lead line; "See it in use", a carousel
-of vertical reels (with sound) that flips to the next slide on its own every few seconds (holding
-while the pointer is over it, focus is inside it or a reel plays, and never with reduced motion),
-each slide showing its title, category tags, text and "Add to my workspace" for its app; and "Featured", a row of
-category filters ("Everything (n)" then Productivity, Fun, Organization, Wellness, Creativity,
-Finance, Collaboration and Work) over a grid of pale green cards (the card still with a play
-button, which plays the app's silent demo while the pointer is over the card; a serif title; its
-tags; and a one-line description of 80 characters at most), with a "See more" link under it to
+Top to bottom: a heading ("What will you make?") with its lead line; a carousel of vertical reels
+(`VideoShowcase`, no heading of its own) where each reel plays by itself as its slide comes up
+(muted until the person turns the sound on, which then carries to the next reel) and the carousel
+moves to the next slide when it ends, each slide showing its title, category tags, text and "Add to
+my workspace" for its app; then a row of category filters ("Everything (n)" then Productivity,
+Fun, Organization, Wellness, Creativity, Finance, Collaboration and Work) over a grid of pale green
+cards (the card's still, a serif title, its tags, and a one-line description of 80 characters at
+most; no heading, and no video on the card), with a "See more" link under it to
 https://imbue.com/inspirations. Any card pops the app's details over the page (`TemplatePopover`,
-on the shared modal: the demo, then the screenshots with their captions and a strip of thumbnails,
-on the left; the title, tags, the longer description, a bullet list, "Connects to", what it needs,
-and "Add to my workspace" (`/use-template <repository>`) as a split button whose menu offers "View
-the repository" on the right). It closes by its X, Escape or the backdrop. "Create a new
-workspace" is deliberately not offered: it costs the person one of their two workspaces.
+on the shared modal: the demo, playing by itself as it opens, then the screenshots with their
+captions and a strip of thumbnails, on the left; the title, tags, the longer description, a bullet
+list, "Connects to", what it needs, an inline "View the repository" link, and at the very bottom
+"Add to my workspace" (`/use-template <repository>`) on the right). It closes by its X, Escape or
+the backdrop. Someone who asked for less motion gets no autoplay. "Create a new workspace" is
+deliberately not offered: it costs the person one of their two workspaces.
 
 The apps, reels and their text come from Nick's showcase package (`showcase-assets`, its
 `manifest.json`), used as approved, and live in `frontend/src/views/showcaseApps.ts`; only the tags

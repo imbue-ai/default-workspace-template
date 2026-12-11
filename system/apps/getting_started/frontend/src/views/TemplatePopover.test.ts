@@ -102,53 +102,43 @@ describe("the app pop-over", () => {
     expect(root.querySelectorAll(".getting-started-media-thumb")).toHaveLength(2);
   });
 
-  it("plays the demo while the pointer is over the picture panel", () => {
+  it("plays the demo by itself as it opens, muted and looping, with no hover needed", () => {
     const { root } = render(showcaseAppRecord("relay"));
-    const panel = root.querySelector<HTMLElement>(".getting-started-popover > .getting-started-card-frame")!;
-    panel.dispatchEvent(new MouseEvent("mouseenter"));
-    m.redraw.sync();
-    expect(panel.querySelector("video")!.getAttribute("src")).toBe(`${MEDIA}/video.mp4`);
-    panel.dispatchEvent(new MouseEvent("mouseleave"));
-    m.redraw.sync();
-    expect(panel.querySelector("video")).toBeNull();
+    const video = root.querySelector<HTMLVideoElement>(
+      ".getting-started-popover > .getting-started-card-frame video",
+    )!;
+    expect(video.getAttribute("src")).toBe(`${MEDIA}/video.mp4`);
+    expect(video.muted).toBe(true);
+    expect(video.loop).toBe(true);
   });
 
-  it("Add to my workspace adopts the template, and its chevron's menu only opens the repository", () => {
-    const opened: string[] = [];
-    const originalOpen = window.open;
-    window.open = ((url?: string | URL) => {
-      opened.push(String(url));
-      return null;
-    }) as typeof window.open;
-    try {
-      const { root, started } = render(showcaseAppRecord("relay"));
-      const adopt = root.querySelector<HTMLElement>(".new-tab-template-adopt")!;
-      expect(adopt.textContent).toBe(ADD_TO_WORKSPACE_LABEL);
-      adopt.click();
-      expect(started).toEqual(["/use-template https://github.com/someone/relay"]);
+  it("ends on Add to my workspace, which adopts the template, with no dropdown and no rule above it", () => {
+    const { root, started } = render(showcaseAppRecord("relay"));
+    const adopt = root.querySelector<HTMLElement>(".new-tab-template-adopt")!;
+    expect(adopt.textContent).toBe(ADD_TO_WORKSPACE_LABEL);
+    adopt.click();
+    expect(started).toEqual(["/use-template https://github.com/someone/relay"]);
+    expect(root.querySelector("[aria-haspopup]")).toBeNull();
+    expect(adopt.parentElement!.className).not.toContain("border-t");
+    // The main action is the last thing in the text column.
+    const column = adopt.closest(".flex-\\[2\\]")!;
+    expect(column.lastElementChild!.contains(adopt)).toBe(true);
+  });
 
-      const toggle = root.querySelector<HTMLElement>(".getting-started-split-toggle")!;
-      toggle.click();
-      m.redraw.sync();
-      expect(toggle.getAttribute("aria-expanded")).toBe("true");
-      // Making a new workspace costs one of the person's two, so it is not offered.
-      expect(
-        Array.from(document.querySelectorAll("[data-menu-row]")).map((row) => row.getAttribute("data-menu-row")),
-      ).toEqual(["view-repository"]);
-      document.querySelector<HTMLElement>('[data-menu-row="view-repository"]')!.click();
-      m.redraw.sync();
-      expect(opened).toEqual(["https://github.com/someone/relay"]);
-      expect(started).toHaveLength(1);
-    } finally {
-      window.open = originalOpen;
-    }
+  it("links the repository inline, with its icon, in a new tab", () => {
+    const { root } = render(showcaseAppRecord("relay", { connectsTo: ["Gmail"] }));
+    const link = root.querySelector<HTMLAnchorElement>(".getting-started-repository-link")!;
+    expect(link.textContent).toBe("View the repository");
+    expect(link.getAttribute("href")).toBe("https://github.com/someone/relay");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.querySelector("svg")).not.toBeNull();
   });
 
   it("an app not published yet says so and offers nothing to take on", () => {
     const { root, started } = render(showcaseAppRecord("invoice-app", { repositoryUrl: "" }));
     expect(root.querySelector(".getting-started-coming-soon")!.textContent).toBe(NOT_PUBLISHED_NOTE);
     expect(root.querySelector(".new-tab-template-adopt")).toBeNull();
-    expect(root.querySelector(".getting-started-split-toggle")).toBeNull();
+    expect(root.querySelector(".getting-started-repository-link")).toBeNull();
     expect(started).toEqual([]);
   });
 

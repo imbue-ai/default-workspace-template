@@ -16,8 +16,7 @@ function render(apps: readonly ShowcaseApp[]): { root: HTMLElement; picked: stri
   const root = mountView(() =>
     m(ShowcaseSection, {
       sectionKey: "featured",
-      title: "Featured",
-      caption: "Hand-picked favorites.",
+      label: "Apps to start from",
       apps,
       onPick: (app) => picked.push(app.slug),
       seeMore: { label: "See more", url: "https://imbue.com/inspirations" },
@@ -27,7 +26,7 @@ function render(apps: readonly ShowcaseApp[]): { root: HTMLElement; picked: stri
 }
 
 describe("the Featured grid", () => {
-  it("draws each app with its demo, title, tags and one-line description, and no maker, in order", () => {
+  it("draws each app with its still, title, tags and one-line description, and no maker, in order", () => {
     const { root } = render([
       showcaseAppRecord("relay", {
         title: "Relay",
@@ -51,51 +50,16 @@ describe("the Featured grid", () => {
     expect(cards[0].textContent).toContain("A unified inbox.");
   });
 
-  it("shows the demo's placeholder until it is uploaded", () => {
+  it("shows the card's still with no video, play button or hover playback, and a placeholder until it is uploaded", () => {
     const { root } = render([showcaseAppRecord("relay")]);
-    root.querySelector("img")!.dispatchEvent(new Event("error"));
-    m.redraw.sync();
-    expect(root.querySelector("[data-media-missing]")!.textContent).toBe("Demo coming soon");
-  });
-
-  it("shows the still with a play button, plays the muted looping demo on hover, and stops when the pointer leaves", () => {
-    const { root } = render([showcaseAppRecord("relay")]);
-    const card = root.querySelector<HTMLElement>('[data-app="relay"]')!;
-    expect(card.querySelector(".getting-started-play")).not.toBeNull();
-    expect(card.querySelector("video")).toBeNull();
-
-    card.dispatchEvent(new MouseEvent("mouseenter"));
-    m.redraw.sync();
-    const video = card.querySelector<HTMLVideoElement>("video")!;
-    expect(video.getAttribute("src")).toBe("https://onboarding-media.imbueminds.com/showcase/apps/relay/video.mp4");
-    expect(video.muted).toBe(true);
-    expect(video.loop).toBe(true);
-    expect(card.querySelector(".getting-started-play")).toBeNull();
-
-    card.dispatchEvent(new MouseEvent("mouseleave"));
-    m.redraw.sync();
-    expect(card.querySelector("video")).toBeNull();
-    expect(card.querySelector(".getting-started-play")).not.toBeNull();
-  });
-
-  it("shows no play button for an app with no demo", () => {
-    const { root } = render([showcaseAppRecord("relay", { video: null })]);
     const card = root.querySelector<HTMLElement>('[data-app="relay"]')!;
     expect(card.querySelector(".getting-started-play")).toBeNull();
     card.dispatchEvent(new MouseEvent("mouseenter"));
     m.redraw.sync();
     expect(card.querySelector("video")).toBeNull();
-  });
-
-  it("keeps the still when the demo is not uploaded", () => {
-    const { root } = render([showcaseAppRecord("relay")]);
-    const card = root.querySelector<HTMLElement>('[data-app="relay"]')!;
-    card.dispatchEvent(new MouseEvent("mouseenter"));
+    card.querySelector("img")!.dispatchEvent(new Event("error"));
     m.redraw.sync();
-    card.querySelector("video")!.dispatchEvent(new Event("error"));
-    m.redraw.sync();
-    expect(card.querySelector("video")).toBeNull();
-    expect(card.querySelector("img")).not.toBeNull();
+    expect(card.querySelector("[data-media-missing]")!.textContent).toBe("Image coming soon");
   });
 
   it("reports the picked app, and links See more in a new tab", () => {
@@ -152,5 +116,14 @@ describe("the category filters", () => {
     root.querySelector<HTMLElement>('[data-filter="everything"]')!.click();
     m.redraw.sync();
     expect(shown(root)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("the grid's heading", () => {
+  it("is none: the filters lead, and the section is named for assistive tech", () => {
+    const { root } = render([showcaseAppRecord("relay")]);
+    expect(root.querySelector("h2")).toBeNull();
+    expect(root.textContent).not.toContain("Hand-picked");
+    expect(root.querySelector("[data-showcase]")!.getAttribute("aria-label")).toBe("Apps to start from");
   });
 });
