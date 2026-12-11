@@ -789,6 +789,27 @@ def test_relaunch_keeps_the_old_workers_branch_and_sends_the_new_worker_the_new_
     assert "done flag" not in message
 
 
+def test_a_worker_replaced_before_the_app_is_scaffolded_still_waits_for_start(
+    repo: Path,
+) -> None:
+    """A launch that failed is relaunched before ``start`` has run: the new worker has no app to take yet, so
+    it is told nothing until ``start`` scaffolds one, and a contract cannot be given to it another way."""
+    runner = _BuildRunner(repo)
+    _launched(repo, runner)
+
+    assert app_build.relaunch(_APP, repo, contract=_contract(repo), runner=runner) == 2
+    assert _record(repo).generation == 1
+    assert app_build.relaunch(_APP, repo, runner=runner) == 0
+
+    record = _record(repo)
+    assert (record.generation, record.scaffold_commit) == (2, None)
+    code = app_build.start(_APP, _contract(repo), [], repo, runner=runner)
+    assert code == 0
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+    (message,) = runner.messages()
+    assert f"git merge --ff-only {_record(repo).scaffold_commit}" in message
+
+
 def test_a_wait_whose_worker_was_replaced_ends_at_once_with_nothing_to_act_on(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

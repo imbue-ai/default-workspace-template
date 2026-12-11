@@ -949,6 +949,12 @@ def relaunch(
     """Replace the app's worker with a new one, which is given the old one's branch as a reference."""
     if contract is not None and not contract.is_file():
         return _refuse(f"the contract {contract} does not exist; write it first.")
+    is_scaffolded = (repo_root / _app_paths(app_name)[0]).is_dir()
+    if contract is not None and not is_scaffolded:
+        return _refuse(
+            f"{app_name} is not scaffolded yet, so there is no app for a new worker "
+            "to build: its contract goes to `start`."
+        )
     record = read_record(app_name, repo_root)
     if record is None:
         if contract is None:
@@ -985,7 +991,7 @@ def relaunch(
         )
     if contract is not None:
         write_whole(repo_root / contract_path(app_name), contract.read_text())
-    if (repo_root / contract_path(app_name)).is_file():
+    if is_scaffolded and (repo_root / contract_path(app_name)).is_file():
         # The new worker is created from this checkout as it stands, which holds the scaffolded app.
         _, head = _git_output(runner, ["rev-parse", "HEAD"], repo_root)
         record = record._replace(scaffold_commit=head)
@@ -1137,9 +1143,7 @@ def go_real(
     record = read_record(app_name, repo_root)
     if record is None:
         return _refuse(f"no build of {app_name!r} is under way.")
-    if not (
-        record.is_taken_over or _is_worker_finished(app_name, repo_root, record)
-    ):
+    if not (record.is_taken_over or _is_worker_finished(app_name, repo_root, record)):
         return _refuse(
             f"the worker building {app_name} has not reported `done` since it was last "
             "sent something; go real on that report (or `take-over` a worker that "
