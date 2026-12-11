@@ -40,6 +40,9 @@ dependencies = [
     # `uv run --no-sync routines ...` from the repo root, so its console script must
     # survive a sync of the root closure too.
     "routines",
+    # The nightly check-up's routine and the Caretaker's chat run `uv run --no-sync caretaker ...`
+    # from the repo root, so its console script must survive a sync of the root closure too.
+    "caretaker",
     # Agents run `uv run --no-sync disk-headroom` from the repo root where they would run df,
     # so its console script must survive a sync of the root closure too.
     "disk-headroom",
@@ -218,6 +221,7 @@ ai-integration = { workspace = true }
 workspace-profile = { workspace = true }
 latchkey-access = { workspace = true }
 routines = { workspace = true }
+caretaker = { workspace = true }
 disk-headroom = { workspace = true }
 workspace-backup-setup = { workspace = true }
 workspace-backups = { workspace = true }

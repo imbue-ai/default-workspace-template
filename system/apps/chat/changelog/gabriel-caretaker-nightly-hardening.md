@@ -1,0 +1,1 @@
+`GET /api/agents` says whether each agent is archived (`is_archived`): it carries a non-empty `archived_at` label, as a chat's agent a handoff retired or a worker its lead or the user stopped on purpose does.

@@ -215,6 +215,14 @@ what this workspace records about an app its agent built or installed, which
   `SERVICE_CONVENTIONS` are the fixed lists. Exclude matching is `pathspec`
   gitignore syntax; a failing git command raises `ScopeComputationError` rather
   than reporting an empty diff.
+- `app_manifest.hardening`: which creations a harden pass has covered
+  ("Hardening markers" below). `HardenedMarker` is the marker file's content;
+  `marker_path`, `read_marker`, `write_marker` and `mark_hardened` keep it;
+  `list_hardenable_creations` names every creation a pass could cover;
+  `compute_hardening` gives one creation's `CreationHardening` (its
+  `HardeningState`, the diff base a pass would take, its unsaved paths);
+  `compute_hardening_status` groups the ones owed a pass with
+  `group_by_overlap` and orders them with `order_passes`.
 - `app_manifest.selection` and `app_manifest.workspace_graph`: the test
   selection behind `app-manifest select-tests` (below). `workspace_graph` reads
   what the workspace declares about its packages: the uv workspace members and
@@ -440,6 +448,61 @@ plain `python3` from every supervisord program line, so it stays stdlib-only
 and copies the manifest's fields without applying the rules above. The rules
 are applied by `validate-manifest` (which the build-app scaffold runs on the
 manifest it writes) and by every reader of the registry.
+
+## Hardening markers
+
+A harden pass that merges records what it covered in a marker per creation,
+`data/.state/hardening/<kind>/<folder>.json`, named after the creation's own
+folder: `app/<package>.json`, `service/<package>.json` or `skill/<name>.json`
+(an app that carries skills has the one marker, the app's). It holds the
+commit the creation was hardened at, when, and by which operation. It lives
+under `data/`, so git never sees it and backups carry it. A creation whose
+folder is renamed loses its marker unless the marker is moved with it, and one
+deleted leaves a marker nothing reads.
+
+    app-manifest mark-hardened <type>:<name>... --operation crystallize|update|heal [--commit REV] [--repo-root DIR]
+
+writes the marker of each creation at `REV` (default `HEAD`, the merge of the
+pass that just landed). A shared script or reference keeps none and is skipped.
+A creation that is no longer there is reported, after every other marker is
+written.
+
+    app-manifest harden-status [--format text|json] [--repo-root DIR]
+
+prints the passes the workspace still owes, oldest unhardened change first.
+
+- **What is covered.** The apps the workspace built (a record whose origin is
+  `local`), the installed apps it has modified outside their regenerable
+  files, the services and skills it created, and whatever the template came
+  with whose footprint the workspace has changed. A skill an app carries is
+  part of that app; a skill listed in `.agents/third-party-skills.toml` is left
+  as it came; shared scripts and references are not covered.
+- **A creation's state.** `UNMARKED` with no marker, or one naming a commit the
+  repository does not hold.
+  Otherwise `CHANGED` when its footprint has unsaved work, or a commit on the
+  checked-out line after the marker's that an update did not make, and
+  `HARDENED` when it has neither.
+- **What an update made.** The merge of the upstream template (`update-self:`),
+  the commits after it up to the one that records the new version (`version
+  history: updated to`), and a rollback of the apply. A merge among those
+  commits brought in the workspace's own work, so it still counts. An update
+  that recorded no version hides only its merge.
+- **The diff base** a pass would take: the marker's commit for a changed
+  creation, the template commit the workspace is on for an unmarked built-in,
+  and the commit before the creation's first one otherwise. A pass's own is
+  the commit all of its creations' bases descend from.
+- **Passes.** Creations whose own files and references share a path are one
+  pass. A change to a shared configuration file is not a change to the creation
+  whose block it holds.
+- **Passes from before markers.** `backfill_markers`, which the Caretaker's
+  check runs once in each workspace, marks an unmarked creation at the newest
+  merge of a harden branch that changed it, when a closed pass ticket under
+  `data/.tickets/` or a done report under `data/.tasks/harden/` names it, and
+  otherwise at the newest such merge that added test files under its folder.
+  It is marked `CLEANUP:` for removal once such workspaces no longer matter.
+
+The command fails when the checked-out history has no `Initial workspace
+commit`, since nothing then says which creations the template came with.
 
 ## Selecting tests
 

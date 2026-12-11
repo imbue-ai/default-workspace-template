@@ -131,11 +131,13 @@ observe`, its own supervised service) writes, and serves:
   view of background agents too); the older `/api/agents/<id>/...` spellings of
   the per-chat routes are gone. Beside each agent's chat and busy verdict it
   says what the agent is (`kind`: `chat`, `worker`, `room` or `primary`), its
-  `title`, whether it is the main chat's (`is_main_chat`), and `last_engaged_at`,
+  `title`, whether it carries a non-empty `archived_at` label (`is_archived`: a
+  chat's agent a handoff retired, or a worker stopped on purpose), whether it is
+  the main chat's (`is_main_chat`), and `last_engaged_at`,
   the epoch seconds of the latest engagement with its chat or of its process
   starting: the clock the chat's memory priority ages on, kept for workers too.
   The workspace memory command (`system/services/oom_priority/bin/workspace_memory.py`)
-  reads its agents from `?tracked=true`.
+  and the Caretaker's check read their agents from `?tracked=true`.
 - `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent, named by
   its id, with `mngr start --restart --no-resume` (each harness resumes its own session),
   refusing the services agent and a chat that is converging. Its optional body

@@ -50,11 +50,11 @@ window keeps showing the old page until it is refreshed. The live change loop
   `manage-desktop` skill.
 - **Removing an app or service**: for a service, follow "Removing a service"
   in `.agents/shared/references/service-processes.md`; for an app, follow
-  `references/removing-an-app.md`, which also drops its
-  registration and its package. Teardown stops at the code and the process.
+  `references/removing-an-app.md`. Teardown stops at the code and the process.
   **Leave the data (`data/.apps/<name>/`) in place**: removing an app or
   service is not license to delete the user's records. Delete the data
   directory only if the user explicitly asks, and confirm before you do.
+- **Renaming an app's or service's folder**: `references/renaming-a-folder.md`.
 - **An app still framed as a mock** (`MOCK_FRAME status --app <name>`, from
   `.agents/shared/references/apps/mock-frame.md`, prints `framed`): its window
   is the frame's, so wherever a step below says `--refresh` or `--open`, end
