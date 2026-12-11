@@ -234,7 +234,7 @@ commit. Then, between turns and never while you are answering the user:
   APP_BUILD go-real --app <name> --marker "<text on the real app's page>"
   ```
 
-  One call merges the worker's build, removes the sketch's script, restarts
+  One call merges the worker's build, removes the sketch's scripts, restarts
   the app, checks that its page loads cleanly on the real routes, and puts
   the real app in the sketch's place. Do not check the app yourself first.
   When the call fails, or the report names an estimate you have not asked the
