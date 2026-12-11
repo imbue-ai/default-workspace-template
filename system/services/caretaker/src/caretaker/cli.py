@@ -211,7 +211,7 @@ def read_listed_agents(repo_root: Path) -> tuple[AgentFacts, ...] | None:
     try:
         return tuple(read_agents(resolve_chat_app_url(repo_root)))
     except OwnerUnreadableError as e:
-        logger.warning("Could not read who is at work, so every ticket's holder counts as busy: {}", e)
+        logger.warning("Could not read the chat app's agent listing: {}", e)
         return None
 
 
