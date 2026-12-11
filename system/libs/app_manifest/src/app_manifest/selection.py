@@ -136,8 +136,8 @@ _FRONTEND_MARKERS_EXPRESSION: Final[str] = "browser or frontend"
 # A run of only some of a coverage-measured suite's tests would fail its coverage floor, which
 # only the whole suite can reach.
 _NO_COVERAGE_FLAG: Final[str] = "--no-cov"
-# Every printed command runs its tool from the venv as it is, so running the gate never
-# relocks or syncs the workspace.
+# Every ``uv run`` the gate prints runs its tool from the venv as it is, so running the gate
+# never relocks the workspace or syncs its root environment.
 _UV_RUN: Final[tuple[str, ...]] = ("uv", "run", "--no-sync")
 # The one sync the gate prints: a user package's own venv, filled from its own lock (which
 # ``--locked`` refuses to rewrite) before the package's first command, since a worker's
