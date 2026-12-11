@@ -5,7 +5,7 @@ argument. The tick's Python start costs most of a second of CPU under gVisor; on
 all off, with no run in flight and the day's housekeeping done, it would do nothing. This script exits
 ``NOTHING_TO_DO_EXIT_CODE`` only when it is sure of that; any other exit, a crash included, runs the tick.
 
-It reads only the standard library, so it starts in a few tens of milliseconds and keeps working while the
+It imports only the standard library, so it starts in a few tens of milliseconds and keeps working while the
 workspace's venv is being rebuilt. It mirrors what the tick reads (``routines.paths``, and ``Runner.tick`` in
 ``routines.runner``):
 
