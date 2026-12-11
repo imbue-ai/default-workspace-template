@@ -104,9 +104,9 @@ export function isSameBox(a: Box | null, b: Box | null): boolean {
 
 /** Where the middle of each control at the right end of the Imbue Studio chrome's title bar is, in pixels from that
  *  end, as the chrome lays the bar out on a Mac (apps/minds ``views/shell/Titlebar.ts``) in a workspace of the user's
- *  own (it has Share); a workspace's permissions are under Settings. Only for a chrome that does not say where its
- *  controls are (``minds:locate-chrome-anchor`` came with contract v21). The workspace switcher has no such place: it
- *  follows the account's name, whose width the workspace cannot know. */
+ *  own (it has Share); a workspace's permissions are under Settings. Only until the chrome says where its controls
+ *  are (``minds:locate-chrome-anchor``, contract v21), and for a chrome that never does. The workspace switcher has no
+ *  such place: it follows the account's name, whose width the workspace cannot know. */
 const CHROME_CONTROL_INSETS: Partial<Record<ShellChromeAnchor, number>> = {
   share: 47,
   settings: 108,
