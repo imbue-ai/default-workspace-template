@@ -202,6 +202,20 @@ def test_an_update_that_never_starts_is_waited_for_only_the_dispatchers_grace_an
     assert [(problem.key, problem.fingerprint) for problem in night.problems] == [("update:schedule", "NOT_STARTED")]
 
 
+def test_an_update_that_missed_an_earlier_window_and_never_starts_tonight_is_one_problem(
+    staged_update: StagedUpdateWorkspace,
+) -> None:
+    now = time.time()
+    _observe(staged_update, now)
+    staged_update.write_state("schedule.json", _schedule_with_window_open(now, last_skip_reason="LEASE_HELD"))
+    clock = _clock()
+
+    night = wait_out_update(lambda: _read(staged_update, now), clock, None)
+
+    assert night.reading.standing is UpdateStanding.DUE
+    assert [(problem.key, problem.fingerprint) for problem in night.problems] == [("update:schedule", "NOT_STARTED")]
+
+
 def test_an_update_that_runs_past_the_longest_wait_is_reported_and_still_holds_passes() -> None:
     clock = _clock()
     readings = _readings(UpdateStanding.UNDER_WAY)

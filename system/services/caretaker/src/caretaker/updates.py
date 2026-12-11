@@ -288,7 +288,8 @@ def read_update(
 @pure
 def finish_wait(reading: UpdateReading, waited: timedelta, harden_until: datetime | None) -> UpdateNight:
     """The night's update once the check stopped waiting: an update still due never started, and one still
-    running ran longer than the check waits."""
+    running ran longer than the check waits. Either replaces what the read found under the same key, which tells
+    of an earlier window or of the run before it was overdue."""
     extra: tuple[Finding, ...] = ()
     version = _version_text(reading.target_ref)
     if reading.standing is UpdateStanding.DUE:
@@ -308,9 +309,10 @@ def finish_wait(reading: UpdateReading, waited: timedelta, harden_until: datetim
                 f"The update to {version} was still running after {int(waited.total_seconds() // 3600)} hours",
             ),
         )
+    replaced_keys = {problem.key for problem in extra}
     return UpdateNight(
         reading=reading,
-        problems=(*reading.problems, *extra),
+        problems=(*(problem for problem in reading.problems if problem.key not in replaced_keys), *extra),
         waited_seconds=waited.total_seconds(),
         harden_until=harden_until,
     )
