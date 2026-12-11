@@ -50,6 +50,8 @@ Skip records for chitchat, acknowledgements, trivial answers, a clarifying quest
 
 `tk ls` / `ready` / `blocked` list tickets (steps only with `--include-steps` / `--only-steps`), `tk show <id>` shows one, `tk start <id>` picks one up and assigns you, `tk close <id> [summary]` closes it; tickets may stay in progress across turns. Avoid `deps`, `links`, `types` and `priorities`.
 
+Before you file a ticket for a problem you found, look for an open one about it (`tk ls | grep -i <the file, test or app it names>`): when one exists, `tk add-note <id> "<what you saw>"` on it instead of filing another.
+
 # Important commands and conventions:
 
 - At the repo root, never run a bare `uv sync`; run `uv sync --all-packages`. A user-built app, service or lib under `system/` is its own uv project: change its dependencies with `uv add`, or `uv lock` then `uv sync`, in its own directory (`.agents/shared/references/running-python.md`).
