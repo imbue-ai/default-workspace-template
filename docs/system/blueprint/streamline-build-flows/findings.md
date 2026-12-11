@@ -356,6 +356,80 @@ that app behind a preview instead.
 - No run was made on main in the same workspace, so there is no before and
   after from one machine, and the dashboard has one run.
 
+### Where the time went after the worker's commit
+
+Read from the per-agent transcripts of the same runs (each tool call's
+duration, and the model's time before it). Seconds from the ask:
+
+| Ask | Sketch on screen | Backend committed | Worker's `done` | Real app on screen |
+|---|---|---|---|---|
+| Habit tracker, no reply | 96 | 149 | 180 | 265 |
+| Packing checklist, no reply | 130 | 185 | 229 | 362 |
+| Reading list, a field added at 150 | 118 | 130 (230 with the field) | 239 | 361 |
+| Tip calculator, "Looks good" at 141 | 109 | 109 (145 after its own check's fix) | 164 | 229 |
+| Sleep tracker, main screen changed at 204 | 163 | 194 | 302 | 479 |
+
+The worker's code was committed within about a minute of the sketch
+appearing. The real app then took another 2 to 5 minutes. The join alone, from
+the lead being woken to the swap, took 78 to 124 seconds and holds no backend
+work, against about 70 seconds for a lead building the whole app itself.
+
+The fastest run (habit tracker, 265 seconds) breaks down as:
+
+| Seconds | What |
+|---|---|
+| 36 | Before the worker's launch could start: guides and progress steps 10, the contract 8, the icon 9, scaffold and commit 8 |
+| 19 | Launching the worker |
+| 28 | The worker reading its guides, the scaffold and the SDK's source, and filling the app's venv |
+| 66 | Writing storage and routes, with one type-check fix |
+| 31 | The worker's own check and its report |
+| 8 | Before the lead's wait picked the report up |
+| 78 | The join: the page rewritten against the real routes 21, a private-copy check with a hand-written script 18, `go-real` 17, guide reads, the side checkout and recording the check 22 |
+
+Meanwhile the lead sat idle for 87 seconds between showing the sketch and the
+report arriving. Across the runs:
+
+- **The lead idled, then wired the page after `done`.** Early wiring was
+  allowed only once the user had accepted the sketch. With no reply the lead
+  waited 87 to 103 seconds, then spent 14 to 41 on the wiring.
+- **The page was written twice.** The sketch's script (7 to 12 KB) was
+  rewritten against the routes at the join: 20 to 35 seconds of generation,
+  and 60 in the sleep tracker run, where the sketch was redrawn first.
+- **Three checks ran in series.** The worker's on a private copy (15 to 30
+  seconds), the lead's on another private copy with a browser script written
+  each time (18 to 65, and the script broke in 4 of the 9 runs), and
+  `go-real`'s restart, which failed once on a marker a script draws.
+- **`go-real` held the lead for 17 to 29 seconds**, about 10 of them removing
+  the worker after the app's window was already open.
+- **The report.** Writing `done` took 9 to 23 seconds and the wait added 3 to
+  10.
+- **The worker started late and cold.** It could not launch until the
+  contract and the icon were written (18 to 25 seconds), launching took 16 to
+  19 (29 to 43 with another worker running), and it read for 23 to 40 before
+  its first line of code.
+
+So none of the gap was the cost of coordinating two agents as such. What that
+needs (a contract, one launch, one merge and one check) comes to well under a
+minute, against a minute or more of backend writing moved off the lead.
+
+### The join made mechanical
+
+What was changed in answer (MIND-967), in the order the list above gives:
+
+- The sketch's page is the real page. It calls the contract's routes, and a
+  sketch-only script answers them from made-up data, so nothing is rewired.
+- The contract states each route's status and the shape it answers, and the
+  worker builds it to the letter. In the first two live runs of this both
+  workers reported no departures; five of six had reported some before.
+- One command merges the worker's branch into the live checkout, deletes the
+  sketch's scripts, restarts the app and checks that its page loads with no
+  script error and no failed request, putting the sketch back when it does
+  not. The side checkout and the lead's own check are gone.
+- The worker is removed by a process left running behind that command, and a
+  report is handed over within a second of landing.
+- The worker is launched as soon as the app has a name, before the icon, the
+  scaffold and the contract, and reads its guides meanwhile.
+
 ## Caveats
 
 - **One harness.** Only Claude chats are identifiable. Other harnesses may
