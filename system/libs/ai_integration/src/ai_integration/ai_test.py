@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import select
 import signal
@@ -189,6 +190,33 @@ _PRINT_TIMEOUT_STUB_AGY = """
 import json, sys
 print(json.dumps({"status": "SUCCESS", "response": "half an ans", "finished_reason": "print_timeout"}))
 sys.exit(3)
+"""
+
+# Stands in for agy saving a conversation in its home: writes its store and brain folder,
+# then hangs when STUB_HANG is set, else names it in its result and exits STUB_EXIT.
+_STUB_AGY_SAVING_A_CONVERSATION = """
+import json, os, pathlib, signal, sys
+conversation_id = os.environ["STUB_CONVERSATION_ID"]
+data_dir = pathlib.Path(os.environ["HOME"], ".gemini", "antigravity-cli")
+store = data_dir / "conversations" / f"{conversation_id}.db"
+store.parent.mkdir(parents=True, exist_ok=True)
+if os.environ.get("STUB_STORE_IS_A_FOLDER"):
+    store.mkdir()
+    (store / "inside").write_text("steps")
+else:
+    store.write_text("steps")
+(data_dir / "brain" / conversation_id).mkdir(parents=True)
+if os.environ.get("STUB_HANG"):
+    signal.pause()
+exit_code = int(os.environ.get("STUB_EXIT", "0"))
+print(json.dumps({
+    "conversation_id": conversation_id,
+    "status": "ERROR" if exit_code == 1 else "SUCCESS",
+    "response": "ok",
+    "error": "quota exhausted" if exit_code == 1 else "",
+    "finished_reason": "print_timeout" if exit_code == 3 else None,
+}))
+sys.exit(exit_code)
 """
 
 _MARKING_STUB = """
@@ -1164,6 +1192,116 @@ def test_agy_refuses_an_empty_prompt(
         run_task(" \n", cwd=tmp_path, timeout_seconds=8.0)
 
     assert not marker.exists()
+
+
+_CALL_CONVERSATION_ID = "3f0c8a9e-5b1d-4c2a-9e7f-1a2b3c4d5e6f"
+_CHAT_CONVERSATION_ID = "c2729bb1-e041-4d39-933e-1e11d04b5926"
+
+
+def _agy_conversation_paths(account_dir: Path, conversation_id: str) -> list[Path]:
+    """The store and brain folder agy keeps for one conversation in its home ``account_dir``."""
+    data_dir = account_dir / ".gemini" / "antigravity-cli"
+    return [
+        data_dir / "conversations" / f"{conversation_id}.db",
+        data_dir / "brain" / conversation_id,
+    ]
+
+
+def _google_root_with_a_chat_conversation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> tuple[Path, Path]:
+    """A Google account whose agy saves the call's conversation, beside one a chat saved earlier; returns the account folder and that chat's store."""
+    write_stub_executable(stub_bin_dir, "agy", _STUB_AGY_SAVING_A_CONVERSATION)
+    monkeypatch.setenv("STUB_CONVERSATION_ID", _CALL_CONVERSATION_ID)
+    account_dir = _google_root(tmp_path, monkeypatch) / "g1"
+    chat_store = _agy_conversation_paths(account_dir, _CHAT_CONVERSATION_ID)[0]
+    chat_store.parent.mkdir(parents=True)
+    chat_store.write_text("a chat's steps")
+    return account_dir, chat_store
+
+
+@pytest.mark.parametrize("call", ["complete", "run_task"])
+def test_an_agy_call_deletes_the_conversation_it_saved_and_no_other(
+    call: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    account_dir, chat_store = _google_root_with_a_chat_conversation(
+        tmp_path, monkeypatch, stub_bin_dir
+    )
+
+    if call == "complete":
+        result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+    else:
+        result = run_task("Tidy the notes.", cwd=tmp_path, timeout_seconds=8.0)
+
+    assert result.text == "ok"
+    assert result.raw["conversation_id"] == _CALL_CONVERSATION_ID
+    call_paths = _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
+    assert [path for path in call_paths if path.exists()] == []
+    assert chat_store.read_text() == "a chat's steps"
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "raised"), [("1", ProviderCallError), ("3", ProviderTimeoutError)]
+)
+def test_an_agy_call_that_fails_deletes_the_conversation_it_saved(
+    exit_code: str,
+    raised: type[Exception],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+) -> None:
+    account_dir, chat_store = _google_root_with_a_chat_conversation(
+        tmp_path, monkeypatch, stub_bin_dir
+    )
+    monkeypatch.setenv("STUB_EXIT", exit_code)
+
+    with pytest.raises(raised):
+        complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    call_paths = _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
+    assert [path for path in call_paths if path.exists()] == []
+    assert chat_store.exists()
+
+
+def test_an_agy_call_that_times_out_deletes_no_conversation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    account_dir, chat_store = _google_root_with_a_chat_conversation(
+        tmp_path, monkeypatch, stub_bin_dir
+    )
+    monkeypatch.setenv("STUB_HANG", "1")
+
+    with (
+        caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"),
+        pytest.raises(ProviderTimeoutError, match="did not finish within 3s"),
+    ):
+        complete("hello", system="Answer briefly.", timeout_seconds=3.0)
+
+    assert all(
+        path.exists()
+        for path in _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
+    )
+    assert chat_store.exists()
+    assert "agy named no conversation" in caplog.text
+
+
+def test_an_agy_call_whose_conversation_cannot_be_deleted_still_answers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _google_root_with_a_chat_conversation(tmp_path, monkeypatch, stub_bin_dir)
+    monkeypatch.setenv("STUB_STORE_IS_A_FOLDER", "1")
+
+    with caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"):
+        result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert result.text == "ok"
+    assert "could not delete agy's conversation file" in caplog.text
 
 
 @pytest.mark.parametrize("system", ["", " \n"])

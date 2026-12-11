@@ -58,8 +58,13 @@ system-prompt option, so `system` (or `instructions`) leads the prompt.
   tokens, not dollars. A Workspace sign-in on a Google Cloud project's Pay As
   You Go is billed per token at Cloud API prices instead, which the library
   cannot tell apart.
-- agy keeps each run's conversation and logs under `.gemini/antigravity-cli/`
-  in the account folder, as chats on that account do.
+- agy has no option to skip saving a conversation, so after each call the
+  library deletes the one agy names in its result (its store under
+  `conversations/`, its presence lock and its `brain/` folder) from
+  `.gemini/antigravity-cli/` in the account folder, and nothing else: a call
+  that times out before agy names it leaves it there. agy's logs, and any
+  entry for the call in its conversation index (`conversation_summaries.db`),
+  stay.
 
 ## Opencode Go, OpenRouter, and keys added through the API key option
 
