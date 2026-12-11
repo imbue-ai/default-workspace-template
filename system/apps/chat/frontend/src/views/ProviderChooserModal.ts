@@ -1215,8 +1215,9 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         : isSuccess || error !== null
           ? "status"
           : settledScreen;
-      // The entry screen keeps a floor: the flow always returns there, and a panel that shrinks
-      // under the pointer on the way back reads as something having gone wrong.
+      // The lane rows keep a floor: the flow always returns there, and a panel that shrinks
+      // under the pointer on the way back reads as something having gone wrong. Add another
+      // AI's tiles have none, which would only pad them with white space.
       const bodyClass = css.panelBody(screen);
 
       return m(
