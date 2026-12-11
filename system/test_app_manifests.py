@@ -9,6 +9,7 @@ name.
 
 import ast
 import fnmatch
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -50,6 +51,8 @@ from workspace_profile.manifest import find_off_grammar_default_chords
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _APPS_DIR = _REPO_ROOT / "system" / "apps"
 _SUPERVISORD_CONF = _REPO_ROOT / "system" / "supervisord.conf"
+_MNGR_ASSETS_DIR = _REPO_ROOT / "system" / "vendor" / "mngr-assets"
+_FETCH_MNGR_ASSETS = _REPO_ROOT / "system" / "scripts" / "fetch_mngr_assets.sh"
 
 _MANIFEST_FLAG = re.compile(r"--manifest\s+(\S+)")
 
@@ -462,8 +465,35 @@ def test_a_tree_with_no_app_records_has_no_installed_app(tmp_path: Path) -> None
 )
 def test_every_convention_doc_the_scope_file_names_exists(convention_path: str) -> None:
     # The scope file points every review pass at these; a renamed doc would otherwise
-    # send them to nothing without a test noticing.
-    assert (_REPO_ROOT / convention_path).is_file(), convention_path
+    # send them to nothing without a test noticing. A doc that links into the mngr assets
+    # is there once they are fetched (an npm build or test, or the apply, fetches them), so
+    # what is checked is that the fetch brings it, not whether this checkout ran one.
+    path = _REPO_ROOT / convention_path
+    if path.is_symlink():
+        target = Path(os.path.normpath(path.parent / os.readlink(path)))
+        if target.is_relative_to(_MNGR_ASSETS_DIR):
+            asset = target.relative_to(_MNGR_ASSETS_DIR).as_posix()
+            fetched = _fetched_mngr_asset_paths()
+            assert any(
+                asset == fetched_path or asset.startswith(f"{fetched_path}/")
+                for fetched_path in fetched
+            ), (
+                f"{convention_path} links to {asset} in the mngr assets, which "
+                f"{_FETCH_MNGR_ASSETS.relative_to(_REPO_ROOT)} does not fetch"
+            )
+            return
+    assert path.is_file(), convention_path
+
+
+def _fetched_mngr_asset_paths() -> tuple[str, ...]:
+    """The mngr-relative paths ``fetch_mngr_assets.sh`` fetches into the assets dir."""
+    match = re.search(
+        r"^ASSET_PATHS=\(\n(.*?)^\)",
+        _FETCH_MNGR_ASSETS.read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, f"{_FETCH_MNGR_ASSETS} names no ASSET_PATHS"
+    return tuple(line.strip() for line in match.group(1).splitlines() if line.strip())
 
 
 @pytest.mark.parametrize(
@@ -501,7 +531,9 @@ def test_every_declared_wiring_program_has_a_supervisord_block() -> None:
             )
 
 
-def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(tmp_path: Path) -> None:
+def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(
+    tmp_path: Path,
+) -> None:
     wired = '[wiring]\nprograms = ["indexer-of-its-publisher"]\n'
     manifest_paths = {
         name: write_app_manifest(
@@ -851,9 +883,15 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     }
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
-    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
+    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {
+        "chat"
+    }
     # The onboarding checklist is the one built-in drawn as a small panel.
-    assert {name: manifest.window for name, manifest in by_name.items() if manifest.window != WindowSettings()} == {
+    assert {
+        name: manifest.window
+        for name, manifest in by_name.items()
+        if manifest.window != WindowSettings()
+    } == {
         "onboarding-checklist": WindowSettings(
             title_bar=TitleBarStyle.COMPACT,
             can_maximize=False,
