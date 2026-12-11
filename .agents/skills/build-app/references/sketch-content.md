@@ -30,9 +30,14 @@ load, with no restart.
 
 **The user's own data is never committed.** A `sample.json` you were handed
 holds their real records, and everything else under `assets/` is committed.
-Copy it to `assets/sketch-data/sample.json`: git ignores that directory, the
-sketch's script loads it from `/assets/sketch-data/sample.json`, and it is
-deleted when the app goes real.
+Copy it to `assets/sketch-data/sample.json`, which git ignores and which is
+deleted when the app goes real. The sketch's script imports it, never fetches
+it: the page's script does not wait for the sketch's script to finish a fetch,
+so its first calls would reach the app before the sketch answers them.
+
+```js
+import sample from "./sketch-data/sample.json" with { type: "json" };
+```
 
 **`page.js` is written once, as the real app's.** It gets and changes data
 only by calling the routes the contract names, with `fetch`, and reads only
@@ -75,7 +80,7 @@ JSON `body`. What it returns is answered with status 200, and
 
 - **Placeholder data covers the shapes the real app will show**, including an
   empty state and a busy or overflowing one. Render the `sample.json` if you
-  were handed one, from its copy under `assets/sketch-data/`.
+  were handed one, imported from its copy under `assets/sketch-data/`.
 - **Every kind of record the ask involves.** A kind with no real example in
   the sample is shown with a made-up one.
 - **Nothing real happens.** A handler changes only the data in the page:
