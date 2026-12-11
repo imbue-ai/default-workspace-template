@@ -227,6 +227,7 @@ When the user drops the idea, stop the build and discard its work:
 APP_BUILD stop --app <name>
 ```
 
+Your armed wait ends later with no report, which is not a failure to act on.
 Then offer to remove the sketch app, and remove it without asking when it is
 clear they do not want it: `MOCK_FRAME down --app <name>`, then remove the
 app as the `update-app` skill says.
