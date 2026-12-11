@@ -240,6 +240,7 @@ def _create_argv(runtime: Path, lead: str = "lead") -> list[str]:
         "agent_created=true",
         "--format",
         "jsonl",
+        "--exclude-unclean",
         "--label",
         f"lead_agent={lead}",
         "--label",
@@ -668,11 +669,13 @@ def test_emitted_mngr_argv_accepted_by_live_cli(
     # this test exists to replace) -- assert_mngr_argv_valid is what confronts
     # each argv with the live CLI.
     assert len(mngr_calls) == 1
-    # Vacuity guard for the argv details this launch depends on: the lead label
-    # and both copy commands have to be *in* what we validate, or the loop
-    # below would prove nothing about them.
+    # Vacuity guard for the argv details this launch depends on: the lead label,
+    # the flag that keeps uncommitted files out of the worker and both copy
+    # commands have to be *in* what we validate, or the loop below would prove
+    # nothing about them.
     flat = [word for argv in mngr_calls for word in argv]
     assert "lead_agent=agent-real0000000000000000000000000lead" in flat
+    assert "--exclude-unclean" in flat
     assert flat.count("--extra-provision-command") == 2
     for argv in mngr_calls:
         assert_mngr_argv_valid(argv)
@@ -857,9 +860,9 @@ def test_launch_refuses_dirty_worktree(
     """A dirty working tree aborts before any mngr call, with a commit-first
     message that names stashing as the wrong move.
 
-    The worker branches from committed HEAD, so uncommitted changes never reach
-    it; ``mngr create`` also refuses a dirty tree. Catching it here turns an
-    opaque ``mngr create`` failure into an actionable one.
+    The worker branches from committed HEAD and is given nothing uncommitted,
+    so a lead that meant it to build on such a change has to hear so before the
+    worker starts without it.
     """
     runtime, task, _ = _make_layout(tmp_path)
     runner = _RecordingRunner()

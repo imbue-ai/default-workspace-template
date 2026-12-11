@@ -894,11 +894,10 @@ def _worktree_is_clean(runner: Runner) -> bool:
     """Whether the current git working tree has no uncommitted changes.
 
     The worker is created from the lead's committed HEAD (``mngr create``
-    branches from the current commit and defaults to ``--ensure-clean``), so any
-    uncommitted change in the lead's tree is invisible to the worker *and* makes
-    the subsequent ``mngr create`` abort outright. We check up front, so a dirty
-    tree surfaces as an actionable message rather than an opaque
-    ``CalledProcessError``.
+    branches from the current commit, and ``launch`` passes it
+    ``--exclude-unclean``), so any uncommitted change in the lead's tree is
+    invisible to the worker. We check up front, so a lead that meant the worker
+    to build on that change learns it has to commit it first.
 
     Untracked files are judged by the repository's own ``.gitignore`` files
     only. ``git status`` also honours ``core.excludesFile`` (which
@@ -956,9 +955,8 @@ def launch(
     (see ``_sync_path_refusal``). So does a dirty working tree: the worker is
     created from a committed branch tip -- this checkout's HEAD by default, or
     whatever ``branch`` names -- so uncommitted changes never reach
-    it (and ``mngr create`` refuses a dirty tree anyway) -- launch stops with an
-    actionable "commit first" message rather than letting that surface as an
-    opaque ``mngr create`` failure. A failed ``mngr create`` returns 2 as well,
+    it, and launch stops with an actionable "commit first" message rather than
+    start a worker without them. A failed ``mngr create`` returns 2 as well,
     and so does one that reports no agent id: the task cannot be addressed to
     that worker, so it is not sent, and the worker is left behind with no task
     for the caller to destroy before launching again. Malformed task-file
@@ -1062,17 +1060,16 @@ def launch(
 
     # A dirty working tree is fatal: the worker is created from a committed
     # branch tip (this checkout's HEAD, or the one ``--branch`` names), so
-    # uncommitted changes never reach it, and ``mngr create`` refuses a dirty
-    # tree regardless. Catch it here with an actionable message. Commit -- never
-    # stash: stashed work silently drops out of multi-agent coordination and
-    # gets lost.
+    # uncommitted changes never reach it. Catch it here with an actionable
+    # message. Commit -- never stash: stashed work silently drops out of
+    # multi-agent coordination and gets lost.
     if not _worktree_is_clean(runner):
         print(
             f"create_worker: refusing to launch {name}: the working tree has "
             "uncommitted changes. The worker is created from a committed branch "
             "tip (this checkout's HEAD, or the branch `--branch` names), so "
-            "uncommitted changes never reach it (and `mngr create` refuses a "
-            "dirty tree). Commit your changes -- do NOT stash (stashed work "
+            "uncommitted changes never reach it. Commit your changes -- do NOT "
+            "stash (stashed work "
             "gets lost during multi-agent coordination) -- then relaunch. "
             "Files the user left unsaved are committed too, unchanged and in a "
             "commit of their own, which keeps them exactly as they are. Never "
@@ -1108,6 +1105,11 @@ def launch(
         # address it. mngr's progress output stays on stderr.
         "--format",
         "jsonl",
+        # The workspace's create default copies the source checkout's
+        # uncommitted files into a new worktree. The clean check above ran
+        # seconds ago, and a file this lead or another chat writes since then
+        # is not the worker's to receive: it starts from the committed tip.
+        "--exclude-unclean",
     ]
     if lead.lead_id is not None:
         # The same lead id the task file now names, as a label on the agent
