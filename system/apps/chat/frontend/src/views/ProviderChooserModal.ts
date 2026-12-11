@@ -9,7 +9,7 @@
  *
  * What each mode renders:
  *
- *   chooser    the lane rows
+ *   chooser    the lane rows, or as the first run's "Add another AI" the lanes as tiles (`laneTile.ts`)
  *   relay      "Finish in your browser": the desktop app opened the page and relays its callback
  *   menu       a lane's method, plus "Other ways to sign in" under it
  *   steps      one browser method, as the numbered 1-2 sequence
