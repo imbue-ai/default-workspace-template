@@ -163,6 +163,37 @@ describe.each([
   });
 });
 
+describe("a usage-limit card without a hand-cranked render", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says the limit has reset once its reset time passes", async () => {
+    // Only the clock is faked, so the redraw's animation frame and timeout still run.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 10, 15, 0));
+    const event: AssistantMessageEvent = {
+      ...authErrorEvent(),
+      text: "You've hit your 5-hour limit",
+      is_auth_error: false,
+      api_error_kind: USAGE_LIMIT_KIND,
+      limit_resets_at: new Date(2026, 11, 10, 19, 30).toISOString(),
+    };
+    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    const toolResults = new Map<string, ToolResultEvent>();
+    m.mount(document.getElementById("root") as HTMLElement, {
+      view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1", isStretchHead: false }),
+    });
+    expect(document.querySelector(".provider-error")?.textContent).toContain("It resets at ");
+
+    vi.setSystemTime(new Date(2026, 11, 10, 19, 31));
+    m.redraw();
+    await settle();
+
+    expect(document.querySelector(".provider-error")?.textContent).toContain("It has reset since.");
+  });
+});
+
 describe("the agent's header without a hand-cranked render", () => {
   afterEach(() => {
     setParticipantsForTesting(null, []);

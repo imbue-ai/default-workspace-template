@@ -33,11 +33,20 @@ interface FailureCopy {
   detail: string;
 }
 
+/** Whether the usage limit this failure names has lifted by `now`; false when the harness did not say when it would.
+ *  The card's wording turns on it, so the memo that holds the card has to carry it too. */
+export function hasLimitLifted(event: AssistantMessageEvent, now: Date): boolean {
+  if (!event.limit_resets_at) return false;
+  const reset = new Date(event.limit_resets_at).getTime();
+  return !Number.isNaN(reset) && reset <= now.getTime();
+}
+
 /** The reset time as the user's clock reads it: a time today, a date and time otherwise. */
-function describeReset(resetsAt: string, now: Date): string | null {
-  const reset = new Date(resetsAt);
+function describeReset(event: AssistantMessageEvent, now: Date): string | null {
+  if (!event.limit_resets_at) return null;
+  const reset = new Date(event.limit_resets_at);
   if (Number.isNaN(reset.getTime())) return null;
-  if (reset.getTime() <= now.getTime()) return "It has reset since.";
+  if (hasLimitLifted(event, now)) return "It has reset since.";
   const time = reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (reset.toDateString() === now.toDateString()) return `It resets at ${time}.`;
   const date = reset.toLocaleDateString([], { month: "short", day: "numeric" });
@@ -57,7 +66,7 @@ export function describeFailure(event: AssistantMessageEvent, provider: string |
   }
   switch (event.api_error_kind) {
     case USAGE_LIMIT_KIND: {
-      const reset = event.limit_resets_at ? describeReset(event.limit_resets_at, now) : null;
+      const reset = describeReset(event, now);
       return {
         title: provider ? `${provider} usage limit reached` : "Usage limit reached",
         detail: ["This account has used up its plan for now.", reset].filter(Boolean).join(" "),

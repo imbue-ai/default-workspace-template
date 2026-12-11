@@ -14,7 +14,7 @@ import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall 
 import { getEventDetailState, getEventDetailVersion, getEventsForChat, requestEventDetail } from "../models/Response";
 import { getChatById } from "../models/Chats";
 import { openSubagentView } from "../shell";
-import { accountOfChat, renderProviderErrorCard } from "./provider-error-card";
+import { accountOfChat, hasLimitLifted, renderProviderErrorCard } from "./provider-error-card";
 import {
   isResendingAfterSignIn,
   isSignedInSince,
@@ -168,17 +168,17 @@ function resolvedResultSignature(
 }
 
 /** The input outside the event that a failed turn's card renders from: whether the chat is known
- *  yet, which account it is bound to and that account's lane and name, and, once that account signed
- *  in again after an auth error, the message offered again and how its send went. The memo below has
- *  to carry it -- the chat list and the account list can land after the transcript, and an account
- *  can be renamed. */
+ *  yet, which account it is bound to and that account's lane and name, whether a usage limit has
+ *  lifted since, and, once that account signed in again after an auth error, the message offered again
+ *  and how its send went. The memo below has to carry it -- the chat list and the account list can
+ *  land after the transcript, an account can be renamed, and a limit's reset can pass. */
 function errorNoteSignature(event: AssistantMessageEvent, chatId: string): string {
   if (!event.is_auth_error && !event.is_api_error) return "";
   const chat = getChatById(chatId);
   if (chat === undefined) return "unknown";
   const account = accountOfChat(chatId);
   const bound = `bound:${chat.active_agent.account_id ?? ""}:${account?.lane ?? ""}:${account?.provider ?? ""}`;
-  if (!event.is_auth_error) return bound;
+  if (!event.is_auth_error) return `${bound}|${hasLimitLifted(event, new Date()) ? "lifted" : "-"}`;
   if (!isSignedInSince(event, chatId)) return bound;
   const prompts = messagesToSendAgain(getEventsForChat(chatId), event);
   const resending = isResendingAfterSignIn(chatId) ? "resending" : "-";
