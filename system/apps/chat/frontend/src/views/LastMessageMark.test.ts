@@ -120,7 +120,7 @@ describe("the last-message line under the latest message", () => {
     expect(lastMessageAtMs(CHAT_ID, events)).toBeNull();
   });
 
-  it("hides while the first-run welcome comes in, until its character has come to rest", () => {
+  it("hides while the first-run welcome comes in, until it is over", () => {
     const welcome = [reply("2026-10-27T11:59:00Z")];
     holdWelcome(CHAT_ID);
     expect(lastMessageAtMs(CHAT_ID, welcome)).toBeNull();
@@ -129,7 +129,7 @@ describe("the last-message line under the latest message", () => {
       CHAT_ID,
       welcome.map((event) => event.event_id),
     );
-    vi.advanceTimersByTime(welcomeCueAtMs(welcome.length, "release") - 1);
+    vi.advanceTimersByTime(welcomeCueAtMs(welcome.length, "end") - 1);
     expect(lastMessageAtMs(CHAT_ID, welcome)).toBeNull();
     vi.advanceTimersByTime(1);
     expect(lastMessageAtMs(CHAT_ID, welcome)).toBe(Date.parse("2026-10-27T11:59:00Z"));

@@ -74,7 +74,6 @@ describe("the welcome's timeline", () => {
       [7050, "move:slide:seat0"],
       [7650, "land"],
       [7810, "hand-over"],
-      [7900, "release"],
       [8010, "end"],
     ]);
   });
@@ -92,27 +91,25 @@ describe("the welcome's stage", () => {
     stage = stageAfter(stageAfter(stage, { kind: "show" }), { kind: "show" });
     expect(stage.shownCount).toBe(1);
     expect(stageAfter(stage, { kind: "hand-over" }).isHandedOver).toBe(true);
-    expect(stage.areSuggestionsReleased).toBe(false);
-    expect(stageAfter(stage, { kind: "release" }).areSuggestionsReleased).toBe(true);
     expect(stageAfter(stage, { kind: "end" })).toBe(stage);
   });
 });
 
 describe("playing the welcome", () => {
-  it("keeps the suggestions waiting from the moment it is held until the character has come to rest", () => {
+  it("keeps the suggestions waiting from the moment it is held until it is over, its character gone", () => {
     holdWelcome(CHAT);
     expect(isWelcomeComingIn(CHAT)).toBe(true);
     expect(welcomePhase(CHAT)).toBe("held");
     expect(welcomeStage(CHAT)).toBeNull();
 
     play();
-    playTo(cueAt("release") - 1);
+    playTo(cueAt("end") - 1);
     expect(isWelcomeComingIn(CHAT)).toBe(true);
-    playTo(cueAt("release"));
-    expect(isWelcomeComingIn(CHAT)).toBe(false);
+    expect(welcomeStage(CHAT)?.isHandedOver).toBe(true);
     expect(welcomePhase(CHAT)).toBe("playing");
 
     playTo(cueAt("end"));
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
     expect(welcomeStage(CHAT)).toBeNull();
     expect(welcomePhase(CHAT)).toBe("over");
   });

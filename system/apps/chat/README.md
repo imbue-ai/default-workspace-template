@@ -942,7 +942,8 @@ column wrapping inside its pill. A pill has a dashed outline in `--color-neutral
 the caption text size (`type-caption`), a light shadow and a solid fill, the raised surface
 (`--color-surface-raised`), and the recommended one (at most one, and the first) is green. A
 pressed pill shrinks a little, except under reduced motion. The pills rise into place over 200 ms
-(`--duration-slow`).
+(`--duration-slow`), inside the layer below, which clips them as they rise, so the rise never adds
+to the transcript's scroll.
 
 The pills of the strip above the composer float over the end of the transcript, directly above
 the footer, which holds the strip's line and nothing else of it: the footer's height and the
@@ -995,10 +996,10 @@ provider page, which covers the owner's chat and nobody else's (a viewer who is 
 preview and a visit to the chat's own address read the welcome meanwhile), and what it holds back
 goes at once, without a fade, as it starts to play. The chat's start suggestions wait behind the
 welcome (`isWelcomeComingIn`, which `chatStrips` reads): from the draw that finds the welcome chat
-with nobody having spoken in it until the character has come to rest, about eight seconds in, the
-line above the composer stays empty and nothing floats over the transcript, and no answered
-reply's line is drawn under the welcome, nor the one saying when its last message was; then the
-set rises in as any set does. The welcome is
+with nobody having spoken in it until the welcome is over and the character gone, about eight
+seconds in, the line above the composer stays empty and nothing floats over the transcript, and
+no answered reply's line is drawn under the welcome, nor the one saying when its last message
+was; then the set rises in as any set does. The welcome is
 marked played in the page's `localStorage` as it starts, so a reload in the middle of it, or any
 later visit, shows it as it ends, and so does another page of the browser that was still waiting
 to play it, which reads the mark on each draw until it plays; reduced motion skips it, and a

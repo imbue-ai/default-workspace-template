@@ -11,6 +11,7 @@ document.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -1170,6 +1171,70 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
         assert frame.evaluate("() => window.__welcomeStaged") is True, "the recorder sees a welcome that plays"
         assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
         page.screenshot(path=str(tmp_path / "2-welcome-played.png"))
+
+
+# Run in a chat page whose welcome is to play: from the frame its last message shows to 600ms after its character
+# has gone, records on every frame the top of the first message and of the character's box, against the page, and
+# the height of the layer the suggestions float in, into ``window.__welcomeEnd``.
+_RECORD_THE_WELCOMES_END_JS = """
+() => {
+  window.__welcomeEnd = null;
+  const frames = [];
+  let characterGoneAt = null;
+  const step = (now) => {
+    const messages = document.querySelectorAll('.message-assistant');
+    const last = messages[messages.length - 1];
+    if (frames.length > 0 || (last !== undefined && last.classList.contains('welcome-message--arriving'))) {
+      const character = document.querySelector('[data-welcome-character]');
+      frames.push({
+        first: messages[0].getBoundingClientRect().top,
+        character: character === null ? null : character.getBoundingClientRect().top,
+        layer: document.querySelector('.suggestion-layer').getBoundingClientRect().height,
+      });
+      if (character === null && characterGoneAt === null) characterGoneAt = now;
+      if (characterGoneAt !== null && now - characterGoneAt > 600) {
+        window.__welcomeEnd = frames;
+        return;
+      }
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcomes_character_goes_straight_back_and_is_gone_before_the_suggestions_come_in(
+    tmp_path: Path, page: Page
+) -> None:
+    """After the welcome's last message the character goes back to the face beside the first message without rising
+    past it, and the transcript holds still under it. The start suggestions come in only once it has gone; the
+    transcript, kept at its end, then makes room for them in one move up, never coming back down."""
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+        frame.evaluate(_RECORD_THE_WELCOMES_END_JS)
+
+        frame.wait_for_function("() => window.__welcomeEnd !== null", timeout=30000)
+        frames = frame.evaluate("() => window.__welcomeEnd")
+        with_character = [recorded for recorded in frames if recorded["character"] is not None]
+        firsts = [recorded["first"] for recorded in with_character]
+        assert max(firsts) - min(firsts) <= 0.5, (
+            f"the transcript moved under the character: {min(firsts)}..{max(firsts)}"
+        )
+        assert all(recorded["layer"] == 0 for recorded in with_character), (
+            "the suggestions came in under the character"
+        )
+        assert any(recorded["layer"] > 0 for recorded in frames), "the suggestions came in once the character had gone"
+        assert all(later["first"] <= earlier["first"] + 0.5 for earlier, later in itertools.pairwise(frames)), (
+            "the transcript came back down after making room for the suggestions"
+        )
+        # Against the first message, so that the character's own path is measured whatever the transcript does.
+        heights = [recorded["character"] - recorded["first"] for recorded in with_character]
+        assert heights[0] - heights[-1] > 100, "the recording starts with the character beside the last message"
+        assert min(heights) >= heights[-1] - 0.5, "the character rose past the face it went back to"
+        _assert_the_welcome_is_drawn_whole(_chat(page, main_chat_id))
 
 
 # Installed before the chat page's scripts run: once the welcome's character first shows, records whether a message
