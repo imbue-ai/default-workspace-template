@@ -1638,7 +1638,8 @@ def frame(
     call can boot it again on a fresh port without being told its page. An inner
     path without a leading ``/``, a ``repo_root`` that is a linked git worktree, an
     unreadable state file, or a previous wrapper that survives SIGKILL is refused
-    before anything changes, leaving a previous frame as it was.
+    before anything changes, leaving a previous frame as it was; so is an unchanged
+    frame left running whose row could not be registered again.
     """
     if not inner_path.startswith("/"):
         sys.stderr.write(
