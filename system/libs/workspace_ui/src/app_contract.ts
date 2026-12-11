@@ -118,7 +118,7 @@ export const SHELL_START_TOUR = "shell:start-tour";
 export const SHELL_CONTENT_HEIGHT = "shell:content-height";
 
 /** App to shell: show a one-button card with the page's words in one place (``ShellCoachCardPlace``): under a
- *  control of the Imbue Studio chrome, which is ringed while the card is up, or popping out of the agent's avatar,
+ *  control of the Imbue Studio chrome, which is ringed while the card is up, or said by the agent's avatar,
  *  whose window the shell brings forward. The shell shows it while its tour shows nothing, in place of a coach card
  *  that is up, and in place of the end of its tour (the last card, or the badge an early exit leaves); during any
  *  other tour card, or the tour's pause notice, the request is dropped. It also drops a text that is empty or
@@ -130,12 +130,77 @@ export const SHELL_SHOW_COACH_CARD = "shell:show-coach-card";
  *  that is greeted while it has said yes says so again. */
 export const SHELL_AGENT_WORKING = "shell:agent-working";
 
+/** Shell to app: ``{target}``, where the page's control marked ``data-tour-target="<target>"`` (one of
+ *  ``SHELL_TOUR_TARGETS``) is, so a tour card can point at it. ``connectToShell`` answers it for every page with
+ *  ``shell:tour-target``; a page that marks no such control answers with no box. */
+export const SHELL_LOCATE_TOUR_TARGET = "shell:locate-tour-target";
+
+/** App to shell: ``{target, box}``, the answer to ``shell:locate-tour-target``: the marked control's box in the page's
+ *  viewport, in CSS pixels (``{left, top, width, height}``), or null when the page shows none. */
+export const SHELL_TOUR_TARGET = "shell:tour-target";
+
+/** The attribute a page marks a control the shell's tour points at with, and the controls a tour card can name. */
+export const TOUR_TARGET_ATTRIBUTE = "data-tour-target";
+export const SHELL_TOUR_TARGETS = ["model-picker", "composer-plus"] as const;
+export type ShellTourTarget = (typeof SHELL_TOUR_TARGETS)[number];
+
+/** The attribute that marks a page's control as tour ``target``, to spread into the control's attributes. */
+export function tourTargetAttrs(target: ShellTourTarget): { readonly [TOUR_TARGET_ATTRIBUTE]: ShellTourTarget } {
+  return { [TOUR_TARGET_ATTRIBUTE]: target };
+}
+
+/** A box in a page's viewport, in CSS pixels, as ``shell:tour-target`` carries it. */
+export interface PageBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The box, in ``doc``'s viewport, of the first of its controls marked as tour ``target`` that is laid out, or null
+ *  when none is. A page can hold its controls in frames of its own origin (the chat's list frames each chat it
+ *  shows), so the frames it lays out are searched too, after its own controls; a frame of another origin is not
+ *  readable, and is passed over. */
+export function tourTargetBox(doc: Document, target: ShellTourTarget): PageBox | null {
+  for (const element of doc.querySelectorAll(`[${TOUR_TARGET_ATTRIBUTE}="${target}"]`)) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
+  }
+  for (const frame of doc.querySelectorAll("iframe")) {
+    const frameRect = frame.getBoundingClientRect();
+    const inner = frame.contentDocument;
+    if (frameRect.width === 0 || frameRect.height === 0 || inner === null) continue;
+    const box = tourTargetBox(inner, target);
+    if (box !== null) {
+      return {
+        left: frameRect.left + frame.clientLeft + box.left,
+        top: frameRect.top + frame.clientTop + box.top,
+        width: box.width,
+        height: box.height,
+      };
+    }
+  }
+  return null;
+}
+
+/** The box a ``shell:tour-target`` payload carries (or the embedder's ``minds:chrome-anchor-box``), or null when it
+ *  carries none or one that is not a box. */
+export function pageBoxOf(value: unknown): PageBox | null {
+  if (value === null || typeof value !== "object") return null;
+  const { left, top, width, height } = value as Record<string, unknown>;
+  const isFiniteNumber = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+  if (!isFiniteNumber(left) || !isFiniteNumber(top) || !isFiniteNumber(width) || !isFiniteNumber(height)) return null;
+  return width > 0 && height > 0 ? { left, top, width, height } : null;
+}
+
 /** The controls of the Imbue Studio chrome a coach card can sit under, as the embed contract names them
  *  (``minds:highlight-chrome``). */
 export const SHELL_CHROME_ANCHORS = ["workspace-switcher", "permissions", "settings", "share", "help"] as const;
 export type ShellChromeAnchor = (typeof SHELL_CHROME_ANCHORS)[number];
 
-/** What the shell draws that a coach card can pop out of: the agent's avatar. */
+/** What the shell draws that can say a coach card: the agent's avatar. */
 export const SHELL_COACH_CARD_TARGETS = ["avatar"] as const;
 export type ShellCoachCardTarget = (typeof SHELL_COACH_CARD_TARGETS)[number];
 
@@ -303,7 +368,7 @@ export interface ShellConnection {
   /** Ask the shell to draft ``text`` into a chat's composer, unsent (the chat on screen on a stock machine). */
   draftText(text: string): void;
   /** Ask the shell to show ``text`` as a one-button card at ``place``: under a control of the Imbue Studio chrome,
-   *  ringed while the card is up, or popping out of the agent's avatar. */
+   *  ringed while the card is up, or said by the agent's avatar. */
   showCoachCard(text: string, place: ShellCoachCardPlace): void;
   /** Say whether an agent is working in what this page shows. */
   agentWorking(isWorking: boolean): void;
@@ -587,6 +652,13 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
           takenHandOvers.add(id);
         }
         send(SHELL_FILES_ATTACHED, { id });
+        return;
+      }
+      case SHELL_LOCATE_TOUR_TARGET: {
+        const target = SHELL_TOUR_TARGETS.find((known) => known === message.target);
+        if (target !== undefined) {
+          send(SHELL_TOUR_TARGET, { target, box: tourTargetBox(boundWindow.document, target) });
+        }
         return;
       }
       default:

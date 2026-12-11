@@ -25,14 +25,18 @@ import {
   SHELL_AGENT_WORKING,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_START_TOUR,
+  SHELL_LOCATE_TOUR_TARGET,
+  SHELL_TOUR_TARGET,
   SHELL_CONTENT_HEIGHT,
   SHELL_KEYBINDINGS_CHANGED,
   SHELL_THEME,
   FRAME_FOCUS_REQUEST,
   ShellContractError,
+  TOUR_TARGET_ATTRIBUTE,
   coachCardPlaceOf,
   connectToShell,
   followShellTheme,
+  pageBoxOf,
 } from "./app_contract";
 import type { ShellConnection } from "./app_contract";
 
@@ -379,6 +383,69 @@ class StubResizeObserver {
     this.callback([], this as unknown as ResizeObserver);
   }
 }
+
+describe("a framed page's controls for the tour", () => {
+  /** A control of the page's marked as tour ``target``, laid out at ``box`` (one with no size is not laid out). */
+  function markedControl(target: string, box: { left: number; top: number; width: number; height: number }): void {
+    const element = document.createElement("button");
+    element.setAttribute(TOUR_TARGET_ATTRIBUTE, target);
+    element.getBoundingClientRect = () => box as DOMRect;
+    document.body.append(element);
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("answers where the first laid-out control marked as the target is, or with no box when none is", () => {
+    const parent = framed();
+    connection = connectToShell({});
+    markedControl("model-picker", { left: 0, top: 0, width: 0, height: 0 });
+    markedControl("model-picker", { left: 40, top: 500, width: 120, height: 24 });
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "model-picker" }, parent);
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "composer-plus" }, parent);
+    // A control the contract does not name goes unanswered, as does a question from anyone but the shell.
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "send-button" }, parent);
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "model-picker" }, window);
+    expect(sentAfterConnect(parent)).toEqual([
+      [{ type: SHELL_TOUR_TARGET, target: "model-picker", box: { left: 40, top: 500, width: 120, height: 24 } }, "*"],
+      [{ type: SHELL_TOUR_TARGET, target: "composer-plus", box: null }, "*"],
+    ]);
+  });
+
+  it("finds a control in a frame of the page's own origin, on the page's viewport, but none in a hidden frame", () => {
+    const parent = framed();
+    connection = connectToShell({});
+    // A frame held hidden, which marks the control too, and the frame shown, at (100, 50).
+    for (const isShown of [false, true]) {
+      const frame = document.createElement("iframe");
+      document.body.append(frame);
+      const frameBox = isShown
+        ? { left: 100, top: 50, width: 800, height: 600 }
+        : { left: 0, top: 0, width: 0, height: 0 };
+      frame.getBoundingClientRect = () => frameBox as DOMRect;
+      const inner = frame.contentDocument;
+      if (inner === null) throw new Error("the frame has no document");
+      const control = inner.createElement("button");
+      control.setAttribute(TOUR_TARGET_ATTRIBUTE, "composer-plus");
+      control.getBoundingClientRect = () => ({ left: 20, top: 500, width: 28, height: 28 }) as DOMRect;
+      inner.body.append(control);
+    }
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "composer-plus" }, parent);
+    expect(sentAfterConnect(parent)).toEqual([
+      [{ type: SHELL_TOUR_TARGET, target: "composer-plus", box: { left: 120, top: 550, width: 28, height: 28 } }, "*"],
+    ]);
+  });
+
+  it("reads a box from an answer only when it is one, with a size", () => {
+    expect(pageBoxOf({ left: 1, top: 2, width: 3, height: 4 })).toEqual({ left: 1, top: 2, width: 3, height: 4 });
+    expect(pageBoxOf(null)).toBeNull();
+    expect(pageBoxOf("a box")).toBeNull();
+    expect(pageBoxOf({ left: 1, top: 2, width: 3 })).toBeNull();
+    expect(pageBoxOf({ left: 1, top: 2, width: 3, height: Number.NaN })).toBeNull();
+    expect(pageBoxOf({ left: 1, top: 2, width: 0, height: 4 })).toBeNull();
+  });
+});
 
 describe("a framed page's content height", () => {
   beforeEach(() => {
