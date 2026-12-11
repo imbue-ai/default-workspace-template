@@ -13,6 +13,7 @@ from caretaker.agents import turn_standing_of
 from caretaker.testing import mngr_agent
 from caretaker.testing import recorded_mngr_argv
 from caretaker.testing import serve_chat_app
+from caretaker.testing import services_agent
 from caretaker.testing import stand_in_mngr
 from chat_background_tasks.markers import BackgroundTask
 from chat_background_tasks.markers import MARKER_ROOT_ENV
@@ -54,6 +55,7 @@ def test_without_the_chat_app_mngr_and_the_markers_say_who_is_at_work(
     environ = stand_in_mngr(
         tmp_path / "bin",
         [
+            services_agent(),
             mngr_agent("agent-trip", "trip", "RUNNING", {}),
             mngr_agent("agent-inbox", "inbox", "RUNNING_BACKGROUND", {}),
             mngr_agent("agent-foreign", "foreign", "RUNNING_UNKNOWN_AGENT_TYPE", {}),
@@ -86,6 +88,7 @@ def test_without_the_chat_app_mngr_and_the_markers_say_who_is_at_work(
     assert listing.chat_app_problem is not None
     assert listing.is_complete
     assert {agent.name: (agent.is_busy, agent.is_archived) for agent in listing.agents or ()} == {
+        "services": (True, False),
         "trip": (True, False),
         "inbox": (True, False),
         "foreign": (True, False),
@@ -103,12 +106,17 @@ def test_with_neither_the_chat_app_nor_mngr_nobody_is_known(tmp_path: Path, monk
     assert listing.agents is None
     assert listing.chat_app_problem is not None
 
+    # A listing without the workspace's services agent read another host dir: it says nothing of who is at work,
+    # though mngr exited 0.
+    elsewhere = stand_in_mngr(tmp_path / "elsewhere", [mngr_agent("agent-inbox", "inbox", "WAITING", {})], 0)
+    assert turn_standing_of("inbox", read_agent_listing(tmp_path, elsewhere)) == TurnStanding.UNKNOWN
+
 
 def test_a_listing_mngr_could_not_finish_says_nothing_of_the_agents_it_left_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(ENV_APPS_FILE, raising=False)
-    environ = stand_in_mngr(tmp_path / "bin", [mngr_agent("agent-inbox", "inbox", "WAITING", {})], 1)
+    environ = stand_in_mngr(tmp_path / "bin", [services_agent(), mngr_agent("agent-inbox", "inbox", "WAITING", {})], 1)
 
     listing = read_agent_listing(tmp_path, environ)
 

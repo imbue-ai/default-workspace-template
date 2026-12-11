@@ -52,6 +52,8 @@ _MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
     "jsonl",
 )
 _MNGR_LIST_TIMEOUT_SECONDS: Final[float] = 60.0
+# The label of the workspace's own services agent, which a listing of this workspace's agents always holds.
+_PRIMARY_LABEL: Final[str] = "is_primary"
 
 
 class TurnStanding(UpperCaseStrEnum):
@@ -140,7 +142,7 @@ def read_agent_listing(repo_root: Path, environ: Mapping[str, str]) -> AgentList
 def _read_from_mngr(repo_root: Path, environ: Mapping[str, str], chat_app_problem: str) -> AgentListing:
     """The agents mngr lists, with a warning when it cannot list them all. With ``--on-error continue`` it lists
     every agent it could and exits non-zero for the rest, so a non-zero exit leaves the listing incomplete, and
-    unknown when it listed none."""
+    unknown when it did not list the workspace's services agent."""
     try:
         completed = subprocess.run(
             _MNGR_LIST_ARGV,
@@ -155,15 +157,22 @@ def _read_from_mngr(repo_root: Path, environ: Mapping[str, str], chat_app_proble
     except (OSError, subprocess.TimeoutExpired) as e:
         logger.warning("mngr could not list the agents either: {}", e)
         return AgentListing(agents=None, is_complete=False, chat_app_problem=chat_app_problem)
-    chats_with_tasks = frozenset(live_tasks_by_chat(marker_root(environ, repo_root)))
-    agents = parse_mngr_listing(completed.stdout, chats_with_tasks)
-    if completed.returncode == 0:
-        return AgentListing(agents=agents, is_complete=True, chat_app_problem=chat_app_problem)
-    if not agents:
+    records = _parse_mngr_records(completed.stdout)
+    # A listing without the services agent read another host dir (an environment that did not restore the
+    # agent's variables), and would make every agent read as gone.
+    if not any(record.labels.get(_PRIMARY_LABEL) == "true" for record in records):
         logger.warning(
-            "mngr could not list the agents either: it exited {}: {}", completed.returncode, completed.stderr
+            "mngr could not list the agents either: it listed {} without this workspace's services agent and "
+            "exited {}: {}",
+            len(records),
+            completed.returncode,
+            completed.stderr,
         )
         return AgentListing(agents=None, is_complete=False, chat_app_problem=chat_app_problem)
+    chats_with_tasks = frozenset(live_tasks_by_chat(marker_root(environ, repo_root)))
+    agents = tuple(_listed_agent(record, chats_with_tasks) for record in records)
+    if completed.returncode == 0:
+        return AgentListing(agents=agents, is_complete=True, chat_app_problem=chat_app_problem)
     logger.warning(
         "mngr listed {} agents but exited {}, so any agent it left out is unknown: {}",
         len(agents),
@@ -173,26 +182,28 @@ def _read_from_mngr(repo_root: Path, environ: Mapping[str, str], chat_app_proble
     return AgentListing(agents=agents, is_complete=False, chat_app_problem=chat_app_problem)
 
 
-def parse_mngr_listing(stdout: str, chats_with_tasks: Set[str]) -> tuple[ListedAgent, ...]:
+def _parse_mngr_records(stdout: str) -> tuple[_MngrAgentRecord, ...]:
     """The agents in ``mngr list --format jsonl``'s output. A line that is not an agent is one of mngr's error
-    records, logged and skipped. ``chats_with_tasks`` names, as the markers' folders do, the chats with a live
-    background task."""
-    agents: list[ListedAgent] = []
+    records, logged and skipped."""
+    records: list[_MngrAgentRecord] = []
     for line in stdout.splitlines():
         if not line.strip():
             continue
         try:
-            record = _MngrAgentRecord.model_validate_json(line)
+            records.append(_MngrAgentRecord.model_validate_json(line))
         except ValidationError:
             logger.warning("mngr's listing held a line that is not an agent: {}", line)
-            continue
-        chat_id = record.labels.get("chat_id") or record.id
-        agents.append(
-            ListedAgent(
-                name=record.name,
-                state=record.state,
-                is_busy=record.state in _BUSY_STATES or safe_name(str(chat_id)) in chats_with_tasks,
-                is_archived=bool(record.labels.get("archived_at")),
-            )
-        )
-    return tuple(agents)
+    return tuple(records)
+
+
+@pure
+def _listed_agent(record: _MngrAgentRecord, chats_with_tasks: Set[str]) -> ListedAgent:
+    """``record`` as far as who is at work goes. ``chats_with_tasks`` names, as the markers' folders do, the chats
+    with a live background task."""
+    chat_id = record.labels.get("chat_id") or record.id
+    return ListedAgent(
+        name=record.name,
+        state=record.state,
+        is_busy=record.state in _BUSY_STATES or safe_name(str(chat_id)) in chats_with_tasks,
+        is_archived=bool(record.labels.get("archived_at")),
+    )

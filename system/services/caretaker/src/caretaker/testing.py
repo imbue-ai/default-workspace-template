@@ -123,6 +123,12 @@ def mngr_agent(agent_id: str, name: str, state: str, labels: dict[str, str]) -> 
     return {"id": agent_id, "name": name, "state": state, "labels": labels}
 
 
+def services_agent() -> dict[str, object]:
+    """The workspace's own services agent as ``mngr list --format jsonl`` prints it, which every listing of the
+    workspace's own host dir holds."""
+    return mngr_agent("agent-services", "services", "RUNNING", {"is_primary": "true"})
+
+
 def serve_chat_app(repo_root: Path, http_server: FakeHttpServer, agents: list[dict[str, object]]) -> None:
     """Register the chat app at ``http_server`` in the workspace's app registry, listing ``agents``."""
     registry = repo_root / "data" / ".state" / "apps.toml"

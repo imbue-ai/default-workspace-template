@@ -46,6 +46,7 @@ from caretaker.testing import TEST_NOW
 from caretaker.testing import make_finding
 from caretaker.testing import mngr_agent
 from caretaker.testing import serve_chat_app
+from caretaker.testing import services_agent
 from caretaker.testing import stand_in_mngr
 from caretaker.testing import write_ticket
 from caretaker.tickets import AgentStanding
@@ -540,7 +541,11 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
     # No chat app, but mngr answers.
     for key, value in stand_in_mngr(
         caretaker_workspace / "mngr",
-        [mngr_agent("agent-trip", "trip", "RUNNING", {}), mngr_agent("agent-unseen", "unseen", "UNKNOWN", {})],
+        [
+            services_agent(),
+            mngr_agent("agent-trip", "trip", "RUNNING", {}),
+            mngr_agent("agent-unseen", "unseen", "UNKNOWN", {}),
+        ],
         0,
     ).items():
         monkeypatch.setenv(key, value)
