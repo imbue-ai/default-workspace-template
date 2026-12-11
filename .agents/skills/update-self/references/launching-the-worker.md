@@ -85,10 +85,11 @@ reachable for bug reports. Look for it:
 mngr list --format "{name}	{state}" 2>/dev/null | grep -P "^update-self\t"
 ```
 
-A worker of that name in state `STOPPED` or `DONE` is destroyed:
+A worker of that name in state `STOPPED` or `DONE` is destroyed, through the
+launcher so that any worker it launched goes with it:
 
 ```bash
-mngr destroy update-self --force
+uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py destroy --name update-self
 ```
 
 One in any other state is still working. That is a genuine conflict with
@@ -99,7 +100,16 @@ force past it.
 
 Do this whether or not a worker was listed: destroying a worker leaves its
 `mngr/update-self` branch behind, and the launch cannot create the worker
-while a branch of that name exists. First ask whether `HEAD` already has it:
+while a branch of that name exists. Git will not delete or rename a branch a
+worker copy still has checked out, so first look for one:
+
+```bash
+git worktree list --porcelain | grep -x "branch refs/heads/mngr/update-self"
+```
+
+When it prints a line, clear that copy as `older-workspaces.md` ("A worker
+copy the destroy left behind") says before going on. Then ask whether `HEAD`
+already has the branch:
 
 ```bash
 git merge-base --is-ancestor refs/heads/mngr/update-self HEAD
