@@ -115,6 +115,7 @@ from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
 from imbue.chat.chat_seed import is_first_run_seed
 from imbue.chat.chat_seed import is_slash_command
+from imbue.chat.chat_seed import mark_command_ahead_of_seed
 from imbue.chat.chat_seed import mark_first_run_seed
 from imbue.chat.chat_seed import read_seed_events
 from imbue.chat.chat_seed import read_seed_first_message
@@ -137,10 +138,12 @@ from imbue.chat.compaction_status import write_compaction_request
 from imbue.chat.first_run import finish_provider_step
 from imbue.chat.first_run import is_provider_step_pending
 from imbue.chat.first_run import mark_provider_step_pending
+from imbue.chat.first_run_tree import FirstConversationState
+from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
-from imbue.chat.first_run_tree import next_first_run_tree_step
-from imbue.chat.first_run_tree import read_first_run_tree_step
-from imbue.chat.first_run_tree import write_first_run_tree_step
+from imbue.chat.first_run_tree import next_first_run_tree
+from imbue.chat.first_run_tree import read_first_run_tree
+from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.agent_file_poll import AgentFilePoller
@@ -1626,6 +1629,10 @@ class AgentManager:
     # The same poller over every tracked agent's ``compacting`` marker (for the harnesses whose
     # tracker declares one): re-derives the agent's activity when the marker appears or goes.
     _compacting_marker_poller: AgentFilePoller
+    # The same poller over the ``active`` marker of every tracked agent whose tracker asks for it
+    # (``is_active_marker_polled``): re-derives the agent's activity when a turn starts or ends
+    # with nothing else to say so.
+    _active_marker_poller: AgentFilePoller
     # Per agent, the compaction this chat asked for and has not seen finish: when it asked
     # (monotonic) and why. Counts as COMPACTING for at most ``PENDING_COMPACTION_TIMEOUT_SECONDS``.
     _compaction_pending_by_agent: dict[str, tuple[float, CompactionCause]]
@@ -1902,8 +1909,13 @@ class AgentManager:
         )
         manager._compacting_marker_poller = AgentFilePoller.build(
             list_paths=manager._list_compacting_marker_paths,
-            on_file_changed=manager._on_compacting_marker_changed,
+            on_file_changed=manager._on_activity_marker_changed,
             thread_name="compacting-marker-poll",
+        )
+        manager._active_marker_poller = AgentFilePoller.build(
+            list_paths=manager._list_polled_active_marker_paths,
+            on_file_changed=manager._on_activity_marker_changed,
+            thread_name="active-marker-poll",
         )
         manager._compaction_pending_by_agent = {}
         manager._compaction_cause_by_agent = {}
@@ -2031,6 +2043,7 @@ class AgentManager:
         self._accounts_index_poller.start()
         self._model_state_poller.start()
         self._compacting_marker_poller.start()
+        self._active_marker_poller.start()
         if not self._is_secondary:
             self._autocompactor.start()
         self._start_session_sweep()
@@ -2053,6 +2066,7 @@ class AgentManager:
         self._accounts_index_poller.stop()
         self._model_state_poller.stop()
         self._compacting_marker_poller.stop()
+        self._active_marker_poller.stop()
 
         self._session_sweep_stop.set()
         if self._session_sweep_thread is not None:
@@ -2111,12 +2125,12 @@ class AgentManager:
             self._is_agent_list_known = True
 
     def _broadcast_chats_updated(self) -> None:
-        """Push every chat's snapshot, which is the main chat, and whether a first conversation is still following
-        its tree, to every WebSocket client (and the snapshots to the listener the composition root installed, which
-        tells the shell's tray); and wake the main chat if the list now shows it stopped."""
+        """Push the chat list (``chats_updated_message``) to every WebSocket client (and the snapshots to the listener
+        the composition root installed, which tells the shell's tray); and wake the main chat if the list now shows it
+        stopped."""
         snapshots = self.get_chat_snapshots()
         self._broadcaster.broadcast_chats_updated(
-            snapshots, self.get_main_chat_id(), self.is_first_conversation_pending()
+            snapshots, self.get_main_chat_id(), self.get_first_conversation_state()
         )
         if self._chats_updated_listener is not None:
             self._chats_updated_listener(snapshots)
@@ -3985,12 +3999,14 @@ class AgentManager:
         a send the harness refused or could not take yet (its daemon still starting, as it may be right after
         the launch) leaves the conversation for the next send rather than losing it. A slash command is
         delivered as typed and leaves the seed pending, since a block ahead of it would turn the command into
-        prose. So is a message that is not someone's own words (``is_spoken_turn``: a request's verdict, a
-        background command's report), which would otherwise carry the conversation in place of the next thing
-        the user says. So is a room's send: a room has no agent to need the context, and its page shows the seeded
-        conversation as the chat's earlier segments already. One send carries the seed at a time: a send that
-        overlaps a carrying one (the route serializes nothing, and two clients can post at once) goes as typed,
-        and the seed stays pending for the next send if the carrying one was refused."""
+        prose (once it has gone through, a first-run chat's conversation is carried later without the instruction
+        to start onboarding: ``mark_command_ahead_of_seed``). So is a message that is not someone's own words
+        (``is_spoken_turn``: a request's verdict, a background command's report), which would otherwise carry the
+        conversation in place of the next thing the user says. So is a room's send: a room has no agent to need the
+        context, and its page shows the seeded conversation as the chat's earlier segments already. One send
+        carries the seed at a time: a send that overlaps a carrying one (the route serializes nothing, and two
+        clients can post at once) goes as typed, and the seed stays pending for the next send if the carrying one
+        was refused."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             is_seed_carried = (
@@ -4003,6 +4019,7 @@ class AgentManager:
             )
             if is_seed_carried:
                 self._seed_carries_in_flight.add(chat_id)
+            is_command_ahead_of_seed = record is not None and record.is_seed_pending and is_slash_command(message)
         text = seed_context_message(self._chat_files_root / chat_id, message) if is_seed_carried else message
         is_delivered = False
         try:
@@ -4011,6 +4028,8 @@ class AgentManager:
         finally:
             if is_seed_carried:
                 self._end_seed_carry(chat_id, is_delivered=is_delivered)
+            if is_command_ahead_of_seed and is_delivered:
+                mark_command_ahead_of_seed(self._chat_files_root / chat_id)
         return outcome
 
     def _end_seed_carry(self, chat_id: ChatId, is_delivered: bool) -> None:
@@ -5058,7 +5077,7 @@ class AgentManager:
                 mark_provider_step_pending(self._chat_files_root)
                 chat_dir = self._chat_files_root / provisional.chat_id
                 mark_first_run_seed(chat_dir)
-                write_first_run_tree_step(chat_dir, FirstRunTreeStep.START)
+                write_first_run_tree(chat_dir, FirstRunTreeStep.START, is_tour_asked=False)
                 self._suggestions.write(provisional.chat_id, first_run_start_suggestions(provisional.chat_id, turns))
         self._publish_seeded_chat(provisional)
         if is_first_run:
@@ -5233,49 +5252,57 @@ class AgentManager:
         """Where the chat's first conversation stands in its tree (``first_run_tree.py``); None for any chat but
         the one a first-run workspace opened on."""
         with self._lock:
-            return self._first_run_tree_step_locked(chat_id)
+            tree = self._first_run_tree_locked(chat_id)
+        return None if tree is None else tree.step
 
     def advance_first_run_tree(self, chat_id: ChatId, message: str) -> None:
         """Move a first-run chat's tree on by a message the chat took from its user, given as the user's own
         words; any other chat has no tree to move. A slash command is a word to the harness rather than a turn of
         the conversation, and moves nothing. A message that ends the tree is pushed to every page at once, with
-        the chat list (``is_first_conversation_pending``)."""
+        the chat list (``get_first_conversation_state``)."""
         if is_slash_command(message):
             return
         with self._lock:
-            step = self._first_run_tree_step_locked(chat_id)
-            if step is None:
+            tree = self._first_run_tree_locked(chat_id)
+            if tree is None:
                 return
-            next_step = next_first_run_tree_step(step, message)
-            if next_step is step:
+            next_tree = next_first_run_tree(tree, message)
+            if next_tree.step is tree.step:
                 return
-            write_first_run_tree_step(self._chat_files_root / chat_id, next_step)
-        if next_step is FirstRunTreeStep.DONE:
+            write_first_run_tree(
+                self._chat_files_root / chat_id, next_tree.step, is_tour_asked=next_tree.is_tour_asked
+            )
+        if next_tree.step is FirstRunTreeStep.DONE:
             self._broadcast_chats_updated()
 
-    def is_first_conversation_pending(self) -> bool:
-        """Whether the workspace's first conversation is still following its tree: a chat this app lists is a
-        first-run chat whose step is not ``done`` (``first_run_tree.py``). Every chat-list push carries it, and the
-        chat root passes it to the shell, which holds its show-around tour meanwhile. A first-run chat that is gone
-        holds nothing, whatever its record still says."""
+    def get_first_conversation_state(self) -> FirstConversationState:
+        """Whether the workspace's first conversation is still following its tree, and whether it ended on the pick
+        that asks to see what Studio can do: what the trees of the first-run chats this app lists say
+        (``first_run_tree.py``). The shell shows nothing of its own while the conversation is pending, and runs its
+        show-around tour with the reply to that pick. A first-run chat that is gone says nothing, whatever its record
+        still says."""
         with self._lock:
-            in_progress_ids = [
-                chat_id
-                for chat_id, record in self._chat_record_by_id.items()
-                if record.is_seeded and self._first_run_tree_step_locked(chat_id) not in (None, FirstRunTreeStep.DONE)
-            ]
-            if not in_progress_ids:
-                return False
+            tree_by_chat_id: dict[ChatId, FirstRunTree] = {}
+            for chat_id, record in self._chat_record_by_id.items():
+                tree = self._first_run_tree_locked(chat_id) if record.is_seeded else None
+                if tree is not None and (tree.step is not FirstRunTreeStep.DONE or tree.is_tour_asked):
+                    tree_by_chat_id[chat_id] = tree
+            if not tree_by_chat_id:
+                return FirstConversationState(is_pending=False, is_tour_asked=False)
             listed_ids = set(self._provisional_chats)
             listed_ids.update(chat.chat_id for _agent, chat in self._listed_chats_locked())
-            return any(chat_id in listed_ids for chat_id in in_progress_ids)
+            listed_trees = [tree for chat_id, tree in tree_by_chat_id.items() if chat_id in listed_ids]
+        return FirstConversationState(
+            is_pending=any(tree.step is not FirstRunTreeStep.DONE for tree in listed_trees),
+            is_tour_asked=any(tree.is_tour_asked for tree in listed_trees),
+        )
 
-    def _first_run_tree_step_locked(self, chat_id: ChatId) -> FirstRunTreeStep | None:
+    def _first_run_tree_locked(self, chat_id: ChatId) -> FirstRunTree | None:
         chat_dir = self._chat_files_root / chat_id
         if not is_first_run_seed(chat_dir):
             return None
         record = self._chat_record_by_id.get(chat_id)
-        return read_first_run_tree_step(chat_dir, is_awaiting_first_agent=record is not None and record.is_seed_only)
+        return read_first_run_tree(chat_dir, is_awaiting_first_agent=record is not None and record.is_seed_only)
 
     def get_fast_mode_state(self, chat_id: ChatId) -> ChatFastModeState:
         """The chat's fast mode (``chat_fast_mode.py``): what it chose, else the workspace's default for a new chat."""
@@ -6591,17 +6618,22 @@ class AgentManager:
             self._chat_stream_ender(str(chat.chat_id))
 
     def _is_active_marker_present(self, agent_id: str, tracker: HarnessActivityTracker | None) -> bool:
-        """Whether the agent's turn-in-flight marker is on disk; a filesystem stat, so call it outside the lock.
+        """Whether the agent's turn-in-flight marker is on disk and names a turn its tracker still reads as
+        running; a file read that then takes the lock, so call it outside the lock.
 
-        The tracker declares which file that is; a harness that keeps no marker (codex -- its daemon
-        is the turn authority), or an agent with no tracker, reads False and the lifecycle state
-        stands alone.
+        The tracker declares which file that is; an agent with no tracker reads False and the lifecycle
+        state stands alone.
         """
-        active_marker_filename = tracker.active_marker_filename if tracker is not None else None
-        return (
-            active_marker_filename is not None
-            and (self._get_agent_state_dir(agent_id) / active_marker_filename).exists()
-        )
+        if tracker is None:
+            return False
+        try:
+            marked_turn_id = (self._get_agent_state_dir(agent_id) / tracker.active_marker_filename).read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            return False
+        with self._lock:
+            return tracker.is_marked_turn_open(marked_turn_id.strip())
 
     def _get_agent_state_dir(self, agent_id: str) -> Path:
         """Return the per-agent state directory under the local mngr host dir.
@@ -6635,8 +6667,8 @@ class AgentManager:
             # the next call once the real harness is known.
             harness = agent_state.harness if agent_state is not None else DEFAULT_HARNESS
             # Every harness -- codex included -- builds its transcript-derived tracker here, from
-            # the agent's harness. codex's dot is its tracker's turn latch; its ledger (inside
-            # the session below) owns only the queue + message-lifecycle chips.
+            # the agent's harness. codex's dot is its tracker's turn latch and mngr's ``active``
+            # marker; its ledger (inside the session below) owns only the queue + message-lifecycle chips.
             tracker = self._activity_tracker_by_agent.get(agent_id)
             if tracker is None or type(tracker) is not get_harness_spec(harness).tracker_class:
                 self._activity_tracker_by_agent[agent_id] = build_tracker(harness)
@@ -7123,18 +7155,28 @@ class AgentManager:
         return self._oom_prioritizer.last_engaged_at(chat_id)
 
     def _list_compacting_marker_paths(self) -> dict[str, Path]:
+        return self._list_tracker_marker_paths(lambda tracker: tracker.compacting_marker_filename)
+
+    def _list_polled_active_marker_paths(self) -> dict[str, Path]:
+        return self._list_tracker_marker_paths(
+            lambda tracker: tracker.active_marker_filename if tracker.is_active_marker_polled else None
+        )
+
+    def _list_tracker_marker_paths(
+        self, filename_of: Callable[[HarnessActivityTracker], str | None]
+    ) -> dict[str, Path]:
+        """Each tracked agent's marker that ``filename_of`` names for its tracker, skipping the trackers it names none for."""
         with self._lock:
             filename_by_agent = {
-                agent_id: tracker.compacting_marker_filename
-                for agent_id, tracker in self._activity_tracker_by_agent.items()
-                if tracker.compacting_marker_filename is not None
+                agent_id: filename_of(tracker) for agent_id, tracker in self._activity_tracker_by_agent.items()
             }
         return {
             agent_id: self._get_agent_state_dir(agent_id) / filename
             for agent_id, filename in filename_by_agent.items()
+            if filename is not None
         }
 
-    def _on_compacting_marker_changed(self, agent_id: str) -> None:
+    def _on_activity_marker_changed(self, agent_id: str) -> None:
         self._recompute_activity_state(agent_id, broadcast_on_change=True)
 
     # Agent-level: compaction status (``compaction_status.py``).
@@ -7480,8 +7522,8 @@ class AgentManager:
         Quietly does nothing when the agent is not being tracked for activity
         (e.g. a remote agent) or is no longer in ``_agents``.
         """
-        # Resolve the tracker first: it names the marker to stat, and the stat
-        # must stay outside the lock (it is a filesystem call, not shared state).
+        # Resolve the tracker first: it names the markers to read, and the reads
+        # must stay outside the lock (they are filesystem calls, not shared state).
         with self._lock:
             tracker = self._activity_tracker_by_agent.get(agent_id)
             recompute_agent_state = self._agents.get(agent_id)

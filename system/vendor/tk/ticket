@@ -255,6 +255,38 @@ _extract_title() {
     awk '/^# / { print substr($0, 3); exit }' "$file"
 }
 
+# Refused rather than skipped: a skipped filter silently widens a listing, and
+# a caller acting on the result acts on tickets it never asked for.
+_reject_unknown_arg() {
+    local arg="$1" usage="$2"
+    echo "Error: unknown argument '$arg'" >&2
+    echo "Usage: $(basename "$0") $usage" >&2
+}
+
+# Steps are private to the chat that created them: its progress view draws
+# every step its agent's output names, so changing another chat's step shows
+# it in the wrong chat and corrupts the other chat's record. The agent's name
+# also matches because steps made before chat-id scoping carry it.
+_require_own_step() {
+    local file="$1"
+    [[ "$(yaml_field "$file" "step" || true)" == "true" ]] || return 0
+    local creator
+    creator=$(yaml_field "$file" "agent" || true)
+    [[ -n "$creator" && -n "$(tk_creator)" ]] || return 0
+    if [[ "$creator" == "${MINDS_CHAT_ID:-}" || "$creator" == "${MNGR_AGENT_NAME:-}" ]]; then
+        return 0
+    fi
+    echo "Error: step $(basename "$file" .md) belongs to '$creator'; only the chat that created a step can change it." >&2
+    echo "Create your own with: $(basename "$0") create --step \"<title>\"" >&2
+    return 1
+}
+
+_set_status() {
+    local file="$1" status="$2"
+    update_yaml_field "$file" "status" "$status"
+    echo "Updated $(basename "$file" .md) -> $status"
+}
+
 cmd_create() {
     ensure_dir
 
@@ -390,6 +422,10 @@ cmd_status() {
         echo "Valid statuses: $VALID_STATUSES" >&2
         return 1
     fi
+    if [[ $# -gt 2 ]]; then
+        echo "Error: '$(basename "$0") status' takes one ticket id and one status, but got $# arguments" >&2
+        return 1
+    fi
 
     local id="$1"
     local status="$2"
@@ -398,9 +434,9 @@ cmd_status() {
 
     local file
     file=$(ticket_path "$id") || return 1
+    _require_own_step "$file" || return 1
 
-    update_yaml_field "$file" "status" "$status"
-    echo "Updated $(basename "$file" .md) -> $status"
+    _set_status "$file" "$status"
 }
 
 cmd_start() {
@@ -408,9 +444,14 @@ cmd_start() {
         echo "Usage: $(basename "$0") start <id>" >&2
         return 1
     fi
+    if [[ $# -gt 1 ]]; then
+        echo "Error: '$(basename "$0") start' takes one ticket id, but got $# arguments" >&2
+        return 1
+    fi
     local id="$1"
     local file
     file=$(ticket_path "$id") || return 1
+    _require_own_step "$file" || return 1
 
     local is_step=""
     is_step=$(yaml_field "$file" "step" || true)
@@ -436,7 +477,7 @@ cmd_start() {
     # matching the restarted active window.
     update_yaml_field "$file" "started" "$(_iso_date)"
 
-    cmd_status "$id" "in_progress"
+    _set_status "$file" "in_progress"
 
     # For steps, echo the title alongside the canonical id so the chat
     # progress view can read decoration straight from tk's stdout.
@@ -462,6 +503,7 @@ cmd_close() {
 
     local file
     file=$(ticket_path "$id") || return 1
+    _require_own_step "$file" || return 1
 
     # Step records terminate with a one-line work summary that becomes the
     # caption rendered under the step in the chat progress view. Without
@@ -490,7 +532,7 @@ cmd_close() {
     # completed, and bound the step's active window.
     update_yaml_field "$file" "closed" "$(_iso_date)"
 
-    cmd_status "$id" "closed"
+    _set_status "$file" "closed"
 
     # For steps, echo title and summary alongside the canonical id so the chat
     # progress view can read the closed step's decoration from tk's stdout.
@@ -546,6 +588,10 @@ cmd_unassign() {
 cmd_reopen() {
     if [[ $# -lt 1 ]]; then
         echo "Usage: $(basename "$0") reopen <id>" >&2
+        return 1
+    fi
+    if [[ $# -gt 1 ]]; then
+        echo "Error: '$(basename "$0") reopen' takes one ticket id, but got $# arguments" >&2
         return 1
     fi
     cmd_status "$1" "open"
@@ -923,7 +969,7 @@ cmd_ready() {
             --tag=*) tag_filter="${1#--tag=}"; shift ;;
             --include-steps) step_mode="include"; shift ;;
             --only-steps) step_mode="only"; shift ;;
-            *) shift ;;
+            *) _reject_unknown_arg "$1" "ready [-a X] [-T X] [--include-steps|--only-steps]"; return 1 ;;
         esac
     done
 
@@ -1021,7 +1067,7 @@ cmd_closed() {
             --tag=*) tag_filter="${1#--tag=}"; shift ;;
             --include-steps) step_mode="include"; shift ;;
             --only-steps) step_mode="only"; shift ;;
-            *) shift ;;
+            *) _reject_unknown_arg "$1" "closed [--limit=N] [-a X] [-T X] [--include-steps|--only-steps]"; return 1 ;;
         esac
     done
 
@@ -1076,7 +1122,7 @@ cmd_steps() {
             --status=*) status_filter="${1#--status=}"; shift ;;
             --agent=*) agent_filter="${1#--agent=}"; shift ;;
             --all-agents) all_agents=1; shift ;;
-            *) shift ;;
+            *) _reject_unknown_arg "$1" "steps [--agent=X] [--status=X] [--all-agents]"; return 1 ;;
         esac
     done
     if [[ "$all_agents" -eq 1 ]]; then
@@ -1119,7 +1165,7 @@ cmd_blocked() {
             --tag=*) tag_filter="${1#--tag=}"; shift ;;
             --include-steps) step_mode="include"; shift ;;
             --only-steps) step_mode="only"; shift ;;
-            *) shift ;;
+            *) _reject_unknown_arg "$1" "blocked [-a X] [-T X] [--include-steps|--only-steps]"; return 1 ;;
         esac
     done
 

@@ -1,0 +1,1 @@
+The `[window]` table (`WindowSettings`) gains `opens_at`, a `WindowOpensAt` of `cascade` (the default) or `bottom_left`, and `open_width` and `open_height`, positive whole CSS pixels or absent: where and at what size a window of the app first opens for a client that has not placed it. The registry row carries them with the other window keys.
