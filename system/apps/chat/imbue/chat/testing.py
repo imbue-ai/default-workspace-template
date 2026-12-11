@@ -22,7 +22,6 @@ import json
 import os
 import queue
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -38,7 +37,6 @@ from collections.abc import Sequence
 from concurrent.futures import Executor
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from contextlib import contextmanager
 from datetime import datetime
 from datetime import timezone
@@ -49,11 +47,13 @@ from typing import Any
 from typing import Final
 from typing import Self
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 import pexpect
 import pytest
 import simple_websocket
+import tomlkit
 from app_manifest.testing import write_app_manifest
 from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
@@ -61,6 +61,7 @@ from flask import Flask
 from flask import request
 from onboarding_activity.markers import MARKER_DIR_ENV
 from pydantic import Field
+from pydantic import PrivateAttr
 from workspace_layout.client import DisconnectedShell
 from workspace_layout.interfaces import ShellLayoutInterface
 
@@ -73,15 +74,23 @@ from imbue.chat.agent_discovery import SendDelivery
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.agent_discovery import discover_agents
+from imbue.chat.agent_discovery import read_claude_config_dir_from_env_file
 from imbue.chat.agent_manager import AgentManager
+from imbue.chat.agent_manager import _account_binding_args
+from imbue.chat.agent_manager import _build_chat_create_command
 from imbue.chat.authors import AuthorStore
 from imbue.chat.background_tasks import BackgroundTaskReader
+from imbue.chat.chat_handoffs import HandoffCancelledError
+from imbue.chat.chat_handoffs import SuccessorCreateSpec
+from imbue.chat.chat_handoffs import prompt_message_id
 from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRebindRecord
 from imbue.chat.chat_records import ChatRecord
+from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.config import Config
+from imbue.chat.create_defaults import LOCAL_SETTINGS_FILENAME
 from imbue.chat.create_defaults import TYPE_KEY
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.harnesses.auth_flows import AuthFlowService
@@ -90,6 +99,8 @@ from imbue.chat.harnesses.codex.watcher import codex_sessions_dir
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import MESSAGE_LOCK_FILENAME
 from imbue.chat.harnesses.message_display import HANDOFF_SUMMARY_COMMAND
+from imbue.chat.harnesses.mock_transcript_reader_test import ListTranscriptReader
+from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.lounge import LoungeKeeper
 from imbue.chat.mentions import MentionStore
@@ -99,6 +110,7 @@ from imbue.chat.models import ChatSnapshot
 from imbue.chat.models import HandoffPhase
 from imbue.chat.models import HeldSend
 from imbue.chat.models import HeldSendOrigin
+from imbue.chat.models import ModelApplyError
 from imbue.chat.models import ModelPick
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
@@ -108,6 +120,7 @@ from imbue.chat.primitives import ChatStatus
 from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.server import create_application
+from imbue.chat.server import publish_switch
 from imbue.chat.shell_client import build_chat_shell_client
 from imbue.chat.state import ChatAppState
 from imbue.chat.suggestions import ChatSuggestions
@@ -118,6 +131,8 @@ from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.chat.wsgi import make_threaded_server
 from imbue.chat.wsgi import make_threaded_server_on
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.model_update import to_update
+from imbue.imbue_common.mutable_model import MutableModel
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.message import AgentSendFailure
 from imbue.mngr.api.message import MessageResult
@@ -744,6 +759,118 @@ def stand_in_real_codex_agent(
             yield api, agent
 
 
+# The two openings of the made-up word tests: the first recurrence is given the word, the second is asked for it.
+MADE_UP_WORD_FIRST_ASK: Final[str] = "Remember this made-up word"
+MADE_UP_WORD_SECOND_ASK: Final[str] = "What made-up word were you asked to remember?"
+MADE_UP_WORD_UNKNOWN_ANSWER: Final[str] = "Nobody has given me a word to remember."
+
+
+class MadeUpWordModel:
+    """A ``StandInAnthropicApi`` reply that knows the made-up word exactly when the request it answers carries it.
+
+    Asked for the word, it names it when anything in the request holds it, and says it was given none otherwise; told
+    to remember it, it repeats it. What a model knows is what its request carries, so an agent's answer shows whether
+    anything of an earlier conversation reached it.
+    """
+
+    def __init__(self, word: str) -> None:
+        self.word = word
+
+    def __call__(self, body: dict[str, Any]) -> str:
+        # The agent's own turns carry its tools; the side requests Claude Code makes (titles, topics) do not.
+        if not body.get("tools"):
+            return "ok"
+        conversation = json.dumps(body.get("messages"))
+        if MADE_UP_WORD_SECOND_ASK in conversation:
+            return self.word if self.word in json.dumps(body) else MADE_UP_WORD_UNKNOWN_ANSWER
+        if MADE_UP_WORD_FIRST_ASK in conversation:
+            return self.word
+        return "ok"
+
+
+def keep_isolated_mngr_out_of_the_keychain(host_dir: Path) -> None:
+    """Give the isolated profile's Claude agents no copy of the user's credentials, and no hook that syncs one.
+
+    On macOS mngr copies the user's Claude credentials from the login keychain into a keychain entry of each agent's
+    own; an agent that talks to a stand-in needs none.
+    """
+    settings_path = host_dir / "profiles" / "isolated" / "settings.toml"
+    settings = tomllib.loads(settings_path.read_text())
+    claude = settings.setdefault("agent_types", {}).setdefault("claude", {})
+    claude.update(convert_macos_credentials=False, sync_credentials_on_login=False)
+    settings_path.write_text(tomlkit.dumps(settings))
+
+
+# The repo's Claude agent settings a test's agent cannot take: the launch wrapper is a script of the workspace's
+# checkout, and a shared config dir would be the user's own.
+_WORKSPACE_ONLY_CLAUDE_SETTINGS: Final[frozenset[str]] = frozenset({"command", "isolate_local_config_dir"})
+
+
+def write_project_config_for_pytest(config_dir: Path) -> None:
+    """The project config a real mngr reads in a test: the repo's ``chat`` and ``automation`` create templates, and
+    its Claude agent settings (the dialogs mngr answers, the launch flags, the settings overlay) but for the ones
+    only a workspace can take.
+
+    Both layers opt into pytest, the local one before the account store writes the workspace's create defaults to
+    it: mngr refuses any config a test did not write for testing, and the writer keeps the key.
+    """
+    committed = tomllib.loads((Path(__file__).parents[5] / ".mngr" / "settings.toml").read_text())
+    claude = committed["agent_types"]["claude"]
+    document = tomlkit.document()
+    document["is_allowed_in_pytest"] = True
+    document["agent_types"] = {
+        "claude": {key: value for key, value in claude.items() if key not in _WORKSPACE_ONLY_CLAUDE_SETTINGS}
+    }
+    document["create_templates"] = {name: committed["create_templates"][name] for name in ("chat", "automation")}
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "settings.toml").write_text(tomlkit.dumps(document))
+    (config_dir / LOCAL_SETTINGS_FILENAME).write_text("is_allowed_in_pytest = true\n")
+
+
+def make_workspace_checkout(work_dir: Path, files: Sequence[tuple[str, str]] = ()) -> None:
+    """A git project for the chat app to create agents in, as the workspace's checkout is: the output style the
+    ``chat`` template names, the status line that records each Claude session's model and effort, ``data/`` ignored,
+    and ``files`` (relative path and text) committed beside them."""
+    repo_root = Path(__file__).parents[5]
+    status_line = json.loads((repo_root / ".claude" / "settings.json").read_text())["statusLine"]
+    make_git_project(work_dir)
+    contents = {
+        ".gitignore": "data/\n",
+        ".claude/settings.json": json.dumps({"statusLine": status_line}),
+        ".claude/output-styles/engineering-subordinate.md": (
+            repo_root / ".agents" / "output-styles" / "engineering-subordinate.md"
+        ).read_text(),
+        **dict(files),
+    }
+    for relative_path, text in contents.items():
+        (work_dir / relative_path).parent.mkdir(parents=True, exist_ok=True)
+        (work_dir / relative_path).write_text(text)
+    (work_dir / "system" / "scripts").mkdir(parents=True)
+    shutil.copy2(repo_root / "system" / "scripts" / "claude_status_line.sh", work_dir / "system" / "scripts")
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@test.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@test.com",
+    }
+    subprocess.run(["git", "-C", str(work_dir), "add", "."], check=True, timeout=30)
+    subprocess.run(
+        ["git", "-C", str(work_dir), "commit", "-q", "-m", "workspace"], check=True, env=git_env, timeout=30
+    )
+
+
+def destroy_every_listed_agent() -> None:
+    """Destroy every agent the mngr host dir of this process's environment lists."""
+    for agent in discover_agents():
+        subprocess.run(
+            ["mngr", "destroy", agent.id, "--force"],
+            env=environment_without_own_agent_identity(),
+            capture_output=True,
+            timeout=120,
+        )
+
+
 def is_chat_frontend_built() -> bool:
     """True when the chat page's bundle (``static/chat.html``) exists, which the browser tests serve."""
     return (Path(__file__).parent / "static" / "chat.html").is_file()
@@ -1043,6 +1170,60 @@ def write_gated_mngr_binary(tmp_path: Path, exit_code: int = 0) -> tuple[str, Pa
     return str(script), log_path, gate_path
 
 
+class ScriptedMngr(FrozenModel):
+    """A stand-in ``mngr`` that logs each argv on one line, as ``write_recording_mngr_binary``'s does, and that a test
+    tells to refuse, or to hold until released, every call whose argv holds a given text."""
+
+    binary: str = Field(description="The stand-in's path, for the manager to run")
+    log: Path = Field(description="Where each call's argv is logged, one line each")
+    control_dir: Path = Field(description="Where the test's instructions are kept, one file each")
+
+    def refuse(self, name: str, argv_part: str) -> None:
+        """Make every call whose argv holds ``argv_part`` exit 3, until ``stop_refusing(name)``."""
+        (self.control_dir / f"refuse-{name}").write_text(argv_part)
+
+    def stop_refusing(self, name: str) -> None:
+        (self.control_dir / f"refuse-{name}").unlink()
+
+    def hold(self, name: str, argv_part: str) -> None:
+        """Make every call whose argv holds ``argv_part`` wait, once it is logged, until ``release(name)``."""
+        (self.control_dir / f"hold-{name}").write_text(argv_part)
+
+    def release(self, name: str) -> None:
+        (self.control_dir / f"hold-{name}").unlink()
+
+    def note(self, line: str) -> None:
+        """Log a line of the test's own among the calls, such as a send the test's stand-in delivered."""
+        with self.log.open("a") as log:
+            log.write(f"{line}\n")
+
+    def lines(self) -> list[str]:
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+
+def write_scripted_mngr_binary(tmp_path: Path) -> ScriptedMngr:
+    """A ``ScriptedMngr`` under ``tmp_path``: a call it is not told about succeeds and prints nothing."""
+    log_path = tmp_path / "mngr-argv.log"
+    control_dir = tmp_path / "mngr-control"
+    control_dir.mkdir()
+    script = tmp_path / "scripted-mngr"
+    script.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$(printf '%s' \"$*\" | tr '\\n' ' ')\" >> \"{log_path}\"\n"
+        f'for f in "{control_dir}"/hold-*; do\n'
+        '  part=$(cat "$f" 2>/dev/null) || continue\n'
+        '  case "$*" in *"$part"*) while [ -f "$f" ]; do sleep 0.05; done ;; esac\n'
+        "done\n"
+        f'for f in "{control_dir}"/refuse-*; do\n'
+        '  part=$(cat "$f" 2>/dev/null) || continue\n'
+        '  case "$*" in *"$part"*) echo "the test refused: $part" >&2; exit 3 ;; esac\n'
+        "done\n"
+        "exit 0\n"
+    )
+    script.chmod(0o755)
+    return ScriptedMngr(binary=str(script), log=log_path, control_dir=control_dir)
+
+
 def put_stand_in_cli_on_path(tmp_path: Path, name: str, body: str, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Put a shell script named ``name`` first on PATH that logs its argv, then runs ``body``; returns the log.
 
@@ -1309,8 +1490,6 @@ def build_test_state(
     # Match production: a secondary chat feeds no tray and makes no Lounge (the multiplayer spec, section 11).
     tray_feed = None if is_secondary else TrayFeed(shell=shell if shell is not None else DisconnectedShell())
     lounge = None if is_secondary else LoungeKeeper(agent_manager=manager)
-    # Match production: route the codex ledger's live user-turns onto the event fan-out.
-    manager.set_transcript_broadcaster(event_queues.broadcast_batch)
     state = ChatAppState(
         # Never the production probe: it shells out to whatever claude/codex/agy/pi this
         # machine happens to have, over the network, from any test that reaches a sign-in
@@ -1354,6 +1533,11 @@ def build_test_state(
     manager.set_unviewed_transcript_release(state.release_unviewed_stopped_transcripts)
     manager.set_session_watcher_check(state.has_watcher)
     manager.set_chat_stream_ender(state.event_queues.end_streams)
+    # Match production: route the codex ledger's live user-turns onto the event fan-out.
+    manager.set_transcript_broadcaster(state.stream_agent_events)
+    manager.set_switch_publisher(
+        lambda chat_id, retiring_seq, append_successor: publish_switch(state, chat_id, retiring_seq, append_successor)
+    )
     return state
 
 
@@ -1461,18 +1645,6 @@ def wait_until_true(predicate: Callable[[], bool], timeout_seconds: float, what:
     wait_for(predicate, timeout=timeout_seconds, poll_interval=0.05, error_message=f"{what} never happened")
 
 
-def _wait_until_serving(host: str, port: int, timeout: float = 10.0) -> None:
-    """Poll a TCP connect until the server accepts, or raise on timeout."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with closing(socket.create_connection((host, port), timeout=0.5)):
-                return
-        except OSError:
-            time.sleep(0.02)
-    raise TimeoutError(f"server at {host}:{port} did not start within {timeout}s")
-
-
 class ServedApp:
     """Handle to a Flask app served by a real Werkzeug listener in a background thread."""
 
@@ -1496,6 +1668,9 @@ def serve_app(app: Flask) -> Generator[ServedApp, None, None]:
     Used by the WebSocket/SSE tests, which the Flask test client cannot drive
     (flask-sock needs a real listener). The server runs in a daemon thread and
     is shut down on exit.
+
+    The server listens once constructed, so a client may connect before the
+    thread runs.
     """
     host = "127.0.0.1"
     # Bound to port 0 by the server itself: a port picked first and given back could be taken before the bind.
@@ -1503,7 +1678,6 @@ def serve_app(app: Flask) -> Generator[ServedApp, None, None]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        _wait_until_serving(host, server.port)
         yield ServedApp(host, server.port)
     finally:
         server.shutdown()
@@ -1876,6 +2050,84 @@ def _is_serving_api(base_url: str) -> bool:
         return False
 
 
+# The name of the environment variable that has the fake ``mngr`` give each agent it creates a Claude session under
+# that config dir, holding the message the create carried as the agent's first turn, and a reply to it.
+FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV: Final[str] = "FAKE_MNGR_CLAUDE_CONFIG_DIR"
+# The fake ``mngr``'s own program for that: it runs outside the test's process, so it imports nothing of the chat
+# app's, and writes a session where ``_claude_session_file`` finds it.
+_CLAUDE_SESSION_WRITER: Final[str] = f"""
+import json, os, sys, uuid
+from datetime import datetime, timezone
+argv = sys.argv[1:]
+agent_id = argv[argv.index("--id") + 1]
+state_dir = os.path.join(os.environ["MNGR_HOST_DIR"], "agents", agent_id)
+os.makedirs(state_dir, exist_ok=True)
+config_dir = os.environ["{FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV}"]
+with open(os.path.join(state_dir, "claude_session_id_history"), "w") as history:
+    history.write("session-" + agent_id + "\\n")
+with open(os.path.join(state_dir, "env"), "w") as env:
+    env.write("CLAUDE_CONFIG_DIR=" + config_dir + "\\n")
+open(os.path.join(state_dir, "session_started"), "w").close()
+projects_dir = os.path.join(config_dir, "projects", "test-project")
+os.makedirs(projects_dir, exist_ok=True)
+with open(os.path.join(projects_dir, "session-" + agent_id + ".jsonl"), "w") as session:
+    if "--message" in argv:
+        now = datetime.now(timezone.utc).isoformat()
+        message = argv[argv.index("--message") + 1]
+        turn = {{"type": "user", "uuid": uuid.uuid4().hex, "timestamp": now, "message": {{"role": "user", "content": message}}}}
+        reply = {{
+            "type": "assistant",
+            "uuid": uuid.uuid4().hex,
+            "timestamp": now,
+            "message": {{"role": "assistant", "content": [{{"type": "text", "text": "Done."}}], "stop_reason": "end_turn"}},
+        }}
+        session.write(json.dumps(turn) + "\\n" + json.dumps(reply) + "\\n")
+"""
+
+
+def claude_exchange_lines(text: str) -> str:
+    """The lines Claude appends to its session file for a message it took and answered."""
+    now = datetime.now(timezone.utc).isoformat()
+    turn = {"type": "user", "uuid": uuid4().hex, "timestamp": now, "message": {"role": "user", "content": text}}
+    reply = {
+        "type": "assistant",
+        "uuid": uuid4().hex,
+        "timestamp": now,
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "Done."}], "stop_reason": "end_turn"},
+    }
+    return f"{json.dumps(turn)}\n{json.dumps(reply)}\n"
+
+
+def _claude_session_file(agent_state_dir: Path) -> Path | None:
+    """The session file of a Claude agent the fake ``mngr`` created, or None for an agent it gave none."""
+    history = agent_state_dir / "claude_session_id_history"
+    if not history.exists():
+        return None
+    session_id = history.read_text().split()[0]
+    config_dir = read_claude_config_dir_from_env_file(agent_state_dir)
+    return config_dir / "projects" / "test-project" / f"{session_id}.jsonl"
+
+
+class SessionWritingMngrMessenger(RecordingMngrMessenger):
+    """A recording messenger whose agent takes and answers every message it is sent: one the fake ``mngr`` gave a
+    Claude session finds the message and a reply appended to it, as Claude records them."""
+
+    def send_to_agent(
+        self,
+        agent_id: AgentId,
+        message: str,
+        known_locations: Sequence[AgentMatch],
+        is_resent_when_unsure: bool = True,
+        is_taken_back: Callable[[], bool] = lambda: False,
+    ) -> SendDelivery | SendFailure:
+        delivery = super().send_to_agent(agent_id, message, known_locations, is_resent_when_unsure, is_taken_back)
+        session_file = _claude_session_file(Path(os.environ["MNGR_HOST_DIR"]) / "agents" / str(agent_id))
+        if session_file is not None and session_file.exists():
+            with session_file.open("a") as session:
+                session.write(claude_exchange_lines(message))
+        return delivery
+
+
 def _write_fake_binaries(tmp_path: Path) -> Path:
     """A fake logged-in ``claude`` and a fake ``mngr`` that accepts everything, for the paths that shell out."""
     fake_bin_dir = tmp_path / "fake-bin"
@@ -1888,11 +2140,16 @@ def _write_fake_binaries(tmp_path: Path) -> Path:
     fake_mngr = fake_bin_dir / "mngr"
     # A create takes a beat, so a page opened on a chat being created is seen in that phase;
     # ``FAKE_MNGR_CREATE_RELEASE_FILE`` in the environment holds it until that file exists, and
-    # ``FAKE_MNGR_CREATE_EXIT_CODE`` makes it fail with that status.
+    # ``FAKE_MNGR_CREATE_EXIT_CODE`` makes it fail with that status. With ``FAKE_MNGR_CLAUDE_CONFIG_DIR`` set, the
+    # agent a create makes gets a Claude session holding the create's message.
+    session_writer = fake_bin_dir / "write_claude_session.py"
+    session_writer.write_text(_CLAUDE_SESSION_WRITER)
+    writes_session = f'"{sys.executable}" -I "{session_writer}" "$@"'
     fake_mngr.write_text(
         '#!/bin/sh\ncase "$1" in create) sleep 2; '
         'if [ -n "$FAKE_MNGR_CREATE_RELEASE_FILE" ]; then '
         'while [ ! -e "$FAKE_MNGR_CREATE_RELEASE_FILE" ]; do sleep 0.1; done; fi; '
+        f'if [ -n "${FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV}" ]; then {writes_session}; fi; '
         'echo "create failed on purpose" >&2; '
         'exit "${FAKE_MNGR_CREATE_EXIT_CODE:-0}" ;; esac\nexit 0\n'
     )
@@ -2129,6 +2386,242 @@ def running_workspace(
                 chat_server.shutdown()
                 chat_thread.join(timeout=5.0)
                 chat_state.shutdown()
+
+
+def genuine_user_turn(text: str, event_id: str) -> dict[str, Any]:
+    """The transcript event a harness writes for a message its agent took: a user turn carrying ``text``."""
+    return {
+        "event_id": event_id,
+        "type": "user_message",
+        "role": "user",
+        "content": text,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def turns_of_first_messages(argv_log: Path, agent_id: str) -> list[dict[str, Any]]:
+    """What an agent a stand-in ``mngr`` created wrote for the message its create carried: a user turn carrying it.
+    The message is the create's last argument, and the stand-ins log each call's arguments on one line in
+    ``argv_log``."""
+    lines = argv_log.read_text().splitlines() if argv_log.exists() else []
+    for line in lines:
+        argv = line.split()
+        if argv[:1] == ["create"] and argv[argv.index("--id") + 1] == agent_id and " --message " in line:
+            return [genuine_user_turn(line.split(" --message ", 1)[1], f"turn-first-{agent_id}")]
+    return []
+
+
+class EventsReader(ListTranscriptReader):
+    """A transcript double whose events carry the fields the summary freshness rule reads."""
+
+    def __init__(self, events: list[dict[str, Any]]) -> None:
+        super().__init__([str(event["event_id"]) for event in events])
+        self._full_events = events
+
+    def get_all_events(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        return list(self._full_events)
+
+
+class FakeHandoffWorkspace(MutableModel):
+    """The manager's side of a handoff, in memory: the record, the tracked agents, the sends, the mngr log.
+
+    Every ``HandoffDeps`` callable is bound to a method here, so a test reads what the runner
+    did off one object.
+    """
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    tmp_path: Path
+    chat_id: ChatId
+    store: InMemoryChatRecordStore = Field(default_factory=InMemoryChatRecordStore)
+    agents: dict[str, AgentStateItem] = Field(default_factory=dict)
+    activity_by_agent: dict[str, ActivityState | None] = Field(default_factory=dict)
+    events_by_agent: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
+    delivered: list[tuple[str, str, str]] = Field(default_factory=list)
+    applied: list[tuple[str, ModelPick]] = Field(default_factory=list)
+    launch_fast_applied: list[tuple[ChatId, str]] = Field(default_factory=list)
+    # Every deliver and apply in the order they happened, so a test can assert the pick landed
+    # before the successor's first message.
+    steps: list[str] = Field(default_factory=list)
+    # Each switch published, as its chat and the retiring agent's seq, once its append has run.
+    published_switches: list[tuple[str, int]] = Field(default_factory=list)
+    drained: list[str] = Field(default_factory=list)
+    stopped: list[str] = Field(default_factory=list)
+    drain_block: str = ""
+    # What ``deliver`` does with the summary request: write the file, or nothing.
+    is_summary_written_on_request: bool = True
+    # Whether the summary request is refused (the agent is blocked on a dialog, say); every other
+    # send lands, so the successor's prompt can still be read off ``delivered``.
+    is_summary_request_refused: bool = False
+    is_model_apply_refused: bool = False
+    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    mngr_log: Path
+    fail_dir: Path
+    clock: float = 0.0
+    # Each held send reported as never landing, as ``(chat_id, message_id, detail, kind)``.
+    undelivered: list[tuple[str, str, str, str]] = Field(default_factory=list)
+
+    def record(self) -> ChatRecord:
+        record = self.store.read(self.chat_id)
+        assert record is not None
+        return record
+
+    def read_record(self, chat_id: ChatId) -> ChatRecord | None:
+        return self.store.read(chat_id)
+
+    def _require(self, chat_id: ChatId, handoff_id: str) -> ChatRecord:
+        record = self.store.read(chat_id)
+        if record is None or record.handoff is None or record.handoff.handoff_id != handoff_id:
+            raise HandoffCancelledError("not this handoff")
+        return record
+
+    def update_record(self, chat_id: ChatId, handoff_id: str, apply: Callable[[ChatRecord], ChatRecord]) -> ChatRecord:
+        with self._lock:
+            updated = apply(self._require(chat_id, handoff_id))
+            self.store.write(updated)
+            return updated
+
+    def take_next_held_send(self, chat_id: ChatId, handoff_id: str) -> HeldSend | None:
+        with self._lock:
+            record = self._require(chat_id, handoff_id)
+            handoff = record.handoff
+            assert handoff is not None
+            if handoff.held_sends:
+                self.store.write(
+                    record.model_copy_update(
+                        to_update(record.field_ref().handoff, handoff.with_oldest_held_send_delivered())
+                    )
+                )
+                return handoff.held_sends[0]
+            self.store.write(record.model_copy_update(to_update(record.field_ref().handoff, None)))
+            return None
+
+    def get_agent_state(self, agent_id: str) -> AgentStateItem | None:
+        state = self.agents.get(agent_id)
+        if state is None:
+            return None
+        return state.model_copy_update(
+            to_update(state.field_ref().activity_state, self.activity_by_agent.get(agent_id))
+        )
+
+    def get_agent_info(self, agent_id: str) -> AgentInfo | None:
+        state = self.agents.get(agent_id)
+        if state is None:
+            return None
+        return AgentInfo(
+            id=agent_id,
+            name=state.name,
+            state=state.state,
+            agent_state_dir=self.tmp_path / "agents" / agent_id,
+            claude_config_dir=self.tmp_path / "claude",
+            labels=state.labels,
+            harness=state.harness,
+        )
+
+    def deliver(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        if self.is_summary_request_refused and text.startswith(HANDOFF_SUMMARY_COMMAND):
+            raise SendFailedError("the agent is in shell mode", kind="INPUT_BLOCKED")
+        self.delivered.append((agent_info.id, text, message_id))
+        self.steps.append(f"deliver:{message_id}")
+        if self.is_summary_written_on_request:
+            write_summary_for_request(text)
+        return SendOutcome.OK
+
+    def apply_model(self, agent_info: AgentInfo, pick: ModelPick) -> None:
+        if self.is_model_apply_refused:
+            raise ModelApplyError(f"Unknown model '{pick.model_id}'")
+        self.applied.append((agent_info.id, pick))
+        self.steps.append("apply")
+
+    def apply_launch_fast_mode(self, chat_id: ChatId, agent_info: AgentInfo) -> None:
+        self.launch_fast_applied.append((chat_id, agent_info.id))
+
+    def delivered_prompt(self, handoff_id: str = "h-1") -> str:
+        """The handoff prompt the successor received, the one send under the prompt's own id."""
+        texts = [text for _agent, text, message_id in self.delivered if message_id == prompt_message_id(handoff_id)]
+        assert len(texts) == 1, texts
+        return texts[0]
+
+    def drain_to_composer(self, agent_info: AgentInfo) -> str:
+        self.drained.append(agent_info.id)
+        return self.drain_block
+
+    def ensure_watcher(self, agent_info: AgentInfo) -> EventsReader:
+        return EventsReader(self.events_by_agent.get(agent_info.id, []))
+
+    def stop_agent(self, agent_info: AgentInfo) -> None:
+        self.stopped.append(agent_info.id)
+        state = self.agents[agent_info.id]
+        self.agents[agent_info.id] = state.model_copy_update(to_update(state.field_ref().state, "STOPPED"))
+
+    def destroy_agent(self, agent_id: str) -> None:
+        # Logged in the fake mngr's own line shape, so a test reads the whole switch off one log.
+        with self.mngr_log.open("a") as log:
+            log.write(f"destroy {agent_id} --force\n")
+        self.agents.pop(agent_id, None)
+
+    def note_agent_renamed(self, agent_id: str, name: str, labels: Mapping[str, str]) -> None:
+        state = self.agents[agent_id]
+        self.agents[agent_id] = state.model_copy_update(
+            to_update(state.field_ref().name, name), to_update(state.field_ref().labels, {**state.labels, **labels})
+        )
+
+    def note_agent_created(self, agent_state: AgentStateItem) -> None:
+        self.agents[agent_state.id] = agent_state
+
+    def build_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
+        return _build_chat_create_command(
+            str(self.tmp_path / "fake-mngr"),
+            spec.name,
+            spec.chat_id,
+            spec.agent_id,
+            {},
+            spec.harness,
+            (),
+            spec.project_id,
+            _account_binding_args(spec.harness, spec.account_id, self.tmp_path / "agents" / spec.agent_id),
+            extra_labels=spec.extra_labels,
+            create_template=spec.create_template,
+            recurrence=spec.recurrence,
+        )
+
+    def publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        append_successor()
+        self.published_switches.append((str(chat_id), retiring_seq))
+
+    def monotonic(self) -> float:
+        return self.clock
+
+    def report_undelivered(self, chat_id: ChatId, message_id: str, detail: str, kind: str) -> None:
+        self.undelivered.append((str(chat_id), message_id, detail, kind))
+
+    def sleep(self, seconds: float) -> None:
+        self.clock += seconds
+
+    def argv_lines(self) -> list[str]:
+        return self.mngr_log.read_text().splitlines() if self.mngr_log.exists() else []
+
+
+def write_failing_mngr_binary(tmp_path: Path) -> tuple[Path, Path]:
+    """A stand-in ``mngr`` that logs its argv; ``create`` fails while ``fail-create`` exists in the
+    fail dir and refuses the id once while ``dup-once`` does."""
+    log = tmp_path / "mngr-argv.log"
+    fail_dir = tmp_path / "fail"
+    fail_dir.mkdir()
+    script = tmp_path / "fake-mngr"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        f'if [ "$1" = "rename" ] && [ -f "{fail_dir}/fail-rename" ]; then echo "host lock held" >&2; exit 3; fi\n'
+        'if [ "$1" = "create" ]; then\n'
+        f'  if [ -f "{fail_dir}/fail-create" ]; then echo "No provider account is signed in" >&2; exit 3; fi\n'
+        f'  if [ -f "{fail_dir}/dup-once" ]; then rm "{fail_dir}/dup-once"; '
+        'echo "DuplicateAgentIdOnHostError: an agent with that id exists" >&2; exit 1; fi\n'
+        "fi\n"
+        "exit 0\n"
+    )
+    script.chmod(0o755)
+    return log, fail_dir
 
 
 class DiskFullStream(io.BytesIO):

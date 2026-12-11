@@ -9,8 +9,9 @@ metadata:
 
 This is the **change** lead of the creation lifecycle. The creation already
 exists; you dispatch a harden worker to harden the change in the background,
-proxy its gates, merge, and go live. There is one flow with a **design-gate
-toggle** keyed on whether the change is already committed.
+answer it, merge, go live, and tell the user what changed. There is one flow
+with a **design-gate toggle** keyed on whether the change is already
+committed.
 
 Standing instructions:
 
@@ -46,15 +47,19 @@ own; that is its call, not yours.
 - **committed** -- you and the user discussed the change live and it is already
   committed on the branch. The design was approved organically in chat, so the
   worker skips the design gate, reads the committed diff as ground truth,
-  verifies it, and presents the final gate.
+  verifies it, and reports `done`.
 - **emergent** -- a skill ran but additional *repeatable* work had to be done by
   hand, with no design conversation. The worker reconstructs the incident from
-  your transcript, runs a design gate (Gate 1), implements, runs scenarios, and
-  presents the final gate.
+  your transcript, runs a design gate, implements, runs scenarios, and reports
+  `done`.
 
 Pick **committed** when the user was explicitly in the design loop *and* the
-change is already committed. Otherwise **emergent** (the safe default; its
-Gate 1 re-surfaces the design for an approval pass).
+change is already committed. Otherwise **emergent** (the safe default: its
+design gate comes to you, and to the user when the design changes what they
+see or what the creation does).
+
+Neither origin asks the user to approve the finished work: you apply it and
+tell them what changed.
 
 **Confirm the user actually wants the change before you dispatch (committed
 origin).** Applying a change live is not the user approving it. Do not launch
@@ -65,7 +70,7 @@ can take **several rounds** -- the user may keep responding with adjustments;
 treat each as another live iteration and do not launch the worker until you
 are sure they're satisfied with the update, not just at a single mid-thread
 "looks fine." (The emergent origin is transparent work with no live change to
-approve, so this gate doesn't apply there; its Gate 1 covers design approval.)
+approve, so this gate doesn't apply there; its design gate covers the design.)
 
 "Repeatable" covers deterministic extensions (an extra flag, a new output
 format), model-judgement extensions (an additional judgement step with a stable
@@ -77,7 +82,7 @@ exploratory work is NOT an update candidate.
 1. Name the pass and open a tracking ticket, after the single-flight check
 2. Capture the change and write the task file
 3. Launch the worker and poll. *Ends the turn each time the poll is armed.*
-4. Merge and go live, on `done`
+4. Merge, go live and tell the user, on `done`
 
 Three shared references carry the detail, and each step names the section it
 needs:
@@ -192,8 +197,7 @@ to the lead per its reporting protocol.
 
 ## Success criteria
 - The change is hardened, tested, and passes the review gates on your branch.
-- The user approved the final creation (Gate 2); for the emergent origin, also
-  the outline (Gate 1).
+- For the emergent origin, the lead approved the outline.
 TASK_EOF
 ```
 
@@ -233,9 +237,10 @@ Before you act on the poll's first message, read
 the names the first asks you for. Handle each report as they say, and re-arm
 this poll after every gate. For an update:
 
-- Gates: `outline-approval` (emergent only -- the design gate) and
-  `final-creation` (both; only the user's answer to it approves it, never the
-  go-ahead they gave before dispatch). A `question` gate can arrive at any point.
+- Gates: `outline-approval` (emergent only -- the design gate), which you
+  answer yourself unless `lead-proxy.md` says it reaches the user. A
+  `question` gate can arrive at any point. Nothing asks the user to approve
+  the finished work.
 - Terminal statuses: `done` (Step 4); `no-update-needed` (no change -- destroy
   the worker per `lead-proxy.md` and close the ticket, with no merge); `stuck`
   (read `.agents/shared/references/lead-proxy/worker-failure.md` and follow
@@ -244,7 +249,7 @@ this poll after every gate. For an update:
   verification is clean. That is expected -- the substantive change is already
   on the branch from the live commit.
 
-## Step 4: Merge and go live
+## Step 4: Merge, go live and tell the user
 
 A pass the careful flow dispatched for a critical app does not take this step
 (`references/critical-app-handoff.md`). Otherwise, on `done`:
@@ -254,7 +259,9 @@ A pass the careful flow dispatched for a critical app does not take this step
    any foreground editing lease on an app or service in the pass, confirm the
    branch is still fresh, and never resolve a conflicted merge yourself. A
    stale or conflicted pass goes back to its worker to catch up to your
-   `HEAD`, and its next `done` comes back through these same checks.
+   `HEAD`, and its next `done` comes back through these same checks. Then
+   run `harden-lead.md`'s check ("Before a merge: records the user already
+   has").
 2. Read `.agents/shared/references/lead-proxy.md` ("Terminal status: act and
    stop polling"), then merge `mngr/update-$SLUG` and destroy the worker
    (`create_worker.py destroy --name update-$SLUG`) as it says for `done`.
@@ -265,3 +272,7 @@ A pass the careful flow dispatched for a critical app does not take this step
    ```bash
    tk close "$TICKET_ID" "Updated $CREATIONS -- worker branch merged."
    ```
+5. Before you tell the user the pass is finished, read
+   `.agents/shared/references/harden-lead.md` ("Telling the user what
+   changed"): it says what your line carries from the report's `User will
+   notice:` and `Decisions made:` lines.

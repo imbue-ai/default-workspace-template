@@ -109,6 +109,8 @@ class _RecordingInstances(mod.Instances):
         self.downs_closing_windows: list[str] = []
         self.next_port = next_port
         self.failing_names = set(failing_names)
+        self.rebuilds: list[tuple[str, str | None]] = []
+        self.ended_rebuilds: list[str] = []
 
     def _state_path(self, name: str) -> Path:
         return self.repo_root / mod.INSTANCES_ROOT / name / mod.INSTANCE_STATE_FILENAME
@@ -148,6 +150,14 @@ class _RecordingInstances(mod.Instances):
             state_path.unlink()
             state_path.parent.rmdir()
         return 0
+
+    def mark_rebuilding(self, name: str, repo_root: Path, chat_id: str | None) -> int:
+        self.rebuilds.append((name, chat_id))
+        return 0
+
+    def end_rebuilding(self, name: str, repo_root: Path) -> bool:
+        self.ended_rebuilds.append(name)
+        return any(rebuilt == name for rebuilt, _ in self.rebuilds)
 
     def ups(self) -> list[str]:
         return [spec.name for spec in self.specs]
@@ -197,7 +207,7 @@ def test_up_hands_the_manifests_table_to_the_shared_script_with_its_own_placehol
         window=mod.PreviewWindow(
             service_name="chat-preview-app",
             preview_service_name="chat-preview",
-            title="Chat (preview)",
+            title="Chat",
         ),
         inner_path="/?chat=agent-1",
         theming_mode=None,
@@ -502,6 +512,7 @@ def test_a_shell_preview_boots_its_siblings_first_and_frames_them_through_a_regi
         tmp_path,
         with_apps=["chat"],
         instance_key="agent-1",
+        chat_id="chat-a",
         instances=instances,
         dump_registry=_dump_registry,
     )
@@ -509,6 +520,10 @@ def test_a_shell_preview_boots_its_siblings_first_and_frames_them_through_a_regi
     assert code == 0
     assert instances.ups() == ["chat-preview", "system_interface-preview"]
     shell_spec = instances.up_spec("system_interface-preview")
+    # The answer buttons are on the window the user opens; the sibling framed inside it carries none.
+    assert shell_spec.window is not None and shell_spec.window.chat_id == "chat-a"
+    chat_window = instances.up_spec("chat-preview").window
+    assert chat_window is not None and chat_window.chat_id is None
     assert shell_spec.env_overrides["MINDS_APPS_FILE"] == str(
         _shell_registry_copy(tmp_path)
     )
@@ -753,6 +768,21 @@ def test_main_routes_the_verbs(tmp_path: Path) -> None:
         )
         == 1
     )
+
+
+def test_a_rebuild_is_shown_in_the_previews_own_frame_as_the_chat_doing_it(
+    tmp_path: Path,
+) -> None:
+    instances = _RecordingInstances(tmp_path)
+
+    assert mod.rebuilding("notes", tmp_path, chat_id="chat-a", instances=instances) == 0
+
+    assert instances.rebuilds == [("notes-preview", "chat-a")]
+    assert mod.rebuilt("notes", tmp_path, instances=instances) == 0
+    assert instances.ended_rebuilds == ["notes-preview"]
+    # With no preview up there is no frame to show the rebuild in.
+    assert mod.main(["rebuilding", "--app", "notes", "--repo-root", str(tmp_path)]) == 1
+    assert mod.main(["rebuilt", "--app", "notes", "--repo-root", str(tmp_path)]) == 0
 
 
 def test_a_refusal_from_the_script_run_directly_is_a_message_not_a_traceback(

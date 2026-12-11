@@ -88,6 +88,9 @@ import type {
 } from "../model/records";
 import { isSameCell, isSameWindowPaths, shortcutKey } from "../model/records";
 import { ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
+import type { ShellChromeAnchor } from "@imbue/workspace-ui/src/app_contract";
+import { isSameBox } from "../model/tourPlacement";
+import type { Box } from "../model/tourPlacement";
 import { OwnIdMinter, PAGE_ID_PREFIX, REPORT_ID_PREFIX, SAVE_ID_PREFIX, mintHex } from "../model/ownIds";
 import { isPreviewShell } from "../model/PreviewShell";
 import { noticeFromWire } from "../model/UpdateNotice";
@@ -95,6 +98,7 @@ import { applyResourceGauge, viewFromWire as resourceGaugeFromWire } from "../mo
 import type { DeepLink } from "../model/deepLinks";
 import {
   backdropFrameOf,
+  contentFittedRect,
   fitFrameToBackdrop,
   fitStateFrame,
   frameForState,
@@ -151,6 +155,7 @@ import {
   reduceDesktopState,
   shownHistoryEntry,
   windowSettingsOf,
+  withDeclaredWindowsPlacedIn,
   withShownRecorded,
 } from "../reducers/desktopState";
 import type {
@@ -164,6 +169,7 @@ import { focusTargetOf, isShownWindowGone, phoneLanding, shownWindowOf } from ".
 import {
   STILL_CONNECTING_NOTICE,
   cellForAddedShortcut,
+  drawnShortcutsOf,
   findShortcut,
   isShortcutOf,
   nextDesktopName,
@@ -199,9 +205,6 @@ export type SwitchCause = "user" | "landing" | "follow";
 // writing the detach itself: the main window's shell writes it as the window leaves, and that save is on its
 // way while the solo shell boots, so a first load that beats it is followed by the broadcast within this.
 const SOLO_HEAL_GRACE_MS = 1000;
-/** How many times the layout is read for a window the shell just showed before the wait for a read of its own is
- *  given up: each further read is one a broadcast's read displaced. */
-const HELD_LAYOUT_READ_ATTEMPTS = 3;
 /** How long the launcher's field keeps asking for a launch no app has taken yet: a workspace that was just started
  *  draws its desktop before every app can take one. */
 export const LAUNCHER_SEND_BUDGET_MS = 60_000;
@@ -546,6 +549,14 @@ export class DesktopStore {
   private metrics: ThemeMetrics;
   private backdrop: PixelSize = { width: 0, height: 0 };
   private gesture: ActiveGesture | null = null;
+  /** What this shell draws a window whose app fits it to its page's height by: the size its page last said its
+   *  content has, and how much taller than its content area its chrome is drawn. Never saved, so each window of the
+   *  client, and a viewer of the desktop, draws the page at its own backdrop. */
+  private readonly contentSizeByWindowId = new Map<string, PixelSize>();
+  private readonly chromeHeightByWindowId = new Map<string, number>();
+  /** The fitted windows whose height a person set: drawn at their frame's height until their page's content
+   *  changes. */
+  private readonly heightsSetByHand = new Set<string>();
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
   private isLauncherSendingNow = false;
@@ -612,6 +623,11 @@ export class DesktopStore {
   private showsCoachMarks = false;
   /** Whether the embedder said it relays no provider sign-in; off until it says so, and under one that relays. */
   private declinesProviderRelay = false;
+  /** Whether the embedder says where its own controls are when asked; off until it says so. */
+  private locatesChromeAnchors = false;
+  /** Where the embedder last said each of its own controls is, in this page's viewport, or null for one it does not
+   *  show; a control it has not said of has no entry. */
+  private readonly chromeAnchorBoxes = new Map<ShellChromeAnchor, Box | null>();
   /** Whether the embedder takes immersive-mode requests; off until it says so (an older chrome, a plain browser). */
   private canImmerse = false;
   /** Immersive mode while the chrome says it is on; never persisted (the integration spec, S4). */
@@ -782,6 +798,31 @@ export class DesktopStore {
    *  hear it as the shell's rebroadcast of that message. */
   setDeclinesProviderRelay(declinesProviderRelay: boolean): void {
     this.declinesProviderRelay = declinesProviderRelay;
+  }
+
+  /** Whether the embedder says where its own controls are when asked (``minds:locate-chrome-anchor``). */
+  getLocatesChromeAnchors(): boolean {
+    return this.locatesChromeAnchors;
+  }
+
+  /** The embedder said whether it says where its own controls are (``minds:embedder-capabilities``). */
+  setLocatesChromeAnchors(locatesChromeAnchors: boolean): void {
+    this.locatesChromeAnchors = locatesChromeAnchors;
+  }
+
+  /** Where the embedder last said its control ``anchor`` is, in this page's viewport: null when it shows none, and
+   *  undefined before it has said. */
+  getChromeAnchorBox(anchor: ShellChromeAnchor): Box | null | undefined {
+    return this.chromeAnchorBoxes.get(anchor);
+  }
+
+  /** The embedder said where its control ``anchor`` is (``minds:chrome-anchor-box``). Only a change redraws: the
+   *  tour asks again on every follow tick. */
+  noteChromeAnchorBox(anchor: ShellChromeAnchor, box: Box | null): void {
+    const known = this.chromeAnchorBoxes.get(anchor);
+    if (known !== undefined && isSameBox(known, box)) return;
+    this.chromeAnchorBoxes.set(anchor, box);
+    this.deps.redraw();
   }
 
   /** Whether the embedder can take the app window immersive for a window of this desktop. */
@@ -969,14 +1010,36 @@ export class DesktopStore {
     return !isPreviewShell() && isAppStoppable(this.state, app);
   }
 
-  /** The rectangle a placement renders at, in backdrop pixels (the fit applied; the whole viewport for a
-   *  fullscreen window). A viewed desktop's fullscreen window fills its letterbox instead: the letterbox is the
-   *  owner's backdrop alone, and the viewer's taskbar keeps "Stop viewing" (the multiplayer spec, 8.3). */
+  /** The rectangle a placement renders at, in backdrop pixels (the fit applied, and the content fit to a window
+   *  that takes its page's height; the whole viewport for a fullscreen window). A viewed desktop's fullscreen window
+   *  fills its letterbox instead: the letterbox is the owner's backdrop alone, and the viewer's taskbar keeps "Stop
+   *  viewing" (the multiplayer spec, 8.3). */
   renderedRect(placement: Placement): PixelRect {
     const stateFrame = frameForState(placement.frame, placement.state);
     const metrics = this.fitMetricsOf(placement.window_id);
-    if (this.viewedDesktop() === null) return fitStateFrame(stateFrame, this.backdrop, metrics);
-    return fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), metrics);
+    const rect =
+      this.viewedDesktop() === null
+        ? fitStateFrame(stateFrame, this.backdrop, metrics)
+        : fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), metrics);
+    const contentFittedHeight = this.contentFittedHeightOf(placement);
+    if (contentFittedHeight === null) return rect;
+    return contentFittedRect(rect, contentFittedHeight, this.frameBackdrop(), metrics);
+  }
+
+  private contentFittedHeightOf(placement: Placement): number | null {
+    const windowId = placement.window_id;
+    if (placement.state !== "NORMAL" || this.heightsSetByHand.has(windowId)) return null;
+    if (!windowSettingsOf(this.state, windowId).fits_content_height) return null;
+    const contentHeight = this.contentSizeByWindowId.get(windowId)?.height;
+    const chromeHeight = this.chromeHeightByWindowId.get(windowId);
+    return contentHeight === undefined || chromeHeight === undefined ? null : contentHeight + chromeHeight;
+  }
+
+  /** The frame a placement keeps for when it is normal, at the height it is drawn at then. */
+  private keptFrameAsDrawn(placement: Placement): Frame {
+    const contentFittedHeight = this.contentFittedHeightOf({ ...placement, state: "NORMAL" });
+    if (contentFittedHeight === null) return placement.frame;
+    return { ...placement.frame, height: contentFittedHeight / Math.max(this.backdrop.height, 1) };
   }
 
   /** The metrics a window is fitted and resized by: a window under the compact title bar has the smaller minimum
@@ -1024,10 +1087,29 @@ export class DesktopStore {
     // Only an event that changed the layout re-arms the debounce: a broadcast landing while a save
     // waits (every page's location report is one) must not push the save back.
     const isLayoutChanged = next.layoutVersion !== this.state.layoutVersion;
+    const isDesktopsChanged = next.desktops !== this.state.desktops;
     this.state = next;
+    this.placeDeclaredWindows();
+    if (isDesktopsChanged) this.forgetClosedWindowHeights();
     if (isLayoutChanged && isLayoutDirty(next)) this.scheduleSave();
     this.notifyListeners();
     this.followShownWindow();
+  }
+
+  /** Place each window of the active desktop this client has never placed whose app declares where its windows
+   *  first show, as the shell's read of the layout does, so a restore from the taskbar lands it there. Only where
+   *  this window arranges its own desktop on a measured backdrop. */
+  private placeDeclaredWindows(): void {
+    const backdrop = this.knownBackdrop();
+    if (backdrop === null || this.isPhoneLayout() || this.soloWindowId !== null || this.viewedDesktop() !== null) {
+      return;
+    }
+    this.state = withDeclaredWindowsPlacedIn(this.state, backdrop);
+  }
+
+  /** The backdrop's size once it is measured, else null. */
+  private knownBackdrop(): PixelSize | null {
+    return this.backdrop.width > 0 && this.backdrop.height > 0 ? this.backdrop : null;
   }
 
   /** Whether this shell draws the phone layout: the phone mode, and not a solo shell (which shows its one window
@@ -1234,6 +1316,7 @@ export class DesktopStore {
     if (size.width === this.backdrop.width && size.height === this.backdrop.height) return;
     this.backdrop = size;
     this.scheduleViewportReport();
+    this.placeDeclaredWindows();
     this.notifyListeners();
   }
 
@@ -1247,7 +1330,7 @@ export class DesktopStore {
       this.viewportReportTimer = null;
     }
     if (!this.isArrivalSettled || this.isPhoneLayout() || this.soloWindowId !== null) return;
-    if (this.backdrop.width <= 0 || this.backdrop.height <= 0) return;
+    if (this.knownBackdrop() === null) return;
     if (this.lastReportedViewport === null) {
       this.reportViewport();
       return;
@@ -2116,48 +2199,62 @@ export class DesktopStore {
     return this.deps.api.relayEmbedderMessage(type, this.deps.clientId, payload, sender);
   }
 
-  /** Send the apps registered for ``type`` a message of the shell's own, and put each window a ``show`` handler
-   *  answered it with at ``frame``: normal, shown, and on top of the stack, with no other window touched. The shell
-   *  names no app: whichever registered the type takes the message. Nothing happens when none did, in a preview
-   *  shell (whose backend refuses the relay), or in a solo shell (which leaves the desktop's arrangement to the
-   *  client's main window). Nobody asked for the page by hand, so a relay that fails is logged and the user is
-   *  told nothing. */
-  async showRegisteredPageAt(type: string, frame: Frame): Promise<void> {
+  /** Send the apps registered for ``type`` a message of the shell's own. The shell puts what a ``show`` handler shows
+   *  for it on this client's screen as it does any window it opens or raises for this client (a new one where its
+   *  app says its windows first open, on top), so this places nothing itself. The shell names no app: whichever
+   *  registered the type takes the message. Nothing happens when none did, in a preview shell (whose backend refuses
+   *  the relay), or in a solo shell (which leaves the desktop's arrangement to the client's main window). Nobody
+   *  asked for the page by hand, so a relay that fails is logged and the user is told nothing. */
+  async showRegisteredPage(type: string): Promise<void> {
     if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
-    let relay: MessageRelay;
     try {
-      relay = await this.relayMessage({ type }, SHELL_SENDER);
+      await this.relayMessage({ type }, SHELL_SENDER);
     } catch (error) {
       console.warn(`[si] could not show the page registered for ${type}`, error);
-      return;
-    }
-    for (const delivery of relay.deliveries) {
-      if (delivery.window_id !== null) await this.placeShownWindow(delivery.window_id, frame);
     }
   }
 
-  /** Put a window the shell just showed this client at ``frame``. The show wrote the window's placement, so the
-   *  shell's desktops and layout are taken first: a frame set over the layout from before the show would be
-   *  refused as stale when saved, and thrown away by the read the show's broadcast starts. A window the show found
-   *  on another desktop is left as it is placed there. */
-  private async placeShownWindow(windowId: string, frame: Frame): Promise<void> {
-    if (findWindow(this.state, windowId) === null) await this.refreshInventory();
-    if (!(await this.readLayoutUntilHeld())) return;
-    if (findWindow(this.state, windowId)?.desktop.id !== this.state.activeDesktopId) return;
-    this.setWindowFrame(windowId, frame);
+  /** The page of a window whose app declares ``fits_content_height`` said how tall its content is, in pixels, at
+   *  ``width``, the width it measured that at (``shell:content-height``): the window is drawn that tall plus its
+   *  chrome. A new height at the width the page measured the last one at is its content changing, which lets go a
+   *  height a person set; a new height at a new width is the same content rewrapped, as the window's width changed
+   *  or a scrollbar came or went, and leaves it. */
+  noteContentHeight(windowId: string, height: number, width: number): void {
+    if (!windowSettingsOf(this.state, windowId).fits_content_height) return;
+    const said = this.contentSizeByWindowId.get(windowId);
+    if (said !== undefined && said.width === width) {
+      if (said.height === height) return;
+      this.heightsSetByHand.delete(windowId);
+    }
+    this.contentSizeByWindowId.set(windowId, { width, height });
+    this.notifyListeners();
   }
 
-  /** Read the shell's layout, again while another read that began meanwhile (a broadcast's) has taken its place:
-   *  a read is dropped when a later one began, and what that later one brings would land over a change made in
-   *  between. Answers whether a read made here is the one this window holds. */
-  private async readLayoutUntilHeld(): Promise<boolean> {
-    for (let attempt = 0; attempt < HELD_LAYOUT_READ_ATTEMPTS; attempt += 1) {
-      const read = this.refetchLayout();
-      const sequence = this.layoutFetchSequence;
-      await read;
-      if (sequence === this.layoutFetchSequence) return true;
+  /** How much taller than its content area a fitted window's chrome is drawn, in whole pixels: its title bar, and
+   *  any frame a theme draws around the window. The page layer measures it after every redraw, so only a change
+   *  redraws, or each redraw would set off another. */
+  noteWindowChromeHeight(windowId: string, chromeHeight: number): void {
+    if (this.chromeHeightByWindowId.get(windowId) === chromeHeight) return;
+    this.chromeHeightByWindowId.set(windowId, chromeHeight);
+    this.notifyListeners();
+  }
+
+  private keepHeightSetByHand(windowId: string): void {
+    if (windowSettingsOf(this.state, windowId).fits_content_height) this.heightsSetByHand.add(windowId);
+  }
+
+  private forgetClosedWindowHeights(): void {
+    const windowIds = new Set([
+      ...this.contentSizeByWindowId.keys(),
+      ...this.chromeHeightByWindowId.keys(),
+      ...this.heightsSetByHand,
+    ]);
+    for (const windowId of windowIds) {
+      if (findWindow(this.state, windowId) !== null) continue;
+      this.contentSizeByWindowId.delete(windowId);
+      this.chromeHeightByWindowId.delete(windowId);
+      this.heightsSetByHand.delete(windowId);
     }
-    return false;
   }
 
   /** Open a link where it belongs in this workspace: a file in Files (``open:file``), a local URL on an
@@ -2933,7 +3030,14 @@ export class DesktopStore {
 
   /** A window the shell opened or answered for this client, applied at once; the phone shows it. */
   private takeOpened(desktopId: string, window: WindowRecord, isNew: boolean, isMinimized: boolean): void {
-    this.dispatch({ type: "window_opened_here", desktopId, window, isNew, isMinimized });
+    this.dispatch({
+      type: "window_opened_here",
+      desktopId,
+      window,
+      isNew,
+      isMinimized,
+      backdrop: this.knownBackdrop(),
+    });
     void this.refetchLayout();
     if (this.isPhoneLayout()) this.showOnPhone({ kind: "window", windowId: window.id });
   }
@@ -3132,9 +3236,11 @@ export class DesktopStore {
   }
 
   /** Place a window at a fraction of the backdrop -- the size menu's halves and quarters, which no
-   *  window state stands for. Normal, shown and raised, as a drag that ends away from an edge leaves it. */
+   *  window state stands for. Normal, shown and raised, as a drag that ends away from an edge leaves it. The height
+   *  it gives a window whose app fits it to its page is the person's own, as a resize's is. */
   setWindowFrame(windowId: string, frame: Frame): void {
     this.dispatch({ type: "window_frame_set", windowId, frame });
+    this.keepHeightSetByHand(windowId);
   }
 
   /** Maximize a window, or bring a maximized one back to its kept frame. A window whose app declares it cannot
@@ -3324,14 +3430,15 @@ export class DesktopStore {
     if (placement.state !== "NORMAL" && !gesture.isUnsnapped) {
       const distance = Math.hypot(pointer.x - gesture.startPointer.x, pointer.y - gesture.startPointer.y);
       if (distance < this.metrics.unsnapDistance) return;
-      // Un-snap: the kept frame's size hung under the pointer at the grab fraction, from here on a plain move.
+      // Un-snap: the kept frame's size, as tall as it is drawn once normal, hung under the pointer at the grab
+      // fraction, from here on a plain move.
       const grabFraction = (gesture.startPointer.x - gesture.startRect.x) / Math.max(gesture.startRect.width, 1);
       const grabOffsetY = (gesture.startPointer.y - gesture.startRect.y) / Math.max(this.backdrop.height, 1);
       const pointerFraction = {
         x: pointer.x / Math.max(this.backdrop.width, 1),
         y: pointer.y / Math.max(this.backdrop.height, 1),
       };
-      const frame = unsnapFrame(placement.frame, pointerFraction, grabFraction, grabOffsetY);
+      const frame = unsnapFrame(this.keptFrameAsDrawn(placement), pointerFraction, grabFraction, grabOffsetY);
       const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.fitMetricsOf(start.windowId));
       start = { ...gesture, startRect: unsnappedRect, startPointer: pointer, isUnsnapped: true };
       // The window the chrome would pull out is a different size now, held elsewhere.
@@ -3383,11 +3490,13 @@ export class DesktopStore {
 
   beginWindowResize(windowId: string, edge: ResizeEdge): void {
     const placement = placementOf(this.state.layout, windowId);
-    // Resizing a snapped or maximized window first un-snaps it, at the rectangle it rendered at.
+    // Resizing a snapped or maximized window first un-snaps it, at the rectangle it rendered at, whose height is
+    // the person's own from here: the gesture ends where it draws the window, never at its page's height.
     const startRect = this.renderedRect(placement);
     this.gesture = { kind: "resize", windowId, edge, startRect, currentRect: startRect };
     if (placement.state !== "NORMAL") {
       this.dispatch({ type: "window_frame_set", windowId, frame: frameFromPixels(startRect, this.backdrop) });
+      this.keepHeightSetByHand(windowId);
     } else {
       this.raiseWindow(windowId);
     }
@@ -3414,6 +3523,7 @@ export class DesktopStore {
       windowId: settled.windowId,
       frame: frameFromPixels(settled.currentRect, this.backdrop),
     });
+    if (settled.currentRect.height !== settled.startRect.height) this.keepHeightSetByHand(settled.windowId);
     this.notifyListeners();
   }
 
@@ -3466,11 +3576,11 @@ export class DesktopStore {
     return this.restingShortcuts();
   }
 
-  /** Where the shortcuts sit with nothing in the hand: their placement over the current grid. */
+  /** Where the drawn shortcuts sit with nothing in the hand: their placement over the current grid. */
   private restingShortcuts(): readonly PlacedShortcut[] {
     const desktop = activeDesktop(this.state);
     if (desktop === null) return [];
-    return placeShortcuts(desktop.shortcuts, this.gridDimensions());
+    return placeShortcuts(drawnShortcutsOf(this.state, desktop), this.gridDimensions());
   }
 
   /** The box of the cell a shortcut is placed in, or null when the desktop holds no such shortcut: what the

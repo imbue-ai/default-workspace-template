@@ -14,6 +14,7 @@ update's checks fail on them. The rules themselves are in
 - What fails, and where to fix it
 - A user skill with scripts
 - A user app, service or lib
+- A package another backend builds
 - A user service
 - Commands in the user's docs
 - Launches and import-path edits in the user's code
@@ -56,6 +57,7 @@ above, whether the skill is the user's):
 | `system/test_entry_point_import_cost.py` cannot import a user skill's script (a PEP 723 dependency missing from the root venv) | [A user skill with scripts](#a-user-skill-with-scripts) |
 | `uv lock --check` / `uv sync` fails: "Workspace member `.agents/skills/<name>/python` is missing a `pyproject.toml`", or `system/test_meta_ratchets.py::test_every_skill_python_dir_has_a_pyproject` fails | [A packaged skill](#a-packaged-skill), step 1 |
 | `system/test_user_packages_are_standalone.py` fails on a package under `system/apps`, `system/services` or `system/libs` | [A user app, service or lib](#a-user-app-service-or-lib) |
+| `system/test_packages_build_with_uv.py` names a user skill, app, service or lib, or `validate_skill.py` says a skill "builds with" another backend | [A package another backend builds](#a-package-another-backend-builds) |
 | `system/test_python_launch_rules.py::test_no_supervisord_program_runs_under_uv_run` names a user drop-in | [A user service](#a-user-service) |
 | `test_no_one_off_runs_a_user_packages_command_from_the_root_venv` names a user file | [A user app, service or lib](#a-user-app-service-or-lib), step 4 |
 | `test_no_plain_uv_run_in_agent_facing_files`, `test_python3_invocations_name_bare_entry_points` or `test_uv_run_invocations_name_scripts_that_exist` names a user file | [Commands in the user's docs](#commands-in-the-users-docs) |
@@ -101,8 +103,8 @@ For a skill with Python in `.agents/skills/<name>/scripts/` (package name
 plus `_skill`; a skill whose `scripts/` holds only shell scripts needs none of this):
 
 1. Create `.agents/skills/<name>/python/pyproject.toml` in the shape
-   `spec-summary.md` ("Packaging") shows: project `<name>-skill`, hatchling,
-   `packages = ["<name_with_underscores>_skill"]`. Its `dependencies` are the
+   `spec-summary.md` ("Packaging") shows: project `<name>-skill`, uv's build
+   backend, `module-root = ""`. Its `dependencies` are the
    union of the scripts' PEP 723 `# /// script` headers; delete those headers.
 2. Move every module into `python/<name_with_underscores>_skill/` (with an empty
    `__init__.py`), tests included. A script keeps its own
@@ -187,9 +189,57 @@ command's `relock system/<kind>/<package>`.
 Never add a user package to the root `members` to make it run again: that puts
 it back on the shared lock, which is what this change takes it off.
 
+## A package another backend builds
+
+uv builds a package itself, in milliseconds, when the package's build backend
+is uv's own. With any other backend (hatchling, in a package made before this
+rule) uv starts a build process for it in every new checkout, so each one
+slows every worker's launch and every update. The conversion is an edit to the
+package's `pyproject.toml` and nothing else; its lock does not change.
+
+1. **Replace its `[build-system]` table** and delete every `[tool.hatch...]`
+   table:
+
+   ```toml
+   [build-system]
+   requires = ["uv_build>=0.10,<1"]
+   build-backend = "uv_build"
+   ```
+
+2. **Say where its code is, when that is not `src/<project name>/`** (the
+   project's name with `-` turned to `_`):
+   - a skill's `python/` project keeps its package beside `pyproject.toml`:
+
+     ```toml
+     [tool.uv.build-backend]
+     module-root = ""
+     ```
+
+   - an app, service or lib the scaffold made keeps it in `src/<package>/`,
+     named for the project: add nothing;
+   - a package directory not named for the project: `module-name = "<package>"`
+     in the same table, or a list when the project holds several.
+3. **Sync it and run its checks.** A skill: `uv sync --all-packages --frozen`
+   at the repo root, then its suite. A user app, service or lib:
+   `uv sync --locked` in its directory, then its suite from there
+   (`uv run --no-sync pytest`). Commit the `pyproject.toml`.
+
+Extra files a `[tool.hatch...]` table told the build to ship (ones git
+ignores, say) need nothing in their place: the package is installed in place,
+so they are served from its own directory. A package whose build
+does more than name its code (a build hook, a `force-include`, compiled code)
+is not a `pyproject.toml` edit: uv's backend builds pure Python from one
+directory. Say what its build does and ask your lead, or the user when you are
+working in their chat, before you change it.
+
+A skill or app that came from elsewhere keeps the backend it came with; the
+check leaves out the skills `.agents/third-party-skills.toml` lists and the
+apps the workspace installed.
+
 ## A user service
 
-A user service is a user package like any other (the section above). Its
+A user service is a user package like any other
+([A user app, service or lib](#a-user-app-service-or-lib)). Its
 program line ends up in the standalone form, keeping whatever OOM tag and other
 `bash -c` steps it had:
 
@@ -216,8 +266,8 @@ check sees it; after editing one, re-install it live with
   module's path, keeping the interpreter the script's tier calls for: a skill's
   `scripts/<name>.py` is `python/<skill_name>_skill/<name>.py` (for example
   `python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py`;
-  `notify_user.py`, `request_secret.py`, `resolve_template_base.py` and
-  `preview_wrapper_server.py` are bare and run under `python3`, the rest under
+  `notify_user.py`, `request_secret.py` and `resolve_template_base.py` are
+  bare and run under `python3`, the rest under
   `uv run --no-sync`), a
   shared one is under `.agents/shared/scripts/agents_shared/`, and
   `run_in_background.py`, `tool_env.py` and `list_mngr_plugins.py`, which sat

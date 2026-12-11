@@ -3,6 +3,7 @@ import threading
 from collections.abc import Callable
 from collections.abc import Mapping
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from typing import Any
@@ -15,19 +16,20 @@ from pydantic import Field
 from pydantic import PrivateAttr
 
 from imbue.chat.accounts import Account
+from imbue.chat.accounts import UnknownAccountError
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
-from imbue.chat.agent_manager import _account_binding_args
-from imbue.chat.agent_manager import _build_chat_create_command
 from imbue.chat.background_tasks import BackgroundTask
 from imbue.chat.chat_autocompact import ChatAutocompactState
-from imbue.chat.chat_handoffs import HandoffCancelledError
 from imbue.chat.chat_handoffs import HandoffDeps
 from imbue.chat.chat_handoffs import HandoffRunner
 from imbue.chat.chat_handoffs import HeldSendDelivery
 from imbue.chat.chat_handoffs import INLINE_SUMMARY_MAX_BYTES
+from imbue.chat.chat_handoffs import ReplacementDeps
+from imbue.chat.chat_handoffs import ReplacementSteps
 from imbue.chat.chat_handoffs import SuccessorCreateSpec
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
+from imbue.chat.chat_handoffs import archive_label_command
 from imbue.chat.chat_handoffs import archive_rename_command
 from imbue.chat.chat_handoffs import archived_agent_name
 from imbue.chat.chat_handoffs import deliver_held_send
@@ -43,11 +45,7 @@ from imbue.chat.chat_handoffs import summary_request_message
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
-from imbue.chat.chat_records import InMemoryChatRecordStore
-from imbue.chat.chat_transcript import AGENT_SWITCH_EVENT_TYPE
 from imbue.chat.harnesses.harness_type import HarnessType
-from imbue.chat.harnesses.message_display import HANDOFF_SUMMARY_COMMAND
-from imbue.chat.harnesses.mock_transcript_reader_test import ListTranscriptReader
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.models import ActivityState
 from imbue.chat.models import AgentStateItem
@@ -56,11 +54,13 @@ from imbue.chat.models import HandoffFailedStep
 from imbue.chat.models import HandoffPhase
 from imbue.chat.models import HeldSend
 from imbue.chat.models import HeldSendOrigin
-from imbue.chat.models import ModelApplyError
 from imbue.chat.models import ModelPick
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.primitives import ChatId
 from imbue.chat.testing import CONTINUE_CHAT_TEMPLATE_PATH
+from imbue.chat.testing import EventsReader
+from imbue.chat.testing import FakeHandoffWorkspace
+from imbue.chat.testing import write_failing_mngr_binary
 from imbue.chat.testing import write_summary_for_request
 from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
@@ -74,224 +74,17 @@ _OPENAI_ACCOUNT = Account(id="acct-openai", lane="openai", seq=1, display="OpenA
 _PICK = ModelPick(model_id="gpt-6-astra", effort="high", fast=False)
 
 
-class _EventsReader(ListTranscriptReader):
-    """A transcript double whose events carry the fields the summary freshness rule reads."""
-
-    def __init__(self, events: list[dict[str, Any]]) -> None:
-        super().__init__([str(event["event_id"]) for event in events])
-        self._full_events = events
-
-    def get_all_events(self, session_id: str | None = None) -> list[dict[str, Any]]:
-        return list(self._full_events)
-
-
-class _FakeWorkspace(MutableModel):
-    """The manager's side of a handoff, in memory: the record, the tracked agents, the sends, the mngr log.
-
-    Every ``HandoffDeps`` callable is bound to a method here, so a test reads what the runner
-    did off one object.
-    """
-
-    model_config = {"arbitrary_types_allowed": True}
-
-    tmp_path: Path
-    chat_id: ChatId
-    store: InMemoryChatRecordStore = Field(default_factory=InMemoryChatRecordStore)
-    agents: dict[str, AgentStateItem] = Field(default_factory=dict)
-    activity_by_agent: dict[str, ActivityState | None] = Field(default_factory=dict)
-    events_by_agent: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
-    delivered: list[tuple[str, str, str]] = Field(default_factory=list)
-    applied: list[tuple[str, ModelPick]] = Field(default_factory=list)
-    launch_fast_applied: list[tuple[ChatId, str]] = Field(default_factory=list)
-    # Every deliver and apply in the order they happened, so a test can assert the pick landed
-    # before the successor's first message.
-    steps: list[str] = Field(default_factory=list)
-    broadcasts: list[tuple[str, list[dict[str, Any]]]] = Field(default_factory=list)
-    drained: list[str] = Field(default_factory=list)
-    stopped: list[str] = Field(default_factory=list)
-    drain_block: str = ""
-    # What ``deliver`` does with the summary request: write the file, or nothing.
-    is_summary_written_on_request: bool = True
-    # Whether the summary request is refused (the agent is blocked on a dialog, say); every other
-    # send lands, so the successor's prompt can still be read off ``delivered``.
-    is_summary_request_refused: bool = False
-    is_model_apply_refused: bool = False
-    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
-    mngr_log: Path
-    fail_dir: Path
-    clock: float = 0.0
-    # Each held send reported as never landing, as ``(chat_id, message_id, detail, kind)``.
-    undelivered: list[tuple[str, str, str, str]] = Field(default_factory=list)
-
-    def record(self) -> ChatRecord:
-        record = self.store.read(self.chat_id)
-        assert record is not None
-        return record
-
-    def read_record(self, chat_id: ChatId) -> ChatRecord | None:
-        return self.store.read(chat_id)
-
-    def _require(self, chat_id: ChatId, handoff_id: str) -> ChatRecord:
-        record = self.store.read(chat_id)
-        if record is None or record.handoff is None or record.handoff.handoff_id != handoff_id:
-            raise HandoffCancelledError("not this handoff")
-        return record
-
-    def update_record(self, chat_id: ChatId, handoff_id: str, apply: Callable[[ChatRecord], ChatRecord]) -> ChatRecord:
-        with self._lock:
-            updated = apply(self._require(chat_id, handoff_id))
-            self.store.write(updated)
-            return updated
-
-    def take_next_held_send(self, chat_id: ChatId, handoff_id: str) -> HeldSend | None:
-        with self._lock:
-            record = self._require(chat_id, handoff_id)
-            handoff = record.handoff
-            assert handoff is not None
-            if handoff.held_sends:
-                self.store.write(
-                    record.model_copy_update(
-                        to_update(record.field_ref().handoff, handoff.with_oldest_held_send_delivered())
-                    )
-                )
-                return handoff.held_sends[0]
-            self.store.write(record.model_copy_update(to_update(record.field_ref().handoff, None)))
-            return None
-
-    def get_agent_state(self, agent_id: str) -> AgentStateItem | None:
-        state = self.agents.get(agent_id)
-        if state is None:
-            return None
-        return state.model_copy_update(
-            to_update(state.field_ref().activity_state, self.activity_by_agent.get(agent_id))
-        )
-
-    def get_agent_info(self, agent_id: str) -> AgentInfo | None:
-        state = self.agents.get(agent_id)
-        if state is None:
-            return None
-        return AgentInfo(
-            id=agent_id,
-            name=state.name,
-            state=state.state,
-            agent_state_dir=self.tmp_path / "agents" / agent_id,
-            claude_config_dir=self.tmp_path / "claude",
-            labels=state.labels,
-            harness=state.harness,
-        )
-
-    def deliver(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
-        if self.is_summary_request_refused and text.startswith(HANDOFF_SUMMARY_COMMAND):
-            raise SendFailedError("the agent is in shell mode", kind="INPUT_BLOCKED")
-        self.delivered.append((agent_info.id, text, message_id))
-        self.steps.append(f"deliver:{message_id}")
-        if self.is_summary_written_on_request:
-            write_summary_for_request(text)
-        return SendOutcome.OK
-
-    def apply_model(self, agent_info: AgentInfo, pick: ModelPick) -> None:
-        if self.is_model_apply_refused:
-            raise ModelApplyError(f"Unknown model '{pick.model_id}'")
-        self.applied.append((agent_info.id, pick))
-        self.steps.append("apply")
-
-    def apply_launch_fast_mode(self, chat_id: ChatId, agent_info: AgentInfo) -> None:
-        self.launch_fast_applied.append((chat_id, agent_info.id))
-
-    def delivered_prompt(self, handoff_id: str = "h-1") -> str:
-        """The handoff prompt the successor received, the one send under the prompt's own id."""
-        texts = [text for _agent, text, message_id in self.delivered if message_id == prompt_message_id(handoff_id)]
-        assert len(texts) == 1, texts
-        return texts[0]
-
-    def drain_to_composer(self, agent_info: AgentInfo) -> str:
-        self.drained.append(agent_info.id)
-        return self.drain_block
-
-    def ensure_watcher(self, agent_info: AgentInfo) -> _EventsReader:
-        return _EventsReader(self.events_by_agent.get(agent_info.id, []))
-
-    def stop_agent(self, agent_info: AgentInfo) -> None:
-        self.stopped.append(agent_info.id)
-        state = self.agents[agent_info.id]
-        self.agents[agent_info.id] = state.model_copy_update(to_update(state.field_ref().state, "STOPPED"))
-
-    def destroy_agent(self, agent_id: str) -> None:
-        # Logged in the fake mngr's own line shape, so a test reads the whole switch off one log.
-        with self.mngr_log.open("a") as log:
-            log.write(f"destroy {agent_id} --force\n")
-        self.agents.pop(agent_id, None)
-
-    def note_agent_renamed(self, agent_id: str, name: str, labels: Mapping[str, str]) -> None:
-        state = self.agents[agent_id]
-        self.agents[agent_id] = state.model_copy_update(
-            to_update(state.field_ref().name, name), to_update(state.field_ref().labels, {**state.labels, **labels})
-        )
-
-    def note_agent_created(self, agent_state: AgentStateItem) -> None:
-        self.agents[agent_state.id] = agent_state
-
-    def build_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
-        return _build_chat_create_command(
-            str(self.tmp_path / "fake-mngr"),
-            spec.name,
-            spec.chat_id,
-            spec.agent_id,
-            {},
-            spec.harness,
-            (),
-            spec.project_id,
-            _account_binding_args(spec.harness, spec.account_id, self.tmp_path / "agents" / spec.agent_id),
-            extra_labels=spec.extra_labels,
-        )
-
-    def broadcast(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
-        self.broadcasts.append((str(chat_id), events))
-
-    def monotonic(self) -> float:
-        return self.clock
-
-    def report_undelivered(self, chat_id: ChatId, message_id: str, detail: str, kind: str) -> None:
-        self.undelivered.append((str(chat_id), message_id, detail, kind))
-
-    def sleep(self, seconds: float) -> None:
-        self.clock += seconds
-
-    def argv_lines(self) -> list[str]:
-        return self.mngr_log.read_text().splitlines() if self.mngr_log.exists() else []
-
-
-def _write_fake_mngr(tmp_path: Path) -> tuple[Path, Path]:
-    """A stand-in ``mngr`` that logs its argv; ``create`` fails while ``fail-create`` exists in the
-    fail dir and refuses the id once while ``dup-once`` does."""
-    log = tmp_path / "mngr-argv.log"
-    fail_dir = tmp_path / "fail"
-    fail_dir.mkdir()
-    script = tmp_path / "fake-mngr"
-    script.write_text(
-        "#!/bin/sh\n"
-        f'printf "%s\\n" "$*" >> "{log}"\n'
-        f'if [ "$1" = "rename" ] && [ -f "{fail_dir}/fail-rename" ]; then echo "host lock held" >&2; exit 3; fi\n'
-        'if [ "$1" = "create" ]; then\n'
-        f'  if [ -f "{fail_dir}/fail-create" ]; then echo "No provider account is signed in" >&2; exit 3; fi\n'
-        f'  if [ -f "{fail_dir}/dup-once" ]; then rm "{fail_dir}/dup-once"; '
-        'echo "DuplicateAgentIdOnHostError: an agent with that id exists" >&2; exit 1; fi\n'
-        "fi\n"
-        "exit 0\n"
-    )
-    script.chmod(0o755)
-    return log, fail_dir
-
-
-def _workspace(tmp_path: Path, *, phase: HandoffPhase = HandoffPhase.DRAINING) -> tuple[_FakeWorkspace, str, str]:
+def _workspace(
+    tmp_path: Path, *, phase: HandoffPhase = HandoffPhase.DRAINING
+) -> tuple[FakeHandoffWorkspace, str, str]:
     """A claude chat of one agent with a handoff to codex written in ``phase``; returns it with the two agent ids."""
-    log, fail_dir = _write_fake_mngr(tmp_path)
+    log, fail_dir = write_failing_mngr_binary(tmp_path)
     # The successor's create runs in the primary agent's work dir, which has to exist.
     (tmp_path / "work").mkdir()
     first = f"agent-{uuid4().hex}"
     successor = f"agent-{uuid4().hex}"
     chat_id = ChatId(first)
-    workspace = _FakeWorkspace(tmp_path=tmp_path, chat_id=chat_id, mngr_log=log, fail_dir=fail_dir)
+    workspace = FakeHandoffWorkspace(tmp_path=tmp_path, chat_id=chat_id, mngr_log=log, fail_dir=fail_dir)
     workspace.agents[first] = AgentStateItem(
         id=first,
         name="Chat-1",
@@ -345,7 +138,7 @@ def _workspace(tmp_path: Path, *, phase: HandoffPhase = HandoffPhase.DRAINING) -
     return workspace, first, successor
 
 
-def _runner(workspace: _FakeWorkspace, **overrides: Any) -> HandoffRunner:
+def _runner(workspace: FakeHandoffWorkspace, **overrides: Any) -> HandoffRunner:
     bound: dict[str, Any] = dict(
         mngr_binary=str(workspace.tmp_path / "fake-mngr"),
         host_dir=workspace.tmp_path,
@@ -371,7 +164,7 @@ def _runner(workspace: _FakeWorkspace, **overrides: Any) -> HandoffRunner:
         note_agent_created=workspace.note_agent_created,
         build_create_command=workspace.build_create_command,
         get_autocompact_state=lambda chat_id: ChatAutocompactState(is_enabled=False),
-        broadcast_transcript_events=workspace.broadcast,
+        publish_switch=workspace.publish_switch,
         now=lambda: _NOW,
         monotonic=workspace.monotonic,
         sleep=workspace.sleep,
@@ -402,6 +195,21 @@ def test_the_archival_rename_argv_is_accepted_by_the_live_cli() -> None:
         "display_name=Chat 1 (archived 1)",
         "chat_id=agent-123",
         "chat_seq=1",
+        f"archived_at={_NOW.isoformat()}",
+    ]
+
+
+def test_the_archival_labels_argv_is_accepted_by_the_live_cli() -> None:
+    """An agent already under its archival name gets the archival labels with one ``mngr label``."""
+    argv = archive_label_command("mngr", "agent-123", {"chat_seq": "1", "archived_at": _NOW.isoformat()})
+    assert_mngr_argv_valid(argv)
+    assert argv == [
+        "mngr",
+        "label",
+        "agent-123",
+        "--label",
+        "chat_seq=1",
+        "--label",
         f"archived_at={_NOW.isoformat()}",
     ]
 
@@ -511,18 +319,13 @@ def test_a_handoff_runs_every_phase_and_the_successor_takes_over(tmp_path: Path)
         "chat_seq": "2",
         "autocompact": "off",
     }
-    # The chip went out on the chat's stream, and the held send followed the prompt to the successor.
-    assert [(chat, [event["type"] for event in events]) for chat, events in workspace.broadcasts] == [
-        (str(chat_id), [AGENT_SWITCH_EVENT_TYPE])
-    ]
-    switch = workspace.broadcasts[0][1][0]
-    assert (switch["from_agent_id"], switch["to_agent_id"], switch["to_harness"]) == (first, successor, "codex")
-    # The message the user switched with rides inside the prompt, so the chip carries it for the page,
-    # and the record keeps it for every later read.
-    assert (switch["message_id"], switch["message"]) == ("m-trigger", "Now do it in Codex")
+    # The switch was published on the chat's stream, and the held send followed the prompt to the successor.
+    assert workspace.published_switches == [(str(chat_id), 1)]
+    # The message the user switched with rides inside the prompt, so the record keeps it for the chip every read
+    # draws.
     adopted = workspace.record().agents[-1]
     assert (adopted.opening_message_id, adopted.opening_message) == ("m-trigger", "Now do it in Codex")
-    assert adopted.is_fresh_start is False and switch["is_fresh_start"] is False
+    assert adopted.is_fresh_start is False
     assert workspace.delivered[1:] == [
         (successor, prompt, prompt_message_id("h-1")),
         (successor, "and also this", "m-2"),
@@ -985,7 +788,7 @@ def test_a_refused_model_pick_fails_the_switch_at_that_step_and_a_retry_adopts_t
     assert successor in workspace.agents
     assert [entry.agent_id for entry in record.agents] == [first]
     assert [message_id for _agent, _text, message_id in workspace.delivered] == ["handoff-summary-h-1"]
-    assert workspace.broadcasts == []
+    assert workspace.published_switches == []
 
     workspace.is_model_apply_refused = False
     workspace.update_record(
@@ -1039,16 +842,14 @@ def test_a_fresh_start_asks_for_no_summary_and_hands_the_successor_the_message_a
     assert [entry.agent_id for entry in finished.agents] == [first, successor]
     assert workspace.delivered == [(successor, "Now do it in Codex", "m-trigger")]
     assert not (tmp_path / "chats" / workspace.chat_id / "summaries").exists()
-    assert [event["type"] for _chat, events in workspace.broadcasts for event in events] == [AGENT_SWITCH_EVENT_TYPE]
-    # Delivered as a turn of its own, the message is not the chip's to show; the chip says the switch
-    # was a fresh start, and the record keeps that for every later read.
-    assert workspace.broadcasts[0][1][0]["message"] is None
-    assert workspace.broadcasts[0][1][0]["is_fresh_start"] is True
+    assert workspace.published_switches == [(str(workspace.chat_id), 1)]
+    # Delivered as a turn of its own, the message is not the chip's to show; the record keeps that the switch was a
+    # fresh start for the chip every read draws.
     assert finished.agents[-1].opening_message is None
     assert finished.agents[-1].is_fresh_start is True
 
 
-def _as_fresh_start(workspace: _FakeWorkspace) -> None:
+def _as_fresh_start(workspace: FakeHandoffWorkspace) -> None:
     """Make the workspace's handoff a fresh start: one off an agent that never received a user turn."""
     workspace.update_record(
         workspace.chat_id,
@@ -1082,7 +883,7 @@ def test_the_successor_is_created_while_the_retiring_agent_stops_and_measured_on
         order.append("stopped")
         workspace.stop_agent(agent_info)
 
-    def measure(agent_info: AgentInfo) -> _EventsReader:
+    def measure(agent_info: AgentInfo) -> EventsReader:
         if agent_info.id == first:
             order.append("measured")
         return workspace.ensure_watcher(agent_info)
@@ -1098,7 +899,7 @@ def test_the_successor_is_created_while_the_retiring_agent_stops_and_measured_on
     assert record.agents[0].final_event_count == 3
 
 
-def _read_as_stopped(workspace: _FakeWorkspace, agent_id: str) -> None:
+def _read_as_stopped(workspace: FakeHandoffWorkspace, agent_id: str) -> None:
     """What the observe stream does after the drain restarts a claude agent: it reports the restart's stop once the
     new process is already up, so the agent reads STOPPED while it runs."""
     state = workspace.agents[agent_id]
@@ -1241,13 +1042,18 @@ def test_a_cancel_during_draining_still_returns_the_drained_queue(tmp_path: Path
     assert workspace.agents[first].name == "Chat-1"
 
 
-def _track_archived_retiring_and_running_successor(workspace: _FakeWorkspace, first: str, successor: str) -> str:
+def _track_archived_retiring_and_running_successor(workspace: FakeHandoffWorkspace, first: str, successor: str) -> str:
     """What mngr shows after the switch's stop, rename, and create: the first agent stopped under its
-    archival name and the successor running. Returns the archival name."""
+    archival name, with the ``archived_at`` label the rename gave it, and the successor running. Returns the archival
+    name."""
     archival = archived_agent_name(1, "Chat-1", first)
     workspace.agents[first] = workspace.agents[first].model_copy_update(
         to_update(workspace.agents[first].field_ref().name, archival),
         to_update(workspace.agents[first].field_ref().state, "STOPPED"),
+        to_update(
+            workspace.agents[first].field_ref().labels,
+            {**workspace.agents[first].labels, "archived_at": _NOW.isoformat()},
+        ),
     )
     workspace.agents[successor] = AgentStateItem(
         id=successor,
@@ -1293,7 +1099,7 @@ def test_a_resumed_switch_finds_its_earlier_steps_done_and_adopts_the_successor(
     assert workspace.delivered == [(successor, "the stored prompt", prompt_message_id("h-1"))]
 
 
-def _write_record_mid_delivery(workspace: _FakeWorkspace, successor: str) -> ChatRecord:
+def _write_record_mid_delivery(workspace: FakeHandoffWorkspace, successor: str) -> ChatRecord:
     """The record as a process dying mid-delivery leaves it: the retiring agent closed, the successor
     appended, and one send still held for it. Returns what was written."""
     record = workspace.record()
@@ -1342,7 +1148,7 @@ def test_a_resume_mid_delivery_delivers_what_is_still_held_and_touches_neither_a
     finished = workspace.record()
     assert finished.handoff is None
     assert finished.agents == mid_delivery.agents
-    assert workspace.stopped == [] and workspace.argv_lines() == [] and workspace.broadcasts == []
+    assert workspace.stopped == [] and workspace.argv_lines() == [] and workspace.published_switches == []
     assert (workspace.agents[successor].state, workspace.agents[successor].name) == ("RUNNING", "Chat-1")
     assert workspace.delivered == [(successor, "one more", "m-late")]
 
@@ -1496,3 +1302,387 @@ def test_a_held_send_is_not_tried_again_once_the_app_is_stopping() -> None:
     assert not run.is_delivered
     assert deliver.tries == 1
     assert run.waits == []
+
+
+def _entry_text(entry: ChatAgentEntry) -> str:
+    """One agent of a record as a journal says it: still the chat's agent, or ended with what was recorded then."""
+    if entry.ended_at is None:
+        return f"{entry.seq}:{entry.agent_id} active since {entry.started_at.isoformat()}"
+    return (
+        f"{entry.seq}:{entry.agent_id} ended {entry.ended_at.isoformat()} "
+        f"as {entry.archived_name} with {entry.final_event_count} events"
+    )
+
+
+def _record_text(record: ChatRecord) -> str:
+    """A record as a journal says it: its agents, then where its handoff stands."""
+    agents = ", ".join(_entry_text(entry) for entry in record.agents)
+    handoff = record.handoff
+    if handoff is None:
+        return f"[{agents}] no handoff"
+    held = [held.message_id for held in handoff.held_sends]
+    delivered = [held.message_id for held in handoff.delivered_sends]
+    stand = f"phase={handoff.phase.value} held={held} delivered={delivered} prompted={handoff.is_prompt_delivered}"
+    if handoff.failed_step is None:
+        return f"[{agents}] {stand}"
+    return f"[{agents}] {stand} failed_step={handoff.failed_step.value} error={handoff.error!r}"
+
+
+class _SwitchJournal(MutableModel):
+    """What a switch did outside the runner, in the order it did it: each mngr command, each call that changes an
+    agent or reaches one, and the record as each write left it.
+
+    The two agents are written ``first`` and ``successor``. Each reading of the clock is a second after the last,
+    written ``T+0``, ``T+1`` and so on, so an entry also says which reading stamped it; the first reading is the
+    time the workspace itself was built with.
+    """
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    workspace: FakeHandoffWorkspace
+    first: str
+    successor: str
+    is_account_gone: bool = False
+    # The held sends the agent does not take.
+    refused_message_ids: tuple[str, ...] = ()
+    entries: list[str] = Field(default_factory=list)
+    journaled_mngr_line_count: int = 0
+    clock_reading_count: int = 0
+    built_create_line: str | None = None
+    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+
+    def _named(self, text: str) -> str:
+        named = text.replace(self.first, "first").replace(self.successor, "successor")
+        for reading in range(self.clock_reading_count + 1):
+            named = named.replace((_NOW + timedelta(seconds=reading)).isoformat(), f"T+{reading}")
+        return named.replace(str(self.workspace.tmp_path), "<tmp>")
+
+    def _journal_mngr_lines(self) -> None:
+        lines = self.workspace.argv_lines()
+        for line in lines[self.journaled_mngr_line_count :]:
+            self.entries.append(
+                "mngr create, as built" if line == self.built_create_line else f"mngr {self._named(line)}"
+            )
+        self.journaled_mngr_line_count = len(lines)
+
+    def note(self, entry: str) -> None:
+        """Add an entry, after the mngr commands that ran since the last one."""
+        with self._lock:
+            self._journal_mngr_lines()
+            self.entries.append(self._named(entry))
+
+    def has_noted(self, fragment: str) -> bool:
+        with self._lock:
+            self._journal_mngr_lines()
+            return any(fragment in entry for entry in self.entries)
+
+    def read(self) -> list[str]:
+        with self._lock:
+            self._journal_mngr_lines()
+            return list(self.entries)
+
+    def now(self) -> datetime:
+        with self._lock:
+            reading = _NOW + timedelta(seconds=self.clock_reading_count)
+            self.clock_reading_count += 1
+            return reading
+
+    def update_record(self, chat_id: ChatId, handoff_id: str, apply: Callable[[ChatRecord], ChatRecord]) -> ChatRecord:
+        updated = self.workspace.update_record(chat_id, handoff_id, apply)
+        self.note(f"record {_record_text(updated)}")
+        return updated
+
+    def take_next_held_send(self, chat_id: ChatId, handoff_id: str) -> HeldSend | None:
+        held = self.workspace.take_next_held_send(chat_id, handoff_id)
+        taken = held.message_id if held is not None else "nothing"
+        self.note(f"took {taken}; record {_record_text(self.workspace.record())}")
+        return held
+
+    def resolve_account(self, account_id: str) -> Account:
+        self.note(f"resolved account {account_id}")
+        if self.is_account_gone:
+            raise UnknownAccountError(f"no such account: {account_id}")
+        return _OPENAI_ACCOUNT
+
+    def build_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
+        command = self.workspace.build_create_command(spec)
+        self.built_create_line = " ".join(command[1:])
+        self.note(f"built the create of {spec.model_dump(mode='json', exclude_none=True)}")
+        return command
+
+    def stop_agent(self, agent_info: AgentInfo) -> None:
+        self.note(f"stopped {agent_info.id}, named {agent_info.name}")
+        self.workspace.stop_agent(agent_info)
+
+    def stopping_once_noted(self, fragment: str) -> Callable[[AgentInfo], None]:
+        """A stop that waits for an entry holding ``fragment``: the stop runs beside the create, so only a stop
+        that waits has a known place in the journal."""
+
+        def stop(agent_info: AgentInfo) -> None:
+            wait_for(
+                lambda: self.has_noted(fragment),
+                timeout=5.0,
+                poll_interval=0.01,
+                error_message=f"the journal never held {fragment!r} while the retiring agent was stopping",
+            )
+            self.stop_agent(agent_info)
+
+        return stop
+
+    def destroy_agent(self, agent_id: str) -> None:
+        self.note(f"destroyed {agent_id}")
+        self.workspace.destroy_agent(agent_id)
+
+    def note_agent_renamed(self, agent_id: str, name: str, labels: Mapping[str, str]) -> None:
+        self.note(f"renamed {agent_id} to {name} with labels {dict(labels)}")
+        self.workspace.note_agent_renamed(agent_id, name, labels)
+
+    def note_agent_created(self, agent_state: AgentStateItem) -> None:
+        self.note(
+            f"tracked {agent_state.id} as {agent_state.name}, {agent_state.state} on {agent_state.harness.value} "
+            f"in {agent_state.work_dir}, with labels {agent_state.labels}"
+        )
+        self.workspace.note_agent_created(agent_state)
+
+    def apply_model(self, agent_info: AgentInfo, pick: ModelPick) -> None:
+        self.note(f"asked {agent_info.id} for model {pick.model_id}, effort {pick.effort}, fast {pick.fast}")
+        self.workspace.apply_model(agent_info, pick)
+
+    def apply_launch_fast_mode(self, chat_id: ChatId, agent_info: AgentInfo) -> None:
+        self.note(f"applied the launch fast mode of chat {chat_id} to {agent_info.id}")
+        self.workspace.apply_launch_fast_mode(chat_id, agent_info)
+
+    def ensure_watcher(self, agent_info: AgentInfo) -> EventsReader:
+        self.note(f"opened the transcript of {agent_info.id}")
+        return self.workspace.ensure_watcher(agent_info)
+
+    def publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        self.workspace.publish_switch(chat_id, retiring_seq, append_successor)
+        self.note(f"published the switch after seq {retiring_seq} of chat {chat_id}")
+
+    def deliver(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        self.note(f"delivered {message_id} to {agent_info.id}: {text!r}")
+        if message_id in self.refused_message_ids:
+            return SendOutcome.FAILED
+        return self.workspace.deliver(agent_info, text, message_id)
+
+    def report_undelivered(self, chat_id: ChatId, message_id: str, detail: str, kind: str) -> None:
+        self.note(f"reported {message_id} undelivered to chat {chat_id}: {detail} ({kind})")
+        self.workspace.report_undelivered(chat_id, message_id, detail, kind)
+
+    def deps(self) -> dict[str, Any]:
+        """The runner's dependencies that go through the journal, to hand to ``_runner``."""
+        return dict(
+            update_record=self.update_record,
+            take_next_held_send=self.take_next_held_send,
+            resolve_account=self.resolve_account,
+            deliver=self.deliver,
+            report_undelivered=self.report_undelivered,
+            apply_model=self.apply_model,
+            apply_launch_fast_mode=self.apply_launch_fast_mode,
+            ensure_watcher=self.ensure_watcher,
+            stop_agent=self.stop_agent,
+            destroy_agent=self.destroy_agent,
+            note_agent_renamed=self.note_agent_renamed,
+            note_agent_created=self.note_agent_created,
+            build_create_command=self.build_create_command,
+            publish_switch=self.publish_switch,
+            now=self.now,
+        )
+
+
+def _change_handoff(workspace: FakeHandoffWorkspace, change: Callable[[ChatHandoffRecord], ChatHandoffRecord]) -> None:
+    record = workspace.record()
+    assert record.handoff is not None
+    workspace.store.write(record.model_copy_update(to_update(record.field_ref().handoff, change(record.handoff))))
+
+
+def _as_left_by_summarizing(workspace: FakeHandoffWorkspace, held_sends: tuple[HeldSend, ...] = ()) -> None:
+    """Give the workspace's handoff what summarizing leaves a switch to start from: the prompt, built with the
+    confirming message folded in, and whatever was sent since still held."""
+    _change_handoff(
+        workspace,
+        lambda handoff: handoff.model_copy_update(
+            to_update(handoff.field_ref().prompt, "the stored prompt"),
+            to_update(handoff.field_ref().summary_outcome, SummaryOutcome.WRITTEN),
+            to_update(handoff.field_ref().held_sends, held_sends),
+        ),
+    )
+
+
+# What a journal holds for the steps that read the same in every switch of the chat ``_workspace`` builds.
+_ARCHIVE_COMMAND = (
+    "mngr rename first archived-1-Chat-1-first --label display_name=Chat 1 (archived 1) --label chat_id=first "
+    "--label chat_seq=1 --label archived_at=T+0"
+)
+_ARCHIVE_NOTED = (
+    "renamed first to archived-1-Chat-1-first with labels {'display_name': 'Chat 1 (archived 1)', "
+    "'chat_id': 'first', 'chat_seq': '1', 'archived_at': 'T+0'}"
+)
+_STOP_NOTED = "stopped first, named archived-1-Chat-1-first"
+_FIRST_ACTIVE = "1:first active since T+0"
+
+
+def _first_closed_at(reading: int) -> str:
+    return f"1:first ended T+{reading} as archived-1-Chat-1-first with 3 events"
+
+
+def _closed_first_entry(first: str, ended_at: datetime) -> ChatAgentEntry:
+    return ChatAgentEntry(
+        seq=1,
+        agent_id=first,
+        lane="anthropic",
+        account_id="acct-anthropic",
+        harness=HarnessType.CLAUDE,
+        started_at=_NOW,
+        ended_at=ended_at,
+        archived_name=archived_agent_name(1, "Chat-1", first),
+        final_event_count=3,
+    )
+
+
+def test_an_account_gone_since_the_switch_began_fails_it_before_any_create_and_the_entry_is_closed_all_the_same(
+    tmp_path: Path,
+) -> None:
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    _as_left_by_summarizing(workspace)
+    journal = _SwitchJournal(workspace=workspace, first=first, successor=successor, is_account_gone=True)
+
+    _runner(workspace, **{**journal.deps(), "stop_agent": journal.stopping_once_noted("phase=failed")}).run(
+        workspace.chat_id, "h-1"
+    )
+
+    failed = (
+        "phase=failed held=[] delivered=[] prompted=False failed_step=start "
+        "error='The account the chat was moving to is gone: no such account: acct-openai'"
+    )
+    assert journal.read() == [
+        _ARCHIVE_COMMAND,
+        _ARCHIVE_NOTED,
+        "resolved account acct-openai",
+        f"record [{_FIRST_ACTIVE}] {failed}",
+        _STOP_NOTED,
+        "opened the transcript of first",
+        f"record [{_first_closed_at(1)}] {failed}",
+    ]
+    assert successor not in workspace.agents
+
+
+def _replacement_steps(workspace: FakeHandoffWorkspace, **overrides: Any) -> ReplacementSteps:
+    """The replacement steps as a caller that is no handoff builds them: over the workspace, with nothing of what
+    only a handoff needs."""
+    bound: dict[str, Any] = dict(
+        mngr_binary=str(workspace.tmp_path / "fake-mngr"),
+        work_dir=workspace.tmp_path / "work",
+        shutdown_event=ShutdownEvent.build_root(),
+        update_record=workspace.update_record,
+        take_next_held_send=workspace.take_next_held_send,
+        get_agent_state=workspace.get_agent_state,
+        get_agent_info=workspace.get_agent_info,
+        resolve_account=lambda account_id: _OPENAI_ACCOUNT,
+        deliver=workspace.deliver,
+        report_undelivered=workspace.report_undelivered,
+        apply_model=workspace.apply_model,
+        apply_launch_fast_mode=workspace.apply_launch_fast_mode,
+        ensure_watcher=workspace.ensure_watcher,
+        stop_agent=workspace.stop_agent,
+        destroy_agent=workspace.destroy_agent,
+        note_agent_renamed=workspace.note_agent_renamed,
+        note_agent_created=workspace.note_agent_created,
+        build_create_command=workspace.build_create_command,
+        get_autocompact_state=lambda chat_id: ChatAutocompactState(is_enabled=False),
+        publish_switch=workspace.publish_switch,
+        now=lambda: _NOW,
+        sleep=workspace.sleep,
+    )
+    return ReplacementSteps.build(ReplacementDeps(**{**bound, **overrides}), "Recurrence")
+
+
+def _nothing_to_check() -> None:
+    """The check before a create of a caller that has none."""
+
+
+def _close_the_first_entry(workspace: FakeHandoffWorkspace, first: str) -> ChatAgentEntry:
+    """Write the workspace's record as the close step leaves it, and return the closed entry."""
+    record = workspace.record()
+    closed = _closed_first_entry(first, _NOW)
+    workspace.store.write(record.model_copy_update(to_update(record.field_ref().agents, (closed,))))
+    return closed
+
+
+def _successor_entry_starting(successor: str, **fields: Any) -> ChatAgentEntry:
+    return ChatAgentEntry(
+        seq=2,
+        agent_id=successor,
+        lane="openai",
+        account_id=_OPENAI_ACCOUNT.id,
+        harness=HarnessType.CODEX,
+        started_at=_NOW + timedelta(minutes=5),
+        **fields,
+    )
+
+
+def test_the_adopt_step_leaves_the_append_of_its_entry_to_the_switch_publisher(tmp_path: Path) -> None:
+    """The publisher runs the append, so that it can hold the chat's stream from the append to the switch's marker:
+    the record gains the entry, its opening message with it, only when the publisher runs the append."""
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    closed = _close_the_first_entry(workspace, first)
+    before = workspace.record()
+    entry = _successor_entry_starting(successor, opening_message_id="m-trigger", opening_message="Now do it in Codex")
+    records_around_the_append: list[tuple[ChatRecord, ChatRecord]] = []
+
+    def publish_switch(chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        held = workspace.record()
+        append_successor()
+        records_around_the_append.append((held, workspace.record()))
+
+    _replacement_steps(workspace, publish_switch=publish_switch).adopt_successor(
+        workspace.chat_id, "h-1", closed, entry
+    )
+
+    ((held, appended),) = records_around_the_append
+    assert held == before
+    assert appended.agents[-1] == entry
+
+
+def test_the_delivery_step_hands_the_successor_the_held_sends_in_order_and_then_clears_the_switch(
+    tmp_path: Path,
+) -> None:
+    """Run by itself once the successor is the record's last entry: each held send is taken and delivered in
+    turn, one the agent does not take is reported and leaves the delivered list, and the record lets go of the
+    switch only when none is left."""
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    _track_archived_retiring_and_running_successor(workspace, first, successor)
+    mid_delivery = _write_record_mid_delivery(workspace, successor)
+    last_send = HeldSend(message_id="m-3", text="and that", origin=HeldSendOrigin.CLIENT, received_at=_NOW)
+    _change_handoff(
+        workspace,
+        lambda handoff: handoff.model_copy_update(
+            to_update(handoff.field_ref().held_sends, (*handoff.held_sends, last_send))
+        ),
+    )
+    chat_id = workspace.chat_id
+    tries: list[tuple[str, str, str, list[str]]] = []
+    watched: list[str] = []
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        handoff = workspace.record().handoff
+        assert handoff is not None
+        tries.append((agent_info.id, text, message_id, [held.message_id for held in handoff.delivered_sends]))
+        return SendOutcome.FAILED if message_id == "m-late" else SendOutcome.OK
+
+    def watch(agent_info: AgentInfo) -> EventsReader:
+        watched.append(agent_info.id)
+        return workspace.ensure_watcher(agent_info)
+
+    _replacement_steps(workspace, deliver=deliver, ensure_watcher=watch).deliver_held_sends(chat_id, "h-1", successor)
+
+    # Each send is on the delivered list while it is tried, so the page shows it until its turn appears.
+    assert tries == [
+        (successor, "one more", "m-late", ["m-late"]),
+        (successor, "and that", "m-3", ["m-3"]),
+    ]
+    assert workspace.undelivered == [(str(chat_id), "m-late", UNDELIVERED_HELD_SEND_DETAIL, "failed")]
+    assert watched == [successor]
+    assert workspace.record() == mid_delivery.model_copy_update(to_update(mid_delivery.field_ref().handoff, None))
+    assert workspace.argv_lines() == [] and workspace.published_switches == []

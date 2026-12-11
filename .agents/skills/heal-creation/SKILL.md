@@ -9,8 +9,9 @@ metadata:
 
 This is the **heal** lead of the creation lifecycle. An existing creation
 should have delivered the correct result but did not; you dispatch a harden
-worker to reproduce the incident, find the root cause, apply a minimal fix,
-re-run scenarios, and present a single approval gate.
+worker to reproduce the incident, find the root cause, apply a minimal fix and
+re-run scenarios. You apply the finished fix and tell the user what changed;
+nothing asks them to approve it.
 
 Standing instructions:
 
@@ -47,7 +48,7 @@ Standing instructions:
 1. Name the pass and open a tracking ticket, after the single-flight check
 2. Write the task file
 3. Launch the worker and poll. *Ends the turn each time the poll is armed.*
-4. Merge and go live, on `done`
+4. Merge, go live and tell the user, on `done`
 
 Three shared references carry the detail, and each step names the section it
 needs:
@@ -133,14 +134,13 @@ what outputs are correct. Describe success; the incident itself is above.>
 ## What to do
 Invoke the \`harden-worker\` skill. It reads \`operation\` and \`creations\` from this frontmatter and follows the
 matching references: reproduce the failure, find the root cause, apply a minimal fix,
-re-run 2-3 fresh scenarios, and present the single final-creation gate.
+and re-run 2-3 fresh scenarios.
 Report to the lead per its reporting protocol.
 
 ## Success criteria
 - The incident reproduces against the current creations before the fix.
 - The fix addresses the root cause, not a symptom.
 - The fresh scenarios pass after the fix.
-- The user approved the final creation (via a delivered final-creation gate report).
 TASK_EOF
 ```
 
@@ -175,14 +175,13 @@ Before you act on the poll's first message, read
 the names the first asks you for. Handle each report as they say, and re-arm
 this poll after every gate. For a heal:
 
-- The only user-approval gate is `final-creation` -- a heal has no outline
-  gate. Only the user's answer to it approves it. A `question` gate can arrive
-  at any point.
+- A heal has no gate of its own: no outline, and nothing asks the user to
+  approve the finished fix. A `question` gate can arrive at any point.
 - Terminal statuses: `done` (Step 4); `stuck` (read
   `.agents/shared/references/lead-proxy/worker-failure.md` and follow its
   failure flow, which stops the worker).
 
-## Step 4: Merge and go live
+## Step 4: Merge, go live and tell the user
 
 On `done`:
 
@@ -191,7 +190,9 @@ On `done`:
    any foreground editing lease on an app or service in the pass, confirm the
    branch is still fresh, and never resolve a conflicted merge yourself. A
    stale or conflicted pass goes back to its worker to catch up to your
-   `HEAD`, and its next `done` comes back through these same checks.
+   `HEAD`, and its next `done` comes back through these same checks. Then
+   run `harden-lead.md`'s check ("Before a merge: records the user already
+   has").
 2. Read `.agents/shared/references/lead-proxy.md` ("Terminal status: act and
    stop polling"), then merge `mngr/heal-$SLUG` and destroy the worker
    (`create_worker.py destroy --name heal-$SLUG`) as it says for `done`.
@@ -202,3 +203,7 @@ On `done`:
    ```bash
    tk close "$TICKET_ID" "Healed $CREATIONS -- worker branch merged."
    ```
+5. Before you tell the user the pass is finished, read
+   `.agents/shared/references/harden-lead.md` ("Telling the user what
+   changed"): it says what your line carries from the report's `User will
+   notice:` and `Decisions made:` lines.

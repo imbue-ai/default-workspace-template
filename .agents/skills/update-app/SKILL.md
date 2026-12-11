@@ -55,11 +55,10 @@ window keeps showing the old page until it is refreshed. The live change loop
   **Leave the data (`data/.apps/<name>/`) in place**: removing an app or
   service is not license to delete the user's records. Delete the data
   directory only if the user explicitly asks, and confirm before you do.
-- **An app still framed as a mock** (`workspace-layout list` lists
-  `<name>-sketch` in its place): its window is the frame's, so wherever a step
-  below says `--refresh` or `--open`, end the call with a `mock_frame.py`
-  command instead, from
-  `.agents/shared/references/apps/mock-frame.md`.
+- **An app still framed as a mock** (`MOCK_FRAME status --app <name>`, from
+  `.agents/shared/references/apps/mock-frame.md`, prints `framed`): its window
+  is the frame's, so wherever a step below says `--refresh` or `--open`, end
+  the call with that reference's `MOCK_FRAME` command instead.
 
 ## Standing instructions
 
@@ -100,22 +99,20 @@ window keeps showing the old page until it is refreshed. The live change loop
 
 ## Step 1: Size the change
 
-- **Larger scope**: a change that is costly to redo if its shape is wrong. A
-  redesign, a new page, a meaningful shift in look and feel, a new user-facing
-  capability, a change that touches the user's data. Run the mock-confirm
-  loop `build-app` used to create the app: put a cheap, throwaway **preview**
-  of the proposed change in front of the user, loop until they **explicitly
-  confirm** the shape, and only then build it for real. Never build heavy
-  against an unconfirmed shape.
+- **Larger scope**: a meaningful shift in look and feel; a change costly to
+  redo if its shape is wrong (a redesign, a new page, a change that touches
+  the user's data); or an interaction worth trying before it is built. Show a
+  cheap, throwaway **preview** and end the turn. Before you act on their
+  reaction, read `.agents/shared/references/after-a-sketch.md`: a requested
+  change goes into the preview, and only a yes changes the real app.
 - **Contained**: everything else, which for an ordinary app is most changes. A
-  bug fix, a copy tweak, a new field, a backend logic fix, a config or
-  `command` change, a restart. No preview: if the change *works*, a taste
-  mismatch is cheap to fix next round, so it goes live and iterates. Go
-  straight to step 2.
+  bug fix, a copy tweak, a new field, a new capability, a backend logic fix, a
+  config or `command` change, a restart. No preview: a taste mismatch is cheap
+  to fix next round, so it goes live. Go straight to step 2.
 
-When in doubt, a change that alters what the user *sees or perceives* is larger
-scope, and one that only alters behaviour behind an unchanged surface is
-contained.
+When in doubt, it is larger scope only if the user objecting would throw away
+a lot of work. Before you start your first progress step on a change, read
+`.agents/shared/references/stopping-for-the-user.md`.
 
 The preview is the cheapest convincing form:
 
@@ -126,8 +123,8 @@ The preview is the cheapest convincing form:
   change that touches data). Read `references/verify-against-a-copy.md` ("A
   preview from a worktree") for its commands.
 
-A new page or capability is its own delivery with its own feedback gate,
-confirmed and shipped apart from unrelated changes.
+A page or capability the user did not ask for is built only on their yes, as
+its own delivery.
 
 ## Step 2: One editor at a time
 
@@ -261,7 +258,7 @@ Then invoke one skill, once, for the whole change:
   service as `service:<package>`, each skill the same change edited as
   `skill:<name>`. Two apps changed to work together are one pass with one
   worker. It opens the ticket, runs the harden worker on its own branch,
-  proxies the gates, merges, and refreshes each window on go-live.
+  merges its work, refreshes each window, and tells the user what changed.
 - **`heal-creation`**, when the app or service errored or gave a wrong result
   and you worked around it. Again once, covering every creation the failure
   spans.

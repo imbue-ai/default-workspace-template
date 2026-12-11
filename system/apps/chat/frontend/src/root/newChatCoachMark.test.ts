@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   NEW_CHAT_COACH_TEXT,
   NEW_CHAT_PULSE_CLASS,
+  isNewChatCoachMarkOnItsWay,
   makeNewChatPointerAsk,
   showNewChatCoachMark,
 } from "./newChatCoachMark";
@@ -87,6 +88,29 @@ describe("the coach mark at the New chat button", () => {
     endSlide();
     await shown;
     expect(bubble()).not.toBeNull();
+  });
+
+  it("is on its way from the ask until it is placed, or until there is no button to place it at", async () => {
+    expect(isNewChatCoachMarkOnItsWay()).toBe(false);
+    const whileRevealing: boolean[] = [];
+    await showNewChatCoachMark(() => whileRevealing.push(isNewChatCoachMarkOnItsWay()));
+    expect(whileRevealing).toEqual([true]);
+    expect(isNewChatCoachMarkOnItsWay()).toBe(false);
+
+    const button = newChatButton();
+    document.body.appendChild(button);
+    let endSlide: () => void = () => undefined;
+    button.getAnimations = () => [
+      { finished: new Promise<void>((resolve) => (endSlide = resolve)) } as unknown as Animation,
+    ];
+    const shown = showNewChatCoachMark(() => undefined);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(isNewChatCoachMarkOnItsWay()).toBe(true);
+
+    endSlide();
+    await shown;
+    expect(bubble()).not.toBeNull();
+    expect(isNewChatCoachMarkOnItsWay()).toBe(false);
   });
 
   it("is not held back by the pulse of a mark already up, which never ends", async () => {
