@@ -31,7 +31,8 @@ The check looked each holder and worker up in the chat app's agent listing:
   retired is renamed, so its name finds the chat's new agent and stands as
   that agent does.
 - **`GONE`**: no agent has that name.
-- **`UNKNOWN`**: the listing could not be read. Treat it as busy.
+- **`UNKNOWN`**: the listing could not be read. Treat it as busy; the ticket
+  comes up again the next night.
 
 ## Leases and pass tickets
 

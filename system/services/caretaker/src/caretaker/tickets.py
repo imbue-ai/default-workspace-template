@@ -99,6 +99,11 @@ class StaleTicket(FrozenModel):
         """What a seen record calls it."""
         return f"ticket:{self.ticket_id}"
 
+    @property
+    def is_standing_unknown(self) -> bool:
+        """Whether its holder or worker could not be looked up, the listing being unreadable."""
+        return AgentStanding.UNKNOWN in (self.holder_standing, self.worker_standing)
+
 
 class LeftoverReport(FrozenModel):
     """A report file in a flow's scratch folder, which may hold built-in issues never sent to imbue."""

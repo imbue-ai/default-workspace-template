@@ -341,16 +341,20 @@ def _unseen(stale: StaleState, seen: Sequence[SeenRecord], now: datetime) -> Sta
 def _seen_after(
     stale: StaleState, shown_now: StaleState, seen: Sequence[SeenRecord], now: datetime
 ) -> tuple[SeenRecord, ...]:
-    """The seen records once the chat is shown ``shown_now``: one for everything in ``stale``, what it is shown now
-    as shown now, the rest as the record it was last shown under."""
-    shown_now_keys = {key for key, _ in shown_now.keyed}
+    """The seen records once the chat is shown ``shown_now``: what it is shown now as shown now, the rest of
+    ``stale`` as the record it was last shown under. A ticket shown with a holder or worker that could not be
+    looked up keeps the record it had, if any, so it comes up again the next night."""
+    shown_now_keys = {ticket.seen_key for ticket in shown_now.tickets if not ticket.is_standing_unknown} | {
+        report.seen_key for report in shown_now.reports
+    }
     earlier: dict[tuple[str, datetime], SeenRecord] = {(record.key, record.changed_at): record for record in seen}
-    return tuple(
-        SeenRecord(key=NonEmptyStr(key), changed_at=changed_at, shown_at=now)
-        if key in shown_now_keys
-        else earlier[(key, changed_at)]
-        for key, changed_at in stale.keyed
-    )
+    records: list[SeenRecord] = []
+    for key, changed_at in stale.keyed:
+        if key in shown_now_keys:
+            records.append(SeenRecord(key=NonEmptyStr(key), changed_at=changed_at, shown_at=now))
+        elif (key, changed_at) in earlier:
+            records.append(earlier[(key, changed_at)])
+    return tuple(records)
 
 
 @pure

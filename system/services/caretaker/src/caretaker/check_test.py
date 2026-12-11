@@ -21,6 +21,7 @@ from caretaker.testing import TEST_QUIET_HOURS
 from caretaker.testing import make_creation
 from caretaker.testing import make_finding
 from caretaker.testing import make_hardening
+from caretaker.tickets import AgentStanding
 from caretaker.tickets import StaleState
 from caretaker.tickets import StaleTicket
 from caretaker.tickets import TicketKind
@@ -295,6 +296,39 @@ def test_a_pass_ticket_left_for_its_worker_is_shown_again_after_a_while_and_othe
     assert again.briefing.reasons == (WakeReason.TIDY,)
     assert [ticket.ticket_id for ticket in again.briefing.tickets_to_tidy] == ["wor-pass"]
     assert not _decide(again.state, after=LOOK_AGAIN_AFTER + timedelta(days=1), stale=stale).is_waking
+
+
+def test_a_ticket_shown_while_nobody_could_be_looked_up_comes_up_again_the_next_night() -> None:
+    filed = TEST_NOW - timedelta(days=30)
+    pass_ticket = _stale_ticket("wor-pass", "update-news", filed)
+    unknown = StaleState(
+        tickets=(
+            pass_ticket.model_copy_update(
+                to_update(pass_ticket.field_ref().holder_standing, AgentStanding.UNKNOWN),
+                to_update(pass_ticket.field_ref().worker_standing, AgentStanding.UNKNOWN),
+            ),
+        )
+    )
+    known = StaleState(
+        tickets=(
+            pass_ticket.model_copy_update(
+                to_update(pass_ticket.field_ref().holder_standing, AgentStanding.IDLE),
+                to_update(pass_ticket.field_ref().worker_standing, AgentStanding.BUSY),
+            ),
+        )
+    )
+
+    first = _decide(_consenting(), stale=unknown)
+    assert [ticket.ticket_id for ticket in first.briefing.tickets_to_tidy] == ["wor-pass"]
+
+    # Nothing was learned about its holder or worker, so it is not left for a week.
+    again = _decide(first.state, after=timedelta(days=1), stale=unknown)
+    assert again.briefing.reasons == (WakeReason.TIDY,)
+
+    # Shown once with them looked up, it waits the week as any lease or pass ticket does.
+    looked_up = _decide(again.state, after=timedelta(days=2), stale=known)
+    assert [ticket.ticket_id for ticket in looked_up.briefing.tickets_to_tidy] == ["wor-pass"]
+    assert not _decide(looked_up.state, after=timedelta(days=3), stale=known).is_waking
 
 
 def test_a_pass_ticket_of_the_caretakers_own_is_not_stale_state() -> None:
