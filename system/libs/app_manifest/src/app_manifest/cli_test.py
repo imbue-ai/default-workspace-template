@@ -1087,3 +1087,49 @@ def test_pass_scope_resolves_a_carried_skill_to_the_app_that_carries_it(tmp_path
     ]
     assert scope["diff"]["inside_footprint"] == ["system/apps/news/skills/news-digest/SKILL.md"]
     assert scope["diff"]["outside_footprint"] == []
+
+
+def _build_workspace_with_a_built_app(repo_root: Path) -> None:
+    init_git_repository(repo_root)
+    write_repo_file(repo_root, ".gitignore", "data/\n")
+    write_repo_file(repo_root, "system/supervisord.conf", "")
+    commit_everything(repo_root, "Initial workspace commit")
+    write_app_manifest(repo_root, "news", 'name = "news"\ndisplay_name = "News"\nicon = "icon.svg"\n', True)
+    write_app_record(repo_root, "news", "news", {})
+    commit_everything(repo_root, "Build news")
+
+
+def test_harden_status_lists_a_pass_until_mark_hardened_records_it(tmp_path: Path) -> None:
+    _build_workspace_with_a_built_app(tmp_path)
+
+    owed = _run_cli(["harden-status", "--repo-root", str(tmp_path), "--format", "json"])
+
+    assert owed.exit_code == 0, owed.output
+    (owed_pass,) = json.loads(owed.output)["passes"]
+    assert [(creation["creation"], creation["state"]) for creation in owed_pass["creations"]] == [
+        ("app:news", "UNMARKED")
+    ]
+
+    marked = _run_cli(["mark-hardened", "app:news", "--operation", "crystallize", "--repo-root", str(tmp_path)])
+
+    assert marked.exit_code == 0, marked.output
+    assert marked.output.strip() == "wrote data/.state/hardening/app/news.json"
+    settled = _run_cli(["harden-status", "--repo-root", str(tmp_path), "--format", "json"])
+    assert json.loads(settled.output) == {
+        "template_base": run_git(tmp_path, ("rev-parse", "HEAD~1")).strip(),
+        "passes": [],
+        "hardened": ["app:news"],
+    }
+    assert _run_cli(["harden-status", "--repo-root", str(tmp_path)]).output == "no pass owed\nhardened: app:news\n"
+
+
+def test_mark_hardened_names_the_creation_it_could_not_mark(tmp_path: Path) -> None:
+    _build_workspace_with_a_built_app(tmp_path)
+
+    result = _run_cli(
+        ["mark-hardened", "app:news", "skill:gone", "--operation", "update", "--repo-root", str(tmp_path)]
+    )
+
+    assert result.exit_code != 0
+    assert "skill:gone" in result.output
+    assert (tmp_path / "data/.state/hardening/app/news.json").is_file()

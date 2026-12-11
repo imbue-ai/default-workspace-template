@@ -4,25 +4,33 @@ The workspace's cron runs it every minute, flock-serialized, from the workspace 
 
 - **dispatches** an armed schedule inside its window (a UTC start minute and a length a client
   wrote, from the user's local hours) when no run has started since the window opened: it checks that no
-  run is in flight and no ``updating workspace`` lease is held, creates the update chat through
-  the chat app's create route (a bare ``mngr create`` behind a chat app with none), and marks the
-  file with the chat. A window that closes without a start records why in the file. A run with
-  a verdict retires the file;
+  run is in flight and no ``updating workspace`` lease is held, starts the update as the next recurrence of
+  the Updates chat through the chat app's recurring-chat route, and marks the file with the chat and its
+  recurrence. An Updates chat that cannot take the update (it became a room, or the chat app cannot use its
+  pointer file) and a chat app that cannot be reached give it a chat of its own instead, through the chat
+  app's create route or a bare ``mngr create``. A call that got no answer is repeated as it was sent, under
+  the same request id, until it is answered or too old to repeat. A window that closes without a start
+  records why in the file. A run with a verdict retires the file;
 - **watches** any run whose record has no verdict: a lead that is gone is closed out (``STUCK``,
   its worker stopped with its branch kept, its leases released), and a lead that sits idle with an
   idle worker is reminded that it owes a verdict;
 - **holds** the run's lead and worker out of the memory guard's way while the run has no verdict,
   and hands them back to the template's own banding once it has one.
 
-This module also holds what the workspace's update routes (``control``) share with the tick: the
-state files, the agents listing, the account check, and the update chat's create. What arms a
-schedule with no client present is the tick's other half, ``arming``.
+Every update in the Updates chat has the same name, so a run is told from the next by its recurrence id: a
+run's dispatch, record, lead, leases, hold and schedule mark match by the id when both sides carry one, and by
+the chat's name for a run outside a recurring chat.
 
-It is a port of the dispatcher the Imbue Studio desktop app ships into a workspace
-(``workspace_programs/update_dispatcher.py`` in the mngr repository). A desktop from before the
-workspace's update routes still points the cron line at its own copy, so the two must act the same
-on the same files: the formats under ``data/.state/update-apply/`` keep ``UPDATE_PROGRAM_SCHEMA``,
-and a fix here is made there too, until no supported desktop ships that program.
+This module also holds what the workspace's update routes (``control``) share with the tick: the
+state files, the agents listing, the account check, and the start of an update (``create_update_chat``). What
+arms a schedule with no client present is the tick's other half, ``arming``.
+
+The Imbue Studio desktop app ships an update program of its own into a workspace
+(``workspace_programs/update_dispatcher.py`` in the mngr repository). A desktop from before the workspace's
+update routes points the cron line at that program's dispatcher, which reads and writes the same files and
+creates a chat for each update: the recurrence client is this library's alone. The formats under
+``data/.state/update-apply/`` keep ``UPDATE_PROGRAM_SCHEMA``, and the fields this library adds to them are
+additive, which that program ignores.
 
 Everything here is standard library only and runs with no venv: the tick is the watchdog of a
 running update, which may have broken the venv.
@@ -48,21 +56,34 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import StrEnum, auto
 from pathlib import Path
-from typing import Final, TypedDict, assert_never
+from typing import Final, NamedTuple, TypedDict, assert_never
 
 from workspace_update_control.protocol import (
+    ARCHIVED_AT_LABEL,
+    DISPATCH_RECURRENCE_ID_FIELD,
     LAST_DISPATCH_FILE_PATH,
+    LEASE_RECURRENCE_ID_KEY,
     NO_BACKUP_NOTE,
     OLD_STEP_ONE_INSTRUCTION,
     OLD_STEP_TWO_INSTRUCTION_TEMPLATE,
+    OUTCOME_ALREADY_RUNNING,
     OUTCOME_CHAT_APP_UNREACHABLE,
+    OUTCOME_CHAT_BUSY,
     OUTCOME_CREATE_FAILED,
     OUTCOME_CREATED,
     OUTCOME_NEEDS_SIGN_IN,
+    OUTCOME_NO_ANSWER,
     OVERRIDE_NOTE_TEMPLATE,
     PINNED_NOTE_TEMPLATE,
+    RECURRENCE_ID_ANSWER_FIELD,
+    RECURRENCE_ID_ARGUMENT,
+    RECURRENCE_ID_ENV_VAR,
+    RECURRENCE_ID_LABEL,
     RUN_RECORD_PATH,
+    RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
+    SCHEDULE_MARKED_RECURRENCE_ID_FIELD,
+    SKIP_CHAT_BUSY,
     SKIP_DISPATCH_FAILED,
     SKIP_LEASE_HELD,
     SKIP_NEEDS_SIGN_IN,
@@ -94,6 +115,10 @@ _SKILL_PATH: Final[str] = ".agents/skills/update-self/SKILL.md"
 _UPDATE_SELF_SCRIPT: Final[str] = ".agents/skills/update-self/scripts/update_self.py"
 # own-process: other-tree -- the shell imported its code when it started, so an import would create and message chats with the messenger from before an update the shell did not restart for
 _MESSAGE_CHAT_SCRIPT: Final[str] = "system/scripts/message_chat.py"
+# What every update asks the chat app for: the next recurrence of the one recurring chat under this key.
+_UPDATE_RECURRENCE_KEY: Final[str] = "update"
+_UPDATE_CHAT_TITLE: Final[str] = "Updates"
+_UPDATE_CHAT_TEMPLATE: Final[str] = "chat"
 # The template's env wrapper, the first that exists.
 # CLEANUP: drop the automations path once update-self's floor, the oldest release the app updates from,
 # keeps the wrapper under system/libs/routines.
@@ -104,6 +129,8 @@ _AGENT_ENV_WRAPPERS: Final[tuple[str, ...]] = (
 _HOST_ENV_FILE: Final[str] = "/home/user/.mngr/env"
 _LOCAL_SETTINGS_PATH: Final[str] = ".mngr/settings.local.toml"
 _ACCOUNT_RESOLVER_SCRIPT: Final[str] = "system/scripts/default_account_args.py"
+# The label under which the chat app names the workspace's default account in the local settings' create labels.
+_ACCOUNT_LABEL: Final[str] = "account"
 _TICKETS_DIR_DEFAULT: Final[str] = "data/.tickets"
 _MNGR_LIST_FIELD_SEPARATOR: Final[str] = "|"
 _MNGR_LIST_FIELDS: Final[tuple[str, ...]] = (
@@ -113,6 +140,8 @@ _MNGR_LIST_FIELDS: Final[tuple[str, ...]] = (
     "labels.is_primary",
     "labels.chat_id",
     "labels." + _DISPATCH_ATTEMPT_LABEL,
+    "labels." + RECURRENCE_ID_LABEL,
+    "labels." + ARCHIVED_AT_LABEL,
 )
 _MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
     "mngr",
@@ -149,6 +178,21 @@ _MAX_NAME_SUFFIX: Final[int] = 20
 DISPATCHER_LOG_MAX_BYTES: Final[int] = 256 * 1024
 # The chat app's create waits up to 300s for mngr, after up to 30s of not-ready retries.
 _CHAT_CREATE_TIMEOUT_SECONDS: Final[float] = 360
+# The longest the chat app takes to answer a recurrence call: the sum of its own bounds, each named below with its
+# file, plus a margin for the steps that take seconds.
+_RECURRENCE_CALL_TIMEOUT_SECONDS: Final[float] = (
+    # The messenger's not-ready retries: NOT_READY_RETRY_WINDOW_SECONDS in
+    # system/scripts/workspace_bare_scripts/message_chat.py
+    30
+    # The previous agent's stop: DESTROY_TIMEOUT_SECONDS in system/apps/chat/imbue/chat/agent_manager.py
+    + 120
+    # The next agent's create: _CREATE_TIMEOUT_SECONDS in system/apps/chat/imbue/chat/chat_handoffs.py
+    + 300
+    # The next agent taking the opening message: OPENING_ACCEPTANCE_SECONDS in
+    # system/apps/chat/imbue/chat/chat_recurrences.py
+    + 120
+    + 60
+)
 _MNGR_LIST_TIMEOUT_SECONDS: Final[float] = 180
 _MNGR_CREATE_TIMEOUT_SECONDS: Final[float] = 300
 _SHORT_COMMAND_TIMEOUT_SECONDS: Final[float] = 60
@@ -170,9 +214,13 @@ _WORKER_OOM_SCORE_ADJ: Final[int] = 600
 _HELD_AGENT_ID_KEY: Final[str] = "agent_id_held_by_update_dispatcher"
 
 # Exit statuses of the template's chat messenger: delivered, refused, and no verdict at all
-# (python's own status for a missing script, argparse's for an argument the script lacks).
+# (python's own status for a missing script, argparse's for an argument the script lacks). With
+# ``--recurrence-key``, a refusal is its own status, and no verdict means the chat app cannot be
+# connected to or has no route for recurrences: nothing started.
 _MESSAGE_CHAT_DELIVERED: Final[int] = 0
+_MESSAGE_CHAT_FAILED: Final[int] = 1
 _MESSAGE_CHAT_NO_VERDICT: Final[int] = 2
+_MESSAGE_CHAT_RECURRENCE_REFUSED: Final[int] = 9
 # ``mngr message`` delivered the message, but the agent is left on a dialog it could not resolve.
 _MNGR_MESSAGE_DELIVERED_BUT_BLOCKED: Final[int] = 7
 _SIGN_IN_REFUSALS: Final[tuple[str, ...]] = (
@@ -182,11 +230,21 @@ _SIGN_IN_REFUSALS: Final[tuple[str, ...]] = (
 _NAME_TAKEN_REFUSAL: Final[str] = "already exists; pick another name"
 _STILL_CREATING_REFUSAL: Final[str] = "is still being created"
 _FALLING_BACK_TO_BARE_CREATE: Final[str] = "Falling back to `mngr create`"
+# The chat app's refusals of a recurrence for want of a signed-in account to run it on.
+_SIGN_IN_RECURRENCE_REFUSALS: Final[tuple[str, ...]] = (
+    "account_unavailable",
+    "no_account",
+    "signed_out",
+)
+_OWN_CHAT_RECURRENCE_REFUSALS: Final[tuple[str, ...]] = ("room", "unavailable")
+# Why an update was not started because another is on its way, though it has not recorded its run yet.
+ALREADY_STARTING_DETAIL: Final[str] = "An update is already starting in this workspace."
 
 # The schedule fields the dispatcher writes; the rest are the app's. An arm keeps the marks from the
 # file it replaces and starts the others over.
 _SCHEDULE_MARK_FIELDS: Final[tuple[str, ...]] = (
     "marked_chat",
+    SCHEDULE_MARKED_RECURRENCE_ID_FIELD,
     "marked_at",
     "window_seen_open_at",
 )
@@ -242,6 +300,43 @@ class CreateResult(TypedDict):
     detail: str
     chat_agent_name: str
     chat_id: str
+    # The recurrence the chat app started the update in; '' for a chat of its own.
+    recurrence_id: str
+
+
+class DispatchedChat(NamedTuple):
+    """The last dispatch's chat while its run is not on the record yet."""
+
+    chat_agent_name: str
+    chat_id: str
+    dispatched_at: float
+    # '' for a dispatch that started no recurrence: a chat of its own.
+    recurrence_id: str
+
+
+class RecurrenceReach(StrEnum):
+    """How far one call for the update's recurrence got."""
+
+    ANSWERED = auto()
+    # The chat app could not be reached or has no route for recurrences: nothing started.
+    NOT_TAKEN = auto()
+    # The messenger ended with no answer to print (the chat app's own error): the call may have started a recurrence.
+    NO_ANSWER = auto()
+    # The messenger did not end by itself (cut off at the call's bound): the call may have started a recurrence.
+    CUT_OFF = auto()
+
+
+# Runs a command to completion, within the given seconds, in the environment it is bound to.
+CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
+
+
+class RecurrenceCall(TypedDict):
+    """One call for the update's recurrence: how far it got, the chat app's answer, and what the messenger said."""
+
+    reach: RecurrenceReach
+    # The answer's object when ANSWERED; {} otherwise.
+    answer: dict[str, object]
+    detail: str
 
 
 class UpdateLease(TypedDict):
@@ -494,6 +589,106 @@ def find_chat(
     return candidates[0] if candidates else None
 
 
+def recurrence_id_of(agent: Mapping[str, str]) -> str:
+    """The recurrence an agent belongs to, by its label; '' for an agent with none (an ordinary chat's, a chat of
+    its own's, or an older build's)."""
+    return str(agent.get("labels." + RECURRENCE_ID_LABEL) or "")
+
+
+def is_same_recurrence(one: str, other: str) -> bool | None:
+    """Whether two records of a run (a run record, a dispatch, a schedule's mark) are of one recurrence, by the
+    recurrence ids they carry ('' for none); None when the ids do not decide it, because one of them carries none,
+    and the caller's own match by the chat's name does."""
+    # CLEANUP: answer ``one == other`` whenever either carries an id, and None only when neither does, once
+    # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships this template's update client and the update skill that stamps
+    # the id; a pair of which only one carries a recurrence id is then two runs, and the match by name stays for
+    # a run outside a recurring chat alone.
+    return one == other if one and other else None
+
+
+def _is_agent_archived(agent: Mapping[str, str]) -> bool:
+    return bool(agent.get("labels." + ARCHIVED_AT_LABEL))
+
+
+def _find_recurrence_agent(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str
+) -> Mapping[str, str] | None:
+    """The recurrence's agent the chat has not moved on from, a live one first; None when none is listed, and
+    for ''."""
+    members = [
+        agent
+        for agent in recurrence_agents(agents, recurrence_id)
+        if not _is_agent_archived(agent)
+    ]
+    live_members = [agent for agent in members if not is_agent_ended(agent)]
+    candidates = live_members or members
+    return candidates[0] if candidates else None
+
+
+def recurrence_agents(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str
+) -> list[Mapping[str, str]]:
+    """Every listed agent of the recurrence, archived or not; none for ''."""
+    return [
+        agent
+        for agent in agents
+        if recurrence_id and recurrence_id_of(agent) == recurrence_id
+    ]
+
+
+def listed_run_chat_id(
+    agents: Sequence[Mapping[str, str]],
+    lead: Mapping[str, str] | None,
+    recurrence_id: str,
+) -> str:
+    """The chat a run is in, by the listing: its lead's, else that of any listed agent of its recurrence, archived
+    or not; '' when neither is listed.
+
+    A recurrence whose agents are all archived still has its chat, whether it is between two of its agents or its
+    chat has moved on to another recurrence.
+    """
+    if lead is not None:
+        return chat_id_of(lead)
+    return next(
+        (chat_id_of(agent) for agent in recurrence_agents(agents, recurrence_id)), ""
+    )
+
+
+def is_recurrence_between_agents(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str
+) -> bool:
+    """Whether the recurrence is still its chat's current one though no agent of it is unarchived.
+
+    A switch archives the retiring agent before its successor is created, and a handoff that failed leaves it
+    archived while the chat waits for the user: every listed agent of the recurrence is archived, and no
+    unarchived agent of their chat carries another recurrence. Its run is in flight, and its lead is not gone,
+    though there is no lead to act on. It has ended once its chat runs another recurrence, or once no agent of
+    it is listed.
+    """
+    members = recurrence_agents(agents, recurrence_id)
+    if not members or not all(_is_agent_archived(agent) for agent in members):
+        return False
+    chat_ids = {chat_id_of(agent) for agent in members}
+    return not any(
+        chat_id_of(agent) in chat_ids
+        and not _is_agent_archived(agent)
+        and recurrence_id_of(agent) not in ("", recurrence_id)
+        for agent in agents
+    )
+
+
+def _is_recurrence_current(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str
+) -> bool:
+    """Whether the recurrence still runs its chat: an agent of it the chat has not moved on from is live, or it is
+    between two of its agents. While it does, a lease it stamped is held and the chat dispatched for it is not
+    over."""
+    lead = _find_recurrence_agent(agents, recurrence_id)
+    return not is_agent_ended(lead) or is_recurrence_between_agents(
+        agents, recurrence_id
+    )
+
+
 def _dispatched_chat_id(name: str) -> str:
     """The chat id the last dispatch gave the chat it made as ``name``; '' when it made none under that name."""
     dispatch = read_json_object(LAST_DISPATCH_FILE_PATH) or {}
@@ -507,9 +702,38 @@ def _dispatched_chat_id(name: str) -> str:
 def find_run_lead(
     agents: Sequence[Mapping[str, str]], run: Mapping[str, object]
 ) -> Mapping[str, str] | None:
-    """The run's lead: by the name its record holds, else by the chat id the last dispatch gave that name."""
+    """The run's lead: the agent of the run's recurrence, when its record names one; else by the name its record
+    holds, or the chat id the last dispatch gave that name.
+
+    An agent of another recurrence is never the lead: in the Updates chat every run has the same name. A record
+    and an agent that both carry no recurrence id are a run outside a recurring chat, whose names are unique.
+    """
     name = str(run.get("chat_agent_name") or "")
-    return find_chat(agents, name, _dispatched_chat_id(name))
+    recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    lead = _find_recurrence_agent(agents, recurrence_id)
+    if lead is None:
+        lead = _find_lead_by_name(
+            agents, recurrence_id, name, _dispatched_chat_id(name)
+        )
+    return lead
+
+
+def _find_lead_by_name(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str, name: str, chat_id: str
+) -> Mapping[str, str] | None:
+    """The lead of a record or a mark whose recurrence ('' for none) no unarchived agent carries: the chat by
+    ``name``, else by ``chat_id`` ('' for none), and never an agent of another recurrence."""
+    # CLEANUP: drop the lookup by name between a record or a mark and an agent of which only one carries a
+    # recurrence id (for one with an id, an older build's switch in its chat after a rollback), so that one with
+    # an id is looked up by its id alone and one with none among agents with none, once
+    # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats and the update skill that stamps
+    # the id; then such a pair is two runs.
+    candidates = (
+        [agent for agent in agents if not recurrence_id_of(agent)]
+        if recurrence_id
+        else agents
+    )
+    return find_chat(candidates, name, chat_id)
 
 
 def busy_chat_rows(agent_environment: AgentEnvironment) -> list[dict[str, object]]:
@@ -595,15 +819,30 @@ def is_cron_available(live_cron_dir: str) -> bool:
     ) and os.path.isdir(live_cron_dir)
 
 
-def _do_local_settings_name_a_create_type() -> bool:
+def _local_create_settings() -> dict[str, object]:
+    """The ``[commands.create]`` table of the workspace's local settings, which the chat app writes; {} for none."""
     try:
         with open(_LOCAL_SETTINGS_PATH, "rb") as handle:
             settings = tomllib.load(handle)
     except (OSError, ValueError):
-        return False
+        return {}
     create = settings.get("commands", {}).get("create", {})
-    agent_type = create.get("type") if isinstance(create, dict) else None
+    return as_json_object(create) or {}
+
+
+def _do_local_settings_name_a_create_type() -> bool:
+    agent_type = _local_create_settings().get("type")
     return isinstance(agent_type, str) and bool(agent_type)
+
+
+def _local_settings_default_account_id() -> str:
+    """The workspace's default account, as the chat app names it in the create's ``account=`` label; '' for none."""
+    labels = _local_create_settings().get("label__extend")
+    for label in labels if isinstance(labels, list) else []:
+        key, separator, value = str(label).partition("=")
+        if separator and key == _ACCOUNT_LABEL:
+            return value
+    return ""
 
 
 def _is_create_gated_on_an_account() -> bool:
@@ -715,24 +954,41 @@ def _lease_holders(lease: UpdateLease) -> set[str]:
     return holders
 
 
+def _lease_recurrence_id(lease: UpdateLease) -> str:
+    """The recurrence tk stamped on the lease, from its creator's environment; '' for a lease with none."""
+    return lease["frontmatter"].get(LEASE_RECURRENCE_ID_KEY) or ""
+
+
+def _is_lease_holder_there(
+    lease: UpdateLease, agents: Sequence[Mapping[str, str]]
+) -> bool:
+    """Whether the agent that took the lease is still there: an agent of the lease's recurrence the chat has not
+    moved on from, when tk stamped one, or that recurrence while it is between two of its agents; else an agent the
+    lease names. One that names no holder counts as there."""
+    recurrence_id = _lease_recurrence_id(lease)
+    if recurrence_id:
+        return _is_recurrence_current(agents, recurrence_id)
+    holders = _lease_holders(lease)
+    # CLEANUP: match a lease with no recurrence id only to agents with none, as it is then another run's, once
+    # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships tk that stamps leases.
+    return not holders or any(
+        not is_agent_ended(agent) and _agent_identities(agent) & holders
+        for agent in agents
+    )
+
+
 def is_update_lease_held(
     agents: Sequence[Mapping[str, str]] | None, agent_environment: AgentEnvironment
 ) -> bool:
     """Whether an ``updating workspace`` lease is held by an agent that is still there.
 
     A lease whose holder has ended is abandoned, and the update's lead takes it over by the
-    skill's own rule. One that names no holder, or a listing that could not be read, counts as held.
+    skill's own rule. A listing that could not be read counts as held.
     """
     for lease in _open_update_leases(agent_environment):
         if lease["title"] != _UPDATE_LEASE_TITLE:
             continue
-        holders = _lease_holders(lease)
-        if agents is None or not holders:
-            return True
-        if any(
-            not is_agent_ended(agent) and _agent_identities(agent) & holders
-            for agent in agents
-        ):
+        if agents is None or _is_lease_holder_there(lease, agents):
             return True
     return False
 
@@ -761,15 +1017,40 @@ def is_run_in_flight(
         return True
     lead = find_run_lead(agents, run)
     if lead is None:
-        return False
+        return is_recurrence_between_agents(
+            agents, str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+        )
     return is_stopped_lead_revived or not is_agent_ended(lead)
+
+
+def _is_dispatched_run_recorded(
+    run: Mapping[str, object] | None,
+    dispatch: Mapping[str, object],
+    name: str,
+    dispatched_at: float,
+) -> bool:
+    """Whether the run record is the dispatch's run: by their recurrence ids when both have one, else by the
+    dispatched name and a start no earlier than the dispatch."""
+    if run is None:
+        return False
+    run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    dispatch_recurrence_id = str(dispatch.get(DISPATCH_RECURRENCE_ID_FIELD) or "")
+    is_same = is_same_recurrence(run_recurrence_id, dispatch_recurrence_id)
+    if is_same is not None:
+        return is_same
+    started_at = run_started_at(run)
+    return (
+        run.get("chat_agent_name") == name
+        and started_at is not None
+        and started_at >= dispatched_at
+    )
 
 
 def unrecorded_dispatch(
     run: Mapping[str, object] | None, now: float
-) -> tuple[str, str, float] | None:
-    """The last dispatch's ``(chat agent name, chat id, dispatched at)`` while its chat has not put its run on the
-    record and the dispatch is recent; None otherwise.
+) -> DispatchedChat | None:
+    """The last dispatch's chat while it has not put its run on the record and the dispatch is recent; None
+    otherwise.
 
     A new lead records its start and takes the update lease only minutes after its chat is made,
     so until then the last dispatch is the one sign of it. Only for a short while after the
@@ -785,25 +1066,22 @@ def unrecorded_dispatch(
     ):
         return None
     name = str(dispatch["chat_agent_name"])
-    started_at = run_started_at(run)
-    is_run_recorded = (
-        run is not None
-        and run.get("chat_agent_name") == name
-        and started_at is not None
-        and started_at >= dispatched_at
-    )
-    if is_run_recorded:
+    if _is_dispatched_run_recorded(run, dispatch, name, dispatched_at):
         return None
-    return name, str(dispatch.get("chat_id") or ""), dispatched_at
+    return DispatchedChat(
+        chat_agent_name=name,
+        chat_id=str(dispatch.get("chat_id") or ""),
+        dispatched_at=dispatched_at,
+        recurrence_id=str(dispatch.get(DISPATCH_RECURRENCE_ID_FIELD) or ""),
+    )
 
 
 def pending_dispatched_chat(
     run: Mapping[str, object] | None,
     agents: Sequence[Mapping[str, str]] | None,
     now: float,
-) -> tuple[str, str, float] | None:
-    """The last dispatch's ``(chat agent name, chat id, dispatched at)`` while its lead may still be on its way
-    to recording its run; None otherwise.
+) -> DispatchedChat | None:
+    """The last dispatch's chat while its lead may still be on its way to recording its run; None otherwise.
 
     An unlisted chat counts only while the chat app may still be creating it, which it answered
     without a chat id; one the create gave an id to was there, so unlisted it was deleted.
@@ -811,13 +1089,32 @@ def pending_dispatched_chat(
     unrecorded = unrecorded_dispatch(run, now)
     if unrecorded is None:
         return None
-    name, chat_id, _ = unrecorded
-    if agents is not None:
-        listed = find_chat(agents, name, chat_id)
-        is_deleted = listed is None and bool(chat_id)
-        if is_deleted or (listed is not None and is_agent_ended(listed)):
-            return None
+    if agents is not None and _is_dispatched_chat_over(agents, unrecorded):
+        return None
     return unrecorded
+
+
+def dispatched_chat_lead(
+    agents: Sequence[Mapping[str, str]], dispatched: DispatchedChat
+) -> Mapping[str, str] | None:
+    """The dispatched chat's lead: the agent of the dispatch's recurrence when it has one, and an agent of another
+    recurrence never; else the chat by its name or its id. None when none is listed."""
+    if dispatched.recurrence_id:
+        return _find_recurrence_agent(agents, dispatched.recurrence_id)
+    # CLEANUP: look up a dispatch with no recurrence id only among agents with none, as an agent with one is then
+    # another run's, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats.
+    return find_chat(agents, dispatched.chat_agent_name, dispatched.chat_id)
+
+
+def _is_dispatched_chat_over(
+    agents: Sequence[Mapping[str, str]], dispatched: DispatchedChat
+) -> bool:
+    """Whether the dispatched chat's lead has ended, or its chat is gone."""
+    if dispatched.recurrence_id:
+        return not _is_recurrence_current(agents, dispatched.recurrence_id)
+    lead = dispatched_chat_lead(agents, dispatched)
+    is_deleted = lead is None and bool(dispatched.chat_id)
+    return is_deleted or (lead is not None and is_agent_ended(lead))
 
 
 def _display_version(ref: str) -> str:
@@ -871,13 +1168,18 @@ def _render_update_message(
 
 
 def create_result(
-    outcome: str, detail: str = "", chat_agent_name: str = "", chat_id: str = ""
+    outcome: str,
+    detail: str = "",
+    chat_agent_name: str = "",
+    chat_id: str = "",
+    recurrence_id: str = "",
 ) -> CreateResult:
     return {
         "outcome": outcome,
         "detail": detail,
         "chat_agent_name": chat_agent_name,
         "chat_id": chat_id,
+        "recurrence_id": recurrence_id,
     }
 
 
@@ -1056,27 +1358,241 @@ def _create_through_mngr(
     return create_result(OUTCOME_CREATED, "", name, _created_agent_id(created.stdout))
 
 
-def _recent_unreported_attempt_id(target_ref: str, now: float) -> str:
-    """The id of the last create of an update chat for ``target_ref`` when it is recent and was not reported
-    as made (it failed or timed out, perhaps after its chat existed); '' otherwise.
+def _recurrence_answer_line(stdout: str) -> dict[str, object] | None:
+    """The last line of the messenger's stdout that is an object with an ``outcome``; None for none."""
+    for line in reversed(stdout.splitlines()):
+        try:
+            parsed: object = json.loads(line)
+        except ValueError:
+            continue
+        answer = as_json_object(parsed)
+        if answer is not None and "outcome" in answer:
+            return answer
+    return None
 
-    Every create labels its chat with a fresh attempt id, written down before the create runs, and
-    an agent is listed with its labels from the start of its create. Only a recent attempt counts:
-    an older one's chat may have run its update already, and is replaced as a reported chat would be.
+
+def _run_recurrence_call(
+    argv: Sequence[str], run_in_agent_environment: CommandRunner
+) -> RecurrenceCall:
+    called = run_in_agent_environment(argv, _RECURRENCE_CALL_TIMEOUT_SECONDS)
+    detail = (
+        _bounded_detail(called.stderr)
+        or "the chat messenger exited %d" % called.returncode
+    )
+    if called.returncode == _MESSAGE_CHAT_NO_VERDICT:
+        return {"reach": RecurrenceReach.NOT_TAKEN, "answer": {}, "detail": detail}
+    is_answer_status = called.returncode in (
+        _MESSAGE_CHAT_DELIVERED,
+        _MESSAGE_CHAT_RECURRENCE_REFUSED,
+        _MESSAGE_CHAT_FAILED,
+    )
+    if not is_answer_status:
+        return {"reach": RecurrenceReach.CUT_OFF, "answer": {}, "detail": detail}
+    answer = _recurrence_answer_line(called.stdout)
+    if answer is None:
+        return {"reach": RecurrenceReach.NO_ANSWER, "answer": {}, "detail": detail}
+    return {"reach": RecurrenceReach.ANSWERED, "answer": answer, "detail": detail}
+
+
+def call_for_update_recurrence(
+    attempt_id: str, message_path: str, run_in_agent_environment: CommandRunner
+) -> RecurrenceCall:
+    """Ask the chat app, through the template's messenger, to start the update as the next recurrence of its chat.
+
+    The attempt's id is both the request's id, so a repeat gets the first call's answer, and the label a chat of its
+    own is created with. No account is named, so a move the user made of the Updates chat to another account is
+    kept; only when that account was signed out is the call made once more on the workspace's default account,
+    which moves the chat to it. A refusal is not kept, so the same request id makes that a new call, and its answer
+    is final.
+    """
+    argv = [
+        sys.executable or "python3",
+        _MESSAGE_CHAT_SCRIPT,
+        "--recurrence-key",
+        _UPDATE_RECURRENCE_KEY,
+        "--name",
+        _UPDATE_CHAT_TITLE,
+        "--template",
+        _UPDATE_CHAT_TEMPLATE,
+        "--label",
+        "%s=%s" % (_DISPATCH_ATTEMPT_LABEL, attempt_id),
+        "--request-id",
+        attempt_id,
+    ]
+    call = _run_recurrence_call(
+        argv + ["--message-file", message_path], run_in_agent_environment
+    )
+    is_signed_out = (
+        call["answer"].get("outcome") == "refused"
+        and call["answer"].get("reason") == "signed_out"
+    )
+    account_id = _local_settings_default_account_id() if is_signed_out else ""
+    if not account_id:
+        return call
+    return _run_recurrence_call(
+        argv + ["--account", account_id, "--message-file", message_path],
+        run_in_agent_environment,
+    )
+
+
+class _DispatchedRelease(NamedTuple):
+    """What an attempt aims at and who started it, as its dispatch records them."""
+
+    target_ref: str
+    ceiling_ref: str
+    # The version the user named; '' for the ceiling.
+    override_ref: str
+    started_by: str
+
+
+def _write_dispatch_attempt(
+    attempt_id: str,
+    release: _DispatchedRelease,
+    message: str,
+    now: float,
+    is_sent_as_recurrence: bool,
+) -> None:
+    """Record the attempt before it is sent, with the release it aims at, who started it, and the message it
+    carries, for an unanswered call to be repeated as it was."""
+    write_json_atomically(
+        _DISPATCH_ATTEMPT_PATH,
+        {
+            "schema": UPDATE_PROGRAM_SCHEMA,
+            "attempt_id": attempt_id,
+            "target_ref": release.target_ref,
+            "ceiling": release.ceiling_ref,
+            "override_ref": release.override_ref,
+            "started_by": release.started_by,
+            "message": message,
+            "attempted_at": now,
+            "is_sent_as_recurrence": is_sent_as_recurrence,
+        },
+    )
+
+
+def _start_update_recurrence(
+    attempt: Mapping[str, object] | None,
+    release: _DispatchedRelease,
+    message: str,
+    now: float,
+    agent_environment: AgentEnvironment,
+) -> tuple[str, CreateResult | None]:
+    """``(attempt id, result)``: the update started as the next recurrence of the Updates chat, or None to give it a
+    chat of its own.
+
+    ``attempt`` is a recent attempt sent this way that got no answer. It is repeated as it was sent, under its own
+    id and with its own message, whatever target this dispatch has, as the call may have started; otherwise a new
+    attempt for ``release`` is minted. An attempt ends with an answer, and a call that got none, or a repeat refused
+    ``converging``, keeps it for the next dispatch to repeat. While an unanswered attempt is recent, no update gets a
+    chat of its own when the chat app cannot be reached: that create could double a recurrence the chat app settles
+    at its restart. The update waits instead.
+    """
+    if attempt is not None:
+        attempt_id = str(attempt["attempt_id"])
+        message = str(attempt["message"])
+    else:
+        attempt_id = uuid.uuid4().hex
+        _write_dispatch_attempt(
+            attempt_id, release, message, now, is_sent_as_recurrence=True
+        )
+    message_path = _write_message_file(message)
+    try:
+        call = call_for_update_recurrence(
+            attempt_id,
+            message_path,
+            lambda argv, timeout_seconds: run_command(
+                argv, timeout_seconds, env=agent_environment.variables()
+            ),
+        )
+    finally:
+        os.unlink(message_path)
+    match call["reach"]:
+        case RecurrenceReach.ANSWERED if attempt is not None and _is_refused_converging(
+            call["answer"]
+        ):
+            # The refusal does not say whether this attempt started the update, so it is kept as one with no answer.
+            return attempt_id, create_result(
+                OUTCOME_CREATE_FAILED,
+                _bounded_detail(str(call["answer"].get("detail") or "")),
+            )
+        case RecurrenceReach.ANSWERED:
+            _end_dispatch_attempt()
+            return attempt_id, _result_of_recurrence_answer(call["answer"])
+        case RecurrenceReach.NOT_TAKEN:
+            if attempt is None:
+                return attempt_id, None
+            return attempt_id, create_result(OUTCOME_CREATE_FAILED, call["detail"])
+        # The call may have started the recurrence: its attempt is kept for the next dispatch to repeat.
+        case RecurrenceReach.NO_ANSWER:
+            return attempt_id, create_result(OUTCOME_CREATE_FAILED, call["detail"])
+        case RecurrenceReach.CUT_OFF:
+            return attempt_id, create_result(OUTCOME_NO_ANSWER, call["detail"])
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def _is_refused_converging(answer: Mapping[str, object]) -> bool:
+    return answer.get("outcome") == "refused" and answer.get("reason") == "converging"
+
+
+def _result_of_recurrence_answer(answer: Mapping[str, object]) -> CreateResult | None:
+    """What the chat app's answer to the update's recurrence means for the update; None to give it a chat of its own.
+
+    An Updates chat that became a room, and a chat app that cannot use its pointer file, leave this update to a chat
+    of its own.
+    """
+    if answer.get("outcome") == "started":
+        return create_result(
+            OUTCOME_CREATED,
+            chat_agent_name=str(answer.get("name") or ""),
+            chat_id=str(answer.get("chat_id") or ""),
+            recurrence_id=str(answer.get(RECURRENCE_ID_ANSWER_FIELD) or ""),
+        )
+    detail = _bounded_detail(str(answer.get("detail") or ""))
+    reason = answer.get("reason") if answer.get("outcome") == "refused" else None
+    if reason == "busy":
+        return create_result(OUTCOME_CHAT_BUSY, detail)
+    if reason == "converging":
+        # The dispatcher calls only once no run is in flight, so this is another call, or a switch, on its way.
+        return create_result(OUTCOME_ALREADY_RUNNING, ALREADY_STARTING_DETAIL)
+    if reason in _SIGN_IN_RECURRENCE_REFUSALS:
+        return create_result(OUTCOME_NEEDS_SIGN_IN, detail)
+    if reason in _OWN_CHAT_RECURRENCE_REFUSALS:
+        write_log_line(
+            "the Updates chat cannot take this update (%s): %s" % (reason, detail)
+        )
+        return None
+    return create_result(OUTCOME_CREATE_FAILED, detail)
+
+
+def _end_dispatch_attempt() -> None:
+    """Forget the attempt, which got its answer: the next dispatch mints a new one."""
+    try:
+        os.remove(_DISPATCH_ATTEMPT_PATH)
+    except FileNotFoundError:
+        pass
+
+
+def _recent_unreported_attempt(now: float) -> dict[str, object] | None:
+    """The last attempt at the update chat when it is recent and was not reported as made (it failed, timed out, or
+    got no answer, perhaps after its chat existed); None otherwise.
+
+    Every attempt labels its chat with a fresh attempt id, written down before it runs, and an agent is listed with
+    its labels from the start of its create. Only a recent attempt counts: an older one's chat may have run its
+    update already, and is replaced as a reported chat would be.
     """
     attempt = read_json_object(_DISPATCH_ATTEMPT_PATH) or {}
     attempt_id = str(attempt.get("attempt_id") or "")
     attempted_at = epoch_or_none(attempt.get("attempted_at"))
     if (
         not attempt_id
-        or attempt.get("target_ref") != target_ref
         or attempted_at is None
         or now - attempted_at >= _REDISPATCH_AFTER_SECONDS
         or (read_json_object(LAST_DISPATCH_FILE_PATH) or {}).get("attempt_id")
         == attempt_id
     ):
-        return ""
-    return attempt_id
+        return None
+    return attempt
 
 
 def _find_attempt_chat(
@@ -1100,10 +1616,12 @@ def create_update_chat(
     account: tuple[bool, Sequence[str]],
     agent_environment: AgentEnvironment,
 ) -> CreateResult:
-    """Create the update chat for a pinned target, record the dispatch, and say how it went.
+    """Start the update for a pinned target as the next recurrence of the Updates chat, or in a chat of its own,
+    record the dispatch, and say how it went.
 
     ``schedule_like`` carries ``ceiling``, ``override_ref`` and ``is_backup_configured``;
-    ``account`` is what ``resolve_account`` answered.
+    ``account`` is what ``resolve_account`` answered. A recent call for the update's recurrence that got no answer
+    is repeated first, as it was sent, and an update it starts is recorded under the release it aimed at.
     """
     ceiling_ref = str(schedule_like.get("ceiling") or "")
     override_ref = str(schedule_like.get("override_ref") or "")
@@ -1121,8 +1639,24 @@ def create_update_chat(
         bool(override_ref),
         bool(schedule_like.get("is_backup_configured", True)),
     )
-    attempt_id = _recent_unreported_attempt_id(target_ref, now)
+    attempt = _recent_unreported_attempt(now)
+    unanswered_recurrence = (
+        attempt
+        if attempt is not None and attempt.get("is_sent_as_recurrence") is True
+        else None
+    )
+    # A chat of its own a failed create for this target left behind is found by its attempt's label; a recurrence
+    # never is.
+    is_created_attempt = (
+        attempt is not None
+        and unanswered_recurrence is None
+        and attempt.get("target_ref") == target_ref
+    )
+    attempt_id = str(attempt["attempt_id"]) if attempt and is_created_attempt else ""
     leftover = _find_attempt_chat(agents or [], attempt_id) if attempt_id else None
+    result: CreateResult | None
+    release = _DispatchedRelease(target_ref, ceiling_ref, override_ref, started_by)
+    dispatched = release
     if leftover is not None:
         result = create_result(
             OUTCOME_CREATED, "", str(leftover.get("name") or ""), chat_id_of(leftover)
@@ -1132,15 +1666,24 @@ def create_update_chat(
         detail = "Could not list this workspace's chats to look for one the last attempt may have made."
         result = create_result(OUTCOME_CREATE_FAILED, detail)
     else:
+        attempt_id, result = _start_update_recurrence(
+            unanswered_recurrence, release, message, now, agent_environment
+        )
+        if unanswered_recurrence is not None and result is not None:
+            # A repeat carried the attempt's own message, so what it started is the update of the attempt's release,
+            # as whoever made the attempt started it.
+            dispatched = _DispatchedRelease(
+                target_ref=str(unanswered_recurrence["target_ref"]),
+                ceiling_ref=str(unanswered_recurrence["ceiling"]),
+                override_ref=str(unanswered_recurrence["override_ref"]),
+                started_by=str(unanswered_recurrence["started_by"]),
+            )
+    # An Updates chat that became a room or cannot use its pointer file, and a chat app that cannot be reached, leave
+    # the update to a chat of its own, which is not a recurrence.
+    if result is None:
         attempt_id = uuid.uuid4().hex
-        write_json_atomically(
-            _DISPATCH_ATTEMPT_PATH,
-            {
-                "schema": UPDATE_PROGRAM_SCHEMA,
-                "attempt_id": attempt_id,
-                "target_ref": target_ref,
-                "attempted_at": now,
-            },
+        _write_dispatch_attempt(
+            attempt_id, release, message, now, is_sent_as_recurrence=False
         )
         labels = {label: "true" for label in _AUTO_OPEN_LABELS} if is_auto_open else {}
         labels[_DISPATCH_ATTEMPT_LABEL] = attempt_id
@@ -1161,9 +1704,11 @@ def create_update_chat(
                 "schema": UPDATE_PROGRAM_SCHEMA,
                 "chat_agent_name": result["chat_agent_name"],
                 "chat_id": result["chat_id"],
-                "started_by": started_by,
-                "ceiling": ceiling_ref,
-                "target_ref": target_ref,
+                DISPATCH_RECURRENCE_ID_FIELD: result["recurrence_id"],
+                "started_by": dispatched.started_by,
+                "ceiling": dispatched.ceiling_ref,
+                "target_ref": dispatched.target_ref,
+                "override_ref": dispatched.override_ref,
                 "dispatched_at": now,
                 "attempt_id": attempt_id,
             },
@@ -1171,7 +1716,12 @@ def create_update_chat(
         how = "adopted" if leftover is not None else "created"
         write_log_line(
             "%s update chat %s (%s, target %s)"
-            % (how, result["chat_agent_name"], started_by, target_ref)
+            % (
+                how,
+                result["chat_agent_name"],
+                dispatched.started_by,
+                dispatched.target_ref,
+            )
         )
     else:
         write_log_line(
@@ -1222,6 +1772,36 @@ def schedule_window(schedule: Mapping[str, object]) -> tuple[int, int] | None:
     return start_minute_utc, length_minutes
 
 
+def _marked_run_facts(
+    schedule: Mapping[str, object], run: Mapping[str, object] | None
+) -> tuple[bool, bool]:
+    """``(is the record the marked run's, has the marked run recorded its start)``: by the mark's recurrence id
+    against the record's when both have one, else by the marked name and the times."""
+    if run is None:
+        return False, False
+    marked_recurrence_id = str(schedule.get(SCHEDULE_MARKED_RECURRENCE_ID_FIELD) or "")
+    run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    is_same = is_same_recurrence(marked_recurrence_id, run_recurrence_id)
+    if is_same is not None:
+        return is_same, is_same
+    marked_chat = str(schedule.get("marked_chat") or "")
+    marked_at = epoch_or_none(schedule.get("marked_at"))
+    started_at = run_started_at(run)
+    # A record under the marked name that started before the mark is an earlier chat's that had the name.
+    is_marked_run = (
+        bool(marked_chat)
+        and run.get("chat_agent_name") == marked_chat
+        and (started_at is None or marked_at is None or started_at >= marked_at)
+    )
+    is_start_recorded = (
+        is_marked_run
+        and started_at is not None
+        and marked_at is not None
+        and started_at >= marked_at
+    )
+    return is_marked_run, is_start_recorded
+
+
 def decide_schedule_action(
     schedule: Mapping[str, object],
     run: Mapping[str, object] | None,
@@ -1235,15 +1815,8 @@ def decide_schedule_action(
         return ScheduleAction.NOTHING
     armed_at = epoch_or_none(schedule.get("armed_at")) or 0.0
     started_at = run_started_at(run)
-    marked_chat = str(schedule.get("marked_chat") or "")
     marked_at = epoch_or_none(schedule.get("marked_at"))
-    # A record under the marked name that started before the mark is an earlier chat's that had the name.
-    is_marked_run = (
-        bool(marked_chat)
-        and run is not None
-        and run.get("chat_agent_name") == marked_chat
-        and (started_at is None or marked_at is None or started_at >= marked_at)
-    )
+    is_marked_run, is_start_recorded = _marked_run_facts(schedule, run)
     if _run_verdict(run) is not None and (
         (started_at is not None and started_at >= armed_at) or is_marked_run
     ):
@@ -1267,9 +1840,6 @@ def decide_schedule_action(
     next_attempt_at = epoch_or_none(schedule.get("next_attempt_at"))
     is_held_back = next_attempt_at is not None and now < next_attempt_at
     if marked_at is not None and marked_at >= opened_at:
-        is_start_recorded = (
-            is_marked_run and started_at is not None and started_at >= marked_at
-        )
         if not is_start_recorded and is_marked_lead_gone():
             return ScheduleAction.WAIT if is_held_back else ScheduleAction.DISPATCH
         return ScheduleAction.NOTE_WINDOW
@@ -1318,9 +1888,16 @@ def _is_marked_lead_gone(
 ) -> bool:
     if agents is None:
         return False
-    lead = _find_agent(agents, str(schedule.get("marked_chat") or ""))
+    marked_recurrence_id = str(schedule.get(SCHEDULE_MARKED_RECURRENCE_ID_FIELD) or "")
+    lead = _find_recurrence_agent(agents, marked_recurrence_id)
+    if lead is None:
+        lead = _find_lead_by_name(
+            agents, marked_recurrence_id, str(schedule.get("marked_chat") or ""), ""
+        )
     if lead is not None:
         return is_agent_ended(lead)
+    if recurrence_agents(agents, marked_recurrence_id):
+        return not is_recurrence_between_agents(agents, marked_recurrence_id)
     # A create the chat app answered as still running is not listed until it lands.
     marked_at = epoch_or_none(schedule.get("marked_at"))
     if marked_at is None:
@@ -1427,9 +2004,14 @@ def _dispatch_scheduled(
     )
     if result["outcome"] == OUTCOME_CREATED:
         schedule["marked_chat"] = result["chat_agent_name"]
+        schedule[SCHEDULE_MARKED_RECURRENCE_ID_FIELD] = result["recurrence_id"]
         return None
     if result["outcome"] == OUTCOME_NEEDS_SIGN_IN:
         return SKIP_NEEDS_SIGN_IN
+    if result["outcome"] == OUTCOME_CHAT_BUSY:
+        return SKIP_CHAT_BUSY
+    if result["outcome"] == OUTCOME_ALREADY_RUNNING:
+        return SKIP_UPDATE_IN_FLIGHT
     return SKIP_DISPATCH_FAILED
 
 
@@ -1458,7 +2040,10 @@ def decide_watchdog_action(
         return WatchdogAction.RESET
     lead = find_run_lead(agents, run)
     if lead is None:
-        return WatchdogAction.CLOSE_OUT
+        is_between_agents = is_recurrence_between_agents(
+            agents, str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+        )
+        return WatchdogAction.NOTHING if is_between_agents else WatchdogAction.CLOSE_OUT
     if is_agent_ended(lead):
         return WatchdogAction.REVIVE
     if run.get("is_holding"):
@@ -1484,9 +2069,13 @@ def decide_watchdog_action(
 
 
 def _watchdog_state_for(run: Mapping[str, object]) -> dict[str, object]:
-    """The watchdog's bookkeeping for this run; a fresh one once a different run is on the record."""
+    """The watchdog's bookkeeping for this run, kept under its recurrence id when its record has one, else under
+    its name and start; a fresh one once a different run is on the record."""
     state = read_json_object(_WATCHDOG_STATE_PATH) or {}
-    key = "%s@%s" % (run.get("chat_agent_name"), run_started_at(run))
+    key = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "") or "%s@%s" % (
+        run.get("chat_agent_name"),
+        run_started_at(run),
+    )
     if state.get("run") != key:
         return {"run": key, "idle_ticks": 0, "last_reminded_at": 0.0}
     return state
@@ -1527,7 +2116,11 @@ def _send_to_chat(
 def _record_stuck_verdict(
     run: Mapping[str, object], detail: str, agent_environment: AgentEnvironment
 ) -> bool:
-    """Record STUCK on the run through the template's own recorder, the record's one writer; whether it landed."""
+    """Record STUCK on the run through the template's own recorder, the record's one writer; whether it landed.
+
+    A record with a recurrence id is named by it, so the recorder writes nothing over a newer run's record.
+    """
+    recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
     recorded = run_command(
         [
             sys.executable or "python3",
@@ -1539,7 +2132,8 @@ def _record_stuck_verdict(
             str(run.get("chat_agent_name")),
             "--detail",
             detail,
-        ],
+        ]
+        + ([RECURRENCE_ID_ARGUMENT, recurrence_id] if recurrence_id else []),
         _SHORT_COMMAND_TIMEOUT_SECONDS,
         env=agent_environment.variables(),
     )
@@ -1551,17 +2145,35 @@ def _record_stuck_verdict(
     return recorded.returncode == 0
 
 
+def _is_lease_of_run(
+    lease: UpdateLease, run: Mapping[str, object], lead: Mapping[str, str]
+) -> bool:
+    """Whether the gone run took the lease: by its recurrence id when its record has one, else by its lead, through
+    the creator tk stamped or the lease's own words.
+
+    In the Updates chat every lease says ``Held by Updates``, so the match by holders never reaches a lease of
+    a recurrence.
+    """
+    recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    if recurrence_id:
+        return _lease_recurrence_id(lease) == recurrence_id
+    return not _lease_recurrence_id(lease) and bool(
+        _lease_holders(lease) & _agent_identities(lead)
+    )
+
+
 def _release_leases_of(
-    lead: Mapping[str, str], agent_environment: AgentEnvironment
+    run: Mapping[str, object],
+    lead: Mapping[str, str],
+    agent_environment: AgentEnvironment,
 ) -> None:
-    """Close the update leases the gone lead created, matched by the creator tk stamped or the lease's own words."""
-    owners = _agent_identities(lead)
+    """Close the update leases the gone run took."""
     tk = (
         shutil.which("tk", path=agent_environment.variables().get("PATH"))
         or "system/vendor/tk/ticket"
     )
     for lease in _open_update_leases(agent_environment):
-        if not _lease_holders(lease) & owners:
+        if not _is_lease_of_run(lease, run, lead):
             continue
         closed = run_command(
             [
@@ -1580,18 +2192,22 @@ def _release_leases_of(
 
 
 def _is_run_still_open(run: Mapping[str, object]) -> bool:
-    """Whether the run record still names ``run`` with no verdict.
+    """Whether the run record still names ``run`` with no verdict: by their recurrence ids when both have one,
+    else by name and start.
 
     The agents listing can take minutes, so a tick re-reads the record before it acts on what the
     listing said: a lead may have recorded its verdict, or a new run, meanwhile.
     """
     current = read_json_object(RUN_RECORD_PATH)
-    return (
-        current is not None
-        and _run_verdict(current) is None
-        and current.get("chat_agent_name") == run.get("chat_agent_name")
-        and run_started_at(current) == run_started_at(run)
-    )
+    if current is None or _run_verdict(current) is not None:
+        return False
+    current_recurrence_id = str(current.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    is_same = is_same_recurrence(current_recurrence_id, run_recurrence_id)
+    if is_same is not None:
+        return is_same
+    is_same_name = current.get("chat_agent_name") == run.get("chat_agent_name")
+    return is_same_name and run_started_at(current) == run_started_at(run)
 
 
 def close_out_run(
@@ -1622,7 +2238,7 @@ def close_out_run(
             "stopped worker %s, keeping its branch: exit %d"
             % (worker_name, stopped.returncode)
         )
-    _release_leases_of(lead, agent_environment)
+    _release_leases_of(run, lead, agent_environment)
     write_log_line("closed out run %s: its lead is gone" % lead_name)
 
 
@@ -1724,6 +2340,46 @@ def _is_agent_process(proc_root: str, pid: int, agent_name: str) -> bool:
         "",
     )
     return tgid == str(pid) and "MNGR_AGENT_NAME=" + agent_name in environ.split("\0")
+
+
+def _process_recurrence_id(proc_root: str, pid: int) -> str:
+    """The recurrence the chat app started ``pid``'s agent in, from its environment; '' for none, or for a process
+    whose environment cannot be read."""
+    prefix = RECURRENCE_ID_ENV_VAR + "="
+    environ = _read_proc_file(proc_root, pid, "environ") or ""
+    return next(
+        (
+            item[len(prefix) :]
+            for item in environ.split("\0")
+            if item.startswith(prefix)
+        ),
+        "",
+    )
+
+
+def _is_run_lead_process(
+    proc_root: str,
+    pid: int,
+    agent_name: str,
+    run: Mapping[str, object],
+    is_recurrence_process_registered: bool,
+) -> bool:
+    """Whether ``pid``, registered as ``agent_name``, belongs to the run's lead, by the lead's own rule
+    (``find_run_lead``). For a record with a recurrence id: a process of that recurrence, which a switch inside the
+    run may have made under another name, or, while none is registered, an agent with no id under the record's
+    name. For a record with none: the agent of the record's name."""
+    recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    process_recurrence_id = _process_recurrence_id(proc_root, pid)
+    if recurrence_id and process_recurrence_id:
+        return process_recurrence_id == recurrence_id
+    if recurrence_id and is_recurrence_process_registered:
+        return False
+    # CLEANUP: drop the match by name between a record and a process of which only one carries a recurrence id (for
+    # a record with an id, an older build's switch in the run's chat after a rollback), so that a record with an id
+    # holds only its recurrence's processes and one with none only processes with none, once
+    # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats and the update skill that stamps
+    # the id.
+    return bool(agent_name) and agent_name == run.get("chat_agent_name")
 
 
 def _oom_score_adj_of(proc_root: str, pid: int) -> int | None:
@@ -1867,11 +2523,14 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
     registers afresh, and is held at the next tick.
     """
     run = read_json_object(RUN_RECORD_PATH)
-    lead_name = ""
-    worker_name = ""
-    if run is not None and _run_verdict(run) is None:
-        lead_name = str(run.get("chat_agent_name") or "")
-        worker_name = str(run.get("worker_agent_name") or "") if lead_name else ""
+    open_run = (
+        run
+        if run is not None and _run_verdict(run) is None and run.get("chat_agent_name")
+        else None
+    )
+    worker_name = (
+        str(open_run.get("worker_agent_name") or "") if open_run is not None else ""
+    )
     try:
         file_names = sorted(os.listdir(agent_pids_dir))
     except FileNotFoundError:
@@ -1881,20 +2540,36 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
             "could not list the agent-pid registry %s: %s" % (agent_pids_dir, exc)
         )
         return
+    registered: list[tuple[int, str, dict[str, object]]] = []
     for file_name in file_names:
         pid_text, _, extension = file_name.partition(".")
         if extension != "json" or not pid_text.isdecimal():
             continue
         path = os.path.join(agent_pids_dir, file_name)
         entry = read_json_object(path)
-        if entry is None:
-            continue
-        pid = int(pid_text)
+        if entry is not None:
+            registered.append((int(pid_text), path, entry))
+    run_recurrence_id = (
+        str(open_run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+        if open_run is not None
+        else ""
+    )
+    is_recurrence_process_registered = bool(run_recurrence_id) and any(
+        _process_recurrence_id(proc_root, pid) == run_recurrence_id
+        for pid, _, _ in registered
+    )
+    for pid, path, entry in registered:
         agent_name = str(entry.get("agent_name") or "")
-        if agent_name and agent_name in (lead_name, worker_name):
-            _hold_update_agent(
-                proc_root, pid, path, agent_name, entry, is_lead=agent_name == lead_name
+        is_worker = bool(agent_name) and agent_name == worker_name
+        is_lead = (
+            not is_worker
+            and open_run is not None
+            and _is_run_lead_process(
+                proc_root, pid, agent_name, open_run, is_recurrence_process_registered
             )
+        )
+        if is_worker or is_lead:
+            _hold_update_agent(proc_root, pid, path, agent_name, entry, is_lead=is_lead)
         elif _HELD_AGENT_ID_KEY in entry:
             _release_held_lead(proc_root, pid, path, agent_name, entry)
         else:

@@ -10,14 +10,29 @@ title says which (``preview_frame.frame_window_title``); the frame itself
 carries no text.
 
 A frame given ``--chat-id`` (the chat that put it up) carries the user's two
-answers as buttons in a bar under the stage. The confirming one ("Looks good,
-build it" for a sketch, "Looks good, apply it" for a change) POSTs to this
+answers as buttons in a bar under the stage. The confirming one ("Looks good"
+for a sketch, "Looks good, apply it" for a change) POSTs to this
 server, which sends that message to the chat as whoever clicked it (passing on
 the ``X-Imbue-Identity`` header the request came with); "Request changes" asks
 the shell to bring that chat forward. A sketch's page reports its controls that
 are not built: the one the pointer or keyboard focus is on, which this page
 labels "Not built yet" in a tooltip above it, and one that was used, which it
 answers with a callout by the click. How a send went is a toast over the stage.
+
+A frame's phase record (``preview_frame.PhaseRecord``) puts something else in
+the window, which stays up throughout. While the agent rebuilds what the frame
+shows in answer to the user's feedback, or finalizes the app the user accepted
+a sketch of, the page puts a loading animation (``loading_animation.svg``)
+in the framed page's place and a line ("Rebuilding based on your feedback", "Finalizing your
+app") in the answers' place. Once the real app is ready behind a sketch and
+waits for the user's word, the page keeps the sketch and puts "Ready when you
+are" and a "Use the real app" button in the answers' place; the button sends
+that message to the chat as the confirming answer is sent. The page learns its
+phase by asking this server every second (``FRAME_STATE_PATH``), which reads
+the record and asks the chat app whether the chat doing the work, and the
+worker a finalizing record names, are still busy; work whose agents all went
+idle first shows as stopped. Once the record is gone, the page loads the
+framed page again in place and its answers come back.
 
 The page wears the workspace's design system as any plain-HTML app page does:
 it loads the page kit the shell builds, and this server serves the kit, the
@@ -59,17 +74,35 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Final, NamedTuple
 
+from chat_background_tasks.listing import (
+    AGENTS_PATH,
+    ChatAppUnavailableError,
+    chats_from_agents_payload,
+    get_json,
+)
 from workspace_bare_scripts import message_chat
 
 from agents_shared.preview_frame import (
     FRAME_COPY_BY_KIND,
     NOT_BUILT_HOVER_MESSAGE_TYPE,
     NOT_BUILT_MESSAGE_TYPE,
+    SWITCH_LABEL,
+    SWITCHED_STATUS,
     FrameKind,
+    FramePhase,
+    PhaseRecord,
+    RecordedPhase,
     frame_window_title,
+    read_phase_record,
 )
 
 CONFIRM_PATH: Final[str] = "/api/confirm"
+SWITCH_PATH: Final[str] = "/api/switch"
+FRAME_STATE_PATH: Final[str] = "/api/frame-state"
+# Inlined into the page rather than loaded as an image, so its strokes take the colour of the text around it.
+LOADING_ANIMATION_SVG: Final[str] = (
+    Path(__file__).with_name("loading_animation.svg").read_text().strip()
+)
 
 
 class ChatSendResult(NamedTuple):
@@ -112,6 +145,97 @@ def chat_sender_through_chat_app(apps_file: Path) -> ChatSender:
     return send
 
 
+# Whether the chat ``chat_id`` is busy (a turn in flight, or a background task it waits on); None when the chat app
+# cannot say.
+ChatBusyReader = Callable[[str], bool | None]
+
+
+def chat_busy_reader_through_chat_app(apps_file: Path) -> ChatBusyReader:
+    """The reader that asks the chat app registered in ``apps_file``, as ``background_tasks.py is-busy`` does.
+
+    It never falls back to the background task files, as that script does: they cannot see a turn in flight, so a
+    chat in the middle of a rebuild would read as idle and the rebuild as stopped.
+    """
+
+    def is_busy(chat_id: str) -> bool | None:
+        base_url = message_chat.chat_app_url(
+            {message_chat.ENV_APPS_FILE: str(apps_file)}, Path.cwd()
+        )
+        try:
+            chats = chats_from_agents_payload(get_json(base_url, AGENTS_PATH))
+        except ChatAppUnavailableError as exc:
+            sys.stderr.write(
+                f"frame state: could not ask about chat {chat_id}: {exc}\n"
+            )
+            return None
+        return any(chat.chat_id == chat_id and chat.is_busy for chat in chats)
+
+    return is_busy
+
+
+class FrameState(NamedTuple):
+    """What the frame shows now, besides where its framed page is."""
+
+    phase: FramePhase
+    # The chat whose work is in progress or stopped: the one the stopped state's button brings forward.
+    working_chat_id: str | None
+
+    def to_json(self) -> dict[str, str | None]:
+        """The state as the page reads it, both the one it starts as and each one it polls."""
+        return {"phase": self.phase.value, "working_chat_id": self.working_chat_id}
+
+
+# What the page says in its answers' place in each phase that has no answers.
+STATUS_LINE_BY_PHASE: Final[dict[FramePhase, str]] = {
+    FramePhase.REBUILDING: "Rebuilding based on your feedback",
+    FramePhase.REBUILD_STOPPED: "The rebuild stopped before it finished.",
+    FramePhase.FINALIZING: "Finalizing your app",
+    FramePhase.FINALIZING_STOPPED: "Finalizing stopped before your app was ready.",
+    FramePhase.REAL_APP_READY: "Ready when you are",
+}
+_STOPPED_PHASES: Final[tuple[FramePhase, ...]] = (
+    FramePhase.REBUILD_STOPPED,
+    FramePhase.FINALIZING_STOPPED,
+)
+
+
+def read_frame_state(
+    phase_record: Path | None,
+    is_chat_busy: ChatBusyReader,
+) -> FrameState:
+    """The frame's phase from its record at ``phase_record`` and the busy state of the agents doing the work.
+
+    An agent the chat app cannot answer for reads as still working: work is shown as stopped only on the chat
+    app's word.
+    """
+    record = read_phase_record(phase_record) if phase_record is not None else None
+    if record is None:
+        return FrameState(FramePhase.READY, working_chat_id=None)
+    if record.phase is RecordedPhase.REAL_APP_READY:
+        return FrameState(FramePhase.REAL_APP_READY, working_chat_id=None)
+    return FrameState(
+        _working_phase(record, is_chat_busy), working_chat_id=record.chat_id
+    )
+
+
+def _working_phase(record: PhaseRecord, is_chat_busy: ChatBusyReader) -> FramePhase:
+    """Whether the rebuild or the finalizing ``record`` names is going or stopped. A worker is its own chat, so it
+    is asked about by its agent id."""
+    is_finalizing = record.phase is RecordedPhase.FINALIZING
+    watched = [
+        agent
+        for agent in (
+            record.chat_id,
+            record.worker_agent_id if is_finalizing else None,
+        )
+        if agent is not None
+    ]
+    is_going = not watched or any(is_chat_busy(agent) is not False for agent in watched)
+    if is_finalizing:
+        return FramePhase.FINALIZING if is_going else FramePhase.FINALIZING_STOPPED
+    return FramePhase.REBUILDING if is_going else FramePhase.REBUILD_STOPPED
+
+
 # A single hostname label; the registry is a file other programs write, and the
 # label is written into the page's script. Underscores are admitted because a
 # label minted before ``forward_port`` turned them into hyphens keeps its own.
@@ -149,6 +273,7 @@ def build_wrapper_html(
     inner_path: str = "/",
     kind: FrameKind = FrameKind.CHANGE,
     chat_id: str | None = None,
+    state: FrameState = FrameState(FramePhase.READY, working_chat_id=None),
 ) -> str:
     """Build the frame page embedding the service at origin label ``inner_label`` in an iframe.
 
@@ -159,7 +284,10 @@ def build_wrapper_html(
     origin is a sibling of the wrapper's own and can only be derived from
     ``location.host`` at render time (see the module docstring); ``inner_path`` is
     the path opened on it, so a preview can land on the page the user is looking at
-    (a chat's conversation) rather than the app's root.
+    (a chat's conversation) rather than the app's root. ``state`` is what the page
+    starts as, so a window opened during a rebuild never shows the page half-way
+    through it, and one opened in any other phase shows that phase; the page
+    follows ``FRAME_STATE_PATH`` from then on.
     """
     if not inner_path.startswith("/"):
         raise ValueError(f"inner path must start with '/', got {inner_path!r}")
@@ -167,7 +295,7 @@ def build_wrapper_html(
     safe_window_title = html.escape(frame_window_title(kind, title))
     has_answers = chat_id is not None
     answers_html = (
-        '\n  <div class="answers">'
+        '\n    <div class="answers" id="answers">'
         f'<button type="button" data-variant="primary" id="confirm">{html.escape(copy.confirm_label)}</button>'
         '<button type="button" data-variant="ghost" id="request-changes">Request changes</button>'
         "</div>"
@@ -178,8 +306,18 @@ def build_wrapper_html(
     path_literal = _script_literal(inner_path)
     chat_literal = _script_literal(chat_id)
     confirmed_literal = _script_literal(copy.confirmed_status)
+    initial_state_literal = _script_literal(json.dumps(state.to_json()))
     sketch_literal = json.dumps(kind is FrameKind.MOCK)
+    switched_literal = _script_literal(SWITCHED_STATUS)
     confirm_path_literal = json.dumps(CONFIRM_PATH)
+    switch_path_literal = json.dumps(SWITCH_PATH)
+    frame_state_path_literal = json.dumps(FRAME_STATE_PATH)
+    ready_phase_literal = json.dumps(FramePhase.READY.value)
+    switch_phase_literal = json.dumps(FramePhase.REAL_APP_READY.value)
+    stopped_phases_literal = json.dumps([phase.value for phase in _STOPPED_PHASES])
+    status_lines_literal = _script_literal(
+        json.dumps({phase.value: line for phase, line in STATUS_LINE_BY_PHASE.items()})
+    )
     not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
     not_built_hover_literal = json.dumps(NOT_BUILT_HOVER_MESSAGE_TYPE)
     return f"""<!DOCTYPE html>
@@ -210,6 +348,16 @@ def build_wrapper_html(
       background: var(--color-surface);
     }}
     .stage-frame {{ display: block; width: 100%; height: 100%; border: 0; }}
+    /* While an agent works on what comes next, the loading animation takes the framed page's place, over the whole
+       stage, on the frame's own colour. */
+    .stage:has(> .working:not([hidden])) {{ background: var(--color-surface-warning); }}
+    .working {{
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--color-content-on-warning);
+    }}
+    .working[hidden] {{ display: none; }}
+    .working-animation {{ width: 120px; height: 120px; }}
     .toast {{
       position: absolute; left: 50%; bottom: 12px; translate: -50% 0;
       box-sizing: border-box; width: max-content; max-width: calc(100% - 24px);
@@ -232,10 +380,15 @@ def build_wrapper_html(
     @media (prefers-reduced-motion: reduce) {{
       .not-built-callout {{ animation: none; }}
     }}
-    .answers {{ flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }}
+    .answers, .phase-status {{ flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; }}
+    /* The kit gives a button a display of its own, which would outrank the hidden attribute. */
+    .answers[hidden], .phase-status[hidden], .phase-status button[hidden] {{ display: none; }}
+    /* As tall as the answers it stands in for, so the stage does not move. */
+    .phase-status {{ min-height: var(--control-md); }}
     /* A phone's width: the answers grow to touch size and share the row, or take a row each. */
     @media (max-width: 479px) {{
-      .answers button {{ flex: 1 1 auto; height: var(--control-touch); }}
+      .answers button, .phase-status button {{ flex: 1 1 auto; height: var(--control-touch); }}
+      .phase-status {{ min-height: var(--control-touch); }}
     }}
   }}
 </style>
@@ -244,8 +397,10 @@ def build_wrapper_html(
 <body>
   <div class="stage">
     <iframe class="stage-frame" id="preview-frame" title="{safe_window_title}"></iframe>
+    <div class="working" id="working-panel" hidden><div class="working-animation">{LOADING_ANIMATION_SVG}</div></div>
     <div class="toast" id="frame-toast" role="status" aria-live="polite" hidden></div>
   </div>{answers_html}
+  <div class="phase-status" id="phase-status" role="status" aria-live="polite" hidden><span class="type-body" id="phase-text"></span><button type="button" data-variant="ghost" id="open-chat" hidden>Open the chat</button><button type="button" data-variant="primary" id="switch" hidden>{html.escape(SWITCH_LABEL)}</button></div>
   <div class="not-built-tip" data-part="tooltip" id="not-built-tip" role="tooltip" hidden>Not built yet</div>
   <div class="not-built-callout banner" data-tone="warning" id="not-built-callout" role="status" hidden>Not built yet: this sketch only shows how the app will look.</div>
   <script>
@@ -259,10 +414,11 @@ def build_wrapper_html(
     var previewLabel = {label_literal};
     var previewPath = {path_literal};
     var host = location.host;
-    var innerHost = previewLabel + host.slice(host.indexOf("."));
-    var previewTarget = location.protocol + "//" + innerHost + previewPath;
     var previewFrame = document.getElementById("preview-frame");
-    var innerOrigin = location.protocol + "//" + innerHost;
+    function innerOriginOf(label) {{
+      return location.protocol + "//" + label + host.slice(host.indexOf("."));
+    }}
+    var innerOrigin = innerOriginOf(previewLabel);
     // The shell tells this page, not the one it frames, which theme to wear (shell:theme). Hand the last one on to
     // the framed page whenever it arrives and whenever that page loads, so the preview follows the workspace's theme.
     var lastTheme = null;
@@ -277,11 +433,16 @@ def build_wrapper_html(
     var isSketch = {sketch_literal};
     var chatId = {chat_literal};
     var confirmedStatus = {confirmed_literal};
+    var switchedStatus = {switched_literal};
     var toast = document.getElementById("frame-toast");
+    var answers = document.getElementById("answers");
     var requestButton = document.getElementById("request-changes");
     var confirmButton = document.getElementById("confirm");
+    var openChatButton = document.getElementById("open-chat");
+    var switchButton = document.getElementById("switch");
     var isViewing = false;
     var isSent = false;
+    var isSwitchSent = false;
     var toastTimer = null;
     // A passing message gives way to the last lasting one (a send in flight, or one that failed), not to nothing.
     var lastingText = null;
@@ -301,43 +462,153 @@ def build_wrapper_html(
         }}
       }}, 4000);
     }}
+    function clearToast() {{
+      clearTimeout(toastTimer);
+      lastingText = null;
+      toast.hidden = true;
+    }}
     function settleButtons() {{
-      if (confirmButton === null || requestButton === null) return;
       var viewingTitle = isViewing ? "Only the person whose desktop this is can answer this preview" : "";
+      openChatButton.disabled = isViewing;
+      openChatButton.title = viewingTitle;
+      switchButton.disabled = isViewing || isSwitchSent;
+      switchButton.title = viewingTitle;
+      if (confirmButton === null || requestButton === null) return;
       confirmButton.disabled = isViewing || isSent;
       requestButton.disabled = isViewing || isSent;
       confirmButton.title = viewingTitle;
       requestButton.title = viewingTitle;
     }}
+    function focusChat(targetChatId) {{
+      window.parent.postMessage({{ type: "shell:message", message: {{ type: "minds:focus-chat", chatId: targetChatId }} }}, "*");
+    }}
     if (requestButton !== null) {{
       requestButton.addEventListener("click", function () {{
-        window.parent.postMessage({{ type: "shell:message", message: {{ type: "minds:focus-chat", chatId: chatId }} }}, "*");
+        focusChat(chatId);
         lastingText = null;
         say("Tell the chat what you'd like changed.", false);
       }});
     }}
+    // Send one of the frame's answers to the chat; ``markSent`` disables its button until the send fails.
+    function sendAnswer(path, sentStatus, markSent) {{
+      markSent(true);
+      say("Sending...", true);
+      fetch(path, {{ method: "POST" }})
+        .then(function (response) {{
+          if (response.ok) {{
+            lastingText = null;
+            say(sentStatus, false);
+            return;
+          }}
+          return response.json().catch(function () {{ return {{}}; }}).then(function (body) {{
+            throw new Error(body.detail || ("the chat answered " + response.status));
+          }});
+        }})
+        .catch(function (error) {{
+          markSent(false);
+          say("Could not reach the chat (" + error.message + "). Say it in the chat instead.", true);
+        }});
+    }}
     if (confirmButton !== null) {{
       confirmButton.addEventListener("click", function () {{
-        isSent = true;
-        settleButtons();
-        say("Sending...", true);
-        fetch({confirm_path_literal}, {{ method: "POST" }})
-          .then(function (response) {{
-            if (response.ok) {{
-              lastingText = null;
-              say(confirmedStatus, false);
-              return;
-            }}
-            return response.json().catch(function () {{ return {{}}; }}).then(function (body) {{
-              throw new Error(body.detail || ("the chat answered " + response.status));
-            }});
-          }})
-          .catch(function (error) {{
-            isSent = false;
-            settleButtons();
-            say("Could not reach the chat (" + error.message + "). Say it in the chat instead.", true);
-          }});
+        sendAnswer({confirm_path_literal}, confirmedStatus, function (sent) {{
+          isSent = sent;
+          settleButtons();
+        }});
       }});
+    }}
+    switchButton.addEventListener("click", function () {{
+      sendAnswer({switch_path_literal}, switchedStatus, function (sent) {{
+        isSwitchSent = sent;
+        settleButtons();
+      }});
+    }});
+
+    // The frame's phase. While an agent works on what comes next (a rebuild, finalizing the app), the loading
+    // animation stands in the framed page's place and the phase's line in the answers' place; once that agent
+    // went idle first, the animation is held still and a button leads back to its chat. Once the real app is
+    // ready behind a sketch, the sketch stays and the one answer that swaps it in stands in the answers' place.
+    // When the page shows again after work, it loads again in place and is shown once it has loaded.
+    var workingPanel = document.getElementById("working-panel");
+    var workingAnimation = workingPanel.querySelector(".loading-animation");
+    var phaseStatus = document.getElementById("phase-status");
+    var phaseText = document.getElementById("phase-text");
+    var readyPhase = {ready_phase_literal};
+    var switchPhase = {switch_phase_literal};
+    var stoppedPhases = {stopped_phases_literal};
+    var statusLines = JSON.parse({status_lines_literal});
+    var shownPhase = null;
+    var shownTarget = null;
+    var workingChatId = null;
+    var isRevealPending = false;
+    function showsPage(phase) {{
+      return phase === readyPhase || phase === switchPhase;
+    }}
+    // What stands under the stage in ``phase``: the answers, or the phase's line with the button it offers.
+    function showBar(phase) {{
+      var line = statusLines[phase];
+      phaseText.textContent = line || "";
+      openChatButton.hidden = stoppedPhases.indexOf(phase) === -1 || workingChatId === null;
+      switchButton.hidden = phase !== switchPhase || chatId === null;
+      phaseStatus.hidden = line === undefined;
+      if (answers !== null) answers.hidden = line !== undefined;
+    }}
+    function showWorking(state) {{
+      if (shownPhase === null || showsPage(shownPhase)) {{
+        clearToast();
+        hideTip();
+        callout.hidden = true;
+        previewFrame.src = "about:blank";
+      }}
+      isRevealPending = false;
+      shownTarget = null;
+      workingChatId = state.working_chat_id;
+      workingAnimation.toggleAttribute("data-still", stoppedPhases.indexOf(state.phase) !== -1);
+      workingPanel.hidden = false;
+      showBar(state.phase);
+    }}
+    function showPage(phase, label, path) {{
+      var target = innerOriginOf(label) + path;
+      if (target !== shownTarget) {{
+        isRevealPending = shownPhase !== null && !showsPage(shownPhase);
+        shownTarget = target;
+        innerOrigin = innerOriginOf(label);
+        previewFrame.setAttribute("src", target);
+      }}
+      // After work, the bar changes with the stage, once the page has loaded.
+      if (!isRevealPending) showBar(phase);
+    }}
+    function reveal() {{
+      isRevealPending = false;
+      workingPanel.hidden = true;
+      showBar(shownPhase);
+    }}
+    function show(state, label, path) {{
+      if (state.phase !== shownPhase) {{
+        // An answer sent in one phase is not one given in the next.
+        isSent = false;
+        isSwitchSent = false;
+        settleButtons();
+      }}
+      if (showsPage(state.phase)) {{
+        showPage(state.phase, label, path);
+      }} else {{
+        showWorking(state);
+      }}
+      shownPhase = state.phase;
+    }}
+    openChatButton.addEventListener("click", function () {{
+      if (workingChatId !== null) focusChat(workingChatId);
+    }});
+    function poll() {{
+      fetch({frame_state_path_literal}, {{ cache: "no-store" }})
+        .then(function (response) {{ return response.ok ? response.json() : null; }})
+        .then(function (state) {{
+          if (state !== null) show(state, state.inner_label, state.inner_path);
+        }})
+        // A wrapper booted again (a changed page, a restart) misses a beat; the next one answers.
+        .catch(function () {{}})
+        .then(function () {{ setTimeout(poll, 1000); }});
     }}
 
     // A control of the sketch that is not built: labelled once the pointer or keyboard focus has
@@ -405,15 +676,19 @@ def build_wrapper_html(
         }}
         return;
       }}
-      if (!isSketch || isSent || event.source !== previewFrame.contentWindow || event.origin !== innerOrigin) return;
+      if (!isSketch || isSent || isSwitchSent || !showsPage(shownPhase) || event.source !== previewFrame.contentWindow || event.origin !== innerOrigin) return;
       if (data.type === {not_built_hover_literal}) {{
         labelNotBuilt(data.box);
       }} else if (data.type === {not_built_literal}) {{
         sayNotBuiltAt(data.x, data.y);
       }}
     }});
-    previewFrame.addEventListener("load", handOnTheme);
-    previewFrame.setAttribute("src", previewTarget);
+    previewFrame.addEventListener("load", function () {{
+      handOnTheme();
+      if (isRevealPending && showsPage(shownPhase)) reveal();
+    }});
+    show(JSON.parse({initial_state_literal}), previewLabel, previewPath);
+    poll();
   </script>
 </body>
 </html>"""
@@ -462,6 +737,14 @@ def main(argv: list[str] | None = None) -> int:
         "confirming button sends its message there, and 'Request changes' brings it "
         "forward. Without it the frame carries no answers.",
     )
+    parser.add_argument(
+        "--phase-record",
+        type=Path,
+        default=None,
+        help="Where the frame's phase is recorded while it shows anything but the framed "
+        "page with its answers: a rebuild or a finalizing (a loading animation and a line in their "
+        "place), or a real app ready behind a sketch (the sketch, with 'Use the real app').",
+    )
     args = parser.parse_args(argv)
     # The server's own module loads Flask and the theme library, which a caller that only
     # builds the page or names a constant here does not need.
@@ -475,6 +758,7 @@ def main(argv: list[str] | None = None) -> int:
         inner_path=args.inner_path,
         kind=args.kind,
         chat_id=args.chat_id,
+        phase_record=args.phase_record,
     )
     return 0
 

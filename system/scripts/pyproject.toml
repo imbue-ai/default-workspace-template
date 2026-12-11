@@ -8,15 +8,19 @@ dependencies = [
     "markdown>=3",
     # verify_app drives the app it checks, and surfaces it through workspace-layout.
     "playwright==1.58.0",
+    # verify_app restarts the app it checks, and the bug-report collector reads the programs' states,
+    # through supervisord's control socket.
+    "supervisord-client",
     "workspace-layout",
 ]
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
-[tool.hatch.build.targets.wheel]
+[tool.uv.build-backend]
+module-root = ""
 # workspace_bare_scripts runs under the system python3 with no venv, so it imports
 # only the standard library (and the stdlib-only libraries its entry scripts put
 # on sys.path); workspace_scripts runs from the root venv.
-packages = ["workspace_bare_scripts", "workspace_scripts"]
+module-name = ["workspace_bare_scripts", "workspace_scripts"]
