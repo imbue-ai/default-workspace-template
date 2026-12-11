@@ -25,8 +25,6 @@ export interface RunningToolCall {
   caption_label: string | null;
 }
 
-/** The agent-level facts about a chat's active agent that the pages render (the backend's
- *  ``ActiveAgentSnapshot``). */
 /** A usage-limit retry the user armed (the backend's ``ArmedLimitRetry``): which failure of which agent, and when
  *  its limit resets (ISO 8601). */
 export interface LimitRetry {
@@ -35,6 +33,8 @@ export interface LimitRetry {
   resets_at: string;
 }
 
+/** The agent-level facts about a chat's active agent that the pages render (the backend's
+ *  ``ActiveAgentSnapshot``). */
 export interface ActiveAgent {
   agent_id: string;
   // The agent's mngr name: what its tmux session is addressed by.
