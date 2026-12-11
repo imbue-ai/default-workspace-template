@@ -681,7 +681,8 @@ def describe_hardening_status(status: HardeningStatus) -> str:
 # CLEANUP: remove backfill_markers and everything below it, its call in the Caretaker's check
 # (caretaker.cli.backfill_markers_once) and CaretakerState.markers_backfilled_at, once workspaces whose harden
 # passes ran before markers existed no longer matter. A workspace that has not run the backfill by then gets a
-# full pass again for each creation those passes covered.
+# full pass again for each creation those passes covered. Keep HardenOperation.BACKFILL: the markers the backfill
+# wrote name it, and a marker that fails to read is no marker.
 _TICKETS_DIRECTORY: Final[str] = "data/.tickets"
 _HARDEN_TASKS_DIRECTORY: Final[str] = "data/.tasks/harden"
 _PASS_TICKET_TITLE: Final[re.Pattern[str]] = re.compile(r"(crystallize|update|heal) (.+)")
