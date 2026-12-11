@@ -27,8 +27,13 @@ function errorName(error: unknown): string {
     : "";
 }
 
+// Read by shape rather than ``instanceof``: a stream the chat root opens fails with an error of the root's realm.
 function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message !== "") return error.message;
+  const message =
+    typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+      ? error.message
+      : "";
+  if (message !== "") return message;
   if (typeof error === "string" && error !== "") return error;
   return "unknown error";
 }
