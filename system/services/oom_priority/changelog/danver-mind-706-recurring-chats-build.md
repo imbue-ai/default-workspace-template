@@ -1,0 +1,1 @@
+An idle recurring chat is placed at the top of the kill order: `chat_agent_oom_score_adj(..., is_idle_recurring=True)` scores it `IDLE_RECURRING_CHAT` (1000), tied with an aged chat, whatever its window or recent messages say, because the workspace's own programs start a recurring chat and no user is waiting on it while it is idle. Every other chat scores as before.

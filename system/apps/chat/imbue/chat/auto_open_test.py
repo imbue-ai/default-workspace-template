@@ -264,6 +264,47 @@ def test_a_removed_chat_is_forgotten_everywhere(tmp_path: Path) -> None:
     assert not reloaded.is_delivered(ChatId("done"))
 
 
+def test_a_chat_asked_to_be_shown_again_twice_before_a_flush_is_shown_once() -> None:
+    """Several recurrences that pass before the window can be raised raise it once."""
+    shell = FakeShell(clients=[connected_client("c1"), connected_client("c2")])
+    reactor = _reactor(shell)
+    reactor.request_open(ChatId("chat-1"))
+    reactor.flush()
+    shell.shows.clear()
+
+    reactor.request_open_again(ChatId("chat-1"))
+    reactor.request_open_again(ChatId("chat-1"))
+    reactor.flush()
+    reactor.flush()
+
+    assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")]
+
+
+def test_a_chat_asked_to_be_shown_again_with_no_client_is_still_owed_its_window_after_a_restart(
+    tmp_path: Path,
+) -> None:
+    """A recurring chat's agent carries no auto-open label, so only the ledger tells a restarted app that the
+    window of a recurrence is still owed."""
+    path = tmp_path / "ledger.json"
+    shell = FakeShell(clients=[connected_client("c1")])
+    first = _reactor(shell, AutoOpenLedger(path=path))
+    first.seed_at_startup({})
+    first.request_open(ChatId("chat-1"))
+    first.flush()
+    shell.clients = []
+    first.request_open_again(ChatId("chat-1"))
+    first.flush()
+
+    second = _reactor(shell, AutoOpenLedger(path=path))
+    second.seed_at_startup({ChatId("chat-1"): {"user_created": "true"}})
+    assert second.pending_chat_ids() == {ChatId("chat-1")}
+    shell.clients = [connected_client("c2")]
+    second.flush()
+
+    assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")]
+    assert AutoOpenLedger(path=path).is_delivered(ChatId("chat-1"))
+
+
 @pytest.mark.parametrize(
     "contents",
     [["chat-1"], {"delivered": ["chat-1"], "owed": "chat-2"}],

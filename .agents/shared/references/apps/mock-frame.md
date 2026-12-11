@@ -25,21 +25,28 @@ it ends with `up` or `refresh`, which put the frame back.
 `MOCK_FRAME` stands for
 `uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py`.
 Chain `up` and `refresh` after the restart with `&&`, in the same tool call;
-`close` and `down` stand alone. The `build-app` skill makes the first framing.
+`rebuilding` and `down` stand alone. The `build-app` skill makes the first framing.
 
 | When | Command |
 |---|---|
-| Feedback arrived, before you change the sketch | `MOCK_FRAME close --app <name>` |
+| Feedback arrived, before you change the sketch | `MOCK_FRAME rebuilding --app <name>` |
 | The next round is ready, or the frame has no window open | `MOCK_FRAME up --app <name> --open` |
-| The app restarted with nothing changed, its window open | `MOCK_FRAME refresh --app <name>` |
+| The app restarted, its window open | `MOCK_FRAME refresh --app <name>` |
 | The real build starts | `MOCK_FRAME down --app <name>` |
 
-- `close` closes the frame's window and leaves the frame up, with its page and
-  its chat.
-- `up` without `--path` keeps the current page. The buttons answer to the chat
-  that first put the frame up, however often it is put up again, until `down`.
-- `refresh` re-frames the app as it was and reloads the frame's window. With no
-  frame up, it reloads the app's own windows.
+- `rebuilding` keeps the frame's window up but puts a loading animation in
+  the sketch's place and "Rebuilding based on your feedback" in
+  place of its buttons, so the user never sees a sketch half-way through a
+  change. Never close the window between rounds. If your chat goes idle before
+  the next `up` (you ended the turn, or were stopped), the window says the
+  rebuild stopped, so show every round you start in the same turn.
+- `up` ends the rebuild: an open window loads the round in place and is raised,
+  and a window the user closed is opened again. Without `--path` it keeps the
+  current page. The buttons answer to the chat that first put the frame up,
+  however often it is put up again, until `down`.
+- `refresh` re-frames the app as it was and reloads the frame's window; during a
+  rebuild it leaves the rebuild showing. With no frame up, it reloads the app's
+  own windows.
 - `status` prints `framed` while a frame is up and `not framed` otherwise: how
   to tell an app still framed as a mock from an ordinary one.
 - `down` closes the frame's window, removes the frame, and puts the app back in
@@ -61,8 +68,15 @@ uv run --no-sync .agents/shared/scripts/agents_shared/serve_isolated_instance.py
 uv run --no-sync workspace-layout open <slug>
 ```
 
-The server reads the page on every request, so after an edit only the window
-needs reloading: `uv run --no-sync workspace-layout refresh --app <slug>`.
+The server reads the page on every request. For a round of changes, show the
+rebuild before you edit, and end it once the page is ready; the window loads the
+page again in place:
+
+```bash
+uv run --no-sync .agents/shared/scripts/agents_shared/serve_isolated_instance.py rebuilding --name <slug>
+# ...edit the page...
+uv run --no-sync .agents/shared/scripts/agents_shared/serve_isolated_instance.py rebuilt --name <slug>
+```
 
 Once it is retired, close its window and tear it down:
 

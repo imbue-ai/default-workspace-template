@@ -74,8 +74,14 @@ class ChatAppError(RoutinesError, RuntimeError):
     """The chat app could not be reached, or refused."""
 
 
-class ChatCreateError(RoutinesError, RuntimeError):
-    """The routine's chat could not be created."""
+class ChatAppNoAnswerError(ChatAppError):
+    """The chat app gave no answer: it could not be reached, the connection dropped, or it could not take the call
+    yet."""
+
+
+class ChatAppNoRouteError(ChatAppNoAnswerError):
+    """The chat app answered 404 for a route of the recurring chats: one older than the route, which an update is
+    replacing, or one that will never have it."""
 
 
 class RunNotFoundError(RoutinesError, KeyError):

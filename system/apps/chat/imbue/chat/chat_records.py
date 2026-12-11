@@ -69,7 +69,12 @@ class ChatAgentEntry(FrozenModel):
     lane: str = Field(description="The lane the agent was created on")
     account_id: str = Field(description="The account the agent was bound to")
     harness: HarnessType = Field(description="The harness the agent runs")
-    started_at: datetime = Field(description="When the agent became the chat's active agent")
+    started_at: datetime = Field(
+        description=(
+            "When the agent became the chat's active agent; for an agent created to begin a recurrence, when it "
+            "took that recurrence's opening message"
+        )
+    )
     ended_at: datetime | None = Field(default=None, description="When the agent was archived; None while active")
     archived_name: str | None = Field(default=None, description="The agent's archival mngr name, once archived")
     final_event_count: int | None = Field(

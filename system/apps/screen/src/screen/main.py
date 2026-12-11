@@ -51,7 +51,7 @@ from screen.serving import wait_for_shutdown_signal
 from screen.sizing import XrandrDisplayModes
 from screen.stack import ScreenStack
 from screen.stack import describe_missing_browser_install
-from screen.supervisor import SupervisorctlClient
+from screen.supervisor import SupervisordSocketClient
 from screen.windows import DisplayWindowTools
 
 # The app's fixed wiring, relative to the repo root every supervised program runs from.
@@ -79,7 +79,7 @@ def build_service(arguments: ScreenServiceArguments, proxy_server: ProxyServer) 
     desktop_dir = repo_root / DESKTOP_FOLDER_RELATIVE_PATH
     download_dir = repo_root / DOWNLOAD_FOLDER_RELATIVE_PATH
     neko = NekoClient()
-    supervisor = SupervisorctlClient()
+    supervisor = SupervisordSocketClient()
     service = ScreenService(
         repo_root=repo_root,
         state_dir=arguments.state_dir,
