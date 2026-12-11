@@ -393,7 +393,11 @@ describe("TitleBar, preview", () => {
     const icon = bar.querySelector('[data-part="window-icon"]');
     expect(kind?.textContent).toBe("Sketch:");
     expect(icon?.previousElementSibling).toBe(kind);
-    expect(bar.querySelector('[data-part="window-title"]')?.textContent).toBe("Book Tracker");
+    // Both halves are the title's part, so a theme's title rule sets them alike.
+    expect([...bar.querySelectorAll('[data-part="window-title"]')].map((part) => part.textContent)).toEqual([
+      "Sketch:",
+      "Book Tracker",
+    ]);
     // With no icon slot there is nothing to stand between them, and the title is whole.
     const noIcon = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", chrome: MAC_CHROME });
     expect(noIcon.querySelector("[data-preview-kind]")).toBeNull();

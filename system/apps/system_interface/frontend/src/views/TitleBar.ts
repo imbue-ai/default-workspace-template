@@ -379,12 +379,14 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
         );
       }
 
-      /** A preview's kind ("Sketch:"), in front of its outline; null for any other bar. */
+      /** A preview's kind ("Sketch:"), in front of its outline; null for any other bar. It is a piece of the title,
+       *  so it is the title's part too, and a theme that styles the title sets both halves alike. */
       function previewKindSpan(margin: string): m.Vnode | null {
         if (previewTitle?.kind == null) return null;
         return m(
           "span",
           {
+            ...partAttrs("window-title"),
             "data-preview-kind": "",
             class: `${margin} mr-1.5 shrink-0 whitespace-nowrap type-control ${isFocused ? "" : "opacity-dimmed"}`,
           },
