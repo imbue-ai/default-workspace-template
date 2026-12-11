@@ -4450,11 +4450,11 @@ class AgentManager:
         if request_id is None:
             return False
         with self._lock:
-            recurring_chats = self._keyed_chats_locked()
-            key = recurring_chats.key_for_chat(chat_id)
-            entry = recurring_chats.chats[key] if key is not None else None
-            if key is None or entry is None or request_id not in entry.abandoned_requests:
+            key = self._key_that_abandoned_request_locked(chat_id, request_id)
+            if key is None:
                 return False
+            recurring_chats = self._keyed_chats_locked()
+            entry = recurring_chats.chats[key]
             try:
                 self._write_recurring_chats_locked(
                     recurring_chats.with_entry(key, entry_without_abandoned_request(entry, request_id))
@@ -4470,6 +4470,22 @@ class AgentManager:
             "Chat {}: dropped the answer to request {}, which a previous recurrence left pending", chat_id, request_id
         )
         return True
+
+    def is_request_of_a_previous_recurrence(self, chat_id: ChatId, request_id: str) -> bool:
+        """Whether ``request_id`` names a permission or secret request a previous recurrence of the chat left pending,
+        whose answer is a late one."""
+        with self._lock:
+            return self._key_that_abandoned_request_locked(chat_id, request_id) is not None
+
+    def _key_that_abandoned_request_locked(self, chat_id: ChatId, request_id: str) -> RecurringChatKey | None:
+        """The key that points at the chat when a previous recurrence of it left ``request_id`` pending, else None.
+        Lock held."""
+        recurring_chats = self._keyed_chats_locked()
+        key = recurring_chats.key_for_chat(chat_id)
+        entry = recurring_chats.chats[key] if key is not None else None
+        if key is None or entry is None or request_id not in entry.abandoned_requests:
+            return None
+        return key
 
     def _recurring_chat_key_locked(self, chat_id: ChatId) -> RecurringChatKey | None:
         """The key that points at the chat, or None for a chat that is not recurring. Lock held."""

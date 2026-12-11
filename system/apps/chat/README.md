@@ -2027,7 +2027,9 @@ the choice is kept in the same file (`CLOUD`). The
 route answers 403 to a visitor, 409 for a chat that already loads the
 connections, is switching agents, or is a preview, and 500 when the switch cannot be written or
 the agent will not restart; the switch is written before the restart, so a failed restart still
-takes effect on the agent's next start.
+takes effect on the agent's next start. A card that a previous recurrence of a recurring chat
+(above) left pending is a late answer: taking its offer turns the switch on, keeps the choice and
+withdraws the request, and restarts and tells no agent, whatever the chat's agent loads.
 
 A chat that was running when the switch was turned on, from another chat's dialog or from the
 setting below, has none of the connections until it restarts, and the workspace has already

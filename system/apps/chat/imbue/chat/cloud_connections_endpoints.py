@@ -64,6 +64,7 @@ from imbue.chat.identity import is_owner_identity
 from imbue.chat.latchkey_endpoints import resolve_scope_service_names
 from imbue.chat.models import AgentRestartError
 from imbue.chat.models import ConvergingResponse
+from imbue.chat.primitives import ChatId
 from imbue.chat.state import get_state
 from imbue.imbue_common.frozen_model import FrozenModel
 
@@ -222,7 +223,9 @@ def enable(chat_id: str) -> Response:
 
     403 for a visitor; 404 for an unknown chat; 400 for a chat whose harness or account
     has no cloud connections; 409 for a secondary chat, a chat already loading them, and a chat that is switching
-    agents; 500 when the switch could not be written or the agent would not restart.
+    agents; 500 when the switch could not be written or the agent would not restart. A card a previous recurrence of
+    the chat left pending is a late answer: the switch is turned on and the request withdrawn, and no agent is
+    restarted or told, whatever the chat's agent loads.
     """
     forbidden = forbid_unless_owner()
     if forbidden is not None:
@@ -238,16 +241,18 @@ def enable(chat_id: str) -> Response:
     provider_name = provider_name_of(agent_info)
     if connections is None or provider_name is None:
         return error_response("This chat's account has no cloud connections to turn on.", 400)
-    try:
-        is_enabled = connections.is_enabled(agent_info.agent_state_dir)
-    except CloudConnectionsError as e:
-        logger.warning("Could not tell whether chat {} loads its cloud connections: {}", chat_id, e)
-        return error_response("The chat's cloud connections could not be turned on.", 500)
-    if is_enabled:
-        return error_response("This chat already uses its account's cloud connections.", 409)
-    refusal = bridge.refuse_restart(chat_id, agent_info)
-    if refusal is not None:
-        return refusal
+    is_late_answer = get_state().agent_manager.is_request_of_a_previous_recurrence(ChatId(chat_id), body.request_id)
+    if not is_late_answer:
+        try:
+            is_enabled = connections.is_enabled(agent_info.agent_state_dir)
+        except CloudConnectionsError as e:
+            logger.warning("Could not tell whether chat {} loads its cloud connections: {}", chat_id, e)
+            return error_response("The chat's cloud connections could not be turned on.", 500)
+        if is_enabled:
+            return error_response("This chat already uses its account's cloud connections.", 409)
+        refusal = bridge.refuse_restart(chat_id, agent_info)
+        if refusal is not None:
+            return refusal
 
     try:
         connections.enable(agent_info.agent_state_dir)
@@ -257,6 +262,13 @@ def enable(chat_id: str) -> Response:
     get_state().connector_choice.write(ConnectorChoice.CLOUD)
     logger.info("Turned on the {} cloud connections of chat {} (agent {})", provider_name, chat_id, agent_info.name)
     is_request_withdrawn = _withdraw_permission_request(body.request_id)
+    if is_late_answer:
+        logger.info(
+            "Request {} is a previous recurrence's: chat {} is neither restarted nor told", body.request_id, chat_id
+        )
+        return model_response(
+            EnableCloudConnectionsResponse(is_request_withdrawn=is_request_withdrawn, is_notice_delivered=False)
+        )
     try:
         queued_block = bridge.restart(chat_id)
     except RestartRefusedError as e:

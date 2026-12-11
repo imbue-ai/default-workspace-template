@@ -9641,10 +9641,15 @@ class _KeyedIdleChat(FrozenModel):
 
 
 def _keyed_idle_chat(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr_binary: str, account_id: str, **build_arguments: Any
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr_binary: str,
+    account_id: str,
+    abandoned_requests: tuple[str, ...] = (),
+    **build_arguments: Any,
 ) -> _KeyedIdleChat:
     chat_id = ChatId(f"agent-{uuid4().hex}")
-    store = _store_pointing_at(chat_id)
+    store = _store_pointing_at(chat_id, abandoned_requests=abandoned_requests)
     records = InMemoryChatRecordStore()
     client, manager, _store = _recurrence_client(
         tmp_path, monkeypatch, mngr_binary, store=store, chat_record_store=records, **build_arguments
@@ -9748,6 +9753,36 @@ def test_a_recurrence_call_while_taking_the_cloud_connections_offer_restarts_the
     assert chat.store.read() == pointer_file_before
     assert mngr.lines() == []
     assert enable_statuses == [200]
+
+
+def test_taking_the_cloud_connections_offer_on_a_previous_recurrences_card_turns_them_on_and_leaves_the_agent_alone(
+    signed_in_account: str, messenger: RecordingMngrMessenger, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card a previous recurrence's agent put up is a late answer: what the user enables is enabled, and the
+    current recurrence's agent is neither restarted nor told on that card's account."""
+    monkeypatch.delenv("LATCHKEY_GATEWAY", raising=False)
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _keyed_idle_chat(
+        tmp_path, monkeypatch, mngr.binary, signed_in_account, abandoned_requests=("req-7",), messenger=messenger
+    )
+    host_dir = get_host_dir()
+    (host_dir / "env").write_text("ENABLE_CLAUDEAI_MCP_SERVERS=false\n")
+    state_dir = agent_state_dir(host_dir, chat.chat_id)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "env").write_text(f"MNGR_HOST_DIR={host_dir}\n")
+    try:
+        with patch("imbue.chat.server.run_local_command_modern_version", return_value=_restart_ok()) as restart:
+            response = chat.client.post(
+                f"/api/chats/{chat.chat_id}/cloud-connections/enable", json={"request_id": "req-7"}
+            )
+    finally:
+        chat.manager.stop()
+
+    assert response.status_code == 200
+    assert (host_dir / "env").read_text() == "ENABLE_CLAUDEAI_MCP_SERVERS=true\n"
+    assert restart.call_args_list == []
+    assert messenger.sent == []
+    assert mngr.lines() == []
 
 
 def test_a_recurrence_call_while_a_queue_flush_restarts_the_chats_agent_is_refused_converging_and_retires_nothing(
@@ -10182,15 +10217,18 @@ def test_a_chat_taken_up_on_its_first_recurrence_whose_agent_carries_no_id_is_an
     assert response.get_json() == {"chat_id": chat_id, "recurrence": 1, "recurrence_id": f"recurrence-{chat_id}"}
 
 
-def _store_pointing_at(chat_id: ChatId, recurrence: int = 1) -> InMemoryRecurringChatsStore:
-    """The pointer file with the key's entry on the chat, its last call finished."""
+def _store_pointing_at(
+    chat_id: ChatId, recurrence: int = 1, abandoned_requests: tuple[str, ...] = ()
+) -> InMemoryRecurringChatsStore:
+    """The pointer file with the key's entry on the chat, its last call finished, with the requests an earlier
+    recurrence left pending."""
     entry = RecurringChatEntry(
         chat_id=chat_id,
         recurrence=recurrence,
         started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
         last_request=None,
         in_flight=None,
-        abandoned_requests=(),
+        abandoned_requests=abandoned_requests,
     )
     return InMemoryRecurringChatsStore(
         recurring_chats=RecurringChatsFile(chats={RecurringChatKey(_RECURRING_KEY): entry})
