@@ -165,10 +165,17 @@ def test_the_dispatcher_line_is_a_problem_only_in_a_workspace_that_updates_itsel
     assert _problems(_read(staged_update, now, is_updating_itself=True)) == [("update:dispatcher", "NO_CRON_LINE")]
 
 
-def _readings(*standings: UpdateStanding) -> Iterator[UpdateReading]:
-    """One reading per standing, in order, and the last one from then on."""
+def _readings(*standings: UpdateStanding, run_started_at: float = 1765332000.0) -> Iterator[UpdateReading]:
+    """One reading per standing, in order, and the last one from then on, all of a run in the Updates chat that
+    started at ``run_started_at``."""
     readings = [
-        UpdateReading(standing=standing, target_ref="minds-v0.9.0", chat_id="chat-1", problems=())
+        UpdateReading(
+            standing=standing,
+            target_ref="minds-v0.9.0",
+            chat_id="chat-1",
+            run_started_at=run_started_at,
+            problems=(),
+        )
         for standing in standings
     ]
     return chain(readings, repeat(readings[-1]))
@@ -240,6 +247,11 @@ def test_an_update_that_runs_past_the_longest_wait_is_reported_and_still_holds_p
     assert sum(clock.pauses) == LONGEST_UPDATE_WAIT.total_seconds()
     assert night.is_holding_passes is True
     assert [problem.key for problem in night.problems] == ["update:run"]
+
+    # Every update runs in the one Updates chat: a later run that also overruns is a problem of its own.
+    later_readings = _readings(UpdateStanding.UNDER_WAY, run_started_at=1765332000.0 + 86400)
+    later = wait_out_update(lambda: next(later_readings), _clock(), None)
+    assert later.problems[0].fingerprint != night.problems[0].fingerprint
 
 
 def test_the_caretaker_starts_an_update_only_where_the_user_asked_for_updates(

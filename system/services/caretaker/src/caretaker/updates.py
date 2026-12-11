@@ -107,6 +107,10 @@ class UpdateReading(FrozenModel):
     chat_id: str = Field(
         description="The running or last run's chat; '' when there is none, it is gone, or the update is due"
     )
+    run_started_at: float | None = Field(
+        description="When the running or last run started, which tells it from the other runs of the Updates chat; "
+        "None when there is none, its start is not recorded yet, or the update is due"
+    )
     problems: tuple[Finding, ...] = Field(description="What is wrong with the update, as findings")
 
     @property
@@ -135,7 +139,7 @@ class UpdateNight(FrozenModel):
 
 
 NO_UPDATE: Final[UpdateNight] = UpdateNight(
-    reading=UpdateReading(standing=UpdateStanding.NONE, target_ref="", chat_id="", problems=()),
+    reading=UpdateReading(standing=UpdateStanding.NONE, target_ref="", chat_id="", run_started_at=None, problems=()),
     problems=(),
     waited_seconds=0.0,
     harden_until=None,
@@ -152,13 +156,18 @@ def _version_text(target_ref: str) -> str:
     return target_ref or "a new version"
 
 
+def _started_text(started_at: float | None) -> str:
+    """A run's start as its problems' fingerprints name the run."""
+    return f"{started_at:.0f}" if started_at is not None else "unknown"
+
+
 @pure
 def _run_problem(update: UpdateState) -> Finding | None:
     """The run that waits on the user, stalled, or ended without updating, until the user dismisses its outcome."""
     run = update.run
     if run is None:
         return None
-    started = f"{run.started_at:.0f}" if run.started_at is not None else "unknown"
+    started = _started_text(run.started_at)
     version = _version_text(run.target_ref)
     chat = f" (chat {run.chat_id})" if run.chat_id else ""
     if update.activity is UpdateActivity.WAITING:
@@ -293,10 +302,14 @@ def read_update(
         # The run on record is an earlier one: the due update is the armed one, whose chat is not made yet.
         target_ref = update.schedule.target_ref if update.schedule is not None else ""
         chat_id = ""
+        run_started_at: float | None = None
     else:
         target_ref = run.target_ref if run is not None else ""
         chat_id = run.chat_id if run is not None else ""
-    return UpdateReading(standing=standing, target_ref=target_ref, chat_id=chat_id, problems=problems)
+        run_started_at = run.started_at if run is not None else None
+    return UpdateReading(
+        standing=standing, target_ref=target_ref, chat_id=chat_id, run_started_at=run_started_at, problems=problems
+    )
 
 
 @pure
@@ -319,7 +332,7 @@ def finish_wait(reading: UpdateReading, waited: timedelta, harden_until: datetim
         extra = (
             _problem(
                 _RUN_KEY,
-                f"STILL_RUNNING:{reading.chat_id}",
+                f"STILL_RUNNING:{_started_text(reading.run_started_at)}",
                 f"The update to {version} was still running after {int(waited.total_seconds() // 3600)} hours",
             ),
         )

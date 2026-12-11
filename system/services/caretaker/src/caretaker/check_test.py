@@ -221,7 +221,9 @@ def test_a_pass_left_in_flight_wakes_the_chat_at_any_hour_and_is_not_started_aga
 
 
 def _update_night(standing: UpdateStanding, problems: tuple[Finding, ...] = ()) -> UpdateNight:
-    reading = UpdateReading(standing=standing, target_ref="minds-v0.9.0", chat_id="chat-1", problems=problems)
+    reading = UpdateReading(
+        standing=standing, target_ref="minds-v0.9.0", chat_id="chat-1", run_started_at=None, problems=problems
+    )
     return UpdateNight(reading=reading, problems=problems, waited_seconds=0.0, harden_until=None)
 
 
