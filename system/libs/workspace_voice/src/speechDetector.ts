@@ -46,6 +46,9 @@ export interface SpeechDetectorOptions {
   onSpeechEnd(): void;
   /** Speech started but ended before ``minSpeechMs``: there was nothing to hear. */
   onMisfire(): void;
+  /** A frame could not be scored (the engine worker was lost, or the model failed): called once, and the detector
+   *  scores nothing after it. */
+  onFailure(error: unknown): void;
 }
 
 export interface SpeechDetector {
@@ -105,6 +108,7 @@ export async function createSpeechDetector(
   let stream: MediaStream | null = null;
   let disconnect: (() => void) | null = null;
   let isReleased = false;
+  let hasFailed = false;
   // Frames are scored one at a time, in the order the worklet posts them.
   let queue: Promise<void> = Promise.resolve();
 
@@ -138,9 +142,11 @@ export async function createSpeechDetector(
 
   const handleFrame = (frame: Float32Array): void => {
     queue = queue
-      .then(() => (isReleased ? undefined : processor.process(frame, handleEvent)))
+      .then(() => (isReleased || hasFailed ? undefined : processor.process(frame, handleEvent)))
       .catch((error: unknown) => {
-        console.warn(`The voice detector could not score a frame: ${String(error)}`);
+        if (isReleased || hasFailed) return;
+        hasFailed = true;
+        options.onFailure(error);
       });
   };
 

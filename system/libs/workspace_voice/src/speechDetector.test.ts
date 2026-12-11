@@ -57,6 +57,7 @@ function harness(options: { contextState?: AudioContextState; openError?: Error 
     onSpeechStart: vi.fn(),
     onSpeechEnd: vi.fn(),
     onMisfire: vi.fn(),
+    onFailure: vi.fn(),
   } satisfies SpeechDetectorOptions;
   /** Feed frames of these speech probabilities, and let the detector score them all. */
   const hear = async (...probabilities: number[]): Promise<void> => {
@@ -138,6 +139,19 @@ describe("createSpeechDetector", () => {
     expect(contexts[0].close).toHaveBeenCalledTimes(1);
     await hear(0.9);
     expect(connection.score).not.toHaveBeenCalled();
+    expect(detectorOptions.onFrame).not.toHaveBeenCalled();
+  });
+
+  it("reports the first frame the engine worker cannot score, once, and scores nothing after it", async () => {
+    const { deps, detectorOptions, connection, hear } = harness();
+    const lost = new Error("The speech engine worker is gone");
+    connection.score.mockRejectedValue(lost);
+    const detector = await createSpeechDetector(detectorOptions, deps);
+    await detector.start();
+    await hear(0.9, 0.9, 0.9);
+    expect(detectorOptions.onFailure).toHaveBeenCalledTimes(1);
+    expect(detectorOptions.onFailure).toHaveBeenCalledWith(lost);
+    expect(connection.score).toHaveBeenCalledTimes(1);
     expect(detectorOptions.onFrame).not.toHaveBeenCalled();
   });
 

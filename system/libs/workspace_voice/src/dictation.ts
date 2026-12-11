@@ -126,6 +126,12 @@ export function defaultDictationDeps(): DictationDeps {
   };
 }
 
+const LOST_ENGINE_PROBLEM: DictationProblem = {
+  kind: "lost",
+  message: "The speech engine stopped responding. Try again.",
+  canRetry: true,
+};
+
 /** A failed load of the speech model as a problem to tell the user; ``error`` is what a request for the model
  *  (``SpeechModels.request``) rejected with. */
 export function describeSpeechModelLoadError(error: unknown): DictationProblem {
@@ -137,10 +143,20 @@ export function describeSpeechModelLoadError(error: unknown): DictationProblem {
     };
   }
   if (error instanceof EngineWorkerLostError) {
-    return { kind: "lost", message: "The speech engine stopped responding. Try again.", canRetry: true };
+    return LOST_ENGINE_PROBLEM;
   }
   const detail = error instanceof Error ? error.message : String(error);
   return { kind: "engine", message: `The speech model couldn't be loaded: ${detail}`, canRetry: true };
+}
+
+/** A voice detector that stopped scoring frames (``SpeechDetectorOptions.onFailure``) as a problem to tell the user. A
+ *  lost engine worker took the speech model with it, so it reads as a lost model, which the composer loads again. */
+export function describeDetectorFailure(error: unknown): DictationProblem {
+  if (error instanceof EngineWorkerLostError) {
+    return LOST_ENGINE_PROBLEM;
+  }
+  const detail = error instanceof Error ? error.message : String(error);
+  return { kind: "failed", message: `Dictation stopped listening (${detail}). Try again.`, canRetry: true };
 }
 
 /** Whether ``problem`` is a failed load of the speech model, as ``describeSpeechModelLoadError`` tells one,
@@ -304,6 +320,15 @@ export function createDictation(
     };
   };
 
+  /** The detector stopped hearing: finish the words already heard, then say why dictation stopped. */
+  const detectorFailed = (error: unknown): void => {
+    if (state !== "listening") return;
+    const run = runId;
+    void stop().then(() => {
+      if (runId === run) events.onProblem(describeDetectorFailure(error));
+    });
+  };
+
   const fail = (problem: DictationProblem): void => {
     setState("idle");
     events.onProblem(problem);
@@ -325,6 +350,7 @@ export function createDictation(
         onSpeechStart: beginTurn,
         onSpeechEnd: endTurn,
         onMisfire: abortTurn,
+        onFailure: detectorFailed,
       });
       if (runId !== run) {
         await created.release();

@@ -7,6 +7,7 @@ vi.mock("./speechModel", () => ({ getSpeechModels: () => pageSpeechModels }));
 import {
   createDictation,
   defaultDictationDeps,
+  describeDetectorFailure,
   describeSpeechModelLoadError,
   isSpeechModelLoadProblem,
   smoothLevel,
@@ -306,6 +307,23 @@ describe("dictation", () => {
     expect(events.finals).toEqual(["Done."]);
     expect(events.states).toEqual(["starting", "listening", "stopping", "idle"]);
     expect(events.utteranceEnds).toBe(1);
+  });
+
+  it("stops when the detector can no longer score frames, finishing the open utterance, then says why", async () => {
+    const { client, events, dictation, detector, speak } = harness();
+    await dictation.start();
+    detector().options.onSpeechStart();
+    speak(5);
+    detector().options.onFailure(new EngineWorkerLostError("The speech engine worker is gone"));
+    await settled();
+    expect(detector().release).toHaveBeenCalledTimes(1);
+    client.jobs[0].resolve("Heard so far.");
+    await settled();
+    expect(events.finals).toEqual(["Heard so far."]);
+    expect(events.states).toEqual(["starting", "listening", "stopping", "idle"]);
+    expect(events.problems[events.problems.length - 1]).toEqual(
+      describeDetectorFailure(new EngineWorkerLostError("gone")),
+    );
   });
 
   it("cancels: drops the words that are not final and keeps the microphone off", async () => {
