@@ -1932,7 +1932,7 @@ def test_the_cloud_connections_bridge_restarts_the_agent_and_hands_back_what_was
         block = bridge.restart(agent_info.id, agent_info)
 
     assert block == "queued text"
-    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "claude-agent", "--restart", "--no-resume"]
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", agent_info.id, "--restart", "--no-resume"]
     assert fake_watcher.clear_calls == [True]
 
 
