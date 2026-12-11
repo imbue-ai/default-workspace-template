@@ -252,6 +252,14 @@ Feature: Step records (turn-bound progress markers)
     Then the command should succeed
     And ticket "tt-step-mine" should have field "status" with value "closed"
 
+  Scenario: An agent of a recurrence starts and closes the recurrence's own step
+    Given a step record exists with ID "tt-step-run" and title "Gather the news" created by "recurrence-agent-r2"
+    When I run "ticket start tt-step-run" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket close tt-step-run 'Gathered it.'" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And ticket "tt-step-run" should have field "status" with value "closed"
+
   Scenario: A step with no recorded creator can be started by any agent
     Given a step record exists with ID "tt-step-anon" and title "Unstamped step"
     When I run "ticket start tt-step-anon" as agent "agent-mine"

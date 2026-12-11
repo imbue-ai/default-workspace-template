@@ -283,14 +283,15 @@ _reject_unknown_arg() {
 # Steps are private to the chat that created them: its progress view draws
 # every step its agent's output names, so changing another chat's step shows
 # it in the wrong chat and corrupts the other chat's record. The agent's name
-# also matches because steps made before chat-id scoping carry it.
+# also matches because steps made before chat-id scoping carry it, and so does
+# the step's scope (tk_step_scope), which a step made in a recurrence carries.
 _require_own_step() {
     local file="$1"
     [[ "$(yaml_field "$file" "step" || true)" == "true" ]] || return 0
     local creator
     creator=$(yaml_field "$file" "agent" || true)
     [[ -n "$creator" && -n "$(tk_creator)" ]] || return 0
-    if [[ "$creator" == "${MINDS_CHAT_ID:-}" || "$creator" == "${MNGR_AGENT_NAME:-}" ]]; then
+    if [[ "$creator" == "${MINDS_CHAT_ID:-}" || "$creator" == "${MNGR_AGENT_NAME:-}" || "$creator" == "$(tk_step_scope)" ]]; then
         return 0
     fi
     echo "Error: step $(basename "$file" .md) belongs to '$creator'; only the chat that created a step can change it." >&2
