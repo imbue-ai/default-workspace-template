@@ -22,8 +22,18 @@ function harness() {
   return { dictation, made, getUserMedia };
 }
 
-const pageA = { name: "a" } as unknown as Window;
-const pageB = { name: "b" } as unknown as Window;
+/** A frame's window: ``closed`` once the frame is removed, its ``document`` replaced when the frame loads another. */
+function fakePage(): { closed: boolean; document: Document } {
+  return { closed: false, document: newDocument() };
+}
+
+function asWindow(page: { closed: boolean; document: Document }): Window {
+  return page as unknown as Window;
+}
+
+function newDocument(): Document {
+  return {} as Document;
+}
 
 describe("the chat root's dictation for the pages it frames", () => {
   it("opens the microphone in the root's own frame", async () => {
@@ -34,25 +44,41 @@ describe("the chat root's dictation for the pages it frames", () => {
 
   it("releases a gone page's detectors, and only that page's", async () => {
     const { dictation, made } = harness();
-    await dictation.createSpeechDetector(OPTIONS, pageA);
-    await dictation.createSpeechDetector(OPTIONS, pageA);
-    await dictation.createSpeechDetector(OPTIONS, pageB);
-    dictation.releasePage(pageA);
+    const pageA = fakePage();
+    const pageB = fakePage();
+    await dictation.createSpeechDetector(OPTIONS, asWindow(pageA));
+    await dictation.createSpeechDetector(OPTIONS, asWindow(pageA));
+    await dictation.createSpeechDetector(OPTIONS, asWindow(pageB));
+    pageA.closed = true;
+    dictation.releasePage(asWindow(pageA));
     expect(made[0].release).toHaveBeenCalledTimes(1);
     expect(made[1].release).toHaveBeenCalledTimes(1);
     expect(made[2].release).not.toHaveBeenCalled();
     // A page gone twice releases nothing twice.
-    dictation.releasePage(pageA);
+    dictation.releasePage(asWindow(pageA));
+    expect(made[0].release).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the detectors of the page its frame shows when the frame says it loaded", async () => {
+    const { dictation, made } = harness();
+    const page = fakePage();
+    await dictation.createSpeechDetector(OPTIONS, asWindow(page));
+    dictation.releasePage(asWindow(page));
+    expect(made[0].release).not.toHaveBeenCalled();
+    page.document = newDocument();
+    dictation.releasePage(asWindow(page));
     expect(made[0].release).toHaveBeenCalledTimes(1);
   });
 
   it("forgets a detector its page released, so the page going later releases it no second time", async () => {
     const { dictation, made } = harness();
-    const handed = await dictation.createSpeechDetector(OPTIONS, pageA);
+    const pageA = fakePage();
+    const handed = await dictation.createSpeechDetector(OPTIONS, asWindow(pageA));
     await handed.start();
     expect(made[0].start).toHaveBeenCalledTimes(1);
     await handed.release();
-    dictation.releasePage(pageA);
+    pageA.closed = true;
+    dictation.releasePage(asWindow(pageA));
     expect(made[0].release).toHaveBeenCalledTimes(1);
   });
 
@@ -66,12 +92,14 @@ describe("the chat root's dictation for the pages it frames", () => {
           finishLoad = () => resolve(detector);
         }),
     });
-    const created = dictation.createSpeechDetector(OPTIONS, pageA);
-    dictation.releasePage(pageA);
+    const pageA = fakePage();
+    const created = dictation.createSpeechDetector(OPTIONS, asWindow(pageA));
+    pageA.document = newDocument();
+    dictation.releasePage(asWindow(pageA));
     finishLoad();
     await expect(created).rejects.toThrow();
     expect(detector.release).toHaveBeenCalledTimes(1);
-    dictation.releasePage(pageA);
+    dictation.releasePage(asWindow(pageA));
     expect(detector.release).toHaveBeenCalledTimes(1);
   });
 });
