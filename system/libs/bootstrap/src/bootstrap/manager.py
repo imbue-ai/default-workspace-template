@@ -548,37 +548,59 @@ def _migrate_cron_entries_to_routines() -> None:
     """Convert the cron entries a workspace wrote before routines existed; a no-op once there are none.
 
     CLEANUP: remove with ``routines.migrate`` once every workspace has booted a release with routines.
+    """
+    _run_workspace_migration(
+        "routines", "migrate-cron", "ROUTINES_LOG_LEVEL", "cron-to-routines migration"
+    )
 
-    Runs ``routines migrate-cron`` as a subprocess from the root venv rather than importing the
-    library, so a workspace whose venv is mid-rebuild still boots; the migration then happens
-    on the next boot. Best-effort: the boot must reach supervisord either way.
+
+def _reset_old_caretaker_switch() -> None:
+    """Turn the Caretaker's routine back on where it was switched off while it was the old weekly
+    check-up; a no-op after the first time.
+
+    CLEANUP: remove with ``caretaker.old_switch`` once every workspace has booted a release with it.
+    """
+    _run_workspace_migration(
+        "caretaker", "reset-old-switch", "CARETAKER_LOG_LEVEL", "Caretaker switch reset"
+    )
+
+
+def _run_workspace_migration(
+    program: str, subcommand: str, log_level_variable: str, description: str
+) -> None:
+    """Run a workspace command that migrates state, best-effort: the boot must reach supervisord
+    either way.
+
+    Runs it as a subprocess from the root venv rather than importing its library, so a workspace
+    whose venv is mid-rebuild still boots; the migration then happens on the next boot.
     """
     try:
         # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
         completed = subprocess.run(
-            ["uv", "run", "--no-sync", "routines", "migrate-cron"],
+            ["uv", "run", "--no-sync", program, subcommand],
             cwd=WORKSPACE_ROOT_DIR if WORKSPACE_ROOT_DIR.is_dir() else None,
             # The CLI logs to stderr at INFO by default; only its warnings belong in the boot log.
-            env={**os.environ, "ROUTINES_LOG_LEVEL": "WARNING"},
+            env={**os.environ, log_level_variable: "WARNING"},
             capture_output=True,
             text=True,
             timeout=120,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        logger.warning("Skipped the cron-to-routines migration: {}", e)
+        logger.warning("Skipped the {}: {}", description, e)
         return
     if completed.returncode != 0:
         logger.warning(
-            "The cron-to-routines migration failed: {}",
+            "The {} failed: {}",
+            description,
             (completed.stderr or completed.stdout).strip(),
         )
         return
     for line in completed.stdout.splitlines():
-        logger.info("routines migrate-cron: {}", line)
+        logger.info("{} {}: {}", program, subcommand, line)
     for line in completed.stderr.splitlines():
         if line.strip():
-            logger.warning("routines migrate-cron: {}", line)
+            logger.warning("{} {}: {}", program, subcommand, line)
 
 
 def _write_update_dispatcher_cron_entry(target_dir: Path = Path("/etc/cron.d")) -> None:
@@ -1197,14 +1219,16 @@ def main() -> None:
         _wake_update_dri_agent(update_dri_agent)
 
     # Lay down the update-recovery guard, convert any cron entries left from
-    # before routines existed, lay down the routines tick, then reinstall what
-    # the migration left under data/.state/cron.d so it survives container
-    # recreation. All must precede _exec_supervisord so the entries exist
-    # before cron starts; the guard goes first so a deliberate same-named
-    # runtime entry still overrides it.
+    # before routines existed, put back the Caretaker's switch from its weekly
+    # days, lay down the routines tick, then reinstall what the migration left
+    # under data/.state/cron.d so it survives container recreation. All must
+    # precede _exec_supervisord so the entries exist before cron starts, and the
+    # switch is settled before the tick can run the routine; the guard goes
+    # first so a deliberate same-named runtime entry still overrides it.
     with _bootstrap_step("install_cron", "Installing scheduled jobs"):
         _write_update_recovery_cron_entry()
         _migrate_cron_entries_to_routines()
+        _reset_old_caretaker_switch()
         _write_routines_tick_cron_entry()
         _write_update_dispatcher_cron_entry()
         _install_runtime_cron_entries()
