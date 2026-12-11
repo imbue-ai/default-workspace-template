@@ -1142,7 +1142,7 @@ def _assert_the_welcome_is_drawn_whole(chat: Frame | FrameLocator) -> None:
         "(message) => document.querySelector('.machine-face').getBoundingClientRect().top"
         " - message.getBoundingClientRect().top"
     )
-    assert abs(face_offset) <= 1, "the face sits beside the first message"
+    assert abs(face_offset) <= 1, "the face is not beside the first message"
     expect(chat.locator("[data-welcome-character]")).to_have_count(0)
 
 
@@ -1161,14 +1161,14 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
 
         expect(chat.locator("[data-welcome-character]")).to_have_count(1, timeout=15000)
         fills = frame.evaluate(_WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS)
-        assert fills["body"] == fills["primary"], "the character is drawn in the workspace's colour"
+        assert fills["body"] == fills["primary"], "the character is not drawn in the workspace's colour"
         expect(chat.locator(".message-assistant").nth(2)).to_have_css("visibility", "hidden")
         expect(chat.locator(".suggestion-pill")).to_have_count(0)
         expect(chat.locator(".chat-suggestions .suggestion-line-toggle")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "1-welcome-playing.png"))
 
         _assert_the_welcome_is_drawn_whole(chat)
-        assert frame.evaluate("() => window.__welcomeStaged") is True, "the recorder sees a welcome that plays"
+        assert frame.evaluate("() => window.__welcomeStaged") is True, "the recorder never saw the welcome play"
         assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
         page.screenshot(path=str(tmp_path / "2-welcome-played.png"))
 
@@ -1421,7 +1421,7 @@ def test_the_first_run_welcome_waits_out_a_chrome_washing_the_provider_pages_exi
         cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
 
         step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
-        assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash kept the page up"
+        assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash did not keep the page up"
 
 
 @pytest.mark.timeout(120, func_only=False)
