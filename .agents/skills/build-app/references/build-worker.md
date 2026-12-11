@@ -91,8 +91,11 @@ the user agrees and the real app is live.
 Check your work once, on a private copy of the app booted from your own
 checkout, as `.agents/shared/references/apps/verify.md` ("From a worktree: a
 private instance") gives: call each route the contract names and read what it
-answers. Then run the app's existing tests (`uv run --no-sync pytest` in
-`system/apps/<package>/`). Fix what either shows and commit.
+answers. The copy is of the live app's data, which holds nothing fetched yet:
+check a fetch by running it from your checkout's root (a metered step on the
+sample's records only) and reading what it writes. Then run the app's existing
+tests (`uv run --no-sync pytest` in `system/apps/<package>/`). Fix what any of
+these shows and commit.
 
 ## Report
 

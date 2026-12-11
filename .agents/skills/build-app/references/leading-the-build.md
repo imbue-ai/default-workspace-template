@@ -136,6 +136,9 @@ time: never wire the page there.
    instance") gives, run from the workspace's root with `--worktree
    data/.tasks/build-app/<name>/side`. Load the page and use what the user
    asked for: it reads its real data and every control does what it says.
+   The copy is of the live app's data, so an app that fetches its data has
+   none of it there yet: check it on what the copy holds, and check its real
+   data after the swap.
 5. Record the check: `APP_BUILD side --app <name> --checked`. A change to the
    side checkout after it needs the check and this call again.
 
@@ -179,9 +182,10 @@ are answering the user, finish that answer first.
 
 An app that fetches its data opens with none of it: the worker's checkout held
 its own copy. Before you say anything, run the fetch from this checkout with
-the command on the `done` report's `Fetch:` line, and refresh the app's window
-(`uv run --no-sync workspace-layout refresh --app <name>`). A metered fetch
-runs on the full set only once the user has agreed.
+the command on the `done` report's `Fetch:` line, refresh the app's window
+(`uv run --no-sync workspace-layout refresh --app <name>`), and check that the
+page shows what it fetched. A metered fetch runs on the full set only once the
+user has agreed.
 
 Then one message: what the app now does for real, in the user's terms; each choice
 the worker listed under `Decisions made:`, with the alternative on offer; that
