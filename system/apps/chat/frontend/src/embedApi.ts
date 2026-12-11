@@ -41,8 +41,8 @@ export interface ChatRootEmbedApi {
   /** Point a coach mark at the chat list's New chat button, which pulses while the mark is up; in the phone
    *  layout the list's drawer opens first. */
   showNewChatCoachMark(): void;
-  /** Open the microphone for a page's dictation. The root's document outlives every chat page it frames, and Safari
-   *  remembers a microphone grant only for the document that received it, so a page asking through the root asks
+  /** Open the microphone for a page's dictation. The root's frame outlives every chat page it frames, and Safari
+   *  reuses a microphone grant only for the frame that received it, so a page asking through the root asks
    *  the user once per visit rather than once per chat. */
   openMicrophone(constraints: MediaStreamConstraints): Promise<MediaStream>;
 }
