@@ -72,7 +72,15 @@ your lead fetched and processed with them.
   processed the same way. Where you must depart from that shape, it is a
   departure from the contract.
 - Keep each record's raw payload and a reference to its source, as the sample
-  does, so a later change in processing needs no refetch.
+  does, so a later change in processing needs no refetch. Keep every
+  reasonable field the calls you already make return, not only the ones the
+  sample's page shows, and follow pagination when the contract needs the whole
+  set. Make no extra call just to gather more.
+- Write each record as it is fetched and processed, under the source's own id
+  for it. A run that stops partway then resumes where it left off, running it
+  again never duplicates a record, and a record that fails is named in the
+  output and skipped, never the end of the run. Your lead runs the whole set
+  with this command, and a metered run that loses its work is paid for twice.
 - Reach the source the way the staged scripts do; the access is already
   granted.
 - The backend reads the entry point's output, never the sample.

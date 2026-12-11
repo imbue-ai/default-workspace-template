@@ -142,7 +142,12 @@ and rendered-page rules. App specifics:
 - An app that fetches its own data has a fetch entry point inside its
   package. It is part of the app and of this pass: give it tests, with
   fixtures for what the source answers. Move it into a skill of its own only
-  when something other than the app needs to run it.
+  when something other than the app needs to run it. It captures all
+  reasonable fields of each record in the calls it already makes, and
+  paginates when the ask needs it, with no extra call just to gather more.
+  When it turns batches of raw records that keep arriving and overlap into a
+  store, build that by following the `data-pipeline-builder` skill, with its
+  modules and their tests in the app's package.
 
 ## Working in isolation
 
