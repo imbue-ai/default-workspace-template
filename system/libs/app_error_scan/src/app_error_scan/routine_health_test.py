@@ -130,7 +130,7 @@ def test_a_success_whose_run_was_pruned_is_left_out_of_the_successes_read(
     )
 
 
-def test_a_single_glitch_among_clean_successes_is_not_flagged(
+def test_a_single_glitch_among_clean_successes_is_not_flagged_but_a_majority_is(
     routines_service: RoutinesService, routines_paths: RoutinesPaths
 ) -> None:
     add_command_routine(
