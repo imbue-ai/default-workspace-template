@@ -50,6 +50,7 @@ from caretaker.testing import stand_in_mngr
 from caretaker.testing import write_ticket
 from caretaker.tickets import AgentStanding
 from caretaker.updates import NO_UPDATE
+from caretaker.updates import UpdateNight
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from oom_priority.app_registry import ENV_APPS_FILE
@@ -75,8 +76,15 @@ def _service(root: Path) -> RoutinesService:
     return build_service(RoutinesPaths(repo_root=root), {})
 
 
-def _check(root: Path, findings: Sequence[Finding], after: timedelta) -> bool:
-    """Run the check as the routine does, with ``findings`` as what its probes found; answers whether it wakes the chat."""
+def _perform_check(
+    root: Path,
+    findings: Sequence[Finding],
+    after: timedelta,
+    listing: AgentListing = _NOBODY,
+    update: UpdateNight = NO_UPDATE,
+) -> CheckDecision:
+    """Run the check as the routine does, with ``findings`` as what its probes found, ``listing`` as who is at work
+    and ``update`` as the night's update."""
 
     def read_findings(
         rows: Sequence[RoutineRow], weekly_note_since: datetime, log_positions: Sequence[LogPosition]
@@ -89,11 +97,16 @@ def _check(root: Path, findings: Sequence[Finding], after: timedelta) -> bool:
         CaretakerStateStore(repo_root=root),
         CARETAKER_ROUTINE_ID,
         read_findings,
-        lambda: _NOBODY,
+        lambda: listing,
         TEST_NOW + after,
-        NO_UPDATE,
+        update,
     )
-    return decision.is_waking
+    return decision
+
+
+def _check(root: Path, findings: Sequence[Finding], after: timedelta) -> bool:
+    """Run the check as the routine does, with ``findings`` as what its probes found; answers whether it wakes the chat."""
+    return _perform_check(root, findings, after).is_waking
 
 
 def _start(root: Path) -> None:
@@ -504,26 +517,15 @@ def test_a_chat_app_that_cannot_list_the_agents_is_a_problem_the_check_wakes_the
     _start(caretaker_workspace)
     assert _check(caretaker_workspace, (), timedelta(0))
     assert _run_cli("consent", "yes").exit_code == 0
-    store = CaretakerStateStore(repo_root=caretaker_workspace)
+    unlisted = AgentListing(agents=(), is_complete=True, chat_app_problem="the chat app answered 503")
 
-    def check(findings: tuple[Finding, ...], after: timedelta) -> CheckDecision:
-        return perform_check(
-            caretaker_workspace,
-            _service(caretaker_workspace),
-            store,
-            CARETAKER_ROUTINE_ID,
-            lambda rows, weekly_note_since, log_positions: GatheredFindings(findings=findings, log_positions=()),
-            lambda: AgentListing(agents=(), is_complete=True, chat_app_problem="the chat app answered 503"),
-            TEST_NOW + after,
-            NO_UPDATE,
-        )[0]
-
-    unreadable = check((), timedelta(days=1))
+    unreadable = _perform_check(caretaker_workspace, (), timedelta(days=1), listing=unlisted)
     assert [problem.key for problem in unreadable.briefing.problems] == ["chat-app:agent-listing"]
 
     # A chat app whose program is down is that service's problem, which says more.
     chat_down = make_finding("service:chat", FindingKind.SERVICE, "FATAL")
-    assert [problem.key for problem in check((chat_down,), timedelta(days=2)).briefing.problems] == ["service:chat"]
+    chat_down_check = _perform_check(caretaker_workspace, (chat_down,), timedelta(days=2), listing=unlisted)
+    assert [problem.key for problem in chat_down_check.briefing.problems] == ["service:chat"]
 
 
 def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell(
@@ -574,23 +576,9 @@ def test_a_night_whose_update_ran_past_quiet_hours_still_hands_out_its_passes(ca
         to_update(NO_UPDATE.field_ref().harden_until, TEST_NOW + timedelta(hours=5, minutes=30)),
     )
 
-    def read_findings(
-        rows: Sequence[RoutineRow], weekly_note_since: datetime, log_positions: Sequence[LogPosition]
-    ) -> GatheredFindings:
-        return GatheredFindings(findings=(), log_positions=())
+    decision = _perform_check(caretaker_workspace, (), after_quiet_hours, update=night)
 
     store = CaretakerStateStore(repo_root=caretaker_workspace)
-    decision, _ = perform_check(
-        caretaker_workspace,
-        _service(caretaker_workspace),
-        store,
-        CARETAKER_ROUTINE_ID,
-        read_findings,
-        lambda: _NOBODY,
-        TEST_NOW + after_quiet_hours,
-        night,
-    )
-
     assert decision.briefing.reasons == (WakeReason.HARDEN,)
     assert store.read().harden_until == night.harden_until
     assert is_harden_time(read_quiet_hours(), store.read().harden_until, TEST_NOW + after_quiet_hours)
