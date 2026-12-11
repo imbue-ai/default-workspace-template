@@ -22,6 +22,7 @@ from imbue.chat.chat_setting_files import remove_chat_setting_file
 from imbue.chat.chat_setting_files import write_chat_setting_file
 from imbue.chat.errors import ChatAppError
 from imbue.chat.primitives import ChatId
+from imbue.concurrency_group.thread_utils import ObservableThread
 from imbue.imbue_common.frozen_model import FrozenModel
 
 LIMIT_RETRY_FILENAME: Final[str] = "limit_retry.json"
@@ -144,7 +145,7 @@ class LimitRetryScheduler:
         due = self._claim_due()
         while due is not None:
             for chat_id, retry in due:
-                threading.Thread(
+                ObservableThread(
                     target=self._run_one, args=(chat_id, retry), daemon=True, name=f"limit-retry-{chat_id[:14]}"
                 ).start()
             due = self._claim_due()
