@@ -217,12 +217,13 @@ def _held_back_reason(schedule: Mapping[str, object]) -> str:
 
 @pure
 def _schedule_problem(update: UpdateState, schedule: Mapping[str, object] | None) -> Finding | None:
-    """The armed update the dispatcher is holding back in its window, or that did not start in its last one."""
+    """The armed update the dispatcher is holding back in its window, or that did not start in its last one. A
+    window lost to another update in flight is none: that run's own problem says why."""
     if schedule is None or update.activity in _UNDER_WAY_ACTIVITIES:
         return None
     pending = _held_back_reason(schedule)
     reason = pending or schedule.get("last_skip_reason")
-    if not isinstance(reason, str) or not reason:
+    if not isinstance(reason, str) or not reason or reason == SKIP_UPDATE_IN_FLIGHT:
         return None
     version = _version_text(update.schedule.target_ref if update.schedule is not None else "")
     when = "is being held back in its window" if reason == pending else "did not start in its last window"

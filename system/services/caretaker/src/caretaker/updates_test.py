@@ -119,6 +119,17 @@ def test_a_running_update_is_waited_on_and_one_waiting_on_the_user_holds_passes_
     assert _problems(waiting) == [("update:run", "WAITING")]
     assert "Your widget has no place." in waiting.problems[0].summary
 
+    # An update armed after that run began lost its last window to it: the waiting run is the one problem.
+    staged_update.write_state(
+        "schedule.json",
+        armed_schedule(
+            now - 300,
+            window_start_minute_utc=(_minute_of_day(now) + 60) % _MINUTES_PER_DAY,
+            last_skip_reason="UPDATE_IN_FLIGHT",
+        ),
+    )
+    assert _problems(_read(staged_update, now)) == [("update:run", "WAITING")]
+
 
 @pytest.mark.parametrize(
     ("verdict", "problems"),
