@@ -54,7 +54,7 @@ describe("the microphone a composer's dictation listens on", () => {
 });
 
 describe("the voice detector a composer's dictation listens through", () => {
-  it("is created by the chat root framing the page, for this page, so the page loads no runtime of its own", async () => {
+  it("is created by the chat root framing the page, for this page, on the microphone the root opened", async () => {
     const createSpeechDetector = vi.fn(async () => DETECTOR);
     const createOwn = vi.fn(async () => DETECTOR);
     const root = rootWith(vi.fn(), createSpeechDetector);
