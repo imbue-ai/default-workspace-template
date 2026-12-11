@@ -25,7 +25,8 @@ export function playedWelcomeTimeline(
     atMs: departedAt + atMs,
     cue,
   }));
-  return [...own, ...departure].sort((a, b) => a.atMs - b.atMs);
+  const ownPlayed = sentOff === null ? own : own.filter((timed) => timed !== fallback);
+  return [...ownPlayed, ...departure].sort((a, b) => a.atMs - b.atMs);
 }
 
 /** When a welcome of ``messageCount`` messages reaches its ``nth`` cue of ``kind``, in ms from its start, its character
