@@ -27,10 +27,10 @@ export function renderRecurrenceDivider(key: string, start: RecurrenceStart): m.
       role: "separator",
     },
     [
-      m("span", { class: "h-0 flex-1 border-t border-subtle", "aria-hidden": "true" }),
+      m("span", { class: "h-0 flex-1 border-t border-border-subtle", "aria-hidden": "true" }),
       m("span", { class: "recurrence-divider__title" }, words.title),
       m("time", { class: "recurrence-divider__time", datetime: start.started_at }, words.startedAt),
-      m("span", { class: "h-0 flex-1 border-t border-subtle", "aria-hidden": "true" }),
+      m("span", { class: "h-0 flex-1 border-t border-border-subtle", "aria-hidden": "true" }),
     ],
   );
 }

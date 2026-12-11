@@ -35,13 +35,13 @@ CUSTOM_SOURCE_LABEL = "custom_source"
 # The labels a recreated agent does not copy from its source: the ones recreation
 # sets itself (the title the chat app shows it under, the account it is bound to,
 # and the template repository mngr derives from the checkout's git remote),
-# the ones that tie it to the old workspace (its chat's membership, the recurrence
-# of a recurring chat it ran, the primary's mark, the workspace's id, the routine
-# whose runs it held, whose runner makes its own agent here, the update dispatch
-# that made it, the lead and run folder of a background worker, and the archive
-# mark mngr set when a stop or handoff there retired it, which mngr cannot take off
-# again), and the ones the chat app opens a window for on first sight
-# (``imbue.chat.auto_open``).
+# the ones that tie it to the old workspace (its chat's membership and the
+# recurrence its chat's runs belong to, the primary's
+# mark, the workspace's id, the routine whose runs it held, whose runner makes its
+# own agent here, the update dispatch that made it, the lead and run folder of a
+# background worker, and the archive mark mngr set when a stop or handoff there
+# retired it, which mngr cannot take off again), and the ones the chat app opens a
+# window for on first sight (``imbue.chat.auto_open``).
 LABELS_NOT_CARRIED = frozenset(
     {
         "display_name",
