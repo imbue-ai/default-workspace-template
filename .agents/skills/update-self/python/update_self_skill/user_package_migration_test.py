@@ -80,6 +80,18 @@ class _Uv:
         return migration.Completed(0, "", "")
 
 
+class _CannedLock:
+    """Answers every command with ``result``, recording the package each ``uv lock`` names."""
+
+    def __init__(self, result: migration.Completed) -> None:
+        self.result = result
+        self.locked: list[str] = []
+
+    def __call__(self, command: Sequence[str], cwd: Path) -> migration.Completed:
+        self.locked.append(command[3])
+        return self.result
+
+
 @pytest.fixture
 def workspace(tmp_path: Path) -> Path:
     root = tmp_path / "workspace"
@@ -742,11 +754,9 @@ def test_a_relock_whose_lock_fails_leaves_the_packages_pyproject_as_it_was(
     )
     before = (app / "pyproject.toml").read_text()
 
-    def run(command: Sequence[str], cwd: Path) -> migration.Completed:
-        return migration.Completed(1, "", "no solution found")
-
     code = migration.main(
-        ["--repo-root", str(root), "relock", "system/apps/widget"], run=run
+        ["--repo-root", str(root), "relock", "system/apps/widget"],
+        run=_CannedLock(migration.Completed(1, "", "no solution found")),
     )
 
     assert code == 1
@@ -762,16 +772,12 @@ def test_relock_all_skips_a_package_whose_library_did_not_relock(
     _user_package(
         root, "system/apps/widget", "widget", {"archive": "system/libs/archive"}, None
     )
-    locked: list[str] = []
-
-    def run(command: Sequence[str], cwd: Path) -> migration.Completed:
-        locked.append(command[3])
-        return migration.Completed(1, "", "no solution found")
+    run = _CannedLock(migration.Completed(1, "", "no solution found"))
 
     code = migration.main(["--repo-root", str(root), "relock", "--all"], run=run)
 
     assert code == 1
-    assert locked == ["system/libs/archive"]
+    assert run.locked == ["system/libs/archive"]
     errors = capsys.readouterr().err
     assert "system/libs/archive: error:" in errors
     assert "system/apps/widget: skipped; it takes system/libs/archive" in errors
@@ -782,16 +788,12 @@ def test_relock_all_reports_a_user_pyproject_that_does_not_parse_as_an_error(
 ) -> None:
     root, _url, _older = _pinned_workspace(tmp_path)
     _write(root / "system/apps/widget/pyproject.toml", "[project\n")
-    locked: list[str] = []
-
-    def run(command: Sequence[str], cwd: Path) -> migration.Completed:
-        locked.append(command[3])
-        return migration.Completed(0, "", "")
+    run = _CannedLock(migration.Completed(0, "", ""))
 
     code = migration.main(["--repo-root", str(root), "relock", "--all"], run=run)
 
     assert code == 1
-    assert locked == []
+    assert run.locked == []
     assert "error: " in capsys.readouterr().err
 
 
@@ -799,18 +801,14 @@ def test_relock_of_a_path_with_no_package_is_an_error_not_a_traceback(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, _url, _older = _pinned_workspace(tmp_path)
-    locked: list[str] = []
-
-    def run(command: Sequence[str], cwd: Path) -> migration.Completed:
-        locked.append(command[3])
-        return migration.Completed(0, "", "")
+    run = _CannedLock(migration.Completed(0, "", ""))
 
     code = migration.main(
         ["--repo-root", str(root), "relock", "system/apps/missing"], run=run
     )
 
     assert code == 1
-    assert locked == []
+    assert run.locked == []
     assert "error: " in capsys.readouterr().err
 
 
