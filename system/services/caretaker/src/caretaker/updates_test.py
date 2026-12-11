@@ -76,9 +76,19 @@ def test_an_armed_update_is_waited_for_only_while_its_window_is_open_and_untried
     staged_update.write_state("schedule.json", _schedule_with_window_shut(now))
     assert _read(staged_update, now).standing is UpdateStanding.NONE
 
+    # Last night's update, which went through, is still on record.
+    staged_update.write_state(
+        "last-dispatch.json",
+        {"chat_agent_name": _LEAD, "chat_id": "chat-0", "target_ref": "minds-v0.8.0", "dispatched_at": now - 86405},
+    )
+    staged_update.write_state(
+        "run.json",
+        {"chat_agent_name": _LEAD, "started_at": now - 86400, "verdict": "UPDATED", "resulting_ref": "minds-v0.8.0"},
+    )
     staged_update.write_state("schedule.json", _schedule_with_window_open(now))
     due = _read(staged_update, now)
-    assert (due.standing, due.problems) == (UpdateStanding.DUE, ())
+    # The due update is the armed one, whose chat is not made yet, not last night's.
+    assert (due.standing, due.problems, due.target_ref, due.chat_id) == (UpdateStanding.DUE, (), "minds-v0.9.0", "")
 
     # The dispatcher tried and was held back: that is a problem now, not something to wait on all window.
     staged_update.write_state("schedule.json", _schedule_with_window_open(now, pending_skip_reason="LEASE_HELD"))

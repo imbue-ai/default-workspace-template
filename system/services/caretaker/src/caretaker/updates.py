@@ -101,8 +101,12 @@ class UpdateReading(FrozenModel):
     """One read of the workspace's update."""
 
     standing: UpdateStanding = Field(description="Where the update stands")
-    target_ref: str = Field(description="The version the running or last run aims at; '' when there is none")
-    chat_id: str = Field(description="The update's chat; '' when there is none or it is gone")
+    target_ref: str = Field(
+        description="The version the due update, else the running or last run, aims at; '' when there is none"
+    )
+    chat_id: str = Field(
+        description="The running or last run's chat; '' when there is none, it is gone, or the update is due"
+    )
     problems: tuple[Finding, ...] = Field(description="What is wrong with the update, as findings")
 
     @property
@@ -285,12 +289,14 @@ def read_update(
         if problem is not None
     )
     run = update.run
-    return UpdateReading(
-        standing=standing,
-        target_ref=run.target_ref if run is not None else "",
-        chat_id=run.chat_id if run is not None else "",
-        problems=problems,
-    )
+    if standing is UpdateStanding.DUE:
+        # The run on record is an earlier one: the due update is the armed one, whose chat is not made yet.
+        target_ref = update.schedule.target_ref if update.schedule is not None else ""
+        chat_id = ""
+    else:
+        target_ref = run.target_ref if run is not None else ""
+        chat_id = run.chat_id if run is not None else ""
+    return UpdateReading(standing=standing, target_ref=target_ref, chat_id=chat_id, problems=problems)
 
 
 @pure
