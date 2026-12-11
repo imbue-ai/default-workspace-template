@@ -3007,6 +3007,22 @@ def test_destroy_leaves_a_worktree_it_must_not_remove(
     assert "left its worktree" not in capsys.readouterr().err
 
 
+def test_destroy_warns_when_git_cannot_list_the_worktrees(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _unique("root")
+    runner = _RecordingRunner()
+    runner.respond(
+        ("mngr", "list"), _listing(_agent_record(root, "STOPPED", work_dir="/w/x"))
+    )
+    runner.respond(("git", "worktree", "list"), _StubResult(returncode=128))
+
+    assert create_worker_mod.destroy(root, runner) == 0
+
+    assert ["git", "worktree", "remove"] not in [c.argv[:3] for c in runner.calls]
+    assert "could not list the repo's worktrees, so /w/x" in capsys.readouterr().err
+
+
 def test_delete_branches_refuses_to_drop_work_until_it_is_kept_elsewhere(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

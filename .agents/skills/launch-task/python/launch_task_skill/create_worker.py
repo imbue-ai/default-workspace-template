@@ -2093,7 +2093,14 @@ def _remove_worktree_destroy_left(
         return
     path = Path(work_dir).resolve()
     linked = _linked_worktrees(runner)
-    if linked is None or path not in linked:
+    if linked is None:
+        print(
+            f"create_worker: warning: {_record_name(record)}: git could not list "
+            f"the repo's worktrees, so {work_dir} may still be registered",
+            file=sys.stderr,
+        )
+        return
+    if path not in linked:
         return
     if any(
         r is not record
