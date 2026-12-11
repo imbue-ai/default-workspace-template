@@ -345,37 +345,6 @@ def test_no_branch_omits_the_flag(tmp_path: Path) -> None:
     assert "--branch" not in create_argv
 
 
-def test_exclude_unclean_creates_the_worker_from_the_committed_tip_alone(
-    tmp_path: Path,
-) -> None:
-    """A launcher that keeps editing its checkout while the launch runs asks mngr not to
-    copy its uncommitted files into the worker; the default create leaves mngr's own
-    choice alone. The emitted argv must stay valid against the live mngr CLI."""
-    runtime, task, _ = _make_layout(tmp_path)
-    runner = _RecordingRunner()
-
-    rc = create_worker_mod.main(
-        [
-            "launch",
-            "--name",
-            "demo-worker",
-            "--template",
-            "worker",
-            "--runtime-dir",
-            str(runtime),
-            "--task-file",
-            str(task),
-            "--exclude-unclean",
-        ],
-        runner=runner,
-    )
-
-    assert rc == 0
-    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
-    assert "--exclude-unclean" in create_argv
-    assert_mngr_argv_valid(create_argv)
-
-
 def _mngr_ls_result(branch: object, name: str = "demo-worker") -> _StubResult:
     """A canned ``mngr ls --format json`` payload naming the agent's branch."""
     return _StubResult(

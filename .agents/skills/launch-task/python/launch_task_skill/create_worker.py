@@ -941,7 +941,6 @@ def launch(
     state_dir: Path | None = None,
     runner: Runner | None = None,
     branch: str | None = None,
-    exclude_unclean: bool = False,
 ) -> int:
     """Run the worker-creation lifecycle. Returns the process exit code.
 
@@ -981,12 +980,6 @@ def launch(
     constraint, since mngr cuts ``NEW`` from ``BASE`` without checking ``BASE``
     out. The spec is handed to ``mngr create`` verbatim, so a malformed one
     surfaces as mngr's own error.
-
-    ``exclude_unclean`` creates the worker from the committed tip alone. The
-    workspace's create default copies this checkout's uncommitted files into
-    the new worktree, at the moment mngr creates it; a launcher that goes on
-    editing its checkout while the launch runs passes this so those edits do
-    not land in the worker's.
     """
     runner = runner or Runner()
 
@@ -1134,8 +1127,6 @@ def launch(
     ]
     if branch is not None:
         create_argv += ["--branch", branch]
-    if exclude_unclean:
-        create_argv += ["--exclude-unclean"]
     # The runtime dir, and any artifacts dir the task declares, are copied in by
     # the create itself, before the agent starts (see ``_copy_in_command``).
     for source_dir in (runtime_dir, *((artifacts_dir,) if artifacts_dir else ())):
@@ -2489,7 +2480,6 @@ def _run_launch(args: argparse.Namespace, runner: Runner | None) -> int:
         state_dir=state_dir,
         runner=runner,
         branch=args.branch,
-        exclude_unclean=args.exclude_unclean,
     )
 
 
@@ -2648,13 +2638,6 @@ def build_parser() -> argparse.ArgumentParser:
         "mngr/update-<slug>) to have the worker check it out directly and extend "
         "it, instead of branching anew. The branch must not be checked out in "
         "another worktree at create time.",
-    )
-    launch_parser.add_argument(
-        "--exclude-unclean",
-        action="store_true",
-        help="Create the worker from the committed tip alone, leaving out files this "
-        "checkout has uncommitted when mngr creates it. For a launch you run in the "
-        "background while you go on editing this checkout.",
     )
 
     await_parser = subparsers.add_parser(

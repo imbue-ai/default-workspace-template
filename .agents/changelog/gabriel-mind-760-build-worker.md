@@ -15,5 +15,3 @@ A new app is built for real from the start, by a background worker, while the ch
 - The chat records each requirement that changed after the build started. A crystallize pass on an app is given that list and decides the app's structure as if it had known all of them from the start, keeping behaviour and stored records (`op-crystallize.md`, `harden-lead.md`). The fetch entry point is hardened with the app (`type-app.md`).
 
 - A worker's milestone may be a note with nothing to merge (`worker-reporting.md`, `lead-proxy/milestones.md`): the build worker's `contract-change` and `spend-estimate`.
-
-- `create_worker.py launch --exclude-unclean` creates the worker from the committed tip alone, for a launcher that keeps editing its checkout while the launch runs.

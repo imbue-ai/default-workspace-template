@@ -273,8 +273,6 @@ def test_wait_launches_the_worker_once_from_the_committed_tip_and_then_awaits_ea
         str(app_build._worker_directory(_APP, 1)),
         "--task-file",
         task_file,
-        # The lead is already drawing the sketch in this checkout.
-        "--exclude-unclean",
     ]
     assert (
         first_await

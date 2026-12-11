@@ -563,7 +563,6 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
                 str(task_file.parent),
                 "--task-file",
                 str(task_file),
-                "--exclude-unclean",
             ],
             repo_root,
         )
