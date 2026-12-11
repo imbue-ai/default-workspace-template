@@ -583,17 +583,51 @@ requires-dist = [
 [[package]]
 name = "caretaker"
 version = "0.1.0"
-source = { virtual = "system/services/caretaker" }
+source = { editable = "system/services/caretaker" }
+dependencies = [
+    { name = "app-error-scan" },
+    { name = "app-manifest" },
+    { name = "chat-background-tasks" },
+    { name = "click" },
+    { name = "disk-headroom" },
+    { name = "imbue-common" },
+    { name = "loguru" },
+    { name = "oom-priority" },
+    { name = "pydantic" },
+    { name = "routines" },
+    { name = "supervisord-client" },
+    { name = "workspace-layout" },
+    { name = "workspace-update-control" },
+]
 
 [package.dev-dependencies]
 dev = [
+    { name = "pytest" },
     { name = "ty" },
 ]
 
 [package.metadata]
+requires-dist = [
+    { name = "app-error-scan", editable = "system/libs/app_error_scan" },
+    { name = "app-manifest", editable = "system/libs/app_manifest" },
+    { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
+    { name = "click", specifier = ">=8.1" },
+    { name = "disk-headroom", editable = "system/libs/disk_headroom" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=3e43f2b03d913f0131179667bc39d67e0eb29e0f" },
+    { name = "loguru", specifier = ">=0.7" },
+    { name = "oom-priority", editable = "system/services/oom_priority" },
+    { name = "pydantic", specifier = ">=2.0" },
+    { name = "routines", editable = "system/libs/routines" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
+    { name = "workspace-layout", editable = "system/libs/workspace_layout" },
+    { name = "workspace-update-control", editable = "system/libs/workspace_update_control" },
+]
 
 [package.metadata.requires-dev]
-dev = [{ name = "ty", specifier = "==0.0.87" }]
+dev = [
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "ty", specifier = "==0.0.87" },
+]
 
 [[package]]
 name = "cel-python"
@@ -1118,6 +1152,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "app-install" },
     { name = "bootstrap" },
+    { name = "caretaker" },
     { name = "chat" },
     { name = "chat-background-tasks" },
     { name = "disk-headroom" },
@@ -1173,6 +1208,7 @@ dev = [
 requires-dist = [
     { name = "app-install", editable = "system/libs/app_install" },
     { name = "bootstrap", editable = "system/libs/bootstrap" },
+    { name = "caretaker", editable = "system/services/caretaker" },
     { name = "chat", editable = "system/apps/chat" },
     { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
     { name = "disk-headroom", editable = "system/libs/disk_headroom" },

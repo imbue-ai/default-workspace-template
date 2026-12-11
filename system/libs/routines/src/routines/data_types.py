@@ -134,8 +134,9 @@ class ScheduleChange(FrozenModel):
 
 
 class ScheduleOverride(ScheduleChange):
-    """The schedule a user gave a routine an app owns, as the routine's state keeps it in place of the file's: the
-    file belongs to the app, so a reschedule never rewrites it. Always one whole schedule a routine can run on."""
+    """A schedule the routine's state keeps in place of its file's: a user's reschedule of a routine an app owns
+    (the file belongs to the app, so a reschedule never rewrites it), or one a program keeps without a commit.
+    Always one whole schedule a routine can run on."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -210,8 +211,8 @@ class RoutineState(FrozenModel):
     )
     schedule_override: ScheduleOverride | None = Field(
         default=None,
-        description="The user's schedule for a routine an app owns; None means the definition's. Never read for "
-        "a routine under system/routines, whose reschedule rewrites its file",
+        description="The schedule the routine runs on in place of its definition's; None means the definition's. "
+        "The user's reschedule of a routine an app owns, or a schedule a program keeps here without rewriting the file",
     )
     chat_id: str | None = Field(default=None, description="The chat a skill routine runs in")
     last_started_at: datetime | None = Field(default=None, description="When a run last started")
@@ -365,8 +366,8 @@ class RoutineDetail(FrozenModel):
 
     row: RoutineRow = Field(description="The routine as the list shows it")
     definition: RoutineDefinition | None = Field(
-        description="The definition as the routine runs, with the user's schedule in place of the file's for a "
-        "routine an app owns; None when broken"
+        description="The definition as the routine runs, with the schedule its state keeps in place of the "
+        "file's; None when broken"
     )
     definition_path: str = Field(description="Where the definition lives")
     runs: tuple[RunRecord, ...] = Field(description="Recent runs, newest first")

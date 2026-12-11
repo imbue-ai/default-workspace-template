@@ -14,7 +14,7 @@ you'll want to make:
 1. an "app" - something you can open as a tab and interact with
 2. a "skill" - teaches your agent how to do work you care about. A skill that
    is automatically run on a schedule is called an "automation": a routine
-   (see `routines/` and the Routines app; the weekly Caretaker is the
+   (see `routines/` and the Routines app; the nightly Caretaker is the
    built-in example)
 3. some "data" - documents, images, notes, or data created by your apps and
    skills
