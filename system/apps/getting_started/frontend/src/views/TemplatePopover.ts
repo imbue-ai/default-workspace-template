@@ -1,19 +1,18 @@
 /**
  * An app's details as a pop-over above the Showcase page. On the left, on the pale green, the app's slides: its
- * silent demo first (a still with a play button, which plays while the pointer is over the panel), then its
- * screenshots, one large at a time with its caption under it and a strip of thumbnails to switch between them (a
- * screenshot that fails to load is left out). On the right, the title, its category tags, the longer description
- * as the lead, the bullet list of what it does, the services it connects to, what it needs (when the template
- * catalog lists it), and "Add to my workspace" as a split button whose chevron opens a menu with "View the
- * repository". An app not published yet says so instead. It sits on the shared modal shell, so the backdrop,
- * Escape and the close button all dismiss it; Escape with the menu open closes only the menu.
+ * silent demo first, playing by itself as the pop-over opens (muted and looping; a still for someone who asked for
+ * less motion), then its screenshots, one large at a time with its caption under it and a strip of thumbnails to
+ * switch between them (a screenshot that fails to load is left out). On the right, the title, its category tags,
+ * the longer description as the lead, the bullet list of what it does, an inline "View the repository" link, the
+ * services it connects to, what it needs (when the template catalog lists it), and at the very bottom the main
+ * action, "Add to my workspace". An app not published yet says so instead. It sits on the shared modal shell, so
+ * the backdrop, Escape and the close button all dismiss it.
  *
  * "Create a new workspace" is deliberately not offered: making one costs the person one of their two workspaces.
  */
 
 import m from "mithril";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
-import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp } from "./showcaseApps";
 import { isPublished, mediaUrl } from "./showcaseApps";
@@ -24,7 +23,9 @@ import { DEMO_PLACEHOLDER_LABEL, tagChips } from "./TemplateShowcase";
 
 const POPOVER_WIDTH = 1040;
 const CLOSE_GLYPH_SIZE = 20;
-const CHEVRON_GLYPH_SIZE = 20;
+const LINK_GLYPH_SIZE = 16;
+/** Where the repository link sits in the text column: just above "Connects to", or after it. */
+export const REPOSITORY_LINK_PLACEMENT: "above-connects" | "below-connects" = "below-connects";
 export const ADD_TO_WORKSPACE_LABEL = "Add to my workspace";
 const CONNECTS_TO_TITLE = "Connects to";
 export const NOT_PUBLISHED_NOTE = "Not published yet.";
@@ -62,15 +63,6 @@ export interface TemplatePopoverAttrs {
 
 export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
   let shownStill: string | null = null;
-  // The demo plays while the pointer is over the picture panel.
-  let isMediaHovered = false;
-  // The menu under the split button's chevron.
-  const moreMenu = createMenu({
-    placement: "below",
-    align: "end",
-    minWidth: 240,
-    extraClass: "getting-started-more-menu",
-  });
   // The screenshots that failed to load, left out of the strip.
   const missingStills = new Set<string>();
 
@@ -125,7 +117,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
             videoSrc: slide.video,
             alt: `${app.title} in use`,
             placeholderLabel: DEMO_PLACEHOLDER_LABEL,
-            isActive: isMediaHovered,
+            isActive: true,
             frameClass,
           })
         : m(ShowcasePicture, {
@@ -153,55 +145,38 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
         NOT_PUBLISHED_NOTE,
       );
     }
-    // A split button: the main part adds the app to this workspace; the chevron opens a link to its repository.
-    return [
-      m("div", { class: "getting-started-split flex w-full" }, [
-        m(
-          "button",
-          {
-            type: "button",
-            class:
-              "new-tab-template-adopt getting-started-popover-primary min-w-0 flex-1 cursor-pointer rounded-l-md " +
-              "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
-              "hover:bg-primary-hover focus-ring-gap",
-            onclick: () => onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl)),
-          },
-          ADD_TO_WORKSPACE_LABEL,
-        ),
-        m(
-          "button",
-          {
-            type: "button",
-            class:
-              "getting-started-split-toggle flex w-14 shrink-0 cursor-pointer items-center justify-center rounded-r-md " +
-              "bg-surface-primary-bold text-content-on-primary transition-colors duration-base hover:bg-primary-hover " +
-              "focus-ring-gap",
-            "aria-label": "More options",
-            "aria-haspopup": "menu",
-            "aria-expanded": moreMenu.isOpen() ? "true" : "false",
-            ...moreMenu.triggerAttrs(),
-          },
-          m.trust(icon("chevron-down", { size: CHEVRON_GLYPH_SIZE })),
-        ),
-      ]),
-      moreMenu.view([
-        {
-          kind: "action",
-          key: "view-repository",
-          label: "View the repository",
-          icon: "external-link",
-          onSelect: () => {
-            window.open(app.repositoryUrl, "_blank", "noopener,noreferrer");
-          },
-        },
-      ]),
-    ];
+    return m(
+      "button",
+      {
+        type: "button",
+        class:
+          "new-tab-template-adopt getting-started-popover-primary w-full cursor-pointer rounded-md " +
+          "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
+          "hover:bg-primary-hover focus-ring-gap",
+        onclick: () => onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl)),
+      },
+      ADD_TO_WORKSPACE_LABEL,
+    );
+  }
+
+  /** The inline link to the app's repository. */
+  function repositoryLink(app: ShowcaseApp): m.Vnode | null {
+    if (!isPublished(app)) return null;
+    return m(
+      "a",
+      {
+        class:
+          "getting-started-repository-link getting-started-meta mt-5 inline-flex items-center gap-1.5 text-content " +
+          "underline underline-offset-4 hover:text-content-accent",
+        href: app.repositoryUrl,
+        target: "_blank",
+        rel: "noopener noreferrer",
+      },
+      [m.trust(icon("external-link", { size: LINK_GLYPH_SIZE })), m("span", "View the repository")],
+    );
   }
 
   return {
-    onremove() {
-      moreMenu.dispose();
-    },
     view(vnode) {
       const { app, requirements, onClose, onStartWithText } = vnode.attrs;
       const slides = popoverSlides(app).filter((slide) => !missingStills.has(slide.still));
@@ -227,12 +202,6 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
               "div",
               {
                 class: "getting-started-card-frame flex min-w-0 flex-[3] flex-col justify-center p-8 max-md:p-5",
-                onmouseenter: () => {
-                  isMediaHovered = true;
-                },
-                onmouseleave: () => {
-                  isMediaHovered = false;
-                },
               },
               [
                 shownSlide(app, current),
@@ -264,6 +233,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                       { class: "getting-started-bullets m-0 mt-4 list-disc pl-5 text-content" },
                       app.bullets.map((bullet) => m("li", { key: bullet, class: "mt-1.5" }, bullet)),
                     ),
+                REPOSITORY_LINK_PLACEMENT === "above-connects" ? m("div", repositoryLink(app)) : null,
                 app.connectsTo.length === 0
                   ? null
                   : m("section", { class: "getting-started-connects mt-6" }, [
@@ -276,6 +246,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                         ),
                       ),
                     ]),
+                REPOSITORY_LINK_PLACEMENT === "below-connects" ? m("div", repositoryLink(app)) : null,
                 requirements.length === 0
                   ? null
                   : m("section", { class: "mt-6" }, [
@@ -296,7 +267,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                       ),
                     ]),
               ]),
-              m("div", { class: "mt-5 shrink-0 border-t border-border pt-5" }, actions(app, onStartWithText)),
+              m("div", { class: "mt-6 shrink-0" }, actions(app, onStartWithText)),
             ]),
           ],
         ),

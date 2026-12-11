@@ -59,7 +59,10 @@ describe("the Showcase page", () => {
       "See how people use Studio, then start from something someone already built.",
     );
     expect(sections(root)).toEqual(["videos", "featured"]);
-    expect(root.querySelector('[data-showcase="videos"] h2')!.textContent).toBe("See it in use");
+    // Neither section has a visible heading.
+    expect(root.querySelector("h2")).toBeNull();
+    expect(root.textContent).not.toContain("Short videos of people");
+    expect(root.textContent).not.toContain("Hand-picked");
     expect(
       Array.from(root.querySelectorAll('[data-showcase="featured"] .getting-started-featured-card')).map((card) =>
         card.getAttribute("data-app"),

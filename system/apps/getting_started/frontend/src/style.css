@@ -234,11 +234,6 @@
   background-color: var(--gs-chip);
 }
 
-/* The split button's chevron, set off from "Make it mine" by a faint rule in the button's own text colour. */
-.getting-started-split-toggle {
-  border-left: 1px solid color-mix(in srgb, var(--color-content-on-primary) 25%, transparent);
-}
-
 /* "Connects to" in the pop-over: the services an app works with, as chips like the tags but neutral -- white with a
    grey edge and black text -- so they read as facts about the app rather than its categories. */
 .getting-started-connect {
