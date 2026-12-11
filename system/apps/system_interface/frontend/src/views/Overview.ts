@@ -32,7 +32,7 @@ import { wallpaperBackgroundImage } from "../model/api";
 import type { AppRecord, Desktop, Layout, WindowRecord } from "../model/records";
 import type { OverviewPresentation } from "../pages/livePages";
 import type { ThemeMetrics } from "../theme/metrics";
-import { appGlyph } from "./glyphs";
+import { windowGlyph } from "./glyphs";
 
 /** The fraction of the overview's height the window grid gets; the desktops row takes the rest. */
 export const GRID_SHARE = 0.68;
@@ -244,7 +244,7 @@ export function Overview(): m.Component<OverviewAttrs> {
                 m(
                   "span",
                   { class: "flex shrink-0 items-center [&>svg]:size-5" },
-                  m.trust(appGlyph(tile.app, TILE_GLYPH_SIZE)),
+                  m.trust(windowGlyph(tile.app, TILE_GLYPH_SIZE)),
                 ),
                 m("span", { class: "truncate" }, tile.title),
               ],
@@ -262,7 +262,7 @@ export function Overview(): m.Component<OverviewAttrs> {
             m(
               "span",
               { class: "flex shrink-0 items-center [&>svg]:size-3.5" },
-              m.trust(appGlyph(tile.app, CAPTION_GLYPH_SIZE)),
+              m.trust(windowGlyph(tile.app, CAPTION_GLYPH_SIZE)),
             ),
             m("span", { class: "truncate" }, tile.title),
             tile.isMinimized ? m("span", { class: "text-content-inverse-subtle" }, "· minimized") : null,
@@ -298,7 +298,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           m(
             "div",
             { class: "flex h-2 shrink-0 items-center border-b border-border-subtle px-0.5 [&>svg]:size-1.5" },
-            m.trust(appGlyph(app, MINI_WINDOW_GLYPH_SIZE)),
+            m.trust(windowGlyph(app, MINI_WINDOW_GLYPH_SIZE)),
           ),
         ),
       ];

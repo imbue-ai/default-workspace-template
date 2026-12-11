@@ -1,13 +1,13 @@
 /**
  * A window's icon on the phone (the pill, the windows sheet's rows): the workspace's avatar for a pinned window
- * whose pin draws it, else the app's glyph.
+ * whose pin draws it, else the window's glyph (a preview frame's outline, or the app's own).
  */
 
 import m from "mithril";
 import type { AppRecord, WindowRecord } from "../../model/records";
 import type { AvatarState } from "../../reducers/desktopState";
 import { AvatarImage } from "../AvatarImage";
-import { appGlyph } from "../glyphs";
+import { windowGlyph } from "../glyphs";
 
 /** ``sizeClass`` sizes the box (and names it, where a caller needs to); ``glyphSize`` is the glyph's px. */
 export function windowIcon(
@@ -32,6 +32,6 @@ export function windowIcon(
           mood: avatar.status.mood,
           class: "size-full object-contain",
         })
-      : m.trust(appGlyph(app, glyphSize)),
+      : m.trust(windowGlyph(app, glyphSize)),
   );
 }

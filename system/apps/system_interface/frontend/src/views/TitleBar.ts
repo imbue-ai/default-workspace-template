@@ -39,7 +39,7 @@ import { icon, shareIcon } from "@imbue/workspace-ui/src/components/icons";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { AppRecord, WindowState } from "../model/records";
 import type { ChromeSlot, ThemeChrome } from "../model/themes";
-import { appGlyph, glyph, previewOutlineGlyph } from "./glyphs";
+import { glyph, windowGlyph } from "./glyphs";
 
 const CONTROL_GLYPH_SIZE = 16;
 /** The bar's own actions (the window menu, Refresh, the balloon, Share): the window controls' glyph size, in a box
@@ -260,12 +260,6 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
         }
       }
 
-      // A preview frame stands for an app that is not the app yet (a sketch of one, or a change to it), so it wears an
-      // outline of where the app's icon goes rather than the icon.
-      function iconMarkup(size: number): string {
-        return isPreview ? previewOutlineGlyph(size) : appGlyph(app, size);
-      }
-
       function slotRun(names: readonly ChromeSlot[]): m.Children[] {
         const firstShown = names.find(isSlotShown);
         return names.map((name) => (isSlotShown(name) ? slot(name, name === firstShown) : null));
@@ -287,7 +281,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
                   ...partAttrs("window-icon"),
                   class: `flex shrink-0 items-center ${kind === null ? margin : ""} ${isFocused ? "" : "opacity-dimmed"}`,
                 },
-                m.trust(iconMarkup(isCompact ? COMPACT_APP_GLYPH_SIZE : APP_GLYPH_SIZE)),
+                m.trust(windowGlyph(app, isCompact ? COMPACT_APP_GLYPH_SIZE : APP_GLYPH_SIZE)),
               ),
             ];
           }
@@ -423,7 +417,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
                 ...partAttrs("window-icon"),
                 class: `flex shrink-0 items-center ${isFocused ? "" : "opacity-dimmed"}`,
               },
-              m.trust(iconMarkup(APP_GLYPH_SIZE)),
+              m.trust(windowGlyph(app, APP_GLYPH_SIZE)),
             ),
             m(
               "span",

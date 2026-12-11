@@ -99,6 +99,12 @@ export function previewOutlineGlyph(size: number): string {
   );
 }
 
+/** The icon a window of ``app`` wears wherever a window is drawn (its title bar, its taskbar entry, the overview, the
+ *  phone, a person's card): a preview frame's outline, or the app's own glyph. */
+export function windowGlyph(app: AppRecord | undefined, size: number): string {
+  return app?.window.title_bar === "preview" ? previewOutlineGlyph(size) : appGlyph(app, size);
+}
+
 /** The glyph an app wears everywhere: its own icon (or its monogram, or the generic app glyph), or under a theme
  *  the icon the theme draws for it (`themeIcons.ts`). Either way it is the contract's `app-icon` part, saying which
  *  kind of icon it is. */
