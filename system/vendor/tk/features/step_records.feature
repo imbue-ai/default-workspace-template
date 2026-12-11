@@ -149,3 +149,90 @@ Feature: Step records (turn-bound progress markers)
     When I run "ticket unassign tt-unassignable"
     Then the command should succeed
     And ticket "tt-unassignable" should not contain "temp-agent"
+
+  Scenario: Another chat's step cannot be started
+    # Steps are private to the chat that created them: a chat's progress view
+    # draws every step its agent's output names, so starting another chat's step
+    # shows it in the wrong chat and changes the other chat's record.
+    Given a step record exists with ID "tt-step-theirs" and title "Their step" created by "chat-other"
+    And ticket "tt-step-theirs" has status "closed"
+    When I run "ticket start tt-step-theirs" as chat "chat-mine" on agent "agent-mine"
+    Then the command should fail
+    And the output should contain "belongs to 'chat-other'"
+    And ticket "tt-step-theirs" should have field "status" with value "closed"
+    And ticket "tt-step-theirs" should not contain "started:"
+
+  Scenario: Another chat's step cannot be closed
+    Given a step record exists with ID "tt-step-theirs" and title "Their step" created by "chat-other"
+    When I run "ticket close tt-step-theirs 'Finished it.'" as chat "chat-mine" on agent "agent-mine"
+    Then the command should fail
+    And the output should contain "belongs to 'chat-other'"
+    And ticket "tt-step-theirs" should have field "status" with value "open"
+    And ticket "tt-step-theirs" should not contain "## Summary"
+    And ticket "tt-step-theirs" should not contain "closed:"
+
+  Scenario: Another agent's step cannot be reopened
+    Given a step record exists with ID "tt-step-theirs" and title "Their step" created by "agent-other"
+    And ticket "tt-step-theirs" has status "closed"
+    When I run "ticket reopen tt-step-theirs" as agent "agent-mine"
+    Then the command should fail
+    And the output should contain "belongs to 'agent-other'"
+    And ticket "tt-step-theirs" should have field "status" with value "closed"
+
+  Scenario: Another chat's step cannot have its status set
+    Given a step record exists with ID "tt-step-theirs" and title "Their step" created by "chat-other"
+    When I run "ticket status tt-step-theirs in_progress" as chat "chat-mine" on agent "agent-mine"
+    Then the command should fail
+    And the output should contain "belongs to 'chat-other'"
+    And ticket "tt-step-theirs" should have field "status" with value "open"
+
+  Scenario: A chat starts its own step
+    Given a step record exists with ID "tt-step-mine" and title "My step" created by "chat-mine"
+    When I run "ticket start tt-step-mine" as chat "chat-mine" on agent "agent-mine"
+    Then the command should succeed
+    And ticket "tt-step-mine" should have field "status" with value "in_progress"
+
+  Scenario: A chat restarts its own closed step
+    Given a step record exists with ID "tt-step-mine" and title "My step" created by "chat-mine"
+    And ticket "tt-step-mine" has status "closed"
+    When I run "ticket start tt-step-mine" as chat "chat-mine" on agent "agent-mine"
+    Then the command should succeed
+    And ticket "tt-step-mine" should have field "status" with value "in_progress"
+
+  Scenario: A step stamped with the agent's name still belongs to that agent's chat
+    # Steps created before steps were scoped by chat id carry the agent's name.
+    Given a step record exists with ID "tt-step-mine" and title "My step" created by "agent-mine"
+    When I run "ticket close tt-step-mine 'Did it.'" as chat "chat-mine" on agent "agent-mine"
+    Then the command should succeed
+    And ticket "tt-step-mine" should have field "status" with value "closed"
+
+  Scenario: A step with no recorded creator can be started by any agent
+    Given a step record exists with ID "tt-step-anon" and title "Unstamped step"
+    When I run "ticket start tt-step-anon" as agent "agent-mine"
+    Then the command should succeed
+    And ticket "tt-step-anon" should have field "status" with value "in_progress"
+
+  Scenario: Someone outside an agent can change any step
+    Given a step record exists with ID "tt-step-theirs" and title "Their step" created by "chat-other"
+    When I run "ticket close tt-step-theirs 'Closed by hand.'" outside an agent
+    Then the command should succeed
+    And ticket "tt-step-theirs" should have field "status" with value "closed"
+
+  Scenario: Another agent's regular ticket can still be picked up
+    Given a ticket exists with ID "tt-shared" and title "Shared work" created by "agent-other"
+    When I run "ticket start tt-shared" as agent "agent-mine"
+    Then the command should succeed
+    And ticket "tt-shared" should have field "status" with value "in_progress"
+
+  Scenario: Starting the first step of a mistyped listing leaves another chat's step alone
+    # Neither `--status open` nor `--format id` is a `tk ls` argument; a listing
+    # that skipped them would hand `start` every chat's steps to pick from.
+    Given a step record exists with ID "chtdc-step-7s70" and title "Get the plan approved" created by "chat-other"
+    And ticket "chtdc-step-7s70" has status "closed"
+    And a step record exists with ID "wor-step-n5i0" and title "Find the projects" created by "chat-mine"
+    When I run the shell command "ticket start $(ticket ls --only-steps --status open --format id)" as chat "chat-mine" on agent "agent-mine"
+    Then the command should fail
+    And the output should contain "unknown argument '--status'"
+    And ticket "chtdc-step-7s70" should have field "status" with value "closed"
+    And ticket "chtdc-step-7s70" should not contain "started:"
+    And ticket "wor-step-n5i0" should have field "status" with value "open"

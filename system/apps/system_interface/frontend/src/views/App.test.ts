@@ -11,9 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { LaunchNotTakenError } from "../model/api";
 import type { Desktop, DesktopShortcut } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   SHELL_AGENT_WORKING,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_START_TOUR,
   SHELL_SHOW_COACH_CARD,
 } from "@imbue/workspace-ui/src/app_contract";
 import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
@@ -686,7 +688,9 @@ describe("a window whose app cannot maximize", () => {
   }
 
   it("offers no Maximize from its taskbar entry, and no Move and resize or Fullscreen from its window menu", () => {
-    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "standard", can_maximize: false } })]);
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } })]);
     m.redraw.sync();
     expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("standard");
 
@@ -701,7 +705,9 @@ describe("a window whose app cannot maximize", () => {
   });
 
   it("offers them all under the compact title bar when the app can maximize, from a long press", () => {
-    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "compact", can_maximize: true } })]);
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } })]);
     m.redraw.sync();
     expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("compact");
 
@@ -1652,10 +1658,13 @@ describe("a page's word that the workspace's first conversation is following its
     initEmbedderRelay();
     const heard = vi.spyOn(tour, "noteFirstConversationPending");
     const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
-    for (const isPending of [true, false]) {
+    for (const [isPending, isTourAsked] of [
+      [true, false],
+      [false, true],
+    ]) {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending },
+          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending, isTourAsked },
           source: frame.contentWindow,
           origin: window.location.origin,
         }),
@@ -1663,9 +1672,54 @@ describe("a page's word that the workspace's first conversation is following its
     }
 
     expect(heard.mock.calls).toEqual([
-      [true, true],
-      [false, true],
+      [true, true, false],
+      [false, true, true],
     ]);
+  });
+
+  /** Post win-1's page's ``shell:start-tour`` to the shell. */
+  function askToStartTour(): void {
+    initEmbedderRelay();
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: SHELL_START_TOUR },
+        source: frame.contentWindow,
+        origin: window.location.origin,
+      }),
+    );
+  }
+
+  it("starts the tour for a page's shell:start-tour", () => {
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a page's shell:start-tour in a solo shell, which draws no tour", async () => {
+    unmountViews();
+    await mountApp({ isDetached: true, soloWindowId: "win-1" });
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+
+  it("ignores a page's shell:start-tour in the phone layout, which draws no tour either", () => {
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    store.showOnPhone({ kind: "window", windowId: "win-1" });
+    m.redraw.sync();
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
   });
 });
 

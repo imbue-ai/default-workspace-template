@@ -453,7 +453,14 @@ def test_launch_on_the_real_task_file_syncs_runtime_dir_and_addresses_the_worker
         f"{worker_name}:{runtime_dir}",
         "--uncommitted-changes=clobber",
     ] in argvs
-    assert argvs[-1] == ["send-message", _WORKER_ID, task_file.read_text()]
+    # What was messaged is the task file as it stood before launch recorded the send.
+    sent_stamp = f"{create_worker._TASK_SENT_TO_FIELD}: {_WORKER_ID}\n"
+    assert sent_stamp in task_file.read_text()
+    assert argvs[-1] == [
+        "send-message",
+        _WORKER_ID,
+        task_file.read_text().replace(sent_stamp, "", 1),
+    ]
     # Lead and worker agree on the report file: what await polls for is what
     # the worker's parse hands back as FINISH_REPORT_PATH.
     frontmatter = parse_task_frontmatter.parse(task_file)
@@ -499,9 +506,17 @@ def test_a_worker_parked_on_its_own_background_command_does_not_read_idle(
         marker, "run-tests", "Run the tests", ["just", "test"], os.getpid()
     )
 
+    task_file = tmp_path / "task.md"
+    task_file.write_text(
+        f"---\n{create_worker._TASK_SENT_TO_FIELD}: {_WORKER_ID}\n---\n\nbody\n"
+    )
+
     def _is_idle() -> bool:
         return create_worker._worker_is_idle(
-            "demo", _WaitingWorkerRunner(), pending_shed_check=lambda _name: False
+            "demo",
+            task_file,
+            _WaitingWorkerRunner(),
+            pending_shed_check=lambda _name: False,
         )
 
     assert _is_idle() is False
