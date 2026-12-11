@@ -563,7 +563,7 @@ Selection reads only what the workspace declares. A path selects:
   `pyproject.toml` added it);
 - for an npm package, its and its consumers' `npm test`, `npm run lint` and
   `npm run format:check` (and `npm run typecheck` for a package with no build),
-  after `npm ci && npm run build`, plus the tests marked `browser` or
+  after `app-manifest ensure-frontends`, plus the tests marked `browser` or
   `frontend` of every app whose frontend is among them (and nothing else of
   that app, since no Python code loads its frontend; an app the root suite
   runs runs whole instead, since a marker run over an app none of whose tests
@@ -596,7 +596,7 @@ than a test file or a frontend path), and a `uv.lock` upgrade the root project
 depends on directly or through one of those packages: the root project's own
 tests, in `system/scripts`, `.agents` and the skills, are its consumers.
 
-A run that can drive a browser comes after `npm ci && npm run build`: a run of
+A run that can drive a browser comes after `app-manifest ensure-frontends`: a run of
 an own-root suite with an npm package beneath it that includes its `browser`
 tests, or its files named on their own (those tests skip when the bundles are
 missing). A user package's run needs no build: it is no npm workspace package,
@@ -652,3 +652,23 @@ selection. When the consumer is an app, listing the path among its references
 (its manifest's `[[references]]` for a built-in app, its record's for a user
 app) is what makes a change to the path select it.
 
+
+## Installing and building the frontends
+
+`app-manifest ensure-frontends` leaves the npm workspace (`system/`) installed
+from its lockfile and every bundle built from the tree's sources, doing only
+what is out of date, so the gate's every selection, a catch-up's included,
+can print it without repeating an install or a build:
+
+- An install that matches `package-lock.json` (npm's record of the tree it
+  installed, `node_modules/.package-lock.json`, has every locked entry at its
+  version and source) is kept.
+- In a git worktree whose install does not, the install of the checkout the
+  worktree was made from is hard-linked in when that one matches the
+  worktree's lockfile: no `npm ci`, and no second copy on disk. vite's and
+  vitest's caches (`.vite*`) are left out, so a run in one checkout never
+  writes into a file the other's install shares; npm replaces an install's
+  files rather than writing into them. Otherwise `npm ci` runs.
+- `npm run build` runs when any package's bundle is missing, was stamped by
+  its `postbuild` from other git trees than the checkout holds, or has
+  uncommitted changes in those trees, which the stamp cannot see.

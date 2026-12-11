@@ -86,8 +86,9 @@ longer maintains, so converting it is part of the update, never a follow-up.
    no other), `uv run --no-sync app-install verify <name> --template
    <target>`, with the version this update brings in
    (`minds-v<major>.<minor>.<patch>`). Before the first one, build the
-   frontends in your worktree (`cd system && npm ci && npm run build`): an
-   app's own tests can read the shell's built bundle, and fail without it.
+   frontends in your worktree (`uv run --no-sync app-manifest
+   ensure-frontends`): an app's own tests can read the shell's built bundle,
+   and fail without it.
    `verify` runs the app's own checks and, on `verified`, writes that
    version to the app's record and commits it. `tests_failed` wrote
    nothing, and its `detail` ends with the failing tests.
@@ -219,7 +220,7 @@ so it does not exercise a global-dependency bump.
 needed nontrivial merge work there.**
 
 For the shell, build the frontends in your worktree: `uv sync
---all-packages`, then `cd system && npm ci && npm run build`. One npm
+--all-packages`, then `uv run --no-sync app-manifest ensure-frontends`. One npm
 workspace emits all eight bundles: the shell's, the chat app's, the Getting
 Started app's, the Files app's, the Routines app's, the Screen's, the Style
 Guide's, and the Onboarding checklist's. Before you drive it, read

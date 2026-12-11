@@ -34,7 +34,7 @@ _CHAT_WHOLE_WITHOUT_BROWSER = (
 _CHAT_WHOLE_WITH_BROWSER = "(cd system/apps/chat && uv run --no-sync pytest -m '' --deselect imbue/chat/test_ratchets.py::test_no_type_errors)"
 _CHAT_TYPE_CHECK = "(cd system/apps/chat && uv run --no-sync ty check)"
 _CHAT_BROWSER_AND_FRONTEND = "(cd system/apps/chat && uv run --no-sync pytest --no-cov -m 'browser or frontend')"
-_FRONTEND_BUILD = ["(cd system && npm ci)", "(cd system && npm run build)"]
+_FRONTEND_BUILD = ["uv run --no-sync app-manifest ensure-frontends"]
 
 
 def _select(repo_root: Path, paths: list[str], lockfile_texts: tuple[str, str] | None = None) -> SuiteSelection:
