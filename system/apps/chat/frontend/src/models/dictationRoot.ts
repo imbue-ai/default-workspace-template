@@ -1,7 +1,7 @@
 /**
- * What a composer's dictation needs from the chat root framing its page: the microphone and the voice detector, which
- * the root holds for every chat page so switching chats asks for the microphone once and loads the detector's runtime
- * once (``root/rootDictation.ts`` says why). A page the root does not frame opens its own, as does one framed by a root
+ * What a composer's dictation needs from the chat root framing its page: the microphone and the voice detector that
+ * listens on it, which the root holds for every chat page so switching chats asks for the microphone once
+ * (``root/rootDictation.ts`` says why). A page the root does not frame opens its own, as does one framed by a root
  * loaded before it could.
  */
 

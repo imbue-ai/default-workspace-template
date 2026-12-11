@@ -1,9 +1,10 @@
 /**
  * The engine worker's entry: a SharedWorker (one per workspace origin and engine) or, where the browser has
  * none, a dedicated worker, wired to the host in ``workerHost.ts``. Only this file and what it imports run in
- * the worker; it is the one place the speech runtime is imported.
+ * the worker; it is the one place the speech runtime is imported, for the speech model and the voice detector alike.
  */
 
+import { loadSileroModel } from "./sileroModel";
 import { loadTransformersEngine } from "./transformersEngine";
 import { capSharedWasmMemory } from "./wasmMemory";
 import type { HostPort } from "./workerHost";
@@ -24,7 +25,10 @@ export interface WorkerScopeLike {
 }
 
 capSharedWasmMemory();
-const host = createWorkerHost({ loadEngine: loadTransformersEngine });
+const host = createWorkerHost({
+  loadEngine: loadTransformersEngine,
+  loadDetectorModel: (assetBase) => loadSileroModel(assetBase),
+});
 
 function attach(port: ConnectablePort): void {
   const handle = host.connect(port);

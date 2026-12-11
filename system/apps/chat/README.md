@@ -2129,10 +2129,11 @@ WebAssembly (`'wasm-unsafe-eval'`) and Hugging Face's hosts (see
 inner frames allow the microphone. A page the root frames has the root open
 the microphone and create the voice detector for it (`models/dictationRoot.ts`,
 `root/rootDictation.ts`): Safari reuses a microphone grant only for the frame
-that received it, each detector loads a WebAssembly runtime whose memory iOS
-frees late, and the root's frame outlives the chat pages it frames, so
-switching chats asks for the microphone once and loads the runtime once. The
-root releases a page's detectors when that page's frame goes. For a
+that received it, and the root's frame outlives the chat pages it frames, so
+switching chats asks for the microphone once. The detector's model runs in the
+workspace's speech engine worker, on the speech model's own runtime, so a
+workspace starts one WebAssembly runtime for dictation. The root releases a
+page's detectors when that page's frame goes. For a
 side-by-side evaluation, a browser's `localStorage` may name another registered
 engine under `workspace-voice:engine`.
 

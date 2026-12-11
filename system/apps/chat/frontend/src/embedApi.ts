@@ -47,9 +47,8 @@ export interface ChatRootEmbedApi {
   /** Open the microphone for a page's dictation, in the root's frame, so switching chats does not ask for it again
    *  (``root/rootDictation.ts``). */
   openMicrophone(constraints: MediaStreamConstraints): Promise<MediaStream>;
-  /** Create the voice detector a page's dictation listens through, in the root's frame, so every chat shares one
-   *  WebAssembly runtime; the root releases a page's detectors when that page's frame goes
-   *  (``root/rootDictation.ts``). */
+  /** Create the voice detector a page's dictation listens through, in the root's frame, on the microphone the root
+   *  opened; the root releases a page's detectors when that page's frame goes (``root/rootDictation.ts``). */
   createSpeechDetector(options: SpeechDetectorOptions, page: Window): Promise<SpeechDetector>;
 }
 

@@ -319,6 +319,7 @@ export function createDictation(
     try {
       const created = await deps.createDetector({
         assetBase: options.assetBase,
+        scorer: deps.connect(options),
         getStream: deps.getStream,
         onFrame: handleFrame,
         onSpeechStart: beginTurn,

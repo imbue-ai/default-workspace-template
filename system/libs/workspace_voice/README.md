@@ -30,7 +30,9 @@ is the one surface that uses it.
   origin and engine (a dedicated worker where the browser has none), which
   every chat page connects to; it gets the files, loads the engine,
   transcribes one job at a time in arrival order, and keeps the engine loaded
-  for as long as a page of the workspace is open. It tells each page
+  for as long as a page of the workspace is open. It also scores every
+  page's voice detector frames, in a lane of their own so a frame waits for
+  no queued transcription. It tells each page
   what it already holds as the page connects, and every page each step of a
   load, whichever page asked for it.
 - `src/downloadProbe.ts`: whether the speech model is already on this device,
@@ -52,8 +54,14 @@ is the one surface that uses it.
 - `src/transformersEngine.ts`: the transformers.js adapter the worker loads an
   engine with, its caches off; imported by the worker alone, since it carries
   the speech runtime.
-- `src/speechDetector.ts`: Silero VAD v5 through vad-web, with Sculptor's
-  tuning, scoring every 32 ms frame and marking utterances.
+- `src/speechDetector.ts`: Silero VAD v5 with Sculptor's tuning, scoring
+  every 32 ms frame and marking utterances. The page keeps the microphone,
+  vad-web's audio worklet and its frame logic; the model scores each frame in
+  the engine worker (`src/sileroModel.ts`), on the speech model's own ONNX
+  Runtime, so dictation starts one WebAssembly runtime, not two. The worker
+  caps that runtime's shared memory (`src/wasmMemory.ts`), which would
+  otherwise reserve 4 GB of address space, more than an iPhone page has to
+  spare after a reload or two.
 - `src/streamingTurn.ts`: one utterance's streaming state, ported from
   Sculptor's voice entry: a bounded window re-transcribed for the live tail,
   sliced at real pauses into heads committed once each, so dictation has no
@@ -81,7 +89,8 @@ is the one surface that uses it.
   user's words, whether a page can offer dictation at all, and the shortcut as
   the platform spells it.
 - `src/runtimeAssets.ts`: the vite plugin that ships the runtime's own
-  WebAssembly, the detector's worklet, and the detector's model with an app's
+  WebAssembly (the one runtime both models run on), the detector's worklet,
+  and the detector's model with an app's
   build under `assets/voice/`, so no code loads from a third-party host.
 
 ```bash

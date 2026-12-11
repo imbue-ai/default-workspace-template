@@ -14,7 +14,8 @@
   "dependencies": {
     "@huggingface/transformers": "3.8.1",
     "@ricky0123/vad-web": "0.0.31",
-    "@tanstack/query-core": "^5.107.1"
+    "@tanstack/query-core": "^5.107.1",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4"
   },
   "devDependencies": {
     "@types/node": "^25.4.0",

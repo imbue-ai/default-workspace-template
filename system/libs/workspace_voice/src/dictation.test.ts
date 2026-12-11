@@ -38,6 +38,7 @@ class FakeClient implements EngineWorkerClient {
       this.jobs.push({ audio, resolve: (text) => resolve({ text, words: null }), reject });
     });
   }
+  openDetector = vi.fn(async () => ({ score: async () => 0, reset: () => undefined, close: () => undefined }));
   onUnloaded(): void {}
   onMessage(): void {}
   onLost(): void {}
@@ -163,9 +164,11 @@ describe("dictation", () => {
     await dictation.start();
     expect(events.states).toEqual(["starting", "listening"]);
     expect(client.load).not.toHaveBeenCalled();
-    expect(connect).not.toHaveBeenCalled();
     expect(detector().start).toHaveBeenCalledTimes(1);
     expect(detector().options.assetBase).toBe(ASSET_BASE);
+    // The detector's model runs on the speech model's runtime, through the page's port to the engine worker.
+    expect(connect).toHaveBeenCalledWith(OPTIONS);
+    expect(detector().options.scorer).toBe(client);
     expect(channel.posted).toEqual([{ type: "dictation-started", token: expect.any(String) }]);
     expect(events.problems).toEqual([null]);
   });

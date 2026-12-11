@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { MicVAD, RealTimeVADOptions } from "@ricky0123/vad-web";
-import { SPEECH_DETECTOR_TUNING, createSpeechDetector } from "./speechDetector";
+import { FRAME_MS, SPEECH_DETECTOR_TUNING, createSpeechDetector } from "./speechDetector";
+import type { SpeechDetectorDeps, SpeechDetectorOptions } from "./speechDetector";
+import type { DetectorConnection } from "./workerClient";
 
 class FakeAudioContext {
   state: AudioContextState = "running";
@@ -12,93 +13,137 @@ class FakeAudioContext {
   });
 }
 
-function fakeDeps(options: { vadError?: Error; contextState?: AudioContextState } = {}) {
+/** A frame the fake connection scores by its first sample. */
+function frameOf(probability: number): Float32Array {
+  const frame = new Float32Array(512);
+  frame[0] = probability;
+  return frame;
+}
+
+function harness(options: { contextState?: AudioContextState; openError?: Error } = {}) {
   const contexts: FakeAudioContext[] = [];
-  const vad = { start: vi.fn(async () => undefined), destroy: vi.fn(async () => undefined) };
-  let captured: Partial<RealTimeVADOptions> | null = null;
-  const deps = {
-    createVad: vi.fn(async (vadOptions: Partial<RealTimeVADOptions>) => {
-      captured = vadOptions;
-      if (options.vadError !== undefined) throw options.vadError;
-      return vad as unknown as MicVAD;
-    }),
+  const track = { stop: vi.fn() };
+  const stream = { getTracks: () => [track] } as unknown as MediaStream;
+  const connection = {
+    score: vi.fn(async (frame: Float32Array) => frame[0]),
+    reset: vi.fn(),
+    close: vi.fn(),
+  } satisfies DetectorConnection;
+  let feed: ((frame: Float32Array) => void) | null = null;
+  const disconnect = vi.fn();
+  const connectWorklet = vi.fn<SpeechDetectorDeps["connectWorklet"]>(async (_context, _stream, _url, onFrame) => {
+    feed = onFrame;
+    return disconnect;
+  });
+  const deps: SpeechDetectorDeps = {
     createAudioContext: () => {
       const context = new FakeAudioContext();
       context.state = options.contextState ?? "running";
       contexts.push(context);
       return context as unknown as AudioContext;
     },
+    connectWorklet,
   };
-  return { deps, vad, contexts, captured: () => captured! };
+  const detectorOptions = {
+    assetBase: "https://chat.test/assets/voice/",
+    scorer: {
+      openDetector: vi.fn(async () => {
+        if (options.openError !== undefined) throw options.openError;
+        return connection;
+      }),
+    },
+    getStream: vi.fn(async () => stream),
+    onFrame: vi.fn(),
+    onSpeechStart: vi.fn(),
+    onSpeechEnd: vi.fn(),
+    onMisfire: vi.fn(),
+  } satisfies SpeechDetectorOptions;
+  /** Feed frames of these speech probabilities, and let the detector score them all. */
+  const hear = async (...probabilities: number[]): Promise<void> => {
+    for (const probability of probabilities) feed!(frameOf(probability));
+    for (let i = 0; i < probabilities.length * 6 + 10; i += 1) await Promise.resolve();
+  };
+  return { deps, detectorOptions, contexts, connection, connectWorklet, disconnect, track, stream, hear };
 }
 
-const CALLBACKS = {
-  assetBase: "https://chat.test/assets/voice/",
-  getStream: vi.fn(async () => ({}) as MediaStream),
-  onFrame: vi.fn(),
-  onSpeechStart: vi.fn(),
-  onSpeechEnd: vi.fn(),
-  onMisfire: vi.fn(),
-};
+const SPEECH_FRAMES = Math.ceil(SPEECH_DETECTOR_TUNING.minSpeechMs / FRAME_MS);
+const REDEMPTION_FRAMES = Math.floor(SPEECH_DETECTOR_TUNING.redemptionMs / FRAME_MS);
 
 describe("createSpeechDetector", () => {
-  it("loads Silero v5 with the tuning, from the page's own files, on a context it owns, not starting on load", async () => {
-    const { deps, contexts, captured } = fakeDeps();
-    await createSpeechDetector(CALLBACKS, deps);
-    const options = captured();
-    expect(options).toMatchObject({
-      ...SPEECH_DETECTOR_TUNING,
-      model: "v5",
-      baseAssetPath: "https://chat.test/assets/voice/vad/",
-      onnxWASMBasePath: "https://chat.test/assets/voice/vad-ort/",
-      startOnLoad: false,
-      processorType: "AudioWorklet",
-    });
-    expect(options.audioContext).toBe(contexts[0]);
-    expect(options.getStream).toBe(CALLBACKS.getStream);
-    const ort = { env: { wasm: {} as { numThreads?: number } } };
-    options.ortConfig!(ort as never);
-    expect(ort.env.wasm.numThreads).toBe(1);
-  });
-
-  it("passes every frame with its speech probability, and the utterance marks, through", async () => {
-    const { deps, captured } = fakeDeps();
-    await createSpeechDetector(CALLBACKS, deps);
-    const frame = new Float32Array(512);
-    captured().onFrameProcessed!({ isSpeech: 0.9, notSpeech: 0.1 }, frame);
-    expect(CALLBACKS.onFrame).toHaveBeenCalledWith(frame, 0.9);
-    captured().onSpeechStart!();
-    captured().onSpeechEnd!(new Float32Array(16));
-    captured().onVADMisfire!();
-    expect(CALLBACKS.onSpeechStart).toHaveBeenCalledTimes(1);
-    expect(CALLBACKS.onSpeechEnd).toHaveBeenCalledWith();
-    expect(CALLBACKS.onMisfire).toHaveBeenCalledTimes(1);
-  });
-
-  it("starts the detector and wakes a context the autoplay policy left suspended", async () => {
-    const { deps, vad, contexts } = fakeDeps({ contextState: "suspended" });
-    const detector = await createSpeechDetector(CALLBACKS, deps);
+  it("holds a detector on the engine worker, and opens the microphone through the page's worklet only on start", async () => {
+    const { deps, detectorOptions, connectWorklet, contexts, stream } = harness();
+    const detector = await createSpeechDetector(detectorOptions, deps);
+    expect(detectorOptions.scorer.openDetector).toHaveBeenCalledTimes(1);
+    expect(detectorOptions.getStream).not.toHaveBeenCalled();
     await detector.start();
-    expect(vad.start).toHaveBeenCalledTimes(1);
+    expect(connectWorklet).toHaveBeenCalledWith(
+      contexts[0],
+      stream,
+      "https://chat.test/assets/voice/vad/vad.worklet.bundle.min.js",
+      expect.any(Function),
+    );
+  });
+
+  it("scores each frame on the engine worker, in order, and marks an utterance with the tuning's thresholds", async () => {
+    const { deps, detectorOptions, connection, hear } = harness();
+    const detector = await createSpeechDetector(detectorOptions, deps);
+    await detector.start();
+    await hear(0.1, ...Array<number>(SPEECH_FRAMES).fill(0.9));
+    expect(detectorOptions.onSpeechStart).toHaveBeenCalledTimes(1);
+    expect(connection.score.mock.calls.map(([frame]) => frame[0])).toEqual([
+      expect.closeTo(0.1),
+      ...Array<unknown>(SPEECH_FRAMES).fill(expect.closeTo(0.9)),
+    ]);
+    expect(detectorOptions.onFrame).toHaveBeenLastCalledWith(expect.any(Float32Array), expect.closeTo(0.9));
+    // Frames between the two thresholds keep the utterance going; only frames below the lower one end it.
+    await hear(...Array<number>(REDEMPTION_FRAMES).fill(0.4));
+    expect(detectorOptions.onSpeechEnd).not.toHaveBeenCalled();
+    await hear(...Array<number>(REDEMPTION_FRAMES).fill(0.1));
+    expect(detectorOptions.onSpeechEnd).toHaveBeenCalledTimes(1);
+    expect(detectorOptions.onMisfire).not.toHaveBeenCalled();
+  });
+
+  it("calls an utterance too short to hold words a misfire", async () => {
+    const { deps, detectorOptions, hear } = harness();
+    const detector = await createSpeechDetector(detectorOptions, deps);
+    await detector.start();
+    await hear(0.9, ...Array<number>(REDEMPTION_FRAMES).fill(0.1));
+    expect(detectorOptions.onSpeechStart).toHaveBeenCalledTimes(1);
+    expect(detectorOptions.onMisfire).toHaveBeenCalledTimes(1);
+    expect(detectorOptions.onSpeechEnd).not.toHaveBeenCalled();
+  });
+
+  it("wakes a context the autoplay policy left suspended", async () => {
+    const { deps, detectorOptions, contexts } = harness({ contextState: "suspended" });
+    const detector = await createSpeechDetector(detectorOptions, deps);
+    await detector.start();
     expect(contexts[0].resume).toHaveBeenCalledTimes(1);
   });
 
   it("lets the microphone's own error through from start", async () => {
-    const { deps, vad } = fakeDeps();
-    vad.start.mockRejectedValueOnce(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
-    const detector = await createSpeechDetector(CALLBACKS, deps);
+    const { deps, detectorOptions } = harness();
+    detectorOptions.getStream.mockRejectedValueOnce(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
+    const detector = await createSpeechDetector(detectorOptions, deps);
     await expect(detector.start()).rejects.toMatchObject({ name: "NotAllowedError" });
   });
 
-  it("destroys the detector and closes the context on release, and closes the context when loading fails", async () => {
-    const { deps, vad, contexts } = fakeDeps();
-    const detector = await createSpeechDetector(CALLBACKS, deps);
+  it("lets the microphone, the worklet, the context and the worker's detector go on release, and hears no more", async () => {
+    const { deps, detectorOptions, connection, contexts, disconnect, track, hear } = harness();
+    const detector = await createSpeechDetector(detectorOptions, deps);
+    await detector.start();
     await detector.release();
-    expect(vad.destroy).toHaveBeenCalledTimes(1);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(connection.close).toHaveBeenCalledTimes(1);
     expect(contexts[0].close).toHaveBeenCalledTimes(1);
+    await hear(0.9);
+    expect(connection.score).not.toHaveBeenCalled();
+    expect(detectorOptions.onFrame).not.toHaveBeenCalled();
+  });
 
-    const failing = fakeDeps({ vadError: new Error("model missing") });
-    await expect(createSpeechDetector(CALLBACKS, failing.deps)).rejects.toThrow("model missing");
-    expect(failing.contexts[0].close).toHaveBeenCalledTimes(1);
+  it("fails to load, opening no context, when the engine worker cannot load the detector's model", async () => {
+    const { deps, detectorOptions, contexts } = harness({ openError: new Error("model missing") });
+    await expect(createSpeechDetector(detectorOptions, deps)).rejects.toThrow("model missing");
+    expect(contexts).toEqual([]);
   });
 });

@@ -1,8 +1,8 @@
 /**
  * The microphone and voice detector the chat root runs for the chat pages it frames. Safari reuses a microphone
- * grant only for the frame that received it, and each detector loads a WebAssembly runtime whose memory iOS frees
- * late (after a reload above all), so one long-lived frame holding both lets every chat dictate on one grant and one
- * runtime. A detector belongs to the page that asked for it, and is released with that page when its frame goes.
+ * grant only for the frame that received it, so one long-lived frame opening the microphone lets every chat dictate
+ * on one grant, and the detector listening on that microphone runs in the same frame. A detector belongs to the page
+ * that asked for it, and is released with that page when its frame goes.
  */
 
 import type { SpeechDetector, SpeechDetectorOptions } from "@imbue/workspace-voice/src/speechDetector";

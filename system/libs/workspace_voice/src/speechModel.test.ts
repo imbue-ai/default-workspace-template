@@ -15,6 +15,7 @@ import type { PageDictationOptions } from "./support";
 import { EngineLoadError, EngineWorkerLostError, connectEngineWorker } from "./workerClient";
 import type { EngineWorkerPort } from "./workerClient";
 import { createWorkerHost } from "./workerHost";
+import { noDetectorModel } from "./testing/detectorModel";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
 
 const ENGINE_ID = "moonshine-base";
@@ -468,6 +469,7 @@ function workspace() {
   let finishDownload: () => void = () => undefined;
   const loadsStarted = vi.fn();
   const host = createWorkerHost({
+    loadDetectorModel: noDetectorModel,
     loadEngine: async () => ({ transcribe: async () => ({ text: "", words: null }), dispose: async () => undefined }),
     download: async (_spec, files, options = {}) => {
       loadsStarted();
