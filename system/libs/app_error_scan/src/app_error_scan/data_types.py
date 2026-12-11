@@ -148,6 +148,10 @@ class RunTally(FrozenModel):
     succeeded_with_failures_count: int = Field(
         description="How many of the successes logged an error or failure line"
     )
+    succeeded_without_log_count: int = Field(
+        description="How many of the successes have no log left to read (the runner prunes old runs), so "
+        "whether they logged failures is unknown"
+    )
 
 
 class RoutineProblem(FrozenModel):

@@ -1,5 +1,7 @@
 """The routines part of the survey, over real definition files and runs the real runner made."""
 
+import shutil
+
 from app_error_scan.data_types import LineKind, RunTally
 from app_error_scan.routine_health import survey_routines
 from app_error_scan.testing import (
@@ -57,7 +59,10 @@ def test_a_routine_that_worked_before_failing_is_not_called_never_worked(
 
     assert (problem.health_text, problem.is_never_worked) == ("Failing", False)
     assert problem.recent_runs == RunTally(
-        finished_count=2, succeeded_count=1, succeeded_with_failures_count=0
+        finished_count=2,
+        succeeded_count=1,
+        succeeded_with_failures_count=0,
+        succeeded_without_log_count=0,
     )
 
 
@@ -82,7 +87,10 @@ def test_a_routine_that_succeeds_every_run_while_its_work_fails_is_flagged_with_
 
     assert (problem.routine_id, problem.health_text) == ("receipts-sync", "Working")
     assert problem.recent_runs == RunTally(
-        finished_count=3, succeeded_count=3, succeeded_with_failures_count=3
+        finished_count=3,
+        succeeded_count=3,
+        succeeded_with_failures_count=3,
+        succeeded_without_log_count=0,
     )
     failures = problem.latest_success_failures
     assert failures is not None and problem.latest_run_id is not None
@@ -92,6 +100,31 @@ def test_a_routine_that_succeeds_every_run_while_its_work_fails_is_flagged_with_
     assert [(group.kind, group.text) for group in failures.groups] == [
         (LineKind.ERROR, "error: gmail token expired")
     ]
+
+
+def test_a_success_whose_run_was_pruned_is_counted_apart_from_the_successes_that_logged_no_failures(
+    routines_service: RoutinesService, routines_paths: RoutinesPaths
+) -> None:
+    add_command_routine(
+        routines_service,
+        "receipts-sync",
+        "sh",
+        "-c",
+        'echo "error: gmail token expired"',
+    )
+    for _ in range(3):
+        run_routine(routines_service, "receipts-sync")
+    oldest = routines_service.runs(RoutineId("receipts-sync"))[-1]
+    shutil.rmtree(routines_paths.run_dir(RoutineId("receipts-sync"), oldest.run_id))
+
+    (problem,) = survey_routines(routines_service).problems
+
+    assert problem.recent_runs == RunTally(
+        finished_count=3,
+        succeeded_count=3,
+        succeeded_with_failures_count=2,
+        succeeded_without_log_count=1,
+    )
 
 
 def test_a_finished_runs_last_line_counts_without_a_trailing_newline(

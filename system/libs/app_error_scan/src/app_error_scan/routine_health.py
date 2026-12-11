@@ -45,14 +45,12 @@ def _latest_run_log_lines(
     return str(run_id), is_finished, tuple(log.splitlines()[-RUN_LOG_LINE_COUNT:])
 
 
-def _run_failures(
+def _kept_run_log(
     service: RoutinesService, routine_id: RoutineId, run_id: RunId
-) -> LogErrors | None:
-    """The error and failure lines of the run's log; None when it has none, or no log."""
+) -> Path | None:
+    """The run's log; None when there is none, such as for a run old enough that the runner pruned it."""
     path = service.paths.run_log_path(routine_id, run_id)
-    if not path.is_file():
-        return None
-    return scan_log_for_errors(path)
+    return path if path.is_file() else None
 
 
 def _latest_success_failures(
@@ -61,20 +59,25 @@ def _latest_success_failures(
     finished = state.last_run
     if finished is None or finished.outcome is not RunOutcome.SUCCEEDED:
         return None
-    return _run_failures(service, routine_id, finished.run_id)
+    path = _kept_run_log(service, routine_id, finished.run_id)
+    return None if path is None else scan_log_for_errors(path)
 
 
 def _tally_recent_runs(service: RoutinesService, routine_id: RoutineId) -> RunTally:
     finished = [run for run in service.runs(routine_id) if run.outcome is not None]
     succeeded = [run for run in finished if run.outcome is RunOutcome.SUCCEEDED]
+    kept_logs = [
+        path
+        for run in succeeded
+        if (path := _kept_run_log(service, routine_id, run.run_id)) is not None
+    ]
     return RunTally(
         finished_count=len(finished),
         succeeded_count=len(succeeded),
         succeeded_with_failures_count=sum(
-            1
-            for run in succeeded
-            if _run_failures(service, routine_id, run.run_id) is not None
+            1 for path in kept_logs if scan_log_for_errors(path) is not None
         ),
+        succeeded_without_log_count=len(succeeded) - len(kept_logs),
     )
 
 

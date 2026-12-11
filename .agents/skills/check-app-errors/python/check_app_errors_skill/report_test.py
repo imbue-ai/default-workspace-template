@@ -9,7 +9,9 @@ from app_error_scan.data_types import (
     LineKind,
     LogErrors,
     LogSurvey,
+    RoutineProblem,
     RoutineSurvey,
+    RunTally,
     Survey,
 )
 from app_error_scan.log_scan import MAX_GROUPS_PER_KIND
@@ -132,3 +134,42 @@ def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matchin
     ).stdout.splitlines()
     assert error_lines == [f"{index + 3}:{line}" for index, line in enumerate(errors)]
     assert soft_lines == ["1:item 7 skipped"]
+
+
+def test_a_routine_whose_older_runs_were_pruned_counts_its_failures_out_of_the_runs_with_a_log(
+    log_dir: Path,
+) -> None:
+    problem = RoutineProblem(
+        routine_id="weekly-digest",
+        title="Weekly digest",
+        health_text="Working",
+        health_detail="",
+        last_run_text="2 days ago",
+        is_never_worked=False,
+        latest_run_id=None,
+        is_latest_run_finished=False,
+        latest_run_log_lines=(),
+        recent_runs=RunTally(
+            finished_count=25,
+            succeeded_count=25,
+            succeeded_with_failures_count=12,
+            succeeded_without_log_count=13,
+        ),
+        latest_success_failures=None,
+    )
+
+    report = format_report(
+        Survey(
+            programs=None,
+            logs=None,
+            routines=RoutineSurvey(routine_count=1, problems=(problem,)),
+            failures=(),
+        ),
+        log_dir,
+        is_rotated_included=False,
+    )
+
+    assert (
+        "Recent finished runs: 25 of 25 succeeded; 12 of the 12 with a log left logged failures."
+        in report
+    )

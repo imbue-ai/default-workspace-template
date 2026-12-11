@@ -136,8 +136,14 @@ def _format_tails(logs: LogSurvey) -> list[str]:
 def _format_tally(tally: RunTally) -> str:
     if not tally.finished_count:
         return ""
+    logged_count = tally.succeeded_count - tally.succeeded_without_log_count
+    out_of = (
+        f"the {logged_count} with a log left"
+        if tally.succeeded_without_log_count
+        else "those"
+    )
     with_failures = (
-        f"; {tally.succeeded_with_failures_count} of those logged failures"
+        f"; {tally.succeeded_with_failures_count} of {out_of} logged failures"
         if tally.succeeded_with_failures_count
         else ""
     )
