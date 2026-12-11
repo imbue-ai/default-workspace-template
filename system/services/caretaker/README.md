@@ -110,6 +110,7 @@ The agent never edits the state file. It runs:
 
 Everything is under `data/.state/caretaker/`: `state.json` (the answer, when
 the user was asked, the problems reported, the passes in flight or failed,
-whether the markers of earlier passes were written, the last weekly note and how far its log scan read, the
-stale tickets and report files last shown, the pending report), written in one step under a file
-lock, and `briefing.json`, the brief of the latest wake.
+whether the markers of earlier passes were written, the last weekly note and
+how far its log scan read, the stale tickets and report files last shown, the
+pending report), written in one step under a file lock, and `briefing.json`,
+the brief of the latest wake.

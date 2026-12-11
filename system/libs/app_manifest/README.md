@@ -495,8 +495,7 @@ prints the passes the workspace still owes, oldest unhardened change first.
   merge of a harden branch that changed it, when a closed pass ticket under
   `data/.tickets/` or a done report under `data/.tasks/harden/` names it, and
   otherwise at the newest such merge that added test files under its folder.
-  It is marked `CLEANUP:`
-  for removal once such workspaces no longer matter.
+  It is marked `CLEANUP:` for removal once such workspaces no longer matter.
 
 The command fails when the checked-out history has no `Initial workspace
 commit`, since nothing then says which creations the template came with.

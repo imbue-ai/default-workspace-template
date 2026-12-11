@@ -173,9 +173,9 @@ run did, and told, is not news again:
   question: whether to send it now;
 - anything you need them to decide.
 
-A pass an earlier run had already finished is not on that list. A run with nothing on it has no news: its summary is one
-line saying all is well, naming nothing an earlier run did, with no
-notification.
+A pass an earlier run had already finished is not on that list. A run with
+nothing on it has no news: its summary is one line saying all is well, naming
+nothing an earlier run did, with no notification.
 
 The notification goes first, since the summary has to be the last thing you
 write. It is a single plain sentence of the same news:
