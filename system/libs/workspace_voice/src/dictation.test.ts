@@ -353,6 +353,14 @@ describe("dictation", () => {
     expect(detector().release).toHaveBeenCalledTimes(1);
   });
 
+  it("tells a speech engine lost while dictation started as a lost model, not a microphone problem", async () => {
+    const { events, dictation } = harness();
+    FakeDetector.startError = new EngineWorkerLostError("The speech engine worker is gone");
+    await dictation.start();
+    expect(events.states).toEqual(["starting", "idle"]);
+    expect(events.problems[1]).toEqual(describeSpeechModelLoadError(new EngineWorkerLostError("gone")));
+  });
+
   it("holds words that keep failing, stops listening, and lands them on Retry", async () => {
     const { client, events, dictation, detector, speak } = harness();
     await dictation.start();

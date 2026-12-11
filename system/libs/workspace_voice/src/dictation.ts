@@ -360,7 +360,13 @@ export function createDictation(
       await created.start();
     } catch (error) {
       await releaseDetector();
-      if (runId === run) fail(describeMicrophoneError(error, deps.isMicrophoneAllowedByFrame()));
+      if (runId !== run) return;
+      // The detector opens on the engine worker, so a lost worker is a lost model rather than a microphone problem.
+      fail(
+        error instanceof EngineWorkerLostError
+          ? LOST_ENGINE_PROBLEM
+          : describeMicrophoneError(error, deps.isMicrophoneAllowedByFrame()),
+      );
       return;
     }
     if (runId !== run) return;
