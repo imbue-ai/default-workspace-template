@@ -82,8 +82,9 @@ When the real processing calls a model or a paid API for each record, build
 everything, and run that step on the sample's records only. Measure its cost
 and time there, work out what the full set would cost for the use the
 contract describes, and declare a milestone named `spend-estimate` with that
-estimate, without stopping. Run the full set only when your lead says the
-user agreed.
+estimate, without stopping. Never run the full set: what it writes in your
+checkout never reaches the app. Your lead runs it with your fetch command once
+the user agrees and the real app is live.
 
 ## Check once
 
@@ -103,7 +104,7 @@ Committed on branch `<branch-name>`. Ready to join.
 - Routes: <each route, with what it takes and answers>
 - Departures from the contract: <none, or every one, including those already reported>
 - Fetch: <the command that runs it again, or "none">
-- Metered step: <ran on the sample only | ran on the full set | none>
+- Metered step: <ran on the sample only | none>
 - Decisions made: <none, or each choice the user could see or would want reversed, with the alternative>
 ```
 

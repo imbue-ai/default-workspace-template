@@ -95,8 +95,10 @@ failure to act on.
   worker measured it on the sample. Merge nothing. Ask the user at once, as
   one question with the estimate for the use they asked for, even while they
   are looking at the sketch. Until they answer, the app is held. On their yes,
-  tell the worker with `create_worker.py reply` (`lead-proxy.md`) to run the
-  full set; on a no, `amend` the contract to what they chose.
+  run the full set yourself once the real app is live, with the fetch command
+  the worker's `done` report names, from this checkout: the worker's own
+  checkout holds none of the app's data. On a no, `amend` the contract to what
+  they chose.
 - **`question`** (a gate): the worker cannot go on. Answer it from the chat,
   the contract or the repo, and ask the user only when they do not settle it.
 - **`done`**: "Joining the build", below.
