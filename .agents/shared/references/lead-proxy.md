@@ -124,8 +124,10 @@ guide makes you its reader (an outline). A `milestone` report also carries
   usable and carried on. Read
   `.agents/shared/references/lead-proxy/milestones.md` and follow it: by
   default you merge the commit the report pins, make it usable, tell the user
-  in one line, and re-arm the poll. Its "Rolling back a provisional merge" is
-  what you follow when the user rejects a milestone you merged.
+  in one line, and re-arm the poll. A milestone your skill names as a note has
+  nothing to merge (its "A milestone that is a note"). Its "Rolling back a
+  provisional merge" is what you follow when the user rejects a milestone you
+  merged.
 - `status`: "Terminal status: act and stop polling".
 
 If the file does not parse (no frontmatter, unknown type, truncated), treat it

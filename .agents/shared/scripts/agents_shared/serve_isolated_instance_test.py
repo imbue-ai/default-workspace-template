@@ -43,10 +43,11 @@ from agents_shared import preview_wrapper_server as wrapper_mod
 from agents_shared import serve_isolated_instance as mod
 from agents_shared.preview_frame import (
     FrameKind,
-    RebuildingMarker,
+    PhaseRecord,
+    RecordedPhase,
     frame_window_title,
-    read_rebuilding_marker,
-    write_rebuilding_marker,
+    read_phase_record,
+    write_phase_record,
 )
 from agents_shared.testing import (
     RecordingChatSender,
@@ -1918,14 +1919,15 @@ def _post_confirm(
     *,
     kind: FrameKind = FrameKind.MOCK,
     chat_id: str | None = "chat-a",
+    path: str = wrapper_mod.CONFIRM_PATH,
 ) -> tuple[int, dict[str, str]]:
-    """Boot the frame of ``kind`` put up by ``chat_id``, sending through ``sender``, and POST its confirming
-    answer with ``headers``; returns the answer's status and body."""
+    """Boot the frame of ``kind`` put up by ``chat_id``, sending through ``sender``, and POST the answer at
+    ``path`` (its confirming one unless given) with ``headers``; returns the answer's status and body."""
     with running_wrapper(
         tmp_path / "apps.toml", "inbox", kind=kind, chat_id=chat_id, send_to_chat=sender
     ) as url:
         request = urllib.request.Request(
-            url + wrapper_mod.CONFIRM_PATH.lstrip("/"),
+            url + path.lstrip("/"),
             data=b"",
             method="POST",
             headers=headers,
@@ -1941,7 +1943,7 @@ def _post_confirm(
 @pytest.mark.parametrize(
     ("kind", "message"),
     [
-        (FrameKind.MOCK, "Looks good, build it."),
+        (FrameKind.MOCK, "Looks good."),
         (FrameKind.CHANGE, "Looks good, apply it."),
     ],
     ids=["sketch", "change-preview"],
@@ -1962,19 +1964,36 @@ def test_confirming_sends_the_kinds_confirmation_to_the_frames_chat_as_whoever_c
     assert sender.sends == [("chat-a", message, _IDENTITY)]
 
 
+def test_the_switch_answer_tells_the_frames_chat_to_use_the_real_app_as_whoever_clicked(
+    tmp_path: Path,
+) -> None:
+    sender = RecordingChatSender()
+
+    status, body = _post_confirm(
+        tmp_path,
+        sender,
+        {"Sec-Fetch-Site": "same-origin", "X-Imbue-Identity": _IDENTITY},
+        path=wrapper_mod.SWITCH_PATH,
+    )
+
+    assert status == 200, body
+    assert sender.sends == [("chat-a", "Use the real app.", _IDENTITY)]
+
+
+@pytest.mark.parametrize("path", [wrapper_mod.CONFIRM_PATH, wrapper_mod.SWITCH_PATH])
 @pytest.mark.parametrize(
     "headers",
     [{"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}, {}],
     ids=["cross-site", "sibling-app-origin", "no-fetch-metadata"],
 )
-def test_confirming_is_refused_from_any_page_but_the_frames_own(
-    tmp_path: Path, headers: dict[str, str]
+def test_an_answer_is_refused_from_any_page_but_the_frames_own(
+    tmp_path: Path, headers: dict[str, str], path: str
 ) -> None:
     """Another app's page (a sibling origin of the same workspace), another site, or an
     agent's request with no browser behind it must not be able to answer for the user."""
     sender = RecordingChatSender()
 
-    status, _body = _post_confirm(tmp_path, sender, headers)
+    status, _body = _post_confirm(tmp_path, sender, headers, path=path)
 
     assert status == 403
     assert sender.sends == []
@@ -2051,7 +2070,7 @@ def _send_through_a_stub_chat_app(
     with serving_on_loopback(_ChatApp) as chat_app_url:
         forward_port.register(apps_file, "chat", chat_app_url, is_icon_declined=True)
         result = wrapper_mod.chat_sender_through_chat_app(apps_file)(
-            "chat-a", "Looks good, build it.", _IDENTITY
+            "chat-a", "Looks good.", _IDENTITY
         )
     return result, received
 
@@ -2066,7 +2085,7 @@ def test_the_default_sender_posts_to_the_registered_chat_app_passing_the_identit
     assert result.is_delivered
     [(path, body, identity)] = received
     assert path == "/api/chats/chat-a/message"
-    assert body["message"] == "Looks good, build it."
+    assert body["message"] == "Looks good."
     assert identity == _IDENTITY
 
 
@@ -2624,7 +2643,7 @@ def test_down_removes_the_frame_and_nothing_else(tmp_path: Path) -> None:
     assert not mod._state_dir(tmp_path, _FRAME_NAME).exists()
 
 
-# a rebuild of what a frame shows
+# the phase a frame shows
 
 
 def _registry_framing_inbox(tmp_path: Path) -> Path:
@@ -2644,6 +2663,10 @@ def _frame_state(url: str) -> dict[str, object]:
         return json.loads(response.read())
 
 
+def _rebuilding(chat_id: str | None) -> PhaseRecord:
+    return PhaseRecord(RecordedPhase.REBUILDING, chat_id=chat_id)
+
+
 def test_a_rebuild_of_a_frame_lasts_through_a_reframe_and_ends_on_rebuilt(
     tmp_path: Path,
 ) -> None:
@@ -2651,19 +2674,19 @@ def test_a_rebuild_of_a_frame_lasts_through_a_reframe_and_ends_on_rebuilt(
     re-frame each restart of the framed app makes, and goes when the rebuild ends."""
     spawner = _FakeSpawner()
     assert _frame(tmp_path, spawner=spawner) == 0
-    marker = mod.rebuilding_marker_path(tmp_path, _FRAME_NAME)
-    assert _wrapper_arg(spawner.detached_spawns[0], "--rebuilding-marker") == str(
-        marker
-    )
+    record = mod.phase_record_path(tmp_path, _FRAME_NAME)
+    assert _wrapper_arg(spawner.detached_spawns[0], "--phase-record") == str(record)
 
     assert mod.mark_rebuilding(_FRAME_NAME, tmp_path, "chat-b") == 0
     assert _frame(tmp_path, spawner=spawner) == 0
 
-    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id="chat-b")
+    assert read_phase_record(record) == _rebuilding("chat-b")
+    assert mod.recorded_phase(_FRAME_NAME, tmp_path) is RecordedPhase.REBUILDING
     assert (
         mod.main(["rebuilt", "--name", _FRAME_NAME, "--repo-root", str(tmp_path)]) == 0
     )
-    assert read_rebuilding_marker(marker) is None
+    assert read_phase_record(record) is None
+    assert mod.recorded_phase(_FRAME_NAME, tmp_path) is None
 
 
 def test_a_refresh_leaves_a_previews_rebuild_showing_until_it_is_rebuilt(
@@ -2673,28 +2696,32 @@ def test_a_refresh_leaves_a_previews_rebuild_showing_until_it_is_rebuilt(
     pointed at ending the rebuild rather than reloading the window."""
     assert _up_preview(tmp_path) == 0
     assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 0
-    marker = mod.rebuilding_marker_path(tmp_path, _NAME)
+    record = mod.phase_record_path(tmp_path, _NAME)
     capsys.readouterr()
 
     assert _refresh(tmp_path, spawner=_FakeSpawner(detached_pid=5555)) == 0
-    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id="chat-a")
+    assert read_phase_record(record) == _rebuilding("chat-a")
     refresh_note = capsys.readouterr().err
     assert "'rebuilt'" in refresh_note
     assert "reload the window" not in refresh_note
 
-    assert mod.end_rebuilding(_NAME, tmp_path) is True
-    assert read_rebuilding_marker(marker) is None
+    assert mod.clear_phase(_NAME, tmp_path) is True
+    assert read_phase_record(record) is None
 
 
-def test_a_rebuild_needs_a_frame_to_show_it_in(
+def test_a_phase_needs_a_frame_to_show_it_in(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 1
     assert _up(tmp_path) == 0
 
     assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 1
+    assert (
+        mod.record_phase(_NAME, tmp_path, PhaseRecord(RecordedPhase.REAL_APP_READY))
+        == 1
+    )
 
-    assert not mod.rebuilding_marker_path(tmp_path, _NAME).exists()
+    assert not mod.phase_record_path(tmp_path, _NAME).exists()
     assert "has no frame up" in capsys.readouterr().err
 
     mod._state_path(tmp_path, _NAME).write_text("{not json")
@@ -2706,17 +2733,17 @@ def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
     tmp_path: Path,
 ) -> None:
     apps_file = _registry_framing_inbox(tmp_path)
-    marker = tmp_path / "rebuilding.json"
+    record = tmp_path / "phase.json"
     chats = StubChatActivity()
 
     with running_wrapper(
         apps_file,
         "inbox",
-        rebuilding_marker=marker,
+        phase_record=record,
         is_chat_busy=chats,
     ) as url:
         ready = _frame_state(url)
-        write_rebuilding_marker(marker, RebuildingMarker(chat_id="chat-b"))
+        write_phase_record(record, _rebuilding("chat-b"))
         chats.busy_by_chat["chat-b"] = True
         rebuilding = _frame_state(url)
         chats.busy_by_chat["chat-b"] = False
@@ -2724,55 +2751,143 @@ def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
         chats.busy_by_chat["chat-b"] = None
         unanswered = _frame_state(url)
         asked_before_no_chat = len(chats.asked)
-        write_rebuilding_marker(marker, RebuildingMarker(chat_id=None))
+        write_phase_record(record, _rebuilding(None))
         no_chat = _frame_state(url)
-        marker.write_text("{not json")
+        record.write_text("{not json")
         garbled = _frame_state(url)
 
     assert ready == {
         "phase": "ready",
-        "rebuild_chat_id": None,
+        "working_chat_id": None,
         "inner_label": _registered_label(apps_file, "inbox"),
         "inner_path": "/",
     }
-    assert (rebuilding["phase"], rebuilding["rebuild_chat_id"]) == (
+    assert (rebuilding["phase"], rebuilding["working_chat_id"]) == (
         "rebuilding",
         "chat-b",
     )
-    assert (stopped["phase"], stopped["rebuild_chat_id"]) == ("stopped", "chat-b")
+    assert (stopped["phase"], stopped["working_chat_id"]) == (
+        "rebuild-stopped",
+        "chat-b",
+    )
     # Only the chat app's word shows a rebuild as stopped.
     assert unanswered["phase"] == "rebuilding"
-    assert (no_chat["phase"], no_chat["rebuild_chat_id"]) == ("rebuilding", None)
+    assert (no_chat["phase"], no_chat["working_chat_id"]) == ("rebuilding", None)
     assert len(chats.asked) == asked_before_no_chat
     assert garbled["phase"] == "rebuilding"
 
 
-def test_a_rebuild_record_of_the_wrong_shape_is_a_rebuild_with_no_chat_and_is_logged(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("lead_busy", "worker_busy", "phase"),
+    [
+        (True, False, "finalizing"),
+        (False, True, "finalizing"),
+        # The chat app could not say: finalizing is shown as stopped only on its word.
+        (False, None, "finalizing"),
+        (False, False, "finalizing-stopped"),
+    ],
+    ids=["lead-working", "worker-working", "worker-unanswered", "neither-working"],
+)
+def test_a_finalizing_frame_stops_only_once_neither_the_lead_nor_the_worker_is_busy(
+    tmp_path: Path, lead_busy: bool, worker_busy: bool | None, phase: str
 ) -> None:
-    marker = tmp_path / "rebuilding.json"
-    for malformed in ('["chat-b"]', '{"chat_id": 7}', '{"chat_id": ""}'):
-        marker.write_text(malformed)
-        assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id=None)
-        assert "names no chat" in capsys.readouterr().err
-
-    write_rebuilding_marker(marker, RebuildingMarker(chat_id=None))
-    assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id=None)
-    assert capsys.readouterr().err == ""
-
-
-def test_the_frame_page_starts_in_the_rebuild_it_is_opened_during(
-    tmp_path: Path,
-) -> None:
-    """A window opened (or reloaded) mid-rebuild must not load the half-made page first."""
     apps_file = _registry_framing_inbox(tmp_path)
-    marker = tmp_path / "rebuilding.json"
-    write_rebuilding_marker(marker, RebuildingMarker(chat_id="chat-b"))
+    record = tmp_path / "phase.json"
+    write_phase_record(
+        record,
+        PhaseRecord(
+            RecordedPhase.FINALIZING, chat_id="chat-a", worker_agent_id="agent-w"
+        ),
+    )
+    chats = StubChatActivity({"chat-a": lead_busy, "agent-w": worker_busy})
 
     with running_wrapper(
         apps_file,
         "inbox",
-        rebuilding_marker=marker,
+        phase_record=record,
+        is_chat_busy=chats,
+    ) as url:
+        state = _frame_state(url)
+
+    assert (state["phase"], state["working_chat_id"]) == (phase, "chat-a")
+
+
+def test_a_finalizing_frame_with_no_worker_follows_the_lead_alone(
+    tmp_path: Path,
+) -> None:
+    """A design-first sketch has no worker behind it: the lead builds the real app itself."""
+    apps_file = _registry_framing_inbox(tmp_path)
+    record = tmp_path / "phase.json"
+    write_phase_record(record, PhaseRecord(RecordedPhase.FINALIZING, chat_id="chat-a"))
+    chats = StubChatActivity({"chat-a": True})
+
+    with running_wrapper(
+        apps_file,
+        "inbox",
+        phase_record=record,
+        is_chat_busy=chats,
+    ) as url:
+        going = _frame_state(url)
+        chats.busy_by_chat["chat-a"] = False
+        stopped = _frame_state(url)
+
+    assert (going["phase"], stopped["phase"]) == ("finalizing", "finalizing-stopped")
+    assert set(chats.asked) == {"chat-a"}
+
+
+def test_a_frame_whose_real_app_is_ready_shows_its_page_and_asks_no_chat(
+    tmp_path: Path,
+) -> None:
+    apps_file = _registry_framing_inbox(tmp_path)
+    record = tmp_path / "phase.json"
+    write_phase_record(record, PhaseRecord(RecordedPhase.REAL_APP_READY))
+    chats = StubChatActivity()
+
+    with running_wrapper(
+        apps_file,
+        "inbox",
+        phase_record=record,
+        is_chat_busy=chats,
+    ) as url:
+        state = _frame_state(url)
+
+    assert (state["phase"], state["working_chat_id"]) == ("real-app-ready", None)
+    assert chats.asked == []
+
+
+def test_a_phase_record_of_the_wrong_shape_is_a_rebuild_with_no_chat_and_is_logged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Whatever the record says, an unreadable one must not put a page that may be half-made on screen."""
+    record = tmp_path / "phase.json"
+    for malformed in (
+        '["chat-b"]',
+        '{"chat_id": "chat-b"}',
+        '{"phase": "rebuilding", "chat_id": 7}',
+        '{"phase": "rebuilding", "chat_id": ""}',
+        '{"phase": "resting", "chat_id": "chat-b"}',
+    ):
+        record.write_text(malformed)
+        assert read_phase_record(record) == _rebuilding(None)
+        assert "is malformed" in capsys.readouterr().err
+
+    write_phase_record(record, _rebuilding(None))
+    assert read_phase_record(record) == _rebuilding(None)
+    assert capsys.readouterr().err == ""
+
+
+def test_the_frame_page_starts_in_the_phase_it_is_opened_during(
+    tmp_path: Path,
+) -> None:
+    """A window opened (or reloaded) mid-rebuild must not load the half-made page first."""
+    apps_file = _registry_framing_inbox(tmp_path)
+    record = tmp_path / "phase.json"
+    write_phase_record(record, _rebuilding("chat-b"))
+
+    with running_wrapper(
+        apps_file,
+        "inbox",
+        phase_record=record,
         is_chat_busy=StubChatActivity({"chat-b": True}),
     ) as url:
         with urllib.request.urlopen(url) as response:
@@ -2782,7 +2897,7 @@ def test_the_frame_page_starts_in_the_rebuild_it_is_opened_during(
     assert match is not None, page
     assert json.loads(json.loads(match.group(1))) == {
         "phase": "rebuilding",
-        "rebuild_chat_id": "chat-b",
+        "working_chat_id": "chat-b",
     }
 
 

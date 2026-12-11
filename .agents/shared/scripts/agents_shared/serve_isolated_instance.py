@@ -159,11 +159,13 @@ from workspace_layout.transport import (
 )
 
 from agents_shared.preview_frame import (
-    REBUILDING_MARKER_FILENAME,
+    PHASE_RECORD_FILENAME,
     FrameKind,
-    RebuildingMarker,
+    PhaseRecord,
+    RecordedPhase,
     frame_window_title,
-    write_rebuilding_marker,
+    read_phase_record,
+    write_phase_record,
 )
 
 # State (detached pids, ports, registered service names) lives under the caller's
@@ -1132,9 +1134,10 @@ def _unwind_failed_boot(
     shutil.rmtree(_state_dir(repo_root, name), ignore_errors=True)
 
 
-def rebuilding_marker_path(repo_root: Path, name: str) -> Path:
-    """Where a rebuild of the frame of instance ``name`` is recorded while it is in progress."""
-    return _state_dir(repo_root, name) / REBUILDING_MARKER_FILENAME
+def phase_record_path(repo_root: Path, name: str) -> Path:
+    """Where the phase of the frame of instance ``name`` is recorded, while it shows anything but its page and
+    answers."""
+    return _state_dir(repo_root, name) / PHASE_RECORD_FILENAME
 
 
 def _wrapper_args(
@@ -1149,8 +1152,8 @@ def _wrapper_args(
     """The preview wrapper's argv for framing ``inner_service`` (read from ``repo_root``'s app registry) as ``title``,
     a frame of ``kind`` whose answers act on ``chat_id`` (none without one), for the instance ``name``."""
     return [
-        "--rebuilding-marker",
-        str(rebuilding_marker_path(repo_root, name)),
+        "--phase-record",
+        str(phase_record_path(repo_root, name)),
         "--apps-file",
         str(forward_port.apps_file(repo_root)),
         "--inner-service",
@@ -2044,7 +2047,7 @@ def refresh(
             f"{_log_excerpt(Path(inner_log))}"
         )
         return 1
-    if is_rebuilding(name, repo_root):
+    if recorded_phase(name, repo_root) is RecordedPhase.REBUILDING:
         sys.stderr.write(
             f"refresh: inner server for '{name}' rebooted on port {port}; the frame "
             "still shows the rebuild, so check the round on that port, then end the "
@@ -2058,13 +2061,10 @@ def refresh(
     return 0
 
 
-def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
-    """Record that what the frame of instance ``name`` shows is being rebuilt by the chat ``chat_id``.
+def record_phase(name: str, repo_root: Path, record: PhaseRecord) -> int:
+    """Record the phase the frame of instance ``name`` shows from now until ``clear_phase``.
 
-    The frame's page puts a loading animation and "Rebuilding based on your feedback" in place of
-    the framed page and its answers until ``end_rebuilding``, and shows the rebuild as
-    stopped once ``chat_id`` goes idle before then. Returns 1 when the instance has no
-    frame up, or its state cannot be read.
+    Returns 1 when the instance has no frame up, or its state cannot be read.
     """
     state_path = _state_path(repo_root, name)
     try:
@@ -2076,28 +2076,39 @@ def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
         return 1
     if not isinstance(state, dict) or state.get("wrapper_port") is None:
         sys.stderr.write(
-            f"rebuilding: '{name}' has no frame up to show the rebuild in.\n"
+            f"{record.phase.value}: '{name}' has no frame up to show it in.\n"
         )
         return 1
-    write_rebuilding_marker(
-        rebuilding_marker_path(repo_root, name), RebuildingMarker(chat_id=chat_id)
-    )
+    write_phase_record(phase_record_path(repo_root, name), record)
     sys.stderr.write(
-        f"rebuilding: the '{name}' frame shows the rebuild until it is rebuilt.\n"
+        f"{record.phase.value}: the '{name}' frame shows it until its phase is cleared.\n"
     )
     return 0
 
 
-def is_rebuilding(name: str, repo_root: Path) -> bool:
-    """Whether a rebuild of the frame of instance ``name`` is in progress."""
-    return rebuilding_marker_path(repo_root, name).exists()
+def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
+    """Record that what the frame of instance ``name`` shows is being rebuilt by the chat ``chat_id``.
+
+    The frame's page puts a loading animation and "Rebuilding based on your feedback" in place of
+    the framed page and its answers until ``clear_phase``, and shows the rebuild as
+    stopped once ``chat_id`` goes idle before then. Returns as ``record_phase`` does.
+    """
+    return record_phase(
+        name, repo_root, PhaseRecord(RecordedPhase.REBUILDING, chat_id=chat_id)
+    )
 
 
-def end_rebuilding(name: str, repo_root: Path) -> bool:
-    """End a rebuild of the frame of instance ``name``, so its page loads the framed page again in place; whether
-    one was in progress."""
+def recorded_phase(name: str, repo_root: Path) -> RecordedPhase | None:
+    """The phase recorded for the frame of instance ``name``; None while it shows its page and answers."""
+    record = read_phase_record(phase_record_path(repo_root, name))
+    return record.phase if record is not None else None
+
+
+def clear_phase(name: str, repo_root: Path) -> bool:
+    """Put the frame of instance ``name`` back to its page and answers, its page loading again in place after a
+    rebuild or a finalizing; whether a phase was recorded."""
     try:
-        rebuilding_marker_path(repo_root, name).unlink()
+        phase_record_path(repo_root, name).unlink()
     except FileNotFoundError:
         return False
     return True
@@ -2227,7 +2238,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=FrameKind.CHANGE,
         help="What the preview frame shows: 'change' (a proposed change to an app, "
         "the default; its confirming button says 'Looks good, apply it') or 'mock' (a UI "
-        "sketch, not a finished app: 'Looks good, build it', and its frame registers "
+        "sketch, not a finished app: 'Looks good', and its frame registers "
         "internal, on no launcher or share surface).",
     )
     up_parser.add_argument(
@@ -2349,7 +2360,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "rebuilding":
         return mark_rebuilding(args.name, repo_root, chat_id_from_environment())
     if args.command == "rebuilt":
-        if not end_rebuilding(args.name, repo_root):
+        if not clear_phase(args.name, repo_root):
             sys.stderr.write(f"rebuilt: no rebuild of '{args.name}' was in progress.\n")
         return 0
     parser.error(f"unknown command: {args.command}")

@@ -1,1 +1,0 @@
-`oom_priority.supervisor_rpc` is gone: the resource sampler and the workspace memory command read the running programs through the new `supervisord_client` library, which their bare entry points put on `sys.path` beside this package. `oom_priority.testing.fake_supervisord` moved to `supervisord_client.testing`.

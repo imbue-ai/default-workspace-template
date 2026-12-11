@@ -1,6 +1,6 @@
 ---
 name: update-app
-description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, and before editing one's code or supervisord config for any reason. Covers its backend, its frontend and how it runs; apps (a window the user can open) and background services (windowless supervisord programs like host-backup and share-gateway); and the critical apps (the shell, the chat, the terminal) and the UI, layout and theme libraries they share. For a brand-new app, use build-app."
+description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, and before editing one's code or supervisord config for any reason. Covers its backend, its frontend and how it runs; apps (a window the user can open) and background services (windowless supervisord programs like host-backup and share-gateway); and the critical apps (the shell, the chat, the terminal) and the UI, layout, theme and model-call libraries they share. For a brand-new app, use build-app."
 metadata:
   author: imbue
 ---
@@ -32,11 +32,11 @@ window keeps showing the old page until it is refreshed. The live change loop
   instructions and step 2's lease. That
   is an app whose manifest says `critical = true` (the shell
   `system_interface`, the chat, the terminal, and any user app that declares
-  it), or a change under `system/libs/workspace_ui/` (the library both critical
-  bundles are built from), `system/libs/workspace_layout/` (the layout wire
-  contract the shell, the chat and the terminal all run) or
-  `system/libs/workspace_themes/` (the theme catalog and theme route the same
-  three run). A critical app is never edited in the served tree. When the
+  it), or a change under a library they share: `system/libs/workspace_ui/`
+  (both critical bundles build from it), `system/libs/workspace_layout/`
+  (the layout wire contract), `system/libs/workspace_themes/` (the theme
+  catalog and route) or `system/libs/ai_integration/` (the chat's model
+  calls). A critical app is never edited in the served tree. When the
   change also touches an ordinary app or a skill, those go through that flow
   with it. That flow has you lead its harden worker yourself: from its step 3,
   follow `.agents/shared/references/lead-proxy.md` to poll and answer the
@@ -186,7 +186,7 @@ command points. Four more things the change may owe:
   changed route owes a docstring and a route-table entry, and the app's own
   test (`runner_test.py` in a scaffolded app) checks them, so run it with the
   change. The contract is `.agents/shared/references/apps/api-schema.md`.
-- **Claude.** If the change calls Claude, follow the `use-ai-integration`
+- **A model.** If the change calls a model, follow the `use-ai-integration`
   skill.
 - **The icon.** A changed app icon is built to the same rules as a new one,
   `docs/system/app-icons.md`.
