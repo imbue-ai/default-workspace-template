@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,6 +15,9 @@ from app_manifest.testing import run_git
 from app_manifest.testing import write_repo_file
 
 _STAMP = "apps/notes/static/.source-tree-hash"
+_MNGR_ASSETS_MARKER = "system/vendor/mngr-assets/.commit"
+_PREBUILD = ("npm", "run", "prebuild")
+_BUILD = ("npm", "run", "build")
 _POSTBUILD = (
     "git rev-parse HEAD:./ HEAD:../../../package-lock.json > ../static/.source-tree-hash 2>/dev/null "
     "|| rm -f ../static/.source-tree-hash"
@@ -41,7 +45,7 @@ def _write_workspace(repo_root: Path, version: str) -> None:
         json.dumps({"name": "notes-frontend", "scripts": {"build": "vite build", "postbuild": _POSTBUILD}}),
     )
     write_repo_file(repo_root, "system/apps/notes/frontend/src/main.ts", "export {};\n")
-    write_repo_file(repo_root, ".gitignore", "node_modules/\nstatic/\n")
+    write_repo_file(repo_root, ".gitignore", "node_modules/\nstatic/\nsystem/vendor/mngr-assets/\n")
     commit_everything(repo_root, "workspace")
 
 
@@ -69,8 +73,13 @@ def _stamp_bundle(repo_root: Path) -> None:
     write_repo_file(repo_root / "system", _STAMP, trees)
 
 
+def _fetch_mngr_assets(repo_root: Path) -> None:
+    write_repo_file(repo_root, _MNGR_ASSETS_MARKER, "abc123 def456\n")
+
+
 class _RecordingNpm:
-    """Records the npm commands; the build stamps the bundle as the real postbuild does."""
+    """Records the npm commands; ``prebuild`` fetches the mngr assets when they are missing and the build stamps
+    the bundle, as the real scripts do."""
 
     def __init__(self, repo_root: Path) -> None:
         self.repo_root = repo_root
@@ -78,6 +87,8 @@ class _RecordingNpm:
 
     def __call__(self, argv: Sequence[str], npm_root: Path, timeout_seconds: float) -> None:
         self.commands.append(tuple(argv))
+        if tuple(argv) == ("npm", "run", "prebuild") and not (self.repo_root / _MNGR_ASSETS_MARKER).is_file():
+            _fetch_mngr_assets(self.repo_root)
         if tuple(argv) == ("npm", "run", "build"):
             _stamp_bundle(self.repo_root)
 
@@ -105,7 +116,7 @@ def test_a_worktree_links_the_main_checkouts_install_and_builds_once(tmp_path: P
     assert first.rebuilt_packages == ("system/apps/notes/frontend",)
     assert second.install == InstallAction.ALREADY_CURRENT
     assert second.rebuilt_packages == ()
-    assert npm.commands == [("npm", "run", "build")]
+    assert npm.commands == [_PREBUILD, _BUILD, _PREBUILD]
     linked = worktree / "system/node_modules/left-pad/index.js"
     assert linked.stat().st_ino == (main_checkout / "system/node_modules/left-pad/index.js").stat().st_ino
     assert (worktree / "system/node_modules/notes-frontend").readlink() == Path("../apps/notes/frontend")
@@ -125,7 +136,7 @@ def test_a_worktree_whose_lockfile_moved_installs_its_own(tmp_path: Path) -> Non
     preparation = ensure_frontends(worktree, npm)
 
     assert preparation.install == InstallAction.INSTALLED
-    assert npm.commands == [("npm", "ci"), ("npm", "run", "build")]
+    assert npm.commands == [("npm", "ci"), _PREBUILD, _BUILD]
     assert not (worktree / "system/node_modules").exists()
 
 
@@ -134,6 +145,7 @@ def test_an_uncommitted_frontend_change_rebuilds_a_bundle_whose_stamp_still_matc
     repo_root = tmp_path / "workspace"
     _write_workspace(repo_root, "1.0.0")
     _install(repo_root, "1.0.0")
+    _fetch_mngr_assets(repo_root)
     _stamp_bundle(repo_root)
     npm = _RecordingNpm(repo_root)
     assert ensure_frontends(repo_root, npm).rebuilt_packages == ()
@@ -143,7 +155,25 @@ def test_an_uncommitted_frontend_change_rebuilds_a_bundle_whose_stamp_still_matc
 
     assert preparation.install == InstallAction.ALREADY_CURRENT
     assert preparation.rebuilt_packages == ("system/apps/notes/frontend",)
-    assert npm.commands == [("npm", "run", "build")]
+    assert npm.commands == [_PREBUILD, _PREBUILD, _BUILD]
+
+
+def test_mngr_assets_fetched_after_the_build_rebuild_a_bundle_whose_stamp_still_matches(tmp_path: Path) -> None:
+    # The bundles embed the mngr assets (the embed contract) and the stamp names only the frontend's own trees, so
+    # a merge that moved only the mngr pin, which the next fetch follows, would otherwise leave a stale bundle.
+    repo_root = tmp_path / "workspace"
+    _write_workspace(repo_root, "1.0.0")
+    _install(repo_root, "1.0.0")
+    _fetch_mngr_assets(repo_root)
+    _stamp_bundle(repo_root)
+    stamp = repo_root / "system" / _STAMP
+    os.utime(stamp, (stamp.stat().st_atime, stamp.stat().st_mtime - 60))
+    npm = _RecordingNpm(repo_root)
+
+    preparation = ensure_frontends(repo_root, npm)
+
+    assert preparation.rebuilt_packages == ("system/apps/notes/frontend",)
+    assert npm.commands == [_PREBUILD, _BUILD]
 
 
 def test_a_failing_npm_command_is_an_error(tmp_path: Path) -> None:

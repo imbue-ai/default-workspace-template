@@ -27,6 +27,10 @@ _STAMPING_POSTBUILD_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"git rev-parse (?P<refs>(?:HEAD:\S+\s+)+)>\s*(?P<stamp>\S+/\.source-tree-hash)"
 )
 
+# What the npm root's ``prebuild`` writes once it has fetched the mngr assets the bundles embed (the embed contract,
+# the service icons) at the pinned mngr commit; the bundles' own stamps do not cover them.
+_MNGR_ASSETS_MARKER: Final[str] = "system/vendor/mngr-assets/.commit"
+
 # The directories a test or build run writes into node_modules (vite's and vitest's caches): left out of a
 # linked install, so a run in one checkout never writes into a file another checkout's install shares.
 _RUN_CACHE_DIRECTORY_PREFIX: Final[str] = ".vite"
@@ -115,15 +119,19 @@ def _git(directory: Path, arguments: Sequence[str]) -> subprocess.CompletedProce
         raise FrontendPreparationError(f"cannot run git {' '.join(arguments)} in {directory}: {e}") from e
 
 
-def _is_bundle_current(package_directory: Path, postbuild: str) -> bool:
-    """Whether the bundle a stamping ``postbuild`` names was built from the trees the checkout holds now:
-    its stamp matches them, and none of them has uncommitted changes the stamp cannot see."""
+def _is_bundle_current(package_directory: Path, postbuild: str, assets_fetched_at: float) -> bool:
+    """Whether the bundle a stamping ``postbuild`` names was built from the trees the checkout holds now: its
+    stamp matches them, none of them has uncommitted changes the stamp cannot see, and it was stamped after the
+    mngr assets it embeds were last fetched."""
     match = _STAMPING_POSTBUILD_PATTERN.search(postbuild)
     if match is None:
         return False
     refs = match.group("refs").split()
+    stamp_path = package_directory / match.group("stamp")
     try:
-        stamp = (package_directory / match.group("stamp")).read_text().strip()
+        stamp = stamp_path.read_text().strip()
+        if stamp_path.stat().st_mtime < assets_fetched_at:
+            return False
     except OSError:
         return False
     expected = _git(package_directory, ["rev-parse", *refs])
@@ -136,6 +144,10 @@ def _is_bundle_current(package_directory: Path, postbuild: str) -> bool:
 
 def find_stale_bundles(repo_root: Path) -> tuple[str, ...]:
     """The npm packages with a build whose bundle is missing or was built from other sources than the tree's."""
+    try:
+        assets_fetched_at = (repo_root / _MNGR_ASSETS_MARKER).stat().st_mtime
+    except OSError:
+        assets_fetched_at = float("inf")
     stale: list[str] = []
     for package in read_npm_packages(repo_root):
         if "build" not in package.scripts:
@@ -146,7 +158,7 @@ def find_stale_bundles(repo_root: Path) -> tuple[str, ...]:
         except (OSError, ValueError) as e:
             raise FrontendPreparationError(f"cannot read {package_directory / 'package.json'}: {e}") from e
         postbuild = scripts.get("postbuild") if isinstance(scripts, dict) else None
-        if not isinstance(postbuild, str) or not _is_bundle_current(package_directory, postbuild):
+        if not isinstance(postbuild, str) or not _is_bundle_current(package_directory, postbuild, assets_fetched_at):
             stale.append(str(package.directory))
     return tuple(stale)
 
@@ -220,7 +232,8 @@ def ensure_frontends(repo_root: Path, run_npm_command: NpmRunner = run_npm) -> F
     """Leave the tree's npm workspace installed from its lockfile and every bundle built from its sources,
     doing only what is out of date: an install that is current is kept; one that is not is linked from the
     checkout this worktree was made from when that one's install matches the lockfile, and otherwise
-    ``npm ci`` runs; the build runs when any bundle is stale. Raises FrontendPreparationError when a step fails."""
+    ``npm ci`` runs; the mngr assets are fetched when the pin moved; the build runs when any bundle is stale.
+    Raises FrontendPreparationError when a step fails."""
     npm_root = repo_root / NPM_ROOT
     linked_from: Path | None = None
     if is_install_current(npm_root / _INSTALLED_LOCKFILE, npm_root / _LOCKFILE):
@@ -233,6 +246,8 @@ def ensure_frontends(repo_root: Path, run_npm_command: NpmRunner = run_npm) -> F
         else:
             run_npm_command(("npm", "ci"), npm_root, _NPM_CI_TIMEOUT_SECONDS)
             install = InstallAction.INSTALLED
+    # The fetch of the mngr assets the bundles embed: a no-op unless the mngr pin moved since the last one.
+    run_npm_command(("npm", "run", "prebuild"), npm_root, _NPM_BUILD_TIMEOUT_SECONDS)
     stale = find_stale_bundles(repo_root)
     if stale:
         run_npm_command(("npm", "run", "build"), npm_root, _NPM_BUILD_TIMEOUT_SECONDS)
