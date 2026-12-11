@@ -82,6 +82,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final, NamedTuple
 
+from agents_shared.parse_task_frontmatter import parse
+
 BUILDS_DIRECTORY: Final[Path] = Path("data/.tasks/build-app")
 # Beside the per-creation records a harden pass keeps there, under a name of its own.
 CHANGED_REQUIREMENTS_DIRECTORY: Final[Path] = Path("data/.state/hardening/app")
@@ -401,7 +403,9 @@ def _remove_earlier_worker_directories(app_name: str, repo_root: Path) -> None:
         return
     first = worker_name(app_name, 1)
     for child in builds.iterdir():
-        if child.is_dir() and (child.name == first or child.name.startswith(f"{first}-")):
+        if child.is_dir() and (
+            child.name == first or child.name.startswith(f"{first}-")
+        ):
             shutil.rmtree(child)
 
 
@@ -585,9 +589,6 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
                 ],
                 repo_root,
             )
-        # Imported here: it loads yaml, which no other command needs.
-        from agents_shared.parse_task_frontmatter import parse
-
         record = record._replace(
             worker_agent_id=parse(repo_root / task_file)["worker_agent_id"]
         )
