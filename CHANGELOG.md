@@ -14,6 +14,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Added: Manifest `[window]` keys `fits_content_height` (the window takes its page's height, reported with `reportContentHeight`) and `opens_at`, `open_width` and `open_height` (where and at what size a window first opens).
 - Added: `check-app-errors` surveys a workspace in one call (`scan_app_errors.py`, over the new `app_error_scan` library).
 - Added: `routines fix-brief <id>`, and `manage-routines`' `workspace_timezone.py` (`show`, `set`).
+- Added: `build-app` builds a new app for real from the start: a background build worker implements a written contract (routes, record shapes) while the chat shows the sketch and takes reactions, and the real app replaces the sketch when ready. `app_build.py` drives it (`start`, `amend`, `relaunch`, `side`, `go-real`, `stop`); an app that acts on the user's real accounts or has an unanswered spend question waits for the user's word. The sketch window gains `mock_frame.py finalizing` and `ready-to-switch`.
 
 ### Changed
 
@@ -36,6 +37,8 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: A Codex chat shows as working while a turn started outside the chat app runs.
 - Changed: `POST /api/chats/create` with `should_wait` reports how the create ended at once, instead of a 504 or a 201 for a chat that was never made.
 - Changed: Every picture of the imbue character the shell serves (avatar still, chat picture, home-screen icon) is drawn in the workspace colour.
+- Changed: `fetch-process-show` no longer starts a pipeline worker: `build-app`'s worker turns the staged fetch scripts into a resumable fetch entry point inside the app, and a metered step runs on the full set only once the user agrees to the sample's estimate.
+- Changed: `after-a-sketch.md` is rewritten around whether a real build is running behind the sketch. Crystallize passes on an app get the requirements that changed after its build started, and the nightly Caretaker skips harden passes on apps still shown as sketches.
 
 ### Removed
 
