@@ -150,6 +150,52 @@ Feature: Step records (turn-bound progress markers)
     Then the command should succeed
     And ticket "tt-unassignable" should not contain "temp-agent"
 
+  Scenario: A step made in a recurrence is scoped to the recurrence, and a regular ticket to the chat
+    When I run "ticket create 'Gather the news' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "recurrence-agent-r2"
+    When I run "ticket create 'Follow up on the outage'" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "agent-c"
+
+  Scenario: tk steps in a recurrence lists that recurrence's steps only
+    When I run "ticket create 'Step of the last run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r1"
+    Then the command should succeed
+    When I run "ticket create 'Step of this run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket create 'Step of the chat' --step" as agent "digest" of chat "agent-c"
+    Then the command should succeed
+    When I run "ticket steps" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step of this run"
+    And the output should not contain "Step of the last run"
+    And the output should not contain "Step of the chat"
+
+  Scenario: Another agent of the same recurrence lists the recurrence's steps
+    # As after a switch inside the recurrence, which gives the chat a new agent
+    # carrying the same recurrence id.
+    When I run "ticket create 'Step before the switch' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket steps" as agent "digest-switched" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step before the switch"
+
+  Scenario: A step made outside a recurrence, or in an empty one, is scoped to the chat
+    When I run "ticket create 'Step with no recurrence' --step" as agent "digest" of chat "agent-c"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "agent-c"
+    When I run "ticket create 'Step with an empty recurrence' --step" as agent "digest" of chat "agent-c" in recurrence ""
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "agent-c"
+    When I run "ticket steps" as agent "digest" of chat "agent-c"
+    Then the command should succeed
+    And the output should contain "Step with no recurrence"
+    And the output should contain "Step with an empty recurrence"
+    When I run "ticket steps" as agent "digest" of chat "agent-c" in recurrence ""
+    Then the command should succeed
+    And the output should contain "Step with no recurrence"
+    And the output should contain "Step with an empty recurrence"
+
   Scenario: Another chat's step cannot be started
     # Steps are private to the chat that created them: a chat's progress view
     # draws every step its agent's output names, so starting another chat's step
@@ -205,6 +251,23 @@ Feature: Step records (turn-bound progress markers)
     When I run "ticket close tt-step-mine 'Did it.'" as chat "chat-mine" on agent "agent-mine"
     Then the command should succeed
     And ticket "tt-step-mine" should have field "status" with value "closed"
+
+  Scenario: An agent of a recurrence starts and closes a step it made
+    When I run "ticket create 'Gather the news' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket start" on the created ticket as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket close 'Gathered it.'" on the created ticket as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the created ticket should have field "status" with value "closed"
+
+  Scenario: An agent of another recurrence of the chat cannot change the recurrence's step
+    When I run "ticket create 'Gather the news' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r1"
+    Then the command should succeed
+    When I run "ticket start" on the created ticket as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should fail
+    And the output should contain "belongs to 'recurrence-agent-r1'"
+    And the created ticket should have field "status" with value "open"
 
   Scenario: A step with no recorded creator can be started by any agent
     Given a step record exists with ID "tt-step-anon" and title "Unstamped step"
