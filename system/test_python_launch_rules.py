@@ -1788,29 +1788,25 @@ def _parent_of(tree: ast.AST) -> dict[int, ast.AST]:
     }
 
 
-def _is_read_by_element(node: ast.AST, parent: ast.AST | None) -> bool:
-    """Whether ``node`` stands where only its elements are read: the right of ``in`` or
-    ``not in``, or what a loop or comprehension runs over."""
-    if isinstance(parent, ast.Compare):
-        return any(
-            comparator is node and isinstance(operator, (ast.In, ast.NotIn))
-            for operator, comparator in zip(parent.ops, parent.comparators)
-        )
-    return (
-        isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension))
-        and parent.iter is node
+def _is_membership_test(node: ast.AST, parent: ast.AST | None) -> bool:
+    """Whether ``node`` is the right side of ``in`` or ``not in``, where nothing can run it.
+
+    A loop over it is not one: its body may hand each word to a process."""
+    return isinstance(parent, ast.Compare) and any(
+        comparator is node and isinstance(operator, (ast.In, ast.NotIn))
+        for operator, comparator in zip(parent.ops, parent.comparators)
     )
 
 
-def _reads_by_element(name: str, source: str) -> list[bool]:
-    """For each place ``source`` reads ``name``, bare or as an attribute, whether only its
-    elements are read there."""
+def _membership_tests(name: str, source: str) -> list[bool]:
+    """For each place ``source`` reads ``name``, bare or as an attribute, whether it only
+    tests membership in it."""
     if name not in source:
         return []
     tree = ast.parse(source)
     parent_of = _parent_of(tree)
     return [
-        _is_read_by_element(node, parent_of.get(id(node)))
+        _is_membership_test(node, parent_of.get(id(node)))
         for node in ast.walk(tree)
         if isinstance(node, (ast.Name, ast.Attribute))
         and isinstance(node.ctx, ast.Load)
@@ -1818,18 +1814,18 @@ def _reads_by_element(name: str, source: str) -> list[bool]:
     ]
 
 
-def _names_read_only_by_element(repo_root: Path) -> Callable[[str], bool]:
-    """A function saying whether the tree's production code reads a name only by its elements.
+def _names_only_tested_for_membership(repo_root: Path) -> Callable[[str], bool]:
+    """A function saying whether the tree's production code only tests membership in a name.
 
     A name is matched wherever it is spelled, since an import carries a constant to the
-    modules that read it; a same-named sequence that any of them passes on whole keeps
-    every one counted, and so does a name nothing reads. The tree is listed at the first
-    name asked about and read once per name.
+    modules that test against it; a same-named sequence that any of them reads another
+    way keeps every one counted, and so does a name nothing reads. The tree is listed at
+    the first name asked about and read once per name.
     """
     files: list[str] = []
     answers: dict[str, bool] = {}
 
-    def is_read_only_by_element(name: str) -> bool:
+    def is_only_tested_for_membership(name: str) -> bool:
         if name not in answers:
             if not files:
                 files.extend(
@@ -1838,16 +1834,16 @@ def _names_read_only_by_element(repo_root: Path) -> Callable[[str], bool]:
                     if not _is_test_support(relative)
                 )
             reads = [
-                is_by_element
+                is_membership_test
                 for relative in files
-                for is_by_element in _reads_by_element(
+                for is_membership_test in _membership_tests(
                     name, (repo_root / relative).read_text()
                 )
             ]
             answers[name] = bool(reads) and all(reads)
         return answers[name]
 
-    return is_read_only_by_element
+    return is_only_tested_for_membership
 
 
 def _bound_name(node: ast.AST, parent: ast.AST | None) -> str | None:
@@ -1865,20 +1861,20 @@ def _bound_name(node: ast.AST, parent: ast.AST | None) -> str | None:
 def _program_launch_lines(
     tree: ast.AST,
     programs: _OwnPrograms,
-    is_read_only_by_element: Callable[[str], bool],
+    is_only_tested_for_membership: Callable[[str], bool],
 ) -> list[int]:
     parent_of = _parent_of(tree)
 
     def is_a_set_of_values(node: ast.expr) -> bool:
         """Whether ``node`` is a list or tuple of values (an app's display modes), not a
-        command line: it is only tested for membership or looped over, where it is written
-        or through the name it is bound to, so nothing reads it as a whole."""
+        command line: it is only tested for membership, where it is written or through
+        the name it is bound to, so nothing can run it."""
         if not isinstance(node, (ast.List, ast.Tuple)):
             return False
         parent = parent_of.get(id(node))
         name = _bound_name(node, parent)
-        return _is_read_by_element(node, parent) or (
-            name is not None and is_read_only_by_element(name)
+        return _is_membership_test(node, parent) or (
+            name is not None and is_only_tested_for_membership(name)
         )
 
     callables = frozenset(
@@ -1916,7 +1912,7 @@ def _launch_sites_in(
     repo_root: Path,
     relative: str,
     programs: _OwnPrograms,
-    is_read_only_by_element: Callable[[str], bool],
+    is_only_tested_for_membership: Callable[[str], bool],
 ) -> list[_Site]:
     """The launch sites in ``relative``, marked or not. The file's own path is not one of the
     scripts matched: a file naming itself (a usage hint it prints) is not calling other
@@ -1926,7 +1922,7 @@ def _launch_sites_in(
         return []
     tree = ast.parse(source)
     others = programs._replace(scripts=programs.scripts - {relative})
-    flagged = _program_launch_lines(tree, others, is_read_only_by_element)
+    flagged = _program_launch_lines(tree, others, is_only_tested_for_membership)
     return _sites(
         relative,
         source.splitlines(),
@@ -1938,13 +1934,13 @@ def _launch_sites_in(
 
 def _launch_sites(repo_root: Path) -> list[_Site]:
     programs = _own_programs(repo_root)
-    is_read_only_by_element = _names_read_only_by_element(repo_root)
+    is_only_tested_for_membership = _names_only_tested_for_membership(repo_root)
     return [
         site
         for relative in _tracked_python_files(repo_root)
         if not _is_test_support(relative)
         for site in _launch_sites_in(
-            repo_root, relative, programs, is_read_only_by_element
+            repo_root, relative, programs, is_only_tested_for_membership
         )
     ]
 
@@ -1985,7 +1981,7 @@ def _marker_problems(repo_root: Path) -> list[str]:
     Only a file holding a marker has its sites read, so a tree with few markers costs a text scan.
     """
     programs: _OwnPrograms | None = None
-    is_read_only_by_element = _names_read_only_by_element(repo_root)
+    is_only_tested_for_membership = _names_only_tested_for_membership(repo_root)
     problems: list[str] = []
     for relative in _import_path_files(repo_root):
         markers = _markers(
@@ -1998,7 +1994,7 @@ def _marker_problems(repo_root: Path) -> list[str]:
             if programs is None:
                 programs = _own_programs(repo_root)
             sites += _launch_sites_in(
-                repo_root, relative, programs, is_read_only_by_element
+                repo_root, relative, programs, is_only_tested_for_membership
             )
         attached = {marker.line for site in sites for marker in site.markers}
         for marker in markers:
@@ -2117,7 +2113,7 @@ def _git_tree(root: Path, files: dict[str, str]) -> None:
     subprocess.run(["git", "add", "-A"], cwd=root, check=True)
 
 
-def test_a_sequence_read_only_by_its_elements_is_not_a_command_line(
+def test_a_sequence_only_tested_for_membership_is_not_a_command_line(
     tmp_path: Path,
 ) -> None:
     _git_tree(
@@ -2143,7 +2139,7 @@ def test_a_sequence_read_only_by_its_elements_is_not_a_command_line(
                     "from pkg.modes import LOOPED, MODES, RUN, TESTED_AND_RUN",
                     "def serve(mode):",
                     "    if mode not in MODES or mode in modes.MODES:",
-                    "        return [one for one in LOOPED]",
+                    "        return [subprocess.run([one]) for one in LOOPED]",
                     '    if mode in ("tool-cmd", "standalone"):',
                     "        subprocess.run(RUN)",
                     "    if mode in TESTED_AND_RUN:",
@@ -2158,10 +2154,12 @@ def test_a_sequence_read_only_by_its_elements_is_not_a_command_line(
     )
 
     assert [site.split(": ", 1)[0] for site in _program_launch_sites(tmp_path)] == [
+        "pkg/modes.py:3",
         "pkg/modes.py:4",
         "pkg/modes.py:5",
         "pkg/modes.py:6",
         "pkg/modes.py:7",
+        "pkg/server.py:11",
         "pkg/server.py:12",
     ]
 
