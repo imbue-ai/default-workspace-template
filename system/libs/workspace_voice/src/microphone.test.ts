@@ -29,7 +29,7 @@ describe("describeMicrophoneError", () => {
       message: "The microphone couldn't be started: worklet exploded.",
       canRetry: true,
     });
-    // An error from another frame's realm is no ``Error`` of this one.
+    // Stands in for a DOMException thrown in another frame.
     const fromAnotherRealm = { name: "UnknownError", message: "device lost" };
     expect(describeMicrophoneError(fromAnotherRealm, null).message).toBe(
       "The microphone couldn't be started: device lost.",
