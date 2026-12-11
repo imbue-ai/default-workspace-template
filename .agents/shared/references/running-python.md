@@ -249,7 +249,7 @@ workspace. The rules:
   Never `uv sync --all-packages` for it, and never add it to the root
   `members`.
 - **Depend on shared code by editable path** (`app-schema`,
-  `workspace-layout`, a built-in app's package):
+  `workspace-layout`, `ai-integration`, a built-in app's package):
   `[tool.uv.sources] app-schema = { path = "../../libs/app_schema", editable = true }`.
   The library's own workspace sources then apply in the package's lock, so
   `imbue-common` and the mngr packages come from the root's mngr pin; never
@@ -267,6 +267,15 @@ workspace. The rules:
   `uv run --no-sync --project system/<kind>/<package> <command>`. Its tests run
   the same way from its directory (`uv run --no-sync pytest`), against its own
   venv, which holds its `dev` group.
+- **In a worker's checkout its venv starts empty.** The worktree's setup links
+  every user package's venv but syncs none: a worker touches one package, or
+  none. There `uv run --no-sync` in the package fails with `Failed to spawn`
+  until the package is synced, once: `uv sync --locked` in its directory
+  (`uv sync --locked --project system/<kind>/<package>` from the repo root),
+  which fills the venv from the package's own lock and fails instead of
+  rewriting a lock that has drifted. The test gate prints that sync ahead of a
+  user package's lines, and an isolated or preview boot syncs the package it
+  boots.
 - `system/test_user_packages_are_standalone.py` checks every user package
   against these rules and its lock with `uv lock --check`.
 

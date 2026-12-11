@@ -27,7 +27,7 @@ from screen.primitives import SERVICE_HOST
 from screen.primitives import SERVICE_PORT
 from screen.primitives import STACK_GROUP
 from screen.primitives import STACK_PROGRAMS
-from screen.supervisor import SupervisorctlClient
+from screen.supervisor import SupervisordSocketClient
 
 # Where the service is told; it broadcasts ``stopped`` to every viewer.
 STOPPED_NOTIFICATION_PATH: Final[str] = "/api/internal/stopped"
@@ -141,7 +141,7 @@ def serve_one_event(supervisor: SupervisorInterface, state_dir: Path, service_ur
 def main() -> None:
     logger.remove()
     logger.add(sys.stderr, level="INFO")
-    supervisor = SupervisorctlClient()
+    supervisor = SupervisordSocketClient()
     service_url = f"http://{SERVICE_HOST}:{SERVICE_PORT}"
     while serve_one_event(supervisor, DEFAULT_STATE_DIR, service_url):
         pass

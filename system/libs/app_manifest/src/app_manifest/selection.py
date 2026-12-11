@@ -136,9 +136,13 @@ _FRONTEND_MARKERS_EXPRESSION: Final[str] = "browser or frontend"
 # A run of only some of a coverage-measured suite's tests would fail its coverage floor, which
 # only the whole suite can reach.
 _NO_COVERAGE_FLAG: Final[str] = "--no-cov"
-# Every printed command runs its tool from the venv as it is, so running the gate never
-# relocks or syncs the workspace.
+# Every ``uv run`` the gate prints runs its tool from the venv as it is, so running the gate
+# never relocks the workspace or syncs its root environment.
 _UV_RUN: Final[tuple[str, ...]] = ("uv", "run", "--no-sync")
+# The one sync the gate prints: a user package's own venv, filled from its own lock (which
+# ``--locked`` refuses to rewrite) before the package's first command, since a worker's
+# checkout links that venv and leaves it empty.
+_PACKAGE_SYNC: Final[tuple[str, ...]] = ("uv", "sync", "--locked", "--project")
 
 # Where a markdown file is agent-run prose rather than documentation: mirrors the update-self
 # change classes (``.agents/skills/update-self/python/update_self_skill/update_classification.py``).
@@ -190,6 +194,7 @@ class SuiteKind(LowerCaseStrEnum):
     FRONTEND_INSTALL = auto()
     FRONTEND_BUILD = auto()
     FRONTEND_CHECK = auto()
+    PACKAGE_SYNC = auto()
     ALWAYS_RUN = auto()
     FULL_ROOT = auto()
     PYTEST = auto()
@@ -1227,14 +1232,44 @@ def select_tests(
             commands.append(
                 _command(SuiteKind.ALWAYS_RUN, ROOT_DIRECTORY, (*_UV_RUN, "pytest", *always_run), root_reasons)
             )
-    commands.extend(_pytest_commands(layout, pytest_requests, set(always_run), is_full_root))
-    commands.extend(_import_commands(import_requests))
+    commands.extend(
+        _with_package_syncs(
+            layout,
+            [
+                *_pytest_commands(layout, pytest_requests, set(always_run), is_full_root),
+                *_import_commands(import_requests),
+            ],
+        )
+    )
     return SuiteSelection(
         commands=tuple(commands),
         paths=tuple(classified),
         is_full_root=is_full_root,
         notes=tuple(notes),
     )
+
+
+def _with_package_syncs(layout: RepoLayout, commands: Sequence[SuiteCommand]) -> list[SuiteCommand]:
+    """``commands``, with the sync of each user package's own venv put before the first
+    command that runs from that package."""
+    user_package_directories = {str(member.directory) for member in layout.user_package_members}
+    synced: set[str] = set()
+    with_syncs: list[SuiteCommand] = []
+    for command in commands:
+        directory = str(command.working_directory)
+        if directory in user_package_directories and directory not in synced:
+            synced.add(directory)
+            reasons = tuple(
+                dict.fromkeys(
+                    reason
+                    for other in commands
+                    if str(other.working_directory) == directory
+                    for reason in other.reasons
+                )
+            )
+            with_syncs.append(_command(SuiteKind.PACKAGE_SYNC, ROOT_DIRECTORY, (*_PACKAGE_SYNC, directory), reasons))
+        with_syncs.append(command)
+    return with_syncs
 
 
 def read_lockfile_texts(

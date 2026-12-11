@@ -204,7 +204,7 @@ export const ListView: m.Component<ViewAttrs> = {
               m("div", { class: "truncate text-content-subtle" }, formatModified(entry.mtime, now)),
               m(
                 "div",
-                { class: "truncate text-right text-content-subtle tabular-nums" },
+                { class: "truncate text-right text-content-subtle" },
                 entry.isFolder ? "--" : formatSize(entry.size),
               ),
               m("div", { class: "truncate text-content-subtle" }, kindLabelOf(entry.name, entry.isFolder)),
