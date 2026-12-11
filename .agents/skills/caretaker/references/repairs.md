@@ -128,6 +128,13 @@ problem `resolved`, do not wait for it, and start no harden pass beside it
 (`caretaker next-pass` refuses while it runs). Say in the summary what was
 wrong and that the update is under way.
 
+When it exits non-zero, the update did not start. The JSON it prints names
+why: the `attempt`'s `outcome` when it has one, else its own. Handle that code
+as the lists above say: one that is the user's to deal with is recorded
+`failed` with what they need to do. Do not start it again tonight for any
+other code: record the problem `failed` and say in the summary that the update
+could not be started, and why.
+
 ## A service in a bad state
 
 Kind `SERVICE`, key `service:<program>`: supervisord gave up on the program
