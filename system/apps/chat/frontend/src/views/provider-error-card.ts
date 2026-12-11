@@ -62,11 +62,10 @@ function describeReset(event: AssistantMessageEvent, now: Date): string | null {
 export function describeFailure(event: AssistantMessageEvent, provider: string | null, now: Date): FailureCopy {
   const who = provider ?? "The model provider";
   if (event.is_auth_error) {
+    // The auth family also holds a spent credit balance or proxy budget, which signing in again does not fix.
     return {
-      title: "Sign-in needed",
-      detail: provider
-        ? `This chat's ${provider} account isn't working anymore.`
-        : "This chat's AI account isn't working anymore.",
+      title: "Account not working",
+      detail: `This chat's ${provider ?? "AI"} account was refused. Its sign-in may have expired, or its credit run out.`,
     };
   }
   if (event.is_provider_fault) {
