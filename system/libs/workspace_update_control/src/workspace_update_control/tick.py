@@ -2,7 +2,7 @@
 
 ``main`` is the minute itself: the dispatcher's, then the workspace's own arming, after a schedule the workspace
 armed for a release channel it has left is cancelled, which the dispatcher would otherwise start. It ends by
-writing what its next minute needs for the gate cron's line runs first (``tick_gate``).
+writing what its next minute needs, for the gate that cron's line runs ahead of it (``tick_gate``).
 ``install_cron_line_main`` writes the cron line that runs it, which the workspace's boot does so that the dispatcher
 runs in a workspace no client has asked anything of.
 """
