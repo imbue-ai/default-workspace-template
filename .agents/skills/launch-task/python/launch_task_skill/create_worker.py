@@ -52,7 +52,9 @@ worker side:
     drops non-blocking milestone reports: one with no same-named entry in
     ``consumed/`` ends the poll the same way (contents on stdout, exit 0), is
     archived under its own name, and its path is named on stderr.
-    ``report.md`` wins when both are present. On timeout it returns non-zero so
+    ``report.md`` wins when both are present. A final report (``type: status``)
+    is followed by a note on stderr naming where the lead reads how to handle
+    it. On timeout it returns non-zero so
     the caller drops into the liveness diagnosis described in
     ``.agents/shared/references/lead-proxy.md``. Callers run this through
     ``system/scripts/workspace_bare_scripts/run_in_background.py --waiter`` and then **end the turn**: when it
@@ -2501,21 +2503,43 @@ def _run_await(args: argparse.Namespace) -> int:
     # file; let the ValueError raise for a full traceback rather than swallowing
     # it into a terse exit-2 message (matches ``launch``'s handling above).
     report_path = _read_finish_report_path(args.task_file)
+    buffer = io.StringIO()
     # Watch the shed ledger so a worker paused for memory pressure surfaces
     # promptly (and actionably) instead of as a silent 30-minute timeout. The
     # worker name is the same ``--name`` the caller passed to ``launch``, so it
     # is a required argument here rather than something re-derived from the task
     # file or the directory layout.
-    return await_report(
-        report_path=report_path,
-        timeout_seconds=args.timeout,
-        poll_interval_seconds=args.poll_interval,
-        worker_name=args.name,
-        pending_shed_check=_worker_has_pending_shed,
-        idle_check=functools.partial(
-            _worker_is_idle, task_file=args.task_file, runner=Runner()
-        ),
-    )
+    try:
+        await_rc = await_report(
+            report_path=report_path,
+            timeout_seconds=args.timeout,
+            poll_interval_seconds=args.poll_interval,
+            out=buffer,
+            worker_name=args.name,
+            pending_shed_check=_worker_has_pending_shed,
+            idle_check=functools.partial(
+                _worker_is_idle, task_file=args.task_file, runner=Runner()
+            ),
+        )
+    finally:
+        # A report is written before it is archived, and stdout is the only
+        # place the lead is shown it, so it is printed even if archiving raised.
+        text = buffer.getvalue()
+        sys.stdout.write(text)
+    if await_rc == 0 and parse_report(text).report_type == "status":
+        # A lead that merged a milestone earlier tends to handle the terminal
+        # report as one more such merge, and so skips what only it carries.
+        # Flushed first so the note follows the report in a shared log.
+        sys.stdout.flush()
+        print(
+            "create_worker: this is the worker's final report, not a milestone "
+            "or a gate. Before you act on it or tell the user anything, read the "
+            "step of your skill that handles a final report, and "
+            '.agents/shared/references/lead-proxy.md ("Terminal status: act and '
+            'stop polling") where that step sends you to it.',
+            file=sys.stderr,
+        )
+    return await_rc
 
 
 def _run_launch_sync(args: argparse.Namespace, runner: Runner | None) -> int:

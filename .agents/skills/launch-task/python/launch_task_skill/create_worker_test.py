@@ -2427,6 +2427,56 @@ def test_main_await_prints_report(
     assert capsys.readouterr().out == "hello from worker\n"
 
 
+@pytest.mark.parametrize(
+    ("frontmatter", "is_final"),
+    [
+        ("type: status\nname: done", True),
+        ("type: status\nname: stuck", True),
+        ("type: gate\nname: question", False),
+    ],
+)
+def test_main_await_points_only_a_final_report_at_its_handling(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    frontmatter: str,
+    is_final: bool,
+) -> None:
+    """A final report names where a lead reads how to handle it; a gate, which
+    the lead answers and polls past, does not."""
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    text = f"---\n{frontmatter}\n---\n\nbody\n"
+    report.write_text(text)
+    task = tmp_path / "task.md"
+    _write_await_task(task, report)
+
+    rc = create_worker_mod.main(_await_argv(task))
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert captured.out == text
+    assert ("Terminal status: act and stop polling" in captured.err) is is_final
+
+
+def test_main_await_prints_a_report_it_cannot_archive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A report whose archive step fails still reaches stdout, which is the
+    only place the lead is shown it."""
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    text = "---\ntype: status\nname: done\n---\n\nbody\n"
+    report.write_text(text)
+    (report.parent / "consumed").write_text("a file where the archive goes")
+    task = tmp_path / "task.md"
+    _write_await_task(task, report)
+
+    with pytest.raises(FileExistsError):
+        create_worker_mod.main(_await_argv(task))
+
+    assert capsys.readouterr().out == text
+
+
 def test_main_await_missing_finish_report_path_raises(tmp_path: Path) -> None:
     """await raises (full traceback) when the required field is absent, rather
     than swallowing it into a terse exit-2 message."""
@@ -4206,6 +4256,25 @@ def test_await_returns_a_milestone_when_no_report_exists(
     assert not milestone.exists()
     assert "invoke it now" in archived.read_text()
     assert not report.exists()
+
+
+def test_main_await_prints_a_milestone_without_the_final_report_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the CLI a milestone reaches stdout like a report, and is not
+    pointed at the handling of a final one: its worker is still running."""
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    text = _write_milestone(report, "abc1234-skill-runs.md", "usable").read_text()
+    task = tmp_path / "task.md"
+    _write_await_task(task, report)
+
+    rc = create_worker_mod.main(_await_argv(task))
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert captured.out == text
+    assert "Terminal status: act and stop polling" not in captured.err
 
 
 def test_await_archived_milestone_makes_its_redelivery_inert(tmp_path: Path) -> None:

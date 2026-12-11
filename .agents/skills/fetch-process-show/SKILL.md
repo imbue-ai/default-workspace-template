@@ -40,11 +40,11 @@ Pick a short kebab-case slug `$SLUG` for the task (e.g. `fetch-emails`,
 
 ## Clarify and scope
 
-Before you ask the user anything, read
+Before you start your first progress step, read
 `.agents/shared/references/stopping-for-the-user.md`: it names the only
-reasons to stop before they have seen a result, and how to state the defaults
-you chose in their place. There is no plan to approve. Do a small research
-pass, with these data specifics:
+reasons to stop before the user has seen a result, and how and when to state
+the defaults you chose in their place. There is no plan to approve. Do a small
+research pass, with these data specifics:
 
 When the data comes from a service datalib supports (Slack, Linear, email,
 GitHub, Notion, chat history and more), first decide with the `datalib`
@@ -178,7 +178,10 @@ message that presents the sketch, with everything `build-app` step 4 puts in
 it, as the last thing in the progress step that showed it; close that
 progress step, launch in one of its own, and end the turn with one line. Hold
 the worker back only while you can name a doubt about the data's shape, and
-start it once that is settled.
+start it once that is settled. When the user has ruled a sketch out, there is
+nothing to show them first: start the worker as soon as the real slice is
+fetched and processed, before you build the app, and say what it is for where
+you tell them you are building.
 
 Say what the worker is for in one line of that message, in the terms of the
 ask ("While you look at this, I'm setting up the part that pulls the live
