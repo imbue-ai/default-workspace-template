@@ -193,13 +193,13 @@ def build_wrapper_html(
   /* In a layer, so a theme's unlayered rules reach the frame wherever they set something. */
   @layer frame {{
     html {{ height: 100%; }}
-    /* The pale frame holds the previewed app on three sides and runs on into the window's title bar, which the
-       shell draws in the same colour, so the whole window reads as a preview. */
+    /* The pale frame holds the previewed app on all four sides, so the window reads as a preview whatever title bar
+       is over it, or none (a phone, fullscreen). */
     body {{
       box-sizing: border-box;
       display: flex; flex-direction: column; gap: 8px;
       height: 100%; height: 100svh;
-      padding: env(safe-area-inset-top) calc(8px + env(safe-area-inset-right))
+      padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
         calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
       background: var(--color-surface-warning);
       color: var(--color-content-on-warning);
