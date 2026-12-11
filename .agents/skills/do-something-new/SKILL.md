@@ -43,10 +43,10 @@ Pick the flow that fits the ask:
 
 - **Neither cleanly applies** -- the task is genuinely net-new and not a data
   fetch or a web view. Run the same loop yourself, in this order:
-  1. Before you ask the user anything, read
+  1. Before you start your first progress step, read
      `.agents/shared/references/stopping-for-the-user.md`: it names the only
-     reasons to stop before they have seen a result, and how to state the
-     defaults you chose in their place.
+     reasons to stop before the user has seen a result, and how and when to
+     state the defaults you chose in their place.
   2. A fast feasibility pass: a few minutes, enough to know the task is
      possible.
   3. Say the approach and your assumptions in a line, and carry on. There is

@@ -60,8 +60,12 @@ what this workspace records about an app its agent built or installed, which
   the launcher alone), `ShortcutMode`, `WindowSettings` (the optional
   `[window]` table, each key on its own: `title_bar`, a `TitleBarStyle` of
   `standard`, the default, or `compact`, a small panel's bar with a smaller
-  minimum size; and `can_maximize`, `true` by default, `false` for windows
-  never maximized, snapped, or made fullscreen),
+  minimum size; `can_maximize`, `true` by default, `false` for windows
+  never maximized, snapped, or made fullscreen; `fits_content_height`,
+  `false` by default, `true` for windows whose height the page sets; and
+  `opens_at`, a `WindowOpensAt` of `cascade`, the default, or `bottom_left`,
+  with `open_width` and `open_height`, positive whole pixels or absent, for
+  where and at what size a window first opens),
   `AppReference` (`path`, optional `note`),
   `ScopeRules` (`exclude`), `PreviewSpec` (the optional `[preview]` table: how
   a throwaway instance boots, with named free ports, a scratch copy of the
@@ -534,7 +538,10 @@ an own-root suite with an npm package beneath it that includes its `browser`
 tests, or its files named on their own (those tests skip when the bundles are
 missing). A user package's run needs no build: it is no npm workspace package,
 so the shared build makes nothing its run uses, and its tests run from its own
-directory, where nothing reads this tree's built modules. An app's pages
+directory, where nothing reads this tree's built modules. Its lines come
+after `uv sync --locked --project <its directory>`, the one sync the gate
+prints: a worker's checkout leaves a user package's venv empty, and that fills
+it from the package's own lock without ever rewriting the lock. An app's pages
 import the shell's built modules (`_static/app_contract.js` and
 `_static/context_menu.js`, in the shell's gitignored `static/`), so when the
 tree lacks them, as a fresh worktree does, the full root suite and every

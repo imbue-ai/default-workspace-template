@@ -1,6 +1,24 @@
 @import "tailwindcss" source(none);
-/* The design system shared with every other frontend of the workspace (see system/libs/workspace_ui). This page
-   has nothing of its own beyond it. */
+/* The design system shared with every other frontend of the workspace (see system/libs/workspace_ui). */
 @import "@imbue/workspace-ui/src/base.css";
 
 @source "./**/*.ts";
+
+/* The entrance of a check that pops in (models/checkPops.ts). */
+@keyframes checklist-check-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .checklist-check-pop {
+    animation: checklist-check-pop var(--duration-gesture) var(--ease-out);
+  }
+}

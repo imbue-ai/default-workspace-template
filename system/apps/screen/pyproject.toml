@@ -55,17 +55,8 @@ screen = "screen.cli:main"
 browser = "screen.fleet_cli:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build]
-artifacts = [
-    "src/screen/static/**",
-    "src/screen/extensions/**",
-]
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/screen"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 timeout_func_only = true

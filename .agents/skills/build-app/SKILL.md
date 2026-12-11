@@ -71,15 +71,16 @@ existing app, use the `update-app` skill.
 
 ## Step 1: Decide what blocks
 
-Before you ask the user anything, read
+Before you start your first progress step, read
 `.agents/shared/references/stopping-for-the-user.md`: it names the only
-reasons to stop before they have seen the sketch. Most apps have none. Default
-everything else to the simplest conventional choice and to a **single user**,
-and let it surface at the sketch or as a later follow-up, where the user
-reacts to something concrete.
+reasons to stop before the user has seen the sketch, and when to say your
+assumptions. Most apps have none. Default everything else to the simplest
+conventional choice and to a **single user**, and let it surface at the sketch
+or as a later follow-up, where the user reacts to something concrete.
 
 Ask a blocking question and end the turn. With none, say your assumptions in
-one line and go on to step 2 in the same turn.
+one line, before that first step starts, and go on to step 2 in the same turn.
+When `fetch-process-show` sent you here, it has said them already.
 
 Record the defaults you chose: they are the architecture you build once, after
 the sketch.
@@ -166,16 +167,17 @@ forward). Before you act on any reaction, read
 says to build the real thing, that is step 5; where it says another sketch,
 that is the round below.
 
-For another sketch round, close the sketch's window first, so the user never
-sees it half-way through a change:
+For another sketch round, show the rebuild first (the window stays up, a
+loading animation in the sketch's place):
 
 ```bash
-uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py close --app <name>
+uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py rebuilding --app <name>
 ```
 
-Change the mock so the change is *visible*, then show it again with the same
-check-and-frame call as the first round, without `--screenshot`. Say what is
-not real again only when it has changed. The frame's other commands are in
+Change the mock so the change is *visible*, then show it again in the same turn
+with the same check-and-frame call as the first round, without `--screenshot`:
+its `up` ends the rebuild, loading the round in place. Say what is not real
+again only when it has changed. The frame's other commands are in
 `.agents/shared/references/apps/mock-frame.md`.
 
 No real routes, data or state before the user's first reaction. The sketch
@@ -209,7 +211,7 @@ hardened one.
   document.
 - `.agents/shared/references/apps/code.md` has the other rules: state under
   `DATA_DIR`, the content-security policy, a "view raw" control on derived
-  data, using another app, calling Claude.
+  data, using another app, running a skill, calling Claude.
 - `.agents/shared/references/apps/manifest.md` says when an app that works
   between requests needs `stop_when_no_windows = false`, what goes in the
   app's directory, what is recorded as a reference, and how it runs.
