@@ -69,6 +69,7 @@ from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.main import install_suggestion_generator
@@ -3374,7 +3375,7 @@ def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_sta
         expect(api_key).to_be_visible()
 
         fit = chooser.evaluate(_LANES_OUTSIDE_THE_SCROLL_BOX_SCRIPT)
-        assert fit["count"] >= 6
+        assert fit["count"] == len(LANES)
         assert (fit["scrolls"], fit["outside"]) == (False, [])
 
         page.set_viewport_size({"width": 1440, "height": 900})
