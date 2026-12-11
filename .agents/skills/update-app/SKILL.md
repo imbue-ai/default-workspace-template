@@ -33,9 +33,9 @@ window keeps showing the old page until it is refreshed. The live change loop
   is an app whose manifest says `critical = true` (the shell
   `system_interface`, the chat, the terminal, and any user app that declares
   it), or a change under a library they share: `system/libs/workspace_ui/`
-  (both critical bundles are built from it), `system/libs/workspace_layout/`
+  (both critical bundles build from it), `system/libs/workspace_layout/`
   (the layout wire contract), `system/libs/workspace_themes/` (the theme
-  catalog and theme route) or `system/libs/ai_integration/` (the chat's model
+  catalog and route) or `system/libs/ai_integration/` (the chat's model
   calls). A critical app is never edited in the served tree. When the
   change also touches an ordinary app or a skill, those go through that flow
   with it. That flow has you lead its harden worker yourself: from its step 3,
