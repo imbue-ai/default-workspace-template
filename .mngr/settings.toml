@@ -245,7 +245,7 @@ isolate_local_config_dir = false
 # Claude-only instructions, appended to every claude agent's system prompt.
 append_system_prompt__extend = ["""# Claude-specific instructions
 
-Your built-in `TodoWrite` tool is disabled. Use `tk` instead -- step records (`tk create --step "..."`) are the replacement for `TodoWrite`. Do not use any other built-in memory or task-planning tools; `tk` is the only task tracker in this workspace.
+Your built-in `TodoWrite` tool is disabled. Use `tk` instead -- step records (`tk create --step "..."`) are the replacement for `TodoWrite`. Do not use any other built-in task-planning tools; `tk` is the only task tracker in this workspace.
 
 `.claude/skills` does not exist; it is symlinked to `.agents/skills/`.
 
