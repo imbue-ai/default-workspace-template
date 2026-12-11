@@ -33,8 +33,9 @@ class BuildRecord(NamedTuple):
     is_contract_delivered: bool
     # How many of the recorded contract changes the current worker has been sent.
     changes_delivered: int
-    # Whether the worker has reported ``done`` since the last thing it was sent.
-    is_worker_finished: bool
+    # How many ``done`` reports of the current worker had been handed over when it was last sent the contract or
+    # a change: it has finished once more have been.
+    done_reports_when_last_sent: int
     # Whether the lead took the build over: the worker is gone, and what it committed is in the live checkout.
     is_taken_over: bool
 
@@ -70,7 +71,7 @@ def read_record(app_name: str, repo_root: Path) -> BuildRecord | None:
         scaffold_commit=recorded["scaffold_commit"],
         is_contract_delivered=bool(recorded["is_contract_delivered"]),
         changes_delivered=int(recorded["changes_delivered"]),
-        is_worker_finished=bool(recorded["is_worker_finished"]),
+        done_reports_when_last_sent=int(recorded["done_reports_when_last_sent"]),
         is_taken_over=bool(recorded["is_taken_over"]),
     )
 

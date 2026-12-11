@@ -590,7 +590,7 @@ def _new_build(
         scaffold_commit=None,
         is_contract_delivered=False,
         changes_delivered=0,
-        is_worker_finished=False,
+        done_reports_when_last_sent=0,
         is_taken_over=False,
     )
 
@@ -748,6 +748,7 @@ def _deliver_owed(
             return 0, record
         task_file = _task_file(app_name, record.generation)
         changes = read_changed_requirements(app_name, repo_root)
+        done_reports = _count_done_reports(app_name, repo_root, record.generation)
         if not record.is_contract_delivered:
             if record.scaffold_commit is None:
                 return 0, record
@@ -764,7 +765,9 @@ def _deliver_owed(
                 return code, record
             # The contract as sent holds every change so far, so none of them is owed.
             record = record._replace(
-                is_contract_delivered=True, changes_delivered=len(changes)
+                is_contract_delivered=True,
+                changes_delivered=len(changes),
+                done_reports_when_last_sent=done_reports,
             )
             write_record(app_name, repo_root, record)
         for index in range(record.changes_delivered, len(changes)):
@@ -773,7 +776,9 @@ def _deliver_owed(
             )
             if code != 0:
                 return code, record
-            record = record._replace(changes_delivered=index + 1)
+            record = record._replace(
+                changes_delivered=index + 1, done_reports_when_last_sent=done_reports
+            )
             write_record(app_name, repo_root, record)
         return 0, record
 
@@ -806,6 +811,7 @@ def amend(app_name: str, change: str, repo_root: Path, *, runner: Runner) -> int
             "app build: recorded; you took this build over, so build the change yourself.\n"
         )
         return 0
+    was_finished = _is_worker_finished(app_name, repo_root, record)
     code, record = _deliver_owed(app_name, repo_root, runner)
     if code != 0 or record is None:
         return code
@@ -815,12 +821,9 @@ def amend(app_name: str, change: str, repo_root: Path, *, runner: Runner) -> int
             "gets it with the change in it.\n"
         )
         return 0
-    if not record.is_worker_finished:
+    if not was_finished:
         sys.stdout.write("app build: recorded, and the worker has the change.\n")
         return 0
-    update_record(
-        app_name, repo_root, lambda current: current._replace(is_worker_finished=False)
-    )
     code = runner.arm_wait(app_name)
     if code == 0:
         sys.stdout.write(
@@ -834,6 +837,15 @@ def _count_done_reports(app_name: str, repo_root: Path, generation: int) -> int:
     """How many ``done`` reports of the worker ``await`` has handed over (it archives each by its type and name)."""
     consumed = repo_root / _consumed_reports(app_name, generation)
     return len(list(consumed.glob("*-status-done*")))
+
+
+def _is_worker_finished(app_name: str, repo_root: Path, record: BuildRecord) -> bool:
+    """Whether the current worker has reported ``done`` since it was last sent the contract or a change, by
+    whichever await handed the report over."""
+    return (
+        _count_done_reports(app_name, repo_root, record.generation)
+        > record.done_reports_when_last_sent
+    )
 
 
 def _say_nothing_to_act_on(name: str) -> None:
@@ -907,21 +919,10 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
             and not current.is_taken_over
         )
 
-    done_before = _count_done_reports(app_name, repo_root, generation)
     code = runner.await_worker(name, task_file, is_still_wanted)
     if code is None:
         _say_nothing_to_act_on(name)
         return 0
-    if code == 0 and _count_done_reports(app_name, repo_root, generation) > done_before:
-        update_record(
-            app_name,
-            repo_root,
-            lambda current: (
-                current._replace(is_worker_finished=True)
-                if current.generation == generation
-                else current
-            ),
-        )
     return code
 
 
@@ -962,7 +963,7 @@ def relaunch(
             ),
             worker_agent_id=None,
             is_contract_delivered=False,
-            is_worker_finished=False,
+            done_reports_when_last_sent=0,
             is_taken_over=False,
         )
     if contract is not None:
@@ -1119,7 +1120,9 @@ def go_real(
     record = read_record(app_name, repo_root)
     if record is None:
         return _refuse(f"no build of {app_name!r} is under way.")
-    if not (record.is_worker_finished or record.is_taken_over):
+    if not (
+        record.is_taken_over or _is_worker_finished(app_name, repo_root, record)
+    ):
         return _refuse(
             f"the worker building {app_name} has not reported `done` since it was last "
             "sent something; go real on that report (or `take-over` a worker that "

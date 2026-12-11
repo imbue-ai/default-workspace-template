@@ -272,6 +272,10 @@ def _record(repo: Path) -> build_record.BuildRecord:
     return record
 
 
+def _is_finished(repo: Path) -> bool:
+    return app_build._is_worker_finished(_APP, repo, _record(repo))
+
+
 def _task_text(repo: Path, generation: int = 1) -> str:
     return (repo / app_build._task_file(_APP, generation)).read_text()
 
@@ -605,7 +609,7 @@ def test_a_change_after_the_worker_finished_goes_back_to_it_and_holds_the_swap_u
 ) -> None:
     runner = _BuildRunner(repo)
     _built(repo, runner)
-    assert _record(repo).is_worker_finished
+    assert _is_finished(repo)
     runner.calls.clear()
 
     assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
@@ -623,11 +627,26 @@ def test_only_a_done_report_finishes_the_worker(repo: Path) -> None:
     _started(repo, runner)
 
     assert app_build.wait(_APP, repo, runner=runner) == 0
-    assert not _record(repo).is_worker_finished
+    assert not _is_finished(repo)
     assert app_build.go_real(_APP, repo, runner=runner) == 2
 
     assert app_build.wait(_APP, repo, runner=runner) == 0
-    assert _record(repo).is_worker_finished
+    assert _is_finished(repo)
+
+
+def test_a_done_handed_over_by_the_launchers_own_await_lets_the_app_go_real(
+    repo: Path,
+) -> None:
+    """After a timed-out wait the lead may re-arm the launcher's ``await`` with a longer timeout, as
+    lead-proxy's liveness guide says; the ``done`` it archives finishes the build all the same."""
+    runner = _BuildRunner(repo, reports=["contract-change"])
+    _built(repo, runner)
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+
+    consumed = repo / app_build._consumed_reports(_APP, 1)
+    (consumed / "20260102T030405Z-status-done.md").write_text("done\n")
+
+    assert app_build.go_real(_APP, repo, runner=runner) == 0
 
 
 def test_an_earlier_app_of_the_same_names_finished_worker_does_not_finish_the_new_build(
@@ -641,7 +660,7 @@ def test_an_earlier_app_of_the_same_names_finished_worker_does_not_finish_the_ne
 
     _built(repo, runner)
 
-    assert not _record(repo).is_worker_finished
+    assert not _is_finished(repo)
 
 
 def test_a_launch_relaunched_before_start_is_not_given_an_earlier_apps_contract(
@@ -786,8 +805,7 @@ def test_a_wait_whose_worker_was_replaced_ends_at_once_with_nothing_to_act_on(
     assert app_build.wait(_APP, repo, runner=runner) == 0
 
     assert "There is nothing to act on." in capsys.readouterr().out
-    record = _record(repo)
-    assert (record.generation, record.is_worker_finished) == (2, False)
+    assert (_record(repo).generation, _is_finished(repo)) == (2, False)
 
 
 def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_window(
@@ -881,7 +899,7 @@ def test_a_real_app_that_does_not_load_cleanly_gets_its_sketch_back_until_it_is_
     assert (repo / _ASSETS / "sketch.js").is_file()
     assert (repo / _ASSETS / "sketch_routes.js").is_file()
     assert _git(repo, "status", "--porcelain") == ""
-    assert _record(repo).is_worker_finished
+    assert _is_finished(repo)
     assert "run `go-real` again" in capsys.readouterr().err
 
     # The lead fixes it where the worker's routes now are, and the same command finishes the swap.
