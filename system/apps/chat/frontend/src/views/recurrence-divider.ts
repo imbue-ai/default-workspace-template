@@ -23,14 +23,14 @@ export function renderRecurrenceDivider(key: string, start: RecurrenceStart): m.
     {
       id: key,
       key,
-      class: "recurrence-divider mb-5 flex items-center gap-3 font-mono text-[11px] text-faint",
+      class: "recurrence-divider mb-5 flex items-center gap-3 type-micro font-mono text-content-subtlest",
       role: "separator",
     },
     [
-      m("span", { class: "h-0 flex-1 border-t border-subtle", "aria-hidden": "true" }),
+      m("span", { class: "h-0 flex-1 border-t border-border-subtle", "aria-hidden": "true" }),
       m("span", { class: "recurrence-divider__title" }, words.title),
       m("time", { class: "recurrence-divider__time", datetime: start.started_at }, words.startedAt),
-      m("span", { class: "h-0 flex-1 border-t border-subtle", "aria-hidden": "true" }),
+      m("span", { class: "h-0 flex-1 border-t border-border-subtle", "aria-hidden": "true" }),
     ],
   );
 }
