@@ -1873,8 +1873,8 @@ env__extend = ["REVIEWER_AUTOFIX_ENABLE=0", "REVIEWER_CI_ENABLE=0", "REVIEWER_VE
 # --frozen, so a lock that has drifted from pyproject.toml is never rewritten here; the
 # worker's session-start sync reports it instead. venv_links.py links the worktree's .venv
 # (and every user package's) beside the uv cache first, and sweeps the targets of worktrees
-# that are gone. A user package, a standalone project, is only linked here: syncing each one
-# cost a second per package the user had ever built, for a worker that touches one or none.
+# that are gone. A user package, a standalone project, is only linked here, never synced: a
+# worker touches one of them or none, and each sync takes about a second.
 # What needs a user package's venv fills it from the package's own lock at that point: the
 # test gate's sync of it (`uv sync --locked --project`), an isolated or preview boot, its
 # program.

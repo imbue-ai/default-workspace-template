@@ -181,7 +181,7 @@ def test_workspace_members_are_built_by_the_uv_workspaces_run() -> None:
     """uv builds a project itself, in milliseconds, only when the project's backend is uv's
     own and its ``uv_build`` requirement admits the running uv. Otherwise every new checkout
     (a worker's worktree, an update's fresh environment) starts a build process for that
-    project: under gVisor the 55 built-in members took 18 s that way, against 0.3 s."""
+    project, about a third of a second each under gVisor."""
     uv_version = _setup_system_default("UV_VERSION")
     named, globbed = _workspace_member_pyprojects()
     problems: list[str] = []

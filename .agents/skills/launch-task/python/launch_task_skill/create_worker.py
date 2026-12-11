@@ -155,9 +155,7 @@ Launch lifecycle commands:
 The runtime dir travels as a provisioning command of the create itself, which
 mngr runs in the worker's new worktree before it starts the agent: every
 worktree in a dispatch hangs off one repo on one host, so the lead's checkout
-is a local path there. A separate ``mngr rsync`` after the create did the same
-copy several seconds later: it is one more mngr process, started while the
-worker's agent is booting.
+is a local path there.
 
 The task message goes through the chat app by the worker's id rather than
 through ``mngr message`` by its name: a chat is addressed by id (a rename
@@ -783,17 +781,12 @@ def _copy_in_command(source_dir: Path, toplevel: Path | None) -> str:
     worktree, at the same repo-relative path.
 
     ``launch`` hands it to ``mngr create``, which runs it from the worker's
-    worktree before it starts the agent: so the lead's runtime dir (the task
-    file, and the reports directory the lead will poll) and any
-    ``source_artifacts_dir`` the task declares are in place before the worker
-    can read a word of its task. Nothing here is specific to which level of a
-    dispatch is launching: every worktree in a dispatch hangs off one repo on
-    one host, so the launching agent's checkout is a local path for the copy,
-    whether that agent is a chat or a worker one level up.
-
-    The destination is under ``data/`` (``_sync_path_refusal``), which a fresh
-    worktree holds nothing but tracked README stubs in, so the copy overwrites
-    no work.
+    worktree before it starts the agent, so the runtime dir (the task file, and
+    the reports directory the lead will poll) and any ``source_artifacts_dir``
+    the task declares are in place before the worker reads its task. The
+    source is absolute: the launching agent's checkout, chat or worker, is a
+    local path from any worktree of the repo, and a relative one would name the
+    worker's own copy.
     """
     destination = _normalize_dir(_repo_relative_path(source_dir, toplevel))
     source = _normalize_dir(str(source_dir.resolve()))
@@ -824,7 +817,7 @@ def rsync_dir_from(
     to be reachable, so the source agent may be STOPPED. A failure (non-zero, or
     the hard timeout) is returned, not raised.
 
-    ``--uncommitted-changes=clobber`` is the right mode, not the lax one. The
+    The mode is ``--uncommitted-changes=clobber``. The
     destination is the **lead's own checkout** -- an agent mid-turn, with real
     uncommitted work in its tree -- so the default ``fail`` would refuse every
     pull, and ``merge`` would stash that work and pop it back around a
