@@ -852,7 +852,10 @@ Data attributes, never classes, so restyling cannot break a test:
 | `data-pinned="true\|false"` | each window's root and each taskbar entry |
 | `data-pinned-entry="<app>"`, `data-entry-mode="bar\|floating"`, `data-entry-style="plain\|avatar"` | each pinned entry, in the bar or floating |
 | `data-floating-entries` | the floating layer |
+| `data-held="true"` | the floating avatar's entry while a page holds it out of sight or a page's character flies into it (`shell:avatar-hold`, `shell:avatar-flight`, section 7) |
 | `data-mood="working\|idle"`, `data-stale="true\|false"` | each avatar image's button |
+| `data-avatar-kind="character\|image"` | the avatar's drawing: the agent's character, or a design's image |
+| `data-avatar-flight` | the agent's character flying from a page into the floating avatar (`shell:avatar-flight`, section 7) |
 | `data-avatar-chooser`, `data-avatar-design="<id>"` | the chooser and its cells |
 | `data-menu-item="float\|move-to-taskbar\|style-plain\|style-avatar\|change-avatar"` | the pinned entry's menu rows |
 | `data-phone-bar`, `data-phone-home`, `data-phone-pill="<window-id>" \| "home"`, `data-phone-count`, `data-phone-new` | the phone's bar, its home button, the pill (naming what it shows), the pill's window count, and plus |
