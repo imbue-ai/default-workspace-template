@@ -908,8 +908,13 @@ def relock_all(repo_root: Path, run: Run) -> int:
     """Relock every user package, libraries before what uses them, printing one line each.
     A package whose library failed is skipped, since it would lock against the failure.
     0 when every package relocked, 1 otherwise."""
+    try:
+        order = relock_order(repo_root)
+    except MigrationError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     failed: set[str] = set()
-    for package, dependencies in relock_order(repo_root):
+    for package, dependencies in order:
         failed_dependencies = [
             dependency for dependency in dependencies if dependency in failed
         ]

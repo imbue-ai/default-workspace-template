@@ -750,6 +750,24 @@ def test_relock_all_skips_a_package_whose_library_did_not_relock(
     assert "system/apps/widget: skipped; it takes system/libs/archive" in errors
 
 
+def test_relock_all_reports_a_user_pyproject_that_does_not_parse_as_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, _url, _older = _pinned_workspace(tmp_path)
+    _write(root / "system/apps/widget/pyproject.toml", "[project\n")
+    locked: list[str] = []
+
+    def run(command: Sequence[str], cwd: Path) -> migration.Completed:
+        locked.append(command[3])
+        return migration.Completed(0, "", "")
+
+    code = migration.main(["--repo-root", str(root), "relock", "--all"], run=run)
+
+    assert code == 1
+    assert locked == []
+    assert "error: " in capsys.readouterr().err
+
+
 def test_a_package_that_is_still_a_root_member_is_refused(tmp_path: Path) -> None:
     root = tmp_path / "workspace"
     _write(
