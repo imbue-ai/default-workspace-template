@@ -210,7 +210,7 @@ def decide(
     findings: Sequence[Finding],
     hardening: HardeningStatus | None,
     quiet_hours: QuietHours,
-    is_inside_quiet_hours: bool,
+    is_harden_time_now: bool,
     is_routine_enabled: bool,
     stale: StaleState,
     update: UpdateNight,
@@ -219,7 +219,8 @@ def decide(
     """Whether to wake the chat, the brief it reads, and the state to store.
 
     ``hardening`` is the workspace's harden status, or None when it could not be read; it is only looked at
-    once the user has said yes. ``stale`` is what the check found left alone: after a yes, what the chat has
+    once the user has said yes. ``is_harden_time_now`` is whether a pass may start: inside quiet hours, or
+    before ``harden_until`` on a night that waited for its update. ``stale`` is what the check found left alone: after a yes, what the chat has
     not been shown as it now stands wakes it, and is recorded as shown. ``update`` is the night's update: its
     problems are among ``findings``, and while it runs or waits on the user no harden pass starts or is resumed.
     """
@@ -229,7 +230,7 @@ def decide(
     if state.first_check_at is None:
         return CheckDecision(
             is_waking=False,
-            briefing=_empty_briefing(state, quiet_hours, is_inside_quiet_hours, update, now),
+            briefing=_empty_briefing(state, quiet_hours, is_harden_time_now, update, now),
             state=state.model_copy_update(to_update(state.field_ref().first_check_at, now)),
             summary="First run: the Caretaker starts with the next nightly check.",
         )
@@ -268,7 +269,7 @@ def decide(
             reasons.append(WakeReason.RESUME_PASS)
         if hardening is not None and not update.is_holding_passes:
             runnable = select_passes(state, hardening)
-        if is_inside_quiet_hours and runnable:
+        if is_harden_time_now and runnable:
             reasons.append(WakeReason.HARDEN)
         is_weekly_note_due = state.last_digest_at is None or now - state.last_digest_at >= WEEKLY_NOTE_EVERY
         if gathered and is_weekly_note_due:
@@ -306,14 +307,14 @@ def decide(
         reasons=tuple(reasons),
         consent=state.consent,
         quiet_hours=quiet_hours,
-        is_inside_quiet_hours=is_inside_quiet_hours,
+        is_inside_quiet_hours=is_harden_time_now,
         update=update,
         # The introduction says everything the check found; after it, only what is new.
         problems=problems if WakeReason.INTRODUCTION in reasons else new_problems,
         known_problems=() if WakeReason.INTRODUCTION in reasons else known_problems,
         weekly_note=weekly_note,
         passes_to_resume=passes_to_resume,
-        passes_to_harden=runnable if is_inside_quiet_hours else (),
+        passes_to_harden=runnable if is_harden_time_now else (),
         tickets_to_tidy=tidy.tickets,
         reports_to_tidy=tidy.reports,
         pending_report=state.pending_report,
@@ -370,14 +371,14 @@ def _seen_after(
 
 @pure
 def _empty_briefing(
-    state: CaretakerState, quiet_hours: QuietHours, is_inside_quiet_hours: bool, update: UpdateNight, now: datetime
+    state: CaretakerState, quiet_hours: QuietHours, is_harden_time_now: bool, update: UpdateNight, now: datetime
 ) -> Briefing:
     return Briefing(
         written_at=now,
         reasons=(),
         consent=state.consent,
         quiet_hours=quiet_hours,
-        is_inside_quiet_hours=is_inside_quiet_hours,
+        is_inside_quiet_hours=is_harden_time_now,
         update=update,
         problems=(),
         known_problems=(),
