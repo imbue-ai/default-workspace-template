@@ -2345,10 +2345,10 @@ def test_reframing_reboots_a_live_wrapper_whose_state_predates_its_recorded_argv
 
 
 def test_reframing_boots_a_new_wrapper_when_its_pid_is_another_process_now(
-    tmp_path: Path,
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """After a restart the recorded pid can be an unrelated live process: it is left
-    alone, and a wrapper is booted in its place."""
+    alone, said once, and a wrapper is booted in its place."""
     runner = _RecordingRunner()
     spawner = _FakeSpawner()
     runner.start_times[spawner.detached_pid] = "before the restart"
@@ -2356,12 +2356,14 @@ def test_reframing_boots_a_new_wrapper_when_its_pid_is_another_process_now(
     [old_pid] = spawner.detached_pids
     runner.alive_pids.add(old_pid)
     runner.start_times[old_pid] = "after the restart"
+    capsys.readouterr()
 
     code = _frame(tmp_path, runner=runner, spawner=spawner)
 
     assert code == 0
     assert not runner.killed_pgroup(old_pid)
     assert len(spawner.detached_spawns) == 2
+    assert capsys.readouterr().err.count(f"pid {old_pid} is no longer") == 1
 
 
 def test_reframing_under_another_service_name_reboots_a_live_wrapper(

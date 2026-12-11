@@ -1516,6 +1516,7 @@ WRAPPER_ARGS_STATE_KEY = "wrapper_args"
 
 def _unchanged_live_wrapper_port(
     previous: dict,
+    ours: Sequence[int],
     wrapper_args: Sequence[str],
     record: FrameRecord,
     runner: Runner,
@@ -1524,8 +1525,9 @@ def _unchanged_live_wrapper_port(
     """The port of the wrapper ``previous`` records when it was booted with ``wrapper_args`` as ``record`` and is
     still up and answering; None when the frame must be booted again.
 
-    A state from before the argv was recorded, a pid a restart handed to another process, or a
-    wrapper that does not answer all read as changed.
+    ``ours`` is what ``_pids_still_ours`` keeps of ``previous``'s pids. A state from before the argv
+    was recorded, a pid a restart handed to another process, or a wrapper that does not answer all
+    read as changed.
     """
     port = previous.get("wrapper_port")
     pids = previous.get("pids") or []
@@ -1536,8 +1538,7 @@ def _unchanged_live_wrapper_port(
         or not pids
     ):
         return None
-    ours = _pids_still_ours(previous, runner)
-    if ours != pids or not all(runner.process_group_alive(pid) for pid in ours):
+    if list(ours) != pids or not all(runner.process_group_alive(pid) for pid in ours):
         return None
     probe = http.get(f"http://{LOOPBACK_HOST}:{int(port)}/", timeout=5.0)
     return int(port) if probe.is_healthy else None
@@ -1669,8 +1670,9 @@ def frame(
         except (json.JSONDecodeError, OSError) as exc:
             sys.stderr.write(f"error: could not read frame state {state_path}: {exc}\n")
             return 1
+        ours = _pids_still_ours(previous, runner)
         live_port = _unchanged_live_wrapper_port(
-            previous, wrapper_args, record, runner, http
+            previous, ours, wrapper_args, record, runner, http
         )
         if live_port is not None:
             try:
@@ -1695,7 +1697,7 @@ def frame(
             repo_root,
             runner,
             registry,
-            pids=_pids_still_ours(previous, runner),
+            pids=ours,
             services=[],
             sleeper=sleeper,
         )
