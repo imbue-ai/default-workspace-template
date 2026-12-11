@@ -2,7 +2,7 @@
  * What a wallpaper asks of the names drawn over it: one ink for every name (dark or light, never a mix, so no name is
  * the odd one out), and how much of a cast the names need to stay readable: none on a wallpaper that is all but
  * flat, a soft drop on most, and a drop that deepens as the ink gets harder to read against it, with a thin rim
- * around the letters only where it is hardest.
+ * around the letters only where it is hardest and the wallpaper's detail is as fine as the letters themselves.
  *
  * The wallpaper is read as a whole, at one fixed size, from a name-sized patch under every cell of a nominal icon
  * grid. So the reading belongs to the image alone: moving an icon, resizing the window, or changing the grid does not
@@ -12,7 +12,7 @@
 export type WallpaperInk = "dark" | "light";
 /** The cast the names wear, weakest first: one kind of shadow, a drop, growing deeper, so a change of wallpaper
  *  changes its strength and not its character. Only the last adds a rim around the letters, which answers fine
- *  bright detail and looks harsh over a broad plain area however light it is. */
+ *  bright detail (frost on branches) and looks harsh over broad shapes, bold stripes included, however light. */
 export const WALLPAPER_CASTS = ["none", "drop", "deeper", "deepest", "edged"] as const;
 export type WallpaperCast = (typeof WALLPAPER_CASTS)[number];
 
@@ -21,10 +21,13 @@ export interface WallpaperReading {
   readonly cast: WallpaperCast;
 }
 
-/** A patch of the wallpaper behind one name: the relative luminance (0..1) of its darkest and lightest tenth. */
+/** A patch of the wallpaper behind one name: the relative luminance (0..1) of its darkest and lightest tenth, and
+ *  its grain, the share (0..1) of neighbouring pixels that fall on opposite sides of the lightness midway between
+ *  the two: near none for broad shapes, high for detail as fine as a letter's strokes. */
 export interface WallpaperPatch {
   readonly dark: number;
   readonly light: number;
+  readonly grain: number;
 }
 
 /** The size the wallpaper is read at: a 1280 by 760 desktop at a quarter scale, which keeps the detail a name
@@ -51,6 +54,9 @@ const READABLE_CONTRAST = 4.5;
  *  busy wallpaper, below which it is hardest. */
 const HARD_BELOW = 2.2;
 const HARDEST_BELOW = 1.3;
+/** The grain of a typical patch from which the wallpaper's detail is fine: frosted branches read about 0.27, a
+ *  painted landscape about 0.18, bold op-art stripes about 0.1. */
+const FINE_FROM = 0.22;
 
 function linear(channel: number): number {
   const c = channel / 255;
@@ -89,10 +95,26 @@ export function patchesOf(pixels: Uint8ClampedArray, width: number, height: numb
         }
       }
       if (luminances.length === 0) continue;
-      luminances.sort((a, b) => a - b);
-      const at = (share: number): number =>
-        luminances[Math.min(luminances.length - 1, Math.floor(share * luminances.length))];
-      patches.push({ dark: at(0.1), light: at(0.9) });
+      const sorted = [...luminances].sort((a, b) => a - b);
+      const at = (share: number): number => sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))];
+      const dark = at(0.1);
+      const light = at(0.9);
+      const middle = (lightnessOf(dark) + lightnessOf(light)) / 2;
+      const isLight = luminances.map((luminance) => lightnessOf(luminance) > middle);
+      const columns = right - left;
+      let pairs = 0;
+      let crossings = 0;
+      for (let i = 0; i < isLight.length; i++) {
+        if ((i + 1) % columns !== 0) {
+          pairs++;
+          if (isLight[i] !== isLight[i + 1]) crossings++;
+        }
+        if (i + columns < isLight.length) {
+          pairs++;
+          if (isLight[i] !== isLight[i + columns]) crossings++;
+        }
+      }
+      patches.push({ dark, light, grain: pairs === 0 ? 0 : crossings / pairs });
     }
   }
   return patches;
@@ -111,9 +133,12 @@ export function readingOf(patches: readonly WallpaperPatch[]): WallpaperReading 
   if (spread < CALM_BELOW && typical >= READABLE_CONTRAST) return { ink, cast: "none" };
   const hard = inkContrast[Math.floor(inkContrast.length / 4)];
   // Not busy: a broad area the ink reads badly on (light names over a white swan) asks for one step more, and
-  // never the rim. Busy: it starts at that step and climbs as the harder quarter gets harder.
+  // never the rim. Busy: it starts at that step and climbs as the harder quarter gets harder, to the rim only
+  // when the detail is fine too (bold stripes are as hard to read on as frost, and the deepest drop answers them).
   if (spread < BUSY_FROM) return { ink, cast: hard < HARD_BELOW ? "deeper" : "drop" };
-  return { ink, cast: hard >= HARD_BELOW ? "deeper" : hard >= HARDEST_BELOW ? "deepest" : "edged" };
+  if (hard >= HARD_BELOW) return { ink, cast: "deeper" };
+  const isFine = median(patches.map((patch) => patch.grain)) >= FINE_FROM;
+  return { ink, cast: hard < HARDEST_BELOW && isFine ? "edged" : "deepest" };
 }
 
 /** What the names wear until a wallpaper has been read: light ink over a soft drop. */

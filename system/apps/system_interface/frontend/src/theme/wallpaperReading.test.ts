@@ -48,6 +48,11 @@ describe("readingOf", () => {
     expect(read(checker(30, 230)).cast).toBe("edged");
   });
 
+  it("stops at the deepest drop, with no rim, on bold shapes however hard the ink is to read on them", () => {
+    // Stripes eight pixels wide: as stark as the hardest checker, and broad next to a letter's strokes.
+    expect(read((x) => (Math.floor(x / 8) % 2 === 0 ? 30 : 230)).cast).toBe("deepest");
+  });
+
   it("climbs one step, and no further, on a wallpaper that is not busy but hard to read the ink on", () => {
     // Light ink over a broad light area: a deeper drop helps, and a rim there would only look harsh.
     expect(read((x) => (x < READING_WIDTH / 3 ? 20 : 250)).cast).toBe("deeper");
