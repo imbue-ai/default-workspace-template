@@ -77,7 +77,7 @@ class ErrorNotice(FrozenModel):
     is_auth_error: bool = False
     # The turn failed against the model API: renders as a failure rather than as prose.
     is_api_error: bool = False
-    # Normalized kind, which decides the note under the failure: the provider-fault wording, or a
+    # Normalized kind, which decides what the failed turn's card says: the provider-fault wording, or a
     # usage limit's offer to switch provider. None when the failure is real but unclassified,
     # which still renders -- just without a named cause.
     api_error_kind: str | None = None

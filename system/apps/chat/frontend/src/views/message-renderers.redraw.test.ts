@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 /**
- * The auth-error and usage-limit notes must catch up when the chat lands after the transcript.
+ * A failed turn's card must catch up when the chat lands after the transcript, when its
+ * account is renamed, and when a usage limit's reset time passes.
  *
  * `message-renderers.test.ts` calls the render functions directly, which is exactly the
  * redraw whose absence was the bug: assistant messages go on screen through the memoized
- * `StableAssistantMessage`, and the note inside one reads the chat from the Chats store --
+ * `StableAssistantMessage`, and the card inside one reads the chat from the Chats store --
  * a value that arrives over the chat app's WebSocket, after the transcript's own fetch.
  * Nothing about the EVENT moves when it does, so a memo keyed on the event alone holds the
- * first, chat-less paint for good and the switch link never appears.
+ * first, chat-less paint for good and the switch button never appears.
  *
  * So this file MOUNTS the message (auto-redraw on, like the real app) and never renders by
  * hand.

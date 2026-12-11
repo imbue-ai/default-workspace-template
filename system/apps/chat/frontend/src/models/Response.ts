@@ -174,7 +174,7 @@ export interface AssistantMessageEvent extends BaseTranscriptEvent {
   is_api_error: boolean;
   // The normalized error kind ("overloaded", "rate_limit", "usage_limit", ...). Null when
   // this is not an API error, and also when it is one whose kind we do not name -- so it
-  // decides the note under the error, and never whether the error renders.
+  // decides what the failed turn's card says, and never whether the card renders.
   api_error_kind: string | null;
   // True when the API error is the model provider's fault (a 5xx / overloaded)
   // rather than our request -- these say it isn't an Imbue Studio problem.
