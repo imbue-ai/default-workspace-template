@@ -55,10 +55,11 @@ Exit codes:
        not be rewritten, the frame did not come up, or the window could not be
        opened or refreshed.
        ``refresh``: the frame's record could not be read, as ``up`` while a frame is
-       up, else the app's windows could not be reloaded. ``rebuilding``, ``finalizing``,
-       ``ready-to-switch``: no frame is up, or its record could not be read. ``status``: the frame's record could not be
-       read. ``down``: the frame could not be torn down, or the app's registration
-       could not be rewritten.
+       up, else the app's windows could not be reloaded. ``rebuilding``,
+       ``finalizing``, ``ready-to-switch``: no frame is up, or its record could not
+       be read. ``status``: the frame's record could not be read. ``down``: the
+       frame could not be torn down, or the app's registration could not be
+       rewritten.
 """
 
 from __future__ import annotations
