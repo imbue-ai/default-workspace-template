@@ -80,6 +80,7 @@ def test_a_homemade_scripts_lowercase_error_levels_are_hard_errors_but_fields_an
             "2026-12-05T10:00:00.000Z\terror\tupload rejected",
             "run finished: errors=0 error_rate=0.0 on_error=retry",
             "Response(status=200, error=None)",
+            "error=None retries=0",
             '{"ok": true, "error": null}',
             "sync complete, no error",
             "registered exception handler",
@@ -99,8 +100,8 @@ def test_a_homemade_scripts_lowercase_error_levels_are_hard_errors_but_fields_an
         (LineKind.ERROR, 3),
         (LineKind.ERROR, 2),
         (LineKind.ERROR, 1),
+        (LineKind.SOFT, 14),
         (LineKind.SOFT, 13),
-        (LineKind.SOFT, 12),
     ]
 
 

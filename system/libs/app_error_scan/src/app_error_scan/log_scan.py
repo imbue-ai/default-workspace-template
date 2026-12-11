@@ -33,7 +33,8 @@ _TIMESTAMP: Final[str] = (
 # like "nothing changed"). The error pattern must stay valid for ``grep -E`` and the soft one for ``grep -iE``.
 ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"Traceback|Exception|ERROR|Error|CRITICAL|FATAL|Fatal"
-    rf"|\b(error|fatal|critical):|^({_TIMESTAMP})?\s*\[?(error|fatal|critical)\b|\[(error|fatal|critical)\]"
+    rf"|\b(error|fatal|critical):|^({_TIMESTAMP})?\s*\[?(error|fatal|critical)([^=A-Za-z0-9_]|$)"
+    r"|\[(error|fatal|critical)\]"
     r'|level"?[=:] ?"?(error|fatal|critical)\b'
 )
 SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
