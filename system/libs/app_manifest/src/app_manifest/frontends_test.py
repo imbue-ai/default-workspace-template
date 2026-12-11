@@ -176,6 +176,42 @@ def test_mngr_assets_fetched_after_the_build_rebuild_a_bundle_whose_stamp_still_
     assert npm.commands == [_PREBUILD, _BUILD]
 
 
+def test_a_merged_change_to_a_library_the_stamp_leaves_out_rebuilds_the_bundle(tmp_path: Path) -> None:
+    # The chat builds from the dictation library, which its postbuild does not stamp, so a merge that changes only
+    # that library leaves the stamp matching the tree.
+    repo_root = tmp_path / "workspace"
+    _write_workspace(repo_root, "1.0.0")
+    write_repo_file(repo_root, "system/package.json", json.dumps({"workspaces": ["libs/*", "apps/*/frontend"]}))
+    write_repo_file(repo_root, "system/libs/voice/package.json", json.dumps({"name": "voice"}))
+    write_repo_file(repo_root, "system/libs/voice/src/index.ts", "export {};\n")
+    write_repo_file(
+        repo_root,
+        "system/apps/notes/frontend/package.json",
+        json.dumps(
+            {
+                "name": "notes-frontend",
+                "dependencies": {"voice": "0.1.0"},
+                "scripts": {"build": "vite build", "postbuild": _POSTBUILD},
+            }
+        ),
+    )
+    commit_everything(repo_root, "notes builds from the voice library")
+    _install(repo_root, "1.0.0")
+    _fetch_mngr_assets(repo_root)
+    _stamp_bundle(repo_root)
+    npm = _RecordingNpm(repo_root)
+    assert ensure_frontends(repo_root, npm).rebuilt_packages == ()
+
+    changed = write_repo_file(repo_root, "system/libs/voice/src/index.ts", "export const changed = 1;\n")
+    commit_everything(repo_root, "the update changes the voice library")
+    stamped_at = (repo_root / "system" / _STAMP).stat().st_mtime
+    os.utime(changed, (stamped_at + 60, stamped_at + 60))
+    preparation = ensure_frontends(repo_root, npm)
+
+    assert preparation.rebuilt_packages == ("system/apps/notes/frontend",)
+    assert npm.commands == [_PREBUILD, _PREBUILD, _BUILD]
+
+
 def test_a_failing_npm_command_is_an_error(tmp_path: Path) -> None:
     repo_root = tmp_path / "workspace"
     _write_workspace(repo_root, "1.0.0")

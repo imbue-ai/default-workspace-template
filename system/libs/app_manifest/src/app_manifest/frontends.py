@@ -14,6 +14,7 @@ from pydantic import Field
 
 from app_manifest.errors import FrontendPreparationError
 from app_manifest.workspace_graph import NPM_ROOT
+from app_manifest.workspace_graph import npm_consumers
 from app_manifest.workspace_graph import read_npm_packages
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -119,10 +120,31 @@ def _git(directory: Path, arguments: Sequence[str]) -> subprocess.CompletedProce
         raise FrontendPreparationError(f"cannot run git {' '.join(arguments)} in {directory}: {e}") from e
 
 
-def _is_bundle_current(package_directory: Path, postbuild: str, assets_fetched_at: float) -> bool:
+def _is_any_tracked_file_written_after(package_directory: Path, paths: Sequence[str], moment: float) -> bool:
+    """Whether a file git tracks under ``paths`` (relative to ``package_directory``) was written after
+    ``moment``: a merge or checkout rewrites each file it changes, so one newer than a stamp changed after it."""
+    if not paths:
+        return False
+    listed = _git(package_directory, ["ls-files", "-z", "--", *paths])
+    if listed.returncode != 0:
+        return True
+    for relative_path in filter(None, listed.stdout.split("\0")):
+        try:
+            if (package_directory / relative_path).stat().st_mtime > moment:
+                return True
+        except OSError:
+            # A tracked file missing from disk is an uncommitted deletion, which git status reports.
+            continue
+    return False
+
+
+def _is_bundle_current(
+    package_directory: Path, postbuild: str, assets_fetched_at: float, dependency_directories: Sequence[Path]
+) -> bool:
     """Whether the bundle a stamping ``postbuild`` names was built from the trees the checkout holds now: its
-    stamp matches them, none of them has uncommitted changes the stamp cannot see, and it was stamped after the
-    mngr assets it embeds were last fetched."""
+    stamp matches them, none of them has uncommitted changes the stamp cannot see, it was stamped after the
+    mngr assets it embeds were last fetched, and no workspace package it builds from that the stamp leaves
+    out (the chat's dictation library) changed since."""
     match = _STAMPING_POSTBUILD_PATTERN.search(postbuild)
     if match is None:
         return False
@@ -130,16 +152,25 @@ def _is_bundle_current(package_directory: Path, postbuild: str, assets_fetched_a
     stamp_path = package_directory / match.group("stamp")
     try:
         stamp = stamp_path.read_text().strip()
-        if stamp_path.stat().st_mtime < assets_fetched_at:
-            return False
+        stamped_at = stamp_path.stat().st_mtime
     except OSError:
+        return False
+    if stamped_at < assets_fetched_at:
         return False
     expected = _git(package_directory, ["rev-parse", *refs])
     if expected.returncode != 0 or expected.stdout.strip() != stamp:
         return False
     paths = [ref.removeprefix("HEAD:") for ref in refs]
-    changes = _git(package_directory, ["status", "--porcelain", "--", *paths])
-    return changes.returncode == 0 and not changes.stdout.strip()
+    stamped_directories = {(package_directory / path).resolve() for path in paths}
+    unstamped_paths = [
+        os.path.relpath(directory, package_directory)
+        for directory in dependency_directories
+        if directory.resolve() not in stamped_directories
+    ]
+    changes = _git(package_directory, ["status", "--porcelain", "--", *paths, *unstamped_paths])
+    if changes.returncode != 0 or changes.stdout.strip():
+        return False
+    return not _is_any_tracked_file_written_after(package_directory, unstamped_paths, stamped_at)
 
 
 def find_stale_bundles(repo_root: Path) -> tuple[str, ...]:
@@ -148,8 +179,10 @@ def find_stale_bundles(repo_root: Path) -> tuple[str, ...]:
         assets_fetched_at = (repo_root / _MNGR_ASSETS_MARKER).stat().st_mtime
     except OSError:
         assets_fetched_at = float("inf")
+    packages = read_npm_packages(repo_root)
+    consumers_by_directory = npm_consumers(packages)
     stale: list[str] = []
-    for package in read_npm_packages(repo_root):
+    for package in packages:
         if "build" not in package.scripts:
             continue
         package_directory = repo_root / package.directory
@@ -158,7 +191,14 @@ def find_stale_bundles(repo_root: Path) -> tuple[str, ...]:
         except (OSError, ValueError) as e:
             raise FrontendPreparationError(f"cannot read {package_directory / 'package.json'}: {e}") from e
         postbuild = scripts.get("postbuild") if isinstance(scripts, dict) else None
-        if not isinstance(postbuild, str) or not _is_bundle_current(package_directory, postbuild, assets_fetched_at):
+        dependency_directories = [
+            repo_root / directory
+            for directory, consumers in consumers_by_directory.items()
+            if str(package.directory) in consumers
+        ]
+        if not isinstance(postbuild, str) or not _is_bundle_current(
+            package_directory, postbuild, assets_fetched_at, dependency_directories
+        ):
             stale.append(str(package.directory))
     return tuple(stale)
 
