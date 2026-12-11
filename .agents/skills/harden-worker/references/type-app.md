@@ -139,11 +139,29 @@ and rendered-page rules. App specifics:
   app's references into the suites that exercise them (a referenced
   skill's tests run when the app's surface moves), along with everything else
   the change reaches.
+- An app that fetches its own data has a fetch entry point inside its
+  package. It is part of the app and of this pass: give it tests, with
+  fixtures for what the source answers. Move it into a skill of its own only
+  when something other than the app needs to run it.
 
 ## Working in isolation
 
 Beyond the live-instance rules in `web-frontend-testing.md`: do not run `workspace-layout
 open` / `refresh` / `list` against the served tree.
+
+To run the app from your own checkout, whatever the app, boot a private
+instance of it from the root of that checkout:
+
+```bash
+PREVIEW=.agents/skills/update-app/python/update_app_skill/preview_app.py
+URL=$(uv run --no-sync $PREVIEW up --app <name> --worktree . --private)
+uv run --no-sync $PREVIEW refresh --app <name>      # after a further edit
+uv run --no-sync $PREVIEW down --app <name>         # when you are finished
+```
+
+It runs over a scratch copy of the app's data, with no window and nothing
+registered, and `up` and `refresh` return once it answers. Never start the
+app's module on a spare port by hand.
 
 ## Stored data that changes shape
 

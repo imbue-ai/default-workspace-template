@@ -111,6 +111,42 @@ How long the user took to reply:
 - Of 247 chats that loaded `build-app`, 40 later started the hardening pass.
   Of 63 that loaded `fetch-process-show`, 19 did.
 
+### Sketches, by kind of app
+
+The same 272 chats, cut by what was asked for. "All" also holds 18 chats of
+other kinds (a change to an existing app, a fetch with no app), so it is more
+than the two columns' sum.
+
+| | App only | App over fetched data | All |
+|---|---|---|---|
+| Chats | 143 | 111 | 272 |
+| Reached a sketch | 103 | 77 | 186 |
+| Got a working app | 55 | 50 | 111 |
+| Ended with the sketch still waiting | 31 | 11 | 42 |
+| First sketch never got a reply | 17 | 3 | 20 |
+
+"Ended with the sketch still waiting" is a chat that reached a sketch, got no
+working app, and whose last stop in what was read was a sketch confirmation.
+
+How often feedback changed what the app stores or who shares it, in chats
+with a stop of each kind:
+
+| | App only | App over fetched data | All |
+|---|---|---|---|
+| Chats with a sketch stop | 101 | 71 | 178 |
+| ...where a sketch reply changed it | 3 | 3 | 6 |
+| Chats with a working-app stop | 62 | 51 | 123 |
+| ...where a working-app reply changed it | 4 | 0 | 5 |
+
+How fast the first reply to a first sketch arrives, over the chats that
+replied:
+
+| | App only (84) | App over fetched data (68) | All (158) |
+|---|---|---|---|
+| 25th percentile | 67 s | 78 s | 69 s |
+| Median | 4 min | 3 min | 3 min |
+| 75th percentile | 10 min | 7 min | 8 min |
+
 ## Final approvals from background passes
 
 - 71 reached a chat: 32 from update passes, 31 from crystallize, 8 from heal.
@@ -225,6 +261,64 @@ minutes, done at a median 26.
 - The agent asked for approval a median of twice per change, and up to seven
   times.
 - The preview caught something that mattered in 7; in 18 it did not.
+
+## Timings on a dev workspace
+
+Measured on an idle dev workspace (gVisor, 4 CPUs, 23 user-built apps) with
+the chat and the worker on Opus 5.5. These are a handful of runs, not a
+distribution.
+
+### Launching a worker
+
+`create_worker.py launch`, three runs each, before and after the
+worker-launch speed work; seconds, median (range).
+
+| Phase | Before | After |
+|---|---|---|
+| Launcher start, clean-tree check and `mngr` start-up | 5.9 (5.9 to 6.0) | 2.8 (2.8 to 3.1) |
+| Create the git worktree | 1.9 (1.8 to 2.0) | 1.6 (1.6 to 1.7) |
+| Link the venvs | 0.5 (0.4 to 0.6) | 0.5 (0.4 to 1.2) |
+| Root `uv sync` | 20.9 (19.9 to 22.5) | 3.6 (3.5 to 3.8) |
+| Rest of provisioning | 24.9 (23.0 to 25.3) | 0.4 (0.3 to 0.7) |
+| Start the agent | 2.6 (2.4 to 2.6) | 2.9 (2.6 to 3.4) |
+| Agent up to task delivered | 9.2 (8.6 to 9.9) | 4.9 (4.9 to 5.1) |
+| **Total** | **65.7 (64.9 to 66.4)** | **17.1 (17.1 to 17.5)** |
+
+With 40 chats working in the same workspace, the same launch took 51 to 102
+seconds before the speed work (six runs).
+
+### A backend-only worker
+
+A worker given four JSON routes and file storage for a small list app, which
+checks them once and reports.
+
+| | Before | After |
+|---|---|---|
+| Worker's first tool call, after the launch returns | -0.1 to +0.5 s | +0.1 to +0.5 s |
+| Launch returns to `done` report | 113 s (80 to 311) | 124 s (77 to 162) |
+| Launch starts to `done` report | 177 s (145 to 377) | 141 s (95 to 179) |
+
+- In an earlier single run, before the speed work, the worker's first edit
+  came 35 seconds after it started and its code was done, with the app's
+  existing tests passing, at about one minute. Its report came at 3 minutes
+  49 seconds: 130 of those seconds were one check of its own, written by
+  hand, that hung. Launch start to report was 4 minutes 50 seconds.
+- The slowest "before" run above lost about 240 seconds the same way. With
+  the private instance, the check took 11 to 25 seconds.
+- Three runs do not separate the worker's own time before and after.
+
+### A lead building the whole app
+
+One run each, the same small list app, after "Looks good, build it" on its
+sketch: backend, page wiring, a check, and the window opened.
+
+| | Real app on screen | Turn ended |
+|---|---|---|
+| Opus 5.5 | about 70 s | 92 s |
+| Haiku 5.5 | 67 s | not recorded |
+
+A fresh Opus chat took 99 seconds from the ask to the sketch on screen, with
+the scaffold committed at 31 seconds.
 
 ## Caveats
 

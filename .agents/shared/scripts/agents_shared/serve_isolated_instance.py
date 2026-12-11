@@ -2176,7 +2176,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=FrameKind.CHANGE,
         help="What the preview frame shows: 'change' (a proposed change to an app, "
         "the default; its confirming button says 'Looks good, apply it') or 'mock' (a UI "
-        "sketch, not a finished app: 'Looks good, build it', and its frame registers "
+        "sketch, not a finished app: 'Looks good', and its frame registers "
         "internal, on no launcher or share surface).",
     )
     up_parser.add_argument(

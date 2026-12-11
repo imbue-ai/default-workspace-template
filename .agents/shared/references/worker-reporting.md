@@ -198,6 +198,14 @@ name is always yours to pick.
    (you keep your copy); the lead's `await` recognises one it has already
    returned by its name, so that is harmless.
 
+### A milestone that is a note
+
+Your guide may name a milestone that carries news for your lead instead of
+something to use: a departure from what you were asked to build, a cost
+estimate you measured. Declare and deliver it as above, commit first, with
+the note alone as its body: no `## Tested` and no `## Still pending`. Your
+lead reads it and merges nothing.
+
 ### A milestone the lead reverted
 
 When the user rejects a milestone the lead merged, the lead reverts it and

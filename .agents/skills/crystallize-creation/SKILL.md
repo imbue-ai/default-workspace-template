@@ -17,8 +17,8 @@ context, launch, answer the worker, merge, go live, and say what changed.
 Standing instructions:
 
 - **Never crystallize without a go-ahead**: a yes to Step 1, the user's
-  explicit invocation, or a handoff from `build-app` or `fetch-process-show`.
-  It covers the finished result too: nobody approves it again.
+  explicit invocation, or a handoff from `build-app`. It covers the finished
+  result too: nobody approves it again.
 - **Never crystallize a turn whose process would not repeat recognizably on a
   re-run.** Model-judgement steps within a stable process do NOT disqualify it.
 - **Never harden inline.** Hardening always runs in the background worker.
@@ -41,7 +41,6 @@ How you got here decides where you start:
 | on your own, after a turn | a **skill** reconstructed from the transcript (the common case) | Step 1 |
 | by the user ("crystallize this", `/crystallize-creation`) | the same | Step 2 |
 | by `build-app`, with `type=app` | an **app** `build-app` already built and the user confirmed live | Step 2 |
-| by `fetch-process-show`, with `type=skill` and a `source_artifacts_dir` of staged scripts and `sample.json` | a **skill** from a fetched data sample | Step 2 |
 
 1. Confirm (skill, standalone only)
 2. Name the creation and open a tracking ticket
@@ -68,8 +67,8 @@ The creation's type drives which **gates** the worker emits (Step 5) and the
 
 **Skip this when the user explicitly invoked crystallize** (typed
 `/crystallize-creation`, said "crystallize this / make a skill out of this" in
-the prior turn) **or when `build-app` or `fetch-process-show` invoked this
-skill**. In those cases go straight to Step 2.
+the prior turn) **or when `build-app` invoked this skill**. In those cases
+go straight to Step 2.
 
 Otherwise read `references/when-to-crystallize.md` if you have not, then
 decide by its guidelines whether the work qualifies. **Default to asking the
@@ -84,8 +83,7 @@ Wait for the reply. If no, stop.
 
 Pick a short kebab-case slug `$NAME` that says what the creation does (e.g.
 `migrate-config`; the naming rule is in `AGENTS.md`).
-If the skill that invoked you handed you a slug (and a `source_artifacts_dir`),
-reuse it. `$CREATIONS`, where a shared reference uses it, is the one creation
+If the skill that invoked you handed you a slug, reuse it. `$CREATIONS`, where a shared reference uses it, is the one creation
 as the task file names it: `skill:$NAME`, `app:<app name>` or
 `service:<package>`. The worker (`crystallize-$NAME`), its branch and the
 runtime dir (`data/.tasks/harden/crystallize-$NAME/`) follow from the name:
@@ -123,8 +121,9 @@ frontmatter fields and the rules for the body. For a crystallize pass:
     scaffold and everything built on it;
   - a service: the parent of the commit that added its
     `system/supervisord.conf.d/<name>.conf`, the same way.
-- `source_artifacts_dir` is optional: the directory of staged input files a
-  skill that invoked you handed over. Step 4's launch copies it to the worker.
+- `source_artifacts_dir` is optional: the directory of staged input files
+  the work left behind (the scripts and `sample.json` of a fetch delivered in
+  chat). Step 4's launch copies it to the worker.
 
 The body *describes* the work and -- for a skill reconstructed from the
 transcript -- anchors the worker's search with verbatim quotes (the user's
@@ -142,8 +141,8 @@ diff_base: $(git rev-parse HEAD)
 operation: crystallize
 creations: skill:$NAME
 FRONTMATTER_EOF
-# If the skill that invoked you staged input files, add this line inside the frontmatter:
-#   source_artifacts_dir: data/.tasks/<calling-skill>/$NAME/
+# If the work left staged input files, add this line inside the frontmatter:
+#   source_artifacts_dir: data/.tasks/<the skill that staged them>/$NAME/
 cat << FRONTMATTER_CLOSE
 ---
 FRONTMATTER_CLOSE
@@ -191,9 +190,11 @@ BODY_EOF
 } > data/.tasks/harden/crystallize-$NAME/task.md
 ```
 
-Set `creations: app:<app name>` and the app's `diff_base` (and adjust the body
-to point at the already-built lib) when invoked by `build-app`. Fill in the
-real `## What was done` and `## Anchors` -- do not leave the placeholders.
+When invoked by `build-app`, set `creations: app:<app name>` and the app's
+`diff_base`, and adjust the body: it points at the already-built lib, says
+whether the app fetches its own data, and lists the requirements that changed
+after its build started (`harden-lead.md`, "The task file"). Fill in the real
+`## What was done` and `## Anchors` -- do not leave the placeholders.
 
 ## Step 4: Launch the worker
 

@@ -27,6 +27,10 @@ Nothing else stops you. There is no "here is the plan, go ahead?": a plan is
 not the user's to approve, and what they have to say about one they say better
 about a result they can see.
 
+A spend estimate can arrive after the first result too: from a worker that is
+building the real thing while the user looks at a sketch. Ask it at once, as
+its own question, and do not save it until they have answered the sketch.
+
 ## Everything else is a stated assumption
 
 For each choice the user has not constrained, take the simplest conventional
