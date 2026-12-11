@@ -239,35 +239,23 @@ class Runner:
     ) -> int | None:
         """Block on the worker's next report and print it, as ``create_worker.py await`` does; None once
         ``is_still_wanted`` says nothing waits on this worker any more."""
-        for _ in range(_AWAIT_SLICES):
-            # A slice's own timeout notice names the slice, not the whole wait, so it is never passed on.
-            said = io.StringIO()
-            with contextlib.redirect_stderr(said):
-                code = create_worker.main(
-                    [
-                        "await",
-                        "--name",
-                        name,
-                        "--task-file",
-                        str(task_file),
-                        "--timeout",
-                        f"{_AWAIT_SLICE_SECONDS}s",
-                        "--report-check-interval",
-                        _REPORT_CHECK_INTERVAL,
-                    ]
-                )
-            if code != create_worker.AWAIT_TIMEOUT_RC:
-                sys.stderr.write(said.getvalue())
-                return code
-            if not is_still_wanted():
-                return None
-        sys.stderr.write(
-            f"app build: no report from {name} in "
-            f"{_AWAIT_SLICES * _AWAIT_SLICE_SECONDS // 60} minutes; the worker may "
-            "still be alive -- diagnose liveness per lead-proxy/liveness.md before "
-            "invoking the failure flow.\n"
+        return await_in_slices(
+            name,
+            lambda: create_worker.main(
+                [
+                    "await",
+                    "--name",
+                    name,
+                    "--task-file",
+                    str(task_file),
+                    "--timeout",
+                    f"{_AWAIT_SLICE_SECONDS}s",
+                    "--report-check-interval",
+                    _REPORT_CHECK_INTERVAL,
+                ]
+            ),
+            is_still_wanted,
         )
-        return create_worker.AWAIT_TIMEOUT_RC
 
     def send_to_worker(self, task_file: Path, message: str) -> int:
         return create_worker.reply(task_file, message, None)
@@ -341,6 +329,31 @@ class Runner:
 
     def clock(self) -> float:
         return time.monotonic()
+
+
+def await_in_slices(
+    name: str, await_slice: Callable[[], int], is_still_wanted: Callable[[], bool]
+) -> int | None:
+    """Wait for the worker ``name``'s next report in slices of ``await_slice`` (one ``create_worker.py await``
+    with a slice's timeout), so that between them the wait finds out nothing waits on the worker any more and
+    returns None. The exit code and output of the slice that ended otherwise, or a timeout for the whole wait."""
+    for _ in range(_AWAIT_SLICES):
+        # A slice's own timeout notice names the slice, not the whole wait, so it is never passed on.
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            code = await_slice()
+        if code != create_worker.AWAIT_TIMEOUT_RC:
+            sys.stderr.write(said.getvalue())
+            return code
+        if not is_still_wanted():
+            return None
+    sys.stderr.write(
+        f"app build: no report from {name} in "
+        f"{_AWAIT_SLICES * _AWAIT_SLICE_SECONDS // 60} minutes; the worker may "
+        "still be alive -- diagnose liveness per lead-proxy/liveness.md before "
+        "invoking the failure flow.\n"
+    )
+    return create_worker.AWAIT_TIMEOUT_RC
 
 
 def package_of(app_name: str) -> str:

@@ -15,11 +15,13 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from launch_task_skill import create_worker
 
 from build_app_skill import app_build, build_record
 
@@ -806,6 +808,43 @@ def test_a_wait_whose_worker_was_replaced_ends_at_once_with_nothing_to_act_on(
 
     assert "There is nothing to act on." in capsys.readouterr().out
     assert (_record(repo).generation, _is_finished(repo)) == (2, False)
+
+
+def _scripted_slices(outcomes: list[tuple[int, str]]) -> Callable[[], int]:
+    """One ``create_worker.py await`` slice per call, each ending with the next exit code and printing its text."""
+    remaining = list(outcomes)
+
+    def run_slice() -> int:
+        code, said = remaining.pop(0)
+        sys.stderr.write(said)
+        return code
+
+    return run_slice
+
+
+def test_the_wait_for_a_report_passes_on_only_what_ended_it(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The wait is made of short slices so that it can end for a replaced worker; what the lead reads is still
+    one wait, never a slice's own timeout."""
+    sliced_out = (create_worker.AWAIT_TIMEOUT_RC, "timed out after 30s\n")
+
+    code = app_build.await_in_slices(
+        _WORKER, _scripted_slices([sliced_out, (0, "archived\n")]), lambda: True
+    )
+    assert (code, capsys.readouterr().err) == (0, "archived\n")
+
+    code = app_build.await_in_slices(
+        _WORKER, _scripted_slices([sliced_out]), lambda: False
+    )
+    assert (code, capsys.readouterr().err) == (None, "")
+
+    code = app_build.await_in_slices(
+        _WORKER, _scripted_slices([sliced_out] * app_build._AWAIT_SLICES), lambda: True
+    )
+    said = capsys.readouterr().err
+    assert code == create_worker.AWAIT_TIMEOUT_RC
+    assert _WORKER in said and "30s" not in said and said.count("\n") == 1
 
 
 def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_window(
