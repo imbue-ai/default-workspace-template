@@ -47,6 +47,7 @@ from workspace_update_control.installed_version import read_installed_ref
 from workspace_update_control.protocol import DISPATCHER_CRON_NAME
 from workspace_update_control.protocol import OUTCOME_STARTING
 from workspace_update_control.protocol import SCHEDULE_FILE_PATH
+from workspace_update_control.protocol import SKIP_UPDATE_IN_FLIGHT
 from workspace_update_control.settings import read_update_settings
 from workspace_update_control.state import UpdateActivity
 from workspace_update_control.state import UpdateState
@@ -194,13 +195,20 @@ def _start_problem(update: UpdateState) -> Finding | None:
 
 
 @pure
+def _held_back_reason(schedule: Mapping[str, object]) -> str:
+    """Why the dispatcher is holding the armed update back in its open window; '' when it is not. Another update
+    in flight is not a hold-back: that run's end lets the next tick start or retire the schedule."""
+    pending = schedule.get("pending_skip_reason")
+    return pending if isinstance(pending, str) and pending != SKIP_UPDATE_IN_FLIGHT else ""
+
+
+@pure
 def _schedule_problem(update: UpdateState, schedule: Mapping[str, object] | None) -> Finding | None:
     """The armed update the dispatcher is holding back in its window, or that did not start in its last one."""
     if schedule is None or update.activity in _UNDER_WAY_ACTIVITIES:
         return None
-    pending = schedule.get("pending_skip_reason")
-    last = schedule.get("last_skip_reason")
-    reason = pending if isinstance(pending, str) and pending else last
+    pending = _held_back_reason(schedule)
+    reason = pending or schedule.get("last_skip_reason")
     if not isinstance(reason, str) or not reason:
         return None
     version = _version_text(update.schedule.target_ref if update.schedule is not None else "")
@@ -232,7 +240,7 @@ def _is_due(
     if schedule is None:
         return update.will_self_arm and is_inside_quiet_hours
     window = schedule_window(schedule)
-    if window is None or current_window(now, *window) is None or schedule.get("pending_skip_reason"):
+    if window is None or current_window(now, *window) is None or _held_back_reason(schedule):
         return False
     action = decide_schedule_action(schedule, update.run_record, now, lambda: False)
     return action in (ScheduleAction.DISPATCH, ScheduleAction.WAIT)

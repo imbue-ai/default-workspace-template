@@ -86,6 +86,11 @@ def test_an_armed_update_is_waited_for_only_while_its_window_is_open_and_untried
     assert held.standing is UpdateStanding.NONE
     assert _problems(held) == [("update:schedule", "LEASE_HELD")]
 
+    # Another update ran in the window and has just ended: the dispatcher's next minute starts the armed one.
+    staged_update.write_state("schedule.json", _schedule_with_window_open(now, pending_skip_reason="UPDATE_IN_FLIGHT"))
+    after_another = _read(staged_update, now)
+    assert (after_another.standing, after_another.problems) == (UpdateStanding.DUE, ())
+
 
 def test_a_running_update_is_waited_on_and_one_waiting_on_the_user_holds_passes_and_is_reported(
     staged_update: StagedUpdateWorkspace,
