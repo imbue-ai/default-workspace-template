@@ -707,7 +707,13 @@ def side(
     merges = [(live_head, "the live checkout")]
     branch = worker_branch(app_name, record.generation)
     if with_worker or _has_reported_done(app_name, repo_root, record):
-        merges.append((branch, "the worker's build"))
+        if _branch_exists(runner, branch, repo_root):
+            merges.append((branch, "the worker's build"))
+        else:
+            # A worker whose launch failed left no branch.
+            sys.stderr.write(
+                f"app build: {branch} does not exist, so there is no worker's build to join.\n"
+            )
     for commit, what in merges:
         code = int(
             runner.run(
@@ -739,7 +745,10 @@ def mark_side_checked(app_name: str, repo_root: Path, *, runner: Runner) -> int:
             f"{side_checkout_path(app_name)} has changes that are not committed; "
             "commit them, check the app again, then record the check."
         )
-    if not _is_merged(runner, worker_branch(app_name, record.generation), checkout):
+    branch = worker_branch(app_name, record.generation)
+    if _branch_exists(runner, branch, repo_root) and not _is_merged(
+        runner, branch, checkout
+    ):
         return _refuse(
             "the worker's build is not in the side checkout yet; run `side` once the "
             "worker reports done (or `side --with-worker` to finish its build yourself)."

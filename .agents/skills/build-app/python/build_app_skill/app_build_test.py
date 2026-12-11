@@ -560,6 +560,27 @@ def test_a_side_checkout_cannot_be_recorded_as_checked_before_the_workers_build_
     assert _record(repo).checked_commit is None
 
 
+def test_a_build_whose_worker_never_launched_can_be_finished_by_the_lead_and_go_real(
+    repo: Path, tmp_path: Path
+) -> None:
+    """A failed launch leaves no worker branch; the lead's own build must still reach the user."""
+    runner = _BuildRunner(repo, codes={(_CREATE_WORKER, "launch"): 1})
+    _started(repo, runner)
+    assert app_build.wait(_APP, repo, runner=runner) == 1
+
+    assert app_build.side(_APP, repo, with_worker=True, runner=runner) == 0
+    side = repo / app_build.side_checkout_path(_APP)
+    (side / "system" / "apps" / "inbox_status" / "api.py").write_text("ROUTES = 1\n")
+    _git(side, "add", "-A")
+    _git(side, "commit", "-q", "-m", "the lead builds the routes")
+    assert app_build.mark_side_checked(_APP, repo, runner=runner) == 0
+
+    assert app_build.go_real(_APP, repo, runner=runner) == 0
+    assert (repo / "system" / "apps" / "inbox_status" / "api.py").is_file()
+    assert runner.commands(_CREATE_WORKER, "destroy") == []
+    assert app_build.read_record(_APP, repo) is None
+
+
 def test_go_real_applies_the_checked_app_swaps_the_window_and_leaves_no_build_behind(
     repo: Path, tmp_path: Path
 ) -> None:

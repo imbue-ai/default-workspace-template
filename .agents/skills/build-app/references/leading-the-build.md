@@ -202,7 +202,9 @@ yourself and do not ask the user:
 The wait's first message is then the launcher's refusal, not a report, and
 says why. Fix what it names (an uncommitted change in the checkout is
 committed, never stashed), then run `APP_BUILD relaunch --app <name>`, which
-launches a worker for the same contract and arms the wait.
+launches a worker for the same contract and arms the wait. If that launch
+fails too, finish the build yourself as "A worker that is stuck or dead" says,
+from its step 2.
 
 ## A dropped idea
 
