@@ -339,6 +339,7 @@ def wait_out_update(
     due_since: datetime | None = None
     reading = read()
     standing: UpdateStanding | None = None
+    is_waited = False
     while reading.standing in _WAITED_OUT:
         now = clock.now()
         due_since = (due_since or now) if reading.standing is UpdateStanding.DUE else None
@@ -352,9 +353,10 @@ def wait_out_update(
                 standing.value.lower().replace("_", " "),
             )
         clock.pause(UPDATE_POLL_SECONDS)
+        is_waited = True
         reading = read()
     waited = clock.now() - started_at
-    harden_until = quiet_hours_close + waited if quiet_hours_close is not None and waited > timedelta(0) else None
+    harden_until = quiet_hours_close + waited if quiet_hours_close is not None and is_waited else None
     return finish_wait(reading, waited, harden_until)
 
 

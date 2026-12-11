@@ -179,7 +179,14 @@ def test_the_check_waits_for_the_update_to_start_and_finish_and_gets_that_time_b
 
 def test_a_check_that_did_not_wait_or_began_outside_quiet_hours_keeps_quiet_hours_as_they_are() -> None:
     close = datetime(2026, 12, 10, 5, 0, tzinfo=timezone.utc)
-    assert wait_out_update(lambda: next(_readings(UpdateStanding.NONE)), _clock(), close).harden_until is None
+    clock = _clock()
+    nothing = _readings(UpdateStanding.NONE)
+
+    def read_taking_a_second() -> UpdateReading:
+        clock.advance(timedelta(seconds=1))
+        return next(nothing)
+
+    assert wait_out_update(read_taking_a_second, clock, close).harden_until is None
     readings = _readings(UpdateStanding.UNDER_WAY, UpdateStanding.NONE)
     assert wait_out_update(lambda: next(readings), _clock(), None).harden_until is None
 
