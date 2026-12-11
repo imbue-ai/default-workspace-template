@@ -60,7 +60,7 @@ class TurnStanding(UpperCaseStrEnum):
     IN_TURN = auto()
     # Between turns, a chat only waiting on its own worker included.
     NOT_IN_TURN = auto()
-    # Nobody could list the agents, or its state could not be observed.
+    # Nobody could list the agents, mngr's incomplete listing left it out, or its state could not be observed.
     UNKNOWN = auto()
 
 
