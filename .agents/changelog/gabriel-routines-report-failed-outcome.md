@@ -1,0 +1,1 @@
+`manage-routines` says how a routine reports that its work failed: a skill has its agent run `routines report-failure "<why>"` before its last message, and a command that carries on past a failure runs it before exiting 0, so the run is recorded as failed rather than as a success that changed nothing.

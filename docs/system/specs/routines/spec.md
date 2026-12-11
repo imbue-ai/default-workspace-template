@@ -263,6 +263,8 @@ The chat app creates the chat, replaces its agent at each run, and raises its wi
    A chat app that cannot be reached for more than two minutes fails the run.
    Past `timeout`, interrupt the chat (`POST .../interrupt`) and end the run `timed_out`.
 4. **Summarize.** The run's summary is the first line of that last agent message, cut at 200 characters.
+   An agent whose work failed reports it before that message with `routines report-failure "<why>"`, which finds the routine whose chat it is in (`MINDS_CHAT_ID` against each routine's state) and leaves `failure-report.json` in that routine's state directory.
+   The wake clears any such report before it starts the turn, and one there once the agent has answered ends the run `failed`, with the report's line as the summary.
 
 **The chat to take up.** A routine that ran before recurring chats has a chat already, and its first call takes that chat up under the key rather than leaving it behind.
 Each call offers the chat the routine's state names, when the chat app lists it, else the chat of an agent that still carries the routine (`mngr list --include 'labels.routine == "<id>" || labels.automation == "<id>"'`, the second being the retired runner's label), else nothing.
@@ -277,7 +279,8 @@ The chat shows in the chat list like any chat, under its title, and the run page
 A command may write `$ROUTINES_RUN_DIR/result.json` before it exits: `{"summary": "<one line>", "links": [{"label": "...", "url": "..."}]}`.
 The summary is the line the row and the history show for the run ("Nothing new", "3 messages summarized"); without it the row shows the outcome alone.
 Links are shown on the run page.
-A skill run has no result file; its summary is the agent's last message (6.4), which is what the agent would have written anyway.
+A command whose work failed although it exits 0 (it carried on past the failure) adds `"outcome": "FAILED"`, which `routines report-failure "<why>"` merges in with the summary; the run is then `failed`. No other outcome is read after an exit of 0, and none turns a non-zero exit into a success.
+A skill run has no result file; its summary is the agent's last message (6.4), which is what the agent would have written anyway, and its failure report is the one 6.4 describes.
 
 ## 7. State and run records
 

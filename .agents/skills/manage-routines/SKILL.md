@@ -151,7 +151,11 @@ with the earlier runs readable above it, and a conversation the user starts in
 the chat ends when the next run starts. The run ends
 when the agent's turn ends, and the first line of the agent's last message is
 the run's summary in the list, so end the skill with one plain sentence saying
-what was done. An agent that asks the user a question marks the run "Needs
+what was done. When the work could not be done (a sign-in expired, a source
+was unreachable, nothing could be fetched), the skill has the agent run
+`uv run --no-sync routines report-failure "<one line why>"` before its last
+message: the run is then recorded as failed with that line, rather than as a
+success. An agent that asks the user a question marks the run "Needs
 you" and tells the user through the Imbue Studio feed; past the timeout the
 turn is interrupted.
 
@@ -206,7 +210,11 @@ the run ledger is `data/.state/routines/events/runs/events.jsonl`. After
 Imbue Studio feed, and once more when the routine works again.
 
 A command may write `$ROUTINES_RUN_DIR/result.json` with a one-line
-`summary` (shown in the list) and `links` for the run page.
+`summary` (shown in the list) and `links` for the run page. A command whose
+work failed exits non-zero; one that carries on past the failure (it keeps its
+last good copy, say) runs `uv run --no-sync routines report-failure "<one line
+why>"` before it exits 0, so the run is recorded as failed and not as a
+success that changed nothing.
 
 `$ROUTINES_TRIGGER` says what started a command's run: `scheduled` or
 `manual` (Run now in the app, or `routines run`), so a job can behave

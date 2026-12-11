@@ -37,6 +37,10 @@ class RoutineNotFoundError(RoutinesError, KeyError):
         return f"There is no routine called {self.routine_id!r}."
 
 
+class NoRunToReportOnError(RoutinesError, RuntimeError):
+    """A failure reported from outside any routine run and any routine's chat."""
+
+
 class RoutineExistsError(RoutinesError, ValueError):
     """A definition by that id already exists."""
 

@@ -51,9 +51,9 @@ from routines.primitives import RunTrigger
 from routines.registry import app_display_names
 from routines.registry import registry_path_of
 from routines.repository import GitRepository
+from routines.run_results import read_result
 from routines.runner import Runner
 from routines.runner import is_run_process_alive
-from routines.runner import read_result
 from routines.runner import spawn_run_process
 from routines.schedule import apply_schedule
 from routines.schedule import effective_routine
