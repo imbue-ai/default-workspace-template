@@ -6,13 +6,19 @@ app's pages in a pale yellow frame that runs on into its title bar, with a
 dashed outline where the app's icon will be, and the user's two answers as
 buttons under the pages.
 The frame carries no other text: what is made up or not built yet is said in
-the chat. "Looks good, build it" sends that message to the chat that put the
-sketch up; "Request changes" brings that chat forward. A control marked
+the chat. "Looks good" sends that message to the chat that put the sketch up;
+"Request changes" brings that chat forward. A control marked
 `data-not-built` in the sketch is labelled "Not built yet" on hover, and a
 click on it is answered with a callout saying so. While
 the frame is up, neither the frame nor the bare app is on the launcher, the
 desktop or any share surface, and `uv run --no-sync workspace-layout list`
 lists neither; `status` (below) says whether a frame is up.
+
+## Contents
+
+- The commands
+- What the window shows
+- A hand-built page
 
 ## The commands
 
@@ -25,14 +31,17 @@ it ends with `up` or `refresh`, which put the frame back.
 `MOCK_FRAME` stands for
 `uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py`.
 Chain `up` and `refresh` after the restart with `&&`, in the same tool call;
-`rebuilding` and `down` stand alone. The `build-app` skill makes the first framing.
+the others stand alone. The `build-app` skill makes the first framing, and
+says when the real app goes live.
 
 | When | Command |
 |---|---|
 | Feedback arrived, before you change the sketch | `MOCK_FRAME rebuilding --app <name>` |
 | The next round is ready, or the frame has no window open | `MOCK_FRAME up --app <name> --open` |
 | The app restarted, its window open | `MOCK_FRAME refresh --app <name>` |
-| The real build starts | `MOCK_FRAME down --app <name>` |
+| The user accepted the sketch, and the real app is not on screen yet | `MOCK_FRAME finalizing --app <name>` |
+| The real app is ready but waits for the user's word | `MOCK_FRAME ready-to-switch --app <name>` |
+| The real app is going live | `MOCK_FRAME down --app <name>` |
 
 - `rebuilding` keeps the frame's window up but puts a loading animation in
   the sketch's place and "Rebuilding based on your feedback" in
@@ -40,18 +49,39 @@ Chain `up` and `refresh` after the restart with `&&`, in the same tool call;
   change. Never close the window between rounds. If your chat goes idle before
   the next `up` (you ended the turn, or were stopped), the window says the
   rebuild stopped, so show every round you start in the same turn.
-- `up` ends the rebuild: an open window loads the round in place and is raised,
-  and a window the user closed is opened again. Without `--path` it keeps the
-  current page. The buttons answer to the chat that first put the frame up,
-  however often it is put up again, until `down`.
-- `refresh` re-frames the app as it was and reloads the frame's window; during a
-  rebuild it leaves the rebuild showing. With no frame up, it reloads the app's
-  own windows.
+- `up` puts the sketch and its two buttons back, ending a rebuild, a
+  finalizing or a wait for the switch: an open window loads the round in place
+  and is raised, and a window the user closed is opened again. Without
+  `--path` it keeps the current page. The buttons answer to the chat that
+  first put the frame up, however often it is put up again, until `down`.
+- `refresh` re-frames the app as it was and reloads the frame's window; during
+  a rebuild or a finalizing it leaves that showing. With no frame up, it
+  reloads the app's own windows.
+- `finalizing` puts a loading animation in the sketch's place and
+  "Finalizing your app" in place of its buttons. It lasts while your chat, or
+  the worker building the app behind the sketch, is busy; once neither is,
+  the window says the work stopped.
+- `ready-to-switch` keeps the sketch on screen and puts "Ready when you are"
+  and a "Use the real app" button in place of its buttons. The button sends
+  that message to the chat that put the sketch up.
 - `status` prints `framed` while a frame is up and `not framed` otherwise: how
   to tell an app still framed as a mock from an ordinary one.
 - `down` closes the frame's window, removes the frame, and puts the app back in
   the launcher as an ordinary app. The app is opened again only once it is
-  real, with `verify_app.py ... --open` (`build-app` step 6).
+  real.
+
+## What the window shows
+
+The window never closes between rounds, or between the user's yes and the
+real app opening.
+
+| State | What the window shows |
+|---|---|
+| Ready | The sketch, with "Looks good" and "Request changes" |
+| Rebuilding | A loading animation, and "Rebuilding based on your feedback" |
+| Finalizing | A loading animation, and "Finalizing your app" |
+| Real app ready, held | The sketch, with "Ready when you are" and a button "Use the real app" |
+| Stopped | That the rebuild or the finalizing stopped, with a button back to the chat |
 
 ## A hand-built page
 

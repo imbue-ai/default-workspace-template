@@ -4,6 +4,7 @@
 
 - How a milestone reaches you
 - Milestone reports: provisional merge
+- A milestone that is a note
 - Rolling back a provisional merge
 
 ## How a milestone reaches you
@@ -73,6 +74,14 @@ under its own name -- the `await` that printed it archived it, as with every
 report -- and the sha stays in that name, so a deferred milestone can be merged
 later from the archive. Re-arm the poll; the worker's gates and terminal status
 are still coming.
+
+## A milestone that is a note
+
+Your skill may name milestones that are notes: a worker's departure from what
+it was asked to build, a cost estimate it measured. Such a report pins a
+commit like any other, but nothing in it is for merging. Read it, act on it
+as your skill says, and re-arm the poll. It is the worker's news to you: write
+the user nothing for it unless your skill says to.
 
 ## Rolling back a provisional merge
 
