@@ -770,6 +770,7 @@ installed) in [\`${MANIFEST_TOML}\`](${MANIFEST_TOML}).
 README_EOF
 
 # 8.5 give the adopting workspace its own empty version history
+# import-path: no-venv -- the worktree reset removes its venv; use the staged stdlib-only update_self_skill for older bases.
 PYTHONPATH="$SCAN_TOOLS_DIR/python" python3 -B \
     "$SCAN_TOOLS_DIR/python/$TOOL_PACKAGE/snapshot_ledger.py" . "$(git write-tree)"
 git add -f -- docs/VERSION_HISTORY.md

@@ -67,6 +67,11 @@ Never re-create the repo to retry a push. The script names the likely cause:
   run the push again with it.
 - `--parent ... is not a commit`: the value was empty or wrong (an unset
   `$BASE_REF`, a mistyped sha). Re-resolve it and run the push again.
+- `docs/VERSION_HISTORY.md must hold the empty starter`: regenerate the starter
+  from the assembly commit with
+  `uv run --no-sync --project /home/user/workspace "$PTM/snapshot_ledger.py" "$WT" HEAD`.
+  Stage only `docs/VERSION_HISTORY.md` with `git -C "$WT" add -f -- docs/VERSION_HISTORY.md`,
+  commit it in the assembly worktree, and retry the push to the existing repo.
 - the published `main` moved (non-fast-forward): someone else pushed there. Stop
   and tell the user; never force.
 - `github-git-write` missing: request it again.

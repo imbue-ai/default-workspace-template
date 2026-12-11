@@ -355,7 +355,8 @@ the bundle is pushed to the worker. The task body directs the worker to:
    `FINISH_REPORT_PATH`) per `.agents/shared/references/worker-reporting.md`,
    from the exact task-file path `data/.tasks/launch-task/<slug>/task.md` --
    before any reset that could remove the task file, and set
-   `PT="${LEAD_WORK_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}/.agents/skills/publish-template/scripts"`
+   `LEAD_ROOT="${LEAD_WORK_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}"`
+   and `PT="$LEAD_ROOT/.agents/skills/publish-template/scripts"`
    -- the publishing workspace's copy of the shared tools, used in every step
    below. Note these values: every command runs in a fresh shell and the reset
    removes the task file, so set the ones a command uses at its start. Deliver
@@ -418,7 +419,7 @@ the bundle is pushed to the worker. The task body directs the worker to:
    restores the file on tips published without a starter:
    ```bash
    git add -A
-   uv run --no-sync --project /home/user/workspace "$PT/../python/publish_template_skill/snapshot_ledger.py" . "$(git write-tree)"
+   uv run --no-sync --project "$LEAD_ROOT" "$PT/../python/publish_template_skill/snapshot_ledger.py" . "$(git write-tree)"
    git add -f -- docs/VERSION_HISTORY.md
    ```
 

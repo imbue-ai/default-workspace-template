@@ -162,17 +162,18 @@ def main(argv: list[str] | None = None) -> int:
         if gate_status != 0:
             raise PushSnapshotError("the pre-push gate failed (see above)")
         snapshot = mint_snapshot(worktree, args.parent, args.message)
-        starter_blob = (
-            subprocess.check_output(
+        try:
+            starter_blob = subprocess.check_output(
                 ["git", "hash-object", "--stdin"],
                 input=starter_bytes(worktree, snapshot),
                 cwd=worktree,
             )
-            .decode()
-            .strip()
-        )
+        except (subprocess.CalledProcessError, SyntaxError, ValueError) as exc:
+            raise PushSnapshotError(
+                f"could not verify the snapshot's empty version history: {exc}"
+            ) from exc
         if _git(worktree, "ls-tree", snapshot, "--", str(LEDGER_PATH)) != (
-            f"100644 blob {starter_blob}\t{LEDGER_PATH}"
+            f"100644 blob {starter_blob.decode().strip()}\t{LEDGER_PATH}"
         ):
             raise PushSnapshotError(
                 f"{LEDGER_PATH} must hold the empty starter in the snapshot"
