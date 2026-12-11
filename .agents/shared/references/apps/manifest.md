@@ -211,8 +211,13 @@ do with them. Each key is optional and stands on its own:
   until the content changes. `workspace-layout place --frame` still moves such
   a window, but it is drawn at its page's height, the frame's bottom edge kept,
   unless the user has resized it.
+- `opens_at = "bottom_left"` (default `"cascade"`), `open_width` and
+  `open_height` (whole CSS pixels, default the cascade's size): where and at
+  what size a window of the app first opens for a client that has not placed
+  it. `bottom_left` is the backdrop's bottom-left corner, a small inset from
+  its edges; each key stands on its own, and a size is held to the backdrop's.
 
-The three together suit a compact companion that sits beside the user's work (a
+Together they suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
 leave the table out for an app the user works in. Nothing removes the title
 bar: it is how the user moves and closes a window and sees which app it is.

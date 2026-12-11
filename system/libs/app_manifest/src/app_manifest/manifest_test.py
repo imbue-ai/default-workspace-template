@@ -17,6 +17,7 @@ from app_manifest.manifest import RESERVED_LAUNCH_PARAM_NAMES
 from app_manifest.manifest import ShortcutMode
 from app_manifest.manifest import ThemingMode
 from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import load_manifest
 from app_manifest.manifest import manifest_icon_path
@@ -65,7 +66,14 @@ def _full_manifest_data() -> dict[str, object]:
             "scope": "independent",
             "default_mode": "floating",
         },
-        "window": {"title_bar": "compact", "can_maximize": False, "fits_content_height": True},
+        "window": {
+            "title_bar": "compact",
+            "can_maximize": False,
+            "fits_content_height": True,
+            "opens_at": "bottom_left",
+            "open_width": 260,
+            "open_height": 220,
+        },
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
         "cloud_connections_path": "/api/cloud-connections",
@@ -102,7 +110,12 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
     assert manifest.window == WindowSettings(
-        title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True
+        title_bar=TitleBarStyle.COMPACT,
+        can_maximize=False,
+        fits_content_height=True,
+        opens_at=WindowOpensAt.BOTTOM_LEFT,
+        open_width=260,
+        open_height=220,
     )
 
 
@@ -115,6 +128,7 @@ def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -
         True,
         False,
     )
+    assert (standard.opens_at, standard.open_width, standard.open_height) == (WindowOpensAt.CASCADE, None, None)
     assert AppManifest.model_validate({**bare, "window": {}}).window == standard
 
 
@@ -126,6 +140,9 @@ def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -
         pytest.param(
             {"fits_content_height": True}, WindowSettings(fits_content_height=True), id="fits-content-height"
         ),
+        pytest.param({"opens_at": "bottom_left"}, WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT), id="opens-at"),
+        pytest.param({"open_width": 260}, WindowSettings(open_width=260), id="open-width"),
+        pytest.param({"open_height": 220}, WindowSettings(open_height=220), id="open-height"),
     ],
 )
 def test_each_window_setting_is_declared_on_its_own(window: dict[str, object], expected: WindowSettings) -> None:
@@ -137,6 +154,9 @@ def test_each_window_setting_is_declared_on_its_own(window: dict[str, object], e
 _NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
 _MAXIMIZE_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
 _FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid boolean"
+_NOT_A_CORNER = r"window\.opens_at\n +Input should be 'cascade' or 'bottom_left'"
+_WIDTH_NOT_AN_INTEGER = r"window\.open_width\n +Input should be a valid integer"
+_HEIGHT_NOT_AN_INTEGER = r"window\.open_height\n +Input should be a valid integer"
 
 
 @pytest.mark.parametrize(
@@ -150,6 +170,13 @@ _FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid bo
         ({"can_maximize": 0.5}, _MAXIMIZE_NOT_A_BOOLEAN),
         ({"fits_content_height": "sometimes"}, _FIT_NOT_A_BOOLEAN),
         ({"fits_content_height": 2}, _FIT_NOT_A_BOOLEAN),
+        ({"opens_at": "bottom-left"}, _NOT_A_CORNER),
+        ({"opens_at": "top_right"}, _NOT_A_CORNER),
+        ({"open_width": True}, _WIDTH_NOT_AN_INTEGER),
+        ({"open_width": 2.5}, _WIDTH_NOT_AN_INTEGER),
+        ({"open_height": "220"}, _HEIGHT_NOT_AN_INTEGER),
+        ({"open_width": 0}, r"window\.open_width\n +Input should be greater than or equal to 1"),
+        ({"open_height": -220}, r"window\.open_height\n +Input should be greater than or equal to 1"),
         ({"shape": "round"}, r"window\.shape\n +Extra inputs are not permitted"),
         ("compact", r"window\n +Input should be a valid dictionary"),
     ],
@@ -163,11 +190,17 @@ def test_a_manifest_file_with_a_window_table_loads_in_the_strict_mode(tmp_path: 
     manifest_path = _write_manifest_beside_its_icon(
         tmp_path,
         'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n[window]\ntitle_bar = "compact"\n'
-        "can_maximize = false\nfits_content_height = true\n",
+        'can_maximize = false\nfits_content_height = true\nopens_at = "bottom_left"\nopen_width = 260\n'
+        "open_height = 220\n",
     )
 
     assert load_manifest(manifest_path, mode=ManifestReadMode.STRICT).window == WindowSettings(
-        title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True
+        title_bar=TitleBarStyle.COMPACT,
+        can_maximize=False,
+        fits_content_height=True,
+        opens_at=WindowOpensAt.BOTTOM_LEFT,
+        open_width=260,
+        open_height=220,
     )
 
 

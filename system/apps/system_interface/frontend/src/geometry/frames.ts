@@ -4,7 +4,7 @@
  * ``docs/system/blueprint/desktop-interface/geometry_vectors.json``. Nothing here reads the DOM.
  */
 
-import type { Frame, WindowState } from "../model/records";
+import type { Frame, WindowSettings, WindowState } from "../model/records";
 
 // The cascade rule (fixed, in fractions): window ``n`` of a client's desktop steps from the origin, cycling.
 export const CASCADE_ORIGIN_X = 0.05;
@@ -14,6 +14,10 @@ export const CASCADE_STEP_Y = 0.04;
 export const CASCADE_WIDTH = 0.6;
 export const CASCADE_HEIGHT = 0.7;
 export const CASCADE_CYCLE = 6;
+
+/** How far in from the backdrop's edges, in pixels, a window whose app declares a corner to open in
+ *  (``opens_at``) first shows. */
+export const OPEN_CORNER_INSET_PX = 16;
 
 export const SNAPPED_LEFT_FRAME: Frame = Object.freeze({ x: 0, y: 0, width: 0.5, height: 1 });
 export const SNAPPED_RIGHT_FRAME: Frame = Object.freeze({ x: 0.5, y: 0, width: 0.5, height: 1 });
@@ -94,6 +98,32 @@ export function cascadeFrame(placedCount: number): Frame {
     CASCADE_WIDTH,
     CASCADE_HEIGHT,
   );
+}
+
+export function isOpenFrameDeclared(settings: WindowSettings): boolean {
+  return settings.opens_at !== "cascade" || settings.open_width !== null || settings.open_height !== null;
+}
+
+/** Where a window of an app with ``settings`` first shows on a client's backdrop, ``placedCount`` windows already
+ *  placed there: the cascade frame, at the width and height the app declares in pixels (each at most the
+ *  backdrop's), and in the corner it declares, ``OPEN_CORNER_INSET_PX`` in from the backdrop's edges. The cascade
+ *  frame itself while the backdrop's size is unknown (null), since a size in pixels means nothing without it. */
+export function openFrame(settings: WindowSettings, backdrop: PixelSize | null, placedCount: number): Frame {
+  const cascade = cascadeFrame(placedCount);
+  if (backdrop === null || !isOpenFrameDeclared(settings)) return cascade;
+  const width = settings.open_width === null ? cascade.width : Math.min(settings.open_width / backdrop.width, 1);
+  const height = settings.open_height === null ? cascade.height : Math.min(settings.open_height / backdrop.height, 1);
+  switch (settings.opens_at) {
+    case "cascade":
+      return clampFrameIntoUnitSquare(cascade.x, cascade.y, width, height);
+    case "bottom_left":
+      return clampFrameIntoUnitSquare(
+        OPEN_CORNER_INSET_PX / backdrop.width,
+        1 - height - OPEN_CORNER_INSET_PX / backdrop.height,
+        width,
+        height,
+      );
+  }
 }
 
 /** The frame of the backdrop a snap zone stands for. */

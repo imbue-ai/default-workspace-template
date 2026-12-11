@@ -152,6 +152,7 @@ import {
   reduceDesktopState,
   shownHistoryEntry,
   windowSettingsOf,
+  withDeclaredWindowsPlacedIn,
   withShownRecorded,
 } from "../reducers/desktopState";
 import type {
@@ -1058,10 +1059,27 @@ export class DesktopStore {
     const isLayoutChanged = next.layoutVersion !== this.state.layoutVersion;
     const isDesktopsChanged = next.desktops !== this.state.desktops;
     this.state = next;
+    this.placeDeclaredWindows();
     if (isDesktopsChanged) this.forgetClosedWindowHeights();
     if (isLayoutChanged && isLayoutDirty(next)) this.scheduleSave();
     this.notifyListeners();
     this.followShownWindow();
+  }
+
+  /** Place each window of the active desktop this client has never placed whose app declares where its windows
+   *  first show, as the shell's read of the layout does, so a restore from the taskbar lands it there. Only where
+   *  this window arranges its own desktop on a measured backdrop. */
+  private placeDeclaredWindows(): void {
+    const backdrop = this.knownBackdrop();
+    if (backdrop === null || this.isPhoneLayout() || this.soloWindowId !== null || this.viewedDesktop() !== null) {
+      return;
+    }
+    this.state = withDeclaredWindowsPlacedIn(this.state, backdrop);
+  }
+
+  /** The backdrop's size once it is measured, else null. */
+  private knownBackdrop(): PixelSize | null {
+    return this.backdrop.width > 0 && this.backdrop.height > 0 ? this.backdrop : null;
   }
 
   /** Whether this shell draws the phone layout: the phone mode, and not a solo shell (which shows its one window
@@ -1268,6 +1286,7 @@ export class DesktopStore {
     if (size.width === this.backdrop.width && size.height === this.backdrop.height) return;
     this.backdrop = size;
     this.scheduleViewportReport();
+    this.placeDeclaredWindows();
     this.notifyListeners();
   }
 
@@ -1281,7 +1300,7 @@ export class DesktopStore {
       this.viewportReportTimer = null;
     }
     if (!this.isArrivalSettled || this.isPhoneLayout() || this.soloWindowId !== null) return;
-    if (this.backdrop.width <= 0 || this.backdrop.height <= 0) return;
+    if (this.knownBackdrop() === null) return;
     if (this.lastReportedViewport === null) {
       this.reportViewport();
       return;
@@ -3012,7 +3031,14 @@ export class DesktopStore {
 
   /** A window the shell opened or answered for this client, applied at once; the phone shows it. */
   private takeOpened(desktopId: string, window: WindowRecord, isNew: boolean, isMinimized: boolean): void {
-    this.dispatch({ type: "window_opened_here", desktopId, window, isNew, isMinimized });
+    this.dispatch({
+      type: "window_opened_here",
+      desktopId,
+      window,
+      isNew,
+      isMinimized,
+      backdrop: this.knownBackdrop(),
+    });
     void this.refetchLayout();
     if (this.isPhoneLayout()) this.showOnPhone({ kind: "window", windowId: window.id });
   }

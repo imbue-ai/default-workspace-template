@@ -261,12 +261,15 @@ _MANIFEST_OWNED_KEYS = (
 # The optional keys of a manifest's ``[pin]`` table, each a string when present; ``path`` is
 # required. The row carries only what the manifest wrote, and the reader fills the defaults.
 _PIN_OPTIONAL_STRING_KEYS = ("style", "scope", "default_mode")
-# The keys of a manifest's ``[window]`` table, each optional, with the type each must have and its name in an error.
+# The keys of a manifest's ``[window]`` table, each optional, with the type each must have and how an error names it.
 # The row carries only what the manifest wrote, and the reader fills the defaults.
 _WINDOW_KEY_TYPES: tuple[tuple[str, type, str], ...] = (
-    ("title_bar", str, "string"),
-    ("can_maximize", bool, "boolean"),
-    ("fits_content_height", bool, "boolean"),
+    ("title_bar", str, "a string"),
+    ("can_maximize", bool, "a boolean"),
+    ("fits_content_height", bool, "a boolean"),
+    ("opens_at", str, "a string"),
+    ("open_width", int, "an integer"),
+    ("open_height", int, "an integer"),
 )
 # The optional string keys of a launch path entry, copied when the manifest wrote them; the reader fills the defaults.
 _LAUNCH_PATH_OPTIONAL_STRING_KEYS = (
@@ -779,12 +782,14 @@ def _copied_window(
     if not isinstance(window, dict):
         return None, f"manifest {str(path)!r}: window must be a table"
     copied: dict[str, object] = {}
-    for key, key_type, type_word in _WINDOW_KEY_TYPES:
+    for key, key_type, type_phrase in _WINDOW_KEY_TYPES:
         if key in window:
-            if not isinstance(window[key], key_type):
+            # A TOML boolean reads as a ``bool``, which Python counts as an ``int`` too.
+            is_misread_boolean = key_type is not bool and isinstance(window[key], bool)
+            if not isinstance(window[key], key_type) or is_misread_boolean:
                 return (
                     None,
-                    f"manifest {str(path)!r}: window.{key} must be a {type_word}",
+                    f"manifest {str(path)!r}: window.{key} must be {type_phrase}",
                 )
             copied[key] = window[key]
     return copied, None
