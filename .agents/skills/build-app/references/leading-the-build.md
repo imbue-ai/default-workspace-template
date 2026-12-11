@@ -29,7 +29,7 @@ and `MOCK_FRAME` for
 chat as a message that starts your next turn. Before you act on the first,
 read `.agents/shared/references/lead-proxy.md`: it has how a report is read,
 how a gate is answered, and what each exit code of the wait means. After every
-report but `done`, arm the wait again and end the turn:
+report but `done` or `stuck`, arm the wait again and end the turn:
 
 ```bash
 python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Build the real app" --waiter -- \

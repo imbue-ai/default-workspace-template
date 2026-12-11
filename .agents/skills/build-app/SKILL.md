@@ -198,7 +198,8 @@ worker, a redirect of the basic idea or a dropped idea, read
   <name>`, then prepare the real page as `leading-the-build.md` says.
 - **A report from the worker.** Before you act on the first one, read
   `.agents/shared/references/lead-proxy.md`. Handle each as
-  `leading-the-build.md` says, and arm the wait again unless it was `done`.
+  `leading-the-build.md` says, and arm the wait again unless it was `done` or
+  `stuck`.
 
 ## Step 6: Join the build and go real
 
