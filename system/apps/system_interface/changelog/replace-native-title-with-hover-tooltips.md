@@ -1,0 +1,1 @@
+The theme chooser's unavailable tiles, the window-size zone buttons and the theme gallery's swatches show the shared hover tooltip instead of the browser's. The keyboard settings' "Everywhere" button is readonly rather than disabled without a Studio connection, so its tooltip can say why.
