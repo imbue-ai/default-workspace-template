@@ -35,6 +35,7 @@ import {
   CRUMB_LINK_CLASS,
   EMPTY_NOTE_CLASS,
   emptyState,
+  loadingState,
   LINK_CLASS,
   LIST_ROW_CLASS,
   listRowClass,
@@ -1017,7 +1018,11 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
       ") and its ",
       code("pageHeader"),
       ", a toolbar, a section heading, list rows, links in the text and in a breadcrumb, stat tiles, and what a page " +
-        "or a section says when it has nothing to show. This frame is one such page.",
+        "or a section says when it has nothing to show (",
+      code("emptyState"),
+      ", in the danger text when it failed), or while it loads (",
+      code("loadingState"),
+      "). This frame is one such page.",
     ],
     body: () =>
       m("div", { id: "page-pattern-frame", class: "overflow-hidden rounded-xl border border-border bg-surface" }, [
@@ -1068,12 +1073,26 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
             m("h2", { class: SECTION_HEADING_CLASS }, "Paused"),
             m("p", { id: "pattern-empty-note", class: EMPTY_NOTE_CLASS }, "Nothing is paused."),
           ]),
-          emptyState(
-            "pattern-empty-state rounded-xl bg-surface-sunken py-10",
-            "No runs yet",
-            "A routine's runs show here once it has run.",
-            { label: "Run it now", onclick: () => demos.toasts.show("An empty state's way out ran") },
-          ),
+          m("section", { class: "flex flex-col gap-2" }, [
+            m("h2", { class: SECTION_HEADING_CLASS }, "Templates"),
+            loadingState("pattern-loading-note", "Loading templates…", { isNote: true }),
+          ]),
+          m("div", { class: "grid grid-cols-1 gap-3 sm:grid-cols-3" }, [
+            emptyState("pattern-empty-state rounded-xl bg-surface-sunken px-4 py-10", "No runs yet", {
+              detail: "A routine's runs show here once it has run.",
+              action: { label: "Run it now", onclick: () => demos.toasts.show("An empty state's way out ran") },
+            }),
+            emptyState(
+              "pattern-empty-failure rounded-xl bg-surface-sunken px-4 py-10",
+              "Couldn't read your routines",
+              {
+                isFailure: true,
+                detail: "The workspace did not answer.",
+                action: { label: "Try again", primary: true, onclick: () => demos.toasts.show("Tried again") },
+              },
+            ),
+            loadingState("pattern-loading-state rounded-xl bg-surface-sunken px-4 py-10", "Loading your routines…"),
+          ]),
         ]),
       ]),
   };

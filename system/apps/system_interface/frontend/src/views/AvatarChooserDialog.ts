@@ -7,7 +7,7 @@
  * workspace's selection; every window, this one included, follows the shell's broadcast.
  */
 
-import { LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { LINK_IN_TEXT_CLASS, loadingState } from "@imbue/workspace-ui/src/components/page";
 import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { FIELD_HELP_CLASS } from "@imbue/workspace-ui/src/components/Input";
@@ -91,8 +91,7 @@ function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
   if (attrs.loadError !== null) {
     return m("p", { class: "type-caption text-content-danger", role: "alert" }, attrs.loadError);
   }
-  if (attrs.designs === null)
-    return m("p", { class: "type-caption text-content-subtlest", role: "status" }, "Loading designs…");
+  if (attrs.designs === null) return loadingState("", "Loading designs…", { isNote: true });
   return m(
     "div",
     { class: "grid grid-cols-4 gap-1" },

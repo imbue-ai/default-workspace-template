@@ -105,6 +105,7 @@ import { hasLandedLiveSwitch, hasOpenHandoffRequest, isTailTurnSettled, liveComp
 import { closeRunningCompactionChips } from "./compaction-chips";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
+import { EMPTY_NOTE_CLASS, emptyState, loadingState } from "@imbue/workspace-ui/src/components/page";
 
 // The terminal output a page shows in place of a transcript: what mngr printed when a create
 // failed, or the tmux screen of an agent with no session. Shared so the two read the same.
@@ -114,8 +115,7 @@ const READY_STATUS = "Your chat is ready.";
 // Claude deleted some of the chat's session files; an agent elsewhere can rebuild them from mngr's copy.
 const HISTORY_MISSING_NOTICE =
   "Some of this chat's messages are no longer available. Ask an agent in another chat to restore them.";
-const EMPTY_CONVERSATION_STATUS_CLASS =
-  "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center type-body text-content-subtle";
+const EMPTY_CONVERSATION_STATUS_CLASS = "message-list-status pointer-events-none absolute inset-x-0 top-1/3";
 
 const TERMINAL_OUTPUT_CLASS =
   "type-body type-literal bg-surface-inverse text-content-inverse p-4 rounded-md overflow-auto w-full max-h-96";
@@ -445,7 +445,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     const isStatusShown = status !== null && nodes.length === 0;
     return m("div", { class: `message-list-wrapper ${stateClass}` }, [
       notice,
-      isStatusShown ? m("p", { class: EMPTY_CONVERSATION_STATUS_CLASS }, status) : null,
+      isStatusShown ? emptyState(EMPTY_CONVERSATION_STATUS_CLASS, status) : null,
       m("div", { class: MESSAGE_LIST_CLASS }, nodes),
     ]);
   }
@@ -590,21 +590,21 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       { class: "message-list-create-failed flex flex-col items-center justify-center h-full gap-4 p-8" },
       [
         ...renderFailedCreateHeldSends(chatId),
-        m("p", { class: "type-heading text-content" }, "This chat could not be started"),
+        emptyState("", "This chat could not be started", {
+          isFailure: true,
+          detail: launchError,
+          action:
+            provisional.account_id === ""
+              ? null
+              : {
+                  label: launchInFlight ? "Starting…" : "Try again",
+                  primary: true,
+                  readonly: launchInFlight,
+                  extra: "message-list-create-retry",
+                  onclick: () => void relaunch(chatId, provisional.account_id),
+                },
+        }),
         m("pre", { class: `${TERMINAL_OUTPUT_CLASS} whitespace-pre-wrap` }, provisional.error ?? "mngr create failed"),
-        launchError !== null ? m("p", { class: "text-content-danger type-body" }, launchError) : null,
-        provisional.account_id !== ""
-          ? m(
-              Button,
-              {
-                variant: "primary",
-                extra: "message-list-create-retry",
-                readonly: launchInFlight,
-                onclick: () => void relaunch(chatId, provisional.account_id),
-              },
-              launchInFlight ? "Starting…" : "Try again",
-            )
-          : null,
       ],
     );
   }
@@ -765,14 +765,15 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     if (isConversationNotFound(chatId)) {
       fetchScreenCapture(chatId);
       return m("div", { class: "message-list-not-found flex flex-col items-center justify-center h-full gap-4 p-8" }, [
-        m("p", { class: "type-heading text-content" }, "No conversation data"),
-        m("p", { class: "text-content-subtle" }, "This agent has no Claude session. It may have crashed on startup."),
+        emptyState("", "No conversation data", {
+          detail: "This agent has no Claude session. It may have crashed on startup.",
+        }),
         screenLoading
-          ? m("p", { class: "text-content-subtle" }, "Loading terminal output...")
+          ? loadingState("", "Loading terminal output…")
           : screenContent
             ? m("pre", { class: `${TERMINAL_OUTPUT_CLASS} whitespace-pre` }, screenContent)
             : screenError
-              ? m("p", { class: "text-content-subtle type-body" }, `Could not capture terminal: ${screenError}`)
+              ? m("p", { class: EMPTY_NOTE_CLASS }, `Could not capture terminal: ${screenError}`)
               : null,
       ]);
     }
@@ -803,10 +804,16 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     }
 
     if (hasNothingToShow && load.error !== null) {
-      return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3" }, [
-        m("p", { class: "text-content-danger" }, `Error: ${load.error}`),
-        m(Button, { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) }, "Refresh"),
-      ]);
+      return emptyState("message-list-error h-full justify-center p-8", "This chat could not be loaded", {
+        isFailure: true,
+        detail: load.error,
+        action: {
+          label: "Refresh",
+          primary: true,
+          extra: "message-list-reload",
+          onclick: () => reloadAfterFailure(chatId),
+        },
+      });
     }
 
     // The same failure, over a transcript that is already on screen. Keeping the
@@ -1075,13 +1082,9 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 // so the user never sees a blank area. pointer-events:none so it never
                 // blocks scroll.
                 engine.isViewportInSpacer()
-                  ? m(
-                      "div",
-                      {
-                        class:
-                          "message-list-window-loading absolute inset-0 flex items-center justify-center p-6 pointer-events-none",
-                      },
-                      m("p", { class: "text-content-subtle" }, "Loading messages..."),
+                  ? loadingState(
+                      "message-list-window-loading absolute inset-0 p-6 pointer-events-none",
+                      "Loading messages…",
                     )
                   : null,
               ]),

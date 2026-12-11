@@ -10,8 +10,8 @@
  */
 
 import m from "mithril";
-import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
+import { emptyState } from "@imbue/workspace-ui/src/components/page";
 import { getChatById } from "../models/Chats";
 import { isAgentProcessAlive, isAgentProcessDead } from "./agentLiveness";
 import { handoffPhaseText } from "./handoff-phase";
@@ -84,59 +84,36 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
         // offers no Start, which the backend would refuse while the chat converges. The agent's
         // own name is the archival one by then.
         if (chat.handoff !== null) {
-          return m(
-            "div",
-            {
-              class:
-                "agent-terminal-stopped agent-terminal-switching flex h-full w-full flex-col items-center " +
-                "justify-center gap-3 bg-surface-raised",
-            },
-            [
-              m("div", { class: "type-title text-content" }, chat.name),
-              m("div", { class: "type-body text-content-subtlest" }, handoffPhaseText(chat.handoff, agent.harness)),
-            ],
+          return emptyState(
+            "agent-terminal-stopped agent-terminal-switching h-full w-full justify-center bg-surface-raised px-6",
+            chat.name,
+            { detail: handoffPhaseText(chat.handoff, agent.harness) },
           );
         }
-        return m(
-          "div",
-          {
-            class:
-              "agent-terminal-stopped flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-raised px-6",
-          },
-          [
-            m("div", { class: "type-title text-content" }, chat.name),
-            // The explanation sets the column's width and the error wraps inside it (a zero
-            // width that grows to the column's), so a long error stays under the line it follows.
-            m("div", { class: "flex w-fit max-w-full flex-col items-center gap-3 text-center" }, [
-              m(
-                "div",
-                { class: "type-body text-content-subtlest" },
-                "This agent is stopped, so its terminal has nothing to attach to.",
-              ),
-              // A failed start leaves the agent dead, which lands back on this face --
-              // without this line the Start button would appear to silently do nothing.
-              startError === null
-                ? null
-                : m(
-                    "div",
-                    { class: "agent-terminal-start-error w-0 min-w-full type-body text-content-danger" },
-                    `Could not start agent: ${startError}`,
-                  ),
-            ]),
-            m(
-              Button,
-              {
-                extra: "agent-terminal-start mt-1",
-                onclick: () => {
-                  starting = true;
-                  startError = null;
-                  void ensureAgentStarted(vnode.attrs.chatId);
-                },
-              },
-              "Start agent",
-            ),
+        return emptyState("agent-terminal-stopped h-full w-full justify-center bg-surface-raised px-6", chat.name, {
+          detail: [
+            m("div", "This agent is stopped, so its terminal has nothing to attach to."),
+            // A failed start leaves the agent dead, which lands back on this face --
+            // without this line the Start button would appear to silently do nothing.
+            startError === null
+              ? null
+              : m(
+                  "div",
+                  { class: "agent-terminal-start-error mt-1 text-content-danger" },
+                  `Could not start agent: ${startError}`,
+                ),
           ],
-        );
+          action: {
+            label: "Start agent",
+            primary: true,
+            extra: "agent-terminal-start",
+            onclick: () => {
+              starting = true;
+              startError = null;
+              void ensureAgentStarted(vnode.attrs.chatId);
+            },
+          },
+        });
       }
 
       // Even if the start attempt errored, still mount the terminal iframe so

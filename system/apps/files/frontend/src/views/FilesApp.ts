@@ -43,7 +43,7 @@ import { cornerBadge, fileIconSvg } from "./FileIcon";
 import { ColumnView, IconView, ListView } from "./FolderViews";
 import { iconButton } from "./iconButton";
 import { handleKeydown } from "./keyboard";
-import { emptyState, listRowClass, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { TOOLBAR_CLASS, emptyState, listRowClass, loadingState } from "@imbue/workspace-ui/src/components/page";
 import { breadcrumb } from "@imbue/workspace-ui/src/components/breadcrumb";
 import { meter } from "@imbue/workspace-ui/src/components/meter";
 import { popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
@@ -220,13 +220,17 @@ function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
         connectedBody = shareRows.map((row) => sidebarRow(app, row, row.key === current));
       } else {
         // With the manage entry below, an empty list needs no word on how to share.
-        const empty =
-          model.connectionsError ??
-          (connections === null ? "Looking…" : app.opensLocalFiles ? null : NOTHING_CONNECTED);
-        connectedBody =
-          empty === null
-            ? null
-            : m("div.files-connected-empty", { class: "px-2 py-1 type-caption text-content-subtlest" }, empty);
+        const empty = model.connectionsError ?? (app.opensLocalFiles ? null : NOTHING_CONNECTED);
+        if (model.connectionsError === null && connections === null) {
+          connectedBody = loadingState("files-connected-loading px-2 py-1", "Looking for shared files…", {
+            isNote: true,
+          });
+        } else {
+          connectedBody =
+            empty === null
+              ? null
+              : m("div.files-connected-empty", { class: "px-2 py-1 type-caption text-content-subtlest" }, empty);
+        }
       }
       return m(
         "nav.files-sidebar",
@@ -496,12 +500,10 @@ export function syncBanner(notice: SyncNotice): m.Vnode {
 }
 
 function message(title: string, detail: string, retry?: () => void): m.Vnode {
-  return emptyState(
-    "files-empty px-6 pt-20",
-    title,
+  return emptyState("files-empty px-6 pt-20", title, {
     detail,
-    retry === undefined ? null : { label: "Try again", onclick: retry },
-  );
+    action: retry === undefined ? null : { label: "Try again", onclick: retry },
+  });
 }
 
 // The uploads

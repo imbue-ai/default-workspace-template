@@ -25,6 +25,7 @@ import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverToolt
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { targetElementOf } from "@imbue/workspace-ui/src/context_menu_rows";
+import { emptyState } from "@imbue/workspace-ui/src/components/page";
 import { backdropFrameOf, frameForState, frameToPixels } from "../geometry/frames";
 import type { PixelRect, PixelSize } from "../geometry/frames";
 import { OVERVIEW_SCRIM_Z_INDEX } from "../geometry/stacking";
@@ -511,11 +512,10 @@ export function Overview(): m.Component<OverviewAttrs> {
               onclick: close,
             },
             attrs.tiles.length === 0
-              ? m(
-                  "span",
-                  { "data-overview-no-windows": "", class: "type-body text-content-inverse-subtle" },
-                  `No windows open on ${attrs.desktop.name}`,
-                )
+              ? emptyState("", `No windows open on ${attrs.desktop.name}`, {
+                  isOnScrim: true,
+                  attrs: { "data-overview-no-windows": "" },
+                })
               : attrs.tiles.map((tile) => windowTile(attrs, tile)),
           ),
           m(

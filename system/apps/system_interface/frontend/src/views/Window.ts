@@ -32,6 +32,7 @@ import { rectStyle } from "./pixelStyle";
 import { TitleBar } from "./TitleBar";
 import type { WindowControl } from "./TitleBar";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { emptyState } from "@imbue/workspace-ui/src/components/page";
 import type { ThemeChrome } from "../model/themes";
 
 // The handles' sizes are theme tokens (contracts.md section 11): an edge is a strip of
@@ -111,14 +112,10 @@ export interface WindowAttrs {
 export function stoppedPlaceholder(app: AppRecord | undefined): m.Vnode {
   const label = app?.display_name ?? "This app";
   const detail = app !== undefined && app.program !== "" ? "stopped" : "not running (managed outside the workspace)";
-  return m(
-    "div",
-    { "data-stopped-app": "", class: "flex h-full w-full flex-col items-center justify-center gap-3 bg-surface" },
-    [
-      m("div", { class: "type-title text-content" }, label),
-      m("div", { class: "type-body text-content-subtlest" }, detail),
-    ],
-  );
+  return emptyState("h-full w-full justify-center bg-surface", label, {
+    detail,
+    attrs: { "data-stopped-app": "" },
+  });
 }
 
 function stripControl(name: string, label: string, markup: string, onClick: () => void): m.Vnode {

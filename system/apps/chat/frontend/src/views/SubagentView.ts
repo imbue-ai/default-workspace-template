@@ -14,6 +14,7 @@ import { createTranscriptScrollEngine } from "./transcript-scroll-engine";
 import { TranscriptScrollbar } from "./TranscriptScrollbar";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { BADGE_PART } from "@imbue/workspace-ui/src/themes/parts";
+import { emptyState, loadingState } from "@imbue/workspace-ui/src/components/page";
 
 interface SubagentViewAttrs {
   chatId: string;
@@ -194,23 +195,14 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
       let content: m.Vnode;
 
       if (loading) {
-        content = m(
-          "div",
-          { class: "message-list-loading flex items-center justify-center h-full" },
-          m("p", { class: "text-content-subtle" }, "Loading events..."),
-        );
+        content = loadingState("message-list-loading h-full", "Loading events…");
       } else if (loadingError) {
-        content = m(
-          "div",
-          { class: "message-list-error flex items-center justify-center h-full" },
-          m("p", { class: "text-content-danger" }, `Error: ${loadingError}`),
-        );
+        content = emptyState("message-list-error h-full justify-center p-8", "This transcript could not be loaded", {
+          isFailure: true,
+          detail: loadingError,
+        });
       } else if (events.length === 0) {
-        content = m(
-          "div",
-          { class: "message-list-empty flex items-center justify-center h-full" },
-          m("p", { class: "text-content-subtle" }, "No events yet."),
-        );
+        content = emptyState("message-list-empty h-full justify-center", "No events yet.");
       } else {
         content = renderWindowedList(chatId);
       }

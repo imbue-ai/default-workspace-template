@@ -6,6 +6,7 @@
  */
 
 import m from "mithril";
+import { emptyState } from "@imbue/workspace-ui/src/components/page";
 import { findWindow } from "../reducers/desktopState";
 import type { DesktopStore } from "../store/DesktopStore";
 
@@ -36,14 +37,9 @@ export const SoloView: m.Component<SoloViewAttrs> = {
         }),
         isKnown || !state.isDesktopsLoaded
           ? null
-          : m(
-              "div",
-              {
-                "data-solo-window-gone": "",
-                class: "flex h-full items-center justify-center type-body text-content-subtlest",
-              },
-              "This window is no longer open.",
-            ),
+          : emptyState("h-full justify-center", "This window is no longer open.", {
+              attrs: { "data-solo-window-gone": "" },
+            }),
       ],
     );
   },
