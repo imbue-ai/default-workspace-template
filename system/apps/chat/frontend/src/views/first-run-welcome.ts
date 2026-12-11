@@ -5,8 +5,9 @@
  * ``followFirstRunWelcome`` runs on every draw of the chat panel, before anything in the panel is drawn, so the
  * welcome is held in the draw that would first show the chat's start suggestions, which wait behind it
  * (``isWelcomeComingIn``): they never show ahead of it. It plays once the user can see it; reduced motion, or
- * anybody speaking, ends it at once. While it plays, the page holds the workspace's avatar out of sight, and when its
- * character leaves, the page asks the shell to fly it into the avatar (``shell.ts``).
+ * anybody speaking, ends it at once. From the first draw on screen of a welcome still to play until the shell takes
+ * its character or the welcome is over, the page holds the workspace's avatar out of sight, and when the character
+ * leaves, the page asks the shell to fly it into the avatar (``shell.ts``).
  */
 
 import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
