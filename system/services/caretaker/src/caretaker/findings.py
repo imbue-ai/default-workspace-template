@@ -50,7 +50,7 @@ _BAD_SERVICE_STATES: Final[frozenset[ProcessState]] = frozenset(
     (ProcessState.FATAL, ProcessState.BACKOFF, ProcessState.EXITED)
 )
 # The chat app's program, whose service finding already covers a chat app that cannot list the agents.
-_CHAT_SERVICE_KEY: Final[str] = "service:chat"
+_CHAT_PROGRAM: Final[str] = "chat"
 # How many of the error lines the weekly note's finding quotes.
 _QUOTED_ERROR_LINES: Final[int] = 5
 # A fuller disk within the same band is the same problem; one that crosses into the next is a worse one.
@@ -88,12 +88,17 @@ def find_routine_findings(rows: Sequence[RoutineRow], own_routine_id: RoutineId)
 
 
 @pure
+def _service_key(program: str) -> NonEmptyStr:
+    return NonEmptyStr(f"service:{program}")
+
+
+@pure
 def find_service_findings(survey: ProgramSurvey) -> tuple[Finding, ...]:
     """The programs supervisord gave up on, keeps restarting, or that exited as their section does not allow;
     a program stopped on request, never started, or that exited as it should is none."""
     return tuple(
         Finding(
-            key=NonEmptyStr(f"service:{problem.name}"),
+            key=_service_key(problem.name),
             kind=FindingKind.SERVICE,
             summary=NonEmptyStr(
                 f"The service {problem.name} is in a bad state: {problem.state.value}, exit status "
@@ -129,7 +134,7 @@ def find_disk_findings(space: DiskSpace, threshold_percent: int) -> tuple[Findin
 def find_agent_listing_findings(listing: AgentListing, findings: Sequence[Finding]) -> tuple[Finding, ...]:
     """The chat app, when it could not list the agents. A chat app whose program is down is already a service
     finding, which says more."""
-    if listing.chat_app_problem is None or any(finding.key == _CHAT_SERVICE_KEY for finding in findings):
+    if listing.chat_app_problem is None or any(finding.key == _service_key(_CHAT_PROGRAM) for finding in findings):
         return ()
     return (
         Finding(
