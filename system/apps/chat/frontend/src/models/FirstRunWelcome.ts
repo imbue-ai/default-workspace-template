@@ -201,6 +201,8 @@ interface WelcomeRun {
   /** Where sending the leaving character off stands: no page has said where it stands yet, one has and is settling
    *  how it goes (``claimWelcomeDeparture``), or it has been sent off (``departWelcome``). */
   departure: "unclaimed" | "claimed" | "sent";
+  /** Told of each change while it plays (``playWelcome``); null until it plays. */
+  onChange: (() => void) | null;
 }
 
 const runs = new Map<string, WelcomeRun>();
@@ -242,7 +244,7 @@ export function isAvatarHeldByWelcome(chatId: string): boolean {
 /** Hold the chat's welcome until it can play; one already held, playing or done is left as it is. */
 export function holdWelcome(chatId: string): void {
   if (runs.has(chatId)) return;
-  runs.set(chatId, { phase: "held", stage: null, timers: [], departure: "unclaimed" });
+  runs.set(chatId, { phase: "held", stage: null, timers: [], departure: "unclaimed", onChange: null });
 }
 
 function runCue(chatId: string, run: WelcomeRun, cue: WelcomeCue): void {
@@ -252,6 +254,7 @@ function runCue(chatId: string, run: WelcomeRun, cue: WelcomeCue): void {
   } else if (run.stage !== null) {
     run.stage = stageAfter(run.stage, cue);
     m.redraw();
+    run.onChange?.();
   }
 }
 
@@ -264,13 +267,16 @@ function scheduleCues(chatId: string, run: WelcomeRun, cues: readonly TimedWelco
   }
 }
 
-/** Play the held welcome of `eventIds`, marking it played as it starts. */
-export function playWelcome(chatId: string, eventIds: readonly string[]): void {
+/** Play the held welcome of `eventIds`, marking it played as it starts. `onChange` is told of each change from then
+ *  on, its end included, beside the redraw each asks for: a page out of sight is not redrawn, and what it tells the
+ *  shell of the welcome must not wait until it is. */
+export function playWelcome(chatId: string, eventIds: readonly string[], onChange?: () => void): void {
   const run = runs.get(chatId);
   if (run === undefined || run.phase !== "held") return;
   markWelcomePlayed(chatId);
   run.phase = "playing";
   run.stage = openingStage(eventIds);
+  run.onChange = onChange ?? null;
   scheduleCues(chatId, run, welcomeTimeline(eventIds.length));
 }
 
@@ -302,7 +308,7 @@ export function endWelcome(chatId: string): void {
   markWelcomePlayed(chatId);
   const run = runs.get(chatId);
   if (run === undefined) {
-    runs.set(chatId, { phase: "over", stage: null, timers: [], departure: "unclaimed" });
+    runs.set(chatId, { phase: "over", stage: null, timers: [], departure: "unclaimed", onChange: null });
     return;
   }
   if (run.phase === "over") return;
@@ -311,6 +317,7 @@ export function endWelcome(chatId: string): void {
   run.phase = "over";
   run.stage = null;
   m.redraw();
+  run.onChange?.();
 }
 
 /** The chat's welcome as it plays; null while it is not playing. */

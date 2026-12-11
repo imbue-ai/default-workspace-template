@@ -378,9 +378,17 @@ describe("what the page tells the shell of the welcome", () => {
     expect(box).toEqual(BOX);
     expect(welcomeStage(CHAT)?.isFlown).toBe(false);
 
+    // No draw follows: the shell hears it as the character is taken.
     onAnswer(true);
-    followFirstRunWelcome(CHAT, true);
     expect(welcomeStage(CHAT)?.isFlown).toBe(true);
+    expect(lastHold()).toBe(false);
+  });
+
+  it("lets go of the avatar once the welcome is over, though the page is not drawn again", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(cueAt("end") - 1);
+    expect(lastHold()).toBe(true);
+    vi.advanceTimersByTime(1);
     expect(lastHold()).toBe(false);
   });
 

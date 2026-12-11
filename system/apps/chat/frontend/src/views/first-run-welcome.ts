@@ -54,7 +54,8 @@ function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
 }
 
 /** Hold, play or end the chat's welcome, as this draw of the chat panel finds it, and tell the shell whether the
- *  welcome holds the workspace's avatar out of sight. */
+ *  welcome holds the workspace's avatar out of sight; a welcome that plays tells it again as it changes, since a page
+ *  out of sight is not drawn. */
 export function followFirstRunWelcome(chatId: string, isOnScreen: boolean): void {
   decideWelcome(chatId, isOnScreen);
   reportAvatarHold(isAvatarHeldByWelcome(chatId));
@@ -80,7 +81,7 @@ function decideWelcome(chatId: string, isOnScreen: boolean): void {
     event.type === "assistant_message" ? [event.event_id] : [],
   );
   if (eventIds.length === 0) endWelcome(chatId);
-  else playWelcome(chatId, eventIds);
+  else playWelcome(chatId, eventIds, () => reportAvatarHold(isAvatarHeldByWelcome(chatId)));
 }
 
 /** The welcome's character leaves from `box`: flown into the workspace's avatar when the shell takes it, else slid back

@@ -32,9 +32,9 @@ function cueAt(kind: WelcomeCue["kind"], nth = 0, sentOff: WelcomeDeparture | nu
 
 let playedAtMs = 0;
 
-function play(): void {
+function play(onChange?: () => void): void {
   holdWelcome(CHAT);
-  playWelcome(CHAT, WELCOME);
+  playWelcome(CHAT, WELCOME, onChange);
   playedAtMs = Date.now();
 }
 
@@ -289,6 +289,19 @@ describe("holding the desktop's avatar", () => {
     play();
     endWelcome(CHAT);
     expect(isAvatarHeldByWelcome(CHAT)).toBe(false);
+  });
+
+  it("tells whoever plays the welcome of each change as it comes, so the hold is let go with no redraw", () => {
+    const told: string[] = [];
+    play(() => told.push(`${welcomePhase(CHAT)}:${isAvatarHeldByWelcome(CHAT)}`));
+    expect(told).toEqual([]);
+
+    playTo(cueAt("leave"));
+    expect(told[told.length - 1]).toBe("playing:true");
+    departWelcome(CHAT, "fly");
+    expect(told[told.length - 1]).toBe("playing:false");
+    playTo(cueAt("end", 0, "fly"));
+    expect(told[told.length - 1]).toBe("over:false");
   });
 
   it("holds nothing for another chat", () => {
