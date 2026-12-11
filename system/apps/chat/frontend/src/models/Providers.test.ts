@@ -516,6 +516,14 @@ describe("whether the first run's provider page still covers a page under it", (
     expect(providers.isFirstRunProviderPageUp()).toBe(false);
   });
 
+  it("takes another frame's word on the step's end as final when it comes ahead of this page's first read of the accounts", async () => {
+    providers.followFirstRunProviderStepElsewhere();
+    window.dispatchEvent(new StorageEvent("storage", { key: "first-run-provider-step-done", newValue: "1" }));
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
   it("takes the owner's leaving the page as final in the frame they left it in", async () => {
     await readAccounts(true);
     mockRequest.mockResolvedValueOnce({});
