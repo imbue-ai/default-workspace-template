@@ -89,7 +89,7 @@ describe("ThemeChooserDialog", () => {
     const broken = document.querySelectorAll('[data-theme="broken"]');
     const brokenTile = broken[broken.length - 1] as HTMLButtonElement;
     expect(brokenTile.getAttribute("aria-disabled")).toBe("true");
-    expect(brokenTile.title).toBe("Unavailable: no icons");
+    expect(brokenTile.getAttribute("data-hover-tooltip")).toBe("Unavailable: no icons");
     brokenTile.click();
     expect(brokenAttrs.onPreviewTheme).not.toHaveBeenCalled();
   });

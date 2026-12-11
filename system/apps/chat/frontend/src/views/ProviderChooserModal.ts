@@ -41,6 +41,7 @@ import m from "mithril";
 import { peopleGlyph } from "../glyphs";
 
 import { Button, buttonClass, buttonPartAttrs } from "@imbue/workspace-ui/src/components/Button";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon, spinnerIcon, warningIcon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_OVERLAY_CLASS } from "@imbue/workspace-ui/src/components/Modal";
@@ -685,7 +686,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           variant: "ghost",
           sm: true,
           extra: css.ACCOUNT_ACTION,
-          title: "Sign in again, keeping this account and every chat on it",
+          ...hoverTooltipAttrs("Sign in again, keeping this account and every chat on it"),
           onclick: () => void reauthenticate(account.id, account.lane, account.reauth_method, { isFromClick: true }),
         },
         "Sign in again",
@@ -698,6 +699,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           icon: true,
           extra: css.ACCOUNT_ACTION,
           "aria-label": `Remove ${account.label}`,
+          ...hoverTooltipAttrs(`Remove ${account.label}`),
           onclick: () => {
             confirmingDelete = account.id;
           },

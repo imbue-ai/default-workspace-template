@@ -151,8 +151,10 @@ describe("the tool chip row", () => {
     };
     mount([chip(edit)]);
     // The row truncates a long target, and the chip does not name its tool
-    // anywhere -- the title is where both are recoverable.
-    expect(chipButtons()[0].title).toBe("edited timeline-node.ts\nEdit");
+    // anywhere -- the tooltip is where both are recoverable, the tool on its detail line.
+    expect(chipButtons()[0].getAttribute("data-hover-tooltip")).toBe("edited timeline-node.ts");
+    expect(chipButtons()[0].getAttribute("data-hover-tooltip-detail")).toBe("Edit");
+    expect(chipButtons()[0].hasAttribute("title")).toBe(false);
   });
 
   it("shows no detail until a chip is picked", () => {
@@ -520,7 +522,7 @@ describe("a status chip in the row", () => {
     const button = chipButtons()[1];
     expect(button.className).toContain("tool-chip");
     expect(button.className).toContain("status-marker");
-    expect(button.title).toBe("Status sc-1");
+    expect(button.getAttribute("data-hover-tooltip")).toBe("Status sc-1");
     expect(labels()[1]).toBe("Status sc-1");
     // lucide `package`: the polyline that draws its lid.
     expect(button.querySelector("svg polyline")?.getAttribute("points")).toBe("3.29 7 12 12 20.71 7");

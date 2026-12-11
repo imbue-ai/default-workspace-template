@@ -5,6 +5,7 @@
 
 import m from "mithril";
 
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { alertDotIcon, icon } from "@imbue/workspace-ui/src/components/icons";
 
 import { shareBadgeOf, shareRootAt, syncNoticeOf } from "../models/connections";
@@ -67,7 +68,8 @@ export const IconView: m.Component<ViewAttrs> = {
           {
             key: entry.path,
             class: `relative flex flex-col items-center gap-1.5 px-1.5 pt-2 pb-1.5 ${ENTRY_CLASS} ${stateClass(app, entry)}`,
-            title: entry.name,
+            // An attribute and nothing more: one listener on the document serves every tile, however many.
+            ...hoverTooltipAttrs(entry.name),
             ...entryAttrs(app, entry, entries, "icons"),
           },
           [

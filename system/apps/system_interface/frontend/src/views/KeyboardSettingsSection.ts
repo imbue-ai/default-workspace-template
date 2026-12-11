@@ -10,6 +10,7 @@
 import m from "mithril";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { FIELD_ERROR_CLASS, FIELD_HELP_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { chordFromKeydown } from "@imbue/workspace-ui/src/keybindings";
@@ -150,11 +151,18 @@ export function KeyboardSettingsSection(): m.Component {
               Button,
               {
                 sm: true,
-                disabled: isBusy || recordedChord === null || conflict !== null || !canEverywhere,
-                title: canEverywhere
-                  ? undefined
-                  : "Saving everywhere needs a connection to Imbue Studio, which this workspace does not have.",
-                onclick: () => void save(appView.app, action.id, "account"),
+                // Readonly rather than disabled when there is no Studio connection: a disabled button never shows
+                // its tooltip, and the tooltip is the only place that says why.
+                disabled: canEverywhere && (isBusy || recordedChord === null || conflict !== null),
+                readonly: !canEverywhere,
+                ...hoverTooltipAttrs(
+                  canEverywhere
+                    ? null
+                    : "Saving everywhere needs a connection to Imbue Studio, which this workspace does not have.",
+                ),
+                onclick: () => {
+                  if (canEverywhere) void save(appView.app, action.id, "account");
+                },
               },
               "Everywhere",
             )
