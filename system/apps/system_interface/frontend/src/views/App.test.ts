@@ -13,11 +13,16 @@ import { LaunchNotTakenError } from "../model/api";
 import type { Desktop, DesktopShortcut } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
+  AVATAR_FLIGHT_MS,
   SHELL_AGENT_WORKING,
+  SHELL_AVATAR_FLIGHT,
+  SHELL_AVATAR_FLIGHT_TAKEN,
+  SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_START_TOUR,
   SHELL_SHOW_COACH_CARD,
 } from "@imbue/workspace-ui/src/app_contract";
+import { IMBUE_CHARACTER_DESIGN_ID } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
@@ -39,6 +44,7 @@ import {
 import { AVATAR_DESIGN_PROMPT } from "./AvatarChooserDialog";
 import { THEME_DESIGN_PROMPT } from "./ThemeChooserDialog";
 import { App } from "./App";
+import { FLOATING_CHARACTER_SELECTOR } from "./FloatingEntries";
 import { enableThemingPrompt } from "./WindowMenu";
 
 const CLIENT = "client-1";
@@ -1647,6 +1653,108 @@ describe("a page's word that an agent is working in it", () => {
     }
 
     expect(pagesAgentWorking.slice(-2)).toEqual([true, false]);
+  });
+});
+
+describe("the agent's character flown from a page into the floating avatar", () => {
+  const floatingBuddy = appRecord("buddy", {
+    pin: { path: "/", style: "avatar", scope: "linked", default_mode: "floating" },
+  });
+
+  beforeEach(() => {
+    // The character asks whether the user wants less motion as it is drawn, which jsdom cannot answer.
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    initEmbedderRelay();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetEmbedderRelayForTesting();
+    vi.unstubAllGlobals();
+  });
+
+  /** buddy's pinned window floating over the desktop as the agent's character, drawn at (900, 700), 48px across,
+   *  and win-1's page shown over its window; answers the floating entry. */
+  function floatTheCharacter(): HTMLElement {
+    socket.deliver().onAppsUpdated([appRecord("docs"), floatingBuddy]);
+    socket.deliver().onDesktopsUpdated([
+      desktopRecord("home", {
+        windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-9", "buddy", "/", { is_pinned: true })],
+      }),
+    ]);
+    socket.deliver().onAvatarSelectionChanged(IMBUE_CHARACTER_DESIGN_ID);
+    store.setBackdropSize({ width: 1000, height: 800 });
+    m.redraw.sync();
+    // Every box measures as empty under jsdom, and a page over a content box with no area is hidden.
+    const content = document.querySelector('[data-window-id="win-1"] [data-window-content]') as HTMLElement;
+    content.getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
+    m.redraw.sync();
+    const character = document.querySelector(FLOATING_CHARACTER_SELECTOR) as HTMLElement;
+    character.getBoundingClientRect = () => ({ left: 900, top: 700, width: 48, height: 48 }) as DOMRect;
+    return character.closest("[data-pinned-entry]") as HTMLElement;
+  }
+
+  function fromPage(data: Record<string, unknown>): void {
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", { data, source: frame.contentWindow, origin: window.location.origin }),
+    );
+  }
+
+  /** Ask from win-1's page to fly the character it draws in ``box``; answers what the page was told. */
+  function askToFly(box: { x: number; y: number; width: number; height: number }): unknown[] {
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    const answers: unknown[] = [];
+    (frame.contentWindow as Window).postMessage = ((message: { type?: string; isTaken?: unknown }) => {
+      if (message.type === SHELL_AVATAR_FLIGHT_TAKEN) answers.push(message.isTaken);
+    }) as Window["postMessage"];
+    fromPage({ type: SHELL_AVATAR_FLIGHT, ...box });
+    return answers;
+  }
+
+  function flier(): HTMLElement | null {
+    return document.querySelector("[data-avatar-flight]");
+  }
+
+  it("keeps the avatar out of sight, where it is, while a page holds it", () => {
+    const entry = floatTheCharacter();
+
+    fromPage({ type: SHELL_AVATAR_HOLD, isHeld: true });
+    m.redraw.sync();
+    expect(entry.classList).toContain("invisible");
+
+    fromPage({ type: SHELL_AVATAR_HOLD, isHeld: false });
+    m.redraw.sync();
+    expect(entry.classList).not.toContain("invisible");
+  });
+
+  it("flies it from where the page drew it, the avatar out of sight until it lands, one flight at a time", () => {
+    const entry = floatTheCharacter();
+
+    expect(askToFly({ x: 300, y: 400, width: 96, height: 96 })).toEqual([true]);
+    expect(flier()?.style.transform).toBe("translate(300px, 400px) scale(2)");
+    expect(entry.classList).toContain("invisible");
+    expect(askToFly({ x: 300, y: 400, width: 96, height: 96 })).toEqual([false]);
+
+    vi.advanceTimersByTime(AVATAR_FLIGHT_MS);
+    m.redraw.sync();
+    expect(flier()).toBeNull();
+    expect(entry.classList).not.toContain("invisible");
+  });
+
+  it("refuses a flight from a box off the screen, and with no floating character to land as", () => {
+    floatTheCharacter();
+    expect(askToFly({ x: -200, y: 400, width: 96, height: 96 })).toEqual([false]);
+    expect(askToFly({ x: 300, y: window.innerHeight, width: 96, height: 96 })).toEqual([false]);
+
+    socket.deliver().onAvatarSelectionChanged("gummy-seal");
+    m.redraw.sync();
+    expect(askToFly({ x: 300, y: 400, width: 96, height: 96 })).toEqual([false]);
+    expect(flier()).toBeNull();
   });
 });
 

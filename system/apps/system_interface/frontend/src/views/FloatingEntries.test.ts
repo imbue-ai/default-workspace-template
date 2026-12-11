@@ -38,6 +38,8 @@ function render(overrides: Partial<FloatingEntriesAttrs> = {}): HTMLElement {
   const attrs: FloatingEntriesAttrs = {
     avatar: avatarStateRecord(),
     entries: [pinnedEntry()],
+    isAvatarHeld: false,
+    avatarLandingCount: 0,
     rectOf: () => ({ x: 500, y: 400, width: 56, height: 56 }),
     openMenuWindowId: null,
     onClick: vi.fn(),
@@ -157,5 +159,43 @@ describe("FloatingEntries", () => {
 
   it("draws nothing with no floating entries", () => {
     expect(render({ entries: [] }).querySelectorAll("[data-pinned-entry]")).toHaveLength(0);
+  });
+});
+
+describe("the avatar held out of sight", () => {
+  const avatarLook = {
+    mode: "floating",
+    style: "avatar",
+    declaredStyle: "avatar",
+    position: { x: 0.5, y: 0.5 },
+    isWindowShown: true,
+  } as const;
+
+  it("is laid out where it is but unseen and out of reach, while the plain entries stay", () => {
+    const plain = appRecord("notes", {
+      pin: { path: "/", style: "plain", scope: "linked", default_mode: "floating" },
+    });
+    const layer = render({
+      isAvatarHeld: true,
+      entries: [
+        pinnedEntry({ look: avatarLook }),
+        pinnedEntry({ window: windowRecord("win-8", "notes", "/", { is_pinned: true }), app: plain }),
+      ],
+    });
+    const avatar = layer.querySelector('[data-pinned-entry="buddy"]') as HTMLElement;
+    expect(avatar.classList.contains("invisible")).toBe(true);
+    expect(avatar.getAttribute("data-held")).toBe("true");
+    expect(avatar.style.left).toBe("500px");
+    const other = layer.querySelector('[data-pinned-entry="notes"]') as HTMLElement;
+    expect(other.classList.contains("invisible")).toBe(false);
+    expect(other.getAttribute("data-held")).toBeNull();
+  });
+
+  it("is seen once let go", () => {
+    const avatar = render({ entries: [pinnedEntry({ look: avatarLook })] }).querySelector(
+      '[data-pinned-entry="buddy"]',
+    ) as HTMLElement;
+    expect(avatar.classList.contains("invisible")).toBe(false);
+    expect(avatar.getAttribute("data-held")).toBeNull();
   });
 });
