@@ -96,7 +96,6 @@ class _AgyEnvelope(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     status: str
-    conversation_id: str = ""
     response: str = ""
     error: str = ""
     finished_reason: str | None = None
@@ -223,9 +222,14 @@ def _failure_detail(stdout: str, stderr: str) -> str:
 def _conversation_id(stdout: str) -> str | None:
     """The id of the conversation agy's result names, or None when it names none."""
     found = _find_envelope(stdout)
-    if found is None or not found[1].conversation_id:
+    if found is None:
         return None
-    return found[1].conversation_id
+    conversation_id = found[0].get("conversation_id")
+    return (
+        conversation_id
+        if isinstance(conversation_id, str) and conversation_id
+        else None
+    )
 
 
 def _is_conversation_id(text: str) -> bool:

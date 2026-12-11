@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from ai_integration.agy_exec import (
+    _conversation_id,
+    _failure_detail,
     agy_completion_argv,
     agy_environment,
     agy_print_timeout_seconds,
@@ -206,6 +208,29 @@ def test_parse_raises_when_no_line_is_a_result() -> None:
 
     with pytest.raises(ProviderCallError, match="agy printed no result"):
         parse_agy_output(stdout)
+
+
+@pytest.mark.parametrize("conversation_id", [None, 123, ""])
+def test_a_result_naming_no_usable_conversation_still_parses(
+    conversation_id: object,
+) -> None:
+    success = _envelope(conversation_id=conversation_id, response="hi")
+    failure = _envelope(
+        conversation_id=conversation_id,
+        status="ERROR",
+        response="",
+        error="quota exhausted",
+    )
+
+    assert parse_agy_output(success).text == "hi"
+    with pytest.raises(ProviderCallError, match="quota exhausted"):
+        parse_agy_output(failure)
+    assert _failure_detail(failure, "") == "quota exhausted"
+    assert _conversation_id(success) is None
+
+
+def test_the_conversation_id_is_read_from_the_result() -> None:
+    assert _conversation_id(_envelope()) == _SUCCESS_ENVELOPE["conversation_id"]
 
 
 _CALL_CONVERSATION_ID = "3f0c8a9e-5b1d-4c2a-9e7f-1a2b3c4d5e6f"
