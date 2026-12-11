@@ -1,20 +1,74 @@
 [project]
 name = "caretaker"
 version = "0.1.0"
-description = "The weekly Caretaker's deterministic check: wakes the Caretaker automation agent only when it finds something worth telling the user about"
+description = "The Caretaker's nightly check: reads the workspace's health and the harden passes it owes, and wakes the Caretaker's chat only when there is something for it to do"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    # The services that are down and the errors in their logs, as the check-app-errors skill surveys them.
+    "app-error-scan",
+    # Which creations a harden pass still owes, and the markers that say so.
+    "app-manifest",
+    # The background tasks each chat waits on, which say who is busy when the chat app cannot.
+    "chat-background-tasks",
+    "click>=8.1",
+    # The disk as the workspace can use it, a cloud machine's quota included.
+    "disk-headroom",
+    "imbue-common",
+    "loguru>=0.7",
+    # Who is at work: each agent as the chat app lists it (busy, archived, its lifecycle), which a ticket's holder
+    # and worker are looked up in; mngr and the background-task markers answer when it cannot.
+    "oom-priority",
+    "pydantic>=2.0",
+    # The other routines' health, this routine's own switch and time of day, and the wake of its chat.
+    "routines",
+    # supervisord's control socket and log directory, which the survey reads.
+    "supervisord-client",
+    # Quiet hours, which the nightly check shares with updates; the update the check waits out, read as the
+    # shell's update routes read it; and the start `caretaker start-update` makes.
+    "workspace-update-control",
+    # The chat window the check puts on screen the night the Caretaker asks something.
+    "workspace-layout",
+]
 
-# No build-system: this is a bash-script package (a virtual uv workspace
-# member). caretaker_check.sh is the command of the ``caretaker`` routine
-# (system/routines/caretaker.toml), which the routines runner runs.
+[project.scripts]
+caretaker = "caretaker.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pytest>=8.0",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
     "ty==0.0.87",
 ]
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
 [tool.ty]
+
+[tool.ruff]
+line-length = 119
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "UP006", "UP007"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+case-sensitive = true
+order-by-type = false
+known-first-party = [
+    "caretaker",
+    "app_error_scan",
+    "app_manifest",
+    "chat_background_tasks",
+    "routines",
+    "workspace_update_control",
+    "workspace_layout",
+    "disk_headroom",
+    "oom_priority",
+    "supervisord_client",
+    "imbue",
+]

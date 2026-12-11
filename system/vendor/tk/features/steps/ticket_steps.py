@@ -279,16 +279,23 @@ def step_run_command_no_stdin(context, command):
     context.returncode = result.returncode
 
 
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" on the created ticket')
+def step_run_command_on_created_ticket(context, command):
+    """Run a command with the most recently created ticket's id as its last argument."""
+    step_run_command(context, f"{command} {context.last_created_id}")
+
+
 def run_with_identity(context, command, identity, is_shell_command=False):
     """Run a command as exactly the creator identity given (MINDS_CHAT_ID /
-    MNGR_AGENT_NAME), never one inherited from the shell running the suite.
+    MNGR_AGENT_NAME / MINDS_RECURRENCE_ID), never one inherited from the shell
+    running the suite.
 
     A shell command runs as written, with the ticket script on PATH as
     `ticket`, so `ticket` inside `$(...)` resolves too; any other command has
     its leading `ticket` replaced with the script's path."""
     command = command.replace('\\"', '"')
     env = os.environ.copy()
-    for name in ('MINDS_CHAT_ID', 'MNGR_AGENT_NAME'):
+    for name in ('MINDS_CHAT_ID', 'MNGR_AGENT_NAME', 'MINDS_RECURRENCE_ID'):
         env.pop(name, None)
     env.update(identity)
     if is_shell_command:
@@ -313,6 +320,36 @@ def run_with_identity(context, command, identity, is_shell_command=False):
     context.last_command = command
     if 'ticket create' in command and result.returncode == 0:
         context.last_created_id = created_id_from_output(result.stdout)
+
+
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)" in recurrence "(?P<recurrence_id>[^"]+)"')
+def step_run_command_as_agent_in_recurrence(context, command, agent_name, recurrence_id):
+    """Run a command as an agent of a recurring chat, which carries its
+    recurrence's id in MINDS_RECURRENCE_ID."""
+    run_with_identity(context, command, {'MNGR_AGENT_NAME': agent_name, 'MINDS_RECURRENCE_ID': recurrence_id})
+
+
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)" of chat "(?P<chat_id>[^"]+)"(?: in recurrence "(?P<recurrence_id>[^"]*)")?')
+def step_run_command_as_agent_of_chat(context, command, agent_name, chat_id, recurrence_id):
+    """Run a command as an agent the chat app made for the chat ``chat_id``
+    (MINDS_CHAT_ID), in the recurrence ``recurrence_id`` (MINDS_RECURRENCE_ID)
+    when the step names one, which may be empty, and with no recurrence
+    otherwise."""
+    identity = {'MNGR_AGENT_NAME': agent_name, 'MINDS_CHAT_ID': chat_id}
+    if recurrence_id is not None:
+        identity['MINDS_RECURRENCE_ID'] = recurrence_id
+    run_with_identity(context, command, identity)
+
+
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" on the created ticket as agent "(?P<agent_name>[^"]+)" of chat "(?P<chat_id>[^"]+)" in recurrence "(?P<recurrence_id>[^"]*)"')
+def step_run_command_on_created_ticket_as_agent_of_chat(context, command, agent_name, chat_id, recurrence_id):
+    """Run a command on the most recently created ticket, its id put right after the subcommand (so
+    ``ticket close 'Done.'`` closes it with that summary), as an agent of the chat ``chat_id`` in the
+    recurrence ``recurrence_id``."""
+    words = command.split(' ', 2)
+    step_run_command_as_agent_of_chat(
+        context, ' '.join([*words[:2], context.last_created_id, *words[2:]]), agent_name, chat_id, recurrence_id
+    )
 
 
 @when(r'I run the shell command "(?P<command>(?:[^"\\]|\\.)+)" as chat "(?P<chat_id>[^"]+)" on agent "(?P<agent_name>[^"]+)"')

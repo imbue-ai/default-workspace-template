@@ -22,6 +22,15 @@ from update_self_skill.update_layout import PROVISIONER_SCRIPT
 # to re-engage after an interruption.
 ENV_DRI_AGENT = "MNGR_AGENT_NAME"
 
+# A recurring chat's recurrence id, which tells one update from the next in the one Updates
+# chat: the variable every agent of the recurrence carries it in, and the field the run record
+# and the template's update dispatcher's last dispatch carry it under. The chat app keeps both names in
+# system/apps/chat/imbue/chat/primitives.py, which this package cannot import, so a renaming
+# changes both places.
+ENV_RECURRENCE_ID = "MINDS_RECURRENCE_ID"
+
+RECURRENCE_ID_FIELD = "recurrence_id"
+
 # Machine state for an in-flight apply. The marker is what makes a hard kill
 # detectable (boot-time recovery, the recovery cron, a concurrent apply's
 # refusal); the snapshots directory holds the pre-apply copies the rollback
@@ -622,6 +631,8 @@ class RunStatus:
 
     ``started_by`` is how the run was started (``STARTED_BY_VALUES``), or
     ``None`` when nothing recorded it, and is then left out of the file.
+    ``recurrence_id`` is the recurrence of the Updates chat the run is, or
+    ``None`` for a run outside a recurring chat, and is then left out too.
     ``stopped_agents`` is what ``run-status stop-chats`` paused, for
     ``resume-chats``; ``stopped_programs`` is what ``run-status stop-apps``
     stopped to free memory, for ``resume-apps``.
@@ -642,8 +653,23 @@ class RunStatus:
     in_place_compatible_ref: str = ""
     verdict_at: float | None = None
     started_by: str | None = None
+    recurrence_id: str | None = None
     stopped_agents: list[StoppedAgent] = field(default_factory=list)
     stopped_programs: list[str] = field(default_factory=list)
+
+    def is_run_of(self, chat_agent_name: str, recurrence_id: str | None) -> bool:
+        """Whether this records the run of the chat ``chat_agent_name`` in the recurrence
+        ``recurrence_id``.
+
+        By the recurrence id when both sides have one, since every update in the one Updates
+        chat runs under the same name.
+        """
+        if self.recurrence_id is not None and recurrence_id:
+            return self.recurrence_id == recurrence_id
+        # CLEANUP: once the oldest release the app updates in place writes recurrence_id, an id
+        # on one side alone means another run, and the name decides only when neither side has
+        # one (a run outside a recurring chat).
+        return self.chat_agent_name == chat_agent_name
 
     def to_json(self) -> str:
         payload: dict[str, object] = {
@@ -666,6 +692,8 @@ class RunStatus:
         }
         if self.started_by is not None:
             payload["started_by"] = self.started_by
+        if self.recurrence_id is not None:
+            payload[RECURRENCE_ID_FIELD] = self.recurrence_id
         return json.dumps(payload, indent=2)
 
     @classmethod
@@ -680,6 +708,7 @@ class RunStatus:
         verdict = raw.get("verdict")
         verdict_at = raw.get("verdict_at")
         started_by = raw.get("started_by")
+        recurrence_id = raw.get(RECURRENCE_ID_FIELD)
         programs = raw.get("stopped_programs")
         stopped = raw.get("stopped_agents")
         stopped_agents = [
@@ -710,6 +739,9 @@ class RunStatus:
             in_place_compatible_ref=str(raw.get("in_place_compatible_ref", "")),
             verdict_at=float(verdict_at) if verdict_at is not None else None,
             started_by=str(started_by) if started_by in STARTED_BY_VALUES else None,
+            recurrence_id=recurrence_id
+            if isinstance(recurrence_id, str) and recurrence_id
+            else None,
             stopped_agents=stopped_agents,
             stopped_programs=[
                 program
@@ -717,6 +749,17 @@ class RunStatus:
                 if isinstance(program, str) and program
             ],
         )
+
+
+def describe_run(chat_agent_name: str, recurrence_id: str | None) -> str:
+    """A run's chat, and its recurrence when it has one, for a message."""
+    name = chat_agent_name or "<unnamed>"
+    return f"{name} of {recurrence_id}" if recurrence_id else name
+
+
+def recurrence_id_from_environ() -> str | None:
+    """The recurrence this process's agent belongs to, or ``None`` outside a recurring chat."""
+    return os.environ.get(ENV_RECURRENCE_ID) or None
 
 
 def run_status_path(repo_root: Path) -> Path:
@@ -728,16 +771,21 @@ def last_dispatch_path(repo_root: Path) -> Path:
 
 
 def dispatched_started_by(
-    repo_root: Path, chat_agent_name: str, chat_id: str = ""
+    repo_root: Path,
+    chat_agent_name: str,
+    chat_id: str = "",
+    recurrence_id: str | None = None,
 ) -> str | None:
     """How the app's last dispatch started this chat's run, or ``None``.
 
-    ``None`` unless the last-dispatch file names this very chat: a run started by
+    ``None`` unless the last-dispatch file names this very run: a run started by
     hand, or an older run's chat, was not started by that dispatch. A missing or
     unreadable file is the same ``None``; the field is the app's to show, never a
     reason to fail a run's start.
 
-    Either identifier settles it. The name is what the app knows it created, but a
+    The recurrence id settles it when the dispatch and the run both have one: every
+    update in the one Updates chat has the same name and chat id. Otherwise either
+    identifier of the chat settles it. The name is what the app knows it created, but a
     rename renames the agent and the name goes stale under a live chat, which is
     why the dispatch also carries the chat id. An empty identifier never matches:
     the file omitting a field and the caller lacking it must not read as the same
@@ -749,10 +797,22 @@ def dispatched_started_by(
         return None
     if not isinstance(raw, dict):
         return None
-    is_this_chats = (
-        chat_agent_name and raw.get("chat_agent_name") == chat_agent_name
-    ) or (chat_id and raw.get("chat_id") == chat_id)
-    if not is_this_chats:
+    dispatched_recurrence_id = raw.get(RECURRENCE_ID_FIELD)
+    if (
+        isinstance(dispatched_recurrence_id, str)
+        and dispatched_recurrence_id
+        and recurrence_id
+    ):
+        is_this_runs = dispatched_recurrence_id == recurrence_id
+    else:
+        # CLEANUP: once the oldest release the app updates in place records recurrence_id in the
+        # last dispatch, an id on one side alone means another run, and the chat's name or id
+        # decides only when neither side has one (a run outside a recurring chat).
+        is_this_runs = bool(
+            (chat_agent_name and raw.get("chat_agent_name") == chat_agent_name)
+            or (chat_id and raw.get("chat_id") == chat_id)
+        )
+    if not is_this_runs:
         return None
     started_by = raw.get("started_by")
     return started_by if started_by in STARTED_BY_VALUES else None
@@ -785,8 +845,18 @@ def read_run_status(repo_root: Path) -> RunStatus | None:
 def write_run_status(
     status: RunStatus, repo_root: Path, now: Callable[[], float]
 ) -> None:
-    """Persist ``status`` atomically (write-then-rename), stamping ``updated_at``."""
+    """Persist ``status`` atomically (write-then-rename), stamping ``updated_at``.
+
+    A record with no recurrence id takes the writing process's when that process is the run's
+    own agent, which puts it back after a writer older than the field dropped it mid-run. Any
+    other writer, the apply's mirror from another chat included, leaves it as it finds it, and a
+    record that has an id keeps it.
+    """
     status.updated_at = now()
+    if status.recurrence_id is None and status.chat_agent_name == os.environ.get(
+        ENV_DRI_AGENT, ""
+    ):
+        status.recurrence_id = recurrence_id_from_environ()
     path = run_status_path(repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     scratch = path.with_suffix(".json.tmp")

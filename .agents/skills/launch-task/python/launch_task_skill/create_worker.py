@@ -39,10 +39,10 @@ Seven subcommands cover the lead-side lifecycle, and one (``report``) the
 worker side:
 
 ``launch``
-    Runs the worker-creation lifecycle synchronously (``mngr create`` + the
-    runtime-dir sync + the task message) and returns. Callers run this in the
-    *foreground* so a failed launch surfaces immediately rather than as a
-    delayed background notification.
+    Runs the worker-creation lifecycle synchronously (``mngr create``, which
+    also copies the runtime dir in, then the task message) and returns. Callers
+    run this in the *foreground* so a failed launch surfaces immediately rather
+    than as a delayed background notification.
 
 ``await``
     Reads the ``finish_report_path`` field from the task file's frontmatter and
@@ -149,10 +149,15 @@ Launch lifecycle commands:
                                      --label lead_agent=<LEAD_ID>
                                      --label runtime_dir=<RUNTIME_DIR>
                                      --format jsonl   (its ``created`` event names the worker's id)
-    mngr rsync  ./<RUNTIME_DIR>/   <NAME>:<RUNTIME_DIR>/   --uncommitted-changes=clobber
-    mngr rsync  ./<ARTIFACTS_DIR>/ <NAME>:<ARTIFACTS_DIR>/ --uncommitted-changes=clobber
-                (when frontmatter declares it)
+                                     --extra-provision-command
+                                       "mkdir -p <RUNTIME_DIR> && cp -a <LEAD_CHECKOUT>/<RUNTIME_DIR>/. <RUNTIME_DIR>/"
+                                     (and one more for <ARTIFACTS_DIR>, when frontmatter declares it)
     message_chat.send(<WORKER_ID>, <the TASK_FILE's text>)
+
+The runtime dir travels as a provisioning command of the create itself, which
+mngr runs in the worker's new worktree before it starts the agent: every
+worktree in a dispatch hangs off one repo on one host, so the lead's checkout
+is a local path there.
 
 The task message goes through the chat app by the worker's id rather than
 through ``mngr message`` by its name: a chat is addressed by id (a rename
@@ -178,29 +183,22 @@ Teardown commands (``destroy`` and ``stop``; the subtree comes from one
     mngr destroy <NAME> --force [-b]     (``-b`` only with ``--delete-branches``)
     mngr stop    <NAME> --archive
 
-``mngr rsync`` takes ``SOURCE DESTINATION`` (the local source dir first, then
-the ``<NAME>:<PATH>`` agent endpoint). The trailing slash on both ends makes
-rsync copy directory *contents* into the destination. The local source is
-``./``-prefixed so mngr reads it as a path rather than an agent name, while the
-agent destination stays repo-relative so mngr resolves it against the worker's
-workdir. The teardown pull reverses the two and is otherwise identical.
+``mngr rsync`` takes ``SOURCE DESTINATION``: for the teardown pull, the
+``<NAME>:<PATH>`` agent endpoint first, repo-relative so mngr resolves it
+against the worker's workdir, then the local destination. The trailing slash on
+both ends makes rsync copy directory *contents* into the destination.
 
-Every one of these paths sits under ``data/``, and ``launch`` refuses a sync
-source that does not (``_sync_path_refusal``), because that boundary is what
-makes ``--uncommitted-changes=clobber`` right rather than merely convenient:
-``data/`` is gitignored, so there is nothing tracked at either destination for
-the sync to lose. ``merge`` would instead run ``git stash push -u`` and a pop on
-the destination worktree -- the worker's on the push, the *lead's own* on the
-pull -- and a repo has one stash stack shared by all of its worktrees, so two
-dispatches syncing at once (a lead and one of its workers, or two hardening
-siblings) pop each other's entries into the wrong trees. See ``rsync_dir`` and
-``rsync_dir_from`` for the full reasoning on each direction.
+Every path a dispatch copies, in either direction, sits under ``data/``, and
+``launch`` refuses a source that does not (``_sync_path_refusal``): ``data/``
+is gitignored, so there is nothing tracked at either destination for a copy to
+overwrite. That boundary is also what makes the pull's
+``--uncommitted-changes=clobber`` right rather than merely convenient; see
+``rsync_dir_from``.
 
-Why the task message goes *after* the syncs (instead of using ``mngr create
---message-file``): if the worker reads its first message before the runtime
-dir sync lands in its worktree, the task file's ``finish_report_path`` will
-resolve to nothing. Sending the task as a follow-up message guarantees the
-worker sees the runtime dir first.
+Why the task still goes as a message *after* the create (instead of using
+``mngr create --message-file``): it is addressed through the chat app by the
+worker's id, which only the create's ``created`` event names, and that id is
+stamped into the task text the worker receives.
 
 Common-transcript flush: right before sending the task message we invoke the
 lead's own ``common_transcript.sh --single-pass`` converter (when present).
@@ -221,6 +219,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -236,6 +235,9 @@ _COMMON_TRANSCRIPT_REL = Path("commands/common_transcript.sh")
 _LEAD_AGENT_FIELD = "lead_agent"
 _LEAD_WORK_DIR_FIELD = "lead_work_dir"
 _WORKER_AGENT_ID_FIELD = "worker_agent_id"
+# Stamped by ``launch`` once the task message reached the worker, naming the agent it
+# reached; until it names the worker's current agent, ``await`` never reads it as idle.
+_TASK_SENT_TO_FIELD = "task_sent_to"
 
 _DEFAULT_TIMEOUT = "30m"
 _DEFAULT_POLL_INTERVAL = "5s"
@@ -560,7 +562,7 @@ def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
             file=sys.stderr,
         )
     if stamped != text:
-        task_file.write_text(stamped, encoding="utf-8")
+        _write_task_file(task_file, stamped)
     if lead_id:
         return _LeadResolution(lead_id=lead_id, exit_code=None)
     # No launcher identity in the environment: fall back to the file's own value.
@@ -575,26 +577,60 @@ def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
     return _LeadResolution(lead_id=None, exit_code=2)
 
 
-def _created_agent_id(create_stdout: str) -> str | None:
-    """The worker's agent id from ``mngr create --format jsonl``'s ``created`` event, or None."""
+def _create_events(create_stdout: str) -> list[dict[str, object]]:
+    """The events ``mngr create --format jsonl`` printed, one JSON object a line."""
+    events: list[dict[str, object]] = []
     for line in create_stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get("event") == "created":
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def _created_agent_id(create_stdout: str) -> str | None:
+    """The worker's agent id from ``mngr create --format jsonl``'s ``created`` event, or None."""
+    for event in _create_events(create_stdout):
+        if event.get("event") == "created":
             agent_id = event.get("agent_id")
             if isinstance(agent_id, str) and agent_id:
                 return agent_id
     return None
 
 
-def _stamp_worker_agent_id(task_file: Path, agent_id: str) -> None:
-    """Record the worker's id in the task frontmatter, where ``reply`` reads it back."""
+# The ``error_class`` of the ``error`` event a failed ``mngr create --format
+# jsonl`` prints when the name is taken: mngr's exception class of that name.
+_DUPLICATE_NAME_ERROR_CLASS = "DuplicateAgentNameError"
+
+
+def _create_error_classes(create_stdout: str) -> set[str]:
+    """The ``error_class`` of every ``error`` event a failed create printed."""
+    return {
+        error_class
+        for event in _create_events(create_stdout)
+        if event.get("event") == "error"
+        and isinstance(error_class := event.get("error_class"), str)
+    }
+
+
+def _write_task_file(task_file: Path, text: str) -> None:
+    """Replace the task file in one step: an ``await`` reads it on every poll, possibly
+    while ``launch`` is stamping it, and must never see it half written."""
+    staged = task_file.with_name(f".{task_file.name}.{os.getpid()}.tmp")
+    try:
+        staged.write_text(text, encoding="utf-8")
+        os.replace(staged, task_file)
+    except BaseException:
+        # The runtime dir is copied into the worker, so a stray staged copy would travel with it.
+        staged.unlink(missing_ok=True)
+        raise
+
+
+def _stamp_frontmatter_field(task_file: Path, key: str, value: str) -> None:
     text = task_file.read_text(encoding="utf-8")
-    task_file.write_text(
-        _set_frontmatter_field(text, _WORKER_AGENT_ID_FIELD, agent_id), encoding="utf-8"
-    )
+    _write_task_file(task_file, _set_frontmatter_field(text, key, value))
 
 
 class Runner:
@@ -701,35 +737,33 @@ def _repo_relative_path(path: Path, toplevel: Path | None) -> str:
     return relative.as_posix()
 
 
-# The workspace's data root. Everything a dispatch syncs has to sit under it,
-# because that is the boundary ``--uncommitted-changes=clobber`` relies on: the
-# tree is gitignored (``.gitignore``'s ``data/*``) apart from the README stubs
-# the directory skeleton ships, so overwriting at the destination cannot lose
-# tracked work. See ``rsync_dir``.
+# The workspace's data root. Everything a dispatch copies between checkouts has
+# to sit under it: the tree is gitignored (``.gitignore``'s ``data/*``) apart
+# from the README stubs the directory skeleton ships, so overwriting at the
+# destination cannot lose tracked work.
 _SYNC_ROOT = "data"
 
 
 def _sync_path_refusal(
     flag: str, source_dir: Path, toplevel: Path | None
 ) -> str | None:
-    """Why ``source_dir`` may not be synced into a worker, or ``None`` if it may.
+    """Why ``source_dir`` may not be copied into a worker, or ``None`` if it may.
 
-    The judgement is on the *destination*: what ``_rsync_endpoints`` puts on the
-    agent side is the repo-relative path, which mngr resolves against the
-    worker's own worktree root, so that is the path the sync will write to
-    inside the worker. It has to be under ``data/`` -- both because a dispatch's
-    runtime state belongs there (AGENTS.md) and because that is what makes
-    ``clobber`` safe. A ``--runtime-dir`` of ``system/apps/foo`` would otherwise
-    overwrite the worker's checkout of tracked source with the lead's copy,
-    silently, before the worker had read a word of its task.
+    The judgement is on the *destination*: the copy lands at the same
+    repo-relative path inside the worker's worktree. It has to be under
+    ``data/`` -- both because a dispatch's runtime state belongs there
+    (AGENTS.md) and because nothing tracked lives there to overwrite. A
+    ``--runtime-dir`` of ``system/apps/foo`` would otherwise overwrite the
+    worker's checkout of tracked source with the lead's copy, silently, before
+    the worker had read a word of its task.
 
     A path outside the repo has no repo-relative form, so ``_repo_relative_path``
-    hands back the absolute path and it is refused here too: mngr uses an
-    absolute agent-side path verbatim, which lands outside the worker's worktree
-    entirely. The one case this cannot judge is an absolute path with no repo
-    root resolved (``git rev-parse`` failed, i.e. a launch from outside a git
-    checkout), where there is nothing to be relative *to*; it passes rather than
-    guessing, and ``mngr create`` refuses that situation on its own anyway.
+    hands back the absolute path and it is refused here too: it names no place
+    inside the worker's worktree. The one case this cannot judge is an absolute
+    path with no repo root resolved (``git rev-parse`` failed, i.e. a launch
+    from outside a git checkout), where there is nothing to be relative *to*; it
+    passes rather than guessing, and ``mngr create`` refuses that situation on
+    its own anyway.
     """
     rel = _repo_relative_path(source_dir, toplevel)
     if Path(rel).is_absolute():
@@ -743,8 +777,8 @@ def _sync_path_refusal(
         return None
     return (
         f"create_worker: {flag} must be under {_SYNC_ROOT}/, got {rel}. Everything "
-        "a dispatch syncs is runtime state and belongs in the workspace's data "
-        f"tree; syncing from anywhere else would overwrite the worker's own "
+        "a dispatch copies is runtime state and belongs in the workspace's data "
+        f"tree; copying from anywhere else would overwrite the worker's own "
         "tracked files at that path."
     )
 
@@ -758,68 +792,23 @@ def _local_rsync_path(rel: str) -> str:
     return rel if rel.startswith(("/", "./", "../", "~/")) else f"./{rel}"
 
 
-def _rsync_endpoints(source_dir: Path, toplevel: Path | None) -> tuple[str, str]:
-    """The ``(local, agent)`` spellings of ``source_dir`` for one ``mngr rsync``.
+def _copy_in_command(source_dir: Path, toplevel: Path | None) -> str:
+    """The provisioning command that copies ``source_dir`` into a new worker's
+    worktree, at the same repo-relative path.
 
-    The agent side is the repo-relative path: mngr resolves a relative agent
-    ``:PATH`` against that agent's worktree root, so the dir lands at the same
-    place inside the worker wherever the caller is running. The local side is
-    the same dir under ``toplevel`` when the repo root is known, so both sides
-    agree even when launch runs from a subdirectory; without a root, the path
-    as given. Both carry the trailing slash (copy contents, not the dir).
+    ``launch`` hands it to ``mngr create``, which runs it from the worker's
+    worktree before it starts the agent, so the runtime dir (the task file, and
+    the reports directory the lead will poll) and any ``source_artifacts_dir``
+    the task declares are in place before the worker reads its task. The
+    source is absolute: the launching agent's checkout, chat or worker, is a
+    local path from any worktree of the repo, and a relative one would name the
+    worker's own copy.
     """
-    if toplevel is not None:
-        try:
-            rel = source_dir.resolve().relative_to(toplevel.resolve()).as_posix()
-        except ValueError:
-            rel = None
-        if rel is not None:
-            rel = _normalize_dir(rel)
-            return _normalize_dir(str(toplevel / rel)), rel
-    rel = _normalize_dir(source_dir.as_posix())
-    return _local_rsync_path(rel), rel
-
-
-def rsync_dir(
-    name: str, source_dir: Path, runner: Runner, toplevel: Path | None = None
-) -> None:
-    """Rsync ``source_dir`` into agent ``name``'s worktree at the same path.
-
-    The **push**: the lead hands a worker its runtime dir (the task file and the
-    reports directory the lead will poll) and any ``source_artifacts_dir`` the
-    task declares, before the task message goes out. Nothing here is specific to
-    which level of a dispatch is launching -- a chat agent and a worker
-    launching a sub-worker push the same way, addressing the same repo-relative
-    path (``_rsync_endpoints``), which mngr resolves against whichever worktree
-    it is talking to.
-
-    Both endpoints are under ``data/``, and ``launch`` refuses a source that is
-    not (``_sync_path_refusal``). That is what makes
-    ``--uncommitted-changes=clobber`` the right mode rather than ``merge``:
-
-    - **Nothing tracked is at risk.** ``data/`` is gitignored apart from the
-      README stubs the directory skeleton ships, and no runtime dir is one of
-      those, so overwriting at the destination cannot lose committed work.
-    - **``merge`` would touch a stack that is not ours.** It wraps the sync in
-      ``git stash push -u`` and a pop on the *destination* worktree
-      (``mngr``'s ``stash_guard``). mngr creates a local agent as a git worktree
-      of the lead's own repo, and a repo has one stash stack shared by every
-      worktree on it -- so two dispatches syncing at once (a lead and one of its
-      own workers, or two hardening siblings) interleave push/pop and each pops
-      the other's entry into the wrong tree. Parallel sibling workers make that
-      a routine schedule, not a corner case.
-    - **``clobber`` is not the lax choice here.** It is the *narrower* one: mngr
-      skips the git handling entirely for it, so the sync neither stashes nor
-      consults the destination's git state. The default ``fail`` mode is not an
-      option either way -- a worker's tree has uncommitted changes from the
-      moment it is created -- so the real choice is only ever ``clobber`` or
-      ``merge``, and ``merge`` buys protection for tracked files that are not
-      there to protect.
-    """
-    local, rel = _rsync_endpoints(source_dir, toplevel)
-    runner.run(
-        ["mngr", "rsync", local, f"{name}:{rel}", "--uncommitted-changes=clobber"],
-        check=True,
+    destination = _normalize_dir(_repo_relative_path(source_dir, toplevel))
+    source = _normalize_dir(str(source_dir.resolve()))
+    return (
+        f"mkdir -p {shlex.quote(destination)} && "
+        f"cp -a {shlex.quote(source + '.')} {shlex.quote(destination)}"
     )
 
 
@@ -833,9 +822,9 @@ def rsync_dir_from(
     """Rsync repo-relative ``source_dir`` out of agent ``name``'s worktree into
     the same path under the caller's repo root; returns whether it landed.
 
-    The **pull**, and the mirror image of ``rsync_dir``: the agent endpoint is
-    the SOURCE and the local path the DESTINATION, same trailing slashes, same
-    ``clobber``. One caller, ``_relocate_task_dirs``, which lifts a worker's
+    The **pull**: the agent endpoint is the SOURCE and the local path the
+    DESTINATION, both with a trailing slash so rsync copies directory contents.
+    One caller, ``_relocate_task_dirs``, which lifts a worker's
     ``data/.tasks/`` tree out before a ``destroy`` removes its worktree, so the
     runtime dirs of the workers *it* dispatched survive. The destination may
     already exist, so rsync merges into it, ``--update`` keeps the newer copy of
@@ -844,12 +833,14 @@ def rsync_dir_from(
     to be reachable, so the source agent may be STOPPED. A failure (non-zero, or
     the hard timeout) is returned, not raised.
 
-    ``clobber`` matters more on this side than on the push, because here the
+    The mode is ``--uncommitted-changes=clobber``. The
     destination is the **lead's own checkout** -- an agent mid-turn, with real
-    uncommitted work in its tree. ``merge`` would stash that work and pop it
-    back around a teardown, on the stack every worktree of the repo shares; a
-    concurrent dispatch anywhere in the tree could then pop it into the wrong
-    place. Nothing tracked is at stake to justify the risk: the source is always
+    uncommitted work in its tree -- so the default ``fail`` would refuse every
+    pull, and ``merge`` would stash that work and pop it back around a
+    teardown, on the stack every worktree of the repo shares; a concurrent
+    dispatch anywhere in the tree could then pop it into the wrong place.
+    ``clobber`` skips the git handling entirely, and nothing tracked is at
+    stake: the source is always
     ``data/.tasks/`` (``_TASKS_DIR``, not caller-supplied), whose only tracked
     file is the ``README.md`` stub both sides hold identically from the same
     commit -- and ``--update`` leaves even that alone unless the worker's copy
@@ -896,18 +887,17 @@ def _ensure_task_file_path(task_file: Path, toplevel: Path | None) -> None:
     )
     if stamped == text:
         return
-    task_file.write_text(stamped, encoding="utf-8")
+    _write_task_file(task_file, stamped)
 
 
 def _worktree_is_clean(runner: Runner) -> bool:
     """Whether the current git working tree has no uncommitted changes.
 
     The worker is created from the lead's committed HEAD (``mngr create``
-    branches from the current commit and defaults to ``--ensure-clean``), so any
-    uncommitted change in the lead's tree is invisible to the worker *and* makes
-    the subsequent ``mngr create`` abort outright. We check up front, so a dirty
-    tree surfaces as an actionable message rather than an opaque
-    ``CalledProcessError``.
+    branches from the current commit, and ``launch`` passes it
+    ``--exclude-unclean``), so any uncommitted change in the lead's tree is
+    invisible to the worker. We check up front, so a lead that meant the worker
+    to build on that change learns it has to commit it first.
 
     Untracked files are judged by the repository's own ``.gitignore`` files
     only. ``git status`` also honours ``core.excludesFile`` (which
@@ -965,9 +955,8 @@ def launch(
     (see ``_sync_path_refusal``). So does a dirty working tree: the worker is
     created from a committed branch tip -- this checkout's HEAD by default, or
     whatever ``branch`` names -- so uncommitted changes never reach
-    it (and ``mngr create`` refuses a dirty tree anyway) -- launch stops with an
-    actionable "commit first" message rather than letting that surface as an
-    opaque ``mngr create`` failure. A failed ``mngr create`` returns 2 as well,
+    it, and launch stops with an actionable "commit first" message rather than
+    start a worker without them. A failed ``mngr create`` returns 2 as well,
     and so does one that reports no agent id: the task cannot be addressed to
     that worker, so it is not sent, and the worker is left behind with no task
     for the caller to destroy before launching again. Malformed task-file
@@ -1017,8 +1006,8 @@ def launch(
         return 2
     # A leftover report at ``finish_report_path`` would satisfy the next
     # ``await`` instantly (it only polls for file existence), so the new
-    # worker's real result would never be read -- and the runtime-dir sync
-    # below would even copy the stale report into the new worker's worktree.
+    # worker's real result would never be read -- and the create below would
+    # even copy the stale report into the new worker's worktree.
     # Refuse to launch; the caller must confirm the old report was fully
     # handled and move it aside before relaunching.
     report_path_value = _read_frontmatter_field(task_file, "finish_report_path")
@@ -1053,13 +1042,13 @@ def launch(
             )
             return 2
 
-    # The repo root, resolved once: it decides where each sync lands inside the
+    # The repo root, resolved once: it decides where each copy lands inside the
     # worker, relativizes the ``runtime_dir`` label, and stamps the task file's
-    # own path. Read here rather than just before the create so a sync source
+    # own path. Read here rather than just before the create so a copy source
     # pointing outside ``data/`` stops the launch before anything is stamped.
     toplevel = _repo_toplevel(runner)
-    # Both sync sources have to land under ``data/`` inside the worker; see
-    # ``_sync_path_refusal`` for why that boundary is what keeps the sync safe.
+    # Both copied dirs have to land under ``data/`` inside the worker; see
+    # ``_sync_path_refusal`` for why that boundary is what keeps the copy safe.
     for flag, source_dir in (
         ("--runtime-dir", runtime_dir),
         *((("source_artifacts_dir", artifacts_dir),) if artifacts_dir else ()),
@@ -1071,37 +1060,20 @@ def launch(
 
     # A dirty working tree is fatal: the worker is created from a committed
     # branch tip (this checkout's HEAD, or the one ``--branch`` names), so
-    # uncommitted changes never reach it, and ``mngr create`` refuses a dirty
-    # tree regardless. Catch it here with an actionable message. Commit -- never
-    # stash: stashed work silently drops out of multi-agent coordination and
-    # gets lost.
+    # uncommitted changes never reach it. Catch it here with an actionable
+    # message. Commit -- never stash: stashed work silently drops out of
+    # multi-agent coordination and gets lost.
     if not _worktree_is_clean(runner):
         print(
             f"create_worker: refusing to launch {name}: the working tree has "
             "uncommitted changes. The worker is created from a committed branch "
             "tip (this checkout's HEAD, or the branch `--branch` names), so "
-            "uncommitted changes never reach it (and `mngr create` refuses a "
-            "dirty tree). Commit your changes -- do NOT stash (stashed work "
-            "gets lost during multi-agent coordination) -- then relaunch. "
+            "uncommitted changes never reach it. Commit your changes -- do NOT "
+            "stash (stashed work gets lost during multi-agent coordination) -- "
+            "then relaunch. "
             "Files the user left unsaved are committed too, unchanged and in a "
             "commit of their own, which keeps them exactly as they are. Never "
             "hide a change from git to get past this check.",
-            file=sys.stderr,
-        )
-        return 2
-
-    # Refuse a taken name here rather than let ``mngr create`` fail on it: mngr
-    # refuses duplicate names in any state, and a worker stopped after a
-    # failure keeps its name on purpose (see ``stop``), so this is an expected
-    # event with a known remedy. An unreadable listing never blocks; the create
-    # surfaces its own refusal then.
-    records = _agent_records(runner)
-    existing = _record_named(records, name)
-    if existing is not None:
-        print(
-            f"create_worker: refusing to launch {name}: "
-            f"{_agent_phrase(name, existing, records)} already exists. Destroy it with "
-            f"`create_worker.py destroy --name {name}` or pick another name.",
             file=sys.stderr,
         )
         return 2
@@ -1133,6 +1105,11 @@ def launch(
         # address it. mngr's progress output stays on stderr.
         "--format",
         "jsonl",
+        # The workspace's create default copies the source checkout's
+        # uncommitted files into a new worktree. The clean check above ran
+        # seconds ago, and a file this lead or another chat writes since then
+        # is not the worker's to receive: it starts from the committed tip.
+        "--exclude-unclean",
     ]
     if lead.lead_id is not None:
         # The same lead id the task file now names, as a label on the agent
@@ -1150,12 +1127,37 @@ def launch(
     ]
     if branch is not None:
         create_argv += ["--branch", branch]
+    # The runtime dir, and any artifacts dir the task declares, are copied in by
+    # the create itself, before the agent starts (see ``_copy_in_command``).
+    for source_dir in (runtime_dir, *((artifacts_dir,) if artifacts_dir else ())):
+        create_argv += [
+            "--extra-provision-command",
+            _copy_in_command(source_dir, toplevel),
+        ]
     try:
         created = runner.run(create_argv, check=True, stdout=subprocess.PIPE, text=True)
     except subprocess.CalledProcessError as exc:
-        # mngr's own refusals (a dirty tree, a failed provisioning command) are
-        # printed by mngr itself; the launch reports the failure in its own
-        # terms rather than as a traceback.
+        if _DUPLICATE_NAME_ERROR_CLASS in _create_error_classes(exc.stdout or ""):
+            # mngr refuses a taken name in any state, before it creates anything,
+            # and a worker stopped after a failure keeps its name on purpose (see
+            # ``stop``): an expected event with a known remedy.
+            records = _agent_records(runner)
+            existing = _record_named(records, name)
+            described = (
+                f"an agent named {name!r}"
+                if existing is None
+                else _agent_phrase(name, existing, records)
+            )
+            print(
+                f"create_worker: refusing to launch {name}: {described} already "
+                f"exists. Destroy it with `create_worker.py destroy --name {name}` "
+                "or pick another name.",
+                file=sys.stderr,
+            )
+            return 2
+        # mngr's other refusals (a failed provisioning command, say) are printed
+        # by mngr itself; the launch reports the failure in its own terms
+        # rather than as a traceback.
         print(
             f"create_worker: `mngr create {name}` failed with exit code "
             f"{exc.returncode}; no worker was created. See mngr's output above."
@@ -1174,11 +1176,8 @@ def launch(
             file=sys.stderr,
         )
         return 2
-    _stamp_worker_agent_id(task_file, worker_agent_id)
-
-    rsync_dir(name, runtime_dir, runner, toplevel)
-    if artifacts_dir is not None:
-        rsync_dir(name, artifacts_dir, runner, toplevel)
+    # Recorded where ``reply`` reads it back.
+    _stamp_frontmatter_field(task_file, _WORKER_AGENT_ID_FIELD, worker_agent_id)
 
     _flush_common_transcript(state_dir, runner)
 
@@ -1191,9 +1190,10 @@ def launch(
             file=sys.stderr,
         )
         return 2
+    _stamp_frontmatter_field(task_file, _TASK_SENT_TO_FIELD, worker_agent_id)
 
     print(
-        f"create_worker: worker {name} launched and runtime synced "
+        f"create_worker: worker {name} launched with its runtime dir copied in "
         f"(agent id {worker_agent_id})"
     )
     return 0
@@ -1438,14 +1438,33 @@ def _leftover_record_hint(name: str, runner: Runner) -> str:
     )
 
 
+def _task_sent_to(task_file: Path) -> str | None:
+    """The agent ``launch`` recorded sending the task to, or None when the task file
+    names none or cannot be read: a poll that cannot read it is no evidence of idleness."""
+    try:
+        return _read_frontmatter_field(task_file, _TASK_SENT_TO_FIELD)
+    except (OSError, ValueError):
+        return None
+
+
 def _worker_is_idle(
     worker_name: str,
+    task_file: Path,
     runner: Runner,
     pending_shed_check: Callable[[str], bool] = _worker_has_pending_shed,
     chat_busy_check: Callable[[str], bool] = _chat_is_busy,
 ) -> bool:
-    """Whether the worker has ended its turn, is not busy, *and* has no
-    sub-worker still alive.
+    """Whether the worker has its task, has ended its turn, is not busy, *and* has
+    no sub-worker still alive.
+
+    ``mngr create`` lists the worker's agent before it has provisioned and started
+    it, and ``launch`` sends the task only after that, so until then the agent
+    reads STOPPED or WAITING without having done anything. An ``await`` armed
+    while ``launch`` still runs would take that for a worker that went idle
+    without reporting. So the worker is idle only once the task file's
+    ``task_sent_to``, which ``launch`` stamps after the send, names the worker's
+    current agent: a relaunch under the same name is a new agent, which an
+    earlier launch's stamp does not name.
 
     A worker that ends its turn to wait on a background command of its own
     reads WAITING, but the command's completion starts its next turn, so its
@@ -1475,10 +1494,12 @@ def _worker_is_idle(
     if own is None or _record_field(own, "state") not in _IDLE_STATES:
         return False
     own_id = _record_field(own, "id")
-    if own_id is not None and chat_busy_check(own_id):
+    if own_id is None or _task_sent_to(task_file) != own_id:
+        return False
+    if chat_busy_check(own_id):
         return False
     for record in records:
-        if own_id is None or _record_label(record, _LEAD_AGENT_LABEL) != own_id:
+        if _record_label(record, _LEAD_AGENT_LABEL) != own_id:
             continue
         if _record_field(record, "state") not in _LIVE_CHILD_STATES:
             continue
@@ -1704,8 +1725,10 @@ def await_report(
     a shed agent also reads as not-running, and the shed diagnosis is the more
     specific (and differently-recovered) one. ``_worker_is_idle`` -- the check
     the CLI wires in -- counts a worker that is waiting on a live sub-worker of
-    its own, or on a background command of its own, as busy, so neither a
-    nested dispatch nor a parked worker is mistaken for a stalled one.
+    its own, or on a background command of its own, as busy, and one its
+    ``launch`` has not yet sent the task to as well, so neither a nested
+    dispatch, a parked worker nor one still being launched is mistaken for a
+    stalled one.
 
     ``sleeper``/``clock`` are injected so tests can drive the poll loop without
     real time. The file is checked before the first sleep, so a report already
@@ -1768,8 +1791,9 @@ def await_report(
                     f"{consecutive_idle_count} consecutive polls) but no report has "
                     f"appeared at {report_path}. A worker still waiting on a live "
                     "sub-worker of its own, or on a background command of its own, "
-                    "does NOT count as idle, so this is neither a nested dispatch "
-                    "nor a command in flight. Either it finished "
+                    "or not yet sent its task by `launch`, does NOT count as idle, "
+                    "so this is neither a nested dispatch, a command in flight nor "
+                    "a launch still in progress. Either it finished "
                     "and the report delivery failed (look for the report inside the "
                     "worker's own worktree -- its `work_dir` in `mngr list "
                     f"--format jsonl` for {worker_name} -- under the report's "
@@ -2393,7 +2417,9 @@ def launch_sync(
         out=buffer,
         worker_name=name,
         pending_shed_check=_worker_has_pending_shed,
-        idle_check=functools.partial(_worker_is_idle, runner=runner),
+        idle_check=functools.partial(
+            _worker_is_idle, task_file=task_file, runner=runner
+        ),
         archive_timestamp=archive_timestamp,
         # A milestone returned here would be emitted as *the* run result and the
         # still-hardening worker destroyed.
@@ -2476,7 +2502,9 @@ def _run_await(args: argparse.Namespace) -> int:
             out=buffer,
             worker_name=args.name,
             pending_shed_check=_worker_has_pending_shed,
-            idle_check=functools.partial(_worker_is_idle, runner=Runner()),
+            idle_check=functools.partial(
+                _worker_is_idle, task_file=args.task_file, runner=Runner()
+            ),
         )
     finally:
         # A report is written before it is archived, and stdout is the only

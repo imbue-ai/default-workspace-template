@@ -1,0 +1,153 @@
+import os
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
+from pathlib import Path
+
+from app_error_scan.log_scan import survey_logs
+from app_error_scan.program_states import survey_programs
+from app_error_scan.testing import process_info
+from app_error_scan.testing import survey_live_logs
+from app_error_scan.testing import write_log
+from caretaker.findings import find_disk_findings
+from caretaker.findings import find_log_findings
+from caretaker.findings import find_memory_findings
+from caretaker.findings import find_routine_findings
+from caretaker.findings import find_service_findings
+from caretaker.findings import gather_findings
+from caretaker.state import FindingKind
+from caretaker.testing import TEST_NOW
+from disk_headroom.space import DiskSpace
+from routines.paths import RoutinesPaths
+from routines.primitives import RoutineId
+from routines.service import build_service
+from supervisord_client.testing import fake_supervisord
+
+
+def _disk(used: int, free: int) -> DiskSpace:
+    return DiskSpace(total=used + free, used=used, free=free, filesystem_free=free, quota_free=None)
+
+
+def _write_at(path: Path, text: str, age: timedelta) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    written_at = (TEST_NOW - age).timestamp()
+    os.utime(path, (written_at, written_at))
+
+
+def test_only_programs_down_when_they_should_be_running_are_findings() -> None:
+    programs = [
+        process_info("chat", "RUNNING", start=1),
+        process_info("notes", "FATAL", start=1, spawnerr="Exited too quickly"),
+        process_info("news-fetcher", "BACKOFF", start=1),
+        process_info("weather", "EXITED", start=1, stop=2, exitstatus=1),
+        process_info("env-converge", "EXITED", start=1, stop=2, exitstatus=3),
+        process_info("screen-xorg", "STOPPED"),
+        process_info("files", "STOPPED", start=1, stop=2),
+        process_info("budget", "STARTING", start=1),
+    ]
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as socket_path:
+        survey = survey_programs(socket_path, {"env-converge": frozenset((0, 3))})
+
+    findings = find_service_findings(survey)
+
+    # Never started, stopped on request, an exit its section allows, or on its way up: none is a problem.
+    assert [(finding.key, finding.fingerprint) for finding in findings] == [
+        ("service:notes", "FATAL"),
+        ("service:news-fetcher", "BACKOFF"),
+        ("service:weather", "EXITED"),
+    ]
+
+
+def test_a_service_supervisord_gave_up_on_is_a_finding_even_when_the_program_files_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    programs = [process_info("notes", "FATAL", start=1), process_info("weather", "EXITED", start=1, exitstatus=1)]
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as socket_path:
+        findings = gather_findings(
+            tmp_path, socket_path, log_dir, (), RoutineId("caretaker"), TEST_NOW - timedelta(days=7), ()
+        ).findings
+
+    # With no program files, each program is held to supervisord's default exit code of 0.
+    assert [finding.key for finding in findings if finding.kind is FindingKind.SERVICE] == [
+        "service:notes",
+        "service:weather",
+    ]
+
+
+def test_a_broken_routine_is_a_finding_and_the_caretakers_own_never_is(caretaker_workspace: Path) -> None:
+    routines_directory = caretaker_workspace / "system" / "routines"
+    (routines_directory / "inbox-digest.toml").write_text('title = "Inbox digest"\nwhat = "Sums up the inbox."\n')
+    (routines_directory / "caretaker.toml").write_text("not a definition\n")
+    rows = build_service(RoutinesPaths(repo_root=caretaker_workspace), {}).listing().routines
+    assert {row.routine_id for row in rows} == {"inbox-digest", "caretaker"}
+
+    findings = find_routine_findings(rows, RoutineId("caretaker"))
+
+    assert [(finding.key, finding.fingerprint) for finding in findings] == [("routine:inbox-digest", "BROKEN")]
+
+
+def test_the_disk_is_a_finding_from_the_threshold_up_and_a_worse_one_past_each_band() -> None:
+    assert find_disk_findings(_disk(used=84, free=16), 85) == ()
+
+    (at_threshold,) = find_disk_findings(_disk(used=85, free=15), 85)
+    (same_band,) = find_disk_findings(_disk(used=89, free=11), 85)
+    (next_band,) = find_disk_findings(_disk(used=91, free=9), 85)
+
+    assert at_threshold.fingerprint == same_band.fingerprint
+    assert next_band.fingerprint != same_band.fingerprint
+    assert find_disk_findings(_disk(used=0, free=0), 85) == ()
+
+
+def test_only_hard_errors_written_since_the_last_note_are_gathered(tmp_path: Path) -> None:
+    since = datetime.now(tz=timezone.utc) - timedelta(days=7)
+    fresh = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    stale = (datetime.now() - timedelta(days=9)).strftime("%Y-%m-%d %H:%M:%S")
+    week = timedelta(days=7).total_seconds()
+    write_log(tmp_path, "notes-stderr.log", [f"{fresh} ERROR could not open the notes store"], 60)
+    write_log(tmp_path, "old-stderr.log", [f"{stale} ERROR disk"], 60)
+    write_log(tmp_path, "chat-stderr.log", [f"{fresh} INFO fetch failed: timed out, keeping last copy"], 60)
+    # A line with no date counts by when its log was written.
+    write_log(tmp_path, "undated-stderr.log", ["Traceback (most recent call last):", "KeyError: 'x'"], 60)
+    write_log(tmp_path, "undated-old-stderr.log", ["ERROR long ago"], week * 2)
+
+    (finding,) = find_log_findings(survey_live_logs(tmp_path), since)
+
+    assert finding.fingerprint == "notes-stderr.log undated-stderr.log"
+    assert finding.is_for_weekly_note
+    (tmp_path / "quiet").mkdir()
+    assert find_log_findings(survey_live_logs(tmp_path / "quiet"), since) == ()
+
+
+def test_the_memory_guards_ledger_is_gathered_only_when_it_grew_since_the_last_note(tmp_path: Path) -> None:
+    ledger = tmp_path / "shed.jsonl"
+    since = TEST_NOW - timedelta(days=7)
+    assert find_memory_findings(ledger, since) == ()
+
+    _write_at(ledger, '{"name": "chromium"}\n', timedelta(days=9))
+    assert find_memory_findings(ledger, since) == ()
+
+    _write_at(ledger, '{"name": "chromium"}\n{"name": "node"}\n', timedelta(hours=2))
+    (finding,) = find_memory_findings(ledger, since)
+    assert finding.is_for_weekly_note
+
+
+def test_an_old_traceback_in_a_log_still_written_to_is_told_once(tmp_path: Path) -> None:
+    """A traceback carries no date, so only where the last note's scan stopped keeps it from being told again."""
+    since = datetime.now(tz=timezone.utc) - timedelta(days=7)
+    log = write_log(tmp_path, "news-stderr.log", ["Traceback (most recent call last):", "KeyError: 'x'"], 60)
+    first = survey_logs(tmp_path, False, None, datetime.now().timestamp(), ())
+    assert [finding.key for finding in find_log_findings(first, since)] == ["log-errors"]
+
+    with log.open("a") as handle:
+        handle.write("GET /feed 200\n")
+    after_the_note = survey_logs(tmp_path, False, None, datetime.now().timestamp(), first.positions)
+    assert find_log_findings(after_the_note, since) == ()
+
+    with log.open("a") as handle:
+        handle.write("ERROR could not reach the feed\n")
+    later = survey_logs(tmp_path, False, None, datetime.now().timestamp(), first.positions)
+    (finding,) = find_log_findings(later, since)
+    assert "could not reach the feed" in finding.summary

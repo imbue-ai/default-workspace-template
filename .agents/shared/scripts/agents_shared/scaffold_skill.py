@@ -63,11 +63,11 @@ requires-python = ">=3.11"
 dependencies = []
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
-[tool.hatch.build.targets.wheel]
-packages = ["{package}"]
+[tool.uv.build-backend]
+module-root = ""
 """
 
 
@@ -136,7 +136,7 @@ def write_skill(
         package_dir = directory / "python" / package
         package_dir.mkdir(parents=True)
         (directory / "python" / "pyproject.toml").write_text(
-            _PYPROJECT.format(name=name, package=package)
+            _PYPROJECT.format(name=name)
         )
         (package_dir / "__init__.py").write_text("")
         (package_dir / "run.py").write_text(

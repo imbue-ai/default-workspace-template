@@ -10,10 +10,12 @@ values keeps them current (``refresh_followed_schedule``, which the dispatcher r
 with a client's values is that client's to refresh.
 
 They are the modes of the update program the Imbue Studio desktop app ships into a workspace
-(``workspace_programs/update_workspace.py`` in the mngr repository), with three differences: nothing is copied
+(``workspace_programs/update_workspace.py`` in the mngr repository), with these differences: nothing is copied
 into the workspace, since the dispatcher is this tree's own code; reading changes nothing, since the refresh, the
-skip and the dismissals each have an operation of their own; and starting an update answers at once, with the
-create of the update's chat recorded in ``last-start.json`` when it ends.
+skip and the dismissals each have an operation of their own; starting an update answers at once, with how the
+start went recorded in ``last-start.json`` when it ends; and an update starts as the dispatcher starts one, as
+the next recurrence of the Updates chat (``dispatcher.create_update_chat``), where that program creates a chat
+for each update.
 
 Like the dispatcher, they act on the workspace whose root is the current directory.
 """
@@ -36,6 +38,7 @@ from workspace_update_control.channel import (
     refresh_channel_version,
 )
 from workspace_update_control.dispatcher import (
+    ALREADY_STARTING_DETAIL,
     DISPATCHER_LOG_PATH,
     UPDATE_PROGRAM_SCHEMA,
     AgentEnvironment,
@@ -46,8 +49,10 @@ from workspace_update_control.dispatcher import (
     find_run_lead,
     is_cron_available,
     is_run_in_flight,
+    is_same_recurrence,
     is_update_lease_held,
     is_update_skill_present,
+    listed_run_chat_id,
     pending_dispatched_chat,
     read_json_object,
     resolve_account,
@@ -63,6 +68,7 @@ from workspace_update_control.installed_version import (
 )
 from workspace_update_control.protocol import (
     DISMISSALS_FILE_PATH,
+    DISPATCH_RECURRENCE_ID_FIELD,
     DISPATCHER_CRON_NAME,
     DURABLE_CRON_PATH,
     LAST_START_FILE_PATH,
@@ -71,13 +77,16 @@ from workspace_update_control.protocol import (
     OUTCOME_ARMED,
     OUTCOME_CREATE_FAILED,
     OUTCOME_NEEDS_SIGN_IN,
+    OUTCOME_NO_ANSWER,
     OUTCOME_NO_CHANNEL_VERSION,
     OUTCOME_NO_CRON,
     OUTCOME_NO_UPDATE_SETTINGS,
     OUTCOME_STARTING,
     OUTCOME_TOO_OLD_TO_UPDATE,
     RUN_RECORD_PATH,
+    RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
+    SCHEDULE_MARKED_RECURRENCE_ID_FIELD,
     SCHEDULE_ORIGIN_FILE_PATH,
     SIGN_IN_REFUSAL_FILE_PATH,
     SKIPPED_TARGET_FILE_PATH,
@@ -95,7 +104,7 @@ from workspace_update_control.settings import (
 # The workspace's agents as a caller reads them (``agents.read_observed_agents``, or the dispatcher's own
 # listing): asked only when an operation turns on them, and None when they cannot be read.
 AgentsReader = Callable[[], Sequence[Mapping[str, str]] | None]
-# Runs the create of the update's chat off the caller's thread; a test passes one that runs it in place.
+# Runs the start of the update off the caller's thread; a test passes one that runs it in place.
 BackgroundRunner = Callable[[Callable[[], None]], None]
 
 # The entry cron runs the tick through, relative to the workspace root.
@@ -350,6 +359,9 @@ def arm_schedule(
             "schema": UPDATE_PROGRAM_SCHEMA,
             "armed_at": now,
             "marked_chat": existing.get("marked_chat", ""),
+            SCHEDULE_MARKED_RECURRENCE_ID_FIELD: existing.get(
+                SCHEDULE_MARKED_RECURRENCE_ID_FIELD, ""
+            ),
             "marked_at": existing.get("marked_at"),
             "window_seen_open_at": existing.get("window_seen_open_at"),
             "pending_skip_reason": "",
@@ -715,16 +727,12 @@ def _is_starter_live(record: Mapping[str, object], proc_root: str) -> bool:
 
 
 def read_last_start(proc_root: str) -> dict[str, object] | None:
-    """The last start attempt; one with no outcome whose process is gone reads as ``CREATE_FAILED``."""
+    """The last start attempt; one with no outcome whose process is gone got no answer, and reads as ``NO_ANSWER``."""
     record = read_json_object(LAST_START_FILE_PATH)
     if record is None:
         return None
     if record.get("outcome") is None and not _is_starter_live(record, proc_root):
-        return {
-            **record,
-            "outcome": OUTCOME_CREATE_FAILED,
-            "detail": _GONE_STARTER_DETAIL,
-        }
+        return {**record, "outcome": OUTCOME_NO_ANSWER, "detail": _GONE_STARTER_DETAIL}
     return record
 
 
@@ -766,7 +774,7 @@ def _finish_start(
     agent_environment: AgentEnvironment,
     clock: Callable[[], float],
 ) -> None:
-    """Create the update's chat and record how it went, unless a later attempt has replaced this one's record."""
+    """Start the update and record how it went, unless a later attempt has replaced this one's record."""
     # What the record says when the create raises: left with no outcome, this live process would hold every
     # later start back as one still under way.
     created = create_result(OUTCOME_CREATE_FAILED, _FAILED_CREATE_DETAIL)
@@ -792,7 +800,14 @@ def _finish_start(
             if record is not None and record.get("attempt_id") == attempt_id:
                 write_json_atomically(
                     LAST_START_FILE_PATH,
-                    {**record, **created, "finished_at": finished_at},
+                    {
+                        **record,
+                        "outcome": created["outcome"],
+                        "detail": created["detail"],
+                        "chat_agent_name": created["chat_agent_name"],
+                        "chat_id": created["chat_id"],
+                        "finished_at": finished_at,
+                    },
                 )
         if created["outcome"] == OUTCOME_NEEDS_SIGN_IN:
             _record_sign_in_refusal(finished_at)
@@ -812,11 +827,11 @@ def start_update(
     clock: Callable[[], float],
     fetch_channel_file: ChannelFileFetcher,
 ) -> dict[str, object]:
-    """Start an update now: write the cron line, make the quick checks, and begin creating the update's chat.
+    """Start an update now: write the cron line, make the quick checks, and set the update's start going.
 
     Answers a refusal (the skill is missing, no account is signed in, no version was named and the workspace has
     read none for its channel, an update is running or about to) as its outcome. Otherwise answers ``STARTING``
-    with the attempt's id, and the create runs on through ``run_in_background``; ``last-start.json`` holds how it
+    with the attempt's id, and the start runs on through ``run_in_background``; ``last-start.json`` holds how it
     went once it ends.
 
     A ``ceiling`` passed as None is the channel's version, and an ``is_backup_configured`` passed as None is
@@ -842,8 +857,8 @@ def start_update(
         return {**_no_channel_version()}
     agents = read_agents()
     run = read_json_object(RUN_RECORD_PATH)
-    # An ALREADY_RUNNING answer names when the run it found began, which tells its record apart from an
-    # earlier run's under the same chat name.
+    # An ALREADY_RUNNING answer names when the run it found began, which tells its record apart from an earlier
+    # run's under the same chat name.
     if run is not None and is_run_in_flight(
         run, agents, is_stopped_lead_revived=is_watchdog_installed
     ):
@@ -864,14 +879,13 @@ def start_update(
         }
     pending = pending_dispatched_chat(run, agents, now)
     if pending is not None:
-        name, chat_id, dispatched_at = pending
         starting = create_result(
             OUTCOME_ALREADY_RUNNING,
-            "An update is already starting in this workspace.",
-            name,
-            chat_id,
+            ALREADY_STARTING_DETAIL,
+            pending.chat_agent_name,
+            pending.chat_id,
         )
-        return {**starting, "run_started_at": dispatched_at}
+        return {**starting, "run_started_at": pending.dispatched_at}
     fields: dict[str, object] = {
         "ceiling": started_ceiling,
         "override_ref": override_ref,
@@ -888,7 +902,7 @@ def start_update(
         ):
             already_starting = create_result(
                 OUTCOME_ALREADY_RUNNING,
-                "An update is already starting in this workspace.",
+                ALREADY_STARTING_DETAIL,
             )
             return {
                 **already_starting,
@@ -921,6 +935,18 @@ def start_update(
     return {**create_result(OUTCOME_STARTING), "attempt_id": attempt_id}
 
 
+def _is_last_dispatchs_run(
+    run: Mapping[str, object], last_dispatch: Mapping[str, object]
+) -> bool:
+    """Whether the run is the last dispatch's: by their recurrence ids when both have one, else by name."""
+    run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    dispatch_recurrence_id = str(last_dispatch.get(DISPATCH_RECURRENCE_ID_FIELD) or "")
+    is_same = is_same_recurrence(run_recurrence_id, dispatch_recurrence_id)
+    if is_same is not None:
+        return is_same
+    return last_dispatch.get("chat_agent_name") == run.get("chat_agent_name")
+
+
 def run_chat_id(
     run: Mapping[str, object] | None,
     last_dispatch: Mapping[str, object] | None,
@@ -933,11 +959,15 @@ def run_chat_id(
     """
     if run is None:
         return None
-    chat_name = run.get("chat_agent_name")
-    if not chat_name or (last_dispatch or {}).get("chat_agent_name") == chat_name:
+    if not run.get("chat_agent_name") or _is_last_dispatchs_run(
+        run, last_dispatch or {}
+    ):
         return None
     agents = read_agents()
     if agents is None:
         return None
-    lead = find_run_lead(agents, run)
-    return chat_id_of(lead) if lead is not None else ""
+    return listed_run_chat_id(
+        agents,
+        find_run_lead(agents, run),
+        str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or ""),
+    )
