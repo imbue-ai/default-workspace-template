@@ -100,6 +100,10 @@ const DEPARTURE_WAIT_MS = 2000;
 
 const PLAYED_KEY_PREFIX = "first-run-welcome-played:";
 
+function seat(index: number): WelcomeSpot {
+  return { kind: "seat", index };
+}
+
 /** The welcome of `messageCount` messages, cue by cue, in time order, up to the character leaving (``departureTimeline``
  *  takes it from there, once the character is sent off). */
 export function welcomeTimeline(messageCount: number): TimedWelcomeCue[] {
@@ -107,7 +111,6 @@ export function welcomeTimeline(messageCount: number): TimedWelcomeCue[] {
   const at = (atMs: number, cue: WelcomeCue): void => {
     cues.push({ atMs, cue });
   };
-  const seat = (index: number): WelcomeSpot => ({ kind: "seat", index });
   at(APPEAR_AT_MS, { kind: "move", move: { spot: { kind: "middle" }, motion: "place", durationMs: 0 } });
   at(APPEAR_AT_MS + JUMP_AFTER_APPEARING_MS, { kind: "jump" });
   const travelAt = APPEAR_AT_MS + TRAVEL_AFTER_APPEARING_MS;
@@ -143,10 +146,7 @@ export function departureTimeline(how: WelcomeDeparture): TimedWelcomeCue[] {
   }
   const handOverAt = TRAVEL_MS + SETTLE_MS;
   return [
-    {
-      atMs: 0,
-      cue: { kind: "move", move: { spot: { kind: "seat", index: 0 }, motion: "slide", durationMs: TRAVEL_MS } },
-    },
+    { atMs: 0, cue: { kind: "move", move: { spot: seat(0), motion: "slide", durationMs: TRAVEL_MS } } },
     { atMs: TRAVEL_MS, cue: { kind: "land" } },
     { atMs: handOverAt, cue: { kind: "hand-over" } },
     { atMs: handOverAt + HAND_OVER_MS, cue: { kind: "end" } },
