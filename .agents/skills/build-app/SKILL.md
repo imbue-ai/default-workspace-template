@@ -167,16 +167,17 @@ forward). Before you act on any reaction, read
 says to build the real thing, that is step 5; where it says another sketch,
 that is the round below.
 
-For another sketch round, close the sketch's window first, so the user never
-sees it half-way through a change:
+For another sketch round, show the rebuild first (the window stays up, a
+loading animation in the sketch's place):
 
 ```bash
-uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py close --app <name>
+uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py rebuilding --app <name>
 ```
 
-Change the mock so the change is *visible*, then show it again with the same
-check-and-frame call as the first round, without `--screenshot`. Say what is
-not real again only when it has changed. The frame's other commands are in
+Change the mock so the change is *visible*, then show it again in the same turn
+with the same check-and-frame call as the first round, without `--screenshot`:
+its `up` ends the rebuild, loading the round in place. Say what is not real
+again only when it has changed. The frame's other commands are in
 `.agents/shared/references/apps/mock-frame.md`.
 
 No real routes, data or state before the user's first reaction. The sketch

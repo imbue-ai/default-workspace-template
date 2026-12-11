@@ -1,7 +1,9 @@
 # Lead-side proxy flow: `mngr rsync` rationale
 
-The launcher makes this transfer itself at `launch`, at whatever level of the
-dispatch is launching:
+`launch` needs none of this: it copies the runtime dir, and any
+`source_artifacts_dir` the task declares, into the worker's worktree as a step
+of creating the worker, before the agent starts. To push a directory to a
+worker that already runs, at whatever level of the dispatch you are:
 
 ```bash
 mngr rsync ./<SOURCE_DIR>/ <WORKER>:<DEST_DIR>/ \

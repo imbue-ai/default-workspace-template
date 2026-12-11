@@ -1,0 +1,46 @@
+<svg class="loading-animation" viewBox="0 0 200 200" fill="none" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+<style>
+.loading-animation { display: block; width: 100%; height: 100%; }
+@keyframes loading-animation-frame {
+  0%, 16.66% { opacity: 1; }
+  16.67%, 100% { opacity: 0; }
+}
+.loading-animation__frame { opacity: 0; animation: loading-animation-frame 0.9s linear infinite; }
+.loading-animation__frame:nth-child(2) { animation-delay: -0.75s; }
+.loading-animation__frame:nth-child(3) { animation-delay: -0.6s; }
+.loading-animation__frame:nth-child(4) { animation-delay: -0.45s; }
+.loading-animation__frame:nth-child(5) { animation-delay: -0.3s; }
+.loading-animation__frame:nth-child(6) { animation-delay: -0.15s; }
+.loading-animation__frame:last-child { opacity: 1; }
+.loading-animation[data-still] .loading-animation__frame { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .loading-animation__frame { animation: none; }
+}
+</style>
+<defs>
+<filter id="loading-animation-texture" color-interpolation-filters="sRGB">
+<feTurbulence type="fractalNoise" baseFrequency="0.18181818723678589 0.18181818723678589" numOctaves="3" seed="5485"/>
+<feDisplacementMap in="SourceGraphic" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+</filter>
+</defs>
+<g stroke="currentColor" stroke-width="4" stroke-linecap="round">
+<g class="loading-animation__frame" filter="url(#loading-animation-texture)" transform="translate(14.6602 49.8127) rotate(-10.4396)">
+<path d="M22.9049 40.5792C38.0956 31.8029 71.7479 23.8434 78.1136 65.8735C86.0706 118.411 57.3832 142.722 48.0937 121.759C31.9384 85.3023 57.3769 -6.38068 90.0492 0.351833C122.721 7.08435 95.7156 75.4918 101.261 93.7657C106.807 112.04 163.351 71.0436 147.437 51.5673C131.522 32.0911 88.8436 60.3436 61.3555 73.448C33.8674 86.5523 2.45396 84.5353 0.22364 72.0777C-1.58438 61.979 7.71407 49.3555 22.9049 40.5792Z"/>
+</g>
+<g class="loading-animation__frame" filter="url(#loading-animation-texture)" transform="translate(175.633 68.9347) rotate(115.288)">
+<path d="M42.8432 59.2024C43.1423 84.5726 32.6722 129.013 5.64668 101.215C-14.3507 80.6455 23.721 59.2024 42.8432 59.2024ZM42.8432 59.2024C42.7239 49.0869 39.0781 33.6197 46.9421 28.0319C81.7899 3.27101 99.7361 -4.71616 115.122 23.7813C132.581 56.1187 106.056 73.4316 32.1101 56.1187C-39.2792 39.4045 30.272 -38.5335 60.7673 23.7817C83.8773 71.0056 115.752 62.7754 111.786 92.087C107.052 127.072 61.508 107.861 42.8432 59.2024Z"/>
+</g>
+<g class="loading-animation__frame" filter="url(#loading-animation-texture)" transform="matrix(-1 0 0 -1 155 154)">
+<path d="M27.405 93.6456C63.9142 92.0638 87.1015 69.3219 70.189 29.564M70.189 29.564C30.4236 3.14497 -6.51444 14.0622 0.972921 53.3533C16.1858 133.185 170.399 125.795 70.189 29.564ZM70.189 29.564C46.2298 -19.1727 130.181 0.696269 70.189 29.564ZM70.189 29.564C23.4435 47.191 60.4913 78.4198 96.0676 62.6913C127.045 46.5838 100.994 23.8438 70.189 29.564Z"/>
+</g>
+<g class="loading-animation__frame" filter="url(#loading-animation-texture)" transform="matrix(-0.131541 -0.991311 -0.991311 0.131541 166.34 158.58)">
+<path d="M20.3984 36.2686C33.9268 28.4245 63.8965 21.3106 69.5656 58.876C76.6519 105.833 51.1037 127.561 42.8308 108.825C28.4434 76.2409 51.0982 -5.70288 80.1951 0.314458C109.292 6.3318 85.2414 67.4725 90.1804 83.8053C95.1193 100.138 145.475 63.4968 131.303 46.0895C117.13 28.6822 79.1214 53.9335 54.6413 65.6458C30.1613 77.3581 2.18542 75.5554 0.199166 64.4211C-1.411 55.3951 6.86992 44.1126 20.3984 36.2686Z"/>
+</g>
+<g class="loading-animation__frame" filter="url(#loading-animation-texture)" transform="translate(108.357 185.437) rotate(-140.061)">
+<path d="M63.0729 58.9431C43.3829 49.3647 33.1641 65.3183 30.5159 74.4923H122.477V112.899C114.117 116.527 70.3009 110.815 63.0729 58.9431ZM63.0729 58.9431C92.1009 74.4923 112.605 53.8913 104.095 38.4975C98.1647 27.7685 76.8349 22.6372 63.0729 58.9431ZM63.0729 58.9431C62.3979 41.5279 61.569 -7.68406 29.012 1.02375C-1.54938 9.19782 9.54023 41.6073 41.4822 58.9431M41.4822 58.9431C72.818 75.9499 63.0733 127.439 25.4288 120.131C-16.1633 112.057 -3.85662 53.2694 41.4822 58.9431Z"/>
+</g>
+<g class="loading-animation__frame" filter="url(#loading-animation-texture)" transform="translate(4.06451 84.7892) rotate(-37.1095)">
+<path d="M7.69362 34.9761C33.0603 40.1081 100.921 71.3579 120.59 97.7323C145.176 130.7 137.147 148.607 113.397 135.888C89.6474 123.169 49.1723 84.5116 74.4274 49.3682C101.126 12.2165 153.705 47.862 122.597 56.2295C92.7768 64.2503 17.896 53.3845 8.69714 71.4583C-0.501758 89.5321 89.0115 96.7281 89.146 67.2746C89.2806 37.821 55.3941 8.70218 0 0L7.69362 34.9761Z"/>
+</g>
+</g>
+</svg>

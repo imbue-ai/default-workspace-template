@@ -88,6 +88,9 @@ import type {
 } from "../model/records";
 import { isSameCell, isSameWindowPaths, shortcutKey } from "../model/records";
 import { ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
+import type { ShellChromeAnchor } from "@imbue/workspace-ui/src/app_contract";
+import { isSameBox } from "../model/tourPlacement";
+import type { Box } from "../model/tourPlacement";
 import { OwnIdMinter, PAGE_ID_PREFIX, REPORT_ID_PREFIX, SAVE_ID_PREFIX, mintHex } from "../model/ownIds";
 import { isPreviewShell } from "../model/PreviewShell";
 import { noticeFromWire } from "../model/UpdateNotice";
@@ -620,6 +623,11 @@ export class DesktopStore {
   private showsCoachMarks = false;
   /** Whether the embedder said it relays no provider sign-in; off until it says so, and under one that relays. */
   private declinesProviderRelay = false;
+  /** Whether the embedder says where its own controls are when asked; off until it says so. */
+  private locatesChromeAnchors = false;
+  /** Where the embedder last said each of its own controls is, in this page's viewport, or null for one it does not
+   *  show; a control it has not said of has no entry. */
+  private readonly chromeAnchorBoxes = new Map<ShellChromeAnchor, Box | null>();
   /** Whether the embedder takes immersive-mode requests; off until it says so (an older chrome, a plain browser). */
   private canImmerse = false;
   /** Immersive mode while the chrome says it is on; never persisted (the integration spec, S4). */
@@ -790,6 +798,31 @@ export class DesktopStore {
    *  hear it as the shell's rebroadcast of that message. */
   setDeclinesProviderRelay(declinesProviderRelay: boolean): void {
     this.declinesProviderRelay = declinesProviderRelay;
+  }
+
+  /** Whether the embedder says where its own controls are when asked (``minds:locate-chrome-anchor``). */
+  getLocatesChromeAnchors(): boolean {
+    return this.locatesChromeAnchors;
+  }
+
+  /** The embedder said whether it says where its own controls are (``minds:embedder-capabilities``). */
+  setLocatesChromeAnchors(locatesChromeAnchors: boolean): void {
+    this.locatesChromeAnchors = locatesChromeAnchors;
+  }
+
+  /** Where the embedder last said its control ``anchor`` is, in this page's viewport: null when it shows none, and
+   *  undefined before it has said. */
+  getChromeAnchorBox(anchor: ShellChromeAnchor): Box | null | undefined {
+    return this.chromeAnchorBoxes.get(anchor);
+  }
+
+  /** The embedder said where its control ``anchor`` is (``minds:chrome-anchor-box``). Only a change redraws: the
+   *  tour asks again on every follow tick. */
+  noteChromeAnchorBox(anchor: ShellChromeAnchor, box: Box | null): void {
+    const known = this.chromeAnchorBoxes.get(anchor);
+    if (known !== undefined && isSameBox(known, box)) return;
+    this.chromeAnchorBoxes.set(anchor, box);
+    this.deps.redraw();
   }
 
   /** Whether the embedder can take the app window immersive for a window of this desktop. */
