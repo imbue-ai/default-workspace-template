@@ -55,4 +55,23 @@ describe("the chat root's dictation for the pages it frames", () => {
     dictation.releasePage(pageA);
     expect(made[0].release).toHaveBeenCalledTimes(1);
   });
+
+  it("releases a detector that finishes loading after its page went, and keeps nothing for that page", async () => {
+    let finishLoad: () => void = () => undefined;
+    const detector = fakeDetector();
+    const dictation = createRootDictation({
+      getUserMedia: vi.fn(),
+      createDetector: () =>
+        new Promise((resolve) => {
+          finishLoad = () => resolve(detector);
+        }),
+    });
+    const created = dictation.createSpeechDetector(OPTIONS, pageA);
+    dictation.releasePage(pageA);
+    finishLoad();
+    await expect(created).rejects.toThrow();
+    expect(detector.release).toHaveBeenCalledTimes(1);
+    dictation.releasePage(pageA);
+    expect(detector.release).toHaveBeenCalledTimes(1);
+  });
 });

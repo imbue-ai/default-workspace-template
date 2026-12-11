@@ -29,6 +29,8 @@ export function defaultRootDictationDeps(): RootDictationDeps {
 
 export function createRootDictation(deps: RootDictationDeps = defaultRootDictationDeps()): RootDictation {
   const detectorsByPage = new Map<Window, Set<SpeechDetector>>();
+  // How many times each page's frame has gone, so a detector that finishes loading after its page went is not kept.
+  const departuresByPage = new WeakMap<Window, number>();
 
   const forget = (page: Window, detector: SpeechDetector): void => {
     const held = detectorsByPage.get(page);
@@ -40,7 +42,12 @@ export function createRootDictation(deps: RootDictationDeps = defaultRootDictati
   return {
     openMicrophone: (constraints) => deps.getUserMedia(constraints),
     async createSpeechDetector(options, page) {
+      const departures = departuresByPage.get(page) ?? 0;
       const detector = await deps.createDetector(options);
+      if ((departuresByPage.get(page) ?? 0) !== departures) {
+        await detector.release();
+        throw new Error("The chat page went while its voice detector loaded.");
+      }
       const held = detectorsByPage.get(page) ?? new Set<SpeechDetector>();
       held.add(detector);
       detectorsByPage.set(page, held);
@@ -53,6 +60,7 @@ export function createRootDictation(deps: RootDictationDeps = defaultRootDictati
       };
     },
     releasePage(page) {
+      departuresByPage.set(page, (departuresByPage.get(page) ?? 0) + 1);
       const held = detectorsByPage.get(page);
       if (held === undefined) return;
       detectorsByPage.delete(page);
