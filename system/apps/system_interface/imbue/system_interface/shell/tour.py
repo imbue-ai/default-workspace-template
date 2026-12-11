@@ -66,7 +66,7 @@ UNOFFERED_TOUR: Final[TourProgress] = TourProgress(is_seen=True, resume_card_id=
 
 # CLEANUP: drop ``_LEGACY_RESUME_CARD_IDS`` and ``_resume_card_id`` around late February 2027, once a tour paused
 # before minds-v0.11.5 has had time to resume (the write as it resumes drops the position). Keep
-# ``_TourDocument.resume_index``, read no more.
+# ``_TourDocument.resume_index``, read no more, and reword its description to say it is accepted and ignored.
 # The card each position of a ``resume_index`` resumes at, counting the cards as they stood before the opening card
 # was folded into the agent's and the chat window's and the apps' cards were dropped. A dropped card's position
 # resumes where this tour goes on after the cards before it, so no card that tour had yet to show is skipped.
