@@ -324,7 +324,8 @@ desktop whenever possible.
   stderr come back from curl.
 - A request whose body is larger than the gateway reads is answered an HTTP 413
   with `Request body too large`, and sending it again fails the same way. The
-  gateway of a workspace that runs on a machine in the cloud reads tens of
+  gateway of a workspace that runs on a machine in the cloud (Imbue Cloud, or a
+  VM in the user's own cloud account, and not a Modal sandbox) reads tens of
   megabytes at most, so send a larger upload in parts where the service offers
   that (a resumable or multipart upload), and otherwise tell the user. A
   response has no such limit.
