@@ -45,6 +45,8 @@ export const PANEL = "flex w-[460px] max-w-[90vw] flex-col";
  *  deserves is a fact about that screen. */
 const BODY = "overflow-y-auto overscroll-contain px-4 pb-3 pt-1";
 
+export type PanelScreen = "status" | "menu" | "form" | "chooser" | "laneTiles";
+
 /** Each screen's body ceiling. Height is the axis that still varies: a confirmation is a
  *  sentence, a method list is a column of rows, and the lane list is the tallest thing the
  *  flow ever shows -- a method list has no business being as tall as the catalog.
@@ -52,8 +54,6 @@ const BODY = "overflow-y-auto overscroll-contain px-4 pb-3 pt-1";
  *  Each is `min(px, vh)` so the tallest screen still fits a laptop; the entry screen's FLOOR is
  *  clamped the same way, or on a short viewport a floor above the ceiling would push the panel
  *  off the bottom of the screen. */
-export type PanelScreen = "status" | "menu" | "form" | "chooser" | "laneTiles";
-
 export function panelBody(screen: PanelScreen): string {
   return {
     status: `${BODY} max-h-[min(320px,60vh)]`,
