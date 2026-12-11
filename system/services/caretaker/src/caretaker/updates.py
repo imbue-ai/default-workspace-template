@@ -374,8 +374,8 @@ def read_workspace_update(
     now: datetime,
 ) -> UpdateReading:
     """The update of the workspace at the working directory, read as the shell's update routes read it, with cron
-    reading its lines from ``live_cron_dir`` and processes listed under ``proc_root``. One that cannot be read is taken as none, with a warning: the check
-    never stops for it."""
+    reading its lines from ``live_cron_dir`` and processes listed under ``proc_root``. One that cannot be read is
+    taken as none, with a warning: the check never stops for it."""
     agent_environment = AgentEnvironment()
     try:
         update = read_update_state(
