@@ -199,22 +199,27 @@
     {
       "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
       "match": "fill=\"#F5D6A0\"",
-      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the tile of the workspace's mark."
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the tile of the workspace's mark, and the palette."
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
       "match": "fill=\"#F50D00\"",
-      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the figure of the workspace's mark."
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the figure of the workspace's mark, and the palette's dots."
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
-      "match": "fill=\"#97630C\"",
-      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the tile of the palette."
+      "match": "fill=\"#8EAFCB\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: a dab of paint on the palette."
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
-      "match": "fill=\"#FCEFD4\"",
-      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the palette."
+      "match": "fill=\"#D26645\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: a dab of paint on the palette."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#0B292B\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: a dab of paint on the palette."
     }
   ],
   "notClasses": {
