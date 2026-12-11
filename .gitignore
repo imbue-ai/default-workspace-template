@@ -408,3 +408,13 @@ system/apps/getting_started/frontend/public/assets/fonts/
 
 # A staging preview of Showcase serves the media package from here; the media live in R2, never in this repository.
 system/apps/getting_started/frontend/public/assets/showcase/
+# Showcase's videos and photos are served from the onboarding media bucket (R2), never committed to this public
+# repository (system/apps/getting_started/test_showcase_media_not_committed.py holds it).
+system/apps/getting_started/**/*.mp4
+system/apps/getting_started/**/*.mov
+system/apps/getting_started/**/*.webm
+system/apps/getting_started/**/*.gif
+system/apps/getting_started/**/*.png
+system/apps/getting_started/**/*.jpg
+system/apps/getting_started/**/*.jpeg
+system/apps/getting_started/**/*.webp
