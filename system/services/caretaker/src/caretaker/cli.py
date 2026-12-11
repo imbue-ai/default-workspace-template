@@ -307,6 +307,7 @@ def check_command() -> None:
                 repo_root,
                 supervisor_socket_path(),
                 SUPERVISOR_LOG_DIR,
+                service,
                 rows,
                 routine_id,
                 weekly_note_since,

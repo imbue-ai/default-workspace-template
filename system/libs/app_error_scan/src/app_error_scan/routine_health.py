@@ -8,7 +8,7 @@ from typing import Final
 from app_error_scan.data_types import LogErrors, RoutineProblem, RoutineSurvey, RunTally
 from app_error_scan.errors import SurveyPartError
 from app_error_scan.log_scan import scan_log_for_errors
-from routines.data_types import RoutineState
+from routines.data_types import RoutineRow, RoutineState
 from routines.errors import RoutinesError
 from routines.paths import REPO_ROOT_ENV, RoutinesPaths
 from routines.presentation import ATTENTION_HEALTHS
@@ -91,17 +91,19 @@ def _tally_recent_runs(service: RoutinesService, routine_id: RoutineId) -> RunTa
 
 
 def read_repeated_success_failures(
-    service: RoutinesService, routine_id: RoutineId
+    service: RoutinesService, row: RoutineRow
 ) -> LogErrors | None:
-    """The failure lines of the routine's latest command run, when it succeeded while its log reports failures
-    as most of its recent successes did: a routine that keeps reporting success without doing its work. None
-    otherwise."""
+    """The failure lines of the routine's latest command run, when it is still scheduled and that run succeeded
+    while its log reports failures as most of its recent successes did: a routine that keeps reporting success
+    without doing its work. None otherwise."""
+    if row.health in _SETTLED_HEALTHS:
+        return None
     failures = _latest_success_failures(
-        service, routine_id, service.states.read(routine_id)
+        service, row.routine_id, service.states.read(row.routine_id)
     )
     if failures is None:
         return None
-    tally = _tally_recent_runs(service, routine_id)
+    tally = _tally_recent_runs(service, row.routine_id)
     return failures if tally.is_logging_failures_in_most_successes else None
 
 

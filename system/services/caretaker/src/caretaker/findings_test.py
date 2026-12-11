@@ -6,12 +6,16 @@ from pathlib import Path
 
 from app_error_scan.log_scan import survey_logs
 from app_error_scan.program_states import survey_programs
+from app_error_scan.testing import add_command_routine
 from app_error_scan.testing import process_info
+from app_error_scan.testing import run_routine
 from app_error_scan.testing import survey_live_logs
 from app_error_scan.testing import write_log
+from caretaker.findings import SUCCEEDS_WITH_FAILURES_FINGERPRINT
 from caretaker.findings import find_disk_findings
 from caretaker.findings import find_log_findings
 from caretaker.findings import find_memory_findings
+from caretaker.findings import find_quiet_routine_findings
 from caretaker.findings import find_routine_findings
 from caretaker.findings import find_service_findings
 from caretaker.findings import gather_findings
@@ -67,7 +71,14 @@ def test_a_service_supervisord_gave_up_on_is_a_finding_even_when_the_program_fil
     log_dir.mkdir()
     with fake_supervisord(getAllProcessInfo=lambda: programs) as socket_path:
         findings = gather_findings(
-            tmp_path, socket_path, log_dir, (), RoutineId("caretaker"), TEST_NOW - timedelta(days=7), ()
+            tmp_path,
+            socket_path,
+            log_dir,
+            build_service(RoutinesPaths(repo_root=tmp_path), {}),
+            (),
+            RoutineId("caretaker"),
+            TEST_NOW - timedelta(days=7),
+            (),
         ).findings
 
     # With no program files, each program is held to supervisord's default exit code of 0.
@@ -87,6 +98,27 @@ def test_a_broken_routine_is_a_finding_and_the_caretakers_own_never_is(caretaker
     findings = find_routine_findings(rows, RoutineId("caretaker"))
 
     assert [(finding.key, finding.fingerprint) for finding in findings] == [("routine:inbox-digest", "BROKEN")]
+
+
+def test_a_routine_that_keeps_succeeding_while_its_log_reports_failures_is_a_routine_finding(
+    caretaker_workspace: Path,
+) -> None:
+    service = build_service(RoutinesPaths(repo_root=caretaker_workspace), {})
+    add_command_routine(service, "receipts-sync", "sh", "-c", 'echo "error: gmail token expired"')
+    add_command_routine(service, "daily-backup", "sh", "-c", 'echo "backed up 3 files"')
+    for _ in range(2):
+        run_routine(service, "receipts-sync")
+    run_routine(service, "daily-backup")
+
+    findings = find_quiet_routine_findings(service, service.listing().routines, RoutineId("caretaker"))
+
+    (finding,) = findings
+    assert (finding.key, finding.kind, finding.fingerprint) == (
+        "routine:receipts-sync",
+        FindingKind.ROUTINE,
+        SUCCEEDS_WITH_FAILURES_FINGERPRINT,
+    )
+    assert finding.summary.endswith(": error: gmail token expired")
 
 
 def test_the_disk_is_a_finding_from_the_threshold_up_and_a_worse_one_past_each_band() -> None:

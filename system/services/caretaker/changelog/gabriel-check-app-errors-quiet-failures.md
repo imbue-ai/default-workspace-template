@@ -1,0 +1,1 @@
+The nightly check also files a routine finding (fingerprint `SUCCEEDS_WITH_FAILURES`) for a routine whose command runs keep succeeding while their logs report failures, read through `app_error_scan`'s `read_repeated_success_failures`, and repairs it like a failing routine. The weekly note's hard errors now include lower-case `error:`, `fatal:`, `[error]` and `level=error` lines.

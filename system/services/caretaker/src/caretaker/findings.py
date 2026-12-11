@@ -1,8 +1,8 @@
 """The check's probes: what is wrong in the workspace right now, each as a finding.
 
 Three kinds are problems the Caretaker acts on the night they are found: a routine that needs
-attention, a service supervisord gave up on, keeps restarting or saw exit when it should not have,
-and a nearly full disk. Two are gathered into a weekly note instead: fresh errors in the services'
+attention or keeps succeeding while its log reports failures, a service supervisord gave up on,
+keeps restarting or saw exit when it should not have, and a nearly full disk. Two are gathered into a weekly note instead: fresh errors in the services'
 logs, and processes the memory guard had to stop. The services and their logs are read through
 ``app_error_scan``, the survey the ``check-app-errors`` skill reports from.
 """
@@ -26,6 +26,7 @@ from app_error_scan.log_scan import survey_logs
 from app_error_scan.program_states import SUPERVISOR_CONF_DIR
 from app_error_scan.program_states import read_expected_exit_codes
 from app_error_scan.program_states import survey_programs
+from app_error_scan.routine_health import read_repeated_success_failures
 from caretaker.agents import AgentListing
 from caretaker.state import FindingKind
 from disk_headroom.space import DiskSpace
@@ -34,8 +35,10 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
 from routines.data_types import RoutineRow
+from routines.errors import RoutinesError
 from routines.primitives import RoutineHealth
 from routines.primitives import RoutineId
+from routines.service import RoutinesService
 from supervisord_client.data_types import ProcessState
 
 DISK_THRESHOLD_PERCENT: Final[int] = 85
@@ -53,6 +56,8 @@ _BAD_SERVICE_STATES: Final[frozenset[ProcessState]] = frozenset(
 _CHAT_PROGRAM: Final[str] = "chat"
 # How many of the error lines the weekly note's finding quotes.
 _QUOTED_ERROR_LINES: Final[int] = 5
+# A routine that succeeds while its log reports failures, told apart from its health's findings under the same key.
+SUCCEEDS_WITH_FAILURES_FINGERPRINT: Final[str] = "SUCCEEDS_WITH_FAILURES"
 # A fuller disk within the same band is the same problem; one that crosses into the next is a worse one.
 _DISK_BAND_PERCENT: Final[int] = 5
 
@@ -85,6 +90,37 @@ def find_routine_findings(rows: Sequence[RoutineRow], own_routine_id: RoutineId)
         for row in rows
         if row.routine_id != own_routine_id and row.health in _ROUTINE_HEALTH_NEEDING_ATTENTION
     )
+
+
+def find_quiet_routine_findings(
+    service: RoutinesService, rows: Sequence[RoutineRow], own_routine_id: RoutineId
+) -> tuple[Finding, ...]:
+    """The routines whose health is fine but whose command runs keep succeeding while their logs report
+    failures, as ``check-app-errors`` lists them. A routine whose logs cannot be read is left for the next night."""
+    findings: list[Finding] = []
+    for row in rows:
+        if row.routine_id == own_routine_id or row.health in _ROUTINE_HEALTH_NEEDING_ATTENTION:
+            continue
+        try:
+            failures = read_repeated_success_failures(service, row)
+        except (OSError, RoutinesError) as e:
+            logger.warning("Could not read the runs of the routine {}: {}", row.routine_id, e)
+            continue
+        if failures is None:
+            continue
+        quoted = "; ".join(group.text for group in failures.groups[:_QUOTED_ERROR_LINES])
+        findings.append(
+            Finding(
+                key=NonEmptyStr(f"routine:{row.routine_id}"),
+                kind=FindingKind.ROUTINE,
+                summary=NonEmptyStr(
+                    f"The routine {row.title!r} ({row.routine_id}) keeps succeeding while its log reports "
+                    f"failures ({failures.path}): {quoted}"
+                ),
+                fingerprint=SUCCEEDS_WITH_FAILURES_FINGERPRINT,
+            )
+        )
+    return tuple(findings)
 
 
 @pure
@@ -244,6 +280,7 @@ def gather_findings(
     repo_root: Path,
     supervisor_socket: Path,
     supervisor_log_dir: Path,
+    routines_service: RoutinesService,
     routine_rows: Sequence[RoutineRow],
     own_routine_id: RoutineId,
     weekly_note_since: datetime,
@@ -262,6 +299,7 @@ def gather_findings(
     return GatheredFindings(
         findings=(
             *find_routine_findings(routine_rows, own_routine_id),
+            *find_quiet_routine_findings(routines_service, routine_rows, own_routine_id),
             *_read_service_findings(repo_root, supervisor_socket),
             *disk_findings,
             *log_findings,
