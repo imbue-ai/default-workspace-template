@@ -21,7 +21,7 @@ const BLOCKED_NAMES = new Set(["NotAllowedError", "PermissionDeniedError", "Secu
 const MISSING_NAMES = new Set(["NotFoundError", "DevicesNotFoundError", "OverconstrainedError"]);
 const BUSY_NAMES = new Set(["NotReadableError", "TrackStartError", "AbortError"]);
 
-// Read by shape rather than ``instanceof``: a stream the chat root opens fails with an error of the root's realm.
+// Read by shape rather than ``instanceof``: an error from another frame's realm is no ``Error`` of this one.
 function stringProperty(error: unknown, key: "name" | "message"): string {
   if (typeof error !== "object" || error === null) return "";
   const value: unknown = (error as Partial<Record<typeof key, unknown>>)[key];
