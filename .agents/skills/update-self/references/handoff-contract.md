@@ -168,7 +168,7 @@ release needs, and when each can go:
   Remove `--ceiling` as a spelling of `--app-version` (`update_self.py`), and
   the dispatcher's message drops its `--ceiling` instruction.
 - CLEANUP: at a floor of minds-v0.10.0 `launching-the-worker.md` may use the
-  launcher's own subcommands (`stop`, `destroy`) and the task file may drop
+  launcher's own `stop` subcommand and the task file may drop
   the two frontmatter lines the launcher stamps. Update
   `launcher_contract_test.py` and
   `test_skill_md_task_template_carries_the_lead_agent_and_report_fields` with
