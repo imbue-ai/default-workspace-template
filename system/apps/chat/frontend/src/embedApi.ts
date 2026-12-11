@@ -44,13 +44,12 @@ export interface ChatRootEmbedApi {
   /** Point a coach mark at the chat list's New chat button, which pulses while the mark is up; in the phone
    *  layout the list's drawer opens first. */
   showNewChatCoachMark(): void;
-  /** Open the microphone for a page's dictation. The root's frame outlives every chat page it frames, and Safari
-   *  reuses a microphone grant only for the frame that received it, so a page asking through the root asks
-   *  the user once per visit rather than once per chat. */
+  /** Open the microphone for a page's dictation, in the root's frame, so switching chats does not ask for it again
+   *  (``root/rootDictation.ts``). */
   openMicrophone(constraints: MediaStreamConstraints): Promise<MediaStream>;
-  /** Create the voice detector a page's dictation listens through, in the root's frame: each detector loads a
-   *  WebAssembly runtime, and one runtime in the root, rather than one per chat page, keeps the tab within the memory
-   *  iOS gives WebAssembly. The root releases a page's detectors when that page's frame goes. */
+  /** Create the voice detector a page's dictation listens through, in the root's frame, so every chat shares one
+   *  WebAssembly runtime; the root releases a page's detectors when that page's frame goes
+   *  (``root/rootDictation.ts``). */
   createSpeechDetector(options: SpeechDetectorOptions, page: Window): Promise<SpeechDetector>;
 }
 

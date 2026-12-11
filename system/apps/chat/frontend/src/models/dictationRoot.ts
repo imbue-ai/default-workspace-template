@@ -1,9 +1,8 @@
 /**
- * What a composer's dictation needs from the chat root framing its page: the microphone and the voice detector. The
- * root's frame outlives every chat page it frames, Safari reuses a microphone grant only for the frame that received
- * it, and each detector loads a WebAssembly runtime iOS frees late, so a page the root frames has the root open both:
- * switching chats asks for the microphone once and loads the runtime once. A page the root does not frame opens its
- * own, as does one framed by a root loaded before it could.
+ * What a composer's dictation needs from the chat root framing its page: the microphone and the voice detector, which
+ * the root holds for every chat page so switching chats asks for the microphone once and loads the detector's runtime
+ * once (``root/rootDictation.ts`` says why). A page the root does not frame opens its own, as does one framed by a root
+ * loaded before it could.
  */
 
 import { MICROPHONE_CONSTRAINTS } from "@imbue/workspace-voice/src/microphone";
