@@ -149,3 +149,7 @@ with sync_playwright() as p:
 ```
 
 Run it with `uv run --no-sync python /tmp/verify_<name>.py`.
+
+An app's page forbids evaluating a string as script, so `page.wait_for_function("...")` fails on it with an
+`EvalError`. Wait on a locator instead: `expect(page.locator(".row")).to_have_count(2)`, with `expect` from
+`playwright.sync_api`.

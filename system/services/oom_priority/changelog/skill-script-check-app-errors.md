@@ -1,1 +1,0 @@
-`oom_priority.supervisor_rpc` gains `all_process_info`, every supervisord program's state as supervisord reports it, raising `SupervisorUnreachableError` when the control socket cannot be asked; `supervised_pids` reads through it. The `check-app-errors` skill's scan uses it.

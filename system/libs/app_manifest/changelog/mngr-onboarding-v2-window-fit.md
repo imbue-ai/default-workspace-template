@@ -1,1 +1,0 @@
-The `[window]` table (`WindowSettings`) gains `fits_content_height`, `false` by default: `true` lets the app's pages set their windows' height by saying how tall their content is (`shell:content-height`). The registry row carries it with the other window keys, an absent key reading as `false`.

@@ -119,6 +119,11 @@ The body is your skill's template, filled in:
   scans the wrong region of your transcript.
 - Tell the worker to invoke the `harden-worker` skill.
 - Fill in the real content; do not leave a placeholder.
+- **A crystallize pass on an app** carries, under a heading `## Requirements
+  that changed after the build started`, each `change` recorded in
+  `data/.state/hardening/app/<package>.changed-requirements.json` (`<package>`
+  is the app's name with underscores for hyphens), or "none" when that file
+  does not exist. The worker decides the app's structure from them.
 
 ## Launching the worker
 
@@ -195,6 +200,10 @@ live for each creation in the pass, by its type:
   ```bash
   uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py refresh --app <app-name>
   ```
+
+  Once a pass whose task carried the app's changed requirements is live,
+  delete `data/.state/hardening/app/<package>.changed-requirements.json`: the
+  pass has taken them into account.
 - **service**: it has no window, so restart its programs (`supervisorctl
   restart <program>`): the one named after the package (`host_backup` runs as
   `host-backup`) and any `<program>-<role>` ones. `oom_priority`'s programs are
@@ -202,6 +211,19 @@ live for each creation in the pass, by its type:
   and the `oom-tag-backstop` event listener): restart the ones the change
   reaches. A service with no program of its own (the Caretaker's check, which a
   routine runs) has nothing to restart: its next run reads the merged code.
+
+Then record what the pass covered, straight after the merge and before any
+other commit, with your skill's operation:
+
+```bash
+uv run --no-sync app-manifest mark-hardened $CREATIONS --operation <operation>
+```
+
+It writes a marker for each creation under `data/.state/hardening/` naming
+your `HEAD` (nothing to commit): these creations count as hardened until one
+of them changes again, and `uv run --no-sync app-manifest harden-status` lists
+the ones that have. A shared script or reference keeps no marker and is
+skipped.
 
 If this pass superseded another and its task body named branches under
 `## Carried work`, delete each one now that your branch holds its commits, as

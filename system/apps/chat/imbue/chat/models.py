@@ -144,6 +144,10 @@ class AgentListItem(FrozenModel):
         description="What the agent is: a chat's, a worker, a room's reader, or the services agent"
     )
     title: str = Field(description="The name the user sees: the ``display_name`` label, else the mngr name")
+    is_archived: bool = Field(
+        description="Whether the agent carries a non-empty ``archived_at`` label: a chat's agent a handoff retired, or "
+        "a worker its lead or the user stopped on purpose"
+    )
     is_main_chat: bool = Field(description="Whether the agent belongs to the workspace's main chat")
     last_engaged_at: float | None = Field(
         description="Epoch seconds of the latest engagement with the agent's chat (a message to it, a key or pointer "

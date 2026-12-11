@@ -54,7 +54,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Sequence
 
 from agents_shared.preview_frame import (
     NOT_BUILT_HOVER_MESSAGE_TYPE,
@@ -1082,7 +1082,7 @@ def _note_app_build_started(repo_root: Path) -> None:
         )
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--name", required=True, help="kebab-case app name")
     parser.add_argument("--description", required=True, help="one-line description")
@@ -1134,7 +1134,7 @@ def main() -> None:
         action="store_true",
         help="have supervisord pick up the generated program (reread + update) and wait for health endpoint",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     _validate_name(args.name)
     _validate_secrets(args.secrets_file, list(args.secrets_variable))
