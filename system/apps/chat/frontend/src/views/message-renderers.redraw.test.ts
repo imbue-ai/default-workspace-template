@@ -35,6 +35,7 @@ import m from "mithril";
 import { USAGE_LIMIT_KIND, appendEvents } from "../models/Response";
 import type { AssistantMessageEvent, ToolResultEvent } from "../models/Response";
 import type { ProviderAccount } from "../models/Providers";
+import type { ChatSnapshot } from "../models/Chats";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { toggleComposerFragment } from "../models/ComposerDraft";
 import { closeProviderChooser, getUnpickableAccount } from "../models/Providers";
@@ -60,6 +61,21 @@ function authErrorEvent(): AssistantMessageEvent {
     api_error_kind: null,
     is_provider_fault: false,
   };
+}
+
+function usageLimitEvent(resetsAt?: Date): AssistantMessageEvent {
+  return {
+    ...authErrorEvent(),
+    text: "You've hit your 5-hour limit",
+    is_auth_error: false,
+    api_error_kind: USAGE_LIMIT_KIND,
+    ...(resetsAt === undefined ? {} : { limit_resets_at: resetsAt.toISOString() }),
+  };
+}
+
+/** The chat as the chat list reports it, bound to `accountId`. */
+function chatOn(accountId: string): ChatSnapshot {
+  return chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: accountId } });
 }
 
 /** Mithril redraws on an animation frame; give it one, plus a microtask tick. */
@@ -100,16 +116,7 @@ beforeEach(() => {
 
 describe.each([
   { card: "auth-error", event: authErrorEvent(), reason: "failing" },
-  {
-    card: "usage-limit",
-    event: {
-      ...authErrorEvent(),
-      text: "You've hit your 5-hour limit",
-      is_auth_error: false,
-      api_error_kind: USAGE_LIMIT_KIND,
-    },
-    reason: "limited",
-  },
+  { card: "usage-limit", event: usageLimitEvent(), reason: "limited" },
 ])("the $card card without a hand-cranked render", ({ event, reason }) => {
   beforeEach(() => {
     // The transcript's first paint, before the chat list has arrived. The event and its result
@@ -126,7 +133,7 @@ describe.each([
   it("offers the switch button once the chat list lands", async () => {
     expect(switchLink()).toBeNull();
 
-    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    store.chat = chatOn(ACCOUNT_ID);
     m.redraw();
     await settle();
 
@@ -134,12 +141,12 @@ describe.each([
   });
 
   it("refuses the account the chat moved to, not the one it started on", async () => {
-    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    store.chat = chatOn(ACCOUNT_ID);
     m.redraw();
     await settle();
 
     // A rebind lands: the chooser this card opens has to refuse the NEW account.
-    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: "acct-other" } });
+    store.chat = chatOn("acct-other");
     m.redraw();
     await settle();
 
@@ -150,7 +157,7 @@ describe.each([
   });
 
   it("names the account as it is called now, after a rename", async () => {
-    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    store.chat = chatOn(ACCOUNT_ID);
     store.account = accountNamed("OpenAI");
     m.redraw();
     await settle();
@@ -173,14 +180,8 @@ describe("a usage-limit card without a hand-cranked render", () => {
     // Only the clock is faked, so the redraw's animation frame and timeout still run.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 11, 10, 15, 0));
-    const event: AssistantMessageEvent = {
-      ...authErrorEvent(),
-      text: "You've hit your 5-hour limit",
-      is_auth_error: false,
-      api_error_kind: USAGE_LIMIT_KIND,
-      limit_resets_at: new Date(2026, 11, 10, 19, 30).toISOString(),
-    };
-    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    const event = usageLimitEvent(new Date(2026, 11, 10, 19, 30));
+    store.chat = chatOn(ACCOUNT_ID);
     const toolResults = new Map<string, ToolResultEvent>();
     m.mount(document.getElementById("root") as HTMLElement, {
       view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1", isStretchHead: false }),
