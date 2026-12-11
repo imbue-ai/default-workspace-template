@@ -4,12 +4,14 @@ from datetime import timezone
 from pathlib import Path
 
 import pytest
+from mngr_cli_contract.contract import assert_mngr_argv_valid
 
 from caretaker.agents import ListedAgent
 from caretaker.agents import TurnStanding
 from caretaker.agents import read_agent_listing
 from caretaker.agents import turn_standing_of
 from caretaker.testing import mngr_agent
+from caretaker.testing import recorded_mngr_argv
 from caretaker.testing import serve_chat_app
 from caretaker.testing import stand_in_mngr
 from chat_background_tasks.markers import BackgroundTask
@@ -78,6 +80,8 @@ def test_without_the_chat_app_mngr_and_the_markers_say_who_is_at_work(
 
     listing = read_agent_listing(tmp_path, environ)
 
+    # The listing it asked for is one the live mngr accepts.
+    assert_mngr_argv_valid(recorded_mngr_argv(tmp_path / "bin"))
     # No chat app is registered, which is why mngr was asked.
     assert listing.chat_app_problem is not None
     assert listing.is_complete

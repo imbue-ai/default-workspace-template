@@ -23,6 +23,8 @@ from imbue.imbue_common.primitives import NonEmptyStr
 from oom_priority.owners import AGENTS_ROUTE
 from routines.mock_http_server_test import FakeHttpServer
 
+# Where ``stand_in_mngr``'s stand-in writes the arguments it was run with.
+_ARGV_FILENAME: Final[str] = "argv"
 # 03:00 UTC on a Thursday: inside the default quiet hours of a workspace that records no timezone.
 TEST_NOW: Final[datetime] = datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc)
 TEST_QUIET_HOURS: Final[QuietHours] = QuietHours(
@@ -95,12 +97,12 @@ def write_ticket(
 def stand_in_mngr(directory: Path, listing: list[dict[str, object]], exit_code: int) -> dict[str, str]:
     """The environment of a workspace whose ``uv run mngr list --format jsonl`` prints ``listing`` and exits with
     ``exit_code``, as mngr does after failing on the agents it left out, with the background-task markers read
-    from a folder of its own under ``directory``."""
+    from a folder of its own under ``directory``. ``recorded_mngr_argv`` reads back what it was run with."""
     directory.mkdir(parents=True, exist_ok=True)
     stand_in = directory / "uv"
     lines = "".join(f"{json.dumps(record)}\n" for record in listing)
     stand_in.write_text(
-        f"#!/bin/sh\ncat <<'EOF'\n{lines}EOF\n"
+        f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{directory / _ARGV_FILENAME}'\ncat <<'EOF'\n{lines}EOF\n"
         + ("" if exit_code == 0 else f"echo 'mngr could not list an agent' >&2\nexit {exit_code}\n")
     )
     stand_in.chmod(0o755)
@@ -108,6 +110,12 @@ def stand_in_mngr(directory: Path, listing: list[dict[str, object]], exit_code: 
         "PATH": f"{directory}{os.pathsep}{os.environ.get('PATH', '')}",
         MARKER_ROOT_ENV: str(directory / "markers"),
     }
+
+
+def recorded_mngr_argv(directory: Path) -> list[str]:
+    """The ``mngr ...`` command the stand-in ``stand_in_mngr`` put in ``directory`` was last run with."""
+    argv = (directory / _ARGV_FILENAME).read_text().splitlines()
+    return argv[argv.index("mngr") :]
 
 
 def mngr_agent(agent_id: str, name: str, state: str, labels: dict[str, str]) -> dict[str, object]:
