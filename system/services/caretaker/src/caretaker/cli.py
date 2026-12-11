@@ -53,6 +53,7 @@ from caretaker.tickets import find_leftover_reports
 from caretaker.tickets import find_stale_tickets
 from caretaker.tickets import with_standings
 from caretaker.updates import UpdateNight
+from caretaker.updates import UpdateReading
 from caretaker.updates import read_workspace_update
 from caretaker.updates import start_workspace_update
 from caretaker.updates import wait_out_update
@@ -226,19 +227,19 @@ def is_harden_time(quiet_hours: QuietHours, harden_until: datetime | None, now: 
     return is_inside(quiet_hours, now) or (harden_until is not None and now < harden_until)
 
 
+def read_tonights_update(repo_root: Path, quiet_hours: QuietHours, now: datetime) -> UpdateReading:
+    """The workspace's update at ``now``, as the check and ``next-pass`` both read it."""
+    return read_workspace_update(
+        repo_root, LIVE_CRON_DIRECTORY, PROC_ROOT, is_inside(quiet_hours, now), quiet_hours.is_updating_itself, now
+    )
+
+
 def wait_for_tonights_update(repo_root: Path, service: RoutinesService) -> UpdateNight:
     """Wait while the workspace's update runs or is about to start, so the Caretaker never works beside it."""
     quiet_hours = read_quiet_hours()
     clock = service.clock
     return wait_out_update(
-        lambda: read_workspace_update(
-            repo_root,
-            LIVE_CRON_DIRECTORY,
-            PROC_ROOT,
-            is_inside(quiet_hours, clock.now()),
-            quiet_hours.is_updating_itself,
-            clock.now(),
-        ),
+        lambda: read_tonights_update(repo_root, quiet_hours, clock.now()),
         clock,
         close_of_current(quiet_hours, clock.now()),
     )
@@ -641,9 +642,7 @@ def next_pass_command(output_format: str) -> None:
     quiet_hours = read_quiet_hours()
     now = _now()
     is_harden_time_now = is_harden_time(quiet_hours, state.harden_until, now)
-    update = read_workspace_update(
-        repo_root, LIVE_CRON_DIRECTORY, PROC_ROOT, is_inside(quiet_hours, now), quiet_hours.is_updating_itself, now
-    )
+    update = read_tonights_update(repo_root, quiet_hours, now)
     answer = find_next_pass(state, read_hardening(repo_root), is_harden_time_now, update.is_holding_passes)
     if output_format == JSON_FORMAT:
         click.echo(json.dumps(answer.model_dump(mode="json"), indent=2))
