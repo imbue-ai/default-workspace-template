@@ -100,8 +100,9 @@ def _assistant_message(
         "is_auth_error": False,
         # The API-error trio the cross-harness contract requires (Response.ts types them as
         # required). Defaulted here so EVERY assistant event carries them; the error-step path
-        # below flips ``is_api_error``. agy's store does not distinguish an error's kind or
-        # whether the provider was at fault, so those stay None/False rather than guessed.
+        # below flips ``is_api_error`` and names a usage limit when agy's text says so. agy's
+        # store names no other kind, nor whether the provider was at fault, so those stay
+        # None/False rather than guessed.
         "is_api_error": False,
         "api_error_kind": None,
         "is_provider_fault": False,
