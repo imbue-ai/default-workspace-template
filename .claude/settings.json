@@ -121,5 +121,5 @@
       }
     }
   },
-  "autoMemoryDirectory": "/home/user/workspace/data/memories"
+  "autoMemoryDirectory": "~/workspace/data/memories"
 }

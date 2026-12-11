@@ -11,7 +11,8 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _MNGR_SETTINGS = _REPO_ROOT / ".mngr" / "settings.toml"
 _CLAUDE_SETTINGS = _REPO_ROOT / ".claude" / "settings.json"
-_MEMORY_DIR = "/home/user/workspace/data/memories"
+_CONTAINER_HOME = "/home/user"
+_MEMORY_DIR = f"{_CONTAINER_HOME}/workspace/data/memories"
 _MEMORY_PARAGRAPH_PREFIX = "Workspace memory:"
 _AGENT_TYPES = tomllib.loads(_MNGR_SETTINGS.read_text())["agent_types"]
 _NON_CLAUDE_HARNESSES = tuple(
@@ -63,4 +64,4 @@ def test_every_non_claude_harness_gets_the_same_memory_paragraph() -> None:
 
 def test_shared_memory_dir_is_claudes_auto_memory_directory() -> None:
     claude_dir = json.loads(_CLAUDE_SETTINGS.read_text())["autoMemoryDirectory"]
-    assert claude_dir == _MEMORY_DIR
+    assert claude_dir.replace("~", _CONTAINER_HOME, 1) == _MEMORY_DIR

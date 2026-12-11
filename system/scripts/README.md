@@ -105,10 +105,6 @@ needs a directory put on `sys.path`, and each stub says which. See
   after a restart docker made on its own; it records the restart as a
   `container_restarted` event through
   `workspace_bare_scripts/record_container_restart.py`).
-- Memory: `workspace_bare_scripts/move_stray_claude_memories.py`, which the
-  `env.d/1400-move-stray-claude-memories.sh` unit runs at boot to move notes a
-  Claude agent wrote under `/root/workspace/data/memories` into the shared
-  `data/memories/`.
 - The update dispatcher's tick: `update_dispatcher_tick.py`, one minute of
   `system/libs/workspace_update_control`'s dispatcher, which the
   `update-self-dispatch` cron line runs from the workspace root with the system
