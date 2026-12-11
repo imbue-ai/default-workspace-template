@@ -12,10 +12,11 @@ Four parts, each printed as a section of one report:
 2. Error lines: every ``/var/log/supervisor/*.log`` scanned, in any case, for hard
    errors (``traceback``, ``exception``, and the words ``error``, ``critical`` and
    ``fatal``) and soft failures (``failed``, ``refused``, ``timed out``,
-   ``permission denied``, ``falling back``, ``keeping last``, ``skipped``, ...). Identical lines, ignoring a leading timestamp, are one entry
-   with their count and their first and last line numbers out of the log's total,
-   showing the newest occurrence. A Python traceback is one entry at its header's
-   line, named by the exception line that ends it. Each kind is capped per log.
+   ``permission denied``, ``falling back``, ``keeping last``, ``skipped``, ...).
+   Identical lines, ignoring a leading timestamp, are one entry with their count and
+   their first and last line numbers out of the log's total, showing the newest
+   occurrence. A Python traceback is one entry at its header's line, named by the
+   exception line that ends it. Each kind is capped per log.
 3. Recent tails: the last lines of every log changed in the last day, newest first,
    for the failures no word list catches.
 4. Routines: each Failing, Overdue, Broken or Needs-you routine, through the routines
