@@ -1246,11 +1246,14 @@ def test_the_first_run_welcomes_character_goes_straight_back_and_is_gone_before_
 
 # Run in the shell's document while a first-run chat's welcome plays: records on every frame, in epoch milliseconds,
 # the box of the character flying into the floating avatar (null while none is), whether the floating avatar is out
-# of sight, and the avatar's box, until 600ms after a flight has landed, into ``window.__avatarFlight``.
+# of sight, and the avatar's box, into ``window.__avatarFlight``: until 600ms after a flight has landed, or for 15
+# seconds, well past the welcome's end, when no flight has set off by then.
 _RECORD_THE_AVATARS_FLIGHT_JS = """
 () => {
   window.__avatarFlight = null;
   const frames = [];
+  const startedAt = performance.now();
+  let hasFlown = false;
   let landedAt = null;
   const boxOf = (element) => {
     if (element === null) return null;
@@ -1266,8 +1269,11 @@ _RECORD_THE_AVATARS_FLIGHT_JS = """
       isAvatarHidden: entry !== null && getComputedStyle(entry).visibility === 'hidden',
       avatar: boxOf(entry === null ? null : entry.querySelector('[data-avatar-kind="character"]')),
     });
-    if (flier === null && landedAt === null && frames.some((recorded) => recorded.flier !== null)) landedAt = now;
-    if (landedAt !== null && now - landedAt > 600) {
+    if (flier !== null) hasFlown = true;
+    else if (hasFlown && landedAt === null) landedAt = now;
+    const isLandingSeen = landedAt !== null && now - landedAt > 600;
+    const isNoFlightComing = !hasFlown && now - startedAt > 15000;
+    if (isLandingSeen || isNoFlightComing) {
       window.__avatarFlight = frames;
       return;
     }
