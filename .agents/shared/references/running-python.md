@@ -249,7 +249,7 @@ workspace. The rules:
   Never `uv sync --all-packages` for it, and never add it to the root
   `members`.
 - **Depend on shared code by editable path** (`app-schema`,
-  `workspace-layout`, a built-in app's package):
+  `workspace-layout`, `ai-integration`, a built-in app's package):
   `[tool.uv.sources] app-schema = { path = "../../libs/app_schema", editable = true }`.
   The library's own workspace sources then apply in the package's lock, so
   `imbue-common` and the mngr packages come from the root's mngr pin; never
