@@ -65,7 +65,8 @@ class AgentStanding(UpperCaseStrEnum):
     BUSY = auto()
     # Listed, not busy and not archived: waiting on the user, or stopped without being archived (a crash).
     IDLE = auto()
-    # Carries an `archived_at` label: a chat's agent a handoff retired, or a worker stopped on purpose.
+    # Carries an `archived_at` label: a worker stopped on purpose. (A handoff renames the chat agent it retires, so
+    # that agent's old name finds the chat's new one.)
     ARCHIVED = auto()
     # Not listed under that name.
     GONE = auto()

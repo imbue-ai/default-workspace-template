@@ -27,8 +27,9 @@ The check looked each holder and worker up in the chat app's agent listing:
 - **`BUSY`**: it will carry on by itself, with a turn in flight or a
   background task it is waiting on. Never touch a ticket whose holder is busy.
 - **`IDLE`**: waiting on the user, or stopped without being archived.
-- **`ARCHIVED`**: a chat's agent a handoff retired (its chat goes on as a new
-  agent, so it holds nothing any more), or a worker stopped on purpose.
+- **`ARCHIVED`**: a worker stopped on purpose. A chat's agent a handoff
+  retired is renamed, so its name finds the chat's new agent and stands as
+  that agent does.
 - **`GONE`**: no agent has that name.
 - **`UNKNOWN`**: the listing could not be read. Treat it as busy.
 
