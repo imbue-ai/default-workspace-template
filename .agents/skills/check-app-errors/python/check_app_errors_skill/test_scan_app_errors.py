@@ -81,7 +81,7 @@ def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
         "inbox-digest (Inbox digest): Failing. Never worked yet; 1 failed try."
         in report
     )
-    assert "It has never worked. 0 of its last 1 finished runs succeeded." in report
+    assert "It has never worked. Recent finished runs: 0 of 1 succeeded." in report
     report_lines = report.splitlines()
     receipts_index = next(
         index
@@ -89,7 +89,7 @@ def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
         if line.startswith("  receipts-sync (Receipts sync): ")
     )
     assert report_lines[receipts_index].endswith(
-        " 2 of its last 2 finished runs succeeded; 2 of those logged failures."
+        " Recent finished runs: 2 of 2 succeeded; 2 of those logged failures."
     )
     assert report_lines[receipts_index + 1].startswith(
         "    its latest run succeeded, but its log reports failures ("

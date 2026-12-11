@@ -142,7 +142,7 @@ def _format_tally(tally: RunTally) -> str:
         else ""
     )
     return (
-        f" {tally.succeeded_count} of its last {tally.finished_count} finished runs succeeded"
+        f" Recent finished runs: {tally.succeeded_count} of {tally.finished_count} succeeded"
         f"{with_failures}."
     )
 
