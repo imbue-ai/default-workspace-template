@@ -83,6 +83,8 @@ def _format_groups(log_errors: LogErrors, indent: str) -> list[str]:
             if group.count == 1
             else f"lines {group.first_line_number}-{group.last_line_number}"
         )
+        if group.count > 1 and group.first_written_at is not None:
+            where = f"{where} (first {group.first_written_at:%Y-%m-%d %H:%M})"
         lines.append(
             f"{indent}{group.kind:<5}  x{group.count:,}  {where}  {group.text}"
         )
@@ -136,11 +138,10 @@ def _format_tails(logs: LogSurvey) -> list[str]:
 def _format_tally(tally: RunTally) -> str:
     if not tally.finished_count:
         return ""
-    logged_count = tally.succeeded_count - tally.succeeded_without_log_count
     out_of = (
-        f"the {logged_count} with a log left"
-        if tally.succeeded_without_log_count
-        else "those"
+        "those"
+        if tally.read_success_count == tally.succeeded_count
+        else f"the {tally.read_success_count} whose logs were read"
     )
     with_failures = (
         f"; {tally.succeeded_with_failures_count} of {out_of} logged failures"

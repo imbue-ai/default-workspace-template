@@ -22,12 +22,15 @@ from app_error_scan.data_types import (
 )
 from app_error_scan.errors import SurveyPartError
 
-# Hard errors and soft failures, both in any case. "error", "critical" and "fatal" match as whole words, so
-# "errors=0" and "error_rate" do not; "Exception" matches inside a name such as "RuntimeException". A soft
-# failure is a step that reports failing in prose, exits 0 and carries on (a pipeline keeping its last good
-# copy looks exactly like "nothing changed"). Both patterns must stay valid for ``grep -niE``.
+# Hard errors: the capitalized and upper-case words anywhere, and the lower-case ones only where they name a
+# level or lead a message ("error: ...", "[error]", "level=error"), so "error=None", '"error": null' and
+# "no error" do not match. A soft failure, matched in any case, is a step that reports failing in prose,
+# exits 0 and carries on (a pipeline keeping its last good copy looks exactly like "nothing changed"). The
+# error pattern must stay valid for ``grep -E`` and the soft one for ``grep -iE``.
 ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"traceback|exception|\b(error|critical|fatal)\b", re.IGNORECASE
+    r"Traceback|Exception|ERROR|Error|CRITICAL|FATAL|Fatal"
+    r"|\b(error|fatal|critical):|^[ \t]*\[?(error|fatal|critical)\b|\[(error|fatal|critical)\]"
+    r'|level"?[=:] ?"?(error|fatal|critical)\b'
 )
 SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"failed|failure|no such file or directory|command not found|permission denied|refused|timed out"
@@ -63,6 +66,9 @@ _TAIL_READ_BYTES: Final[int] = 64 * 1024
 class _GroupTally(MutableModel):
     count: int = Field(description="Occurrences so far")
     first_line_number: int = Field(description="The first occurrence's line number")
+    first_dated_line: str = Field(
+        description="The line whose leading timestamp dates the first occurrence"
+    )
     last_line_number: int = Field(description="The latest occurrence's line number")
     last_text: str = Field(description="The latest occurrence")
     last_dated_line: str = Field(
@@ -84,6 +90,7 @@ class _LogTally(MutableModel):
             self.tally_by_key[key] = _GroupTally(
                 count=1,
                 first_line_number=line_number,
+                first_dated_line=dated_line,
                 last_line_number=line_number,
                 last_text=text,
                 last_dated_line=dated_line,
@@ -156,7 +163,7 @@ def grep_commands(path: Path) -> tuple[str, str]:
     """The grep commands that list every line of the log matching the error and the soft-failure patterns."""
     quoted_path = shlex.quote(str(path))
     return (
-        f"grep -niE {shlex.quote(ERROR_PATTERN.pattern)} {quoted_path}",
+        f"grep -nE {shlex.quote(ERROR_PATTERN.pattern)} {quoted_path}",
         f"grep -niE {shlex.quote(SOFT_FAILURE_PATTERN.pattern)} {quoted_path}",
     )
 
@@ -217,6 +224,7 @@ def _visible_groups(tally: _LogTally) -> tuple[list[ErrorLineGroup], int]:
                     count=group.count,
                     first_line_number=group.first_line_number,
                     last_line_number=group.last_line_number,
+                    first_written_at=written_at(group.first_dated_line),
                     newest_written_at=written_at(group.last_dated_line),
                 )
                 for (group_kind, _text), group in tally.tally_by_key.items()

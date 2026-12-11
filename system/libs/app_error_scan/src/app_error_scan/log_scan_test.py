@@ -65,7 +65,7 @@ def test_a_traceback_and_soft_failure_prose_are_found_and_told_apart(
     assert survey.unreadable == ()
 
 
-def test_a_homemade_scripts_lowercase_errors_are_hard_errors_but_words_merely_containing_error_are_not(
+def test_a_homemade_scripts_lowercase_error_levels_are_hard_errors_but_fields_and_prose_naming_error_are_not(
     log_dir: Path,
 ) -> None:
     write_log(
@@ -74,7 +74,13 @@ def test_a_homemade_scripts_lowercase_errors_are_hard_errors_but_words_merely_co
         [
             "error: could not open the receipts folder",
             "fatal: not a git repository",
+            "2026-12-05 10:00:00 [error] upload rejected",
+            'ts=2026-12-05T10:00:00Z level=error msg="quota exceeded"',
             "run finished: errors=0 error_rate=0.0 on_error=retry",
+            "Response(status=200, error=None)",
+            '{"ok": true, "error": null}',
+            "sync complete, no error",
+            "registered exception handler",
             "cache unreadable (permission denied)",
             "gmail token expired, falling back to the cached inbox",
             "synced 12 receipts",
@@ -85,10 +91,12 @@ def test_a_homemade_scripts_lowercase_errors_are_hard_errors_but_words_merely_co
     (receipts,) = survey_live_logs(log_dir).errors
 
     assert [(group.kind, group.first_line_number) for group in receipts.groups] == [
+        (LineKind.ERROR, 4),
+        (LineKind.ERROR, 3),
         (LineKind.ERROR, 2),
         (LineKind.ERROR, 1),
-        (LineKind.SOFT, 5),
-        (LineKind.SOFT, 4),
+        (LineKind.SOFT, 11),
+        (LineKind.SOFT, 10),
     ]
 
 
@@ -115,6 +123,9 @@ def test_ten_thousand_repeats_collapse_to_one_group_with_their_count_and_line_nu
     ) == (10_000, 2, 10_001, 10_002)
     # The entry shows the newest occurrence, timestamp and all, so a stale repeat is told from a fresh one.
     assert group.text == repeats[-1]
+    assert (
+        group.first_written_at == datetime(2026, 11, 1, 10, 0, 0, 123000).astimezone()
+    )
     # A timestamp naming no offset is the machine's local time, as the program that wrote it saw it.
     assert (
         group.newest_written_at

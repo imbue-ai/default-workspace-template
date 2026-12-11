@@ -9,12 +9,14 @@ Four parts, each printed as a section of one report:
    or that exited with a status its ``[program:]`` section's ``exitcodes`` allows
    (read from ``system/supervisord.conf.d/``; 0 when it names none), is marked as
    expected and is not a finding.
-2. Error lines: every ``/var/log/supervisor/*.log`` scanned, in any case, for hard
-   errors (``traceback``, ``exception``, and the words ``error``, ``critical`` and
-   ``fatal``) and soft failures (``failed``, ``refused``, ``timed out``,
-   ``permission denied``, ``falling back``, ``keeping last``, ``skipped``, ...).
-   Identical lines, ignoring a leading timestamp, are one entry with their count and
-   their first and last line numbers out of the log's total, showing the newest
+2. Error lines: every ``/var/log/supervisor/*.log`` scanned for hard errors
+   (``Traceback``, ``Exception``, ``ERROR``, ``Error``, ``CRITICAL``, ``FATAL`` or
+   ``Fatal`` anywhere, and lower-case ``error``, ``fatal`` or ``critical`` as a level
+   or a message's lead: ``error:``, ``[error]``, ``level=error``) and soft failures,
+   in any case (``failed``, ``refused``, ``timed out``, ``permission denied``,
+   ``falling back``, ``keeping last``, ``skipped``, ...). Identical lines, ignoring a
+   leading timestamp, are one entry with their count, their first and last line
+   numbers out of the log's total and when the first was written, showing the newest
    occurrence. A Python traceback is one entry at its header's line, named by the
    exception line that ends it. Each kind is capped per log.
 3. Recent tails: the last lines of every log changed in the last day, newest first,
@@ -23,8 +25,9 @@ Four parts, each printed as a section of one report:
    library (the data ``routines list`` prints), with its health detail, how many of its
    recent runs succeeded, and the end of its last finished run's log (the run in
    flight's when it waits on the user or none has finished); one that has run and never
-   succeeded is flagged. So is one still scheduled whose latest finished run succeeded
-   while its log reports errors or failures, with those lines.
+   succeeded is flagged. So is a command routine still scheduled whose latest finished
+   run succeeded while its log reports errors or failures, as most of its recent
+   successes did, with those lines.
 
 Usage:
 

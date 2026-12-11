@@ -18,11 +18,12 @@ rather than parsing that report.
 - `log_scan.survey_logs(log_dir, is_rotated_included, program_name, now_epoch)`
   returns a `LogSurvey`: per log, the matching lines grouped as
   `ErrorLineGroup`s. A group is every occurrence of one line ignoring a leading
-  timestamp, with its `kind` (`LineKind.ERROR` for `traceback`, `exception`
-  and the words `error`, `critical` and `fatal`, `LineKind.SOFT` for failure
-  prose, both in any case), its count, its first and last line numbers, the
-  newest occurrence's text and `newest_written_at`, the time its leading
-  timestamp names. A Python traceback is one group named by the exception that
+  timestamp, with its `kind` (`LineKind.ERROR` for the capitalized and
+  upper-case error words anywhere and the lower-case ones as a level or a
+  message's lead, `LineKind.SOFT` for failure prose in any case), its count,
+  its first and last line numbers, the newest occurrence's text, and
+  `first_written_at` and `newest_written_at`, the times their leading
+  timestamps name. A Python traceback is one group named by the exception that
   ends it. Each kind keeps its newest 8 groups per log. It also reads the last
   lines of every log changed in the last day. Given the `positions` an earlier
   survey returned (`resume_from`), it scans each live log only from where that
@@ -30,11 +31,13 @@ rather than parsing that report.
   tells the files apart by device and inode); `scan_log_from` does the same for
   one log.
 - `routine_health.survey_routines(service)` returns a `RoutineSurvey`: each
-  routine that is Failing, Overdue, Broken or waiting on the user, and each one
-  still scheduled whose latest run succeeded while its log has matching lines
-  (`latest_success_failures`), with its latest run's log lines and a `RunTally`
-  of its recent runs (finished, succeeded, succeeded with matching lines, and
-  succeeded with no log left, since the runner prunes old runs);
+  routine that is Failing, Overdue, Broken or waiting on the user, and each
+  command routine still scheduled whose latest run succeeded while its log has
+  matching lines (`latest_success_failures`), as most of its recent successes'
+  logs did, with its latest run's log lines and a `RunTally` of its recent runs
+  (finished, succeeded, successes whose logs were read, and those of them with
+  matching lines). `read_repeated_success_failures(service, routine_id)` is that
+  last check for one routine, which the Caretaker's nightly check also makes;
   `workspace_routines_service(environ, repo_root)` is the service over the
   workspace's routines.
 - `survey.run_survey(...)` runs the three parts on their own and returns a

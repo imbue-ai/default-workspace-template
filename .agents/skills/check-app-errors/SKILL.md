@@ -38,8 +38,9 @@ the last lines of every log changed in the last day (newest first: a
 crash usually just wrote to the top one), and the routines that need attention
 with how many of their recent runs succeeded and the end of their last finished
 run's log (the run in flight's when it waits on the user or none has finished).
-A routine whose latest finished run succeeded while its log reports errors or
-failures is listed too, with those lines.
+A command routine whose latest finished run succeeded while its log reports
+errors or failures, as most of its recent successes did, is listed too, with
+those lines.
 
 `--service <name>` narrows the error lines and tails to one program's logs,
 after you changed it; the name `supervisorctl status` prints works, and an
@@ -69,10 +70,12 @@ unreadable). The other parts' results above it still stand. A wrong
 - **An error line.** Lines that differ only in a leading timestamp are one
   entry, shown as the newest of them, so its timestamp says whether it is
   happening now; a log missing from the recent tails has been quiet for a day,
-  and a rotated backup is older than its live log. Error lines match
-  `traceback`, `exception` or the words `error`, `critical` and `fatal`; soft
-  lines match failure words such as `failed`, `permission denied` and
-  `falling back`; both in any case. A traceback is one entry at its
+  and a rotated backup is older than its live log; a repeated entry also says
+  when it first appeared. Error lines match `Traceback`, `Exception`, `ERROR`,
+  `Error`, `CRITICAL`, `FATAL` or `Fatal` anywhere, and lower-case `error`,
+  `fatal` or `critical` where it names a level or leads a message (`error:`,
+  `[error]`, `level=error`); soft lines match failure words such as `failed`,
+  `permission denied` and `falling back`, in any case. A traceback is one entry at its
   first line, named by the exception that ends it; read the frames above that
   exception with `sed -n '<line>,+40p' <log>`, the end of a log with
   `tail -n 200 /var/log/supervisor/<name>-stderr.log`, or follow it live while
@@ -89,13 +92,14 @@ unreadable). The other parts' results above it still stand. A wrong
   a good run prints>' <log>`; for a routine, the report says how many of its
   recent runs succeeded. A few failures among many successes are normal (the
   network dropped, the laptop was asleep). A job that has failed on every run
-  since the log began (the entry's first line near the log's start, and no
-  success line after it) is broken, not flaky, and so is a scheduled job with no
-  recent sign of success.
+  since the log began (the entry first appeared near the log's start, and no
+  success line follows it) is broken, not flaky, and so is a scheduled job with
+  no recent sign of success.
 - **A job that succeeds without doing its work.** A routine listed with "its
   latest finished run succeeded, but its log reports failures" exits 0 while
-  its work fails, which the status alone never shows; the report counts how
-  many recent successes logged failures. A `RUNNING` service whose every cycle
+  its work fails, which the status alone never shows; it is listed only when
+  most of its recent successes logged failures too, and the report counts
+  them. A `RUNNING` service whose every cycle
   logs a failure is the same. Judge from the lines whether the work got done:
   one that never does is a problem, named by the line that says why.
 - **A recent tail.** A word list cannot be complete, so read each tail and ask

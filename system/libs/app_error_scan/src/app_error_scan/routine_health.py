@@ -12,7 +12,7 @@ from routines.data_types import RoutineState
 from routines.errors import RoutinesError
 from routines.paths import REPO_ROOT_ENV, RoutinesPaths
 from routines.presentation import ATTENTION_HEALTHS
-from routines.primitives import RoutineHealth, RoutineId, RunId, RunOutcome
+from routines.primitives import RoutineHealth, RoutineId, RunId, RunKind, RunOutcome
 from routines.service import RoutinesService, build_service
 
 RUN_LOG_LINE_COUNT: Final[int] = 10
@@ -61,7 +61,11 @@ def _latest_success_failures(
     service: RoutinesService, routine_id: RoutineId, state: RoutineState
 ) -> LogErrors | None:
     finished = state.last_run
-    if finished is None or finished.outcome is not RunOutcome.SUCCEEDED:
+    if (
+        finished is None
+        or finished.outcome is not RunOutcome.SUCCEEDED
+        or finished.kind is not RunKind.COMMAND
+    ):
         return None
     path = _kept_run_log(service, routine_id, finished.run_id)
     return None if path is None else scan_log_for_errors(path)
@@ -70,19 +74,35 @@ def _latest_success_failures(
 def _tally_recent_runs(service: RoutinesService, routine_id: RoutineId) -> RunTally:
     finished = [run for run in service.runs(routine_id) if run.outcome is not None]
     succeeded = [run for run in finished if run.outcome is RunOutcome.SUCCEEDED]
-    kept_logs = [
+    read_logs = [
         path
         for run in succeeded
-        if (path := _kept_run_log(service, routine_id, run.run_id)) is not None
+        if run.kind is RunKind.COMMAND
+        and (path := _kept_run_log(service, routine_id, run.run_id)) is not None
     ]
     return RunTally(
         finished_count=len(finished),
         succeeded_count=len(succeeded),
+        read_success_count=len(read_logs),
         succeeded_with_failures_count=sum(
-            1 for path in kept_logs if scan_log_for_errors(path) is not None
+            1 for path in read_logs if scan_log_for_errors(path) is not None
         ),
-        succeeded_without_log_count=len(succeeded) - len(kept_logs),
     )
+
+
+def read_repeated_success_failures(
+    service: RoutinesService, routine_id: RoutineId
+) -> LogErrors | None:
+    """The failure lines of the routine's latest command run, when it succeeded while its log reports failures
+    as most of its recent successes did: a routine that keeps reporting success without doing its work. None
+    otherwise."""
+    failures = _latest_success_failures(
+        service, routine_id, service.states.read(routine_id)
+    )
+    if failures is None:
+        return None
+    tally = _tally_recent_runs(service, routine_id)
+    return failures if tally.is_logging_failures_in_most_successes else None
 
 
 def _read_survey(service: RoutinesService) -> RoutineSurvey:
@@ -94,6 +114,12 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
         state = service.states.read(row.routine_id)
         success_failures = _latest_success_failures(service, row.routine_id, state)
         if row.health not in ATTENTION_HEALTHS and success_failures is None:
+            continue
+        recent_runs = _tally_recent_runs(service, row.routine_id)
+        if (
+            row.health not in ATTENTION_HEALTHS
+            and not recent_runs.is_logging_failures_in_most_successes
+        ):
             continue
         run_id, is_run_finished, log_lines = _latest_run_log_lines(
             service, row.routine_id, state
@@ -110,7 +136,7 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
                 latest_run_id=run_id,
                 is_latest_run_finished=is_run_finished,
                 latest_run_log_lines=log_lines,
-                recent_runs=_tally_recent_runs(service, row.routine_id),
+                recent_runs=recent_runs,
                 latest_success_failures=success_failures,
             )
         )
@@ -119,8 +145,9 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
 
 def survey_routines(service: RoutinesService) -> RoutineSurvey:
     """Every routine that is Failing, Overdue, Broken or waiting on the user, and every one still scheduled whose
-    latest run succeeded while its log reports failures, with its latest run's last log lines and how its recent
-    runs ended; raises SurveyPartError when the routines cannot be read."""
+    latest command run succeeded while its log reports failures, as most of its recent successes did, with its
+    latest run's last log lines and how its recent runs ended; raises SurveyPartError when the routines cannot
+    be read."""
     try:
         return _read_survey(service)
     except (OSError, RoutinesError) as error:

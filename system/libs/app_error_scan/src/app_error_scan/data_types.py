@@ -78,6 +78,10 @@ class ErrorLineGroup(FrozenModel):
     count: int = Field(description="How many times the line occurs in the log")
     first_line_number: int = Field(description="The oldest occurrence's line number")
     last_line_number: int = Field(description="The newest occurrence's line number")
+    first_written_at: datetime | None = Field(
+        description="When the oldest occurrence was written, read as ``newest_written_at`` is; None when it "
+        "has no leading timestamp"
+    )
     newest_written_at: datetime | None = Field(
         description="When the newest occurrence was written, from its leading timestamp (a traceback's header "
         "line's), in local time when the log names no offset; None when it has none"
@@ -145,22 +149,30 @@ class RunTally(FrozenModel):
 
     finished_count: int = Field(description="How many recent runs have finished")
     succeeded_count: int = Field(description="How many of them succeeded")
+    read_success_count: int = Field(
+        description="How many of the successes had their logs read: a command run's whose log the runner has "
+        "not pruned yet (a skill run's log is only the agent's summary of its own outcome)"
+    )
     succeeded_with_failures_count: int = Field(
-        description="How many of the successes logged an error or failure line"
+        description="How many of the successes read logged an error or failure line"
     )
-    succeeded_without_log_count: int = Field(
-        description="How many of the successes have no log left to read (the runner prunes old runs), so "
-        "whether they logged failures is unknown"
-    )
+
+    @property
+    def is_logging_failures_in_most_successes(self) -> bool:
+        """Whether more than half of the successes read logged failures: a routine that keeps succeeding without
+        doing its work, not one that glitched once."""
+        return self.succeeded_with_failures_count * 2 > self.read_success_count
 
 
 class RoutineProblem(FrozenModel):
-    """A routine whose health needs attention, or whose latest run succeeded while its log reports failures."""
+    """A routine whose health needs attention, or one whose runs keep succeeding while their logs report
+    failures."""
 
     routine_id: str = Field(description="The routine's id")
     title: str = Field(description="The routine's title")
     health_text: str = Field(
-        description="Its health as `routines list` names it (Failing, Overdue, Broken, Needs you)"
+        description="Its health as `routines list` names it: Failing, Overdue, Broken or Needs you, or Working "
+        "for one listed for ``latest_success_failures`` alone"
     )
     health_detail: str = Field(description="Why it has that health")
     last_run_text: str = Field(description="When it last ran, as `routines list` says")
@@ -178,8 +190,8 @@ class RoutineProblem(FrozenModel):
     )
     recent_runs: RunTally = Field(description="How its recent finished runs ended")
     latest_success_failures: LogErrors | None = Field(
-        description="The error and failure lines of its latest finished run's log when that run succeeded; None "
-        "when it did not succeed, or its log is gone or has none"
+        description="The error and failure lines of its latest finished run's log when that run was a command "
+        "run that succeeded; None when it was not, or its log is gone or has none"
     )
 
 
@@ -189,7 +201,7 @@ class RoutineSurvey(FrozenModel):
     routine_count: int = Field(description="How many routines there are")
     problems: tuple[RoutineProblem, ...] = Field(
         description="The routines that are Failing, Overdue, Broken or waiting on the user, and those whose "
-        "latest run succeeded while its log reports failures"
+        "latest command run succeeded while its log reports failures, as most of their recent successes did"
     )
 
 

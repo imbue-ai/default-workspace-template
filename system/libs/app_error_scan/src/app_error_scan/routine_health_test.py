@@ -10,9 +10,11 @@ from app_error_scan.testing import (
     start_run_in_flight,
 )
 from routines.data_types import RoutineDefinition
+from routines.mock_chat_app_test import ScriptedChatApp
 from routines.paths import RoutinesPaths
-from routines.primitives import RoutineId, RunId
+from routines.primitives import ChatStatusWord, RoutineId, RunId
 from routines.service import RoutinesService
+from routines.testing import started_answer
 
 
 def test_a_failing_routine_that_never_worked_is_flagged_with_its_latest_run_log(
@@ -62,8 +64,8 @@ def test_a_routine_that_worked_before_failing_is_not_called_never_worked(
     assert problem.recent_runs == RunTally(
         finished_count=2,
         succeeded_count=1,
+        read_success_count=1,
         succeeded_with_failures_count=0,
-        succeeded_without_log_count=0,
     )
 
 
@@ -90,8 +92,8 @@ def test_a_routine_that_succeeds_every_run_while_its_work_fails_is_flagged_with_
     assert problem.recent_runs == RunTally(
         finished_count=3,
         succeeded_count=3,
+        read_success_count=3,
         succeeded_with_failures_count=3,
-        succeeded_without_log_count=0,
     )
     failures = problem.latest_success_failures
     assert failures is not None and problem.latest_run_id is not None
@@ -103,7 +105,7 @@ def test_a_routine_that_succeeds_every_run_while_its_work_fails_is_flagged_with_
     ]
 
 
-def test_a_success_whose_run_was_pruned_is_counted_apart_from_the_successes_that_logged_no_failures(
+def test_a_success_whose_run_was_pruned_is_left_out_of_the_successes_read(
     routines_service: RoutinesService, routines_paths: RoutinesPaths
 ) -> None:
     add_command_routine(
@@ -123,9 +125,66 @@ def test_a_success_whose_run_was_pruned_is_counted_apart_from_the_successes_that
     assert problem.recent_runs == RunTally(
         finished_count=3,
         succeeded_count=3,
+        read_success_count=2,
         succeeded_with_failures_count=2,
-        succeeded_without_log_count=1,
     )
+
+
+def test_a_single_glitch_among_clean_successes_is_not_flagged(
+    routines_service: RoutinesService, routines_paths: RoutinesPaths
+) -> None:
+    add_command_routine(
+        routines_service,
+        "receipts-sync",
+        "sh",
+        "-c",
+        'if test -e glitch; then echo "error: gmail timed out"; fi; echo "synced 4 receipts"',
+    )
+    for _ in range(2):
+        run_routine(routines_service, "receipts-sync")
+    (routines_paths.repo_root / "glitch").touch()
+    run_routine(routines_service, "receipts-sync")
+
+    assert survey_routines(routines_service).problems == ()
+
+    for _ in range(2):
+        run_routine(routines_service, "receipts-sync")
+
+    (problem,) = survey_routines(routines_service).problems
+    assert problem.recent_runs == RunTally(
+        finished_count=5,
+        succeeded_count=5,
+        read_success_count=5,
+        succeeded_with_failures_count=3,
+    )
+
+
+def test_a_skill_routines_summary_is_not_read_as_a_log_of_failures(
+    routines_service: RoutinesService, routines_chat_app: ScriptedChatApp
+) -> None:
+    routines_service.add(
+        RoutineId("morning-digest"),
+        RoutineDefinition.model_validate(
+            {
+                "title": "Morning digest",
+                "what": "Digests.",
+                "every": "1d",
+                "skill": "digest",
+            }
+        ),
+    )
+    routines_chat_app.recurrence_answers = [
+        started_answer("agent-digest", is_chat_created=True)
+    ]
+    routines_chat_app.script(
+        "agent-digest",
+        (ChatStatusWord.WORKING, ChatStatusWord.IDLE),
+        "Skipped 2 newsletters; error: none to report.",
+    )
+    for _ in range(2):
+        run_routine(routines_service, "morning-digest")
+
+    assert survey_routines(routines_service).problems == ()
 
 
 def test_a_finished_runs_last_line_counts_without_a_trailing_newline(
