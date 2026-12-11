@@ -12,6 +12,12 @@ which the scaffold already calls in `runner.py` with the manifest's
 `display_name` and `description` and a starting table. It is built from the
 live url map on each request, so every route you add is listed automatically.
 
+## Contents
+
+- What each route owes the document
+- A worked route
+- What enforces it
+
 ## What each route owes the document
 
 - **A docstring on the view.** Its first paragraph, as one line, is the
