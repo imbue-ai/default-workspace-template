@@ -346,7 +346,7 @@ def test_a_reload_applies_supervisords_reread_and_reports_a_gone_program_it_coul
     assert failure == "could not stop digest, so they were left running"
 
 
-def test_a_restart_waits_for_each_program_to_start_and_names_the_one_that_did_not(
+def test_a_restart_waits_for_each_program_to_start_and_goes_on_past_one_that_did_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started: list[tuple[str, bool]] = []
@@ -363,5 +363,5 @@ def test_a_restart_waits_for_each_program_to_start_and_names_the_one_that_did_no
         monkeypatch.setenv(SUPERVISOR_SOCKET_ENV, str(sock))
         failure = WorkspaceRuntime(repo_root=tmp_path).restart_programs(["notes", "notes-indexer", "notes-mailer"])
 
-    assert started == [("notes", True), ("notes-indexer", True)]
+    assert started == [("notes", True), ("notes-indexer", True), ("notes-mailer", True)]
     assert failure == "notes-indexer: supervisord refused startProcess: SPAWN_ERROR: notes-indexer"

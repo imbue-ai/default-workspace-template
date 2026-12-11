@@ -266,12 +266,13 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
 
     def restart_programs(self, programs: Sequence[str]) -> str | None:
         socket_path = supervisor_socket_path()
+        failures: list[str] = []
         for program in programs:
             try:
                 restart_program(program, wait_for_start=True, socket_path=socket_path)
             except SupervisorError as e:
-                return f"{program}: {e}"
-        return None
+                failures.append(f"{program}: {e}")
+        return "; ".join(failures) if failures else None
 
     def _run_in(self, directory: Path, argv: Sequence[str]) -> str | None:
         return WorkspaceRuntime(repo_root=directory)._run(argv)
