@@ -19,8 +19,10 @@ process. `supervisord_client.rpc` has:
 - `update_programs`: applies the program files as they are now, as
   `supervisorctl reread` and `update` do, and returns the groups it added,
   changed and removed, and any gone group it could not stop (left running).
-- `supervisor_socket_path`, the socket to ask, and supervisord's fault codes
-  the calls tolerate (`ALREADY_STARTED_FAULT`, `NOT_RUNNING_FAULT`).
+- `supervisor_socket_path`, the socket to ask, supervisord's fault codes
+  the calls tolerate (`ALREADY_STARTED_FAULT`, `NOT_RUNNING_FAULT`), and
+  `FAILED_FAULT`, the status a group's stop reports for a program it could not
+  stop, on which `update_programs` leaves that group in place.
 
 A call raises `SupervisorUnreachableError` (an `OSError`) when supervisord
 cannot be asked, and `SupervisorFaultError`, with supervisord's fault code and
