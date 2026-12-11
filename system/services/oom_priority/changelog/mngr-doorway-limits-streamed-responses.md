@@ -1,0 +1,1 @@
+- The test of reading a real process's environment no longer fails about one run in three: it waits for the child process to start before it reads `/proc/<pid>/environ`, which is empty until the kernel has loaded the new program.
