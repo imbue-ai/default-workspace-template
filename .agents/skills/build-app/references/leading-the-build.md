@@ -188,10 +188,10 @@ the command on the `done` report's `Fetch:` line, refresh the app's window
 page shows what it fetched. A metered fetch runs on the full set only once the
 user has agreed.
 
-Then one message: what the app now does for real, in the user's terms; each choice
-the worker listed under `Decisions made:`, with the alternative on offer; that
-they can still ask for changes; and whether it looks right. Then SKILL.md's
-step 7.
+Then one message: what the app now does for real, in the user's terms; each
+choice the worker listed under `Decisions made:`, with the alternative on
+offer; that they can still ask for changes; and whether it looks right. Then
+SKILL.md's step 7.
 
 ## A worker that is stuck or dead
 

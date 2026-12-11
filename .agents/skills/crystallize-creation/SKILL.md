@@ -85,8 +85,9 @@ Pick a short kebab-case slug `$NAME` that says what the creation does (e.g.
 `migrate-config`; the naming rule is in `AGENTS.md`).
 If the skill that invoked you handed you a slug, reuse it. `$CREATIONS`, where
 a shared reference uses it, is the one creation as the task file names it:
-`skill:$NAME`, `app:<app name>` or `service:<package>`. The worker (`crystallize-$NAME`), its branch and the
-runtime dir (`data/.tasks/harden/crystallize-$NAME/`) follow from the name:
+`skill:$NAME`, `app:<app name>` or `service:<package>`. The worker
+(`crystallize-$NAME`), its branch and the runtime dir
+(`data/.tasks/harden/crystallize-$NAME/`) follow from the name:
 `.agents/shared/references/harden-lead.md` ("Names and paths") has them all.
 
 The ticket survives until the post-merge migration, so record its ID to disk:
