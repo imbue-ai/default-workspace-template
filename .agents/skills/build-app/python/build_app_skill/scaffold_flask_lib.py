@@ -873,20 +873,22 @@ answerRoutes({{}});
 """
 
 
+def _assets_path(name: str) -> Path:
+    """The directory of the app ``name``'s page files, relative to the repo root."""
+    package = _kebab_to_snake(name)
+    return Path("system") / "apps" / package / "src" / package / "assets"
+
+
 def sketch_data_path(name: str) -> Path:
     """Where a sketch of the app ``name`` keeps its copy of the user's own data (a fetched sample), relative to
     the repo root: beside the page's files, where the page can load it, and ignored by git."""
-    package = _kebab_to_snake(name)
-    return (
-        Path("system") / "apps" / package / "src" / package / "assets" / "sketch-data"
-    )
+    return _assets_path(name) / "sketch-data"
 
 
 def sketch_script_paths(name: str) -> tuple[Path, Path]:
     """The two files that make the app ``name`` a sketch, relative to the repo root: deleting them leaves the
     page talking to the app's real routes."""
-    package = _kebab_to_snake(name)
-    assets_dir = Path("system") / "apps" / package / "src" / package / "assets"
+    assets_dir = _assets_path(name)
     return assets_dir / SKETCH_SCRIPT_NAME, assets_dir / _SKETCH_ROUTES_SOURCE.name
 
 
