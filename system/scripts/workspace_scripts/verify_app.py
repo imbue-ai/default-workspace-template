@@ -31,6 +31,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Literal
 
 from supervisord_client.data_types import SupervisorMethod
 from supervisord_client.errors import (
@@ -49,6 +50,9 @@ from workspace_layout.cli import (
     context_from_environment,
     run_layout_cli,
 )
+
+# Where a verified page is shown: opened beside the chat, or reloaded in the windows already showing it.
+Surface = Literal["open", "refresh"]
 
 LOCALHOST_PORT_RE = re.compile(r"http://(?:localhost|127\.0\.0\.1):(\d+)")
 SUPERVISOR_URL_RE = re.compile(r"--url\s+http://(?:localhost|127\.0\.0\.1):(\d+)")
@@ -210,7 +214,7 @@ def _restart_program(name: str, socket_path: Path) -> Callable[[], str | None]:
     return early_death
 
 
-def _surface(name: str, mode: str, context: LayoutCliContext) -> None:
+def _surface(name: str, mode: Surface, context: LayoutCliContext) -> None:
     """Open the app's window beside the chat, or refresh its open windows, through workspace-layout."""
     args = ["open", name, "--beside"] if mode == "open" else ["refresh", "--app", name]
     returncode = run_layout_cli(args, context)
@@ -484,7 +488,7 @@ def check_app(
     is_waiting_for_reload: bool = False,
     is_restarting: bool = False,
     is_checking_load: bool = False,
-    surface: str | None = None,
+    surface: Surface | None = None,
 ) -> None:
     """Check the app ``target`` names (a name, a port or a URL) as the command line describes, optionally
     restarting it first and showing it after (``surface`` is ``"open"`` or ``"refresh"``). Exits, with the
