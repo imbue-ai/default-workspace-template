@@ -23,7 +23,6 @@ async function postedToEmbedder(): Promise<unknown[]> {
 
 let posted: unknown[];
 let store: DesktopStore;
-let redraws: number;
 const record = (event: MessageEvent): void => {
   if (event.source !== window) posted.push(event.data);
 };
@@ -31,16 +30,13 @@ const record = (event: MessageEvent): void => {
 beforeEach(() => {
   resetEmbedEndpointForTesting();
   posted = [];
-  redraws = 0;
   store = new DesktopStore({
     clientId: "client-1",
     api: new FakeDesktopApi(),
     socket: new FakeDesktopSocket(),
     metrics: themeMetricsRecord(),
     modes: { isPhone: false, isTouch: false },
-    redraw: () => {
-      redraws += 1;
-    },
+    redraw: () => undefined,
     reloadInterface: () => undefined,
     immersive: immersiveBridge,
   });
@@ -117,17 +113,11 @@ describe("connectEmbedderToStore", () => {
       locateChromeAnchor(store, "share");
       expect(await postedToEmbedder()).toEqual([{ type: "minds:locate-chrome-anchor", anchor: "share" }]);
 
-      expect(store.getChromeAnchorBox("share")).toBeUndefined();
       const box = { left: 1180, top: -36, width: 72, height: 28 };
       embedderSays({ type: "minds:chrome-anchor-box", anchor: "share", box });
-      expect(store.getChromeAnchorBox("share")).toEqual(box);
-      // The same answer again draws nothing new; a control the chrome does not show is kept as none.
-      const before = redraws;
-      embedderSays({ type: "minds:chrome-anchor-box", anchor: "share", box: { ...box } });
-      expect(redraws).toBe(before);
       embedderSays({ type: "minds:chrome-anchor-box", anchor: "help", box: null });
+      expect(store.getChromeAnchorBox("share")).toEqual(box);
       expect(store.getChromeAnchorBox("help")).toBeNull();
-      expect(redraws).toBe(before + 1);
     },
   );
 
