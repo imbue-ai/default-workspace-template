@@ -44,11 +44,16 @@ FRAME_COPY_BY_KIND: Final[dict[FrameKind, FrameCopy]] = {
     ),
     FrameKind.MOCK: FrameCopy(
         title_prefix="UI Preview",
-        confirm_label="Looks good, build it",
-        confirm_message="Looks good, build it.",
-        confirmed_status="Sent to the chat. Building the real app now.",
+        confirm_label="Looks good",
+        confirm_message="Looks good.",
+        confirmed_status="Sent to the chat. Finalizing your app now.",
     ),
 }
+
+# The answer a sketch's frame carries once the real app is ready behind it and waits for the user's word.
+SWITCH_LABEL: Final[str] = "Use the real app"
+SWITCH_MESSAGE: Final[str] = "Use the real app."
+SWITCHED_STATUS: Final[str] = "Sent to the chat. Switching to the real app now."
 
 # What a sketch's page posts to its frame about its controls that are not built: one was used
 # (with where, in the page's viewport), and which one the pointer or keyboard focus is on (its box,
@@ -67,54 +72,90 @@ def frame_window_title(kind: FrameKind, subject: str) -> str:
     return f"{prefix}{subject[:room].rstrip()}"
 
 
-# Where in a frame's state directory its rebuild in progress is recorded, while the agent changes
-# what the frame shows in answer to the user's feedback.
-REBUILDING_MARKER_FILENAME: Final[str] = "rebuilding.json"
+# Where in a frame's state directory its phase is recorded, while it shows anything but the framed page with its
+# answers.
+PHASE_RECORD_FILENAME: Final[str] = "phase.json"
+
+
+class RecordedPhase(StrEnum):
+    """What a frame's phase record says is going on; with no record, the frame shows its page and its answers."""
+
+    # The agent is changing what the frame shows.
+    REBUILDING = "rebuilding"
+    # The user accepted the sketch and the real app is not on screen yet.
+    FINALIZING = "finalizing"
+    # The real app is ready behind the sketch, and replaces it on the user's word.
+    REAL_APP_READY = "real-app-ready"
 
 
 class FramePhase(StrEnum):
-    """What a frame shows: the framed page with its answers, or, during a rebuild, the avatar in its place."""
+    """What a frame shows: the framed page with its answers, the avatar in the page's place while an agent works
+    on what comes next, or the page with the one answer that swaps the real app in."""
 
     READY = "ready"
-    # The agent is changing what the frame shows.
     REBUILDING = "rebuilding"
     # The chat that started the rebuild went idle before ending it.
-    STOPPED = "stopped"
+    REBUILD_STOPPED = "rebuild-stopped"
+    FINALIZING = "finalizing"
+    # Neither the chat finalizing the app nor its worker is busy, and the app is not real yet.
+    FINALIZING_STOPPED = "finalizing-stopped"
+    REAL_APP_READY = "real-app-ready"
 
 
-class RebuildingMarker(NamedTuple):
-    """A frame's rebuild in progress: the chat doing it, which the frame watches to tell a rebuild still going from
-    one whose agent stopped (None: no chat to watch, so it reads as going until it ends)."""
+class PhaseRecord(NamedTuple):
+    """A frame's recorded phase, and whose work the frame watches to tell it still going from stopped.
 
-    chat_id: str | None
+    ``chat_id`` is the chat doing the rebuild or the finalizing, and ``worker_agent_id`` the worker building the
+    real app behind a sketch being finalized. With neither to watch, the phase reads as going until the record
+    goes.
+    """
+
+    phase: RecordedPhase
+    chat_id: str | None = None
+    worker_agent_id: str | None = None
 
 
-def write_rebuilding_marker(path: Path, marker: RebuildingMarker) -> None:
-    """Record ``marker`` at ``path`` whole: the frame's server reads it every second, so it is written beside the
+def write_phase_record(path: Path, record: PhaseRecord) -> None:
+    """Record ``record`` at ``path`` whole: the frame's server reads it every second, so it is written beside the
     record and moved into place, never seen half-written."""
     staged = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    staged.write_text(json.dumps(marker._asdict()))
+    staged.write_text(json.dumps(record._asdict()))
     staged.replace(path)
 
 
-def read_rebuilding_marker(path: Path) -> RebuildingMarker | None:
-    """The rebuild recorded at ``path``, or None when none is; a record that cannot be read still counts as a
-    rebuild, with no chat to watch."""
+def _recorded_id(recorded: dict[str, object], key: str) -> str | None:
+    """The agent or chat id ``recorded`` holds under ``key``; raises ValueError for anything but a non-empty string
+    or nothing."""
+    value = recorded.get(key)
+    if value is None:
+        return None
+    if isinstance(value, str) and value:
+        return value
+    raise ValueError(f"{key} is {value!r}")
+
+
+def read_phase_record(path: Path) -> PhaseRecord | None:
+    """The phase recorded at ``path``, or None when none is; a record that cannot be read counts as a rebuild with
+    no chat to watch, so the frame never shows a page that may be half-made."""
     try:
         recorded = json.loads(path.read_text())
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as exc:
         sys.stderr.write(
-            f"frame state: could not read the rebuild record {path}: {exc}\n"
+            f"frame state: could not read the phase record {path}: {exc}\n"
         )
-        return RebuildingMarker(chat_id=None)
-    chat_id = recorded.get("chat_id") if isinstance(recorded, dict) else None
-    if not isinstance(recorded, dict) or not (
-        chat_id is None or (isinstance(chat_id, str) and chat_id)
-    ):
+        return PhaseRecord(RecordedPhase.REBUILDING)
+    try:
+        if not isinstance(recorded, dict):
+            raise ValueError("it is not an object")
+        return PhaseRecord(
+            phase=RecordedPhase(recorded["phase"]),
+            chat_id=_recorded_id(recorded, "chat_id"),
+            worker_agent_id=_recorded_id(recorded, "worker_agent_id"),
+        )
+    except (KeyError, ValueError) as exc:
         sys.stderr.write(
-            f"frame state: the rebuild record {path} names no chat: {recorded!r}\n"
+            f"frame state: the phase record {path} is malformed ({exc!r}): {recorded!r}\n"
         )
-        return RebuildingMarker(chat_id=None)
-    return RebuildingMarker(chat_id=chat_id)
+        return PhaseRecord(RecordedPhase.REBUILDING)

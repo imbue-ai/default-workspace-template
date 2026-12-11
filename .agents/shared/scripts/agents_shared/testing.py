@@ -116,7 +116,7 @@ def running_wrapper(
     kind: FrameKind = FrameKind.MOCK,
     chat_id: str | None = None,
     send_to_chat: ChatSender | None = None,
-    rebuilding_marker: Path | None = None,
+    phase_record: Path | None = None,
     is_chat_busy: ChatBusyReader | None = None,
     avatars: ShellAvatars | None = None,
 ) -> Generator[str]:
@@ -128,7 +128,7 @@ def running_wrapper(
         kind=kind,
         chat_id=chat_id,
         send_to_chat=send_to_chat,
-        rebuilding_marker=rebuilding_marker,
+        phase_record=phase_record,
         is_chat_busy=is_chat_busy,
         avatars=avatars,
     )
@@ -152,7 +152,7 @@ def opened_frame_page(
     kind: FrameKind = FrameKind.MOCK,
     chat_id: str | None = None,
     send_to_chat: ChatSender | None = None,
-    rebuilding_marker: Path | None = None,
+    phase_record: Path | None = None,
     is_chat_busy: ChatBusyReader | None = None,
     avatars: ShellAvatars | None = None,
 ) -> Generator[Page]:
@@ -173,7 +173,7 @@ def opened_frame_page(
         kind=kind,
         chat_id=chat_id,
         send_to_chat=send_to_chat,
-        rebuilding_marker=rebuilding_marker,
+        phase_record=phase_record,
         is_chat_busy=is_chat_busy,
         avatars=avatars,
     ) as url:
