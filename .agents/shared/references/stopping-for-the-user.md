@@ -15,8 +15,10 @@ Stop and wait only for one of these:
   changes with which one you use. Using all of them is a choice too, not a
   way around asking, unless the ask implies all of them. "You have a work
   calendar and a personal one connected. Which is this for?"
-- **Spend, or a long metered run**. "Summarizing all 2,000 would cost about $4
-  and take 20 minutes. All of them, or just the last month?"
+- **Spend, or a long metered run**, worded as the `use-ai-integration` skill's
+  "Cost and usage limits" says. "Summarizing all 2,000 would take 20 minutes
+  and use some of your plan's usage limits. All of them, or just the last
+  month?"
 - **Anything outward-facing or destructive on the user's real accounts**:
   sending, posting, deleting, changing what other people see. "This archives
   340 emails in your inbox. OK to do that?"
