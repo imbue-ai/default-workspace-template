@@ -127,7 +127,7 @@
      role's pale surface, content-inverse is text on the inverse surface and on any bold status or accent. ----------------------------------- */
   /* surfaces */
   --color-surface: var(--color-neutral-1); /* the base: the page */
-  --color-surface-raised: #ffffff; /* fields, cards */
+  --color-surface-raised: var(--color-neutral-3); /* fields, cards */
   --color-surface-sunken: var(--color-neutral-2); /* code, an unfocused title bar, the other speaker's bubble */
   --color-surface-overlay: #ffffff; /* menus, dialogs, popovers */
   --color-surface-inverse: var(--color-neutral-12); /* toasts, tooltips */
