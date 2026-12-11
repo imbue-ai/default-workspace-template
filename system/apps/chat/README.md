@@ -991,8 +991,7 @@ out, where the chat's own picture fades in as it fades out. Either way the welco
 exactly as a later page draws it. From its start until the shell takes its character to fly or the
 welcome is over, the page holds the floating avatar out of sight (`shell:avatar-hold`), and a flight
 keeps it out of sight until the character lands as it, so the workspace never shows the character
-twice. The character is the shared library's
-(`@imbue/workspace-ui/src/character/`), in the desktop
+twice. The character is the shared library's (`@imbue/workspace-ui/src/character/`), in the desktop
 character's colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the
 workspace colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn
 in the box the stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the
@@ -1007,9 +1006,9 @@ preview and a visit to the chat's own address read the welcome meanwhile), and w
 goes at once, without a fade, as it starts to play. The chat's start suggestions wait behind the
 welcome (`isWelcomeComingIn`, which `chatStrips` reads): from the draw that finds the welcome chat
 with nobody having spoken in it until the welcome is over and the character gone, about eight
-seconds in (nine when it flies into the avatar), the line above the composer stays empty and nothing floats over the transcript, and
-no answered reply's line is drawn under the welcome, nor the one saying when its last message
-was; then the set rises in as any set does. The welcome is
+seconds in (nine when it flies into the avatar), the line above the composer stays empty and
+nothing floats over the transcript, and no answered reply's line is drawn under the welcome, nor
+the one saying when its last message was; then the set rises in as any set does. The welcome is
 marked played in the page's `localStorage` as it starts, so a reload in the middle of it, or any
 later visit, shows it as it ends, and so does another page of the browser that was still waiting
 to play it, which reads the mark on each draw until it plays; reduced motion skips it, and a
