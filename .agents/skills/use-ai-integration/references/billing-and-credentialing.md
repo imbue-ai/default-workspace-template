@@ -17,7 +17,7 @@ it shares with the user's own chats.
 | `claude -p` on a Claude plan sign-in or long-lived token | The plan's usage limits | Yes |
 | `claude -p` on a Console sign-in | Pay-per-token API account of that Console organisation | No |
 | Interactive Claude Code / chat | The plan's usage limits | -- |
-| OpenAI API key (litellm, or `codex exec` on a pasted key) | Pay-per-token OpenAI API account | No |
+| OpenAI API key (direct or through a proxy; litellm, or `codex exec` on a pasted key) | Pay-per-token OpenAI API account | No |
 | `codex exec` on a ChatGPT sign-in | The ChatGPT plan's usage limits | Yes |
 | Interactive Codex chat | The ChatGPT plan's usage limits | -- |
 | `agy` on a Google sign-in | The Google AI plan's quota (per token at Cloud API prices, on a Cloud project's Pay As You Go) | Yes |
