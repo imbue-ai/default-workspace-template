@@ -1,1 +1,0 @@
-The skills best-practices plan details its "Remaining scripts" area: `check-app-errors`' scan and `manage-routines`' timezone repair become scripts, each in its own PR, and `submit-upstream-changes`' cherry-pick flow is deferred.

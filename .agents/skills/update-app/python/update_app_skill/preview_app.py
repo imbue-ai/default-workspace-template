@@ -162,7 +162,7 @@ class Instances:
         return serve_isolated_instance.mark_rebuilding(name, repo_root, chat_id)
 
     def end_rebuilding(self, name: str, repo_root: Path) -> bool:
-        return serve_isolated_instance.end_rebuilding(name, repo_root)
+        return serve_isolated_instance.clear_phase(name, repo_root)
 
     def down(self, name: str, repo_root: Path, *, close_windows: bool) -> int:
         return serve_isolated_instance.down(

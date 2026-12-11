@@ -1,1 +1,0 @@
-The skills best-practices plan says how `caretaker` is restructured within its medium-skills area: on its own, ahead of the change that makes it a nightly check, with the first run and the user's answers moved to references.

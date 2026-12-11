@@ -1,1 +1,0 @@
-The Screen starts, stops and reads its stack's programs over supervisord's control socket (the `supervisord_client` library) instead of running `supervisorctl`, so a status read no longer starts a process.
