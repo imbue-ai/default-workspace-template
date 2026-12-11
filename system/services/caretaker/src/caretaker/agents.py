@@ -9,7 +9,6 @@ busy, since nothing says it is not.
 
 import subprocess
 from collections.abc import Mapping
-from collections.abc import Sequence
 from collections.abc import Set
 from enum import auto
 from pathlib import Path
@@ -91,16 +90,27 @@ class AgentListing(FrozenModel):
     agents: tuple[ListedAgent, ...] | None = Field(
         description="Every agent; None when neither the chat app nor mngr could list them"
     )
+    is_complete: bool = Field(
+        description="Whether an agent missing from ``agents`` is really gone: False when mngr listed some agents "
+        "and failed on others"
+    )
     chat_app_problem: str | None = Field(description="Why the chat app could not list them; None when it did")
+
+    def named(self, name: str) -> tuple[ListedAgent, ...] | None:
+        """The agents called ``name``; None when nothing says whether there are any."""
+        if self.agents is None:
+            return None
+        named = tuple(agent for agent in self.agents if agent.name == name)
+        return named if named or self.is_complete else None
 
 
 @pure
-def turn_standing_of(name: str, agents: Sequence[ListedAgent] | None) -> TurnStanding:
-    """Whether the agent called ``name`` has a turn in flight among ``agents`` (None when they could not be
-    listed)."""
-    if agents is None:
+def turn_standing_of(name: str, listing: AgentListing) -> TurnStanding:
+    """Whether the agent called ``name`` has a turn in flight, UNKNOWN when the listing cannot say."""
+    named = listing.named(name)
+    if named is None:
         return TurnStanding.UNKNOWN
-    states = {agent.state for agent in agents if agent.name == name}
+    states = {agent.state for agent in named}
     if states & _IN_A_TURN_STATES:
         return TurnStanding.IN_TURN
     if _UNOBSERVED_STATE in states:
@@ -114,7 +124,7 @@ def read_agent_listing(repo_root: Path, environ: Mapping[str, str]) -> AgentList
         listed = read_agents(resolve_chat_app_url(repo_root))
     except OwnerUnreadableError as e:
         logger.warning("The chat app could not list the agents, so mngr is asked instead: {}", e)
-        return AgentListing(agents=_read_from_mngr(repo_root, environ), chat_app_problem=str(e))
+        return _read_from_mngr(repo_root, environ, str(e))
     return AgentListing(
         agents=tuple(
             ListedAgent(
@@ -122,14 +132,15 @@ def read_agent_listing(repo_root: Path, environ: Mapping[str, str]) -> AgentList
             )
             for agent in listed
         ),
+        is_complete=True,
         chat_app_problem=None,
     )
 
 
-def _read_from_mngr(repo_root: Path, environ: Mapping[str, str]) -> tuple[ListedAgent, ...] | None:
-    """The agents mngr lists, or None, with a warning, when it cannot list any. With ``--on-error continue`` it
-    lists every agent it could and exits non-zero for the rest, so a non-zero exit is a failure only when it listed
-    none."""
+def _read_from_mngr(repo_root: Path, environ: Mapping[str, str], chat_app_problem: str) -> AgentListing:
+    """The agents mngr lists, with a warning when it cannot list them all. With ``--on-error continue`` it lists
+    every agent it could and exits non-zero for the rest, so a non-zero exit leaves the listing incomplete, and
+    unknown when it listed none."""
     try:
         completed = subprocess.run(
             _MNGR_LIST_ARGV,
@@ -143,23 +154,23 @@ def _read_from_mngr(repo_root: Path, environ: Mapping[str, str]) -> tuple[Listed
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         logger.warning("mngr could not list the agents either: {}", e)
-        return None
+        return AgentListing(agents=None, is_complete=False, chat_app_problem=chat_app_problem)
     chats_with_tasks = frozenset(live_tasks_by_chat(marker_root(environ, repo_root)))
     agents = parse_mngr_listing(completed.stdout, chats_with_tasks)
     if completed.returncode == 0:
-        return agents
+        return AgentListing(agents=agents, is_complete=True, chat_app_problem=chat_app_problem)
     if not agents:
         logger.warning(
             "mngr could not list the agents either: it exited {}: {}", completed.returncode, completed.stderr
         )
-        return None
+        return AgentListing(agents=None, is_complete=False, chat_app_problem=chat_app_problem)
     logger.warning(
-        "mngr listed {} agents but exited {}, so some may be missing: {}",
+        "mngr listed {} agents but exited {}, so any agent it left out is unknown: {}",
         len(agents),
         completed.returncode,
         completed.stderr,
     )
-    return agents
+    return AgentListing(agents=agents, is_complete=False, chat_app_problem=chat_app_problem)
 
 
 @pure

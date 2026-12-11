@@ -20,7 +20,7 @@ from pydantic import Field
 
 from app_manifest.hardening import TicketFile
 from app_manifest.hardening import read_ticket_file
-from caretaker.agents import ListedAgent
+from caretaker.agents import AgentListing
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
@@ -70,7 +70,8 @@ class AgentStanding(UpperCaseStrEnum):
     ARCHIVED = auto()
     # Not listed under that name.
     GONE = auto()
-    # Neither the chat app nor mngr could list the agents, so nothing is known: treated as busy.
+    # Neither the chat app nor mngr could list the agents, or mngr's incomplete listing left it out, so nothing
+    # is known: treated as busy.
     UNKNOWN = auto()
 
 
@@ -217,11 +218,11 @@ class StaleState(FrozenModel):
 
 
 @pure
-def standing_of(name: str, agents: Sequence[ListedAgent] | None) -> AgentStanding:
-    """Where the agent called ``name`` stands among ``agents``, or UNKNOWN when they could not be listed."""
-    if agents is None:
+def standing_of(name: str, listing: AgentListing) -> AgentStanding:
+    """Where the agent called ``name`` stands in ``listing``, or UNKNOWN when the listing cannot say."""
+    named = listing.named(name)
+    if named is None:
         return AgentStanding.UNKNOWN
-    named = [agent for agent in agents if agent.name == name]
     if not named:
         return AgentStanding.GONE
     if any(agent.is_busy for agent in named):
@@ -232,16 +233,16 @@ def standing_of(name: str, agents: Sequence[ListedAgent] | None) -> AgentStandin
 
 
 @pure
-def with_standings(tickets: Sequence[StaleTicket], agents: Sequence[ListedAgent] | None) -> tuple[StaleTicket, ...]:
+def with_standings(tickets: Sequence[StaleTicket], listing: AgentListing) -> tuple[StaleTicket, ...]:
     """The tickets with where each one's holder and worker stand."""
     return tuple(
         ticket.model_copy_update(
             to_update(
-                ticket.field_ref().holder_standing, standing_of(ticket.holder, agents) if ticket.holder else None
+                ticket.field_ref().holder_standing, standing_of(ticket.holder, listing) if ticket.holder else None
             ),
             to_update(
                 ticket.field_ref().worker_standing,
-                None if ticket.worker_name is None else standing_of(ticket.worker_name, agents),
+                None if ticket.worker_name is None else standing_of(ticket.worker_name, listing),
             ),
         )
         for ticket in tickets

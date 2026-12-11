@@ -33,8 +33,9 @@ markers:
   retired is renamed, so its name finds the chat's new agent and stands as
   that agent does.
 - **`GONE`**: no agent has that name.
-- **`UNKNOWN`**: neither could list the agents. Treat it as busy; the ticket
-  comes up again the next night.
+- **`UNKNOWN`**: neither could list the agents, or mngr failed on some and
+  left this one out. Treat it as busy; the ticket comes up again the next
+  night.
 
 ## Leases and pass tickets
 

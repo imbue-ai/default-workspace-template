@@ -92,17 +92,17 @@ def write_ticket(
     return path
 
 
-def stand_in_mngr(directory: Path, listing: list[dict[str, object]] | None) -> dict[str, str]:
-    """The environment of a workspace whose ``uv run mngr list --format jsonl`` prints ``listing``, or, with None,
-    fails as a broken mngr does, with the background-task markers read from a folder of its own under
-    ``directory``."""
+def stand_in_mngr(directory: Path, listing: list[dict[str, object]], exit_code: int) -> dict[str, str]:
+    """The environment of a workspace whose ``uv run mngr list --format jsonl`` prints ``listing`` and exits with
+    ``exit_code``, as mngr does after failing on the agents it left out, with the background-task markers read
+    from a folder of its own under ``directory``."""
     directory.mkdir(parents=True, exist_ok=True)
     stand_in = directory / "uv"
-    if listing is None:
-        stand_in.write_text("#!/bin/sh\necho 'mngr is broken' >&2\nexit 1\n")
-    else:
-        lines = "\n".join(json.dumps(record) for record in listing)
-        stand_in.write_text(f"#!/bin/sh\ncat <<'EOF'\n{lines}\nEOF\n")
+    lines = "".join(f"{json.dumps(record)}\n" for record in listing)
+    stand_in.write_text(
+        f"#!/bin/sh\ncat <<'EOF'\n{lines}EOF\n"
+        + ("" if exit_code == 0 else f"echo 'mngr could not list an agent' >&2\nexit {exit_code}\n")
+    )
     stand_in.chmod(0o755)
     return {
         "PATH": f"{directory}{os.pathsep}{os.environ.get('PATH', '')}",

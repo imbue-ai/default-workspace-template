@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from caretaker.agents import ListedAgent
+from caretaker.agents import TurnStanding
 from caretaker.agents import read_agent_listing
+from caretaker.agents import turn_standing_of
 from caretaker.testing import mngr_agent
 from caretaker.testing import serve_chat_app
 from caretaker.testing import stand_in_mngr
@@ -24,7 +26,7 @@ def test_the_chat_apps_listing_says_who_is_at_work(
     tmp_path: Path, http_server: FakeHttpServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(ENV_APPS_FILE, raising=False)
-    environ = stand_in_mngr(tmp_path / "bin", None)
+    environ = stand_in_mngr(tmp_path / "bin", [], 1)
     serve_chat_app(
         tmp_path,
         http_server,
@@ -60,6 +62,7 @@ def test_without_the_chat_app_mngr_and_the_markers_say_who_is_at_work(
             mngr_agent("agent-w1", "crystallize-news", "STOPPED", {"archived_at": "2026-12-10T03:00:00+00:00"}),
             mngr_agent("agent-w2", "update-news", "STOPPED", {"archived_at": ""}),
         ],
+        0,
     )
     write_marker(
         Path(environ[MARKER_ROOT_ENV]),
@@ -77,6 +80,7 @@ def test_without_the_chat_app_mngr_and_the_markers_say_who_is_at_work(
 
     # No chat app is registered, which is why mngr was asked.
     assert listing.chat_app_problem is not None
+    assert listing.is_complete
     assert {agent.name: (agent.is_busy, agent.is_archived) for agent in listing.agents or ()} == {
         "trip": (True, False),
         "inbox": (True, False),
@@ -90,7 +94,20 @@ def test_without_the_chat_app_mngr_and_the_markers_say_who_is_at_work(
 
 def test_with_neither_the_chat_app_nor_mngr_nobody_is_known(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(ENV_APPS_FILE, raising=False)
-    listing = read_agent_listing(tmp_path, stand_in_mngr(tmp_path / "bin", None))
+    listing = read_agent_listing(tmp_path, stand_in_mngr(tmp_path / "bin", [], 1))
 
     assert listing.agents is None
     assert listing.chat_app_problem is not None
+
+
+def test_a_listing_mngr_could_not_finish_says_nothing_of_the_agents_it_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(ENV_APPS_FILE, raising=False)
+    environ = stand_in_mngr(tmp_path / "bin", [mngr_agent("agent-inbox", "inbox", "WAITING", {})], 1)
+
+    listing = read_agent_listing(tmp_path, environ)
+
+    assert not listing.is_complete
+    assert turn_standing_of("inbox", listing) == TurnStanding.NOT_IN_TURN
+    assert turn_standing_of("trip", listing) == TurnStanding.UNKNOWN

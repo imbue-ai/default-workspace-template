@@ -60,7 +60,7 @@ from workspace_update_control.testing import update_settings_document
 
 _CRASHED_SERVICE = make_finding("service:notes", FindingKind.SERVICE, "FATAL")
 # The chat app lists no agents, as in a workspace where nobody is at work.
-_NOBODY = AgentListing(agents=(), chat_app_problem=None)
+_NOBODY = AgentListing(agents=(), is_complete=True, chat_app_problem=None)
 
 
 def _run_cli(*arguments: str) -> Result:
@@ -447,7 +447,9 @@ def test_each_stale_tickets_holder_and_worker_is_looked_up_among_the_listed_agen
         _agent("crystallize-news", "STOPPED", False, True),
     )
 
-    stale = read_stale_state(caretaker_workspace, TEST_NOW, agents)
+    stale = read_stale_state(
+        caretaker_workspace, TEST_NOW, AgentListing(agents=agents, is_complete=True, chat_app_problem=None)
+    )
 
     assert [(ticket.ticket_id, ticket.holder_standing, ticket.worker_standing) for ticket in stale.tickets] == [
         ("wor-1", AgentStanding.BUSY, None),
@@ -457,8 +459,22 @@ def test_each_stale_tickets_holder_and_worker_is_looked_up_among_the_listed_agen
         ("wor-5", None, None),
     ]
 
+    # A listing mngr could not finish says nothing of the agents it left out.
+    partial = read_stale_state(
+        caretaker_workspace, TEST_NOW, AgentListing(agents=agents, is_complete=False, chat_app_problem="503")
+    )
+    assert [(ticket.ticket_id, ticket.holder_standing, ticket.worker_standing) for ticket in partial.tickets] == [
+        ("wor-1", AgentStanding.BUSY, None),
+        ("wor-2", AgentStanding.IDLE, None),
+        ("wor-3", AgentStanding.IDLE, AgentStanding.ARCHIVED),
+        ("wor-4", AgentStanding.UNKNOWN, AgentStanding.UNKNOWN),
+        ("wor-5", None, None),
+    ]
+
     # With nobody able to list the agents, nothing is known about anyone, which the Caretaker reads as busy.
-    unknown = read_stale_state(caretaker_workspace, TEST_NOW, None)
+    unknown = read_stale_state(
+        caretaker_workspace, TEST_NOW, AgentListing(agents=None, is_complete=False, chat_app_problem="503")
+    )
     assert {ticket.holder_standing for ticket in unknown.tickets if ticket.holder} == {AgentStanding.UNKNOWN}
 
 
@@ -477,7 +493,7 @@ def test_a_chat_app_that_cannot_list_the_agents_is_a_problem_the_check_wakes_the
             store,
             CARETAKER_ROUTINE_ID,
             lambda rows, weekly_note_since, log_positions: GatheredFindings(findings=findings, log_positions=()),
-            lambda: AgentListing(agents=(), chat_app_problem="the chat app answered 503"),
+            lambda: AgentListing(agents=(), is_complete=True, chat_app_problem="the chat app answered 503"),
             TEST_NOW + after,
         )[0]
 
@@ -494,7 +510,7 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
 ) -> None:
     monkeypatch.delenv(ENV_APPS_FILE, raising=False)
     # No chat app registered and mngr broken: nobody can tell.
-    for key, value in stand_in_mngr(caretaker_workspace / "broken-mngr", None).items():
+    for key, value in stand_in_mngr(caretaker_workspace / "broken-mngr", [], 1).items():
         monkeypatch.setenv(key, value)
     assert _run_cli("in-turn", "trip").output.strip() == TurnStanding.UNKNOWN
 
@@ -502,6 +518,7 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
     for key, value in stand_in_mngr(
         caretaker_workspace / "mngr",
         [mngr_agent("agent-trip", "trip", "RUNNING", {}), mngr_agent("agent-unseen", "unseen", "UNKNOWN", {})],
+        0,
     ).items():
         monkeypatch.setenv(key, value)
     assert _run_cli("in-turn", "trip").output.strip() == TurnStanding.IN_TURN

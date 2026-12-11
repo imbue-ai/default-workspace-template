@@ -23,7 +23,6 @@ from app_manifest.hardening import HardeningStatus
 from app_manifest.hardening import backfill_markers
 from app_manifest.hardening import compute_hardening_status
 from caretaker.agents import AgentListing
-from caretaker.agents import ListedAgent
 from caretaker.agents import read_agent_listing
 from caretaker.agents import turn_standing_of
 from caretaker.announce import announce_question
@@ -192,7 +191,7 @@ def perform_check(
                 quiet_hours,
                 is_inside_quiet_hours,
                 is_routine_enabled,
-                read_stale_state(repo_root, now, listing.agents),
+                read_stale_state(repo_root, now, listing),
                 now,
             ),
             state,
@@ -209,11 +208,11 @@ def perform_check(
     return decision, state_before
 
 
-def read_stale_state(repo_root: Path, now: datetime, agents: Sequence[ListedAgent] | None) -> StaleState:
-    """The tickets left alone for a while, with where each one's holder and worker stand among ``agents`` (None
-    when nobody could list them), and the leftover report files in the workspace."""
+def read_stale_state(repo_root: Path, now: datetime, listing: AgentListing) -> StaleState:
+    """The tickets left alone for a while, with where each one's holder and worker stand in ``listing``, and the
+    leftover report files in the workspace."""
     return StaleState(
-        tickets=with_standings(find_stale_tickets(repo_root / TICKETS_DIRECTORY, now), agents),
+        tickets=with_standings(find_stale_tickets(repo_root / TICKETS_DIRECTORY, now), listing),
         reports=find_leftover_reports(repo_root),
     )
 
@@ -491,9 +490,9 @@ def pass_command(slug: str, outcome: str, creations: tuple[str, ...], worker_nam
 @click.argument("name")
 def in_turn_command(name: str) -> None:
     """Print IN_TURN while the agent called NAME has a turn in flight, NOT_IN_TURN when it does not, and UNKNOWN
-    when neither the chat app nor mngr could list the agents or its state could not be observed. A chat only waiting
-    on its own worker is between turns."""
-    click.echo(turn_standing_of(name, read_agent_listing(_repo_root(), os.environ).agents))
+    when neither the chat app nor mngr could list the agents, mngr's incomplete listing left it out, or its state
+    could not be observed. A chat only waiting on its own worker is between turns."""
+    click.echo(turn_standing_of(name, read_agent_listing(_repo_root(), os.environ)))
 
 
 @caretaker.group("report")
