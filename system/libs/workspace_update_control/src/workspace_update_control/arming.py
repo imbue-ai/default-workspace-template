@@ -16,11 +16,14 @@ fetches the template's release tags into such a checkout (``release_tags``), unl
 the settings name no feed there is no such read, and the fetch is due in any minute.
 """
 
+import math
 import os
 from collections.abc import Callable, Mapping
 from typing import Final, NamedTuple
 
 from workspace_update_control.channel import (
+    CHANNEL_READ_INTERVAL_SECONDS,
+    CLIENT_CEILING_HOLD_SECONDS,
     ChannelFileFetcher,
     bounded_by_client_ceiling,
     channel_template_ref,
@@ -38,6 +41,7 @@ from workspace_update_control.control import (
 from workspace_update_control.dispatcher import (
     UPDATE_PROGRAM_SCHEMA,
     AgentEnvironment,
+    epoch_or_none,
     is_same_recurrence,
     pending_dispatched_chat,
     read_json_object,
@@ -51,6 +55,7 @@ from workspace_update_control.installed_version import (
     release_sort_key,
 )
 from workspace_update_control.protocol import (
+    CLIENT_CEILING_FILE_PATH,
     DISMISSALS_FILE_PATH,
     DISPATCH_RECURRENCE_ID_FIELD,
     INSTALLED_VERSION_FILE_PATH,
@@ -311,14 +316,47 @@ def _why_not_moved_to(facts: ArmingFacts, moved_to: str, now: float) -> str:
     return ""
 
 
+def _next_change_at(now: float, channel_version: Mapping[str, object] | None) -> float:
+    """The earliest time after ``now`` at which a minute that armed nothing could decide otherwise with the
+    workspace's files as they stand: when the channel's version is read again, when a client's ceiling turns
+    fresh or stale, or when the checkout's version is read from git again.
+
+    Each is a value read at a time and good for a span (``0 <= now - read_at < span``), which changes only at the
+    two ends of that span. An end already past was seen by this minute and does not change again.
+    """
+    checked_at = (
+        epoch_or_none(channel_version.get("checked_at"))
+        if channel_version is not None
+        else None
+    )
+    if checked_at is None:
+        return now
+    ceiling_asserted_at = epoch_or_none(
+        (read_json_object(CLIENT_CEILING_FILE_PATH) or {}).get("asserted_at")
+    )
+    installed_read_at = epoch_or_none(
+        (read_json_object(INSTALLED_VERSION_FILE_PATH) or {}).get("read_at")
+    )
+    ends = [checked_at, checked_at + CHANNEL_READ_INTERVAL_SECONDS]
+    if ceiling_asserted_at is not None:
+        ends += [ceiling_asserted_at, ceiling_asserted_at + CLIENT_CEILING_HOLD_SECONDS]
+    if installed_read_at is not None:
+        ends += [
+            installed_read_at,
+            installed_read_at + _INSTALLED_VERSION_MAX_AGE_SECONDS,
+        ]
+    return min((end for end in ends if end > now), default=math.inf)
+
+
 def tick_self_arming(
     *,
     now: float,
     live_cron_dir: str,
     agent_environment: AgentEnvironment,
     fetch_channel_file: ChannelFileFetcher,
-) -> None:
-    """One minute of the workspace arming its own updates.
+) -> float:
+    """One minute of the workspace arming its own updates; the earliest time its next minute could do anything
+    with the workspace's files as they stand (``math.inf`` for never, ``now`` for the next minute).
 
     Reads the channel's version when the last read is an hour old, keeps current the values of an armed schedule
     that are the workspace's own, and arms a schedule for the channel's version when ``should_auto_arm`` says
@@ -342,7 +380,7 @@ def tick_self_arming(
     """
     settings = read_update_settings()
     if settings is None:
-        return
+        return math.inf
     channel_version = refresh_channel_version(
         settings, now, fetch_channel_file, is_due_when_unread=False
     )
@@ -359,14 +397,14 @@ def tick_self_arming(
         self_armed = read_self_armed_schedule(now)
         if self_armed is None:
             refresh_followed_schedule(now)
-            return
+            return now
         armed_for = self_armed.target_ref
         if armed_for is not None and armed_for == facts.skipped_target_ref:
             if cancel_schedule_armed_at(self_armed.armed_at):
                 write_log_line(
                     "cancelled the workspace's own schedule: %s was skipped" % armed_for
                 )
-            return
+            return now
         moved_to = self_armed.moved_to
         why_not_armed = (
             _why_not_moved_to(facts, moved_to, now) if moved_to is not None else ""
@@ -377,14 +415,16 @@ def tick_self_arming(
                     "cancelled the workspace's own schedule: its channel moved to %s, which %s"
                     % (moved_to, why_not_armed)
                 )
-            return
+            return now
         refresh_followed_schedule(now)
-        return
+        return now
     target_ref = armable_target(
         facts, channel_version, now, lambda: read_installed_version(now)
     )
     if target_ref is None:
-        return
+        if not settings.feed_base_url or facts.is_run_in_flight:
+            return now
+        return _next_change_at(now, channel_version)
     answer = arm_schedule(
         ceiling=None,
         override_ref="",
@@ -409,7 +449,7 @@ def tick_self_arming(
                 "did not arm the update to %s for the workspace itself: %s (%s)"
                 % (target_ref, answer.get("outcome"), answer.get("detail"))
             )
-        return
+        return now
     if _read_skipped_target_ref() == target_ref:
         armed = answer.get("schedule")
         if isinstance(armed, Mapping) and cancel_schedule_armed_at(
@@ -419,5 +459,6 @@ def tick_self_arming(
                 "cancelled the update to %s the workspace had just armed: it was skipped meanwhile"
                 % target_ref
             )
-        return
+        return now
     write_log_line("armed the update to %s for the workspace itself" % target_ref)
+    return now
