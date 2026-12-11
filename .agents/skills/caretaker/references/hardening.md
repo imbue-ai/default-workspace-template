@@ -29,6 +29,19 @@ is the pass to start or null when none may start now. The pass has its
 `is_critical` and `uncommitted_paths`) and its `diff_base`. `$CREATIONS` is
 every `creation` in it, space-separated.
 
+- **An app in the pass is still a sketch** (`uv run --no-sync
+  .agents/skills/build-app/python/build_app_skill/mock_frame.py status --app
+  <name>` prints `framed`): its real version is still being built, or waits on
+  the user's word, and `build-app` hands it to a harden pass once it is real.
+  Lead no pass on it. Record it as one you are not leading, so `next-pass`
+  moves on, and say nothing of it in the summary:
+
+  ```bash
+  uv run --no-sync caretaker pass $SLUG failed $(printf -- '--creation %s ' $CREATIONS) --worker build-<name>
+  ```
+
+  The real app taking the sketch's place changes it, so a later night offers
+  it again.
 - **One app or service the workspace built that was never hardened** (the
   pass is that one creation, `UNMARKED`, not built-in): the
   `crystallize-creation` skill, entered as `build-app` enters it for an app the
