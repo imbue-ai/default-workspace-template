@@ -238,7 +238,8 @@ apps the workspace installed.
 
 ## A user service
 
-A user service is a user package like any other (the section above). Its
+A user service is a user package like any other
+([A user app, service or lib](#a-user-app-service-or-lib)). Its
 program line ends up in the standalone form, keeping whatever OOM tag and other
 `bash -c` steps it had:
 
