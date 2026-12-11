@@ -21,6 +21,7 @@ import io
 import json
 import os
 import queue
+import shlex
 import shutil
 import subprocess
 import sys
@@ -720,6 +721,29 @@ def prepare_stand_in_codex_profile(host_dir: Path, api: StandInOpenAiResponsesAp
             f'env_key = "{STAND_IN_CODEX_API_KEY_ENV_VAR}"\n'
             'wire_api = "responses"\n'
         )
+
+
+def put_stand_in_provider_codex_on_path(
+    tmp_path: Path, api: StandInOpenAiResponsesApi, api_key: str, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """Put a ``codex`` first on PATH that runs the real one with ``api`` as its model provider; returns its argv log.
+
+    For a ``codex exec --ignore-user-config`` run, which reads no provider from its ``CODEX_HOME``: the provider is
+    set by ``-c`` overrides ahead of the run's own arguments.
+    """
+    real_codex = shutil.which("codex")
+    assert real_codex is not None, "codex is not on PATH"
+    monkeypatch.setenv(STAND_IN_CODEX_API_KEY_ENV_VAR, api_key)
+    provider = (
+        f'{{name = "Stand-in OpenAI", base_url = "{api.base_url}", '
+        f'env_key = "{STAND_IN_CODEX_API_KEY_ENV_VAR}", wire_api = "responses"}}'
+    )
+    overrides = (
+        f'model_provider="{_STAND_IN_CODEX_PROVIDER_ID}"',
+        f"model_providers.{_STAND_IN_CODEX_PROVIDER_ID}={provider}",
+    )
+    flags = " ".join(f"-c {shlex.quote(override)}" for override in overrides)
+    return put_stand_in_cli_on_path(tmp_path, "codex", f'exec {shlex.quote(real_codex)} {flags} "$@"', monkeypatch)
 
 
 @contextmanager

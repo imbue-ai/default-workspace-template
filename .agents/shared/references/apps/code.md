@@ -13,7 +13,7 @@ What a scaffolded app's starter sets up, and the rules the app's code keeps.
 - Raw data and its source
 - Using another app
 - Running a skill
-- Calling Claude
+- Calling a model
 
 ## The starter
 
@@ -225,10 +225,10 @@ change to the skill selects the app's tests:
 When you hand a harden worker the skill, ask it for the function the app
 should call, not a command line.
 
-## Calling Claude
+## Calling a model
 
-If the app needs to call Claude (classify or summarize content, run a one-shot
+If the app needs to call a model (classify or summarize content, run a one-shot
 agentic task, or launch a full agent), follow the `use-ai-integration` skill.
-It picks the path (a keyed `litellm` call or the keyless `claude_p.py` helper),
-covers the `claude -p` environment fix and the cost model, and saves you from
+It covers the library that calls any of the workspace's signed-in AI accounts,
+how the app adds it as a dependency, and the cost model, and saves you from
 hand-rolling the call.

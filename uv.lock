@@ -29,6 +29,7 @@ exclude-newer-span = "P14D"
 [manifest]
 members = [
     "agents-shared",
+    "ai-integration",
     "app-error-scan",
     "app-install",
     "app-manifest",
@@ -76,7 +77,6 @@ members = [
     "tk-command-parsing",
     "update-app-skill",
     "update-self-skill",
-    "use-ai-integration-skill",
     "workspace-backup-setup",
     "workspace-backups",
     "workspace-initial-data",
@@ -116,6 +116,33 @@ requires-dist = [
     { name = "workspace-scripts", editable = "system/scripts" },
     { name = "workspace-themes", editable = "system/libs/workspace_themes" },
 ]
+
+[[package]]
+name = "ai-integration"
+version = "0.1.0"
+source = { editable = "system/libs/ai_integration" }
+dependencies = [
+    { name = "imbue-common" },
+    { name = "litellm" },
+    { name = "openai" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=3e43f2b03d913f0131179667bc39d67e0eb29e0f" },
+    { name = "litellm", specifier = ">=1.88.1,<2" },
+    { name = "openai", specifier = ">=2,<3" },
+    { name = "pydantic", specifier = ">=2,<3" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ty", specifier = "==0.0.87" }]
 
 [[package]]
 name = "aiohappyeyeballs"
@@ -805,6 +832,7 @@ name = "chat"
 version = "0.1.0"
 source = { editable = "system/apps/chat" }
 dependencies = [
+    { name = "ai-integration" },
     { name = "app-manifest" },
     { name = "chat-background-tasks" },
     { name = "concurrency-group" },
@@ -861,6 +889,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ai-integration", editable = "system/libs/ai_integration" },
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
     { name = "concurrency-group", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fconcurrency_group&rev=3e43f2b03d913f0131179667bc39d67e0eb29e0f" },
@@ -4909,17 +4938,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/d4/6a/229b3fca37e146bc4
 wheels = [
     { url = "https://files.pythonhosted.org/packages/14/b4/55e951958017b6c6fc5f703dea6d27ec1af4a9714171aadfd83547e001be/urwid-4.0.8-py3-none-any.whl", hash = "sha256:0941d6a4c3c470f7c2ace709e2d62f32f02218076fbe695afa2fb230b0b91441", size = 305959, upload-time = "2026-07-26T11:28:52.709Z" },
 ]
-
-[[package]]
-name = "use-ai-integration-skill"
-version = "0.1.0"
-source = { editable = ".agents/skills/use-ai-integration/python" }
-dependencies = [
-    { name = "pydantic" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2" }]
 
 [[package]]
 name = "watchdog"

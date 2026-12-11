@@ -8,7 +8,6 @@ from imbue.chat.harnesses.codex.model import write_codex_model_options
 from imbue.chat.harnesses.codex.one_shot import CodexOneShotChoice
 from imbue.chat.harnesses.codex.one_shot import CodexOneShotCompletion
 from imbue.chat.harnesses.codex.one_shot import choose_codex_one_shot_model
-from imbue.chat.harnesses.codex.one_shot import codex_one_shot_argv
 from imbue.chat.harnesses.one_shot import OneShotCompletionError
 from imbue.chat.harnesses.one_shot import OneShotCompletionTimeoutError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
@@ -89,27 +88,17 @@ def test_an_account_whose_models_are_unknown_runs_entirely_on_its_defaults() -> 
     assert choose_codex_one_shot_model((), OneShotModelTier.SMALL, None) == CodexOneShotChoice()
 
 
-def test_codex_one_shot_argv_reads_the_prompt_from_stdin_and_keeps_nothing() -> None:
-    argv = codex_one_shot_argv(CodexOneShotChoice(model="gpt-6-luna", effort="low"), Path("/tmp/answer.txt"))
-
-    assert argv[:6] == ["codex", "exec", "--model", "gpt-6-luna", "-c", 'model_reasoning_effort="low"']
-    assert {"--ephemeral", "--ignore-user-config", "--skip-git-repo-check"} <= set(argv)
-    assert argv[-3:] == ["--output-last-message", "/tmp/answer.txt", "-"]
-
-
-def test_codex_one_shot_argv_names_no_model_or_effort_for_the_default() -> None:
-    argv = codex_one_shot_argv(CodexOneShotChoice(), Path("/tmp/answer.txt"))
-
-    assert "--model" not in argv
-    assert "-c" not in argv
-
-
-# Writes its answer to the file after --output-last-message, as codex exec does.
-_ANSWERING_BODY = """cat > /dev/null
-while [ $# -gt 0 ]; do
-  if [ "$1" = "--output-last-message" ]; then echo "Rome trip: plan five days" > "$2"; fi
-  shift
-done"""
+# What codex exec --json prints for one answer; the answer drops the space around the message.
+_ANSWER_EVENTS = (
+    """printf '%s\\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","""
+    """"text":"  Rome trip: plan five days\\n"}}'\n"""
+    """printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'"""
+)
+_EMPTY_ANSWER_EVENTS = (
+    """printf '%s\\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":""}}'\n"""
+    """printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'"""
+)
+_ANSWERING_BODY = "cat > /dev/null\n" + _ANSWER_EVENTS
 
 
 def _account_offering(tmp_path: Path, *models: CodexModel) -> Path:
@@ -140,7 +129,29 @@ def test_complete_answers_on_the_luna_model_the_account_offers(
     answer = _name_a_chat(account_dir)
 
     assert answer == "Rome trip: plan five days"
-    assert '--model gpt-6-luna -c model_reasoning_effort="low"' in log_path.read_text()
+    assert log_path.read_text() == (
+        'exec --model gpt-6-luna -c model_reasoning_effort="low" --ignore-user-config --ignore-rules --ephemeral '
+        "--skip-git-repo-check --sandbox read-only --color never --json -\n"
+    )
+
+
+def test_complete_leads_the_prompt_with_the_instructions_on_the_accounts_own_codex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-server-5813")
+    monkeypatch.setenv("CODEX_API_KEY", "sk-server-codex-5813")
+    monkeypatch.setenv("CODEX_HOME", "/somewhere/else")
+    env_path = tmp_path / "env.txt"
+    body = f'cat > "{tmp_path}/stdin.txt"\nenv > "{env_path}"\n' + _ANSWER_EVENTS
+    put_stand_in_cli_on_path(tmp_path, "codex", body, monkeypatch)
+
+    _name_a_chat(account_dir)
+
+    assert (tmp_path / "stdin.txt").read_text() == "Name this chat.\n\nPlan Rome"
+    env = dict(line.split("=", 1) for line in env_path.read_text().splitlines() if "=" in line)
+    assert env["CODEX_HOME"] == str(account_dir)
+    assert {"OPENAI_API_KEY", "CODEX_API_KEY"} & set(env) == set()
 
 
 def test_complete_falls_back_to_the_default_model_when_the_chosen_one_is_refused(
@@ -159,9 +170,26 @@ def test_complete_falls_back_to_the_default_model_when_the_chosen_one_is_refused
     assert "--model" not in calls[1]
 
 
-def test_complete_raises_when_codex_writes_no_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_complete_falls_back_to_the_default_model_when_the_chosen_one_gives_no_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
+    body = (
+        "cat > /dev/null\n"
+        'case " $* " in *" --model "*)\n' + _EMPTY_ANSWER_EVENTS + "\nexit 0;;\nesac\n" + _ANSWER_EVENTS
+    )
+    log_path = put_stand_in_cli_on_path(tmp_path, "codex", body, monkeypatch)
+
+    answer = _name_a_chat(account_dir)
+
+    assert answer == "Rome trip: plan five days"
+    calls = log_path.read_text().splitlines()
+    assert ["--model gpt-6-luna" in calls[0], "--model" in calls[1]] == [True, False]
+
+
+def test_complete_raises_when_codex_answers_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     account_dir = _account_offering(tmp_path, _model("gpt-6-sol", is_default=True))
-    put_stand_in_cli_on_path(tmp_path, "codex", "cat > /dev/null", monkeypatch)
+    put_stand_in_cli_on_path(tmp_path, "codex", "cat > /dev/null\n" + _EMPTY_ANSWER_EVENTS, monkeypatch)
 
     with pytest.raises(OneShotCompletionError, match="no answer"):
         _name_a_chat(account_dir)

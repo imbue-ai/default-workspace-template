@@ -274,7 +274,7 @@ check sees it; after editing one, re-install it live with
   directly under `system/scripts/`, are under
   `system/scripts/workspace_bare_scripts/`;
 - `from claude_p import ...` run from the root venv becomes
-  `from use_ai_integration_skill.claude_p import ...` (a copy of `claude_p.py`
+  `from ai_integration.claude_p import ...` (a copy of `claude_p.py`
   inside the user's own app is theirs and stays as it is).
 
 ## Launches and import-path edits in the user's code
