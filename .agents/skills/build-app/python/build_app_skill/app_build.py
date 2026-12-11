@@ -1071,6 +1071,36 @@ def _files_marking_a_control_not_built(
     return [path for path in found.splitlines() if path not in sketch_only]
 
 
+def _report_failed_swap(
+    app_name: str, repo_root: Path, removal: str | None, runner: Runner
+) -> None:
+    """After the real app failed its check: put back the sketch's scripts that ``removal`` deleted, restart the
+    app on them, and tell the lead where that leaves the app."""
+    if removal is None:
+        restored = "there were no sketch's scripts to put back"
+    elif (
+        _run(runner, ["git", "revert", "--no-edit", removal], repo_root) == 0
+        and runner.restart(app_name) == 0
+    ):
+        restored = "the sketch's scripts are back and the app runs on them again"
+    else:
+        sys.stderr.write(
+            f"app build: the real {app_name} did not come up cleanly, and putting the "
+            f"sketch's scripts back (reverting {removal}) or restarting the app on them "
+            "failed too (see above), so the user's sketch may not work. Restore them "
+            "first: finish that revert, commit, and run `verify_app.py "
+            f"{app_name} --restart`. Then fix what the check named, commit, and run "
+            "`go-real` again.\n"
+        )
+        return
+    sys.stderr.write(
+        f"app build: the real {app_name} did not come up cleanly (see above), and "
+        f"{restored}; the sketch's window still says it is being finalized. The "
+        "worker's routes are in this checkout: fix what the check names here (the "
+        "page's files, or a route), commit, and run `go-real` again.\n"
+    )
+
+
 def go_real(
     app_name: str, repo_root: Path, *, marker: str | None = None, runner: Runner
 ) -> int:
@@ -1108,9 +1138,13 @@ def go_real(
         for path in scaffold_flask_lib.sketch_script_paths(app_name)
         if (repo_root / path).is_file()
     ]
+    removal = None
     if sketch_scripts:
-        for argv in (
-            ["git", "rm", "--quiet", "--", *sketch_scripts],
+        code = _run(runner, ["git", "rm", "--quiet", "--", *sketch_scripts], repo_root)
+        if code != 0:
+            return code
+        code = _run(
+            runner,
             [
                 "git",
                 "commit",
@@ -1120,23 +1154,16 @@ def go_real(
                 "--",
                 *sketch_scripts,
             ],
-        ):
-            code = _run(runner, argv, repo_root)
-            if code != 0:
-                return code
+            repo_root,
+        )
+        if code != 0:
+            # The running app loads the sketch's script only while the file is there, so it goes back at once.
+            _run(runner, ["git", "checkout", "HEAD", "--", *sketch_scripts], repo_root)
+            return code
         _, removal = _git_output(runner, ["rev-parse", "HEAD"], repo_root)
     code = runner.restart_and_check(app_name, marker)
     if code != 0:
-        if sketch_scripts:
-            _run(runner, ["git", "revert", "--no-edit", removal], repo_root)
-            runner.restart(app_name)
-        sys.stderr.write(
-            f"app build: the real {app_name} did not come up cleanly (see above), so "
-            "the sketch's scripts are back and the app runs on them again; the "
-            "sketch's window still says it is being finalized. The worker's routes "
-            "are in this checkout: fix what the check names here (the page's files, "
-            "or a route), commit, and run `go-real` again.\n"
-        )
+        _report_failed_swap(app_name, repo_root, removal, runner)
         return code
     for show in (runner.take_frame_down, runner.open_window):
         code = show(app_name, repo_root)

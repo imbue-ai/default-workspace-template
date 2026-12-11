@@ -853,6 +853,37 @@ def test_a_real_app_that_does_not_load_cleanly_gets_its_sketch_back_until_it_is_
     assert len(_git(repo, "log", "--merges", "--format=%H").splitlines()) == 1
 
 
+def test_a_swap_that_cannot_remove_the_sketch_or_put_it_back_never_claims_the_sketch_works(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The running app loads the sketch's script only while the file is there, so a removal that cannot be
+    committed must not leave it deleted, and a failed restore must not be reported as a working sketch."""
+    runner = _BuildRunner(repo, codes={(_RESTART_AND_CHECK,): 1, (_RESTART,): 1})
+    _built(repo, runner)
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    head = _git(repo, "rev-parse", "HEAD")
+    runner.calls.clear()
+
+    assert app_build.go_real(_APP, repo, runner=runner) == 1
+
+    assert (repo / _ASSETS / "sketch.js").is_file()
+    assert _git(repo, "status", "--porcelain") == ""
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert runner.commands(_RESTART_AND_CHECK) == []
+
+    hook.unlink()
+    capsys.readouterr()
+    assert app_build.go_real(_APP, repo, runner=runner) == 1
+
+    assert runner.commands(_RESTART) == [[_RESTART, _APP]]
+    err = capsys.readouterr().err
+    assert "the user's sketch may not work" in err
+    assert "the sketch's scripts are back" not in err
+
+
 def test_a_build_that_does_not_merge_cleanly_changes_nothing(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
