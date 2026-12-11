@@ -18,11 +18,11 @@ class ChatSendRefusedError(RuntimeError):
 
 
 class RestartRefusedError(RuntimeError):
-    """The chat's agent was not restarted: a switch began on the chat after ``refuse_restart`` let the restart by."""
+    """The chat's agent was not restarted: a switch is in flight on the chat, or it has no agent left."""
 
     def __init__(self, refusal: Response) -> None:
         self.refusal = refusal
-        super().__init__("A switch began on the chat before its agent could be restarted")
+        super().__init__("The chat's agent could not be restarted now")
 
 
 class CloudConnectionsChatBridge(MutableModel, ABC):
@@ -39,8 +39,7 @@ class CloudConnectionsChatBridge(MutableModel, ABC):
     @abstractmethod
     def restart(self, chat_id: str) -> str:
         """Restart the agent the chat has now and return the messages that were queued for it; raises
-        AgentRestartError, and RestartRefusedError with the answer to give for a chat that began a switch since
-        ``refuse_restart``."""
+        AgentRestartError, and RestartRefusedError with the answer to give for a chat a switch is in flight on."""
 
     @abstractmethod
     def send(self, chat_id: str, text: str) -> None:

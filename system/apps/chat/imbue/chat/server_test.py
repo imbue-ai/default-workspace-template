@@ -9750,6 +9750,54 @@ def test_a_recurrence_call_while_taking_the_cloud_connections_offer_restarts_the
     assert enable_statuses == [200]
 
 
+def test_a_recurrence_call_while_a_queue_flush_restarts_the_chats_agent_is_refused_converging_and_retires_nothing(
+    signed_in_account: str, messenger: RecordingMngrMessenger, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A queue flush restarts the chat's agent, and that restart and a recurrence exclude each other as an
+    interrupt's does: the call is refused, so no agent is retired, and the one restart is of the chat's agent. A call
+    let through would end at the refused create."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    mngr.refuse("create", "create ")
+    chat = _keyed_idle_chat(tmp_path, monkeypatch, mngr.binary, signed_in_account, messenger=messenger)
+    restart_begun = threading.Event()
+    restart_may_end = threading.Event()
+    restarted: list[list[str]] = []
+
+    def held_restart(**kwargs: Any) -> FinishedProcess:
+        restarted.append(list(kwargs["command"]))
+        restart_begun.set()
+        restart_may_end.wait(timeout=10)
+        return _restart_ok()
+
+    flush_statuses: list[int] = []
+    flusher = ObservableThread(
+        target=lambda: flush_statuses.append(
+            chat.client.application.test_client().post(f"/api/chats/{chat.chat_id}/flush-queue").status_code
+        ),
+        name="flusher",
+    )
+    pointer_file_before = chat.store.read()
+    with (
+        patch.object(ChatAppState, "get_or_create_watcher", return_value=_fake_queue_watcher("queued text")),
+        patch("imbue.chat.server.run_local_command_modern_version", side_effect=held_restart),
+    ):
+        flusher.start()
+        try:
+            assert restart_begun.wait(timeout=10)
+            response = chat.client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+        finally:
+            restart_may_end.set()
+            flusher.join(timeout=10)
+            chat.manager.stop()
+
+    answer = response.get_json()
+    assert (response.status_code, answer.get("outcome"), answer.get("reason")) == (409, "refused", "converging")
+    assert chat.store.read() == pointer_file_before
+    assert mngr.lines() == []
+    assert restarted == [["mngr", "start", chat.chat_id, "--restart", "--no-resume"]]
+    assert flush_statuses == [200]
+
+
 @pytest.mark.parametrize(
     ("restart", "interrupt_status"),
     [

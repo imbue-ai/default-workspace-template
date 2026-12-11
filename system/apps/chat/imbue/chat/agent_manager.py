@@ -2057,8 +2057,8 @@ class AgentManager:
     _interrupted_agent_ids: set[str]
     # Retired chat members found running whose stop is under way, so a burst of observe events starts one stop each.
     _retired_stops_in_flight: set[str]
-    # How many interrupt restarts of each chat are under way (``restarting_for_interrupt``); never written to disk.
-    _interrupt_restarts_by_chat: dict[ChatId, int]
+    # How many restarts of each chat's agent on request are under way (``restarting_on_request``); never written to disk.
+    _restarts_on_request_by_chat: dict[ChatId, int]
     _resent_sends_by_chat: dict[ChatId, tuple[ResentSendSnapshot, ...]]
     # Broadcasts committed codex user-turns emitted by a ledger to the agent's transcript stream
     # (the same SSE fan-out the session watcher's events use). The ledger owns live user-turns and
@@ -2293,7 +2293,7 @@ class AgentManager:
         manager._unrecorded_sends_by_agent = {}
         manager._lost_sends_being_resent = set()
         manager._letting_go_counts_by_agent = {}
-        manager._interrupt_restarts_by_chat = {}
+        manager._restarts_on_request_by_chat = {}
         manager._stops_begun_by_agent = {}
         manager._interrupted_agent_ids = set()
         manager._retired_stops_in_flight = set()
@@ -3635,22 +3635,23 @@ class AgentManager:
             return _transition_state_of(self._chat_record_by_id.get(chat_id)) is None
 
     @contextmanager
-    def restarting_for_interrupt(self, chat_id: ChatId) -> Generator[HandoffState | None, None, None]:
-        """Scope an interrupt's restart of the chat's agent. Yields the switch in flight on the chat, which refuses the
-        interrupt; else None, and until the scope ends the restart is in flight, which refuses a recurrence call on
-        the chat. The check and the registration are one hold of the lock, so no call is admitted between them."""
+    def restarting_on_request(self, chat_id: ChatId) -> Generator[HandoffState | None, None, None]:
+        """Scope a restart of the chat's agent that a request asked for. Yields the switch in flight on the chat, which
+        refuses the restart; else None, and until the scope ends the restart is in flight, which refuses a recurrence
+        call on the chat. The check and the registration are one hold of the lock, so no call is admitted between
+        them."""
         with self._lock:
             switch = _transition_state_of(self._chat_record_by_id.get(chat_id))
             if switch is None:
-                self._interrupt_restarts_by_chat[chat_id] = self._interrupt_restarts_by_chat.get(chat_id, 0) + 1
+                self._restarts_on_request_by_chat[chat_id] = self._restarts_on_request_by_chat.get(chat_id, 0) + 1
         try:
             yield switch
         finally:
             if switch is None:
                 with self._lock:
-                    remaining = self._interrupt_restarts_by_chat.pop(chat_id) - 1
+                    remaining = self._restarts_on_request_by_chat.pop(chat_id) - 1
                     if remaining > 0:
-                        self._interrupt_restarts_by_chat[chat_id] = remaining
+                        self._restarts_on_request_by_chat[chat_id] = remaining
 
     def begin_switch(
         self,
@@ -5681,7 +5682,7 @@ class AgentManager:
         transition = chat.transition
         if transition is not None:
             converging_detail: str | None = _converging_detail_of(transition)
-        elif chat.chat_id in self._interrupt_restarts_by_chat:
+        elif chat.chat_id in self._restarts_on_request_by_chat:
             converging_detail = _INTERRUPT_RESTARTING_DETAIL
         else:
             converging_detail = None
