@@ -184,7 +184,7 @@ class RoutineProblem(FrozenModel):
 
 
 class RoutineSurvey(FrozenModel):
-    """The routines that need attention."""
+    """The routines needing attention or succeeding while their logs report failures."""
 
     routine_count: int = Field(description="How many routines there are")
     problems: tuple[RoutineProblem, ...] = Field(
@@ -207,7 +207,9 @@ class Survey(FrozenModel):
     logs: LogSurvey | None = Field(
         description="The logs' matching lines and recent tails"
     )
-    routines: RoutineSurvey | None = Field(description="The routines needing attention")
+    routines: RoutineSurvey | None = Field(
+        description="The routines needing attention or succeeding while their logs report failures"
+    )
     failures: tuple[SurveyFailure, ...] = Field(
         description="What could not be read, in the order the parts ran"
     )
