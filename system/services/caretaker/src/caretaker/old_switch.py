@@ -17,7 +17,7 @@ from routines.data_types import RoutineState
 from routines.interfaces import StateStoreInterface
 from routines.primitives import RoutineId
 
-OLD_SWITCH_PASS_MARKER_FILENAME: Final[str] = "old_switch_reset_done"
+OLD_SWITCH_RESET_MARKER_FILENAME: Final[str] = "old_switch_reset_done"
 
 
 def _without_off_switch(state: RoutineState) -> RoutineState:
@@ -29,7 +29,7 @@ def _without_off_switch(state: RoutineState) -> RoutineState:
 def reset_old_weekly_switch(store: CaretakerStateStore, states: StateStoreInterface, routine_id: RoutineId) -> bool:
     """Put an off switch from the weekly check-up's time back to the definition's default, once per workspace;
     answers whether it did."""
-    marker = store.directory / OLD_SWITCH_PASS_MARKER_FILENAME
+    marker = store.directory / OLD_SWITCH_RESET_MARKER_FILENAME
     if marker.exists():
         return False
     is_reset = not store.state_path.exists() and states.read(routine_id).is_enabled is False
