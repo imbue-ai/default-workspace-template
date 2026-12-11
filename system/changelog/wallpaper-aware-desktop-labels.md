@@ -4,4 +4,4 @@ The Classic Mac and Windows 2000 themes invert or tint the name of a selected de
 The shared stylesheet declares ABC Diatype at 500, so the label role draws in Medium rather than falling back to Regular.
 The Windows 2000 theme sets the names under desktop icons at regular weight, as Explorer does.
 The shared Modal's card is padded 20px at the top, down from 24px, so a title's capitals sit as far from the card's top edge as from its sides.
-The raised surface (fields, cards) is the third neutral step, a soft tint of the workspace's neutral, where it was plain white.
+The sunken surface (code, an unfocused title bar, the other speaker's bubble) is the third neutral step, one step deeper than it was.
