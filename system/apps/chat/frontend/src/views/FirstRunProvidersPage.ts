@@ -20,7 +20,7 @@ import m from "mithril";
 
 import type { ShellConnection } from "@imbue/workspace-ui/src/app_contract";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
-import type { Lane, ProviderAccount } from "../models/Providers";
+import type { ProviderAccount } from "../models/Providers";
 import {
   areLanesLoaded,
   closeProviderChooser,
@@ -38,12 +38,12 @@ import {
 } from "../models/Providers";
 import { reportProviderChooserOnScreenOnce } from "../shell";
 import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
-import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { TOOLTIP_CLASS } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { listRowClass } from "@imbue/workspace-ui/src/components/page";
 import { MULTIPLE_SUBSCRIPTIONS_LINE, ProviderChooserModal, openSignInTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { FIRST_RUN_DIALOG } from "./providerSignInStyles";
+import { PROVIDER_MARK_SIZE, laneTile } from "./laneTile";
 import { removeAccountDialog } from "./removeAccountDialog";
 
 export const FIRST_RUN_PROVIDERS_TITLE = "Your cloud computer. Any AI, anytime.";
@@ -68,28 +68,12 @@ export const CROWDED_CONNECTED_WORD_CLASS = "max-phone:sr-only";
 
 const ADD_ANOTHER_TIP_ID = "first-run-add-another-tip";
 
-/** What each tile says under the provider's name: shorter than the chooser's own line, which has a row to itself. */
-const TILE_LINE_BY_LANE: Readonly<Record<string, string>> = {
-  anthropic: "Pro, Max or Ultra",
-  openai: "ChatGPT plan",
-  google: "Google account",
-  grok: "Cursor sign-in",
-  "opencode-go": "Open models",
-  openrouter: "Many providers",
-  "api-key": "Any provider",
-};
-
-// Provider artwork, outside the icon scale.
-const MARK_SIZE = 22;
-
 const ROW_PADDING_CLASS = "px-2.5 py-1";
 /** A row's name and caption. The name takes its whole width before the caption gets any, so where the row is short
  *  of room the caption gives way first and the name is cut short only once the caption is gone. */
 const ROW_WORDS_CLASS = "grid min-w-0 flex-1 grid-cols-[minmax(0,max-content)_minmax(0,1fr)] items-baseline gap-2";
 const ROW_TITLE_CLASS = "truncate type-title";
 const ROW_CAPTION_CLASS = "truncate type-caption text-content-subtle";
-/** A lane tile: a card you press. */
-const TILE_CLASS = cardClass({ interactive: true, extra: "first-run-tile flex items-center gap-2.5 px-3 py-2" });
 
 /** Pin ``accountId`` as the default. A failure is reloaded over, so the tag never sits on an account the chat app
  *  does not hold as the default. */
@@ -170,26 +154,6 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
     );
   }
 
-  function laneTile(lane: Lane): m.Children {
-    return m(
-      "button",
-      {
-        key: lane.id,
-        type: "button",
-        "data-first-run-lane": lane.id,
-        class: TILE_CLASS,
-        onclick: () => openProviderChooser({ laneId: lane.id, signInTab: openSignInTab(lane) }),
-      },
-      [
-        m("span", { class: "first-run-mark", "aria-hidden": "true" }, m.trust(providerMark(lane.id, MARK_SIZE))),
-        m("span", { class: "flex min-w-0 flex-1 flex-col text-left" }, [
-          m("span", { class: ROW_TITLE_CLASS }, lane.provider_name),
-          m("span", { class: ROW_CAPTION_CLASS }, TILE_LINE_BY_LANE[lane.id] ?? lane.subtitle),
-        ]),
-      ],
-    );
-  }
-
   /** What an account is to the default: nothing to say while it is the only one (``defaultAccountId`` null), else
    *  the tag on the default and, on any other, the button that makes it the default. */
   function defaultControl(account: ProviderAccount, defaultAccountId: string | null): m.Children {
@@ -219,7 +183,11 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
       "div",
       { key: account.id, "data-first-run-account": account.id, class: `first-run-account-row ${ROW_PADDING_CLASS}` },
       [
-        m("span", { class: "first-run-mark", "aria-hidden": "true" }, m.trust(providerMark(account.lane, MARK_SIZE))),
+        m(
+          "span",
+          { class: "first-run-mark", "aria-hidden": "true" },
+          m.trust(providerMark(account.lane, PROVIDER_MARK_SIZE)),
+        ),
         m("span", { class: ROW_WORDS_CLASS }, [
           m("span", { class: ROW_TITLE_CLASS }, account.provider),
           m("span", { class: ROW_CAPTION_CLASS }, account.harness_label),
@@ -308,7 +276,16 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
                     { class: `first-run-list ${defaultAccountId === null ? "" : "first-run-list--with-default"}` },
                     [...accounts.map((account) => accountRow(account, defaultAccountId)), addAnotherRow()],
                   )
-                : m("div", { class: "grid grid-cols-1 gap-2 sm:grid-cols-3" }, getLanes().map(laneTile)),
+                : m(
+                    "div",
+                    { class: "grid grid-cols-1 gap-2 sm:grid-cols-3" },
+                    getLanes().map((lane) =>
+                      laneTile(lane, {
+                        "data-first-run-lane": lane.id,
+                        onclick: () => openProviderChooser({ laneId: lane.id, signInTab: openSignInTab(lane) }),
+                      }),
+                    ),
+                  ),
               failure === ""
                 ? null
                 : m("p", { class: "mt-6 text-center type-body text-content-danger", role: "alert" }, failure),

@@ -50,6 +50,7 @@ import { renderMarkdown } from "../markdown";
 import { providerMark } from "./providerMarks";
 import { removeAccountDialog } from "./removeAccountDialog";
 import * as css from "./providerSignInStyles";
+import { laneTile } from "./laneTile";
 import type { Lane, LaneMethod, UnpickableReason } from "../models/Providers";
 import {
   abortFlow,
@@ -507,6 +508,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     ]);
   }
 
+  function pickLane(candidate: Lane): void {
+    begin(candidate, candidate.methods[0], { fromChooser: true, isFromClick: true });
+  }
+
   /** IntroChooserModal's ChooserRow. */
   function laneRow(candidate: Lane): m.Vnode {
     return m(
@@ -519,7 +524,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         // Attributes rather than copy or tailwind classes: it drives this dialog from another
         // repo, so anything it keys on must survive a wording change or a re-port.
         "data-e2e": `lane-${candidate.id}`,
-        onclick: () => begin(candidate, candidate.methods[0], { fromChooser: true, isFromClick: true }),
+        onclick: () => pickLane(candidate),
       },
       [
         m("span", { class: css.CHOOSER_ROW_MARK }, m.trust(providerMark(candidate.id, 30))),
@@ -568,7 +573,14 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     if (isAddingAnother) {
       return [
         m("p", { class: css.LEAD }, MULTIPLE_SUBSCRIPTIONS_LINE),
-        m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
+        // The page's own tiles, not the rows: the rows' long lines put the last lanes below the fold.
+        m(
+          "div",
+          { class: css.LANE_TILE_GRID },
+          getLanes().map((candidate) =>
+            laneTile(candidate, { "data-e2e": `lane-${candidate.id}`, onclick: () => pickLane(candidate) }),
+          ),
+        ),
       ];
     }
     // Signed-in accounts lead: what you already have is the answer to "can I chat?", so it

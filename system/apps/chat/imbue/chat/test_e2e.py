@@ -3340,6 +3340,47 @@ def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and
             expect(chooser.locator(f'[data-e2e="lane-{lane_id}"]')).to_be_visible()
 
 
+_LANES_OUTSIDE_THE_SCROLL_BOX_SCRIPT = """
+(dialog) => {
+  const lanes = [...dialog.querySelectorAll('[data-e2e^="lane-"]')];
+  const body = lanes[0].closest('.overflow-y-auto');
+  const box = body.getBoundingClientRect();
+  return {
+    count: lanes.length,
+    scrolls: body.scrollHeight > body.clientHeight,
+    outside: lanes
+      .filter((lane) => lane.getBoundingClientRect().bottom > box.bottom || lane.getBoundingClientRect().top < box.top)
+      .map((lane) => lane.dataset.e2e),
+  };
+}
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_starts_its_sign_in(
+    tmp_path: Path, page: Page
+) -> None:
+    """Add another AI lays its lanes out as the page's tiles, so on a short laptop window every lane, the last
+    (API key) included, is in view as the dialog opens, with nothing to scroll; a tile drills into its sign-in."""
+    page.set_viewport_size({"width": 1280, "height": 640})
+    with _running_e2e_server(tmp_path) as server:
+        _open_first_run_provider_page(page, server)
+        page.locator("[data-first-run-add-another]").click()
+        chooser = page.locator('[data-e2e="provider-chooser"]')
+        expect(chooser).to_contain_text("Add another AI", timeout=15000)
+        api_key = chooser.locator('[data-e2e="lane-api-key"]')
+        expect(api_key).to_be_visible()
+
+        fit = chooser.evaluate(_LANES_OUTSIDE_THE_SCROLL_BOX_SCRIPT)
+        assert fit["count"] >= 6
+        assert fit == {"count": fit["count"], "scrolls": False, "outside": []}
+
+        api_key.click()
+
+        expect(chooser.get_by_role("button", name="Back")).to_be_visible()
+        expect(chooser.locator('[data-e2e^="lane-"]')).to_have_count(0)
+
+
 # Flaky: in CI the chat page's socket has twice taken about twenty seconds to connect while the create failed at
 # once, so the notice arrived after a twenty-second wait had given up; the wait below outlasts that stall.
 @pytest.mark.flaky

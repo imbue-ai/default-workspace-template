@@ -67,6 +67,8 @@ export const HEADER = "flex items-center gap-1.5 px-4 pb-3 pt-3";
 export const TITLE = MODAL_TITLE_CLASS;
 
 export const ROW_STACK = "flex flex-col gap-2";
+/** The first run's "Add another AI": its lanes as the provider page's tiles, two to a row past a phone's width. */
+export const LANE_TILE_GRID = "grid grid-cols-1 gap-2 sm:grid-cols-2";
 
 /** A lane row: the whole provider, as something to walk into. A card you press, because the row IS the
  *  affordance -- there is no other control on it. */

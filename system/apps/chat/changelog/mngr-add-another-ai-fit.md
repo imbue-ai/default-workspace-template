@@ -1,0 +1,1 @@
+- The first run's "Add another AI" dialog shows its lanes as the provider page's compact tiles, two to a row, so every lane, API key included, is in view as it opens; the long rows it showed before put the last lanes below the fold at every window size.
