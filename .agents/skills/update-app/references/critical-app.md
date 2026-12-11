@@ -107,7 +107,7 @@ named.
 
 **Pick a slug** `$SLUG` for the change. The branch is `mngr/update-$SLUG`; the
 worktree lives at `data/.tasks/critical-live/update-$SLUG/` (gitignored, and
-separate from the worker's runtime dir so it is never rsynced into the worker);
+separate from the worker's runtime dir so it is never copied into the worker);
 the worker's runtime dir is `data/.tasks/harden/update-$SLUG/`.
 
 **Kick off provisioning in the background, then start exploring.** The one real
