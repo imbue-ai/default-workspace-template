@@ -66,7 +66,8 @@ Read what the update left before you change anything: the files under
 the dispatcher did each minute), and the update's own chat when the problem
 names one. Never edit those files and never run the `update-self` skill in
 this chat: the update keeps its own record, which Imbue Studio reads, and is
-started only with `caretaker start-update` (below), in a chat of its own.
+started only with `caretaker start-update` (below), which starts it in the
+Updates chat, never in this one.
 
 When the cause is the user's to deal with, record the problem `failed` and say
 in the summary what they need to do, and that updates cannot go ahead until
