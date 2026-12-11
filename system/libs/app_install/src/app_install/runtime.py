@@ -47,6 +47,8 @@ from supervisord_client.rpc import update_programs
 
 # Long enough for a system package or a tool to download and build.
 _COMMAND_TIMEOUT_SECONDS: Final[float] = 900.0
+# Far past any stop or start supervisord waits out, so only a supervisord that stopped answering reaches it.
+_SUPERVISORD_CALL_TIMEOUT_SECONDS: Final[float] = 900.0
 # How long a newly started app is given to answer on its port: it links and syncs its own environment first.
 _PORT_WAIT_SECONDS: Final[float] = 120.0
 _PORT_POLL_SECONDS: Final[float] = 0.5
@@ -208,7 +210,7 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
 
     def reload_programs(self) -> str | None:
         try:
-            update = update_programs(supervisor_socket_path())
+            update = update_programs(supervisor_socket_path(), _SUPERVISORD_CALL_TIMEOUT_SECONDS)
         except SupervisorError as e:
             return str(e)
         if update.not_removed:
@@ -269,7 +271,9 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
         failures: list[str] = []
         for program in programs:
             try:
-                restart_program(program, wait_for_start=True, socket_path=socket_path)
+                restart_program(
+                    program, wait_for_start=True, socket_path=socket_path, timeout=_SUPERVISORD_CALL_TIMEOUT_SECONDS
+                )
             except SupervisorError as e:
                 failures.append(f"{program}: {e}")
         return "; ".join(failures) if failures else None
