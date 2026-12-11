@@ -34,10 +34,13 @@ _DELIVERY_DEADLINE_SECONDS = 8.0
 
 
 def _runner_argv(
-    description: str, *command: str, options: tuple[str, ...] = ()
+    description: str,
+    *command: str,
+    options: tuple[str, ...] = (),
+    python: str = sys.executable,
 ) -> list[str]:
     return [
-        sys.executable,
+        python,
         str(_SCRIPT),
         "--description",
         description,
@@ -53,10 +56,11 @@ def _start_runner(
     description: str,
     *command: str,
     options: tuple[str, ...] = (),
+    python: str = sys.executable,
 ) -> subprocess.CompletedProcess[str]:
     """Run the script as an agent's tool call does; it returns once the command is detached."""
     return subprocess.run(
-        _runner_argv(description, *command, options=options),
+        _runner_argv(description, *command, options=options, python=python),
         cwd=cwd,
         env=env,
         capture_output=True,
@@ -150,16 +154,12 @@ def test_the_report_arrives_after_the_command_deletes_the_venv_the_runner_runs_f
         f"import shutil; shutil.rmtree({str(old_venv_bin.parent)!r})"
     )
 
-    started = subprocess.run(
-        [
-            str(old_venv_bin / "python3"),
-            *_runner_argv("Apply the update", *replace_the_venv)[1:],
-        ],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+    started = _start_runner(
+        tmp_path,
+        env,
+        "Apply the update",
+        *replace_the_venv,
+        python=str(old_venv_bin / "python3"),
     )
 
     assert started.returncode == 0, started.stderr
