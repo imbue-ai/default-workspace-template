@@ -560,11 +560,6 @@ append_system_prompt__extend = ["""Do not use any built-in tools related to memo
 discovery_poll_interval_seconds = 60.0
 host_discovery_poll_interval_seconds = 60.0
 
-# No ssh hosts are configured in a workspace, so the default ssh instance only
-# polls an empty pool and writes an empty snapshot to the discovery log.
-[providers.ssh]
-is_enabled = false
-
 [providers.modal]
 is_enabled = false
 
