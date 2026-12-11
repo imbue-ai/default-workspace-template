@@ -1,1 +1,0 @@
-The skills best-practices plan details its medium-skills area: one PR each for `manage-desktop`, `use-browser`, `datalib`, `data-pipeline-builder` and `github-sync`, what each SKILL.md keeps and what moves to references, and how `github-sync`'s paths failure is fixed. `caretaker` stays with the branch changing it, and `file-sharing` already passes.

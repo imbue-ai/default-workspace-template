@@ -1,1 +1,0 @@
-The datalib pin test reads every markdown file of the `datalib` skill, not only its SKILL.md, for the version it names and for paths spelled through `$HOME`, since the skill's references now hold part of its text.
