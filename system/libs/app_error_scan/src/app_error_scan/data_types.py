@@ -179,7 +179,7 @@ class RoutineProblem(FrozenModel):
     recent_runs: RunTally = Field(description="How its recent finished runs ended")
     latest_success_failures: LogErrors | None = Field(
         description="The error and failure lines of its latest finished run's log when that run succeeded; None "
-        "when it did not succeed or its log has none"
+        "when it did not succeed, or its log is gone or has none"
     )
 
 
