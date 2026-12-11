@@ -27,9 +27,9 @@ class RecordingCloudConnectionsBridge(CloudConnectionsChatBridge):
     def refuse_restart(self, chat_id: str, agent_info: AgentInfo) -> Response | None:
         return error_response("the chat is switching", 409) if self.is_restart_refused else None
 
-    def restart(self, chat_id: str, agent_info: AgentInfo) -> str:
+    def restart(self, chat_id: str) -> str:
         if self.is_restart_failing:
-            raise AgentRestartError(f"Failed to restart agent '{agent_info.name}': it would not start")
+            raise AgentRestartError(f"Failed to restart the agent of chat '{chat_id}': it would not start")
         self.restarted.append(chat_id)
         return self.queued_block
 
