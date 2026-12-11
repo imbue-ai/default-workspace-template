@@ -79,8 +79,9 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import IO, Final
 
 from agents_shared.parse_task_frontmatter import parse
 from launch_task_skill import create_worker
@@ -123,6 +124,25 @@ def _exit_code(entry_point: Callable[[], object]) -> int:
     return 0
 
 
+def launch_log_path(name: str, task_file: Path) -> Path:
+    """Where what creating the worker ``name`` printed as it went is kept, beside the worker's directory."""
+    return task_file.parent.parent / f"{name}.launch.log"
+
+
+@dataclass(frozen=True)
+class LaunchLogged(create_worker.Runner):
+    """Runs the launcher's commands with what they print as they go (creating a worker prints tens of
+    kilobytes of progress) sent to ``log``, so the output that wakes the chat holds the worker's report and
+    little else. A command whose error output the launcher reads itself keeps it."""
+
+    log: IO[str]
+
+    def run(self, argv: Sequence[str], **kwargs):
+        if "stderr" not in kwargs and not kwargs.get("capture_output"):
+            kwargs["stderr"] = self.log
+        return super().run(argv, **kwargs)
+
+
 class Runner:
     """Indirection over git and the workspace's own code this script calls, so tests can stand in for both.
 
@@ -157,19 +177,26 @@ class Runner:
         )
 
     def launch_worker(self, name: str, task_file: Path) -> int:
-        return create_worker.main(
-            [
-                "launch",
-                "--name",
-                name,
-                "--template",
-                "worker",
-                "--runtime-dir",
-                str(task_file.parent),
-                "--task-file",
-                str(task_file),
-            ]
-        )
+        """Create the worker, keeping the creation's progress in a file unless it failed."""
+        log_path = launch_log_path(name, task_file)
+        with log_path.open("w") as log:
+            code = create_worker.main(
+                [
+                    "launch",
+                    "--name",
+                    name,
+                    "--template",
+                    "worker",
+                    "--runtime-dir",
+                    str(task_file.parent),
+                    "--task-file",
+                    str(task_file),
+                ],
+                LaunchLogged(log),
+            )
+        if code != 0:
+            sys.stderr.write(log_path.read_text())
+        return code
 
     def await_worker(self, name: str, task_file: Path) -> int:
         return create_worker.main(

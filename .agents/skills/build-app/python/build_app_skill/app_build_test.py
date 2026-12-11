@@ -301,6 +301,22 @@ def test_wait_launches_the_worker_once_from_the_committed_tip_and_then_awaits_ea
     assert build_record.worker_agent_id(_APP, repo) == _WORKER_ID
 
 
+def test_a_launch_keeps_its_commands_progress_out_of_what_wakes_the_chat(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    noisy = ["sh", "-c", "echo progress >&2; echo result"]
+    log_path = tmp_path / "launch.log"
+    with log_path.open("w") as log:
+        runner = app_build.LaunchLogged(log)
+        answered = runner.run(noisy, stdout=subprocess.PIPE, text=True)
+        read_by_the_launcher = runner.run(noisy, capture_output=True, text=True)
+
+    assert answered.stdout == "result\n"
+    assert read_by_the_launcher.stderr == "progress\n"
+    assert log_path.read_text() == "progress\n"
+    assert capfd.readouterr().err == ""
+
+
 def test_a_failed_launch_ends_the_wait_with_its_code_and_awaits_nothing(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
