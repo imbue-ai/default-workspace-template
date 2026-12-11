@@ -4,7 +4,6 @@ Before minds-v0.11.5 the routine was a beta weekly check that shipped off, and t
 kept in the routine's state, where it outranks the definition's new default. A switch that is off while the
 Caretaker has no state of its own was flipped before the nightly check ever ran (its first run writes that state),
 so it is put back to the definition's default; an off from the nightly Caretaker's time, a no included, is kept.
-The pass runs once per workspace: a workspace that passed it never has its switch touched again.
 
 CLEANUP: remove this module, its ``reset-old-switch`` command and the bootstrap's call to it once every workspace
 has booted a release with it.
