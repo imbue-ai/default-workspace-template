@@ -266,6 +266,33 @@ def test_the_default_account_is_the_pinned_else_the_most_recent_else_the_oldest(
     assert (None if chosen is None else chosen.id) == expected
 
 
+@pytest.mark.parametrize(
+    ("default_account", "mru", "lanes", "expected"),
+    [
+        pytest.param("a2", "o1", None, "a2", id="pinned"),
+        pytest.param(None, "o1", None, "a1", id="most-recently-used-passed-over"),
+        pytest.param("x1", "o1", None, "a1", id="pin-on-an-unknown-lane"),
+        pytest.param("o1", "a2", ("anthropic",), "a1", id="pin-outside-the-lanes"),
+        pytest.param(None, None, ("google",), None, id="no-account-on-the-lanes"),
+    ],
+)
+def test_the_default_account_for_code_is_the_pinned_else_the_oldest(
+    default_account: str | None,
+    mru: str | None,
+    lanes: tuple[str, ...] | None,
+    expected: str | None,
+) -> None:
+    index = AccountIndex(accounts=_ROWS, mru=mru, default_account=default_account)
+
+    chosen = (
+        choose_default_account(index, is_mru_counted=False)
+        if lanes is None
+        else choose_default_account(index, lanes=lanes, is_mru_counted=False)
+    )
+
+    assert (None if chosen is None else chosen.id) == expected
+
+
 def test_an_index_with_no_account_on_a_known_lane_has_no_default() -> None:
     index = AccountIndex(accounts=(_row("x1", "future-lane", "Future"),), mru="x1")
 

@@ -64,10 +64,10 @@ def test_default_account_is_the_pinned_supported_account(tmp_path: Path) -> None
     assert account.account_dir == root / "o1"
 
 
-def test_default_account_falls_back_to_the_most_recently_used(tmp_path: Path) -> None:
+def test_default_account_passes_over_the_most_recently_used(tmp_path: Path) -> None:
     root = write_ai_accounts(tmp_path, [_ANTHROPIC_ROW, _OPENAI_ROW], mru="o1")
 
-    assert resolve_ai_account(None, root).account_id == "o1"
+    assert resolve_ai_account(None, root).account_id == "a1"
 
 
 def test_default_account_falls_back_to_the_oldest_account(tmp_path: Path) -> None:
@@ -80,7 +80,7 @@ def test_default_account_falls_back_to_the_oldest_account(tmp_path: Path) -> Non
     ("default_account", "mru", "expected"),
     [
         pytest.param("g1", "a1", "g1", id="pinned-google-account"),
-        pytest.param(None, "r1", "r1", id="openrouter-most-recently-used"),
+        pytest.param("r1", "o1", "r1", id="pinned-openrouter-account"),
         pytest.param("k2", "o1", "k2", id="pinned-key-from-the-api-key-option"),
         pytest.param(None, None, "c1", id="oldest-is-opencode-go"),
     ],
@@ -257,9 +257,8 @@ def test_list_ai_accounts_marks_support_billing_and_the_default(
         ("k2", True, AIBilling.API_KEY),
         ("x1", False, None),
     ]
-    assert [row.account_id for row in listing if row.is_default] == [
-        resolve_ai_account(None, root).account_id
-    ]
+    assert [row.account_id for row in listing if row.is_default] == ["g1"]
+    assert resolve_ai_account(None, root).account_id == "g1"
 
 
 def test_list_ai_accounts_labels_accounts_as_the_chat_does(
@@ -352,7 +351,7 @@ def test_list_ai_accounts_without_an_index_is_empty(tmp_path: Path) -> None:
     ("default_account", "mru", "expected"),
     [
         pytest.param("o3", "o2", "o3", id="pinned-account-of-the-provider"),
-        pytest.param("a1", "o2", "o2", id="most-recent-of-the-provider"),
+        pytest.param("a1", "o2", "o1", id="most-recent-of-the-provider-passed-over"),
         pytest.param("a1", "a1", "o1", id="oldest-of-the-provider"),
         pytest.param(None, None, "o1", id="nothing-pinned-or-used"),
     ],
@@ -384,7 +383,7 @@ def test_provider_account_is_chosen_among_that_providers_accounts_like_the_defau
     assert account.account_dir == root / expected
 
 
-def test_provider_account_on_the_api_key_lane_is_its_most_recent_key(
+def test_provider_account_on_the_api_key_lane_is_its_oldest_key_whatever_was_used_last(
     tmp_path: Path,
 ) -> None:
     root = write_ai_accounts(
@@ -394,7 +393,7 @@ def test_provider_account_on_the_api_key_lane_is_its_most_recent_key(
         default_account="a1",
     )
 
-    assert resolve_provider_account("api-key", root).account_id == "k1"
+    assert resolve_provider_account("api-key", root).account_id == "k2"
 
 
 @pytest.mark.parametrize("is_index_written", [True, False])
@@ -492,9 +491,9 @@ def test_list_ai_providers_lists_every_provider_in_index_order_agreeing_with_pro
     listing = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
 
     assert _listing_tuples(listing) == [
-        (AIProvider.GOOGLE, "Google", "g1", AIBilling.SUBSCRIPTION, False),
+        (AIProvider.GOOGLE, "Google", "g1", AIBilling.SUBSCRIPTION, True),
         (AIProvider.ANTHROPIC, "Anthropic", "a1", AIBilling.SUBSCRIPTION, False),
-        (AIProvider.OPENAI, "OpenAI", "o1", AIBilling.API_KEY, True),
+        (AIProvider.OPENAI, "OpenAI", "o1", AIBilling.API_KEY, False),
         (AIProvider.OPENCODE_GO, "Opencode Go", "c1", AIBilling.SUBSCRIPTION, False),
         (AIProvider.API_KEY, "Groq", "k2", AIBilling.API_KEY, False),
     ]
@@ -566,7 +565,7 @@ def test_list_ai_providers_skips_a_provider_whose_chosen_account_is_signed_out(
         [_OPENAI_ROW, ("o2", "openai", "OpenAI"), _ANTHROPIC_ROW],
         mru="o2",
     )
-    (root / "o1" / "auth.json").write_text(
+    (root / "o2" / "auth.json").write_text(
         json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-openai"})
     )
 
@@ -586,7 +585,7 @@ def test_list_ai_providers_labels_the_api_key_lane_by_its_chosen_key_provider(
     root = write_ai_accounts(
         tmp_path / "accounts",
         [_KEY_OPTION_ROW, _ANTHROPIC_KEY_OPTION_ROW],
-        mru="k1",
+        default_account="k1",
     )
     write_pi_key(root / "k2", "groq")
     write_pi_key(root / "k1", "anthropic")

@@ -31,7 +31,7 @@ So the public names of `ai_integration.ai`, `ai_integration.data_types` and `ai_
 
 ## The account index
 
-`ai_integration.account_index` holds the account index the chat app writes, `.minds/accounts/index.json`: its models, its one reader, where the accounts live, each account's label (`Anthropic 2 (Claude Code)`), and the rule for the default account (pinned, else most recently used, else oldest).
+`ai_integration.account_index` holds the account index the chat app writes, `.minds/accounts/index.json`: its models, its one reader, where the accounts live, each account's label (`Anthropic 2 (Claude Code)`), and the rule for the default account (pinned, else most recently used, else oldest, for a new chat; pinned, else oldest, for a call from code).
 `ai_integration.account_types` holds the kinds of account the chat signs in to, which it calls lanes: each one's provider, the harness it runs on and that harness's label, and the providers a pi key can be for. The chat adds how each signs in; `AIProvider` has one value per account type but Grok, which code cannot call, and a test holds that.
 Both are plumbing shared by the library and the chat, not part of the API an app calls (an app lists accounts with `list_accounts()`), so they are not frozen.
 

@@ -132,13 +132,17 @@ def parse_account_index(text: str, path: Path) -> AccountIndex:
 
 
 def choose_default_account(
-    index: AccountIndex, lanes: Collection[str] = ACCOUNT_TYPES_BY_ID
+    index: AccountIndex,
+    lanes: Collection[str] = ACCOUNT_TYPES_BY_ID,
+    *,
+    # False to pass over the most recently used account, as a call from code does
+    is_mru_counted: bool = True,
 ) -> Account | None:
     """The account a launch or call that names none runs on, among the accounts on ``lanes``; None when there is none.
 
-    The pinned default, else the most recently used account, else the oldest. A pin on a lane
-    outside ``lanes`` is skipped rather than refused, and so is one on a lane this build lacks,
-    which ``lanes`` leaves out by default.
+    The pinned default, else the most recently used account when ``is_mru_counted``, else the
+    oldest. A pin on a lane outside ``lanes`` is skipped rather than refused, and so is one on a
+    lane this build lacks, which ``lanes`` leaves out by default.
     """
     usable = [account for account in index.accounts if account.lane in lanes]
     if not usable:
@@ -146,7 +150,10 @@ def choose_default_account(
     pinned = next((a for a in usable if a.id == index.default_account), None)
     if pinned is not None:
         return pinned
-    return next((a for a in usable if a.id == index.mru), usable[0])
+    recent = next((a for a in usable if a.id == index.mru), None)
+    if is_mru_counted and recent is not None:
+        return recent
+    return usable[0]
 
 
 def numbered_provider(provider_display: str, number: int) -> str:

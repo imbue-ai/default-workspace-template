@@ -214,7 +214,9 @@ def resolve_ai_account(account_id: str | None, root: Path) -> AIAccount:
     if account_id is not None:
         row = _named_row(index, account_id)
     else:
-        default_row = choose_default_account(index, lanes=SUPPORTED_PROVIDER_BY_LANE)
+        default_row = choose_default_account(
+            index, lanes=SUPPORTED_PROVIDER_BY_LANE, is_mru_counted=False
+        )
         if default_row is None:
             raise NoUsableAccountError(
                 _only_unsupported_accounts_message(index.accounts)
@@ -237,7 +239,7 @@ def resolve_provider_account(provider: AIProvider | str, root: Path) -> AIAccoun
             str(provider), f"{problem}; pass one of {', '.join(AIProvider)}."
         )
     index = read_account_index(root)
-    row = choose_default_account(index, lanes=(known_provider,))
+    row = choose_default_account(index, lanes=(known_provider,), is_mru_counted=False)
     if row is None:
         raise NoUsableAccountError(
             f"No {ACCOUNT_TYPES_BY_ID[known_provider].provider_name} account is signed in to this workspace; "
@@ -287,7 +289,7 @@ def list_ai_providers(
     chosen_rows = [
         row
         for row in (
-            choose_default_account(index, lanes=(provider,))
+            choose_default_account(index, lanes=(provider,), is_mru_counted=False)
             for provider in providers_in_index_order
         )
         if row is not None
@@ -316,7 +318,9 @@ def _provider_listing(
 def _account_listings(
     root: Path, index: AccountIndex, *, anthropic_snapshot_path: str
 ) -> list[AIAccountListing]:
-    default_row = choose_default_account(index, lanes=SUPPORTED_PROVIDER_BY_LANE)
+    default_row = choose_default_account(
+        index, lanes=SUPPORTED_PROVIDER_BY_LANE, is_mru_counted=False
+    )
     labels = _labels(index.accounts)
     return [
         AIAccountListing(

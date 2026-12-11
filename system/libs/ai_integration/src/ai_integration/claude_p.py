@@ -128,13 +128,13 @@ ANTHROPIC_ENV_SNAPSHOT_PATH = "/home/user/workspace/data/.secrets/anthropic.env"
 
 
 def _default_account_dir() -> str:
-    """The default anthropic-lane account's folder under ``find_accounts_root()`` (pinned, else most recent, else oldest), or "" when there is none."""
+    """The default anthropic-lane account's folder under ``find_accounts_root()`` (pinned, else oldest), or "" when there is none."""
     root = find_accounts_root()
     try:
         index = read_account_index(root)
     except UnreadableAccountIndexError:
         return ""
-    chosen = choose_default_account(index, lanes=("anthropic",))
+    chosen = choose_default_account(index, lanes=("anthropic",), is_mru_counted=False)
     if chosen is None:
         return ""
     path = root / chosen.id

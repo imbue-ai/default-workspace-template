@@ -57,22 +57,22 @@ from a named constant at the top of the file, so the account it calls is
 chosen on purpose and in plain sight.
 
 With neither `account` nor `provider`, a call runs on the workspace's default
-account: the pinned default, else the most recently used, else the oldest. The
-chat's own account and any credential in the process environment are ignored,
-so a call can run on another account than its chat. Accounts are read on every
-call, and with none pinned the default follows the user's latest chat. Code
-cannot call a Grok account: the default passes over one, and a call naming one
-raises `UnsupportedProviderError`.
+account: the pinned default, else the oldest. Unlike a new chat, it never runs
+on an account for having been used last. The chat's own account and any
+credential in the process environment are ignored, so a call can run on
+another account than its chat. Accounts are read on every call. Code cannot
+call a Grok account: the default passes over one, and a call naming one raises
+`UnsupportedProviderError`.
 
 To stay on one provider, pass it: `provider="openai"` (or `anthropic`,
-`google` for Gemini, `opencode-go`, `openrouter`, `api-key`) runs on the pinned default
-if it is one of that provider's accounts, else the most recently used if it
-is, else the provider's oldest. A provider can hold a plan sign-in and a key
-(Anthropic, OpenAI), and `api-key` holds keys of different vendors: to keep one
-account, pass `account="<id>"` (an id lasts until its account is removed). An
-app whose user picks lists `list_providers()` by `label` and passes the chosen
-row's `provider` as `provider=`; its `account_id` is the account that call runs
-on (`list_accounts()` lists every account):
+`google` for Gemini, `opencode-go`, `openrouter`, `api-key`) runs on the pinned
+default if it is one of that provider's accounts, else the provider's oldest.
+A provider can hold a plan sign-in and a key (Anthropic, OpenAI), and
+`api-key` holds keys of different vendors: to keep one account, pass
+`account="<id>"` (an id lasts until its account is removed). An app whose user
+picks lists `list_providers()` by `label` and passes the chosen row's
+`provider` as `provider=`; its `account_id` is the account that call runs on
+(`list_accounts()` lists every account):
 
 ```bash
 uv run --no-sync python -c "from ai_integration.ai import list_providers; [print(row) for row in list_providers()]"

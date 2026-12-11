@@ -653,9 +653,9 @@ def test_complete_on_a_provider_runs_on_the_account_list_providers_names_for_it(
         "hello", system="Answer briefly.", provider="openai", timeout_seconds=8.0
     )
 
-    assert result.account_id == "o2"
+    assert result.account_id == "o1"
     assert result.provider is AIProvider.OPENAI
-    assert json.loads(result.text)["codex_home"] == str(root / "o2")
+    assert json.loads(result.text)["codex_home"] == str(root / "o1")
     [openai_listing] = [
         row for row in list_providers() if row.provider is AIProvider.OPENAI
     ]
@@ -1367,11 +1367,11 @@ def test_pin_anthropic_key_refuses_an_account_without_an_anthropic_key(
 
 
 @pytest.mark.parametrize(
-    ("mru", "named", "expected"),
-    [("o1", None, "a1"), ("a2", None, "a2"), ("o1", "o1", "o1")],
+    ("default_account", "named", "expected"),
+    [("o1", None, "a1"), ("a2", None, "a2"), ("a2", "o1", "o1")],
 )
 def test_resolve_anthropic_pin_account_is_the_named_account_else_the_anthropic_providers(
-    mru: str, named: str | None, expected: str, tmp_path: Path
+    default_account: str, named: str | None, expected: str, tmp_path: Path
 ) -> None:
     root = write_ai_accounts(
         tmp_path / "accounts",
@@ -1380,7 +1380,8 @@ def test_resolve_anthropic_pin_account_is_the_named_account_else_the_anthropic_p
             ("o1", "openai", "OpenAI"),
             ("a2", "anthropic", "Anthropic"),
         ],
-        mru=mru,
+        mru="a2",
+        default_account=default_account,
     )
 
     assert resolve_anthropic_pin_account(named, root).account_id == expected

@@ -281,9 +281,11 @@ def test_child_env_keeps_the_agents_own_account(
             "acct-oldest", "acct-recent", "acct-oldest", id="pinned-claude-account"
         ),
         pytest.param(
-            "acct-codex", "acct-recent", "acct-recent", id="pinned-codex-account"
+            "acct-codex", "acct-recent", "acct-oldest", id="pinned-codex-account"
         ),
-        pytest.param(None, "acct-codex", "acct-oldest", id="codex-most-recently-used"),
+        pytest.param(
+            None, "acct-recent", "acct-oldest", id="claude-most-recently-used"
+        ),
     ],
 )
 def test_child_env_runs_on_the_default_claude_account(
@@ -293,9 +295,8 @@ def test_child_env_runs_on_the_default_claude_account(
     mru: str,
     expected: str,
 ) -> None:
-    """Outside an agent, the child runs on the Claude account a chat created now would get:
-    the pinned default when it is a Claude account, else the most recently used one when
-    it is, else the oldest."""
+    """Outside an agent, the child runs on the Claude account a ``provider="anthropic"`` call
+    would: the pinned default when it is a Claude account, else the oldest."""
     _use_accounts_under(tmp_path, monkeypatch)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     accounts = _write_claude_accounts(
