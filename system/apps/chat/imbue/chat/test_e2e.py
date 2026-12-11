@@ -1214,8 +1214,9 @@ def test_the_first_run_welcomes_character_goes_straight_back_and_is_gone_before_
     tmp_path: Path, page: Page
 ) -> None:
     """With no avatar floating over the desktop to fly into, after the welcome's last message the character goes back
-    to the face beside the first message without rising past it, and the transcript holds still under it. The start suggestions come in only once it has gone; the
-    transcript, kept at its end, then makes room for them in one move up, never coming back down."""
+    to the face beside the first message without rising past it, and the transcript holds still under it. The start
+    suggestions come in only once it has gone; the transcript, kept at its end, then makes room for them in one move
+    up, never coming back down."""
     with running_workspace(tmp_path) as server:
         main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
         frame = _wait_for_the_welcomes_messages(page, main_chat_id)
