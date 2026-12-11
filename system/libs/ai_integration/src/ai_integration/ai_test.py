@@ -1,5 +1,4 @@
 import json
-import logging
 import os
 import select
 import signal
@@ -156,15 +155,19 @@ sys.exit(1)
 
 # Stands in for agy --output-format json: reports what it was run with as its response.
 _STUB_AGY = """
-import json, os, sys
+import json, os, pathlib, sys
 pwd_env = os.environ.get("PWD", "")
+home = pathlib.Path(os.environ["HOME"])
+token = home / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
 observed = {
     "argv": sys.argv[1:],
     "cwd": os.getcwd(),
     "pwd_env": pwd_env,
     "pwd_is_link": os.path.islink(pwd_env),
     "pwd_target": os.path.realpath(pwd_env),
-    "home": os.environ.get("HOME"),
+    "home": str(home),
+    "home_entries": sorted(str(path.relative_to(home)) for path in home.rglob("*")),
+    "token_link": os.readlink(token) if token.is_symlink() else None,
     "auto_update": os.environ.get("AGY_CLI_DISABLE_AUTO_UPDATE"),
     "leaked": sorted(
         name for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "AGY_ADC_AUTH", "MNGR_AGENT_STATE_DIR")
@@ -192,33 +195,28 @@ print(json.dumps({"status": "SUCCESS", "response": "half an ans", "finished_reas
 sys.exit(3)
 """
 
-# Stands in for agy saving a conversation in its home: writes its store and brain folder,
-# names it in its result and exits STUB_EXIT, hanging before or after the result as STUB_HANG says.
-_STUB_AGY_SAVING_A_CONVERSATION = """
+# Stands in for agy writing in its home: records the home in the file STUB_HOME_RECORD names,
+# refreshes its sign-in in place and saves a conversation, then answers and exits STUB_EXIT,
+# or hangs when STUB_HANG is set.
+_STUB_AGY_WRITING_IN_ITS_HOME = """
 import json, os, pathlib, signal, sys
-conversation_id = os.environ["STUB_CONVERSATION_ID"]
-data_dir = pathlib.Path(os.environ["HOME"], ".gemini", "antigravity-cli")
-store = data_dir / "conversations" / f"{conversation_id}.db"
-store.parent.mkdir(parents=True, exist_ok=True)
-if os.environ.get("STUB_STORE_IS_A_FOLDER"):
-    store.mkdir()
-    (store / "inside").write_text("steps")
-else:
-    store.write_text("steps")
-(data_dir / "brain" / conversation_id).mkdir(parents=True)
-hang = os.environ.get("STUB_HANG")
-if hang == "before_result":
+home = pathlib.Path(os.environ["HOME"])
+pathlib.Path(os.environ["STUB_HOME_RECORD"]).write_text(str(home))
+data_dir = home / ".gemini" / "antigravity-cli"
+(data_dir / "antigravity-oauth-token").write_text("refreshed-token")
+(data_dir / "conversations").mkdir()
+(data_dir / "conversations" / "c1.db").write_text("steps")
+(data_dir / "brain" / "c1").mkdir(parents=True)
+if os.environ.get("STUB_HANG"):
     signal.pause()
 exit_code = int(os.environ.get("STUB_EXIT", "0"))
 print(json.dumps({
-    "conversation_id": conversation_id,
+    "conversation_id": "c1",
     "status": "ERROR" if exit_code == 1 else "SUCCESS",
     "response": "ok",
     "error": "quota exhausted" if exit_code == 1 else "",
     "finished_reason": "print_timeout" if exit_code == 3 else None,
-}), flush=True)
-if hang == "after_result":
-    signal.pause()
+}))
 sys.exit(exit_code)
 """
 
@@ -1100,7 +1098,15 @@ def test_complete_runs_agy_on_the_google_accounts_home(
     result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
 
     observed = json.loads(result.text)
-    assert observed["home"] == str(root / "g1")
+    token_path = Path(".gemini", "antigravity-cli", "antigravity-oauth-token")
+    assert not Path(observed["home"]).is_relative_to(root)
+    assert observed["home_entries"] == [
+        ".gemini",
+        ".gemini/antigravity-cli",
+        ".gemini/antigravity-cli/antigravity-oauth-token",
+    ]
+    assert observed["token_link"] == str(root / "g1" / token_path)
+    assert not Path(observed["home"]).exists()
     assert observed["auto_update"] == "true"
     assert observed["leaked"] == []
     assert observed["stdin"] == "Answer briefly.\n\nhello"
@@ -1197,39 +1203,39 @@ def test_agy_refuses_an_empty_prompt(
     assert not marker.exists()
 
 
-_CALL_CONVERSATION_ID = "3f0c8a9e-5b1d-4c2a-9e7f-1a2b3c4d5e6f"
-_OTHER_CONVERSATION_ID = "c2729bb1-e041-4d39-933e-1e11d04b5926"
+def _files_under(directory: Path) -> list[Path]:
+    return sorted(path.relative_to(directory) for path in directory.rglob("*"))
 
 
-def _agy_conversation_paths(account_dir: Path, conversation_id: str) -> list[Path]:
-    """The store and brain folder agy keeps for one conversation in its home ``account_dir``."""
-    data_dir = account_dir / ".gemini" / "antigravity-cli"
-    return [
-        data_dir / "conversations" / f"{conversation_id}.db",
-        data_dir / "brain" / conversation_id,
-    ]
-
-
-def _google_root_with_another_conversation(
+def _google_account_whose_agy_writes_in_its_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> tuple[Path, Path]:
-    """A Google account whose agy saves the call's conversation, beside one another call saved; returns the account folder and that other store."""
-    write_stub_executable(stub_bin_dir, "agy", _STUB_AGY_SAVING_A_CONVERSATION)
-    monkeypatch.setenv("STUB_CONVERSATION_ID", _CALL_CONVERSATION_ID)
-    account_dir = _google_root(tmp_path, monkeypatch) / "g1"
-    other_store = _agy_conversation_paths(account_dir, _OTHER_CONVERSATION_ID)[0]
-    other_store.parent.mkdir(parents=True)
-    other_store.write_text("another call's steps")
-    return account_dir, other_store
+    """A Google account whose agy writes in its home; returns the account folder and the file the stub records that home in."""
+    write_stub_executable(stub_bin_dir, "agy", _STUB_AGY_WRITING_IN_ITS_HOME)
+    home_record = tmp_path / "agy-home"
+    monkeypatch.setenv("STUB_HOME_RECORD", str(home_record))
+    return _google_root(tmp_path, monkeypatch) / "g1", home_record
+
+
+def _assert_the_call_left_nothing_but_the_refreshed_token(
+    account_dir: Path, account_files: list[Path], home_record: Path
+) -> None:
+    home = Path(home_record.read_text())
+    assert not home.is_relative_to(account_dir)
+    assert not home.exists()
+    assert _files_under(account_dir) == account_files
+    token = account_dir / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    assert token.read_text() == "refreshed-token"
 
 
 @pytest.mark.parametrize("call", ["complete", "run_task"])
-def test_an_agy_call_deletes_the_conversation_it_saved_and_no_other(
+def test_an_agy_call_writes_in_a_home_it_deletes_and_refreshes_the_accounts_token(
     call: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
-    account_dir, other_store = _google_root_with_another_conversation(
+    account_dir, home_record = _google_account_whose_agy_writes_in_its_home(
         tmp_path, monkeypatch, stub_bin_dir
     )
+    account_files = _files_under(account_dir)
 
     if call == "complete":
         result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
@@ -1237,90 +1243,52 @@ def test_an_agy_call_deletes_the_conversation_it_saved_and_no_other(
         result = run_task("Tidy the notes.", cwd=tmp_path, timeout_seconds=8.0)
 
     assert result.text == "ok"
-    assert result.raw["conversation_id"] == _CALL_CONVERSATION_ID
-    call_paths = _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
-    assert [path for path in call_paths if path.exists()] == []
-    assert other_store.read_text() == "another call's steps"
+    _assert_the_call_left_nothing_but_the_refreshed_token(
+        account_dir, account_files, home_record
+    )
 
 
 @pytest.mark.parametrize(
-    ("exit_code", "raised"), [("1", ProviderCallError), ("3", ProviderTimeoutError)]
+    ("environment", "raised", "message"),
+    [
+        pytest.param(
+            {"STUB_EXIT": "1"}, ProviderCallError, "quota exhausted", id="error"
+        ),
+        pytest.param(
+            {"STUB_EXIT": "3"},
+            ProviderTimeoutError,
+            "print timeout",
+            id="print-timeout",
+        ),
+        pytest.param(
+            {"STUB_HANG": "1"},
+            ProviderTimeoutError,
+            "did not finish within 3s",
+            id="timeout",
+        ),
+    ],
 )
-def test_an_agy_call_that_fails_deletes_the_conversation_it_saved(
-    exit_code: str,
+def test_an_agy_call_that_fails_deletes_its_home(
+    environment: dict[str, str],
     raised: type[Exception],
+    message: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     stub_bin_dir: Path,
 ) -> None:
-    account_dir, other_store = _google_root_with_another_conversation(
+    account_dir, home_record = _google_account_whose_agy_writes_in_its_home(
         tmp_path, monkeypatch, stub_bin_dir
     )
-    monkeypatch.setenv("STUB_EXIT", exit_code)
+    account_files = _files_under(account_dir)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
 
-    with pytest.raises(raised):
-        complete("hello", system="Answer briefly.", timeout_seconds=8.0)
-
-    call_paths = _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
-    assert [path for path in call_paths if path.exists()] == []
-    assert other_store.exists()
-
-
-def test_an_agy_call_that_times_out_before_its_result_deletes_no_conversation(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    stub_bin_dir: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    account_dir, other_store = _google_root_with_another_conversation(
-        tmp_path, monkeypatch, stub_bin_dir
-    )
-    monkeypatch.setenv("STUB_HANG", "before_result")
-
-    with (
-        caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"),
-        pytest.raises(ProviderTimeoutError, match="did not finish within 3s"),
-    ):
+    with pytest.raises(raised, match=message):
         complete("hello", system="Answer briefly.", timeout_seconds=3.0)
 
-    assert all(
-        path.exists()
-        for path in _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
+    _assert_the_call_left_nothing_but_the_refreshed_token(
+        account_dir, account_files, home_record
     )
-    assert other_store.exists()
-    assert "agy named no conversation" in caplog.text
-
-
-def test_an_agy_call_that_times_out_after_its_result_deletes_the_conversation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
-) -> None:
-    account_dir, other_store = _google_root_with_another_conversation(
-        tmp_path, monkeypatch, stub_bin_dir
-    )
-    monkeypatch.setenv("STUB_HANG", "after_result")
-
-    with pytest.raises(ProviderTimeoutError, match="did not finish within 3s"):
-        complete("hello", system="Answer briefly.", timeout_seconds=3.0)
-
-    call_paths = _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
-    assert [path for path in call_paths if path.exists()] == []
-    assert other_store.exists()
-
-
-def test_an_agy_call_whose_conversation_cannot_be_deleted_still_answers(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    stub_bin_dir: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    _google_root_with_another_conversation(tmp_path, monkeypatch, stub_bin_dir)
-    monkeypatch.setenv("STUB_STORE_IS_A_FOLDER", "1")
-
-    with caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"):
-        result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
-
-    assert result.text == "ok"
-    assert "could not delete agy's conversation file" in caplog.text
 
 
 @pytest.mark.parametrize("system", ["", " \n"])

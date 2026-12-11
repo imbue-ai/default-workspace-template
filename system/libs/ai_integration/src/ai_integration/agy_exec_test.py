@@ -1,20 +1,17 @@
 import json
-import logging
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from ai_integration.agy_exec import (
-    _conversation_id,
-    _failure_detail,
     agy_completion_argv,
     agy_environment,
     agy_print_timeout_seconds,
     agy_run_dir,
     agy_task_argv,
+    link_agy_sign_in,
     parse_agy_output,
-    remove_agy_conversation,
 )
 from ai_integration.data_types import AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
@@ -108,15 +105,34 @@ def test_environment_sets_home_disables_auto_update_and_strips_other_google_cred
     }
 
     environment = agy_environment(
-        Path("/accounts/g1"), Path("/tmp/agy_x/cwd"), base_environment
+        Path("/tmp/agy_home_x"), Path("/tmp/agy_x/cwd"), base_environment
     )
 
     assert environment == {
         "PATH": "/usr/bin",
-        "HOME": "/accounts/g1",
+        "HOME": "/tmp/agy_home_x",
         "PWD": "/tmp/agy_x/cwd",
         "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
     }
+
+
+def test_the_home_holds_only_a_link_to_the_accounts_sign_in(tmp_path: Path) -> None:
+    account_dir = tmp_path / "accounts" / "g1"
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+
+    link_agy_sign_in(account_dir, home_dir)
+
+    token = home_dir / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    assert sorted(path.relative_to(home_dir) for path in home_dir.rglob("*")) == [
+        Path(".gemini"),
+        Path(".gemini/antigravity-cli"),
+        Path(".gemini/antigravity-cli/antigravity-oauth-token"),
+    ]
+    assert token.is_symlink()
+    assert token.readlink() == (
+        account_dir / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    )
 
 
 def test_run_dir_is_the_working_dir_without_a_dot_segment(tmp_path: Path) -> None:
@@ -208,132 +224,3 @@ def test_parse_raises_when_no_line_is_a_result() -> None:
 
     with pytest.raises(ProviderCallError, match="agy printed no result"):
         parse_agy_output(stdout)
-
-
-@pytest.mark.parametrize("conversation_id", [None, 123, ""])
-def test_a_result_naming_no_usable_conversation_still_parses(
-    conversation_id: object,
-) -> None:
-    success = _envelope(conversation_id=conversation_id, response="hi")
-    failure = _envelope(
-        conversation_id=conversation_id,
-        status="ERROR",
-        response="",
-        error="quota exhausted",
-    )
-
-    assert parse_agy_output(success).text == "hi"
-    with pytest.raises(ProviderCallError, match="quota exhausted"):
-        parse_agy_output(failure)
-    assert _failure_detail(failure, "") == "quota exhausted"
-    assert _conversation_id(success) is None
-
-
-def test_the_conversation_id_is_read_from_the_result() -> None:
-    assert _conversation_id(_envelope()) == _SUCCESS_ENVELOPE["conversation_id"]
-
-
-_CALL_CONVERSATION_ID = "3f0c8a9e-5b1d-4c2a-9e7f-1a2b3c4d5e6f"
-_OTHER_CONVERSATION_ID = "c2729bb1-e041-4d39-933e-1e11d04b5926"
-
-
-def _write_agy_conversation(account_dir: Path, conversation_id: str) -> list[Path]:
-    """Write the files agy keeps for one conversation in its home ``account_dir``; return them."""
-    data_dir = account_dir / ".gemini" / "antigravity-cli"
-    store = data_dir / "conversations" / f"{conversation_id}.db"
-    lock = data_dir / "presence" / f"{conversation_id}.lock"
-    brain = data_dir / "brain" / conversation_id
-    for path in (store, lock):
-        path.parent.mkdir(parents=True, exist_ok=True)
-    journals = [
-        store.with_name(f"{store.name}-wal"),
-        store.with_name(f"{store.name}-shm"),
-    ]
-    for path in (store, lock, *journals):
-        path.write_text("x")
-    (brain / "scratch").mkdir(parents=True)
-    (brain / "task.md").write_text("plan")
-    return [store, *journals, lock, brain]
-
-
-def test_remove_deletes_the_conversations_files_and_leaves_the_rest(
-    tmp_path: Path,
-) -> None:
-    call_files = _write_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
-    other_files = _write_agy_conversation(tmp_path, _OTHER_CONVERSATION_ID)
-    summaries = tmp_path / ".gemini" / "antigravity-cli" / "conversation_summaries.db"
-    summaries.write_text("index")
-
-    remove_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
-
-    assert [path for path in call_files if path.exists()] == []
-    assert all(path.exists() for path in other_files)
-    assert summaries.exists()
-
-
-@pytest.mark.parametrize(
-    ("conversation_id", "logged"),
-    [
-        pytest.param(None, "agy named no conversation", id="none"),
-        pytest.param(
-            "../" + _OTHER_CONVERSATION_ID, "not a conversation id", id="a-path"
-        ),
-        pytest.param(
-            _OTHER_CONVERSATION_ID.upper(), "not a conversation id", id="upper-case"
-        ),
-        pytest.param("c1", "not a conversation id", id="not-a-uuid"),
-    ],
-)
-def test_remove_deletes_nothing_without_a_conversation_id(
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-    conversation_id: str | None,
-    logged: str,
-) -> None:
-    other_files = _write_agy_conversation(tmp_path, _OTHER_CONVERSATION_ID)
-
-    with caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"):
-        remove_agy_conversation(tmp_path, conversation_id)
-
-    assert all(path.exists() for path in other_files)
-    assert logged in caplog.text
-
-
-def test_remove_logs_a_conversation_whose_store_is_not_there(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    store, *rest = _write_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
-    store.unlink()
-
-    with caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"):
-        remove_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
-
-    assert [path for path in rest if path.exists()] == []
-    assert f"agy's conversation store {store} was not there to delete" in caplog.text
-
-
-def test_remove_logs_nothing_when_it_deletes_the_whole_conversation(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    _write_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
-
-    with caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"):
-        remove_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
-
-    assert caplog.text == ""
-
-
-def test_remove_logs_a_file_it_cannot_delete_and_deletes_the_others(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    store, *rest = _write_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
-    store.unlink()
-    store.mkdir()
-    (store / "inside").write_text("x")
-
-    with caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"):
-        remove_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
-
-    assert store.is_dir()
-    assert [path for path in rest if path.exists()] == []
-    assert f"could not delete agy's conversation file {store}" in caplog.text

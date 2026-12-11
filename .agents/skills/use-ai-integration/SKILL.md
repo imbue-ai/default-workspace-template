@@ -18,8 +18,7 @@ through the vendor's own CLI (`claude -p`, `codex exec`, `agy`, `pi`) on a
 sign-in or key, and through litellm on an Anthropic or OpenAI API key. Never
 hand-roll a litellm or CLI call: the library picks the account and its
 credential, keeps the child process from being mistaken for the agent that
-started it, keeps no transcript of the call beyond what agy leaves on a Gemini
-account (providers.md), and reports how it was billed.
+started it, keeps no transcript of the call, and reports how it was billed.
 
 ## Contents
 

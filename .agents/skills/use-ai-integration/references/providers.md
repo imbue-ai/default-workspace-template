@@ -39,9 +39,15 @@ folder. SKILL.md has the summary table.
 
 ## Gemini (Google sign-in)
 
-`agy` (the Antigravity CLI) in print mode, with `HOME` set to the account
-folder and its self-updater off. The prompt goes on standard input; agy has no
-system-prompt option, so `system` (or `instructions`) leads the prompt.
+`agy` (the Antigravity CLI) in print mode, with its self-updater off and `HOME`
+set to a new temporary folder that holds only a link to the account's sign-in
+(`.gemini/antigravity-cli/antigravity-oauth-token`). agy writes its token in
+place, so a token refresh reaches the account through the link. The folder is
+deleted when the call ends, however it ends, with everything agy saved there
+(the conversation, its subagents' conversations, the conversation index, the
+logs), so a Gemini call leaves nothing behind. The prompt goes on standard
+input; agy has no system-prompt option, so `system` (or `instructions`) leads
+the prompt.
 
 - `complete()` runs from an empty directory with session settings that pin
   agy's Default mode and ask for approval of every command and file edit, which
@@ -58,18 +64,6 @@ system-prompt option, so `system` (or `instructions`) leads the prompt.
   tokens, not dollars. A Workspace sign-in on a Google Cloud project's Pay As
   You Go is billed per token at Cloud API prices instead, which the library
   cannot tell apart.
-- agy has no option to skip saving a conversation, so after each call the
-  library deletes the one agy names in its result (its store under
-  `conversations/`, its presence lock and its `brain/` folder) from
-  `.gemini/antigravity-cli/` in the account folder, and nothing else. These
-  stay there:
-  - the conversation of a call that times out before agy names it;
-  - the conversations of any subagents the call starts, each a full
-    transcript with its own `brain/` folder;
-  - any entry for the call in agy's conversation index
-    (`conversation_summaries.db`), which can hold a preview of the
-    conversation and its text for search;
-  - agy's logs.
 
 ## Opencode Go, OpenRouter, and keys added through the API key option
 

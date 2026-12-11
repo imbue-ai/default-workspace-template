@@ -1,10 +1,7 @@
 import json
-import logging
 import os
-import shutil
 import subprocess
 import tempfile
-import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
@@ -14,8 +11,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
-
-logger = logging.getLogger(__name__)
 
 _HOME_ENV_VAR: Final = "HOME"
 _PWD_ENV_VAR: Final = "PWD"
@@ -57,13 +52,10 @@ _SCRATCH_PARENT: Final = Path("/tmp")
 _PROJECT_LINK_NAME: Final = "workspace"
 _STDERR_DETAIL_CHARS: Final = 500
 _LINE_DETAIL_CHARS: Final = 200
-# agy's data under its home, holding each conversation's store with its SQLite journals, presence lock and brain folder
-_AGY_DATA_RELATIVE_PATH: Final = Path(".gemini", "antigravity-cli")
-_CONVERSATIONS_DIRNAME: Final = "conversations"
-_PRESENCE_DIRNAME: Final = "presence"
-_BRAIN_DIRNAME: Final = "brain"
-_STORE_SUFFIX: Final = ".db"
-_JOURNAL_SUFFIXES: Final = ("-wal", "-shm")
+# agy's sign-in under its home; agy rewrites it in place, so a refresh through a link to it reaches the account
+AGY_OAUTH_TOKEN_RELATIVE_PATH: Final = Path(
+    ".gemini", "antigravity-cli", "antigravity-oauth-token"
+)
 
 
 class AgyRunOutcome(BaseModel):
@@ -135,9 +127,9 @@ def agy_task_argv(*, model: str | None, print_timeout_seconds: float) -> list[st
 
 
 def agy_environment(
-    account_dir: Path, run_dir: Path, base_environment: Mapping[str, str]
+    home_dir: Path, run_dir: Path, base_environment: Mapping[str, str]
 ) -> dict[str, str]:
-    """``base_environment`` with agy's home set to ``account_dir``, its self-updater off, and no other Google credential."""
+    """``base_environment`` with agy's home set to ``home_dir``, its self-updater off, and no other Google credential."""
     environment = {
         name: value
         for name, value in base_environment.items()
@@ -145,10 +137,17 @@ def agy_environment(
     }
     return {
         **environment,
-        _HOME_ENV_VAR: str(account_dir),
+        _HOME_ENV_VAR: str(home_dir),
         _AGY_DISABLE_AUTO_UPDATE_ENV_VAR: "true",
         _PWD_ENV_VAR: str(run_dir),
     }
+
+
+def link_agy_sign_in(account_dir: Path, home_dir: Path) -> None:
+    """Link the sign-in of the account folder ``account_dir`` into ``home_dir``, an empty home for agy."""
+    token = home_dir / AGY_OAUTH_TOKEN_RELATIVE_PATH
+    token.parent.mkdir(parents=True)
+    token.symlink_to(Path(os.path.abspath(account_dir / AGY_OAUTH_TOKEN_RELATIVE_PATH)))
 
 
 def agy_run_dir(working_dir: Path, scratch_dir: Path) -> Path:
@@ -220,67 +219,6 @@ def _failure_detail(stdout: str, stderr: str) -> str:
         return stderr_tail or "no output"
 
 
-def _conversation_id(stdout: str) -> str | None:
-    """The id of the conversation agy's result names, or None when it names none."""
-    found = _find_envelope(stdout)
-    if found is None:
-        return None
-    conversation_id = found[0].get("conversation_id")
-    return (
-        conversation_id
-        if isinstance(conversation_id, str) and conversation_id
-        else None
-    )
-
-
-def _is_conversation_id(text: str) -> bool:
-    """Whether ``text`` is a UUID in its canonical form, as agy names a conversation."""
-    try:
-        return str(uuid.UUID(text)) == text
-    except ValueError:
-        return False
-
-
-def remove_agy_conversation(account_dir: Path, conversation_id: str | None) -> None:
-    """Delete one conversation's files from agy's home ``account_dir``, and nothing else; a failure is logged, never raised.
-
-    With no id nothing is deleted, since other calls on the same account may have live conversations in the same folder.
-    """
-    data_dir = account_dir / _AGY_DATA_RELATIVE_PATH
-    if conversation_id is None:
-        logger.warning(
-            "agy named no conversation, so any it saved in %s stays",
-            data_dir / _CONVERSATIONS_DIRNAME,
-        )
-        return
-    if not _is_conversation_id(conversation_id):
-        logger.warning(
-            "agy named %r as its conversation, which is not a conversation id; nothing was deleted",
-            conversation_id,
-        )
-        return
-    store = data_dir / _CONVERSATIONS_DIRNAME / f"{conversation_id}{_STORE_SUFFIX}"
-    if not store.exists():
-        logger.warning("agy's conversation store %s was not there to delete", store)
-    files = [
-        store,
-        *(store.with_name(f"{store.name}{suffix}") for suffix in _JOURNAL_SUFFIXES),
-        data_dir / _PRESENCE_DIRNAME / f"{conversation_id}.lock",
-    ]
-    for path in files:
-        try:
-            path.unlink(missing_ok=True)
-        except OSError as e:
-            logger.warning("could not delete agy's conversation file %s: %s", path, e)
-    brain = data_dir / _BRAIN_DIRNAME / conversation_id
-    try:
-        shutil.rmtree(brain)
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        logger.warning("could not delete agy's conversation folder %s: %s", brain, e)
-
-
 def run_agy(
     argv: Sequence[str],
     *,
@@ -289,26 +227,30 @@ def run_agy(
     run_dir: Path,
     timeout_seconds: float,
 ) -> AgyRunOutcome:
-    """Run agy in print mode with the prompt on stdin, then closed, delete the conversation it saved, and parse its JSON result."""
+    """Run agy in print mode with the prompt on stdin, then closed, and parse its JSON result.
+
+    agy runs under a temporary home holding only a link to the account's sign-in, deleted with everything agy wrote there once the run ends.
+    """
     # agy reads a print-mode prompt only from a non-empty stdin; an empty one starts its terminal UI
     if not prompt_text.strip():
         raise ProviderCallError("agy cannot be sent an empty prompt")
-    try:
-        finished = run_in_own_process_group(
-            argv,
-            input_text=prompt_text,
-            env=agy_environment(account_dir, run_dir, os.environ),
-            cwd=str(run_dir),
-            timeout_seconds=timeout_seconds,
-        )
-    except subprocess.TimeoutExpired as e:
-        # It holds what agy printed before the timeout, as bytes even in text mode
-        printed = e.stdout.decode("utf-8", errors="replace") if e.stdout else ""
-        remove_agy_conversation(account_dir, _conversation_id(printed))
-        raise ProviderTimeoutError(f"agy did not finish within {e.timeout:g}s") from e
-    except OSError as e:
-        raise ProviderCallError(f"could not start agy: {e}") from e
-    remove_agy_conversation(account_dir, _conversation_id(finished.stdout))
+    with tempfile.TemporaryDirectory(prefix="agy_home_") as home:
+        home_dir = Path(home)
+        link_agy_sign_in(account_dir, home_dir)
+        try:
+            finished = run_in_own_process_group(
+                argv,
+                input_text=prompt_text,
+                env=agy_environment(home_dir, run_dir, os.environ),
+                cwd=str(run_dir),
+                timeout_seconds=timeout_seconds,
+            )
+        except subprocess.TimeoutExpired as e:
+            raise ProviderTimeoutError(
+                f"agy did not finish within {e.timeout:g}s"
+            ) from e
+        except OSError as e:
+            raise ProviderCallError(f"could not start agy: {e}") from e
     if finished.returncode == _PRINT_TIMEOUT_EXIT_CODE:
         raise ProviderTimeoutError(
             f"agy hit its print timeout: {_failure_detail(finished.stdout, finished.stderr)}"

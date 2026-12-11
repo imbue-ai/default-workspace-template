@@ -22,6 +22,7 @@ from ai_integration.account_index import (
     read_account_index,
 )
 from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
+from ai_integration.agy_exec import AGY_OAUTH_TOKEN_RELATIVE_PATH
 from ai_integration.claude_p import (
     read_workspace_ai_credentials,
     write_anthropic_env_snapshot,
@@ -47,9 +48,6 @@ _CODEX_AUTH_FILENAME: Final = "auth.json"
 _CLAUDE_GLOBAL_CONFIG_FILENAME: Final = ".claude.json"
 _CODEX_API_KEY_AUTH_MODE: Final = "apikey"
 _CODEX_SIGN_IN_AUTH_MODE: Final = "chatgpt"
-_AGY_OAUTH_TOKEN_RELATIVE_PATH: Final = Path(
-    ".gemini", "antigravity-cli", "antigravity-oauth-token"
-)
 _PI_AUTH_FILENAME: Final = "auth.json"
 _PI_API_KEY_ENTRY_TYPE: Final = "api_key"
 _ANTHROPIC_PI_PROVIDER_ID: Final = "anthropic"
@@ -437,7 +435,7 @@ def _read_openai_credential(account: AIAccount) -> AICredential:
 
 
 def _read_google_credential(account: AIAccount) -> AICredential:
-    if not (account.account_dir / _AGY_OAUTH_TOKEN_RELATIVE_PATH).is_file():
+    if not (account.account_dir / AGY_OAUTH_TOKEN_RELATIVE_PATH).is_file():
         raise NoUsableAccountError(
             f"The Gemini account {account.label} is signed out; sign in to it again."
         )
