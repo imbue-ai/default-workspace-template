@@ -22,13 +22,17 @@ from app_error_scan.data_types import (
 )
 from app_error_scan.errors import SurveyPartError
 
-# Hard errors, matched case-sensitively, and soft failures: a step that reports failing in lowercase prose,
-# exits 0 and carries on (a pipeline keeping its last good copy looks exactly like "nothing changed").
+# Hard errors and soft failures, both in any case: a homemade script prints "error: ..." as often as a logging
+# library prints "ERROR". "error", "critical" and "fatal" match as whole words, so "errors=0" and "error_rate"
+# do not; "Exception" matches inside a class name such as "RuntimeException". A soft failure is a step that
+# reports failing in prose, exits 0 and carries on (a pipeline keeping its last good copy looks exactly like
+# "nothing changed"). Both patterns are plain POSIX extended syntax, so ``grep -niE`` lists the same lines.
 ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"Traceback|ERROR|Exception|CRITICAL|Fatal"
+    r"traceback|exception|\b(error|critical|fatal)\b", re.IGNORECASE
 )
 SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"failed|failure|no such file or directory|command not found|refused|timed out|keep(ing)? last|skipp(ed|ing)",
+    r"failed|failure|no such file or directory|command not found|permission denied|refused|timed out"
+    r"|falling back|keep(ing)? last|skipp(ed|ing)",
     re.IGNORECASE,
 )
 # Lines that differ only in the time they were written are one group.
@@ -153,7 +157,7 @@ def grep_commands(path: Path) -> tuple[str, str]:
     """The grep commands that list every line of the log matching the error and the soft-failure patterns."""
     quoted_path = shlex.quote(str(path))
     return (
-        f"grep -nE {shlex.quote(ERROR_PATTERN.pattern)} {quoted_path}",
+        f"grep -niE {shlex.quote(ERROR_PATTERN.pattern)} {quoted_path}",
         f"grep -niE {shlex.quote(SOFT_FAILURE_PATTERN.pattern)} {quoted_path}",
     )
 

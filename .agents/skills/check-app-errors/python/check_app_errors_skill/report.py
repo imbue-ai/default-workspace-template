@@ -6,10 +6,12 @@ from pathlib import Path
 from typing import Final
 
 from app_error_scan.data_types import (
+    LogErrors,
     LogSurvey,
     ProgramProblem,
     ProgramSurvey,
     RoutineSurvey,
+    RunTally,
     Survey,
 )
 from app_error_scan.log_scan import TAIL_LINE_COUNT, TAIL_WINDOW_SECONDS, grep_commands
@@ -73,6 +75,27 @@ def _format_programs(programs: ProgramSurvey | None) -> list[str]:
     return lines
 
 
+def _format_groups(log_errors: LogErrors, indent: str) -> list[str]:
+    lines: list[str] = []
+    for group in log_errors.groups:
+        where = (
+            f"line {group.first_line_number}"
+            if group.count == 1
+            else f"lines {group.first_line_number}-{group.last_line_number}"
+        )
+        lines.append(
+            f"{indent}{group.kind:<5}  x{group.count:,}  {where}  {group.text}"
+        )
+    if log_errors.hidden_group_count:
+        lines.append(
+            f"{indent}... {log_errors.hidden_group_count} more distinct matching lines not shown; every matching line:"
+        )
+        lines.extend(
+            f"{indent}  {command}" for command in grep_commands(log_errors.path)
+        )
+    return lines
+
+
 def _format_error_lines(
     logs: LogSurvey, log_dir: Path, is_rotated_included: bool
 ) -> list[str]:
@@ -90,22 +113,7 @@ def _format_error_lines(
     ]
     for log_errors in logs.errors:
         lines.append(f"  {log_errors.path} ({log_errors.total_lines:,} lines)")
-        for group in log_errors.groups:
-            where = (
-                f"line {group.first_line_number}"
-                if group.count == 1
-                else f"lines {group.first_line_number}-{group.last_line_number}"
-            )
-            lines.append(
-                f"    {group.kind:<5}  x{group.count:,}  {where}  {group.text}"
-            )
-        if log_errors.hidden_group_count:
-            lines.append(
-                f"    ... {log_errors.hidden_group_count} more distinct matching lines not shown; every matching line:"
-            )
-            lines.extend(
-                f"      {command}" for command in grep_commands(log_errors.path)
-            )
+        lines.extend(_format_groups(log_errors, "    "))
     return lines
 
 
@@ -125,6 +133,20 @@ def _format_tails(logs: LogSurvey) -> list[str]:
     return lines
 
 
+def _format_tally(tally: RunTally) -> str:
+    if not tally.finished_count:
+        return ""
+    with_failures = (
+        f"; {tally.succeeded_with_failures_count} of those logged failures"
+        if tally.succeeded_with_failures_count
+        else ""
+    )
+    return (
+        f" {tally.succeeded_count} of its last {tally.finished_count} finished runs succeeded"
+        f"{with_failures}."
+    )
+
+
 def _format_routines(routines: RoutineSurvey | None) -> list[str]:
     if routines is None:
         return ["== Routines: not checked (see the end of the report) =="]
@@ -140,8 +162,15 @@ def _format_routines(routines: RoutineSurvey | None) -> list[str]:
         never_worked = " It has never worked." if problem.is_never_worked else ""
         lines.append(
             f"  {problem.routine_id} ({problem.title}): {problem.health_text}.{detail} "
-            f"Last run: {problem.last_run_text}.{never_worked}"
+            f"Last run: {problem.last_run_text}.{never_worked}{_format_tally(problem.recent_runs)}"
         )
+        if problem.latest_success_failures is not None:
+            failures = problem.latest_success_failures
+            lines.append(
+                f"    its latest run succeeded, but its log reports failures "
+                f"({failures.path}, {failures.total_lines:,} lines):"
+            )
+            lines.extend(_format_groups(failures, "      "))
         if problem.latest_run_id is not None:
             which_run = (
                 f"latest finished run {problem.latest_run_id}"

@@ -9,19 +9,21 @@ Four parts, each printed as a section of one report:
    or that exited with a status its ``[program:]`` section's ``exitcodes`` allows
    (read from ``system/supervisord.conf.d/``; 0 when it names none), is marked as
    expected and is not a finding.
-2. Error lines: every ``/var/log/supervisor/*.log`` scanned for hard errors
-   (``Traceback|ERROR|Exception|CRITICAL|Fatal``, case-sensitive) and soft failures
-   (case-insensitive ``failed``, ``refused``, ``timed out``, ``keeping last``,
-   ``skipped``, ...). Identical lines, ignoring a leading timestamp, are one entry
+2. Error lines: every ``/var/log/supervisor/*.log`` scanned, in any case, for hard
+   errors (``traceback``, ``exception``, and the words ``error``, ``critical`` and
+   ``fatal``) and soft failures (``failed``, ``refused``, ``timed out``,
+   ``permission denied``, ``falling back``, ``keeping last``, ``skipped``, ...). Identical lines, ignoring a leading timestamp, are one entry
    with their count and their first and last line numbers out of the log's total,
    showing the newest occurrence. A Python traceback is one entry at its header's
    line, named by the exception line that ends it. Each kind is capped per log.
 3. Recent tails: the last lines of every log changed in the last day, newest first,
    for the failures no word list catches.
 4. Routines: each Failing, Overdue, Broken or Needs-you routine, through the routines
-   library (the data ``routines list`` prints), with its health detail and the end of
-   its last finished run's log (the run in flight's when it waits on the user or none
-   has finished); one that has run and never succeeded is flagged.
+   library (the data ``routines list`` prints), with its health detail, how many of its
+   recent runs succeeded, and the end of its last finished run's log (the run in
+   flight's when it waits on the user or none has finished); one that has run and never
+   succeeded is flagged. So is one switched on whose latest run succeeded while its log
+   reports errors or failures, with those lines.
 
 Usage:
 
@@ -35,7 +37,7 @@ The routines are this checkout's, unless ``ROUTINES_REPO_ROOT`` names another.
 Exit codes:
     0  nothing found
     1  findings: a program not RUNNING and not expected to be, an error line, or a
-       routine needing attention
+       routine needing attention or succeeding while its log reports failures
     2  usage error
     3  part of the survey could not run (supervisord unreachable, a program file
        unreadable, the log directory or one log unreadable, no log of the program

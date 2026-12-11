@@ -36,8 +36,10 @@ uv run --no-sync .agents/skills/check-app-errors/python/check_app_errors_skill/s
 It reports the programs that are not `RUNNING`, the error lines of every log,
 the last lines of every log changed in the last day (newest first: a
 crash usually just wrote to the top one), and the routines that need attention
-with the end of their last finished run's log (the run in flight's when it waits
-on the user or none has finished).
+with how many of their recent runs succeeded and the end of their last finished
+run's log (the run in flight's when it waits on the user or none has finished).
+A routine whose latest run succeeded while its log reports errors or failures is
+listed too, with those lines.
 
 `--service <name>` narrows the error lines and tails to one program's logs,
 after you changed it; the name `supervisorctl status` prints works, and an
@@ -68,8 +70,9 @@ unreadable). The other parts' results above it still stand. A wrong
   entry, shown as the newest of them, so its timestamp says whether it is
   happening now; a log missing from the recent tails has been quiet for a day,
   and a rotated backup is older than its live log. Error lines match
-  `Traceback`, `ERROR`, `Exception`, `CRITICAL` or `Fatal` (case-sensitive);
-  soft lines match failure words in any case. A traceback is one entry at its
+  `traceback`, `exception` or the words `error`, `critical` and `fatal`; soft
+  lines match failure words such as `failed`, `permission denied` and
+  `falling back`; both in any case. A traceback is one entry at its
   first line, named by the exception that ends it; read the frames above that
   exception with `sed -n '<line>,+40p' <log>`, the end of a log with
   `tail -n 200 /var/log/supervisor/<name>-stderr.log`, or follow it live while
@@ -81,6 +84,20 @@ unreadable). The other parts' results above it still stand. A wrong
   carries on. A pipeline that keeps its last good copy when a fetch fails is
   correct on its own, but it makes a dead integration look exactly like
   "nothing changed": a soft failure that is still repeating is a real problem.
+- **How often it fails.** Count, do not skim: set an entry's count against the
+  runs that worked. For a log, count its success lines with `grep -c '<a line
+  a good run prints>' <log>`; for a routine, the report says how many of its
+  recent runs succeeded. A few failures among many successes are normal (the
+  network dropped, the laptop was asleep). A job that has failed on every run
+  since the log began (the entry's first line near the log's start, and no
+  success line after it) is broken, not flaky, and so is a scheduled job with no
+  recent sign of success.
+- **A job that succeeds without doing its work.** A routine listed with "its
+  latest run succeeded, but its log reports failures" exits 0 while its work
+  fails, which the status alone never shows; the report counts how many recent
+  successes logged failures. A `RUNNING` service whose every cycle logs a
+  failure is the same. Judge from the lines whether the work got done: one that
+  never does is a problem, named by the line that says why.
 - **A recent tail.** A word list cannot be complete, so read each tail and ask
   whether it describes success or a repeated failure. A program that is
   `RUNNING` may still be failing.
@@ -103,8 +120,10 @@ unreadable). The other parts' results above it still stand. A wrong
 Report concisely, in plain terms:
 
 - Which services are unhealthy (not `RUNNING` when they should be, or `RUNNING`
-  but logging errors), which routines are not actually succeeding, and which
-  of both are fine.
+  but logging errors), which routines are not actually succeeding (failing, or
+  succeeding without doing their work), and which of both are fine.
+- For each failure, how often: flaky (a few failures among successes) or
+  broken (failing every time).
 - For each problem: the error (the exception type and message), the exact log
   path and line, so a fix or a hand-off starts there rather than from a
   re-scan, and the likely cause if the trace makes it clear.

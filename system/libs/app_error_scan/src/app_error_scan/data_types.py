@@ -139,8 +139,19 @@ class LogSurvey(FrozenModel):
     )
 
 
+class RunTally(FrozenModel):
+    """How a routine's recent finished runs ended, so a few failures among many successes read apart from a
+    routine that fails every time, and one that succeeds every time while logging failures."""
+
+    finished_count: int = Field(description="How many recent runs have finished")
+    succeeded_count: int = Field(description="How many of them succeeded")
+    succeeded_with_failures_count: int = Field(
+        description="How many of the successes logged an error or failure line"
+    )
+
+
 class RoutineProblem(FrozenModel):
-    """A routine whose health needs attention."""
+    """A routine whose health needs attention, or whose latest run succeeded while its log reports failures."""
 
     routine_id: str = Field(description="The routine's id")
     title: str = Field(description="The routine's title")
@@ -161,6 +172,11 @@ class RoutineProblem(FrozenModel):
     latest_run_log_lines: tuple[str, ...] = Field(
         description="The end of that run's log"
     )
+    recent_runs: RunTally = Field(description="How its recent finished runs ended")
+    latest_success_failures: LogErrors | None = Field(
+        description="The error and failure lines of its latest finished run's log when that run succeeded; None "
+        "when it did not succeed or its log has none"
+    )
 
 
 class RoutineSurvey(FrozenModel):
@@ -168,7 +184,8 @@ class RoutineSurvey(FrozenModel):
 
     routine_count: int = Field(description="How many routines there are")
     problems: tuple[RoutineProblem, ...] = Field(
-        description="The routines that are Failing, Overdue, Broken or waiting on the user"
+        description="The routines that are Failing, Overdue, Broken or waiting on the user, and those whose "
+        "latest run succeeded while its log reports failures"
     )
 
 

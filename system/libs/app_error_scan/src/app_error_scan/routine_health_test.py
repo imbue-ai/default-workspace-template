@@ -1,5 +1,6 @@
 """The routines part of the survey, over real definition files and runs the real runner made."""
 
+from app_error_scan.data_types import LineKind, RunTally
 from app_error_scan.routine_health import survey_routines
 from app_error_scan.testing import (
     add_command_routine,
@@ -7,7 +8,7 @@ from app_error_scan.testing import (
     start_run_in_flight,
 )
 from routines.paths import RoutinesPaths
-from routines.primitives import RoutineId
+from routines.primitives import RoutineId, RunId
 from routines.service import RoutinesService
 
 
@@ -55,6 +56,58 @@ def test_a_routine_that_worked_before_failing_is_not_called_never_worked(
     (problem,) = survey_routines(routines_service).problems
 
     assert (problem.health_text, problem.is_never_worked) == ("Failing", False)
+    assert problem.recent_runs == RunTally(
+        finished_count=2, succeeded_count=1, succeeded_with_failures_count=0
+    )
+
+
+def test_a_routine_that_succeeds_every_run_while_its_work_fails_is_flagged_with_the_failing_lines(
+    routines_service: RoutinesService, routines_paths: RoutinesPaths
+) -> None:
+    add_command_routine(
+        routines_service,
+        "receipts-sync",
+        "sh",
+        "-c",
+        'echo "checking the inbox"; echo "error: gmail token expired" >&2',
+    )
+    add_command_routine(
+        routines_service, "daily-backup", "sh", "-c", 'echo "backed up 3 files"'
+    )
+    for _ in range(3):
+        run_routine(routines_service, "receipts-sync")
+    run_routine(routines_service, "daily-backup")
+
+    (problem,) = survey_routines(routines_service).problems
+
+    assert (problem.routine_id, problem.health_text) == ("receipts-sync", "Working")
+    assert problem.recent_runs == RunTally(
+        finished_count=3, succeeded_count=3, succeeded_with_failures_count=3
+    )
+    failures = problem.latest_success_failures
+    assert failures is not None and problem.latest_run_id is not None
+    assert failures.path == routines_paths.run_log_path(
+        RoutineId("receipts-sync"), RunId(problem.latest_run_id)
+    )
+    assert [(group.kind, group.text) for group in failures.groups] == [
+        (LineKind.ERROR, "error: gmail token expired")
+    ]
+
+
+def test_a_routine_switched_off_is_not_flagged_for_the_failures_its_last_run_logged(
+    routines_service: RoutinesService,
+) -> None:
+    add_command_routine(
+        routines_service,
+        "receipts-sync",
+        "sh",
+        "-c",
+        'echo "error: gmail token expired"',
+    )
+    run_routine(routines_service, "receipts-sync")
+    routines_service.set_enabled(RoutineId("receipts-sync"), False)
+
+    assert survey_routines(routines_service).problems == ()
 
 
 def test_a_broken_definition_is_listed_with_why_and_no_run(

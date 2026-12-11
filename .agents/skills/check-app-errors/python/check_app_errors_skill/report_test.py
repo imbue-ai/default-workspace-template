@@ -96,11 +96,15 @@ def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses(
 def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matching_line(
     log_dir: Path,
 ) -> None:
-    errors = [f"ERROR: job {index} aborted" for index in range(MAX_GROUPS_PER_KIND + 2)]
+    # Every spelling of the error word, and a word that only contains it, which neither command lists.
+    errors = [
+        f"{('ERROR', 'error', 'Error')[index % 3]}: job {index} aborted"
+        for index in range(MAX_GROUPS_PER_KIND + 2)
+    ]
     write_log(
         log_dir,
         "importer-stdout.log",
-        ["item 7 skipped", "imported 3 items", *errors],
+        ["item 7 skipped", "imported 3 items, errors=0", *errors],
         age_seconds=60,
     )
     logs = survey_live_logs(log_dir)

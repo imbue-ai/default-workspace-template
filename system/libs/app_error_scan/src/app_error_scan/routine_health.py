@@ -1,16 +1,18 @@
-"""The routines that need attention, read through the routines library (the data `routines list` prints)."""
+"""The routines that need attention, read through the routines library (the data `routines list` prints), and
+the routines that report success while their logs report failures."""
 
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from app_error_scan.data_types import RoutineProblem, RoutineSurvey
+from app_error_scan.data_types import LogErrors, RoutineProblem, RoutineSurvey, RunTally
 from app_error_scan.errors import SurveyPartError
+from app_error_scan.log_scan import scan_log_for_errors
 from routines.data_types import RoutineState
 from routines.errors import RoutinesError
 from routines.paths import REPO_ROOT_ENV, RoutinesPaths
 from routines.presentation import ATTENTION_HEALTHS
-from routines.primitives import RoutineId
+from routines.primitives import RoutineHealth, RoutineId, RunId, RunOutcome
 from routines.service import RoutinesService, build_service
 
 RUN_LOG_LINE_COUNT: Final[int] = 10
@@ -43,13 +45,49 @@ def _latest_run_log_lines(
     return str(run_id), is_finished, tuple(log.splitlines()[-RUN_LOG_LINE_COUNT:])
 
 
+def _run_failures(
+    service: RoutinesService, routine_id: RoutineId, run_id: RunId
+) -> LogErrors | None:
+    """The error and failure lines of the run's log; None when it has none, or no log."""
+    path = service.paths.run_log_path(routine_id, run_id)
+    if not path.is_file():
+        return None
+    return scan_log_for_errors(path)
+
+
+def _latest_success_failures(
+    service: RoutinesService, routine_id: RoutineId, state: RoutineState
+) -> LogErrors | None:
+    finished = state.last_run
+    if finished is None or finished.outcome is not RunOutcome.SUCCEEDED:
+        return None
+    return _run_failures(service, routine_id, finished.run_id)
+
+
+def _tally_recent_runs(service: RoutinesService, routine_id: RoutineId) -> RunTally:
+    finished = [run for run in service.runs(routine_id) if run.outcome is not None]
+    succeeded = [run for run in finished if run.outcome is RunOutcome.SUCCEEDED]
+    return RunTally(
+        finished_count=len(finished),
+        succeeded_count=len(succeeded),
+        succeeded_with_failures_count=sum(
+            1
+            for run in succeeded
+            if _run_failures(service, routine_id, run.run_id) is not None
+        ),
+    )
+
+
 def _read_survey(service: RoutinesService) -> RoutineSurvey:
     listing = service.listing()
     problems: list[RoutineProblem] = []
     for row in listing.routines:
-        if row.health not in ATTENTION_HEALTHS:
+        if row.health is RoutineHealth.OFF:
             continue
         state = service.states.read(row.routine_id)
+        success_failures = _latest_success_failures(service, row.routine_id, state)
+        if row.health not in ATTENTION_HEALTHS and success_failures is None:
+            continue
         run_id, is_run_finished, log_lines = _latest_run_log_lines(
             service, row.routine_id, state
         )
@@ -65,14 +103,17 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
                 latest_run_id=run_id,
                 is_latest_run_finished=is_run_finished,
                 latest_run_log_lines=log_lines,
+                recent_runs=_tally_recent_runs(service, row.routine_id),
+                latest_success_failures=success_failures,
             )
         )
     return RoutineSurvey(routine_count=len(listing.routines), problems=tuple(problems))
 
 
 def survey_routines(service: RoutinesService) -> RoutineSurvey:
-    """Every routine that is Failing, Overdue, Broken or waiting on the user, with its latest run's last log lines;
-    raises SurveyPartError when the routines cannot be read."""
+    """Every routine that is Failing, Overdue, Broken or waiting on the user, and every one switched on whose
+    latest run succeeded while its log reports failures, with its latest run's last log lines and how its recent
+    runs ended; raises SurveyPartError when the routines cannot be read."""
     try:
         return _read_survey(service)
     except (OSError, RoutinesError) as error:

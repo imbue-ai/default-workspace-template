@@ -65,6 +65,33 @@ def test_a_traceback_and_soft_failure_prose_are_found_and_told_apart(
     assert survey.unreadable == ()
 
 
+def test_a_homemade_scripts_lowercase_errors_are_hard_errors_but_words_merely_containing_error_are_not(
+    log_dir: Path,
+) -> None:
+    write_log(
+        log_dir,
+        "receipts-sync-stdout.log",
+        [
+            "error: could not open the receipts folder",
+            "fatal: not a git repository",
+            "run finished: errors=0 error_rate=0.0 on_error=retry",
+            "cache unreadable (permission denied)",
+            "gmail token expired, falling back to the cached inbox",
+            "synced 12 receipts",
+        ],
+        age_seconds=60,
+    )
+
+    (receipts,) = survey_live_logs(log_dir).errors
+
+    assert [(group.kind, group.first_line_number) for group in receipts.groups] == [
+        (LineKind.ERROR, 2),
+        (LineKind.ERROR, 1),
+        (LineKind.SOFT, 5),
+        (LineKind.SOFT, 4),
+    ]
+
+
 def test_ten_thousand_repeats_collapse_to_one_group_with_their_count_and_line_numbers(
     log_dir: Path,
 ) -> None:
