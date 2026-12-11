@@ -1,11 +1,13 @@
 """The library imports only the standard library and its declared dependencies; importing ``ai_integration.ai`` or ``ai_integration.account_index`` loads neither litellm nor openai, and ``account_index`` loads no mngr or chat code."""
 
 import ast
+import functools
 import importlib.metadata
 import json
 import subprocess
 import sys
 from collections.abc import Iterable
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
@@ -82,8 +84,14 @@ def _import_root(module: str) -> str:
     return top_level
 
 
+@functools.cache
+def _owners_by_top_level() -> Mapping[str, list[str]]:
+    """The distributions that install each top-level package, read once: it parses every installed distribution's metadata."""
+    return importlib.metadata.packages_distributions()
+
+
 def _provided_import_roots(distributions: frozenset[str]) -> set[str]:
-    owners_by_top_level = importlib.metadata.packages_distributions()
+    owners_by_top_level = _owners_by_top_level()
     provided = {
         top_level
         for top_level, owners in owners_by_top_level.items()
