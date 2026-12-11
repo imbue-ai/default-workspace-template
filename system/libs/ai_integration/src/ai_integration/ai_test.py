@@ -1198,7 +1198,7 @@ def test_agy_refuses_an_empty_prompt(
 
 
 _CALL_CONVERSATION_ID = "3f0c8a9e-5b1d-4c2a-9e7f-1a2b3c4d5e6f"
-_CHAT_CONVERSATION_ID = "c2729bb1-e041-4d39-933e-1e11d04b5926"
+_OTHER_CONVERSATION_ID = "c2729bb1-e041-4d39-933e-1e11d04b5926"
 
 
 def _agy_conversation_paths(account_dir: Path, conversation_id: str) -> list[Path]:
@@ -1210,24 +1210,24 @@ def _agy_conversation_paths(account_dir: Path, conversation_id: str) -> list[Pat
     ]
 
 
-def _google_root_with_a_chat_conversation(
+def _google_root_with_another_conversation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> tuple[Path, Path]:
-    """A Google account whose agy saves the call's conversation, beside one a chat saved earlier; returns the account folder and that chat's store."""
+    """A Google account whose agy saves the call's conversation, beside one another call saved; returns the account folder and that other store."""
     write_stub_executable(stub_bin_dir, "agy", _STUB_AGY_SAVING_A_CONVERSATION)
     monkeypatch.setenv("STUB_CONVERSATION_ID", _CALL_CONVERSATION_ID)
     account_dir = _google_root(tmp_path, monkeypatch) / "g1"
-    chat_store = _agy_conversation_paths(account_dir, _CHAT_CONVERSATION_ID)[0]
-    chat_store.parent.mkdir(parents=True)
-    chat_store.write_text("a chat's steps")
-    return account_dir, chat_store
+    other_store = _agy_conversation_paths(account_dir, _OTHER_CONVERSATION_ID)[0]
+    other_store.parent.mkdir(parents=True)
+    other_store.write_text("another call's steps")
+    return account_dir, other_store
 
 
 @pytest.mark.parametrize("call", ["complete", "run_task"])
 def test_an_agy_call_deletes_the_conversation_it_saved_and_no_other(
     call: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
-    account_dir, chat_store = _google_root_with_a_chat_conversation(
+    account_dir, other_store = _google_root_with_another_conversation(
         tmp_path, monkeypatch, stub_bin_dir
     )
 
@@ -1240,7 +1240,7 @@ def test_an_agy_call_deletes_the_conversation_it_saved_and_no_other(
     assert result.raw["conversation_id"] == _CALL_CONVERSATION_ID
     call_paths = _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
     assert [path for path in call_paths if path.exists()] == []
-    assert chat_store.read_text() == "a chat's steps"
+    assert other_store.read_text() == "another call's steps"
 
 
 @pytest.mark.parametrize(
@@ -1253,7 +1253,7 @@ def test_an_agy_call_that_fails_deletes_the_conversation_it_saved(
     monkeypatch: pytest.MonkeyPatch,
     stub_bin_dir: Path,
 ) -> None:
-    account_dir, chat_store = _google_root_with_a_chat_conversation(
+    account_dir, other_store = _google_root_with_another_conversation(
         tmp_path, monkeypatch, stub_bin_dir
     )
     monkeypatch.setenv("STUB_EXIT", exit_code)
@@ -1263,7 +1263,7 @@ def test_an_agy_call_that_fails_deletes_the_conversation_it_saved(
 
     call_paths = _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
     assert [path for path in call_paths if path.exists()] == []
-    assert chat_store.exists()
+    assert other_store.exists()
 
 
 def test_an_agy_call_that_times_out_before_its_result_deletes_no_conversation(
@@ -1272,7 +1272,7 @@ def test_an_agy_call_that_times_out_before_its_result_deletes_no_conversation(
     stub_bin_dir: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    account_dir, chat_store = _google_root_with_a_chat_conversation(
+    account_dir, other_store = _google_root_with_another_conversation(
         tmp_path, monkeypatch, stub_bin_dir
     )
     monkeypatch.setenv("STUB_HANG", "before_result")
@@ -1287,14 +1287,14 @@ def test_an_agy_call_that_times_out_before_its_result_deletes_no_conversation(
         path.exists()
         for path in _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
     )
-    assert chat_store.exists()
+    assert other_store.exists()
     assert "agy named no conversation" in caplog.text
 
 
 def test_an_agy_call_that_times_out_after_its_result_deletes_the_conversation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
-    account_dir, chat_store = _google_root_with_a_chat_conversation(
+    account_dir, other_store = _google_root_with_another_conversation(
         tmp_path, monkeypatch, stub_bin_dir
     )
     monkeypatch.setenv("STUB_HANG", "after_result")
@@ -1304,7 +1304,7 @@ def test_an_agy_call_that_times_out_after_its_result_deletes_the_conversation(
 
     call_paths = _agy_conversation_paths(account_dir, _CALL_CONVERSATION_ID)
     assert [path for path in call_paths if path.exists()] == []
-    assert chat_store.exists()
+    assert other_store.exists()
 
 
 def test_an_agy_call_whose_conversation_cannot_be_deleted_still_answers(
@@ -1313,7 +1313,7 @@ def test_an_agy_call_whose_conversation_cannot_be_deleted_still_answers(
     stub_bin_dir: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    _google_root_with_a_chat_conversation(tmp_path, monkeypatch, stub_bin_dir)
+    _google_root_with_another_conversation(tmp_path, monkeypatch, stub_bin_dir)
     monkeypatch.setenv("STUB_STORE_IS_A_FOLDER", "1")
 
     with caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"):

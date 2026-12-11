@@ -244,7 +244,7 @@ def _is_conversation_id(text: str) -> bool:
 def remove_agy_conversation(account_dir: Path, conversation_id: str | None) -> None:
     """Delete one conversation's files from agy's home ``account_dir``, and nothing else; a failure is logged, never raised.
 
-    With no id nothing is deleted, since the account's chats keep their conversations in the same folder.
+    With no id nothing is deleted, since other calls on the same account may have live conversations in the same folder.
     """
     data_dir = account_dir / _AGY_DATA_RELATIVE_PATH
     if conversation_id is None:
