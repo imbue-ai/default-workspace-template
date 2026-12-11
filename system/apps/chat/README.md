@@ -1905,11 +1905,10 @@ monthly limit) is not a sign-in error: signing in again would not lift it. It
 reads as a usage-limit error (`api_error_kind` `usage_limit`), whose note reads
 "To keep going now, switch to another provider": the link opens the chooser with
 the chat's own account refused as "Limit reached". The provider's own text says
-when the limit resets. Each harness
-says so its own way: Claude Code stamps the record `apiError:
-"usage_limit_reached"` (its `error` and status are a rate limit's), codex tags
-the turn `usage_limit_exceeded`, and grok, pi and agy say it in their error
-text (`error_patterns.py`).
+when the limit resets. Each harness says so its own way: Claude Code stamps the
+record `apiError: "usage_limit_reached"` (its `error` and status are a rate
+limit's), codex tags the turn `usage_limit_exceeded`, and grok, pi and agy say
+it in their error text (`error_patterns.py`).
 
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,
