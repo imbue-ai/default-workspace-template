@@ -316,7 +316,8 @@ def test_on_a_phone_the_frame_takes_the_phones_width_with_touch_sized_answers(
 
 _REBUILDING: Final[str] = "Rebuilding based on your feedback"
 _STOPPED: Final[str] = "The rebuild stopped before it finished."
-# The playing animations of the rebuild's loading animation: none once it is held still or hidden.
+# The playing animations of the working panel's loading animation (a rebuild's or a finalizing's): none once it is
+# held still or hidden.
 _RUNNING_FRAMES: Final[str] = (
     "() => document.getAnimations().filter((animation) =>"
     " animation.effect.target.closest('#working-panel') && animation.playState === 'running').length"
