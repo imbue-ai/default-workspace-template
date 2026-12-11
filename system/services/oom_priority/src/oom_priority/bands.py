@@ -31,7 +31,7 @@ This module is stdlib-only (see ``paths``): it is imported by the agent-tagging
 and subprocess-tagging Claude hooks, which run under a plain ``python3``.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Final, NamedTuple
 
@@ -527,6 +527,33 @@ def set_oom_score_adj(pid: int, adj: int) -> bool:
     except OSError:
         return False
     return True
+
+
+# The names (``/proc/<pid>/comm``) Chromium's processes run under, a Fortress build's (``tilion``) included.
+CHROMIUM_EXECUTABLE_NAMES: Final[frozenset[str]] = frozenset(
+    {"chrome", "chromium", "chromium-browser", "tilion"}
+)
+
+
+def raise_chromium_into_browser_band(
+    names_by_pid: Mapping[int, str],
+    read_adj: Callable[[int], int | None] = read_oom_score_adj,
+    write_adj: Callable[[int, int], bool] = set_oom_score_adj,
+) -> list[int]:
+    """Remap every Chromium process below the browser band's floor into the band, whoever launched it, and
+    return the pids raised. Chromium writes its own gradation over whatever it inherited, so a browser an
+    agent or a test launches would otherwise sit more protected than the chats around it; the Screen's own
+    sweep covers only the browsers it launched. Raise-only, so repeating it writes nothing more."""
+    raised: list[int] = []
+    for pid, name in names_by_pid.items():
+        if name not in CHROMIUM_EXECUTABLE_NAMES:
+            continue
+        current = read_adj(pid)
+        if current is None or current >= SHARED_BROWSER_FLOOR:
+            continue
+        if write_adj(pid, shared_browser_oom_score_adj(current)):
+            raised.append(pid)
+    return raised
 
 
 def oom_tag_shell_prefix(adj: int) -> str:

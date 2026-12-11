@@ -453,3 +453,30 @@ def test_a_table_of_one_stage_keeps_a_chat_there() -> None:
         )
         == bands.CHAT_AGENT_BASE
     )
+
+
+def test_every_chromium_below_the_browser_band_is_raised_into_it_and_nothing_else_is() -> (
+    None
+):
+    # A worker's test browser writes Chromium's own gradation (renderer 300, browser 0), which would leave
+    # it more protected than an idle chat (560 and up); a process already in the band, or no Chromium at all,
+    # is left as it is.
+    adj = {10: 300, 11: 0, 12: bands.SHARED_BROWSER, 13: 300}
+    written: dict[int, int] = {}
+
+    def write(pid: int, value: int) -> bool:
+        written[pid] = value
+        return True
+
+    raised = bands.raise_chromium_into_browser_band(
+        {10: "tilion", 11: "chrome", 12: "tilion", 13: "node", 14: "tilion"},
+        read_adj=adj.get,
+        write_adj=write,
+    )
+
+    assert raised == [10, 11]
+    assert written == {
+        10: bands.SHARED_BROWSER,
+        11: bands.SHARED_BROWSER_FLOOR,
+    }
+    assert all(value > bands.CHAT_AGENT_BASE for value in written.values())

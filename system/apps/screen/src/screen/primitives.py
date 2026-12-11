@@ -95,9 +95,8 @@ MAX_BROWSERS: Final[int] = 1
 # A blank page has nothing to geolocate and nothing to consent to: an agent navigates the moment it attaches, and
 # a human types an address.
 BROWSER_HOME_URL: Final[str] = "about:blank"
-# How Chromium's processes and windows are told apart from everything else on the Screen: the executable names a
-# Fortress build runs under, and the markers its WM_CLASS carries.
-CHROMIUM_EXECUTABLE_NAMES: Final[frozenset[str]] = frozenset({"chrome", "chromium", "chromium-browser", "tilion"})
+# How Chromium's windows are told apart from everything else on the Screen: the markers its WM_CLASS carries (its
+# processes go by oom_priority's ``bands.CHROMIUM_EXECUTABLE_NAMES``).
 CHROMIUM_WINDOW_CLASS_MARKERS: Final[tuple[str, ...]] = ("chrome", "chromium", "tilion", "fortress")
 
 # A start page is an absolute http(s) URL with a host; the length bound keeps a query string from smuggling in an

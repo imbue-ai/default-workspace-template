@@ -32,7 +32,7 @@ from typing import Final, NamedTuple
 
 from supervisord_client.rpc import SUPERVISOR_SOCKET, supervised_pids
 
-from oom_priority import registry
+from oom_priority import bands, registry
 from oom_priority.cgroup_meminfo import HOST_MEMINFO_PATH, write_replacing
 from oom_priority.meminfo import PROC, read_meminfo
 from oom_priority.processes import read_rollup, read_smaps
@@ -97,10 +97,12 @@ _MAX_ANCESTRY: Final[int] = 64
 
 
 class ProcessTicks(NamedTuple):
-    """One process's CPU counters from ``/proc/<pid>/stat``: own plus reaped-children ticks, and its parent."""
+    """One process's CPU counters from ``/proc/<pid>/stat``: own plus reaped-children ticks, its parent, and
+    its command name."""
 
     ticks: int
     ppid: int
+    name: str = ""
 
 
 def parse_stat(text: str) -> ProcessTicks | None:
@@ -110,9 +112,10 @@ def parse_stat(text: str) -> ProcessTicks | None:
     counted from the last ``)``: the parent pid is the second field after it and the four
     CPU times are the twelfth to fifteenth.
     """
-    _, closing, rest = text.rpartition(")")
+    head, closing, rest = text.rpartition(")")
     if not closing:
         return None
+    _, opening, name = head.partition("(")
     fields = rest.split()
     if len(fields) < 15:
         return None
@@ -121,7 +124,7 @@ def parse_stat(text: str) -> ProcessTicks | None:
         ticks = sum(int(fields[index]) for index in (11, 12, 13, 14))
     except ValueError:
         return None
-    return ProcessTicks(ticks, ppid)
+    return ProcessTicks(ticks, ppid, name if opening else "")
 
 
 def read_process_ticks(proc: Path = PROC) -> dict[int, ProcessTicks]:
@@ -767,6 +770,10 @@ class Sampler:
         clock: Callable[[], float] = _wall_clock,
         clk_tck: int | None = None,
         cpu_count: int | None = None,
+        # Called with every process's command name, each round: the browser band's raise.
+        raise_browsers: Callable[
+            [Mapping[int, str]], object
+        ] = bands.raise_chromium_into_browser_band,
     ) -> None:
         self.state_dir = state_dir
         self.proc = proc
@@ -776,6 +783,7 @@ class Sampler:
         self.clk_tck = clk_tck if clk_tck is not None else os.sysconf("SC_CLK_TCK")
         self.cpu_count = cpu_count
         self.roots_reader = roots_reader
+        self.raise_browsers = raise_browsers
         self.stretches = StretchTracker(roots_reader)
         self.memory_stretches = MemoryStretchTracker()
         self.minutes = MinuteAggregator()
@@ -790,6 +798,9 @@ class Sampler:
         """One round: walk, record, write the files; answer the event of a stretch that closed."""
         now = self.clock()
         ticks = read_process_ticks(self.proc)
+        # The walk already names every process, so the browser band's raise rides on it: a browser launched
+        # outside the Screen (an agent's, a test's) is banded within a round.
+        self.raise_browsers({pid: process.name for pid, process in ticks.items()})
         cores = read_cores(self.cgroup_dir, self.cpu_count)
         memory = read_meminfo(self.proc, self.host_meminfo, self.clock)
         reading = (
