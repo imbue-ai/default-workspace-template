@@ -470,7 +470,10 @@ def test_report_failure_fails_the_command_run_it_is_in_else_its_routine_chats_wa
 
     # A command run's report goes to its result file, even when it also runs in a routine's chat.
     in_run = _invoke(
-        git_paths, "report-failure", "The feed refused the fetch.", environ={RUN_DIR_ENV: str(run_dir), "MINDS_CHAT_ID": "c1"}
+        git_paths,
+        "report-failure",
+        "The feed refused the fetch.",
+        environ={RUN_DIR_ENV: str(run_dir), "MINDS_CHAT_ID": "c1"},
     )
     assert in_run.exit_code == 0, in_run.output
     assert RunResult.model_validate_json((run_dir / RESULT_FILENAME).read_text()) == RunResult(
