@@ -251,8 +251,8 @@ def link_install_from(source_repo_root: Path, repo_root: Path) -> bool:
     """Hard-link ``source_repo_root``'s npm install into ``repo_root`` when it is a finished install of
     ``repo_root``'s lockfile; whether it did. npm replaces an install's files rather than writing into them,
     so neither checkout's later ``npm ci`` touches the other's; the one it rewrites in place, its record of the
-    install, is copied, so an ``npm install`` in either leaves the other's record alone. A link that fails part-way (another
-    filesystem, say) is removed again."""
+    install, is copied, so an ``npm install`` in either leaves the other's record alone. A link that fails
+    part-way (another filesystem, say) is removed again."""
     source_npm_root = source_repo_root / NPM_ROOT
     npm_root = repo_root / NPM_ROOT
     if not is_install_current(source_npm_root / _INSTALLED_LOCKFILE, npm_root / _LOCKFILE):
