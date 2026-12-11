@@ -240,9 +240,15 @@ def test_no_pass_starts_or_resumes_beside_an_update_and_what_went_wrong_with_it_
     assert (held.briefing.passes_to_resume, held.briefing.passes_to_harden) == ((), ())
     assert held.briefing.update.reading.standing is UpdateStanding.WAITING_ON_USER
 
-    # Once the update is over, the pass in flight is resumed and the next one is handed out.
+    # Once the update is over, the pass in flight is resumed.
     after = _decide(held.state, hardening=_UNHARDENED_APP, after=timedelta(days=1))
     assert after.briefing.reasons == (WakeReason.RESUME_PASS,)
+
+    # With no pass in flight, inside quiet hours, the update alone keeps a new pass from being handed out.
+    running = _update_night(UpdateStanding.UNDER_WAY)
+    beside = _decide(_consenting(), hardening=_UNHARDENED_APP, update=running)
+    assert (beside.briefing.reasons, beside.briefing.passes_to_harden) == ((), ())
+    assert _decide(_consenting(), hardening=_UNHARDENED_APP).briefing.reasons == (WakeReason.HARDEN,)
 
 
 def test_a_failed_pass_is_tried_again_only_once_its_creation_has_changed() -> None:
