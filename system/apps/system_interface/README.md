@@ -658,7 +658,7 @@ dropped per page like `shell:agent-working`), the floating avatar keeps its
 place unseen. A page's `shell:avatar-flight {x, y, width, height}` (the chat's
 first-run welcome ending) has the shell draw the character over the desktop
 where the page drew it and fly it into the floating avatar, which lands with a
-bounce (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`). The
+small squash (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`). The
 shell answers `shell:avatar-flight-taken {isTaken}`, and the page finishes on
 its own when the answer is no: the page hidden or covered, the avatar docked in
 the tray or drawn as an image design, the box off screen, or a flight already
