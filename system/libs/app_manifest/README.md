@@ -669,9 +669,13 @@ can print it without repeating an install or a build:
   vitest's caches (`.vite*`) are left out, so a run in one checkout never
   writes into a file the other's install shares; npm replaces an install's
   files rather than writing into them. Otherwise `npm ci` runs.
+- The npm root's `prebuild` (the fetch of the mngr assets the bundles embed,
+  into `system/vendor/mngr-assets/`) runs every time; it does nothing unless
+  the mngr pin moved since the last fetch.
 - `npm run build` runs when any package's bundle is missing, was stamped by
-  its `postbuild` from other git trees than the checkout holds, or has
-  uncommitted changes in those trees, which the stamp cannot see. A workspace
+  its `postbuild` from other git trees than the checkout holds, was stamped
+  before the mngr assets were last fetched, or has uncommitted changes in
+  those trees, which the stamp cannot see. A workspace
   package the bundle builds from that its stamp leaves out (the chat's
   `workspace_voice`) counts too: the bundle is stale when that package has
   uncommitted changes or a tracked file written after the stamp.
