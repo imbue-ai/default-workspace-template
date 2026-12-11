@@ -4095,9 +4095,7 @@ def test_the_wallpaper_choosers_generate_wallpaper_drafts_the_request_into_the_p
             poll_interval=0.1,
             error_message="this client's view of the pinned window was never pointed at the draft's page",
         )
-        (draft,) = urllib.parse.parse_qs(
-            urllib.parse.urlsplit(_drafted_path()).query, keep_blank_values=True, strip_spaces=False
-        )[_PINNED_TEXT_PARAM]
+        (draft,) = urllib.parse.parse_qs(urllib.parse.urlsplit(_drafted_path()).query)[_PINNED_TEXT_PARAM]
         assert draft == "Generate a wallpaper and add it to my wallpapers. Make it a picture of "
         assert _desktop(server.base_url)["wallpaper"] is None
 

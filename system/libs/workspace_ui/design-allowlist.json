@@ -167,11 +167,6 @@
       "reason": "A selection drawn over the wallpaper must let the picture show through; the system's selected fill is opaque."
     },
     {
-      "path": "system/apps/system_interface/frontend/src/views/ShortcutIcon.ts",
-      "match": "bg-surface-primary-bold/15",
-      "reason": "A selection drawn over the wallpaper must let the picture show through; the system's selected fill is opaque."
-    },
-    {
       "path": "system/apps/files/frontend/src/pdf/frame/frame.css",
       "match": "box-shadow: 0 1px 4px rgb(0 0 0 / 0.25)",
       "reason": "The PDF frame is its own document styling PDF.js's page markup (vendor DOM) and loads no tokens; the shadow sets a page off from the Files page behind it."
@@ -180,6 +175,26 @@
       "path": "system/apps/screen/frontend/src/mobile.ts",
       "match": "text-[16px]",
       "reason": "The phone bar's text field needs 16px: a smaller field makes iOS zoom the page when it takes focus."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#F5D6A0\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the tile of the workspace's mark."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#F50D00\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the figure of the workspace's mark."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#E4999A\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the wide brush."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#8EAFCB\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the thin brush."
     }
   ],
   "notClasses": {
