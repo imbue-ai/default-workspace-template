@@ -78,27 +78,32 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Final, NamedTuple
+from typing import Final
 
 from agents_shared.parse_task_frontmatter import parse
+from launch_task_skill import create_worker
+from workspace_bare_scripts import run_in_background
+from workspace_layout.agent_identity import chat_id_from_environment
+from workspace_scripts import verify_app
 
-BUILDS_DIRECTORY: Final[Path] = Path("data/.tasks/build-app")
+from build_app_skill import mock_frame, scaffold_flask_lib
+from build_app_skill.build_record import (
+    BuildRecord,
+    build_directory,
+    read_record,
+    record_path,
+    worker_agent_id,
+    write_record,
+    write_whole,
+)
+
 # Beside the per-creation records a harden pass keeps there, under a name of its own.
 CHANGED_REQUIREMENTS_DIRECTORY: Final[Path] = Path("data/.state/hardening/app")
 CHANGED_REQUIREMENTS_SUFFIX: Final[str] = ".changed-requirements.json"
 
-_UV_RUN: Final[tuple[str, ...]] = ("uv", "run", "--no-sync")
-_SKILL_SCRIPTS: Final[Path] = Path(".agents/skills/build-app/python/build_app_skill")
-_SCAFFOLD: Final[str] = str(_SKILL_SCRIPTS / "scaffold_flask_lib.py")
-_MOCK_FRAME: Final[str] = str(_SKILL_SCRIPTS / "mock_frame.py")
-_APP_BUILD: Final[str] = str(_SKILL_SCRIPTS / "app_build.py")
-_CREATE_WORKER: Final[str] = ".agents/skills/launch-task/scripts/create_worker.py"
-_VERIFY_APP: Final[str] = "system/scripts/workspace_scripts/verify_app.py"
-_RUN_IN_BACKGROUND: Final[str] = (
-    "system/scripts/workspace_bare_scripts/run_in_background.py"
-)
+_APP_BUILD: Final[str] = ".agents/skills/build-app/python/build_app_skill/app_build.py"
 _WORKER_GUIDE: Final[str] = ".agents/skills/build-app/references/build-worker.md"
 # What the chat shows the lead as waiting on while the worker builds.
 _WAIT_DESCRIPTION: Final[str] = "Build the real app"
@@ -106,36 +111,110 @@ _WAIT_DESCRIPTION: Final[str] = "Build the real app"
 _REFUSED: Final[int] = 2
 
 
+def _exit_code(entry_point: Callable[[], object]) -> int:
+    """Call an entry point that reports a failure by exiting, and return its exit code."""
+    try:
+        entry_point()
+    except SystemExit as exc:
+        if exc.code is None or isinstance(exc.code, int):
+            return exc.code or 0
+        sys.stderr.write(f"{exc.code}\n")
+        return 1
+    return 0
+
+
 class Runner:
-    """Indirection over the commands this script runs, so tests can record them."""
+    """Indirection over git and the workspace's own code this script calls, so tests can stand in for both.
+
+    The workspace's code is imported and called in this process, from the repo root, where each of them
+    resolves its paths.
+    """
 
     def run(self, argv: Sequence[str], **kwargs):
+        """Run one git command."""
         return subprocess.run(list(argv), **kwargs)
 
+    def scaffold(self, arguments: Sequence[str]) -> int:
+        return _exit_code(lambda: scaffold_flask_lib.main(list(arguments)))
 
-class BuildRecord(NamedTuple):
-    """Where an app's build stands: which worker is building it, and what has reached that worker."""
+    def arm_wait(self, app_name: str) -> int:
+        """Start ``wait`` for the app detached, reporting to the caller's chat when it ends."""
+        return run_in_background.main(
+            Path(run_in_background.__file__).resolve(),
+            [
+                "--description",
+                _WAIT_DESCRIPTION,
+                "--waiter",
+                "--",
+                "uv",
+                "run",
+                "--no-sync",
+                _APP_BUILD,
+                "wait",
+                "--app",
+                app_name,
+            ],
+        )
 
-    # Counts the workers launched for the build; a relaunch starts the next one.
-    generation: int
-    # Branches the current worker's task names as earlier work to draw on.
-    reference_branches: tuple[str, ...]
-    # The lead's staged fetch scripts and sample, for an app over fetched data.
-    staged_scripts: str | None
-    # The current worker's agent id, once its launch has delivered its task.
-    worker_agent_id: str | None
-    # How many of the recorded contract changes the current worker has been sent.
-    changes_delivered: int
-    # The side checkout's commit the lead checked, which is the one ``go-real`` applies.
-    checked_commit: str | None
+    def launch_worker(self, name: str, task_file: Path) -> int:
+        return create_worker.main(
+            [
+                "launch",
+                "--name",
+                name,
+                "--template",
+                "worker",
+                "--runtime-dir",
+                str(task_file.parent),
+                "--task-file",
+                str(task_file),
+            ]
+        )
+
+    def await_worker(self, name: str, task_file: Path) -> int:
+        return create_worker.main(
+            ["await", "--name", name, "--task-file", str(task_file)]
+        )
+
+    def reply_to_worker(self, task_file: Path, message: str) -> int:
+        return create_worker.reply(task_file, message, None)
+
+    def destroy_worker(
+        self, name: str, *, delete_branches: bool, discard_unmerged: bool
+    ) -> int:
+        return create_worker.destroy(
+            name, delete_branches=delete_branches, discard_unmerged=discard_unmerged
+        )
+
+    def show_finalizing(self, app_name: str, repo_root: Path) -> int:
+        return mock_frame.finalizing(
+            app_name,
+            repo_root,
+            caller_chat_id=chat_id_from_environment(),
+            worker_agent_id=worker_agent_id(app_name, repo_root),
+            frames=mock_frame.Frames(),
+        )
+
+    def take_frame_down(self, app_name: str, repo_root: Path) -> int:
+        try:
+            return mock_frame.down(app_name, repo_root, frames=mock_frame.Frames())
+        except mock_frame.MockFrameError as exc:
+            sys.stderr.write(f"mock frame: {exc}\n")
+            return 1
+
+    def restart_and_check(self, app_name: str, marker: str | None) -> int:
+        """Restart the app's program and check it answers, with ``marker`` on its page when given."""
+        arguments = [app_name, "--restart"]
+        if marker is not None:
+            arguments += ["--marker", marker]
+        return _exit_code(lambda: verify_app.main(arguments))
+
+    def open_window(self, app_name: str, repo_root: Path) -> int:
+        return mock_frame.Layout(repo_root).run(["open", app_name, "--beside"])
 
 
 def package_of(app_name: str) -> str:
     return app_name.replace("-", "_")
-
-
-def build_directory(app_name: str) -> Path:
-    return BUILDS_DIRECTORY / app_name
 
 
 def contract_path(app_name: str) -> Path:
@@ -179,47 +258,6 @@ def changed_requirements_path(app_name: str) -> Path:
     )
 
 
-def _write_whole(path: Path, text: str) -> None:
-    """Write ``path`` in one step: the background ``wait`` and the lead's own commands read and write the same
-    files."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    staged = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    staged.write_text(text)
-    staged.replace(path)
-
-
-def _record_path(app_name: str) -> Path:
-    return build_directory(app_name) / "build.json"
-
-
-def read_record(app_name: str, repo_root: Path) -> BuildRecord | None:
-    """The app's build record, or None when no build of it is under way."""
-    try:
-        recorded = json.loads((repo_root / _record_path(app_name)).read_text())
-    except FileNotFoundError:
-        return None
-    return BuildRecord(
-        generation=int(recorded["generation"]),
-        reference_branches=tuple(recorded["reference_branches"]),
-        staged_scripts=recorded["staged_scripts"],
-        worker_agent_id=recorded["worker_agent_id"],
-        changes_delivered=int(recorded["changes_delivered"]),
-        checked_commit=recorded["checked_commit"],
-    )
-
-
-def _write_record(app_name: str, repo_root: Path, record: BuildRecord) -> None:
-    _write_whole(
-        repo_root / _record_path(app_name), json.dumps(record._asdict(), indent=2)
-    )
-
-
-def worker_agent_id(app_name: str, repo_root: Path) -> str | None:
-    """The agent id of the worker building ``app_name``; None with no build under way or no worker launched yet."""
-    record = read_record(app_name, repo_root)
-    return record.worker_agent_id if record is not None else None
-
-
 def _read_changed_requirement_entries(path: Path) -> list[dict[str, str]]:
     try:
         return list(json.loads(path.read_text())["changes"])
@@ -242,7 +280,7 @@ def _record_changed_requirement(app_name: str, repo_root: Path, change: str) -> 
         *_read_changed_requirement_entries(path),
         {"at": made_at, "change": change},
     ]
-    _write_whole(path, json.dumps({"app": app_name, "changes": entries}, indent=2))
+    write_whole(path, json.dumps({"app": app_name, "changes": entries}, indent=2))
 
 
 def _refuse(message: str) -> int:
@@ -251,7 +289,7 @@ def _refuse(message: str) -> int:
 
 
 def _run(runner: Runner, argv: Sequence[str], repo_root: Path) -> int:
-    """Run one command from the repo root, its output going where this script's does; its exit code."""
+    """Run one git command from the repo root, its output going where this script's does; its exit code."""
     return int(runner.run(list(argv), cwd=str(repo_root), check=False).returncode)
 
 
@@ -371,28 +409,12 @@ def _write_task_and_arm_wait(
 ) -> int:
     """Write the current worker's task from the build's contract, record the build, and arm ``wait``."""
     contract = (repo_root / contract_path(app_name)).read_text()
-    _write_whole(
+    write_whole(
         repo_root / _task_file(app_name, record.generation),
         _task_text(app_name, record, contract),
     )
-    _write_record(app_name, repo_root, record)
-    return _run(
-        runner,
-        [
-            "python3",
-            _RUN_IN_BACKGROUND,
-            "--description",
-            _WAIT_DESCRIPTION,
-            "--waiter",
-            "--",
-            *_UV_RUN,
-            _APP_BUILD,
-            "wait",
-            "--app",
-            app_name,
-        ],
-        repo_root,
-    )
+    write_record(app_name, repo_root, record)
+    return runner.arm_wait(app_name)
 
 
 def _remove_earlier_worker_directories(app_name: str, repo_root: Path) -> None:
@@ -430,11 +452,7 @@ def start(
         )
     contract_text = contract.read_text()
 
-    code = _run(
-        runner,
-        [*_UV_RUN, _SCAFFOLD, "--name", app_name, *scaffold_arguments, "--start"],
-        repo_root,
-    )
+    code = runner.scaffold(["--name", app_name, *scaffold_arguments, "--start"])
     if code != 0:
         return code
     # The name was free, so anything left under it is an earlier app's: a new app has no changed requirements.
@@ -462,7 +480,7 @@ def start(
             )
             return code
 
-    _write_whole(repo_root / contract_path(app_name), contract_text)
+    write_whole(repo_root / contract_path(app_name), contract_text)
     record = BuildRecord(
         generation=1,
         reference_branches=tuple(reference_branches),
@@ -487,24 +505,15 @@ def _deliver_changes(
     """Send the worker every recorded contract change it has not been sent yet."""
     changes = read_changed_requirements(app_name, repo_root)
     for index in range(record.changes_delivered, len(changes)):
-        code = _run(
-            runner,
-            [
-                *_UV_RUN,
-                _CREATE_WORKER,
-                "reply",
-                "--task-file",
-                str(_task_file(app_name, record.generation)),
-                "-m",
-                "The contract changed. Build to it with this change in it, and carry "
-                f"on; no reply is needed.\n\n{changes[index]}",
-            ],
-            repo_root,
+        code = runner.reply_to_worker(
+            _task_file(app_name, record.generation),
+            "The contract changed. Build to it with this change in it, and carry "
+            f"on; no reply is needed.\n\n{changes[index]}",
         )
         if code != 0:
             return code
         record = record._replace(changes_delivered=index + 1)
-        _write_record(app_name, repo_root, record)
+        write_record(app_name, repo_root, record)
     return 0
 
 
@@ -518,7 +527,7 @@ def amend(app_name: str, change: str, repo_root: Path, *, runner: Runner) -> int
         text = contract.read_text().rstrip("\n")
         if "\n## Changes since the build started\n" not in f"\n{text}\n":
             text += "\n\n## Changes since the build started\n"
-        _write_whole(contract, f"{text}\n\n- {change}\n")
+        write_whole(contract, f"{text}\n\n- {change}\n")
     _record_changed_requirement(app_name, repo_root, change)
     record = read_record(app_name, repo_root)
     if record is None:
@@ -549,23 +558,7 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
     name = worker_name(app_name, record.generation)
     task_file = _task_file(app_name, record.generation)
     if record.worker_agent_id is None:
-        code = _run(
-            runner,
-            [
-                *_UV_RUN,
-                _CREATE_WORKER,
-                "launch",
-                "--name",
-                name,
-                "--template",
-                "worker",
-                "--runtime-dir",
-                str(task_file.parent),
-                "--task-file",
-                str(task_file),
-            ],
-            repo_root,
-        )
+        code = runner.launch_worker(name, task_file)
         if code != 0:
             sys.stderr.write(
                 f"app build: the worker for {app_name} was not launched (see above). "
@@ -575,39 +568,17 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
         current = read_record(app_name, repo_root)
         if current is None or current.generation != record.generation:
             # The build was stopped, or its worker replaced, while this one was being created.
-            return _run(
-                runner,
-                [
-                    *_UV_RUN,
-                    _CREATE_WORKER,
-                    "destroy",
-                    "--name",
-                    name,
-                    "--delete-branches",
-                    "--discard-unmerged",
-                ],
-                repo_root,
+            return runner.destroy_worker(
+                name, delete_branches=True, discard_unmerged=True
             )
         record = current._replace(
             worker_agent_id=parse(repo_root / task_file)["worker_agent_id"]
         )
-        _write_record(app_name, repo_root, record)
+        write_record(app_name, repo_root, record)
         code = _deliver_changes(app_name, repo_root, record, runner)
         if code != 0:
             return code
-    return _run(
-        runner,
-        [
-            *_UV_RUN,
-            _CREATE_WORKER,
-            "await",
-            "--name",
-            name,
-            "--task-file",
-            str(task_file),
-        ],
-        repo_root,
-    )
+    return runner.await_worker(name, task_file)
 
 
 def relaunch(
@@ -624,7 +595,7 @@ def relaunch(
                 "for an app that is already scaffolded and committed."
             )
         _remove_earlier_worker_directories(app_name, repo_root)
-        _write_whole(repo_root / contract_path(app_name), contract.read_text())
+        write_whole(repo_root / contract_path(app_name), contract.read_text())
         record = BuildRecord(
             generation=1,
             reference_branches=(),
@@ -637,22 +608,16 @@ def relaunch(
         old_branch = worker_branch(app_name, record.generation)
         has_branch = _branch_exists(runner, old_branch, repo_root)
         if record.worker_agent_id is not None or has_branch:
-            code = _run(
-                runner,
-                [
-                    *_UV_RUN,
-                    _CREATE_WORKER,
-                    "destroy",
-                    "--name",
-                    worker_name(app_name, record.generation),
-                ],
-                repo_root,
+            code = runner.destroy_worker(
+                worker_name(app_name, record.generation),
+                delete_branches=False,
+                discard_unmerged=False,
             )
             # A launch that failed may have left no agent behind, only its branch.
             if code != 0 and record.worker_agent_id is not None:
                 return code
         if contract is not None:
-            _write_whole(repo_root / contract_path(app_name), contract.read_text())
+            write_whole(repo_root / contract_path(app_name), contract.read_text())
         record = record._replace(
             generation=record.generation + 1,
             reference_branches=(
@@ -769,7 +734,7 @@ def mark_side_checked(app_name: str, repo_root: Path, *, runner: Runner) -> int:
             "worker reports done (or `side --with-worker` to finish its build yourself)."
         )
     _, head = _git_output(runner, ["rev-parse", "HEAD"], checkout)
-    _write_record(app_name, repo_root, record._replace(checked_commit=head))
+    write_record(app_name, repo_root, record._replace(checked_commit=head))
     return 0
 
 
@@ -794,16 +759,10 @@ def _remove_build(
     if record.worker_agent_id is not None or _branch_exists(
         runner, current_branch, repo_root
     ):
-        attempt(
-            [
-                *_UV_RUN,
-                _CREATE_WORKER,
-                "destroy",
-                "--name",
-                worker_name(app_name, record.generation),
-                "--delete-branches",
-                *(["--discard-unmerged"] if discard else []),
-            ]
+        worst = runner.destroy_worker(
+            worker_name(app_name, record.generation),
+            delete_branches=True,
+            discard_unmerged=discard,
         )
     if (repo_root / side_checkout_path(app_name)).is_dir():
         attempt(
@@ -823,7 +782,7 @@ def _remove_build(
     for branch in (*leftover, side_branch(app_name)):
         if _branch_exists(runner, branch, repo_root):
             attempt(["git", "branch", "-D", "--quiet", branch])
-    (repo_root / _record_path(app_name)).unlink(missing_ok=True)
+    (repo_root / record_path(app_name)).unlink(missing_ok=True)
     return worst
 
 
@@ -875,7 +834,7 @@ def go_real(
         )
 
     # Best-effort: the user may have closed the sketch's window, or the frame may be down already.
-    _run(runner, [*_UV_RUN, _MOCK_FRAME, "finalizing", "--app", app_name], repo_root)
+    runner.show_finalizing(app_name, repo_root)
     code = _run(
         runner,
         ["git", "merge", "--no-ff", "--no-edit", side_branch(app_name)],
@@ -889,17 +848,7 @@ def go_real(
             "check the app there again, and go real again.\n"
         )
         return code
-    code = _run(
-        runner,
-        [
-            *_UV_RUN,
-            _VERIFY_APP,
-            app_name,
-            "--restart",
-            *(["--marker", marker] if marker is not None else []),
-        ],
-        repo_root,
-    )
+    code = runner.restart_and_check(app_name, marker)
     if code != 0:
         sys.stderr.write(
             f"app build: the real {app_name} is merged but did not come up (see above); "
@@ -907,11 +856,8 @@ def go_real(
             "checkout, then run `go-real` again.\n"
         )
         return code
-    for argv in (
-        [*_UV_RUN, _MOCK_FRAME, "down", "--app", app_name],
-        [*_UV_RUN, "workspace-layout", "open", app_name, "--beside"],
-    ):
-        code = _run(runner, argv, repo_root)
+    for show in (runner.take_frame_down, runner.open_window):
+        code = show(app_name, repo_root)
         if code != 0:
             return code
     code = _remove_build(app_name, repo_root, record, runner, discard=False)
@@ -1050,6 +996,8 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
         return _REFUSED
     runner = runner or Runner()
     repo_root = Path(args.repo_root).resolve()
+    # The workspace's code this calls resolves its paths from the repo root.
+    os.chdir(repo_root)
     if args.command == "start":
         return start(
             args.name,

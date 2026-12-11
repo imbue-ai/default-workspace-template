@@ -2,11 +2,12 @@
 
 The build runs in a real git checkout under ``tmp_path``, since what the commands do to
 it (what is committed before the worker starts, what the side checkout holds, what a
-dropped build leaves behind) is the behavior that matters. Everything else the script
-runs is stood in for by a runner that records the command and does to the checkout the
-little the real one would that the script relies on: the scaffold writes the app's
-files, the launcher stamps the worker's id into its task and cuts its branch, and a
-destroy that deletes branches deletes them.
+dropped build leaves behind) is the behavior that matters. The workspace's own code the
+script calls (the scaffold, the worker launcher, the sketch's frame, the app's restart)
+is stood in for by a runner that records each call and does to the checkout the little
+the real one would that the script relies on: the scaffold writes the app's files, the
+launcher stamps the worker's id into its task and cuts its branch, and a destroy that
+deletes branches deletes them.
 """
 
 from __future__ import annotations
@@ -20,14 +21,19 @@ from pathlib import Path
 
 import pytest
 
-from build_app_skill import app_build
+from build_app_skill import app_build, build_record
 
 _APP = "inbox-status"
 _WORKER = "build-inbox-status"
 _WORKER_ID = "agent-00000000000000000000000000abcdef"
 _CONTRACT = "GET /api/items answers every saved item.\n"
-_SCAFFOLD = app_build._SCAFFOLD
-_CREATE_WORKER = app_build._CREATE_WORKER
+# The first word of each call the stand-in runner records, by what was called.
+_SCAFFOLD = "scaffold"
+_ARM_WAIT = "arm-wait"
+_CREATE_WORKER = "create-worker"
+_MOCK_FRAME = "mock-frame"
+_RESTART = "restart-and-check"
+_OPEN_WINDOW = "open-window"
 
 
 def _git_env() -> dict[str, str]:
@@ -54,24 +60,19 @@ def _git(checkout: Path, *args: str) -> str:
 
 
 @dataclass
-class _Result:
-    returncode: int = 0
-    stdout: str = ""
-
-
-@dataclass
 class _BuildRunner(app_build.Runner):
-    """Runs git for real, and records every other command, answering it from ``codes`` (keyed by the words a
-    command contains, the longest match winning; 0 otherwise)."""
+    """Runs git for real, and records every call to the workspace's own code as a list of words, answering it
+    from ``codes`` (keyed by words the call contains, the longest match winning; 0 otherwise)."""
 
     repo: Path
     codes: dict[tuple[str, ...], int] = field(default_factory=dict)
     calls: list[list[str]] = field(default_factory=list)
 
     def run(self, argv: Sequence[str], **kwargs):
-        argv = list(argv)
-        if argv[0] == "git":
-            return subprocess.run(argv, env=_git_env(), **kwargs)
+        assert argv[0] == "git", argv
+        return subprocess.run(list(argv), env=_git_env(), **kwargs)
+
+    def _called(self, argv: list[str]) -> int:
         self.calls.append(argv)
         longest_first = sorted(self.codes.items(), key=lambda item: -len(item[0]))
         code = next(
@@ -84,7 +85,56 @@ class _BuildRunner(app_build.Runner):
         )
         if code == 0:
             self._stand_in_for(argv)
-        return _Result(returncode=code)
+        return code
+
+    def scaffold(self, arguments: Sequence[str]) -> int:
+        return self._called([_SCAFFOLD, *arguments])
+
+    def arm_wait(self, app_name: str) -> int:
+        return self._called([_ARM_WAIT, app_name])
+
+    def launch_worker(self, name: str, task_file: Path) -> int:
+        return self._called(
+            [_CREATE_WORKER, "launch", "--name", name, "--task-file", str(task_file)]
+        )
+
+    def await_worker(self, name: str, task_file: Path) -> int:
+        return self._called(
+            [_CREATE_WORKER, "await", "--name", name, "--task-file", str(task_file)]
+        )
+
+    def reply_to_worker(self, task_file: Path, message: str) -> int:
+        return self._called(
+            [_CREATE_WORKER, "reply", "--task-file", str(task_file), "-m", message]
+        )
+
+    def destroy_worker(
+        self, name: str, *, delete_branches: bool, discard_unmerged: bool
+    ) -> int:
+        return self._called(
+            [
+                _CREATE_WORKER,
+                "destroy",
+                "--name",
+                name,
+                *(["--delete-branches"] if delete_branches else []),
+                *(["--discard-unmerged"] if discard_unmerged else []),
+            ]
+        )
+
+    def show_finalizing(self, app_name: str, repo_root: Path) -> int:
+        return self._called([_MOCK_FRAME, "finalizing", app_name])
+
+    def take_frame_down(self, app_name: str, repo_root: Path) -> int:
+        return self._called([_MOCK_FRAME, "down", app_name])
+
+    def restart_and_check(self, app_name: str, marker: str | None) -> int:
+        return self._called(
+            [_RESTART, app_name, *(["--marker", marker] if marker is not None else [])]
+        )
+
+    def open_window(self, app_name: str, repo_root: Path) -> int:
+        return self._called([_OPEN_WINDOW, app_name])
 
     def _stand_in_for(self, argv: list[str]) -> None:
         if _SCAFFOLD in argv:
@@ -150,8 +200,8 @@ def _launched(repo: Path, runner: _BuildRunner) -> None:
     assert app_build.wait(_APP, repo, runner=runner) == 0
 
 
-def _record(repo: Path) -> app_build.BuildRecord:
-    record = app_build.read_record(_APP, repo)
+def _record(repo: Path) -> build_record.BuildRecord:
+    record = build_record.read_record(_APP, repo)
     assert record is not None
     return record
 
@@ -193,32 +243,8 @@ def test_start_commits_the_scaffold_before_it_arms_the_wait_for_the_worker(
         repo, "show", "--name-only", "--format=", "HEAD"
     )
     assert runner.calls == [
-        [
-            "uv",
-            "run",
-            "--no-sync",
-            _SCAFFOLD,
-            "--name",
-            _APP,
-            "--description",
-            "inbox",
-            "--start",
-        ],
-        [
-            "python3",
-            app_build._RUN_IN_BACKGROUND,
-            "--description",
-            "Build the real app",
-            "--waiter",
-            "--",
-            "uv",
-            "run",
-            "--no-sync",
-            app_build._APP_BUILD,
-            "wait",
-            "--app",
-            _APP,
-        ],
+        [_SCAFFOLD, "--name", _APP, "--description", "inbox", "--start"],
+        [_ARM_WAIT, _APP],
     ]
     assert _CONTRACT.strip() in _task_text(repo)
     assert _record(repo).worker_agent_id is None
@@ -232,7 +258,7 @@ def test_a_failed_scaffold_starts_no_build(repo: Path) -> None:
 
     assert code == 1
     assert len(runner.calls) == 1
-    assert app_build.read_record(_APP, repo) is None
+    assert build_record.read_record(_APP, repo) is None
     assert _git(repo, "rev-parse", "HEAD") == head
 
 
@@ -260,36 +286,19 @@ def test_wait_launches_the_worker_once_from_the_committed_tip_and_then_awaits_ea
 
     launch, first_await, second_await = runner.calls
     assert launch == [
-        "uv",
-        "run",
-        "--no-sync",
         _CREATE_WORKER,
         "launch",
         "--name",
         _WORKER,
-        "--template",
-        "worker",
-        "--runtime-dir",
-        str(app_build._worker_directory(_APP, 1)),
         "--task-file",
         task_file,
     ]
     assert (
         first_await
         == second_await
-        == [
-            "uv",
-            "run",
-            "--no-sync",
-            _CREATE_WORKER,
-            "await",
-            "--name",
-            _WORKER,
-            "--task-file",
-            task_file,
-        ]
+        == [_CREATE_WORKER, "await", "--name", _WORKER, "--task-file", task_file]
     )
-    assert app_build.worker_agent_id(_APP, repo) == _WORKER_ID
+    assert build_record.worker_agent_id(_APP, repo) == _WORKER_ID
 
 
 def test_a_failed_launch_ends_the_wait_with_its_code_and_awaits_nothing(
@@ -302,7 +311,7 @@ def test_a_failed_launch_ends_the_wait_with_its_code_and_awaits_nothing(
 
     assert code == 2
     assert runner.commands(_CREATE_WORKER, "await") == []
-    assert app_build.worker_agent_id(_APP, repo) is None
+    assert build_record.worker_agent_id(_APP, repo) is None
     assert f"relaunch --app {_APP}" in capsys.readouterr().err
 
 
@@ -402,7 +411,9 @@ def test_recovering_from_a_failed_scaffold_commit_inherits_nothing_from_an_earli
 ) -> None:
     """``start`` tells the lead to commit the app and ``relaunch --contract``; that build is a new app's."""
     _worker_reports_done(repo)
-    assert app_build.amend(_APP, "Items are shared.", repo, runner=_BuildRunner(repo)) == 0
+    assert (
+        app_build.amend(_APP, "Items are shared.", repo, runner=_BuildRunner(repo)) == 0
+    )
     hook = repo / ".git" / "hooks" / "pre-commit"
     hook.write_text("#!/bin/sh\nexit 1\n")
     hook.chmod(0o755)
@@ -445,7 +456,7 @@ def test_a_build_stopped_while_its_worker_was_being_created_leaves_no_worker_beh
         "--discard-unmerged",
     ]
     assert _branches(repo) == ["main"]
-    assert app_build.read_record(_APP, repo) is None
+    assert build_record.read_record(_APP, repo) is None
 
 
 def test_what_the_lead_records_while_the_worker_is_being_created_survives_the_launch(
@@ -454,7 +465,7 @@ def test_what_the_lead_records_while_the_worker_is_being_created_survives_the_la
     class _CheckedDuringLaunch(_BuildRunner):
         def _stand_in_for(self, argv: list[str]) -> None:
             if "launch" in argv:
-                app_build._write_record(
+                build_record.write_record(
                     _APP, repo, _record(repo)._replace(checked_commit="abc123")
                 )
             super()._stand_in_for(argv)
@@ -492,7 +503,7 @@ def test_relaunch_keeps_the_old_workers_branch_and_names_it_in_the_new_task(
     new_task = _task_text(repo, generation=2)
     assert "`mngr/build-inbox-status`" in new_task
     assert "GET /api/boards answers every board." in new_task
-    assert runner.commands(app_build._RUN_IN_BACKGROUND, "wait")
+    assert runner.commands(_ARM_WAIT) == [[_ARM_WAIT, _APP]]
 
     # The new worker is a new agent under a new name, told nothing the new contract replaced.
     assert app_build.wait(_APP, repo, runner=runner) == 0
@@ -631,7 +642,7 @@ def test_a_build_whose_worker_never_launched_can_be_finished_by_the_lead_and_go_
     assert app_build.go_real(_APP, repo, runner=runner) == 0
     assert (repo / "system" / "apps" / "inbox_status" / "api.py").is_file()
     assert runner.commands(_CREATE_WORKER, "destroy") == []
-    assert app_build.read_record(_APP, repo) is None
+    assert build_record.read_record(_APP, repo) is None
 
 
 def test_go_real_applies_the_checked_app_swaps_the_window_and_leaves_no_build_behind(
@@ -646,17 +657,16 @@ def test_go_real_applies_the_checked_app_swaps_the_window_and_leaves_no_build_be
 
     assert code == 0
     assert (repo / "system" / "apps" / "inbox_status" / "api.py").is_file()
-    uv = ["uv", "run", "--no-sync"]
     assert runner.calls == [
-        [*uv, app_build._MOCK_FRAME, "finalizing", "--app", _APP],
-        [*uv, app_build._VERIFY_APP, _APP, "--restart", "--marker", "Inbox"],
-        [*uv, app_build._MOCK_FRAME, "down", "--app", _APP],
-        [*uv, "workspace-layout", "open", _APP, "--beside"],
-        [*uv, _CREATE_WORKER, "destroy", "--name", _WORKER, "--delete-branches"],
+        [_MOCK_FRAME, "finalizing", _APP],
+        [_RESTART, _APP, "--marker", "Inbox"],
+        [_MOCK_FRAME, "down", _APP],
+        [_OPEN_WINDOW, _APP],
+        [_CREATE_WORKER, "destroy", "--name", _WORKER, "--delete-branches"],
     ]
     assert not (repo / app_build.side_checkout_path(_APP)).exists()
     assert _branches(repo) == ["main"]
-    assert app_build.read_record(_APP, repo) is None
+    assert build_record.read_record(_APP, repo) is None
     # The harden pass still learns what changed after the build started.
     assert app_build.read_changed_requirements(_APP, repo) == ["Add a done flag."]
 
@@ -664,15 +674,15 @@ def test_go_real_applies_the_checked_app_swaps_the_window_and_leaves_no_build_be
 def test_a_real_app_that_does_not_come_up_keeps_the_sketchs_window_and_the_build(
     repo: Path, tmp_path: Path
 ) -> None:
-    runner = _BuildRunner(repo, codes={(app_build._VERIFY_APP,): 1})
+    runner = _BuildRunner(repo, codes={(_RESTART,): 1})
     _joined_and_checked(repo, tmp_path, runner)
 
     code = app_build.go_real(_APP, repo, runner=runner)
 
     assert code == 1
-    assert runner.commands(app_build._MOCK_FRAME, "down") == []
+    assert runner.commands(_MOCK_FRAME, "down") == []
     assert runner.commands(_CREATE_WORKER, "destroy") == []
-    assert app_build.read_record(_APP, repo) is not None
+    assert build_record.read_record(_APP, repo) is not None
 
 
 def test_stop_leaves_no_worker_branch_or_side_checkout_behind(
@@ -693,9 +703,6 @@ def test_stop_leaves_no_worker_branch_or_side_checkout_behind(
     assert code == 0
     assert runner.calls == [
         [
-            "uv",
-            "run",
-            "--no-sync",
             _CREATE_WORKER,
             "destroy",
             "--name",
@@ -707,7 +714,7 @@ def test_stop_leaves_no_worker_branch_or_side_checkout_behind(
     assert _branches(repo) == ["main"]
     assert not (repo / app_build.side_checkout_path(_APP)).exists()
     assert _git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
-    assert app_build.read_record(_APP, repo) is None
+    assert build_record.read_record(_APP, repo) is None
     assert app_build.read_changed_requirements(_APP, repo) == []
     # The sketch app itself is the lead's to remove, with the user.
     assert (repo / "system" / "apps" / "inbox_status" / "runner.py").is_file()

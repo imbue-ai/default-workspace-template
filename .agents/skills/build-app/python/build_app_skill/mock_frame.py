@@ -76,7 +76,7 @@ from app_registration import forward_port
 from workspace_layout.agent_identity import chat_id_from_environment
 from workspace_layout.cli import context_from_environment, run_layout_cli
 
-from build_app_skill import app_build
+from build_app_skill.build_record import worker_agent_id
 
 FRAME_SUFFIX = "-sketch"
 # What the app's own registry row says while the frame is up: not an app to open (the
@@ -603,7 +603,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.app,
                 repo_root,
                 caller_chat_id=chat_id_from_environment(),
-                worker_agent_id=app_build.worker_agent_id(args.app, repo_root),
+                worker_agent_id=worker_agent_id(args.app, repo_root),
                 frames=Frames(),
             )
         if args.command == "ready-to-switch":

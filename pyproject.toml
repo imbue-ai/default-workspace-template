@@ -232,6 +232,7 @@ terminal-app = { workspace = true }
 workspace-scripts = { workspace = true }
 agents-shared = { workspace = true }
 update-self-skill = { workspace = true }
+launch-task-skill = { workspace = true }
 imbue-common = { git = "https://github.com/imbue-ai/mngr", rev = "6c7fb906737c49aa6ed5a3c649d95675beaf6e8d", subdirectory = "libs/imbue_common" }
 imbue-app-sdk = { git = "https://github.com/imbue-ai/mngr", rev = "6c7fb906737c49aa6ed5a3c649d95675beaf6e8d", subdirectory = "libs/app_sdk" }
 imbue-mngr = { git = "https://github.com/imbue-ai/mngr", rev = "6c7fb906737c49aa6ed5a3c649d95675beaf6e8d", subdirectory = "libs/mngr" }

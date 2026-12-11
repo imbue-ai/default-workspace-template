@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xmlrpc.client
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from workspace_layout.cli import (
@@ -407,7 +407,7 @@ def _run_playwright_check(
         browser.close()
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument(
         "target", help="app name (e.g. todo), port (e.g. 8080), or full URL"
@@ -454,7 +454,7 @@ def main() -> None:
         action="store_true",
         help="after the checks pass, reload the app's open windows",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     repo_root = _find_repo_root()
     port, app_name, runner_path = _resolve_target(args.target, repo_root)
