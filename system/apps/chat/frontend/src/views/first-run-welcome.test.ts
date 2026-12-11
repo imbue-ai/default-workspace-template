@@ -396,7 +396,7 @@ describe("what the page tells the shell of the welcome", () => {
     expect(lastHold()).toBe(false);
   });
 
-  it("holds nothing in a chat that is not the welcome chat, one that played, or under reduced motion", () => {
+  it("holds nothing in a chat that is not the welcome chat, or under reduced motion", () => {
     mocks.hasSpoken = null;
     mocks.isWelcomeUnanswered = false;
     followFirstRunWelcome(CHAT, true);
