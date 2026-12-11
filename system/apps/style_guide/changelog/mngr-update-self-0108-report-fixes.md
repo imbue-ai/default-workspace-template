@@ -1,0 +1,1 @@
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
