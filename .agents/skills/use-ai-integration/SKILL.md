@@ -251,9 +251,16 @@ Read `result.billing`:
 **Measure before scaling, don't guess.** Run **one real unit** of the work, read
 its usage (and its cost, on a key) and wall-clock, and extrapolate to the full
 run (`N x per-unit`, plus retries, divided by your pool size for wall-clock).
-Tell the user before turning on a volume flow: on a subscription, in calls and
-tokens, and that it draws on the same limits as their own chats; on a key, in
-dollars. Only when the user asks what a subscription flow would cost on a key,
+Tell the user before turning on a volume flow, worded by `result.billing`:
+
+- Subscription: how many calls, and that they use the same limits as the
+  user's own chats, with no dollar figure. "Summarizing 5 emails took 12
+  seconds. All 150 would take about 6 minutes and 150 small calls, which use
+  some of your plan's usage limits, the same ones your chats use."
+- API key: dollars. "Summarizing 5 emails took 12 seconds and cost $0.013. All
+  150 would take about 6 minutes and cost about $0.40 on your API key."
+
+Only when the user asks what a subscription flow would cost on a key,
 reprice `result.usage` with litellm's `cost_per_token` for a named model, as an
 estimate.
 

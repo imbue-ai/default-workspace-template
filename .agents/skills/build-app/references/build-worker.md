@@ -91,12 +91,12 @@ When the real processing calls a model or a paid API for each record, build
 everything, and run that step on the sample's records only. Measure its cost
 and time there, work out what the full set would cost for the use the
 contract describes, and declare a milestone named `spend-estimate` with that
-estimate, without stopping. Say in it what the step draws on: an API key's
-account, or with no key the plan's credit for programmatic use (the
-`use-ai-integration` skill gives how to tell), where a dollar figure is credit
-used. Never run the full set: what it writes in your
-checkout never reaches the app. Your lead runs it with your fetch command once
-the user agrees and the real app is live.
+estimate, without stopping. Give it as the `use-ai-integration` skill's "Cost
+and usage limits" says: in dollars on an API key, and on a plan in calls and
+tokens with no dollar figure, as usage of the same limits as the user's own
+chats. Never run the full set: what it writes in your checkout never reaches
+the app. Your lead runs it with your fetch command once the user agrees and
+the real app is live.
 
 ## Check once
 
