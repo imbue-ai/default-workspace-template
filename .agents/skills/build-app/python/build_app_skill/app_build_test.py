@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -580,6 +581,32 @@ def test_amend_reaches_the_worker_and_is_recorded_for_the_harden_pass(
     )
     assert recorded["app"] == _APP
     assert recorded["changes"][0]["at"]
+
+
+def test_amend_writes_the_change_only_while_it_holds_the_build(repo: Path) -> None:
+    """The wait sends the contract and counts the changes in it with the build held, so a change written
+    between those two reads would be counted as sent without ever reaching the worker."""
+    runner = _BuildRunner(repo)
+    _started(repo, runner)
+    contract = repo / app_build.contract_path(_APP)
+    before = contract.read_text()
+
+    with build_record.build_locked(_APP, repo):
+        amending = threading.Thread(
+            target=app_build.amend,
+            args=(_APP, "Add a done flag.", repo),
+            kwargs={"runner": runner},
+        )
+        amending.start()
+        amending.join(timeout=0.5)
+        assert amending.is_alive()
+        assert contract.read_text() == before
+        assert app_build.read_changed_requirements(_APP, repo) == []
+    amending.join(timeout=10)
+
+    assert not amending.is_alive()
+    assert "- Add a done flag." in contract.read_text()
+    assert app_build.read_changed_requirements(_APP, repo) == ["Add a done flag."]
 
 
 def test_amend_only_records_when_no_worker_is_building_the_app(repo: Path) -> None:

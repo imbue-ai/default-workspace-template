@@ -812,12 +812,16 @@ def amend(app_name: str, change: str, repo_root: Path, *, runner: Runner) -> int
             f"{app_name} has no contract yet to change; write it with this change in "
             "it and run `start`."
         )
-    if record is not None:
-        text = contract.read_text().rstrip("\n")
-        if "\n## Changes since the build started\n" not in f"\n{text}\n":
-            text += "\n\n## Changes since the build started"
-        write_whole(contract, f"{text}\n\n- {change}\n")
-    _record_changed_requirement(app_name, repo_root, change)
+    if record is None:
+        _record_changed_requirement(app_name, repo_root, change)
+    else:
+        # Held, so the wait never sends a contract without this change while counting it as sent.
+        with build_locked(app_name, repo_root):
+            text = contract.read_text().rstrip("\n")
+            if "\n## Changes since the build started\n" not in f"\n{text}\n":
+                text += "\n\n## Changes since the build started"
+            write_whole(contract, f"{text}\n\n- {change}\n")
+            _record_changed_requirement(app_name, repo_root, change)
     if record is None:
         sys.stdout.write(
             f"app build: recorded for {app_name}'s harden pass; no worker is building it.\n"
