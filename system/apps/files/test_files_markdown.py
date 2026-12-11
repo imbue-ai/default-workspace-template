@@ -155,6 +155,9 @@ def test_a_link_within_a_markdown_file_moves_within_it(open_files_page: OpenFile
     assert page.url.endswith("/long.md?view")
 
 
+# Flaky: in CI the navigation to the linked file's view page sometimes never arrives within 30 s, with the
+# cause not yet found (MIND-946).
+@pytest.mark.flaky
 def test_a_link_to_another_file_opens_that_files_view_page_at_the_heading_it_names(
     open_files_page: OpenFilesPage, files_root: Path
 ) -> None:
