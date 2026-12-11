@@ -12,14 +12,13 @@ stop_when_no_windows = true
 # Its own band between Getting Started's and the Style Guide's: a shed costs one reload of a page that holds
 # nothing of the user's.
 priority = "onboarding-checklist"
-# Right after Getting Started (15), before Files (20).
-launcher_rank = 16
-# Reached from the launcher, and opened by the desktop itself: no desktop is given a shortcut of it.
-seeds_shortcuts = false
+# Right after the chat (10), before Getting Started (15): second among the desktop's shortcuts and the launcher's
+# apps.
+launcher_rank = 12
 # Part of the workspace itself rather than an app built on it, so the Share tab tucks it under its System group.
 system = true
 
-# One window is what it is for: the launcher's row, and a shortcut the user adds there, focus it.
+# One window is what it is for: its desktop shortcut and the launcher's row focus it.
 [default_shortcut]
 launch = "open"
 mode = "focus"

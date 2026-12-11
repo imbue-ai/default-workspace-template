@@ -6,9 +6,10 @@ check and its words crossed off, and an item the page has shown not done pops
 its check in when the page next shows it done (not under reduced motion). There
 is no heading and no progress bar. A click on an entry shows where that thing
 is (its pointer), or for connecting data asks the agent for help, or starts
-the tour, whether or not it is done. It is an app like any other: it is in the
-launcher, its window can be closed and opened again, and no desktop is given a
-shortcut of it (`seeds_shortcuts = false` in `app.toml`). Its `[window]` table
+the tour, whether or not it is done. It is an app like any other: a desktop is
+given its shortcut, and the launcher lists it, right after the chat
+(`launcher_rank = 12` in `app.toml`), and its window can be closed and opened
+again. Its `[window]` table
 gives its window the compact title bar, keeps it from being maximized, lets
 the page set its height, and has the window first show in the desktop's
 bottom-left corner, 260 pixels wide and 220 high until the page says how tall
