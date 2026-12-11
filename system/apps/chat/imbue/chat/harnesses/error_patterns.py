@@ -25,12 +25,9 @@ Anthropic reports exhausted third-party usage as a 400 ``invalid_request_error``
 BOTH this module's type table and the auth one. :func:`kind_for_status` is the exception: it
 sees a status and no text, so it leaves that decision to its caller.
 
-The kind set and the provider-fault split are ordinary HTTP semantics, so they
-are harness-agnostic; only the two surface-form regexes are Claude-shaped. A
-second harness that surfaces provider errors differently classifies them in its
-own parser and stamps the same event fields (``is_api_error`` /
-``api_error_kind`` / ``is_provider_fault``), which is the shared contract the
-frontend reads.
+Whether a harness classifies through this module or in its own parser, it stamps the same
+event fields (``is_api_error`` / ``api_error_kind`` / ``is_provider_fault``), which is the
+shared contract the frontend reads.
 """
 
 from __future__ import annotations
