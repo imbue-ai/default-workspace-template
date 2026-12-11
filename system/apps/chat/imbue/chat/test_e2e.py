@@ -1111,13 +1111,18 @@ _WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS = """
 """
 
 
-def _record_whether_the_welcome_is_staged(page: Page, chat_id: str) -> Frame:
-    """Once the first-run chat's page holds its welcome's messages, start recording whether it ever stages them
-    (``window.__welcomeStaged``). Returns the page's frame."""
+def _wait_for_the_welcomes_messages(page: Page, chat_id: str) -> Frame:
+    """Wait until the first-run chat's page holds its welcome's messages. Returns the page's frame."""
     expect(_chat(page, chat_id).locator(".message-assistant")).to_have_count(
         len(_WELCOME_MESSAGE_STARTS), timeout=45000
     )
-    frame = _chat_frame(page, chat_id)
+    return _chat_frame(page, chat_id)
+
+
+def _record_whether_the_welcome_is_staged(page: Page, chat_id: str) -> Frame:
+    """Once the first-run chat's page holds its welcome's messages, start recording whether it ever stages them
+    (``window.__welcomeStaged``). Returns the page's frame."""
+    frame = _wait_for_the_welcomes_messages(page, chat_id)
     frame.evaluate(_RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS)
     return frame
 
@@ -1213,7 +1218,7 @@ def test_the_first_run_welcomes_character_goes_straight_back_and_is_gone_before_
     transcript, kept at its end, then makes room for them in one move up, never coming back down."""
     with running_workspace(tmp_path) as server:
         main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
-        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+        frame = _wait_for_the_welcomes_messages(page, main_chat_id)
         frame.evaluate(_RECORD_THE_WELCOMES_END_JS)
 
         frame.wait_for_function("() => window.__welcomeEnd !== null", timeout=30000)
