@@ -1,4 +1,4 @@
-The chat's model calls and its account reading run on the workspace's `ai_integration` library instead of the chat's own copies of that code.
+The chat's account reading, and the titles and suggestions of Claude and Codex chats, run on the workspace's `ai_integration` library instead of the chat's own copies of that code. A Grok chat's titles and suggestions run on the chat's own grok runner, as before.
 
 - Chat titles and reply suggestions run `claude -p` and `codex exec` through the library's runners. They ask the same models in the same order, with the same thinking allowance, reasoning effort and timeouts. Neither CLI sees an ambient credential the chat's account does not own (`ANTHROPIC_AUTH_TOKEN` is removed before `claude`; `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN` and `MNGR_AGENT_STATE_DIR` before `codex`). The prompt is not bounded by the pipe and the timeout covers the whole call, Claude's instructions go in a private file (`--system-prompt-file`), and Codex's answer is read from its `--json` events, so a failed run carries codex's own message.
 
