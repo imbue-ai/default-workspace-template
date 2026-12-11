@@ -28,6 +28,7 @@ import pytest
 from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
 from chat_background_tasks.testing import runner_task
+from imbue.mngr.errors import DuplicateAgentNameError
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from oom_priority.ledger import append_shed_record
 
@@ -201,9 +202,26 @@ def _task_message_argv(task: Path) -> list[str]:
     return [_SEND, _WORKER_ID, task.read_text()]
 
 
+def _copy_in(source: Path, destination: str | None = None) -> str:
+    """The provisioning command that copies ``source`` into the worker's worktree, landing
+    at the repo-relative ``destination`` (``source`` as given when no repo root resolved)."""
+    landing = str(source) if destination is None else destination
+    return f"mkdir -p {landing}/ && cp -a {source}/. {landing}/"
+
+
+def _copied_in(create_argv: Sequence[str]) -> list[str]:
+    """The provisioning commands of a ``mngr create`` argv, in order."""
+    return [
+        create_argv[i + 1]
+        for i in range(len(create_argv) - 1)
+        if create_argv[i] == "--extra-provision-command"
+    ]
+
+
 def _create_argv(runtime: Path, lead: str = "lead") -> list[str]:
     """The `mngr create` argv launch builds: the OOM band, the lead edge and the
-    runtime dir as labels, and the jsonl format that names the worker's id."""
+    runtime dir as labels, the jsonl format that names the worker's id, and the
+    command that copies the runtime dir in."""
     return [
         "mngr",
         "create",
@@ -218,6 +236,8 @@ def _create_argv(runtime: Path, lead: str = "lead") -> list[str]:
         f"lead_agent={lead}",
         "--label",
         f"runtime_dir={runtime}",
+        "--extra-provision-command",
+        _copy_in(runtime),
     ]
 
 
@@ -243,15 +263,7 @@ def test_happy_path_no_artifacts(
     assert argvs == [
         ["git", "rev-parse", "--show-toplevel"],
         *_CLEAN_CHECK_ARGVS,
-        ["mngr", "list", "--format", "jsonl", "--on-error", "continue"],
         _create_argv(runtime),
-        [
-            "mngr",
-            "rsync",
-            f"{runtime}/",
-            f"demo-worker:{runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
         _task_message_argv(task),
     ]
     # The worker's id is read back from the create and stamped for ``reply``.
@@ -299,7 +311,7 @@ def test_branch_passthrough_checks_out_existing_branch(tmp_path: Path) -> None:
 
     assert rc == 0
     create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
-    assert create_argv[-2:] == ["--branch", "mngr/update-my-slug"]
+    assert create_argv[create_argv.index("--branch") + 1] == "mngr/update-my-slug"
     assert_mngr_argv_valid(create_argv)
 
 
@@ -591,8 +603,8 @@ def test_launch_sync_publishes_the_branch_mngr_reports(tmp_path: Path) -> None:
     assert json.loads(result_json.read_text())["branch"] == "mngr/harden-my-slug"
 
 
-def test_source_artifacts_dir_synced_after_runtime(tmp_path: Path) -> None:
-    """A frontmatter ``source_artifacts_dir`` is synced right after the runtime dir."""
+def test_source_artifacts_dir_copied_in_after_runtime(tmp_path: Path) -> None:
+    """A frontmatter ``source_artifacts_dir`` is copied in right after the runtime dir."""
     runtime, task, artifacts = _make_layout(tmp_path)
     _write_task(task, str(artifacts))
     runner = _RecordingRunner()
@@ -606,23 +618,9 @@ def test_source_artifacts_dir_synced_after_runtime(tmp_path: Path) -> None:
     )
 
     assert rc == 0
-    rsync_calls = [c.argv for c in runner.calls if c.argv[:2] == ["mngr", "rsync"]]
-    assert rsync_calls == [
-        [
-            "mngr",
-            "rsync",
-            f"{runtime}/",
-            f"demo-worker:{runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
-        [
-            "mngr",
-            "rsync",
-            f"{artifacts}/",
-            f"demo-worker:{artifacts}/",
-            "--uncommitted-changes=clobber",
-        ],
-    ]
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    assert _copied_in(create_argv) == [_copy_in(runtime), _copy_in(artifacts)]
+    assert not any(c.argv[:2] == ["mngr", "rsync"] for c in runner.calls)
 
 
 def test_emitted_mngr_argv_accepted_by_live_cli(
@@ -634,8 +632,8 @@ def test_emitted_mngr_argv_accepted_by_live_cli(
     Rather than re-asserting a hand-written expected argv (which mirrors the
     production assumption and so can never catch a divergence when a new mngr
     changes its CLI), we take exactly what ``launch`` hands the runner and
-    confront it with ``imbue.mngr.main.cli``. It exercises the broadest argv set
-    (create + two rsyncs + message) by declaring a ``source_artifacts_dir``.
+    confront it with ``imbue.mngr.main.cli``. It exercises the broadest argv (a
+    create that copies two directories in) by declaring a ``source_artifacts_dir``.
     """
     runtime, task, artifacts = _make_layout(tmp_path)
     _write_task(task, str(artifacts))
@@ -652,35 +650,76 @@ def test_emitted_mngr_argv_accepted_by_live_cli(
 
     assert rc == 0
     mngr_calls = [c.argv for c in runner.calls if c.argv[:1] == ["mngr"]]
-    # Vacuity guard: the mngr half of the lifecycle is the pre-launch listing,
-    # create and two rsyncs (the task message goes through the chat messenger,
-    # not mngr), so we know the loop below actually validates four real
-    # invocations rather than passing on an empty list. This counts steps; it
-    # deliberately does NOT pin the subcommand names (that would re-introduce the
-    # hand-mirrored expectation this test exists to replace) --
-    # assert_mngr_argv_valid is what confronts each argv with the live CLI.
-    assert len(mngr_calls) == 4
-    # Vacuity guard for the two argv details this launch newly depends on: the
-    # lead label and the clobber sync mode have to be *in* what we validate,
-    # or the loop below would prove nothing about either.
+    # Vacuity guard: the mngr half of the lifecycle is the one create (the task
+    # message goes through the chat messenger, not mngr), so we know the loop
+    # below actually validates a real invocation rather than passing on an
+    # empty list. This counts steps; it deliberately does NOT pin the
+    # subcommand names (that would re-introduce the hand-mirrored expectation
+    # this test exists to replace) -- assert_mngr_argv_valid is what confronts
+    # each argv with the live CLI.
+    assert len(mngr_calls) == 1
+    # Vacuity guard for the argv details this launch depends on: the lead label
+    # and both copy commands have to be *in* what we validate, or the loop
+    # below would prove nothing about them.
     flat = [word for argv in mngr_calls for word in argv]
     assert "lead_agent=agent-real0000000000000000000000000lead" in flat
-    assert "--uncommitted-changes=clobber" in flat
+    assert flat.count("--extra-provision-command") == 2
     for argv in mngr_calls:
         assert_mngr_argv_valid(argv)
 
 
-def test_relative_runtime_dir_is_prefixed_for_local_source(
+def test_the_copy_commands_land_each_directory_in_the_worker_worktree(
+    tmp_path: Path,
+) -> None:
+    """The commands launch hands ``mngr create`` are run the way mngr runs them, from the
+    worker's new worktree: each directory arrives at its repo-relative path, whatever
+    characters its name holds, and nothing lands outside the worktree."""
+    lead = tmp_path / "lead checkout"
+    worker = tmp_path / "worker"
+    worker.mkdir()
+    runtime = lead / "data" / ".tasks" / "launch-task" / "it's a demo"
+    (runtime / "reports").mkdir(parents=True)
+    task = runtime / "task.md"
+    artifacts = lead / "data" / ".tasks" / "fetch-process-show" / "demo"
+    (artifacts / "samples").mkdir(parents=True)
+    (artifacts / "samples" / ".hidden.json").write_text("{}")
+    _write_task(task, str(artifacts))
+    runner = _RecordingRunner()
+    runner.respond(("git", "rev-parse"), _toplevel_result(lead))
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 0
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    for command in _copied_in(create_argv):
+        subprocess.run(["sh", "-c", command], cwd=worker, check=True)
+    copied = sorted(
+        str(path.relative_to(worker)) for path in worker.rglob("*") if path.is_file()
+    )
+    assert copied == [
+        "data/.tasks/fetch-process-show/demo/samples/.hidden.json",
+        "data/.tasks/launch-task/it's a demo/task.md",
+    ]
+    assert (worker / "data/.tasks/launch-task/it's a demo/reports").is_dir()
+    assert (worker / "data/.tasks/launch-task/it's a demo/task.md").read_text() == task.read_text()
+
+
+def test_relative_runtime_dir_is_copied_from_its_absolute_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A repo-relative runtime dir is ``./``-prefixed as the local rsync source.
+    """A repo-relative runtime dir is copied from its absolute path in the lead's checkout.
 
     This is the real launch contract (the skill passes repo-relative paths from
-    the repo root). ``mngr rsync`` reads a bare ``data/foo/`` as an agent name
-    and fails, so the source must be ``./``-prefixed -- while the agent
-    destination stays repo-relative so mngr resolves it against the worker's
-    workdir rather than the lead's. The absolute-path tests above don't exercise
-    this because absolute paths are already recognized as local.
+    the repo root). mngr runs the copy from the worker's worktree, where a
+    relative source would name the worker's own, still empty, copy of the
+    directory -- while the destination stays repo-relative so it lands in that
+    worktree rather than back in the lead's.
     """
     runtime, task, _ = _make_layout(tmp_path)
     monkeypatch.chdir(tmp_path)
@@ -697,16 +736,8 @@ def test_relative_runtime_dir_is_prefixed_for_local_source(
     )
 
     assert rc == 0
-    rsync_calls = [c.argv for c in runner.calls if c.argv[:2] == ["mngr", "rsync"]]
-    assert rsync_calls == [
-        [
-            "mngr",
-            "rsync",
-            f"./{rel_runtime}/",
-            f"demo-worker:{rel_runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
-    ]
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    assert _copied_in(create_argv) == [_copy_in(runtime, str(rel_runtime))]
 
 
 def test_source_artifacts_dir_missing_is_fatal(
@@ -805,9 +836,7 @@ def test_launch_proceeds_when_report_path_is_clear(tmp_path: Path) -> None:
         ["git", "rev-parse"],
         ["git", "status"],
         ["git", "ls-files"],
-        ["mngr", "list"],
         ["mngr", "create"],
-        ["mngr", "rsync"],
         [_SEND, _WORKER_ID],
     ]
 
@@ -973,7 +1002,7 @@ def test_invalid_frontmatter_yaml_raises(tmp_path: Path) -> None:
 
 def test_malformed_frontmatter_does_not_abort_launch(tmp_path: Path) -> None:
     """A task file with no/broken frontmatter launches normally with no artifacts
-    sync -- frontmatter schema validation is the worker's job, not launch's."""
+    copy -- frontmatter schema validation is the worker's job, not launch's."""
     runtime, task, _ = _make_layout(tmp_path)
     task.write_text("no frontmatter here, just a body\n")
     runner = _RecordingRunner()
@@ -987,16 +1016,8 @@ def test_malformed_frontmatter_does_not_abort_launch(tmp_path: Path) -> None:
     )
 
     assert rc == 0
-    rsync_calls = [c.argv for c in runner.calls if c.argv[:2] == ["mngr", "rsync"]]
-    assert rsync_calls == [
-        [
-            "mngr",
-            "rsync",
-            f"{runtime}/",
-            f"demo-worker:{runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
-    ]
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    assert _copied_in(create_argv) == [_copy_in(runtime)]
 
 
 def test_lead_agent_stamped_from_env_over_literal(
@@ -1135,13 +1156,12 @@ def test_unresolved_lead_agent_without_env_is_fatal(
     )
 
     assert rc == 2
-    # Only the preflight probes ran (cleanliness, name free) -- no worker was
-    # provisioned.
+    # Only the preflight probes ran (the repo root, cleanliness) -- no worker
+    # was provisioned.
     assert [c.argv[:2] for c in runner.calls] == [
         ["git", "rev-parse"],
         ["git", "status"],
         ["git", "ls-files"],
-        ["mngr", "list"],
     ]
     assert "lead_agent is unresolved" in capsys.readouterr().err
 
@@ -1441,12 +1461,11 @@ def test_mngr_failure_is_fatal(tmp_path: Path) -> None:
     )
     assert rc == 2
     # Nothing past the create runs but the listing that looks for a record the
-    # failed create left behind: no sync, no task message.
+    # failed create left behind: no task message.
     assert [c.argv[:2] for c in runner.calls] == [
         ["git", "rev-parse"],
         ["git", "status"],
         ["git", "ls-files"],
-        ["mngr", "list"],
         ["mngr", "create"],
         ["mngr", "list"],
     ]
@@ -1515,15 +1534,7 @@ def test_common_transcript_flushed_before_message_send(
     assert argvs == [
         ["git", "rev-parse", "--show-toplevel"],
         *_CLEAN_CHECK_ARGVS,
-        ["mngr", "list", "--format", "jsonl", "--on-error", "continue"],
         _create_argv(runtime),
-        [
-            "mngr",
-            "rsync",
-            f"{runtime}/",
-            f"demo-worker:{runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
         [expected_script, "--single-pass"],
         _task_message_argv(task),
     ]
@@ -3034,16 +3045,10 @@ def test_launch_labels_the_runtime_dir_relative_to_the_repo_root(
         )
         assert _labels(create_argv)["runtime_dir"] == "data/.tasks/launch-task/demo"
         assert_mngr_argv_valid(create_argv)
-        # The sync agrees with the label: the worker gets the dir at the same
-        # repo-relative path, pushed from the repo root rather than the cwd.
-        assert _rsync_argvs(runner) == [
-            [
-                "mngr",
-                "rsync",
-                f"{tmp_path}/data/.tasks/launch-task/demo/",
-                "demo-worker:data/.tasks/launch-task/demo/",
-                "--uncommitted-changes=clobber",
-            ]
+        # The copy agrees with the label: the worker gets the dir at the same
+        # repo-relative path, from the lead's checkout rather than the cwd.
+        assert _copied_in(create_argv) == [
+            _copy_in(runtime, "data/.tasks/launch-task/demo")
         ]
         assert [c.argv for c in runner.calls].count(
             ["git", "rev-parse", "--show-toplevel"]
@@ -3156,26 +3161,29 @@ def test_launch_accepts_a_data_dir_named_absolutely(
     rc, runner = _launch_from_repo_root(tmp_path, runtime, task)
 
     assert rc == 0
-    assert _rsync_argvs(runner) == [
-        [
-            "mngr",
-            "rsync",
-            f"{tmp_path}/data/.tasks/launch-task/demo/",
-            "demo-worker:data/.tasks/launch-task/demo/",
-            "--uncommitted-changes=clobber",
-        ]
-    ]
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    assert _copied_in(create_argv) == [_copy_in(runtime, "data/.tasks/launch-task/demo")]
 
 
-def test_a_taken_name_is_refused_before_anything_is_stamped_or_created(
+def _refused_create(error_class: str) -> subprocess.CalledProcessError:
+    """A ``mngr create --format jsonl`` that failed with mngr's ``error_class``, as the
+    live CLI reports it: exit 1 and an ``error`` event on stdout."""
+    event = {"event": "error", "error_class": error_class, "message": "refused"}
+    return subprocess.CalledProcessError(
+        returncode=1, cmd=["mngr"], output=json.dumps(event) + "\n"
+    )
+
+
+def test_a_taken_name_is_refused_with_its_holder_and_the_remedy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A stopped failure keeps its name, so a relaunch of that name is an
-    expected event: refused up front with the holder's state and lead and the
-    remedy, before the task file is stamped and before mngr is asked."""
+    expected event: mngr's own refusal of the name is reported with the
+    holder's state and lead and the remedy, and no task is sent."""
     runtime, task, _ = _make_layout(tmp_path)
     monkeypatch.setenv("MNGR_AGENT_ID", "agent-real0000000000000000000000000lead")
     runner = _RecordingRunner()
+    runner.respond(("mngr", "create"), _refused_create("DuplicateAgentNameError"))
     runner.respond(
         ("mngr", "list"),
         _listing(
@@ -3199,14 +3207,42 @@ def test_a_taken_name_is_refused_before_anything_is_stamped_or_created(
         ["git", "rev-parse"],
         ["git", "status"],
         ["git", "ls-files"],
+        ["mngr", "create"],
         ["mngr", "list"],
     ]
-    assert "task_file:" not in task.read_text()
-    assert "lead_agent: lead" in task.read_text()
+    assert "worker_agent_id" not in task.read_text()
     err = capsys.readouterr().err
+    assert "refusing to launch demo-worker" in err
     assert "STOPPED" in err
     assert "a worker of lead" in err
+    assert "no worker was created" not in err
     assert "create_worker.py destroy --name demo-worker" in err
+
+
+def test_a_taken_name_is_refused_even_when_the_listing_cannot_describe_its_holder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime, task, _ = _make_layout(tmp_path)
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "create"), _refused_create("DuplicateAgentNameError"))
+    runner.respond(("mngr", "list"), _StubResult(returncode=1))
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "an agent named 'demo-worker' already exists" in err
+    assert "create_worker.py destroy --name demo-worker" in err
+
+
+def test_the_name_refusal_is_keyed_on_an_error_class_the_pinned_mngr_raises() -> None:
+    assert DuplicateAgentNameError.__name__ == create_worker_mod._DUPLICATE_NAME_ERROR_CLASS
 
 
 def test_a_create_that_leaves_a_record_behind_names_it(
@@ -3217,23 +3253,11 @@ def test_a_create_that_leaves_a_record_behind_names_it(
     trip on; the failure names that leftover and the destroy that clears it,
     without calling it a pre-existing worker."""
     runtime, task, _ = _make_layout(tmp_path)
-    listings = iter(
-        [
-            _listing(),  # before the create: the name is free
-            _listing(_agent_record("demo-worker", "STOPPED", lead_agent="lead")),
-        ]
-    )
-
-    class _ListingChanges(_RecordingRunner):
-        def run(self, argv: Sequence[str], **kwargs):
-            if list(argv)[:2] == ["mngr", "list"]:
-                self.calls.append(_RecordedCall(argv=list(argv), kwargs=kwargs))
-                return next(listings)
-            return super().run(argv, **kwargs)
-
-    runner = _ListingChanges()
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "create"), _refused_create("MngrError"))
     runner.respond(
-        ("mngr", "create"), subprocess.CalledProcessError(returncode=1, cmd=["mngr"])
+        ("mngr", "list"),
+        _listing(_agent_record("demo-worker", "STOPPED", lead_agent="lead")),
     )
 
     rc = create_worker_mod.launch(
