@@ -85,6 +85,12 @@ ever acting on a laptop with swap.
   Chromium's renderers).
   The chat app's prioritizer moves a chat within that range from live
   engagement and elapsed idle time (see "Dynamic chat band" below).
+  An idle recurring chat (a chat a workspace program, such as a routine, keeps
+  under a key, and whose status is `idle`) is placed at `IDLE_RECURRING_CHAT`
+  (1000), tied with an aged chat, whatever its engagement. The workspace's own
+  programs start a recurring chat, never a user directly, so an open window or a
+  recent message is no sign that anyone is waiting on it, and a shed costs it
+  only a cold start at its next message.
   Bands are positive-only: a negative value (true "never kill")
   needs `CAP_SYS_RESOURCE`, which the container does not have, so the never-kill
   infrastructure (sshd, supervisord, earlyoom, earlyoom-stamp, tini, tmux)

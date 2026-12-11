@@ -11,7 +11,8 @@ directory), or under `system/apps/<package>/routines/<id>.toml` for a routine
 an app owns, plus its state under `data/.state/routines/<id>/`. The id is
 lowercase letters, digits and hyphens, never `events` (the run ledger's
 directory beside the routines' own), and unique across the workspace. It runs
-a **command** from the repo root, or a **skill** in a chat of its own.
+a **command** from the repo root, or a **skill** in a chat of its own, which
+each run starts afresh.
 
 ```toml
 title = "Morning inbox digest"
@@ -30,7 +31,7 @@ skill = "inbox-digest"
 | `day_of_month` | The day a monthly routine is due. |
 | `once` | A single local moment (`2026-11-03T15:00`) instead of `every`; done after one success. |
 | `command` | The argv to run, from the repo root, with the agent environment. |
-| `skill` | The skill to run in the routine's chat (`/<skill>` after a `/clear`). |
+| `skill` | The skill to run in the routine's chat (`/<skill>`, opening a new recurrence of it). |
 | `enabled` | The default switch (`true`); the user's choice lives in the state. |
 | `timeout` | How long a run may take (`1h`). |
 | `retry_after` | How long after a failed run the next attempt may start (`2m`). |
@@ -105,18 +106,30 @@ one-line `summary`, `links` for the run page, the `chat_id` of a chat it
 used, an `outcome` that says how a failed run ended better than its exit code
 (`TIMED_OUT`; a non-zero exit is never a success), and `warnings`
 (`routines wake` writes all of these, so a run that wakes a chat keeps the
-chat, a timed-out wake is a timed-out run, and a restarted chat shows as the
-run's warning).
+chat, a timed-out wake is a timed-out run, and a previous run the wake replaced
+shows as the run's warning).
 
-A skill run asks the chat app for the routine's chat (creating it from the
-`automation` template on the first run), restarts it if the previous run is
-still going (and says so as a warning on the new run), sends `/clear` and
-`/<skill>`, and waits until the chat is idle with an agent reply, which
-becomes the run's summary. A chat waiting on the user marks the run blocked
-and tells the feed; past the timeout the chat is interrupted. The run is in the
-ledger before the skill's command is sent, so the agent finds what started it
-as the newest record of `routines runs <id> --limit 1 --format json`: its
-`outcome` is null and its `trigger` is `SCHEDULED` or `MANUAL`.
+A skill run makes one call of the chat app's `newRecurrence` (`POST
+/api/recurring-chats/routine:<id>/recurrences`), with `/<skill>` as the
+opening message: the chat app creates the routine's chat from the `automation`
+template on the first run, replaces the previous run if it is still going (the
+new run says so as a warning), and starts the run in a new recurrence of the
+chat, a fresh agent below a divider, with the earlier runs readable above it,
+and raises the chat's window. The routine's first call offers the chat it had
+before it had a key (the one its state names, else the chat of an agent that
+carries its label), which the chat app takes up; one the chat app will not
+take up stays as it is, and the routine gets a new chat. A chat in the middle
+of a change is asked again, and a chat app that gives no answer is waited for,
+until the run's timeout; a chat app that still has no such route then fails
+the run, naming the route. Any other refusal or failure fails the run in the
+chat app's words. The run then waits until the chat is idle with an agent
+reply after the recurrence's opening, which becomes the run's summary. A chat
+waiting on the user marks the run blocked and tells the feed; past the timeout
+the chat is interrupted. The run is in the ledger before the skill's command
+is sent, so the agent finds what started it as the newest record of
+`routines runs <id> --limit 1 --format json`: its `outcome` is null and its
+`trigger` is `SCHEDULED` or `MANUAL`. Removing a routine stops its chat and
+removes its key; the chat stays as an ordinary chat.
 
 The due moment is the last success plus the cadence, moved to `at` on that day
 (the day the successful run started, so a run that crosses midnight claims no

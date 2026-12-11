@@ -53,6 +53,7 @@ members = [
     "latchkey-access",
     "launch-custom-agent-skill",
     "launch-task-skill",
+    "manage-routines-skill",
     "migrate-workspace-skill",
     "mngr-cli-contract",
     "notify-user-skill",
@@ -313,6 +314,7 @@ dependencies = [
     { name = "pathspec" },
     { name = "pydantic" },
     { name = "share-grants" },
+    { name = "supervisord-client" },
     { name = "tomlkit" },
 ]
 
@@ -333,6 +335,7 @@ requires-dist = [
     { name = "pathspec", specifier = ">=1.1" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "share-grants", editable = "system/libs/share_grants" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "tomlkit", specifier = ">=0.12" },
 ]
 
@@ -556,6 +559,7 @@ dependencies = [
     { name = "app-manifest" },
     { name = "app-registration" },
     { name = "onboarding-activity" },
+    { name = "supervisord-client" },
     { name = "workspace-layout" },
     { name = "workspace-scripts" },
 ]
@@ -567,6 +571,7 @@ requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "app-registration", editable = "system/libs/app_registration" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
     { name = "workspace-scripts", editable = "system/scripts" },
 ]
@@ -2521,6 +2526,11 @@ wheels = [
 ]
 
 [[package]]
+name = "manage-routines-skill"
+version = "0.1.0"
+source = { editable = ".agents/skills/manage-routines/python" }
+
+[[package]]
 name = "markdown"
 version = "3.11.2"
 source = { registry = "https://pypi.org/simple" }
@@ -4125,6 +4135,7 @@ dependencies = [
     { name = "python-xlib" },
     { name = "pyyaml" },
     { name = "simple-websocket" },
+    { name = "supervisord-client" },
     { name = "websockets" },
     { name = "werkzeug" },
     { name = "workspace-layout" },
@@ -4162,6 +4173,7 @@ requires-dist = [
     { name = "python-xlib", specifier = ">=0.33" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "simple-websocket", specifier = ">=1.0" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "websockets", specifier = ">=13" },
     { name = "werkzeug", specifier = ">=3.1" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },

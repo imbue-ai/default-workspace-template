@@ -161,3 +161,17 @@ Feature: Ticket Listing
     When I run "ticket closed"
     Then the command should succeed
     And the output should not contain "done-0001"
+
+  Scenario Outline: A listing command refuses an argument it does not know
+    When I run "ticket <command> <arguments>"
+    Then the command should fail
+    And the output should contain "unknown argument '<rejected>'"
+
+    Examples:
+      | command | arguments     | rejected      |
+      | ls      | --status open | --status      |
+      | list    | --format id   | --format      |
+      | ready   | --status=open | --status=open |
+      | blocked | --bogus       | --bogus       |
+      | closed  | open          | open          |
+      | steps   | --status open | --status      |

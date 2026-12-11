@@ -12,9 +12,9 @@ overnight. A deterministic check runs every night when quiet hours open (the
 routine "Nightly check-up") and wakes you only when there is something for you
 to do. It leaves what it found, and why it woke you, in
 `data/.state/caretaker/briefing.json`. You are invoked the same way on every
-run -- the routines runner clears your chat and sends `/caretaker` (on your
-very first run, `/caretaker` is the chat's first message) -- so every run
-starts from that file, never from memory.
+run -- each run starts a new agent in the Caretaker's chat, with `/caretaker`
+as its first message and nothing of the earlier runs, which stay readable above
+it -- so every run starts from that file, never from memory.
 
 ## Standing rules
 
@@ -34,8 +34,8 @@ starts from that file, never from memory.
   says. Never edit `data/.state/caretaker/state.json`: the check reads it to
   decide whether to wake you tomorrow, and what you leave unrecorded either
   wakes you again or is lost.
-- **Only what is on disk carries over.** Each run starts from a cleared
-  conversation. If you are interrupted, record what is done and stop: a pass
+- **Only what is on disk carries over.** Each run starts with an empty
+  conversation: every run is a new agent in your chat. If you are interrupted, record what is done and stop: a pass
   left in flight is resumed by the next run.
 - **When the user tells you something in this chat** (their answer, different
   hours, to stop, to start again), read `references/introduction.md`

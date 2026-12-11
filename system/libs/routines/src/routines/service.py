@@ -252,7 +252,8 @@ class RoutinesService(MutableModel):
 
     def remove(self, routine_id: RoutineId) -> None:
         """Delete the definition and the state; raises RunInFlightError while a run is going, since the run writes
-        the state it would pull away. The run lock is held for the removal, so no run starts under it. The chat
+        the state it would pull away. The run lock is held for the removal, so no run starts under it. The chat is
+        stopped and the routine's key removed, each tried once, so its chat stays as an ordinary chat. The chat
         and the state go first: a definition removal whose commit is refused still unlinks the file, and a
         retry would then find no routine to clean up after. A routine whose file the library may not delete (an
         app's, or one of several with the id) is refused before anything goes, with the store's own error."""
@@ -275,6 +276,10 @@ class RoutinesService(MutableModel):
                         state.chat_id,
                         e,
                     )
+            try:
+                self.chat_app.remove_recurrence_key(routine_id)
+            except ChatAppError as e:
+                logger.warning("Removing {} but could not remove its key from the chat app: {}", routine_id, e)
             self.states.remove(routine_id)
             self.definitions.remove(routine_id)
 

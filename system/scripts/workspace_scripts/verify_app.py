@@ -190,7 +190,7 @@ def _restart_program(name: str, socket_path: Path) -> Callable[[], str | None]:
     dies on start fails the call immediately, stderr log attached.
     """
     try:
-        restart_program(name, socket_path)
+        restart_program(name, wait_for_start=False, socket_path=socket_path)
     except (SupervisorFaultError, SupervisorUnreachableError) as error:
         sys.exit(f"error: {_restart_failure(name, socket_path, error)}")
 

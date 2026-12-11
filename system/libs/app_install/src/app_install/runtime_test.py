@@ -1,4 +1,5 @@
 import os
+import xmlrpc.client
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,11 @@ from app_install.runtime import has_test_files
 from app_install.testing import register_chat_app
 from app_install.testing import write_workspace_file
 from github_sync.testing import install_fake_latchkey
+from supervisord_client.rpc import FAILED_FAULT
+from supervisord_client.rpc import SUPERVISOR_SOCKET_ENV
+from supervisord_client.testing import fake_supervisord
+
+_SPAWN_ERROR_FAULT = 50
 
 # A stand-in for latchkey that logs each request and answers GitHub's three calls of a publish: the creation
 # with the content of the file beside it, the topics with the topic, and the settings with the repository.
@@ -315,3 +321,55 @@ def test_a_package_that_did_not_install_is_reported_by_the_last_error_line_not_t
 
     assert reason == "E: Unable to locate package notes-cli"
     assert command_failure_line(["npm", "install"], 1, "npm warn old\nnpm error 404\n", "") == "npm error 404"
+
+
+def test_a_reload_applies_supervisords_reread_and_reports_a_gone_program_it_could_not_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def stop_group(name: str) -> list[dict[str, object]]:
+        calls.append(("stop", name))
+        return [{"name": name, "group": name, "status": FAILED_FAULT, "description": "FAILED"}]
+
+    def add_group(name: str) -> bool:
+        calls.append(("add", name))
+        return True
+
+    with fake_supervisord(
+        reloadConfig=lambda: [[["notes"], [], ["digest"]]], stopProcessGroup=stop_group, addProcessGroup=add_group
+    ) as sock:
+        monkeypatch.setenv(SUPERVISOR_SOCKET_ENV, str(sock))
+        failure = WorkspaceRuntime(repo_root=tmp_path).reload_programs()
+
+    assert calls == [("stop", "digest"), ("add", "notes")]
+    assert failure == "could not stop the programs of digest, so they were left running"
+
+
+def test_a_restart_waits_for_each_program_to_start_and_goes_on_past_one_that_did_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[tuple[str, bool]] = []
+
+    def start_process(name: str, wait: bool) -> bool:
+        started.append((name, wait))
+        if name == "notes-indexer":
+            raise xmlrpc.client.Fault(_SPAWN_ERROR_FAULT, "SPAWN_ERROR: notes-indexer")
+        return True
+
+    with fake_supervisord(
+        getProcessInfo=lambda name: {"name": name, "statename": "STOPPED"}, startProcess=start_process
+    ) as sock:
+        monkeypatch.setenv(SUPERVISOR_SOCKET_ENV, str(sock))
+        failure = WorkspaceRuntime(repo_root=tmp_path).restart_programs(["notes", "notes-indexer", "notes-mailer"])
+
+    assert started == [("notes", True), ("notes-indexer", True), ("notes-mailer", True)]
+    assert failure == "notes-indexer: supervisord refused startProcess: SPAWN_ERROR: notes-indexer"
+
+
+def test_a_restart_stops_at_a_supervisord_it_cannot_reach(tmp_path: Path) -> None:
+    failure = WorkspaceRuntime(repo_root=tmp_path).restart_programs(["notes", "notes-indexer"])
+
+    assert failure is not None
+    assert failure.startswith("notes: cannot reach supervisord at ")
+    assert "notes-indexer" not in failure

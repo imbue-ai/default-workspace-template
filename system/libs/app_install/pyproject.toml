@@ -22,6 +22,8 @@ dependencies = [
     "pydantic>=2.0",
     # Who an app is shared with, which an uninstall names because the grants outlive the app.
     "share-grants",
+    # Picking up an app's program files and restarting its programs, over supervisord's control socket.
+    "supervisord-client",
     # The conversion of an older app rewrites its manifest with its comments kept.
     "tomlkit>=0.12",
 ]
@@ -53,4 +55,12 @@ select = ["F", "I", "UP006", "UP007"]
 
 [tool.ruff.lint.isort]
 force-single-line = true
-known-first-party = ["app_install", "app_manifest", "app_registration", "github_sync", "host_backup", "share_grants"]
+known-first-party = [
+    "app_install",
+    "app_manifest",
+    "app_registration",
+    "github_sync",
+    "host_backup",
+    "share_grants",
+    "supervisord_client",
+]

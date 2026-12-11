@@ -50,6 +50,7 @@ from routines.primitives import Weekday
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
+from routines.runner import wake_request_id
 from routines.service import DEFAULT_RUN_LIMIT
 from routines.service import RoutinesService
 from routines.service import build_service
@@ -535,8 +536,8 @@ def remove_command(routine_id: str) -> None:
     help=f"How long to wait for the agent's turn; the routine's timeout, else {DEFAULT_WAKE_TIMEOUT}",
 )
 def wake_command(skill: str, routine_id: str | None, title: str | None, timeout: str | None) -> None:
-    """Wake the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a waiting agent are
-    recorded on the run and the agent's summary becomes the run's."""
+    """Start a new recurrence of the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a
+    waiting agent are recorded on the run and the agent's summary becomes the run's."""
     try:
         outcome = wake_routine_chat(_service(), skill, routine_id, title, timeout, os.environ)
     except RoutinesError as e:
@@ -553,7 +554,7 @@ def wake_routine_chat(
     timeout: str | None,
     environ: Mapping[str, str],
 ) -> WakeOutcome:
-    """Wake a routine's chat with /<skill> and wait for the agent's turn: what ``routines wake`` does, for a
+    """Start a new recurrence of a routine's chat with /<skill> and wait for the agent's turn: what ``routines wake`` does, for a
     command of a routine that decides for itself whether to wake one. The routine is the one named, else the
     one the run in ``environ`` belongs to, else the one named like the skill. Inside a run the wait stops short
     of the run's own deadline, and the run's result file is written from the outcome."""
@@ -571,7 +572,9 @@ def wake_routine_chat(
         wait = wait_within_run(
             service.states.read(run_routine_id).current_run, run_id, run_timeout, wait, service.clock.now()
         )
-    outcome = service.runner.wake(wanted_id, run_id, run_routine_id, defaults.title, skill, wait)
+    outcome = service.runner.wake(
+        wanted_id, wake_request_id(None), run_id, run_routine_id, defaults.title, skill, wait
+    )
     run_dir = environ.get(RUN_DIR_ENV, "")
     if run_dir:
         result = wake_run_result(outcome, wanted_id, environ.get(ROUTINE_ID_ENV, ""))

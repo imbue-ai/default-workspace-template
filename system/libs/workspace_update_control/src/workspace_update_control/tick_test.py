@@ -54,10 +54,10 @@ def test_the_tick_runs_one_minute_of_the_dispatcher_at_the_time_it_is_run(
 
     tick.main()
 
-    assert len(staged.chat_creates()) == 1
+    assert len(staged.recurrence_calls()) == 1
     schedule = staged.read_state("schedule.json")
     assert schedule is not None
-    assert schedule["marked_chat"] == _LEAD
+    assert schedule["marked_chat"] == "Updates"
     assert before <= schedule["marked_at"] <= time.time()
 
 
@@ -113,7 +113,7 @@ def test_the_tick_starts_no_update_a_schedule_armed_for_a_channel_the_workspace_
 
     tick.main()
 
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
     assert staged.read_state("schedule.json") is None
     assert staged.read_state("schedule-origin.json") is None
 

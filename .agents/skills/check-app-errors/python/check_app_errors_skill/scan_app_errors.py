@@ -81,11 +81,15 @@ def main(
     return run_scan(environ, log_dir, repo_root, args.rotated, args.service)
 
 
-if __name__ == "__main__":
-    # Logging is set up here, in the process, and never in main(): a test calling main() would leave the log sink on
-    # its own captured stderr, which every later log line in that test process then fails to write to. INFO keeps
-    # the routines library's debug lines out of the report.
+def run() -> int:
+    # The log sink is set here, in the process entry point, and never in main(): a test that calls main() would
+    # otherwise leave the sink on the stream pytest captures for that test alone and closes after it.
     from imbue.imbue_common.logging import setup_logging
 
+    # At the `routines` command's level, so the library's debug lines stay out of the report.
     setup_logging(level="INFO")
-    sys.exit(main(sys.argv[1:], os.environ, SUPERVISOR_LOG_DIR, _REPO_ROOT))
+    return main(sys.argv[1:], os.environ, SUPERVISOR_LOG_DIR, _REPO_ROOT)
+
+
+if __name__ == "__main__":
+    sys.exit(run())

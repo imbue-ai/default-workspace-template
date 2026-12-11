@@ -2,6 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from typing import Final
+from typing import Literal
 from typing import Self
 
 from pydantic import ConfigDict
@@ -16,6 +17,7 @@ from imbue.imbue_common.primitives import NonNegativeInt
 from routines.errors import DefinitionValidationError
 from routines.primitives import Duration
 from routines.primitives import DurationUnit
+from routines.primitives import RecurrenceRefusalReason
 from routines.primitives import RoutineHealth
 from routines.primitives import RoutineId
 from routines.primitives import RunId
@@ -387,6 +389,51 @@ class WakeOutcome(FrozenModel):
     summary: str = Field(description="One line about it")
     chat_id: str | None = Field(description="The chat it ran in; None when none could be made")
     warnings: tuple[RunWarning, ...] = Field(description="What was worth saying beside the outcome")
+
+
+class RecurrenceStarted(FrozenModel):
+    """``newRecurrence`` answered ``started``: the chat is on a new recurrence, whose agent has taken the opening
+    message."""
+
+    outcome: Literal["started"] = Field(default="started", description="Names the answer")
+    chat_id: str = Field(description="The chat's id")
+    agent_id: str = Field(description="The new recurrence's agent")
+    recurrence: int = Field(ge=1, description="The recurrence's number, from 1")
+    recurrence_id: str = Field(description="The recurrence's own id")
+    is_chat_created: bool = Field(description="Whether the call created the chat")
+    is_busy_replaced: bool = Field(description="Whether the call replaced a recurrence that was still going")
+    opening_event_id: str | None = Field(
+        description="The transcript event that opens the recurrence, which the transcript may come to hold only after "
+        "the answer; None when nothing in the transcript comes before the recurrence, always for a chat the call "
+        "created, and then the run's turn is read from the transcript's start"
+    )
+    name: str = Field(description="The agent's mngr name")
+    display_name: str = Field(description="The chat's title")
+
+
+def _word_in_upper_case(value: Any) -> Any:
+    """A word as the chat app spells it on the wire, ``not_adoptable``, read as the enum's upper case."""
+    return value.upper() if isinstance(value, str) else value
+
+
+class RecurrenceRefused(FrozenModel):
+    """``newRecurrence`` answered ``refused``: the chat is exactly as it was."""
+
+    outcome: Literal["refused"] = Field(default="refused", description="Names the answer")
+    reason: RecurrenceRefusalReason = Field(description="Why it refused")
+    detail: str = Field(description="A sentence for a log")
+
+    _read_reason_in_any_case = field_validator("reason", mode="before")(_word_in_upper_case)
+
+
+class RecurrenceFailed(FrozenModel):
+    """``newRecurrence`` answered ``failed``: the recurrence did not start."""
+
+    outcome: Literal["failed"] = Field(default="failed", description="Names the answer")
+    detail: str = Field(description="Why it did not start")
+
+
+RecurrenceAnswer = RecurrenceStarted | RecurrenceRefused | RecurrenceFailed
 
 
 class TickReport(FrozenModel):
