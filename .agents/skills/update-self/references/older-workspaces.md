@@ -224,9 +224,11 @@ that ships `workspace_memory.py`.
 
 mngr's destroy can leave a worker's copy of the workspace (its git worktree)
 in place, as it did on a Docker workspace whose container restarted after the
-worker was made. A launcher from minds-v0.11.5 or earlier does not notice, so
-the copy still has `mngr/update-self` checked out. Find it and see whether it
-holds unsaved work:
+worker was made. A launcher from minds-v0.11.5 or earlier does not notice,
+nor does a later one when a launcher from before minds-v0.6.2 made the worker
+(its `destroy` knows a launched worker by the `runtime_dir` label those never
+stamped), so the copy still has `mngr/update-self` checked out. Find it and
+see whether it holds unsaved work:
 
 ```bash
 LEFTOVER=$(git worktree list --porcelain | awk '/^worktree /{path=substr($0,10)} $0=="branch refs/heads/mngr/update-self"{print path}')
@@ -246,6 +248,7 @@ Then remove the copy:
 git worktree remove "$LEFTOVER"
 ```
 
-CLEANUP: remove this section and its pointer in `launching-the-worker.md` at
-a floor of the first release after minds-v0.11.5, whose launcher's `destroy`
-removes a copy mngr's destroy left.
+CLEANUP: remove this section and its pointer in `launching-the-worker.md`
+once the floor is past minds-v0.11.5, whose launcher's `destroy` removes a
+copy mngr's destroy left, and no workspace's last update-self worker can
+still be one a launcher from before minds-v0.6.2 made.
