@@ -104,7 +104,8 @@ from imbue.chat.config import Config
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_run_tree import FirstRunTreeStep
-from imbue.chat.first_run_tree import write_first_run_tree_step
+from imbue.chat.first_run_tree import START_FEATURES_LABEL
+from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
 from imbue.chat.harnesses.codex.ledger import ShoulderTapResult
@@ -5056,23 +5057,23 @@ def test_a_settings_change_through_either_route_is_pushed_to_every_page(app: Fla
 
 
 _ALL_NEW_CHAT_SUGGESTIONS = [
+    {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_coach", "is_recommended": False},
     {
-        "suggestion_id": "new_chat",
-        "label": "Work in parallel by starting a new chat",
-        "action": "new_chat_coach",
+        "suggestion_id": "connect_data",
+        "label": "Connect your data",
+        "action": "connect_data_request",
         "is_recommended": False,
     },
     {
         "suggestion_id": "phone_access",
-        "label": "Access Studio from your phone",
+        "label": "Access Studio on mobile",
         "action": "phone_access",
         "is_recommended": False,
     },
-    {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_coach", "is_recommended": False},
     {
-        "suggestion_id": "connect_data",
-        "label": "Connect some data",
-        "action": "connect_data_request",
+        "suggestion_id": "new_chat",
+        "label": "Work in parallel",
+        "action": "new_chat_coach",
         "is_recommended": False,
     },
 ]
@@ -5091,27 +5092,26 @@ def _offered_new_chat_ids(client: FlaskClient, chat_id: str | None = None) -> li
     return [suggestion["suggestion_id"] for suggestion in response.get_json()["suggestions"]]
 
 
-def test_the_new_chat_route_offers_nothing_until_the_tour_has_finished_and_then_everything_not_yet_done(
+def test_the_new_chat_route_offers_everything_not_yet_done_but_the_tour_whether_or_not_the_tour_ran(
     client: FlaskClient,
 ) -> None:
-    """A workspace whose owner has done none of it is offered all four, in their fixed order, once the tour is
-    out of the way."""
+    """A workspace with no first conversation under way whose owner has done none of it is offered every item but
+    the tour, in their fixed order: the tour is the checklist's and the launcher's to offer, and whether it ran
+    holds nothing back there."""
     before_the_tour = _get_new_chat_suggestions(client)
 
     mark(Marker.TOUR_FINISHED)
     after_the_tour = _get_new_chat_suggestions(client)
 
     assert before_the_tour.status_code == 200
-    assert before_the_tour.get_json() == {"suggestions": []}
+    assert before_the_tour.get_json() == {"suggestions": _ALL_NEW_CHAT_SUGGESTIONS}
     assert after_the_tour.status_code == 200
     assert after_the_tour.get_json() == {"suggestions": _ALL_NEW_CHAT_SUGGESTIONS}
 
 
 def test_the_new_chat_route_drops_each_suggestion_as_its_marker_is_set(client: FlaskClient) -> None:
-    mark(Marker.TOUR_FINISHED)
-
     mark(Marker.PHONE_LAYOUT_USED)
-    assert _offered_new_chat_ids(client) == ["new_chat", "build_app", "connect_data"]
+    assert _offered_new_chat_ids(client) == ["build_app", "connect_data", "new_chat"]
     mark(Marker.SECOND_CHAT_STARTED)
     assert _offered_new_chat_ids(client) == ["build_app", "connect_data"]
     mark(Marker.PERMISSION_REQUEST_FILED)
@@ -5130,20 +5130,17 @@ def test_the_new_chat_route_stops_suggesting_an_app_once_the_user_has_built_one(
     write_workspace_with_a_user_built_app(workspace)
     monkeypatch.chdir(workspace)
     registry = Path(os.environ["MINDS_APPS_FILE"])
-    mark(Marker.TOUR_FINISHED)
 
     write_plain_app_registry(registry, "chat")
     with_the_templates_apps = _offered_new_chat_ids(client)
     write_plain_app_registry(registry, "chat", "todo-list")
     with_a_built_app = _offered_new_chat_ids(client)
 
-    assert with_the_templates_apps == ["new_chat", "phone_access", "build_app", "connect_data"]
-    assert with_a_built_app == ["new_chat", "phone_access", "connect_data"]
+    assert with_the_templates_apps == ["build_app", "connect_data", "phone_access", "new_chat"]
+    assert with_a_built_app == ["connect_data", "phone_access", "new_chat"]
 
 
 def test_the_new_chat_route_offers_a_visitor_nothing(client: FlaskClient) -> None:
-    mark(Marker.TOUR_FINISHED)
-
     visitors = _get_new_chat_suggestions(client, headers=_identity_header(_VISITOR))
     owners = _get_new_chat_suggestions(client, headers=_identity_header(RequestIdentity(owner=True)))
 
@@ -5153,8 +5150,6 @@ def test_the_new_chat_route_offers_a_visitor_nothing(client: FlaskClient) -> Non
 
 
 def test_new_chat_suggestions_are_switched_off_by_their_own_switch_alone(client: FlaskClient) -> None:
-    mark(Marker.TOUR_FINISHED)
-
     client.put("/api/settings/suggestions", json={"is_new_chat_suggestions_enabled": False})
     assert _offered_new_chat_ids(client) == []
 
@@ -5166,34 +5161,43 @@ def test_new_chat_suggestions_are_switched_off_by_their_own_switch_alone(client:
     assert len(_offered_new_chat_ids(client)) == 4
 
 
-def test_the_new_chat_route_offers_nothing_in_the_first_run_chat_while_its_tree_is_in_progress(
+def test_the_new_chat_route_offers_nothing_in_any_chat_while_the_first_conversation_follows_its_tree_before_any_tour(
     app: Flask, client: FlaskClient
 ) -> None:
-    """The first conversation's own suggestions are the tree's; every other chat, and a chat the app does not
-    know yet, is offered the new-chat suggestions meanwhile."""
+    """While the workspace's first conversation follows its tree and no tour has finished, the scripted start is the
+    onboarding under way: no chat, a chat the app does not know yet included, is offered things to try. Once the
+    tree is done, every chat is, the first-run chat too."""
     manager = state_of(app).agent_manager
-    mark(Marker.TOUR_FINISHED)
     first_run_chat_id = _first_run_chat_id(manager)
     assert manager.get_first_run_tree_step(ChatId(first_run_chat_id)) is FirstRunTreeStep.START
 
-    assert _offered_new_chat_ids(client, first_run_chat_id) == []
-    assert len(_offered_new_chat_ids(client, f"agent-{uuid4().hex}")) == 4
-    assert len(_offered_new_chat_ids(client, "")) == 4
-    assert len(_offered_new_chat_ids(client)) == 4
-    # An id that is no chat's shape names no chat, so no tree holds anything back.
-    assert len(_offered_new_chat_ids(client, "../../etc")) == 4
+    for chat_ref in (first_run_chat_id, f"agent-{uuid4().hex}", "", "../../etc", None):
+        assert _offered_new_chat_ids(client, chat_ref) == []
 
-    write_first_run_tree_step(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.IDEAS)
-    assert _offered_new_chat_ids(client, first_run_chat_id) == []
+    write_first_run_tree(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.IDEAS, is_tour_asked=False)
+    assert _offered_new_chat_ids(client, f"agent-{uuid4().hex}") == []
 
-    write_first_run_tree_step(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.DONE)
-    assert len(_offered_new_chat_ids(client, first_run_chat_id)) == 4
+    write_first_run_tree(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.DONE, is_tour_asked=False)
+    for chat_ref in (first_run_chat_id, f"agent-{uuid4().hex}", "", "../../etc", None):
+        assert len(_offered_new_chat_ids(client, chat_ref)) == 4
+
+
+def test_the_new_chat_route_offers_every_chat_but_the_first_run_chat_once_the_tour_has_finished_mid_tree(
+    app: Flask, client: FlaskClient
+) -> None:
+    """An owner whose tour has finished is offered things to try in their other chats although the first-run chat
+    was never answered; that chat's own strip stays the tree's."""
+    first_run_chat_id = _first_run_chat_id(state_of(app).agent_manager)
+    mark(Marker.TOUR_FINISHED)
+
+    assert _offered_new_chat_ids(client, first_run_chat_id) == []
+    for chat_ref in (f"agent-{uuid4().hex}", "", "../../etc", None):
+        assert len(_offered_new_chat_ids(client, chat_ref)) == 4
 
 
 def test_the_new_chat_route_offers_nothing_when_the_markers_cannot_be_read(
     client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    mark(Marker.TOUR_FINISHED)
     block_onboarding_markers(tmp_path, monkeypatch)
 
     offered = _get_new_chat_suggestions(client)
@@ -5518,7 +5522,7 @@ def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
     _track_claude_agent(app, chat_id, "only", tmp_path / "claude_config")
     manager: AgentManager = state_of(app).agent_manager
     mark_first_run_seed(manager.chat_files_root / chat_id)
-    write_first_run_tree_step(manager.chat_files_root / chat_id, FirstRunTreeStep.START)
+    write_first_run_tree(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
 
     sent = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
     step_after_the_send = manager.get_first_run_tree_step(chat_id)
@@ -6517,10 +6521,11 @@ def test_websocket_replays_the_provisional_chats_before_the_agent_list(
 
 
 @pytest.mark.timeout(15)
-def test_the_chat_list_a_page_connects_to_says_whether_a_first_conversation_is_still_following_its_tree(
+def test_the_chat_list_a_page_connects_to_says_where_the_first_conversation_stands_and_whether_it_asked_for_the_tour(
     app: Flask, client: FlaskClient
 ) -> None:
-    """The chat root tells the shell from this, so a page that connects mid-tree learns it without a push."""
+    """The chat root tells the shell from this, so a page that connects mid-tree, or after the tree ended asking
+    for the tour, learns it without a push."""
     chat_id = _first_run_chat_id(state_of(app).agent_manager)
 
     def replayed_chat_list() -> dict[str, Any]:
@@ -6534,11 +6539,14 @@ def test_the_chat_list_a_page_connects_to_says_whether_a_first_conversation_is_s
                 close_ws(ws)
         return message
 
-    replayed_at_the_start = replayed_chat_list()
-    write_first_run_tree_step(state_of(app).agent_manager.chat_files_root / chat_id, FirstRunTreeStep.DONE)
+    def pending_and_tour_asked(chat_list: dict[str, Any]) -> tuple[bool, bool]:
+        return chat_list["is_first_conversation_pending"], chat_list["is_tour_asked_by_first_conversation"]
 
-    assert replayed_at_the_start["is_first_conversation_pending"] is True
-    assert replayed_chat_list()["is_first_conversation_pending"] is False
+    replayed_at_the_start = replayed_chat_list()
+    state_of(app).agent_manager.advance_first_run_tree(ChatId(chat_id), START_FEATURES_LABEL)
+
+    assert pending_and_tour_asked(replayed_at_the_start) == (True, False)
+    assert pending_and_tour_asked(replayed_chat_list()) == (False, True)
 
 
 @pytest.mark.timeout(15)

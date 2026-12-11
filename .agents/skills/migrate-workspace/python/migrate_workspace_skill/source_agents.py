@@ -29,6 +29,9 @@ EXCLUDED_AGENT_NAME = "system-services"
 # agent is bound to the same account here.
 ACCOUNT_LABEL = "account"
 
+# The label launch-custom-agent stamps on a custom coding agent: the folder it works on.
+CUSTOM_SOURCE_LABEL = "custom_source"
+
 # The labels a recreated agent does not copy from its source: the ones recreation
 # sets itself (the title the chat app shows it under, the account it is bound to,
 # and the template repository mngr derives from the checkout's git remote),
@@ -68,7 +71,7 @@ CHAT_CREATE_LABELS = frozenset(
         "project",
         "autocompact",
         "app_chat",
-        "custom_source",
+        CUSTOM_SOURCE_LABEL,
     }
 )
 

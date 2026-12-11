@@ -71,15 +71,16 @@ existing app, use the `update-app` skill.
 
 ## Step 1: Decide what blocks
 
-Before you ask the user anything, read
+Before you start your first progress step, read
 `.agents/shared/references/stopping-for-the-user.md`: it names the only
-reasons to stop before they have seen the sketch. Most apps have none. Default
-everything else to the simplest conventional choice and to a **single user**,
-and let it surface at the sketch or as a later follow-up, where the user
-reacts to something concrete.
+reasons to stop before the user has seen the sketch, and when to say your
+assumptions. Most apps have none. Default everything else to the simplest
+conventional choice and to a **single user**, and let it surface at the sketch
+or as a later follow-up, where the user reacts to something concrete.
 
 Ask a blocking question and end the turn. With none, say your assumptions in
-one line and go on to step 2 in the same turn.
+one line, before that first step starts, and go on to step 2 in the same turn.
+When `fetch-process-show` sent you here, it has said them already.
 
 Record the defaults you chose: they are the architecture you build once, after
 the sketch.
@@ -212,7 +213,7 @@ hardened one.
   document.
 - `.agents/shared/references/apps/code.md` has the other rules: state under
   `DATA_DIR`, the content-security policy, a "view raw" control on derived
-  data, using another app, calling Claude.
+  data, using another app, running a skill, calling Claude.
 - `.agents/shared/references/apps/manifest.md` says when an app that works
   between requests needs `stop_when_no_windows = false`, what goes in the
   app's directory, what is recorded as a reference, and how it runs.

@@ -113,6 +113,7 @@ from imbue.chat.compaction_status import read_compaction_request
 from imbue.chat.compaction_status import write_compaction_request
 from imbue.chat.create_defaults import create_defaults_path
 from imbue.chat.first_run_tree import FIRST_RUN_TREE_FILENAME
+from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
@@ -1277,7 +1278,7 @@ def test_a_first_run_chat_seeded_before_the_tree_was_recorded_is_at_the_start_un
         chat_id = ChatId(seeded.chat_id)
         (_seed_files_root(tmp_path) / chat_id / FIRST_RUN_TREE_FILENAME).unlink()
         step_before_any_agent = manager.get_first_run_tree_step(chat_id)
-        is_pending_before_any_agent = manager.is_first_conversation_pending()
+        is_pending_before_any_agent = manager.get_first_conversation_state().is_pending
 
         manager.finish_first_run_provider_step()
         wait_until_true(
@@ -1287,7 +1288,7 @@ def test_a_first_run_chat_seeded_before_the_tree_was_recorded_is_at_the_start_un
         assert step_before_any_agent is FirstRunTreeStep.START
         assert is_pending_before_any_agent is True
         assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
-        assert manager.is_first_conversation_pending() is False
+        assert manager.get_first_conversation_state().is_pending is False
     finally:
         manager.stop()
 
@@ -1310,11 +1311,11 @@ def test_no_first_conversation_is_pending_in_a_workspace_with_no_first_run_chat(
     manager, _store = _seed_manager(broadcaster, tmp_path)
     q = broadcaster.register()
     try:
-        is_pending_with_no_chat = manager.is_first_conversation_pending()
+        is_pending_with_no_chat = manager.get_first_conversation_state().is_pending
         manager.seed_chat("Getting started", _seed_turns())
 
         assert is_pending_with_no_chat is False
-        assert manager.is_first_conversation_pending() is False
+        assert manager.get_first_conversation_state().is_pending is False
         assert [listing["is_first_conversation_pending"] for listing in _queued_chat_listings(q)] == [False]
     finally:
         manager.stop()
@@ -1331,15 +1332,17 @@ def test_a_first_conversation_is_pending_until_its_tree_is_done_and_the_chat_lis
         chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
         pushed_with_the_seed = [listing["is_first_conversation_pending"] for listing in _queued_chat_listings(q)]
         pending_by_step: dict[FirstRunTreeStep | None, bool] = {
-            manager.get_first_run_tree_step(chat_id): manager.is_first_conversation_pending()
+            manager.get_first_run_tree_step(chat_id): manager.get_first_conversation_state().is_pending
         }
 
         for message in (START_IDEAS_LABEL, "Sales, Money, ", "Show me some ideas"):
             manager.advance_first_run_tree(chat_id, message)
-            pending_by_step[manager.get_first_run_tree_step(chat_id)] = manager.is_first_conversation_pending()
+            pending_by_step[manager.get_first_run_tree_step(chat_id)] = (
+                manager.get_first_conversation_state().is_pending
+            )
         pushed_while_in_progress = _queued_chat_listings(q)
         manager.advance_first_run_tree(chat_id, "Something else")
-        pending_by_step[manager.get_first_run_tree_step(chat_id)] = manager.is_first_conversation_pending()
+        pending_by_step[manager.get_first_run_tree_step(chat_id)] = manager.get_first_conversation_state().is_pending
 
         assert pushed_with_the_seed == [True]
         assert pending_by_step == {
@@ -1355,38 +1358,99 @@ def test_a_first_conversation_is_pending_until_its_tree_is_done_and_the_chat_lis
         manager.stop()
 
 
-def test_a_first_run_chat_deleted_while_its_tree_is_in_progress_leaves_no_first_conversation_pending(
+@pytest.mark.parametrize(
+    ("first_pick", "is_tour_asked"),
+    [(START_FEATURES_LABEL, True), (f"  {START_FEATURES_LABEL}\n", True), (START_DESCRIBE_LABEL, False)],
+)
+def test_the_first_conversation_says_it_asked_for_the_tour_only_when_it_ended_on_see_what_studio_can_do(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, is_tour_asked: bool
+) -> None:
+    """Both picks end the tree at once; the push that says so also says whether the pick asked to see what Studio
+    can do, and the tree file keeps it for every later push."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    q = broadcaster.register()
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        asked_with_the_seed = [listing["is_tour_asked_by_first_conversation"] for listing in _queued_chat_listings(q)]
+
+        manager.advance_first_run_tree(chat_id, first_pick)
+        pushed = _queued_chat_listings(q)
+
+        assert asked_with_the_seed == [False]
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
+        assert [
+            (listing["is_first_conversation_pending"], listing["is_tour_asked_by_first_conversation"])
+            for listing in pushed
+        ] == [(False, is_tour_asked)]
+        assert manager.get_first_conversation_state().is_tour_asked is is_tour_asked
+    finally:
+        manager.stop()
+
+
+def test_a_pick_that_is_not_the_first_never_asks_for_the_tour(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """Only the welcome's own pick counts: the same words said at the list of ideas end the tree without the tour."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        for message in (START_IDEAS_LABEL, "Sales", "Slack", START_FEATURES_LABEL):
+            manager.advance_first_run_tree(chat_id, message)
+
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
+        assert manager.get_first_conversation_state().is_tour_asked is False
+    finally:
+        manager.stop()
+
+
+_NO_FIRST_CONVERSATION = FirstConversationState(is_pending=False, is_tour_asked=False)
+
+_FIRST_CONVERSATION_STATE_BY_FIRST_PICK = [
+    (START_IDEAS_LABEL, FirstConversationState(is_pending=True, is_tour_asked=False)),
+    (START_FEATURES_LABEL, FirstConversationState(is_pending=False, is_tour_asked=True)),
+]
+
+
+@pytest.mark.parametrize(("first_pick", "state_while_listed"), _FIRST_CONVERSATION_STATE_BY_FIRST_PICK)
+def test_a_deleted_first_run_chat_says_nothing_of_the_first_conversation(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, state_while_listed: FirstConversationState
 ) -> None:
     manager, _store = _seed_manager(broadcaster, tmp_path)
     q = broadcaster.register()
     try:
         seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
-        manager.advance_first_run_tree(ChatId(seeded.chat_id), START_IDEAS_LABEL)
-        is_pending_before_the_delete = manager.is_first_conversation_pending()
+        manager.advance_first_run_tree(ChatId(seeded.chat_id), first_pick)
+        state_before_the_delete = manager.get_first_conversation_state()
         _queued_chat_listings(q)
 
         assert manager.discard_provisional_chat(seeded.chat_id) is True
 
-        assert is_pending_before_the_delete is True
-        assert manager.is_first_conversation_pending() is False
-        assert [listing["is_first_conversation_pending"] for listing in _queued_chat_listings(q)] == [False]
+        assert state_before_the_delete == state_while_listed
+        assert manager.get_first_conversation_state() == _NO_FIRST_CONVERSATION
+        assert [
+            (listing["is_first_conversation_pending"], listing["is_tour_asked_by_first_conversation"])
+            for listing in _queued_chat_listings(q)
+        ] == [(False, False)]
     finally:
         manager.stop()
 
 
-def test_a_first_run_chat_that_is_not_listed_leaves_no_first_conversation_pending(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path
+@pytest.mark.parametrize(("first_pick", "state_while_listed"), _FIRST_CONVERSATION_STATE_BY_FIRST_PICK)
+def test_a_first_run_chat_that_is_not_listed_says_nothing_of_the_first_conversation(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, state_while_listed: FirstConversationState
 ) -> None:
-    """A record can outlive its chat (its agents destroyed outside this app); the tour is not held on one."""
+    """A record can outlive its chat (its agents destroyed outside this app); the shell is told nothing of one."""
     manager, _store = _seed_manager(broadcaster, tmp_path)
     try:
         seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        manager.advance_first_run_tree(ChatId(seeded.chat_id), first_pick)
+        state_before_the_chat_went = manager.get_first_conversation_state()
         with manager._lock:
             del manager._provisional_chats[ChatId(seeded.chat_id)]
 
-        assert manager.get_first_run_tree_step(ChatId(seeded.chat_id)) is FirstRunTreeStep.START
-        assert manager.is_first_conversation_pending() is False
+        assert state_before_the_chat_went == state_while_listed
+        assert manager.get_first_run_tree_step(ChatId(seeded.chat_id)) is not None
+        assert manager.get_first_conversation_state() == _NO_FIRST_CONVERSATION
     finally:
         manager.stop()
 
