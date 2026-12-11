@@ -1019,7 +1019,7 @@ class Collector:
 
         A json member rather than headed sections in a text blob, so a reader (or a
         tool) gets fields instead of something to re-parse. Values that are
-        inherently command output -- df, meminfo, supervisorctl -- stay as their own
+        inherently text -- df, meminfo, supervisord's status -- stay as their own
         string fields rather than being given an invented schema; what matters is
         that they are separately addressable instead of concatenated together.
         """
