@@ -22,14 +22,18 @@ from app_error_scan.data_types import (
 )
 from app_error_scan.errors import SurveyPartError
 
+# A line's leading timestamp, written for ``grep -E`` as well as Python (no ``\d``).
+_TIMESTAMP: Final[str] = (
+    r"\[?([0-9]{4}-[0-9]{2}-[0-9]{2})[T ]([0-9]{2}:[0-9]{2}:[0-9]{2})([.,][0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})?\]?"
+)
 # Hard errors: the capitalized and upper-case words anywhere, and the lower-case ones only where they name a
-# level or lead a message ("error: ...", "[error]", "level=error"), so "error=None", '"error": null' and
-# "no error" do not match. A soft failure, matched in any case, is a step that reports failing in prose,
-# exits 0 and carries on (a pipeline keeping its last good copy looks exactly like "nothing changed"). The
-# error pattern must stay valid for ``grep -E`` and the soft one for ``grep -iE``.
+# level or lead a message, after any leading timestamp ("error: ...", "[error]", "level=error"), so
+# "error=None", '"error": null' and "no error" do not match. A soft failure, matched in any case, is a step
+# that reports failing in prose, exits 0 and carries on (a pipeline keeping its last good copy looks exactly
+# like "nothing changed"). The error pattern must stay valid for ``grep -E`` and the soft one for ``grep -iE``.
 ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"Traceback|Exception|ERROR|Error|CRITICAL|FATAL|Fatal"
-    r"|\b(error|fatal|critical):|^\s*\[?(error|fatal|critical)\b|\[(error|fatal|critical)\]"
+    rf"|\b(error|fatal|critical):|^({_TIMESTAMP})?\s*\[?(error|fatal|critical)\b|\[(error|fatal|critical)\]"
     r'|level"?[=:] ?"?(error|fatal|critical)\b'
 )
 SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
@@ -38,9 +42,7 @@ SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
     re.IGNORECASE,
 )
 # Lines that differ only in the time they were written are one group.
-_LEADING_TIMESTAMP: Final[re.Pattern[str]] = re.compile(
-    r"^\[?(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})([.,]\d+)?(Z|[+-]\d{2}:?\d{2})?\]?\s*"
-)
+_LEADING_TIMESTAMP: Final[re.Pattern[str]] = re.compile(rf"^{_TIMESTAMP}\s*")
 _ROTATED_SUFFIX: Final[re.Pattern[str]] = re.compile(r"\.log\.\d+$")
 # Python's traceback header; the exception that ends the traceback names what went wrong.
 TRACEBACK_HEADER: Final[str] = "Traceback (most recent call last)"

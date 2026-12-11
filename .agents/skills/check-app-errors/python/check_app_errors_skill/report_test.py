@@ -105,8 +105,14 @@ def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matchin
     log_dir: Path,
 ) -> None:
     # Every form of the error word the scan counts, and lines merely naming it, which neither command lists.
+    forms = (
+        "ERROR: job {index} aborted",
+        "error: job {index} aborted",
+        "Error: job {index} aborted",
+        "2026-12-05T10:00:00.000Z\terror\tjob {index} aborted",
+    )
     errors = [
-        f"{('ERROR', 'error', 'Error')[index % 3]}: job {index} aborted"
+        forms[index % len(forms)].format(index=index)
         for index in range(MAX_GROUPS_PER_KIND + 2)
     ]
     write_log(

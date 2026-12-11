@@ -76,6 +76,8 @@ def test_a_homemade_scripts_lowercase_error_levels_are_hard_errors_but_fields_an
             "fatal: not a git repository",
             "2026-12-05 10:00:00 [error] upload rejected",
             'ts=2026-12-05T10:00:00Z level=error msg="quota exceeded"',
+            "2026-12-05 10:00:00 error could not reach the mail server",
+            "2026-12-05T10:00:00.000Z\terror\tupload rejected",
             "run finished: errors=0 error_rate=0.0 on_error=retry",
             "Response(status=200, error=None)",
             '{"ok": true, "error": null}',
@@ -91,12 +93,14 @@ def test_a_homemade_scripts_lowercase_error_levels_are_hard_errors_but_fields_an
     (receipts,) = survey_live_logs(log_dir).errors
 
     assert [(group.kind, group.first_line_number) for group in receipts.groups] == [
+        (LineKind.ERROR, 6),
+        (LineKind.ERROR, 5),
         (LineKind.ERROR, 4),
         (LineKind.ERROR, 3),
         (LineKind.ERROR, 2),
         (LineKind.ERROR, 1),
-        (LineKind.SOFT, 11),
-        (LineKind.SOFT, 10),
+        (LineKind.SOFT, 13),
+        (LineKind.SOFT, 12),
     ]
 
 
