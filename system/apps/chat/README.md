@@ -2132,9 +2132,9 @@ the microphone and create the voice detector for it (`models/dictationRoot.ts`,
 that received it, each detector loads a WebAssembly runtime whose memory iOS
 frees late, and the root's frame outlives the chat pages it frames, so
 switching chats asks for the microphone once and loads the runtime once. The
-root releases a page's detectors when that page's frame goes. For a side-by-side evaluation, a browser's
-`localStorage` may name another registered engine under
-`workspace-voice:engine`.
+root releases a page's detectors when that page's frame goes. For a
+side-by-side evaluation, a browser's `localStorage` may name another registered
+engine under `workspace-voice:engine`.
 
 Speech recognition mishears, so a message sent from a draft that dictation wrote
 into tells the model so: it ends with a dictation note, a short paragraph in a
