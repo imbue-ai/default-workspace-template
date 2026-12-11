@@ -572,7 +572,8 @@ def test_amend_reaches_the_worker_and_is_recorded_for_the_harden_pass(
     recorded = json.loads(
         (repo / app_build.changed_requirements_path(_APP)).read_text()
     )
-    assert recorded[0]["recorded_at"]
+    assert recorded["app"] == _APP
+    assert recorded["changes"][0]["at"]
 
 
 def test_amend_only_records_when_no_worker_is_building_the_app(repo: Path) -> None:

@@ -377,7 +377,7 @@ def changed_requirements_path(app_name: str) -> Path:
 
 def _read_changed_requirement_entries(path: Path) -> list[dict[str, str]]:
     try:
-        return list(json.loads(path.read_text()))
+        return list(json.loads(path.read_text())["changes"])
     except FileNotFoundError:
         return []
 
@@ -392,12 +392,12 @@ def read_changed_requirements(app_name: str, repo_root: Path) -> list[str]:
 
 def _record_changed_requirement(app_name: str, repo_root: Path, change: str) -> None:
     path = repo_root / changed_requirements_path(app_name)
-    recorded_at = datetime.datetime.now(datetime.timezone.utc).isoformat(
-        timespec="seconds"
-    )
-    entries = _read_changed_requirement_entries(path)
-    entries.append({"recorded_at": recorded_at, "change": change})
-    write_whole(path, json.dumps(entries, indent=2))
+    made_at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    entries = [
+        *_read_changed_requirement_entries(path),
+        {"at": made_at, "change": change},
+    ]
+    write_whole(path, json.dumps({"app": app_name, "changes": entries}, indent=2))
 
 
 def _refuse(message: str) -> int:
