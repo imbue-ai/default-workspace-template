@@ -1,7 +1,7 @@
 [project]
 name = "onboarding-checklist"
 version = "0.1.0"
-description = "The Onboarding checklist app: the four onboarding items with a check mark on the done ones, each showing its pointer when clicked"
+description = "The Onboarding checklist app: the five onboarding items with a check mark on the done ones; a click starts the tour or shows the item's pointer"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -10,7 +10,7 @@ dependencies = [
     "flask>=3.0",
     "imbue-common",
     "loguru>=0.7",
-    # The four items, their words, and what tells that one is done.
+    # The items, their words, and what tells that one is done.
     "onboarding-activity",
     "pydantic>=2.0",
     "werkzeug>=3.0",

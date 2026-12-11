@@ -229,9 +229,9 @@ On `type: status`:
   rather than lost with the report. If its `Phone:` or `Sharing:` line names
   something the worker could not fix, that goes in a regular ticket the same
   way.
-  A `Decisions made:` line lists choices the worker made in place of asking:
-  when you tell the user the work is done, name each with the alternative on
-  offer.
+  A `Decisions made:` line lists the choices the worker made that the user
+  could see or would want reversed: when you tell the user the work is done,
+  name each with the alternative on offer.
   Then, after the checks in "Before a merge", merge the worker's branch:
   ```bash
   git merge --no-ff <WORKER_BRANCH>

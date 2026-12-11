@@ -98,7 +98,7 @@ On a stock machine "Chat" raises the pinned chat window, "Screen" and "Browser" 
 
 ### 3.4 The first-visit window
 
-**Removed in the new onboarding (October 2026):** a new workspace now opens on the welcome chat alone, drawn at most of the backdrop, and the desktop's show-around tour (the new-onboarding spec) introduces the apps once the chat is snapped aside. The opener, its ledger, and the placement below are gone from the app; the rest of this section records the design as it was.
+**Removed in the new onboarding (October 2026):** a new workspace now opens on the welcome chat alone, drawn at most of the backdrop, and the first time its agent goes to work the desktop puts the onboarding checklist up in the backdrop's bottom-left corner; the desktop's show-around tour (the new-onboarding spec) introduces the apps when it is run from the checklist or the launcher, or by itself in the checklist's place when the first conversation asked to see what Studio can do (contracts section 4.5a). The opener, its ledger, and the placement below are gone from the app; the rest of this section records the design as it was.
 
 Getting Started opened its own window once per workspace, the way the chat app surfaces the welcome chat (`imbue/chat/auto_open.py`): from the app, through the loopback op route, for the first client that connects.
 The shell learns nothing new; no manifest field, no shell state, and no placement rule are added for this.
@@ -171,7 +171,7 @@ When the machine has no free-text row the shell tells the user through its notif
 - While the menu is open and has an enabled row, exactly one row is highlighted.
 - Enter never starts a chat while a launch-path or window row is highlighted; it never does nothing while a free-text row is enabled.
 - A free-text row never opens a second window of an app that has a pinned window on the active desktop.
-- The shell package and its frontend name no app: the show-around tour's chat card snaps aside the pinned window whose pin declares the avatar style (`reducers/desktopState.ts` `avatarPinnedWindow`), and the free-text rows and the pinned-first rule are read from manifests and windows.
+- The shell package and its frontend name no app: a coach card at the avatar brings forward the pinned window whose pin declares the avatar style (`reducers/desktopState.ts` `avatarPinnedWindow`), and the free-text rows and the pinned-first rule are read from manifests and windows.
 - Getting Started opened its first-visit window at most once per workspace, and only onto the first desktop (removed in the new onboarding, section 3.4: it opens no window of its own now).
 - The shell serves nothing about templates or intents.
 

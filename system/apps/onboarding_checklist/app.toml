@@ -1,9 +1,9 @@
-# The Onboarding checklist app: the four things worth trying in a new workspace, on one page, the done ones
-# checked. A click on an entry shows where that thing is, whether or not it is done. It declares no launch path,
-# so the desktop offers the synthesized ``open`` at its root. It stores nothing.
+# The Onboarding checklist app: the things worth trying in a new workspace, on one page, the done ones checked and
+# crossed off. A click on an entry shows where that thing is, or starts the tour, whether or not it is done. It
+# declares no launch path, so the desktop offers the synthesized ``open`` at its root. It stores nothing.
 name = "onboarding-checklist"
 display_name = "Onboarding checklist"
-description = "The four things worth trying in a new workspace, the done ones checked; a click on one shows where it is."
+description = "The five things worth trying in a new workspace, the done ones checked and crossed off; a click on one shows where it is, or starts the tour."
 api_schema_path = "/api/schema"
 icon = "icon.svg"
 critical = false
@@ -14,7 +14,7 @@ stop_when_no_windows = true
 priority = "onboarding-checklist"
 # Right after Getting Started (15), before Files (20).
 launcher_rank = 16
-# Reached from the launcher, and opened by the desktop's tour as it ends: no desktop is given a shortcut of it.
+# Reached from the launcher, and opened by the desktop itself: no desktop is given a shortcut of it.
 seeds_shortcuts = false
 # Part of the workspace itself rather than an app built on it, so the Share tab tucks it under its System group.
 system = true
@@ -24,16 +24,23 @@ system = true
 launch = "open"
 mode = "focus"
 
-# A small panel beside the work rather than a window to work in: the compact title bar, and never maximized, snapped,
-# or made fullscreen.
+# A small panel beside the work rather than a window to work in: the compact title bar, never maximized, snapped,
+# or made fullscreen, as tall as its list (``open_height`` until its page says how tall that is), and first shown
+# in the desktop's bottom-left corner, however it is opened.
 [window]
 title_bar = "compact"
 can_maximize = false
+fits_content_height = true
+opens_at = "bottom_left"
+open_width = 260
+open_height = 220
 
-# The desktop's tour opens the checklist as it ends, by this message's type rather than by the app's name.
+# The desktop opens the checklist as the agent first works and as the tour ends, by this message's type rather than
+# by the app's name. A checklist already open is reloaded as it is raised, so it shows the tour's item done at once.
 [[message_handlers]]
 type = "onboarding:show-checklist"
 show = "/"
+reload_when_raised = true
 
 # Built only from the shared components and the design tokens, so every theme styles it with no work of its own
 # (docs/system/blueprint/workspace-themes/, section 7).

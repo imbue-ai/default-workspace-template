@@ -417,12 +417,8 @@ def _read_workspace_routines(
     environ: Mapping[str, str], repo_root: Path
 ) -> RoutineSurvey:
     # The routines library loads pydantic and loguru, which an entry point imports only where they are used.
-    from imbue.imbue_common.logging import setup_logging
-
     from check_app_errors_skill import routine_health
 
-    # At the `routines` command's level, so the library's debug lines stay out of the report.
-    setup_logging(level="INFO")
     return routine_health.survey_routines(
         routine_health.workspace_routines_service(environ, repo_root)
     )
@@ -456,5 +452,15 @@ def main(
     return exit_code_of(survey)
 
 
+def run() -> int:
+    # The log sink is set here, in the process entry point, and never in main(): a test that calls main() would
+    # otherwise leave the sink on the stream pytest captures for that test alone and closes after it.
+    from imbue.imbue_common.logging import setup_logging
+
+    # At the `routines` command's level, so the library's debug lines stay out of the report.
+    setup_logging(level="INFO")
+    return main(sys.argv[1:], os.environ, SUPERVISOR_LOG_DIR, _REPO_ROOT)
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:], os.environ, SUPERVISOR_LOG_DIR, _REPO_ROOT))
+    sys.exit(run())
