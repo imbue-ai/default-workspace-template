@@ -1,7 +1,6 @@
 /**
  * What a chat page tells the shell of the chat it shows: whether a reply is under way in it
- * (``shell.ts``'s ``reportAgentWorking``, which passes on only a change). The shell's show-around tour begins when
- * an agent goes to work, and a chat page knows a turn's start and end on every harness.
+ * (``shell.ts``'s ``reportAgentWorking``, which passes on only a change).
  *
  * The component draws nothing. It reads the chat on every draw of the page, whatever else the page draws, and
  * takes its word back when the page stops showing the chat.
