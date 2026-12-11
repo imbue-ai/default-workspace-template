@@ -114,13 +114,13 @@ describe("the Showcase page", () => {
     expect(root.querySelector(".modal-card")).toBeNull();
   });
 
-  it("a reel's button opens its app's details, and an unpublished app's say it is coming", () => {
-    const { root } = render();
-    root.querySelector<HTMLElement>(".getting-started-video-cta")!.click();
-    m.redraw.sync();
-    expect(root.querySelector('.modal-card[data-app="relay"]')).not.toBeNull();
-    root.querySelector<HTMLElement>(".getting-started-popover-close")!.click();
-    m.redraw.sync();
+  it("a reel's Add to my workspace adopts its app's template, and an unpublished app's details say so", () => {
+    const { root, started } = render();
+    const cta = root.querySelector<HTMLElement>(".getting-started-video-cta")!;
+    expect(cta.textContent).toBe("Add to my workspace");
+    cta.click();
+    expect(started).toEqual(["/use-template https://github.com/someone/relay"]);
+    expect(root.querySelector(".modal-card")).toBeNull();
 
     root.querySelector<HTMLElement>('[data-showcase="featured"] [data-app="invoice-app"]')!.click();
     m.redraw.sync();

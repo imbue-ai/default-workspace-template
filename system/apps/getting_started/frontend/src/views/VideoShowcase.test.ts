@@ -21,10 +21,10 @@ const APPS: readonly ShowcaseApp[] = [showcaseAppRecord("a"), showcaseAppRecord(
 function render(
   reels: readonly ShowcaseReel[],
   apps: readonly ShowcaseApp[] = APPS,
-): { root: HTMLElement; picked: string[] } {
-  const picked: string[] = [];
-  const root = mountView(() => m(VideoShowcase, { reels, apps, onPick: (app) => picked.push(app.slug) }));
-  return { root, picked };
+): { root: HTMLElement; added: string[] } {
+  const added: string[] = [];
+  const root = mountView(() => m(VideoShowcase, { reels, apps, onAdd: (app) => added.push(app.slug) }));
+  return { root, added };
 }
 
 function shown(root: HTMLElement): string | null {
@@ -122,12 +122,17 @@ describe("the reel carousel", () => {
     ]);
   });
 
-  it("its button opens the app's details", () => {
-    const { root, picked } = render([reel("a")]);
+  it("its button says Add to my workspace, as the Featured pop-over's does, and adds the slide's app", () => {
+    const { root, added } = render([reel("a")]);
     const cta = root.querySelector<HTMLElement>(".getting-started-video-cta")!;
-    expect(cta.textContent).toBe("See A");
+    expect(cta.textContent).toBe("Add to my workspace");
     cta.click();
-    expect(picked).toEqual(["a"]);
+    expect(added).toEqual(["a"]);
+  });
+
+  it("leaves the button out for an app not published yet", () => {
+    const { root } = render([reel("a")], [showcaseAppRecord("a", { repositoryUrl: "" })]);
+    expect(root.querySelector(".getting-started-video-cta")).toBeNull();
   });
 });
 
