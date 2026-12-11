@@ -114,8 +114,7 @@ function renderSwitchButton(chatId: string, accountId: string, reason: Unpickabl
  * chat from before accounts, or one whose account was signed out and signed in again as a new one), there is
  * nothing to re-authenticate: the account signed in, or picked, is what this chat moves to.
  */
-function renderSignInAgainButton(chatId: string, accountId: string): m.Vnode {
-  const chat = getChatById(chatId);
+function renderSignInAgainButton(chatId: string, accountId: string, isChatKnown: boolean): m.Vnode {
   return m(
     Button,
     {
@@ -128,7 +127,7 @@ function renderSignInAgainButton(chatId: string, accountId: string): m.Vnode {
         openProviderChooser(
           isOwnAccountSignedIn
             ? { accountId, signInTab: openReauthTab(accountId) }
-            : chat === undefined
+            : !isChatKnown
               ? {}
               : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) },
         );
@@ -147,7 +146,7 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
   if (event.is_auth_error) {
     prepareReauthTab();
     return [
-      renderSignInAgainButton(chatId, accountId),
+      renderSignInAgainButton(chatId, accountId, chat !== undefined),
       ...(chat === undefined ? [] : [renderSwitchButton(chatId, accountId, "failing", false)]),
     ];
   }
