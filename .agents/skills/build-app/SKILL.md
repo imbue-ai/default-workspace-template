@@ -207,7 +207,8 @@ the build"): join its build to your page in the side checkout, wire the page
 to the real routes, and check the app there on a private copy
 (`.agents/shared/references/apps/verify.md`, "From a worktree: a private
 instance"). **Real means its real data**: a page still showing `sample.json`
-or made-up records is not joined. Then, between turns and never while you are answering the user:
+or made-up records is not joined. Then, between turns and never while you are
+answering the user:
 
 - **Not held**: swap the real app in, whether or not the user said yes.
 
