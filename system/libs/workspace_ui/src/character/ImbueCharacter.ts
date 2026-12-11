@@ -2,11 +2,9 @@
  * The imbue character: one filled SVG path, no outline, no face -- the way the
  * imbue mark is drawn. The character is the motion.
  *
- * It is a rig running in the page that shows it, not a picture, which is the
- * whole reason it can be poked. The shell draws it as the workspace's default
- * avatar, where every other avatar design is an image it serves
- * (`docs/system/avatar-designs.md`), and the chat draws it carrying a first
- * run's welcome in.
+ * Every other avatar design is a picture the shell serves
+ * (`docs/system/avatar-designs.md`); this one is a rig running in the page that
+ * shows it, which is the whole reason it can be poked.
  *
  * Mithril renders this once. After that the rig's own loop owns the path and
  * the transforms, and a redraw only happens when something changes at human
