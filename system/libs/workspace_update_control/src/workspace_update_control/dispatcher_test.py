@@ -773,6 +773,7 @@ def test_a_messenger_that_rejects_the_create_arguments_is_logged_and_the_bare_cr
     staged: StagedUpdateWorkspace,
 ) -> None:
     staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [
