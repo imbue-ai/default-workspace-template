@@ -1552,6 +1552,12 @@ def apply_update(
         # keeps the list its first run took, since its own restart may have stopped them.
         if marker.programs_started_before_restart is None:
             started_before = read_started_programs(repo_root, runner)
+            if started_before is None:
+                sys.stderr.write(
+                    "warning: supervisorctl gave no status before the restart, so a program "
+                    "started by hand that does not start at boot may be left stopped; check "
+                    "`supervisorctl status` once the update lands\n"
+                )
             marker.programs_started_before_restart = (
                 [] if started_before is None else list(started_before)
             )

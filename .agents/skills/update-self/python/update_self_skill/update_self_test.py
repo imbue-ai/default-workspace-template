@@ -8705,6 +8705,20 @@ def test_an_apply_names_a_program_it_could_not_start_again_and_still_lands(
     assert not _marker_exists(apply_repo)
 
 
+def test_an_apply_that_cannot_read_what_was_running_says_so_and_still_lands(
+    apply_repo: Path, capsys
+) -> None:
+    # supervisord gave no status before the restart: what it stops cannot be started
+    # again, so the output has to say what may be left stopped.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(apply_repo, "", _STATUS_AFTER_RESTART)
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert not runner.ran("supervisorctl", "start")
+    assert "supervisorctl gave no status before the restart" in capsys.readouterr().err
+
+
 def test_recover_starts_again_what_the_interrupted_apply_found_running(
     apply_repo: Path,
 ) -> None:
