@@ -124,25 +124,25 @@ describe("startInnerFrameRelay", () => {
   });
 });
 
+/** A root framed under a spy parent, holding two chat pages, and a window that is none of its own; ``says`` delivers a
+ *  page's word that an agent is working in it. */
+function rootWithTwoPages() {
+  const parent = framed();
+  const pageA = { name: "page-a" } as unknown as MessageEventSource;
+  const pageB = { name: "page-b" } as unknown as MessageEventSource;
+  const stranger = { name: "stranger" };
+  const relay = startInnerFrameRelay(
+    (source) => source === pageA || source === pageB,
+    () => [],
+    () => undefined,
+  );
+  const says = (page: unknown, isWorking: unknown): void => deliver({ type: "shell:agent-working", isWorking }, page);
+  return { parent, pageA, pageB, stranger, relay, says };
+}
+
 describe("what the root tells the shell of an agent working in its pages", () => {
   const WORKING = [{ type: "shell:agent-working", isWorking: true }, "*"];
   const STOPPED = [{ type: "shell:agent-working", isWorking: false }, "*"];
-
-  /** A root holding two chat pages, and a window that is none of its own. */
-  function rootWithTwoPages() {
-    const parent = framed();
-    const pageA = { name: "page-a" } as unknown as MessageEventSource;
-    const pageB = { name: "page-b" } as unknown as MessageEventSource;
-    const stranger = { name: "stranger" };
-    const relay = startInnerFrameRelay(
-      (source) => source === pageA || source === pageB,
-      () => [],
-      () => undefined,
-    );
-    const says = (page: unknown, isWorking: unknown): void =>
-      deliver({ type: "shell:agent-working", isWorking }, page);
-    return { parent, pageA, pageB, stranger, relay, says };
-  }
 
   it("says an agent is working from a page's start to its end, in its own words and only on a change", () => {
     const { parent, pageA, stranger, says } = rootWithTwoPages();
@@ -288,19 +288,12 @@ describe("what the root tells the shell of its pages holding the avatar", () => 
   const LET_GO = [{ type: "shell:avatar-hold", isHeld: false }, "*"];
 
   it("holds the avatar while any page does, says each change once, and lets go with the last page's word", () => {
-    const parent = framed();
-    const pageA = { name: "page-a" } as unknown as MessageEventSource;
-    const pageB = { name: "page-b" } as unknown as MessageEventSource;
-    const relay = startInnerFrameRelay(
-      (source) => source === pageA || source === pageB,
-      () => [],
-      () => undefined,
-    );
+    const { parent, pageA, pageB, stranger, relay } = rootWithTwoPages();
 
     deliver({ type: "shell:avatar-hold", isHeld: true }, pageA);
     deliver({ type: "shell:avatar-hold", isHeld: true }, pageB);
     deliver({ type: "shell:avatar-hold", isHeld: "yes" }, pageB);
-    deliver({ type: "shell:avatar-hold", isHeld: true }, { name: "stranger" });
+    deliver({ type: "shell:avatar-hold", isHeld: true }, stranger);
     deliver({ type: "shell:avatar-hold", isHeld: false }, pageA);
     expect(parent.postMessage.mock.calls).toEqual([HELD]);
 
@@ -310,20 +303,14 @@ describe("what the root tells the shell of its pages holding the avatar", () => 
   });
 
   it("forgets and repeats a page's hold and its agent working together", () => {
-    const parent = framed();
-    const page = { name: "page" } as unknown as MessageEventSource;
-    const relay = startInnerFrameRelay(
-      (source) => source === page,
-      () => [],
-      () => undefined,
-    );
+    const { parent, pageA, relay, says } = rootWithTwoPages();
 
-    deliver({ type: "shell:agent-working", isWorking: true }, page);
-    deliver({ type: "shell:avatar-hold", isHeld: true }, page);
+    says(pageA, true);
+    deliver({ type: "shell:avatar-hold", isHeld: true }, pageA);
     parent.postMessage.mockClear();
 
     relay.repeatToShell();
-    relay.forgetPage(page);
+    relay.forgetPage(pageA);
 
     expect(parent.postMessage.mock.calls).toEqual([
       [{ type: "shell:agent-working", isWorking: true }, "*"],
