@@ -1190,7 +1190,7 @@ def launch(
     _stamp_frontmatter_field(task_file, _TASK_SENT_TO_FIELD, worker_agent_id)
 
     print(
-        f"create_worker: worker {name} launched and runtime synced "
+        f"create_worker: worker {name} launched with its runtime dir copied in "
         f"(agent id {worker_agent_id})"
     )
     return 0
