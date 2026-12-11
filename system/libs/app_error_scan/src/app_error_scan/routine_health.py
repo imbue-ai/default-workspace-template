@@ -90,39 +90,47 @@ def _tally_recent_runs(service: RoutinesService, routine_id: RoutineId) -> RunTa
     )
 
 
+def _repeated_success_failures(
+    service: RoutinesService, row: RoutineRow, state: RoutineState
+) -> tuple[LogErrors, RunTally] | None:
+    """The failure lines of the routine's latest command run and its recent runs' tally, when it is still
+    scheduled and that run succeeded while its log reports failures as most of its recent successes did."""
+    if row.health in _SETTLED_HEALTHS:
+        return None
+    failures = _latest_success_failures(service, row.routine_id, state)
+    if failures is None:
+        return None
+    tally = _tally_recent_runs(service, row.routine_id)
+    return (failures, tally) if tally.is_logging_failures_in_most_successes else None
+
+
 def read_repeated_success_failures(
     service: RoutinesService, row: RoutineRow
 ) -> LogErrors | None:
     """The failure lines of the routine's latest command run, when it is still scheduled and that run succeeded
     while its log reports failures as most of its recent successes did: a routine that keeps reporting success
     without doing its work. None otherwise."""
-    if row.health in _SETTLED_HEALTHS:
-        return None
-    failures = _latest_success_failures(
-        service, row.routine_id, service.states.read(row.routine_id)
+    repeated = _repeated_success_failures(
+        service, row, service.states.read(row.routine_id)
     )
-    if failures is None:
-        return None
-    tally = _tally_recent_runs(service, row.routine_id)
-    return failures if tally.is_logging_failures_in_most_successes else None
+    return None if repeated is None else repeated[0]
 
 
 def _read_survey(service: RoutinesService) -> RoutineSurvey:
     listing = service.listing()
     problems: list[RoutineProblem] = []
     for row in listing.routines:
-        if row.health in _SETTLED_HEALTHS:
-            continue
         state = service.states.read(row.routine_id)
-        success_failures = _latest_success_failures(service, row.routine_id, state)
-        if row.health not in ATTENTION_HEALTHS and success_failures is None:
-            continue
-        recent_runs = _tally_recent_runs(service, row.routine_id)
-        if (
-            row.health not in ATTENTION_HEALTHS
-            and not recent_runs.is_logging_failures_in_most_successes
-        ):
-            continue
+        if row.health in ATTENTION_HEALTHS:
+            success_failures = _latest_success_failures(
+                service, row.routine_id, state
+            )
+            recent_runs = _tally_recent_runs(service, row.routine_id)
+        else:
+            repeated = _repeated_success_failures(service, row, state)
+            if repeated is None:
+                continue
+            success_failures, recent_runs = repeated
         run_id, is_run_finished, log_lines = _latest_run_log_lines(
             service, row.routine_id, state
         )
