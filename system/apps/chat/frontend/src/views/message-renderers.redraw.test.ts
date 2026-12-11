@@ -176,9 +176,9 @@ describe("a usage-limit card without a hand-cranked render", () => {
     vi.useRealTimers();
   });
 
-  it("turns into the reset line once its reset time passes", async () => {
-    // Only the clock is faked, so the redraw's animation frame and timeout still run.
-    vi.useFakeTimers({ toFake: ["Date"] });
+  it("turns into the reset line once its reset time passes, with nothing else to redraw the page", async () => {
+    // The clock and timeouts are faked; jsdom's animation frames, which carry the redraw, run on setInterval.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(new Date(2026, 11, 10, 15, 0));
     const event = usageLimitEvent(new Date(2026, 11, 10, 19, 30));
     store.chat = chatOn(ACCOUNT_ID);
@@ -188,8 +188,11 @@ describe("a usage-limit card without a hand-cranked render", () => {
     });
     expect(document.querySelector(".provider-error")?.textContent).toContain("It resets at ");
 
+    vi.advanceTimersByTime(4.5 * 60 * 60 * 1000);
+    // Real timeouts again for settling, with the clock held just past the reset.
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 11, 10, 19, 31));
-    m.redraw();
     await settle();
 
     expect(document.querySelector(".provider-error")).toBeNull();

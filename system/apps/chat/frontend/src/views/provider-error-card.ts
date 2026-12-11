@@ -54,6 +54,31 @@ function limitResetTime(event: AssistantMessageEvent): Date | null {
   return Number.isNaN(reset.getTime()) ? null : reset;
 }
 
+// A timeout longer than 2^31-1 ms (about 24.8 days) fires at once, and a monthly limit can reset further off than
+// that, so the wait for a reset is taken in steps of at most a day.
+const MAX_RESET_WAIT_STEP_MS = 24 * 60 * 60 * 1000;
+
+// The failed turns, by event id, whose page is already waiting to redraw at their limit's reset.
+const resetRedrawsScheduled = new Set<string>();
+
+/** Redraw the page once this failure's limit resets, so its card gives way to the reset line though nothing else
+ *  changes then. */
+function redrawWhenLimitLifts(event: AssistantMessageEvent): void {
+  const reset = limitResetTime(event);
+  if (reset === null || reset.getTime() <= Date.now() || resetRedrawsScheduled.has(event.event_id)) return;
+  resetRedrawsScheduled.add(event.event_id);
+  const waitForReset = (): void => {
+    const remaining = reset.getTime() - Date.now();
+    if (remaining > 0) {
+      setTimeout(waitForReset, Math.min(remaining, MAX_RESET_WAIT_STEP_MS));
+      return;
+    }
+    resetRedrawsScheduled.delete(event.event_id);
+    m.redraw();
+  };
+  waitForReset();
+}
+
 /** When the limit resets, as the user's clock reads it: "at 7:30 PM" today, "on Dec 12 at 7:30 PM" otherwise. A
  *  limit that has already reset gets no card at all (the chat shows it as recovered), so this only ever names a
  *  time still to come. */
@@ -218,6 +243,7 @@ export function renderProviderErrorCard(event: AssistantMessageEvent, chatId: st
   const copy = describeFailure(event, account?.provider ?? null, new Date(), isRetryArmed(event, chatId));
   const actions = renderActions(event, chatId);
   const retryError = limitRetryRequestError(event.event_id);
+  if (event.api_error_kind === USAGE_LIMIT_KIND) redrawWhenLimitLifts(event);
   return m("div", { class: CARD_CLASS }, [
     m("div", { class: "provider-error-eyebrow flex items-center gap-1.5 type-caption text-content-subtle" }, [
       m.trust(icon("alert", { size: 16, className: "shrink-0" })),
