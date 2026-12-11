@@ -2,9 +2,10 @@
 
 Three kinds are problems the Caretaker acts on the night they are found: a routine that needs
 attention or keeps succeeding while its log reports failures, a service supervisord gave up on,
-keeps restarting or saw exit when it should not have, and a nearly full disk. Two are gathered into a weekly note instead: fresh errors in the services'
-logs, and processes the memory guard had to stop. The services and their logs are read through
-``app_error_scan``, the survey the ``check-app-errors`` skill reports from.
+keeps restarting or saw exit when it should not have, and a nearly full disk. Two are gathered
+into a weekly note instead: fresh errors in the services' logs, and processes the memory guard
+had to stop. The services and their logs are read through ``app_error_scan``, the survey the
+``check-app-errors`` skill reports from.
 """
 
 import math
