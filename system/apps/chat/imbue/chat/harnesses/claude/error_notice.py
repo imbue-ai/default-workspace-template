@@ -53,8 +53,8 @@ _AUTH_ERROR_KINDS: frozenset[str] = frozenset(
 # Claude Code's kind -> our normalized kind, for a failure that carries no HTTP status.
 # ``server_error`` is deliberately absent: Claude Code also stamps it on failures that
 # never reached a server (a laptop that slept mid-response, a DNS failure), so without a
-# 5xx status to confirm it, mapping it to ``api_error`` would print "the model provider's
-# servers hit an error" over a local one.
+# 5xx status to confirm it, mapping it to ``api_error`` would tell the user the provider hit
+# an error, and that it isn't an Imbue Studio problem, over a local one.
 _KIND_BY_CLAUDE_ERROR: dict[str, str] = {
     "rate_limit": "rate_limit",
     "overloaded": "overloaded",
