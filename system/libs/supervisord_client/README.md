@@ -12,8 +12,13 @@ process. `supervisord_client.rpc` has:
 - `start_program` and `stop_program`, with or without waiting. A start of a
   program already started and a stop of one not running succeed.
 - `restart_program`: stops a program supervisord counts as running
-  (`needs_stop`), waiting for it to exit, then starts it without waiting out
-  `startsecs`, so the caller reads readiness from the program itself.
+  (`needs_stop`), waiting for it to exit, then starts it. With
+  `wait_for_start` the start waits out `startsecs` and a program that dies
+  first is a fault, as with `supervisorctl restart`; without it the caller
+  reads readiness from the program itself.
+- `update_programs`: applies the program files as they are now, as
+  `supervisorctl reread` and `update` do, and returns the groups it added,
+  changed and removed, and any gone group it could not stop (left running).
 - `supervisor_socket_path`, the socket to ask, and supervisord's fault codes
   the calls tolerate (`ALREADY_STARTED_FAULT`, `NOT_RUNNING_FAULT`).
 
@@ -35,7 +40,13 @@ socket for tests, and `refused_supervisord` is a socket nobody listens on.
 - `system/scripts/workspace_scripts/verify_app.py --restart`.
 - `app_error_scan` (the `check-app-errors` skill's scan): the programs that are
   not running.
+- `app_install`: picking up an app's program files, and restarting its
+  programs after an update.
+- The `build-app` scaffold's `--start`.
+- The Screen: starting, stopping and reading its stack's programs.
+- The bug-report collector (`collect_bug_report_diagnostics.py`), under a
+  bare `python3`: the services status in a report's metadata.
 
-The memory guard's programs import this package under a bare `python3` (no
-virtualenv), via an explicit `sys.path` entry, which is why it is
-**stdlib-only** and must stay that way.
+The memory guard's programs and the bug-report collector import this package
+under a bare `python3` (no virtualenv), via an explicit `sys.path` entry, which
+is why it is **stdlib-only** and must stay that way.
