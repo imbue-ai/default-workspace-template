@@ -133,6 +133,7 @@ def _agent_record(
     work_dir: str | None = None,
     runtime_dir: str | None = None,
     archived: bool = False,
+    agent_created: bool = False,
 ) -> dict[str, object]:
     """One ``mngr list --format jsonl`` agent record, in mngr's own shape.
 
@@ -154,6 +155,8 @@ def _agent_record(
         labels["runtime_dir"] = runtime_dir
     if archived:
         labels["archived_at"] = "2026-01-02T03:04:05Z"
+    if agent_created:
+        labels["agent_created"] = "true"
     if labels:
         record["labels"] = labels
     if work_dir is not None:
@@ -2969,7 +2972,10 @@ def test_destroy_removes_a_worktree_mngr_destroy_left_registered(
     root = _unique("root")
     repo, worktree = _repo_with_a_worker_worktree(tmp_path, root)
     runner = _real_git_runner(
-        repo, _listing(_agent_record(root, "STOPPED", work_dir=str(worktree)))
+        repo,
+        _listing(
+            _agent_record(root, "STOPPED", work_dir=str(worktree), agent_created=True)
+        ),
     )
 
     rc = create_worker_mod.destroy(root, runner, delete_branches=delete_branches)
@@ -2985,14 +2991,24 @@ def test_destroy_removes_a_worktree_mngr_destroy_left_registered(
     _git(repo, "branch", "-D", f"mngr/{root}")
 
 
-@pytest.mark.parametrize("case", ["destroy failed", "shared work dir", "main checkout"])
+@pytest.mark.parametrize(
+    "case",
+    ["destroy failed", "shared work dir", "main checkout", "not a launched worker"],
+)
 def test_destroy_leaves_a_worktree_it_must_not_remove(
     case: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = _unique("root")
     repo, worktree = _repo_with_a_worker_worktree(tmp_path, root)
     work_dir = repo if case == "main checkout" else worktree
-    records = [_agent_record(root, "STOPPED", work_dir=str(work_dir))]
+    records = [
+        _agent_record(
+            root,
+            "STOPPED",
+            work_dir=str(work_dir),
+            agent_created=case != "not a launched worker",
+        )
+    ]
     if case == "shared work dir":
         records.append(
             _agent_record(f"{root}-reviewer", "WAITING", work_dir=str(worktree))
@@ -3015,7 +3031,8 @@ def test_destroy_warns_when_git_cannot_list_the_worktrees(
     root = _unique("root")
     runner = _RecordingRunner()
     runner.respond(
-        ("mngr", "list"), _listing(_agent_record(root, "STOPPED", work_dir="/w/x"))
+        ("mngr", "list"),
+        _listing(_agent_record(root, "STOPPED", work_dir="/w/x", agent_created=True)),
     )
     runner.respond(("git", "worktree", "list"), _StubResult(returncode=128))
 
