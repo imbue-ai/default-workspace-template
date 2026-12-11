@@ -124,8 +124,8 @@ def inject_chat_kind_meta_tag(html_content: str, kind: str) -> str:
     return inject_meta_tag(html_content, CHAT_KIND_META_NAME, kind)
 
 
-def inject_chat_welcome_meta_tag(html_content: str, is_welcome_chat: bool) -> str:
-    return inject_meta_tag(html_content, CHAT_WELCOME_META_NAME, "true" if is_welcome_chat else "false")
+def inject_chat_welcome_meta_tag(html_content: str, is_welcome_unanswered: bool) -> str:
+    return inject_meta_tag(html_content, CHAT_WELCOME_META_NAME, "true" if is_welcome_unanswered else "false")
 
 
 def inject_terminal_label_meta_tag(html_content: str, terminal_label: str) -> str:

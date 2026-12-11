@@ -11,7 +11,7 @@
 
 import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
 import m from "mithril";
-import { isWelcomeChat } from "../document-meta";
+import { isWelcomeUnanswered } from "../document-meta";
 import {
   claimWelcomeDeparture,
   departWelcome,
@@ -70,11 +70,11 @@ function isAvatarHeldOnDraw(chatId: string, isOnScreen: boolean): boolean {
   if (!isOnScreen) return false;
   const phase = welcomePhase(chatId);
   // Not begun after ``decideWelcome``: a welcome chat whose transcript has yet to say whether anyone has spoken.
-  return phase === "held" || (phase === "none" && isWelcomeChat() && !prefersReducedMotion());
+  return phase === "held" || (phase === "none" && isWelcomeUnanswered() && !prefersReducedMotion());
 }
 
 function decideWelcome(chatId: string, isOnScreen: boolean): void {
-  if (welcomePhase(chatId) === "over" || !isWelcomeChat()) return;
+  if (welcomePhase(chatId) === "over" || !isWelcomeUnanswered()) return;
   // Read on every draw until it plays here: another page of the browser may play it while this one holds it.
   if (welcomePhase(chatId) !== "playing" && hasWelcomePlayed(chatId)) {
     endWelcome(chatId);

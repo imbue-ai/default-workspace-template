@@ -22,8 +22,9 @@ export function getChatKind(): "agent" | "room" {
   return metaContentForModels("system-interface-chat-kind") === "room" ? "room" : "agent";
 }
 
-/** Whether the chat the document shows is the welcome chat: the one a first-run workspace opened on. */
-export function isWelcomeChat(): boolean {
+/** Whether the chat the document shows is the welcome chat, the one a first-run workspace opened on, with nothing
+ *  yet answered to its welcome. */
+export function isWelcomeUnanswered(): boolean {
   return metaContentForModels("system-interface-chat-welcome") === "true";
 }
 

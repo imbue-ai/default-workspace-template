@@ -112,11 +112,12 @@ observe`, its own supervised service) writes, and serves:
 - `GET /<chat-id>` (and `/<chat-id>.<agent-id>.<session-id>` for a subagent view): the
   chat document, the built `chat.html` with the chat's ids, its kind
   (`system-interface-chat-kind`), whether it is the welcome chat, the one a
-  first-run workspace opened on (`system-interface-chat-welcome`), the workspace
+  first-run workspace opened on, with nothing yet answered to its welcome
+  (`system-interface-chat-welcome`), the workspace
   hostname, and the origin label of the terminal's pty (the terminal app's while
   no pty is registered) in meta tags. The kind is what a page goes by until the
   chat list reaches it, the welcome tag is the page's only word on its chat being
-  the welcome chat, and a subagent view's document says of its chat what the
+  the welcome chat with its welcome to come, and a subagent view's document says of its chat what the
   chat's own does. Every chat page reports its path and the chat's title to the
   shell.
 - Every `/api/chats/<chat-id>/...` route (events, streams, sends, model choice,
@@ -1214,10 +1215,11 @@ character's colour (`--desk-avatar-color`, which the standard theme sets in the 
 workspace colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn
 in the box the stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the
 welcome's messages keep their places unseen until they come in, and its name, picture and line are
-held back the same way. The page knows that it shows the welcome chat from its own document
-(`isWelcomeChat`, `document-meta.ts`, which the chat app writes from the chat's first-run mark), so
-the welcome is held from the first draw of its transcript, whether or not the chat list has reached
-the page. A welcome still waiting to play is drawn unseen as well until the page has read its
+held back the same way. The page knows that it shows the welcome chat, with nothing yet answered to
+its welcome, from its own document (`isWelcomeUnanswered`, `document-meta.ts`, which the chat app
+writes from the chat's first-run mark and tree), so the welcome is held from the first draw of its
+transcript, whether or not the chat list has reached the page, and a browser that never saw the
+welcome holds nothing in a chat whose welcome was answered elsewhere. A welcome still waiting to play is drawn unseen as well until the page has read its
 accounts and while the chat is off screen. Past that it is drawn whole while it waits on the
 provider page, which covers the owner's chat and nobody else's (a viewer who is not the owner, a
 preview and a visit to the chat's own address read the welcome meanwhile), and what it holds back

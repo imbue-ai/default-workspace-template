@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // vi.mock factories are hoisted above module scope, so what they close over comes from vi.hoisted.
 const mocks = vi.hoisted(() => ({
   // Null leaves the answer to the page's own document.
-  isWelcomeChat: true as boolean | null,
+  isWelcomeUnanswered: true as boolean | null,
   hasSpoken: false as boolean | null,
   isTranscriptLoaded: true,
   areAccountsLoaded: true,
@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../document-meta", async (importOriginal) => {
   const original = await importOriginal<typeof import("../document-meta")>();
-  return { ...original, isWelcomeChat: () => mocks.isWelcomeChat ?? original.isWelcomeChat() };
+  return { ...original, isWelcomeUnanswered: () => mocks.isWelcomeUnanswered ?? original.isWelcomeUnanswered() };
 });
 vi.mock("../models/Response", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Response")>()),
@@ -79,7 +79,7 @@ beforeEach(() => {
   resetFirstRunWelcomeForTests();
   localStorage.clear();
   Object.assign(mocks, {
-    isWelcomeChat: true,
+    isWelcomeUnanswered: true,
     hasSpoken: false,
     isTranscriptLoaded: true,
     areAccountsLoaded: true,
@@ -159,11 +159,11 @@ describe("following the first-run welcome", () => {
   });
 
   it("leaves alone a chat that is not the welcome chat, one not yet loaded, and one spoken in", () => {
-    mocks.isWelcomeChat = false;
+    mocks.isWelcomeUnanswered = false;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("none");
 
-    mocks.isWelcomeChat = true;
+    mocks.isWelcomeUnanswered = true;
     mocks.hasSpoken = null;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("none");
@@ -267,7 +267,7 @@ describe("staging the welcome's stretch", () => {
   });
 
   it("draws nothing of the welcome on a page the chat list has not reached, which goes by its own document", () => {
-    mocks.isWelcomeChat = null;
+    mocks.isWelcomeUnanswered = null;
     document.head.append(
       Object.assign(document.createElement("meta"), { name: "system-interface-chat-welcome", content: "true" }),
     );
@@ -398,11 +398,11 @@ describe("what the page tells the shell of the welcome", () => {
 
   it("holds nothing in a chat that is not the welcome chat, one that played, or under reduced motion", () => {
     mocks.hasSpoken = null;
-    mocks.isWelcomeChat = false;
+    mocks.isWelcomeUnanswered = false;
     followFirstRunWelcome(CHAT, true);
     expect(lastHold()).toBe(false);
 
-    mocks.isWelcomeChat = true;
+    mocks.isWelcomeUnanswered = true;
     mocks.motion.matches = true;
     followFirstRunWelcome(CHAT, true);
     expect(lastHold()).toBe(false);
