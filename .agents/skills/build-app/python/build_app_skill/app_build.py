@@ -72,6 +72,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -140,6 +141,8 @@ class LaunchLogged(create_worker.Runner):
     def run(self, argv: Sequence[str], **kwargs):
         if "stderr" not in kwargs and not kwargs.get("capture_output"):
             kwargs["stderr"] = self.log
+            # What was written to the log before this command precedes the command's own output in it.
+            self.log.flush()
         return super().run(argv, **kwargs)
 
 
@@ -177,25 +180,30 @@ class Runner:
         )
 
     def launch_worker(self, name: str, task_file: Path) -> int:
-        """Create the worker, keeping the creation's progress in a file unless it failed."""
+        """Create the worker, keeping what the launcher and its commands print in a file, in the order they
+        printed it, and printing that file only when the launch failed."""
         log_path = launch_log_path(name, task_file)
-        with log_path.open("w") as log:
-            code = create_worker.main(
-                [
-                    "launch",
-                    "--name",
-                    name,
-                    "--template",
-                    "worker",
-                    "--runtime-dir",
-                    str(task_file.parent),
-                    "--task-file",
-                    str(task_file),
-                ],
-                LaunchLogged(log),
-            )
-        if code != 0:
-            sys.stderr.write(log_path.read_text())
+        launched = False
+        try:
+            with log_path.open("w") as log, contextlib.redirect_stderr(log):
+                code = create_worker.main(
+                    [
+                        "launch",
+                        "--name",
+                        name,
+                        "--template",
+                        "worker",
+                        "--runtime-dir",
+                        str(task_file.parent),
+                        "--task-file",
+                        str(task_file),
+                    ],
+                    LaunchLogged(log),
+                )
+            launched = code == 0
+        finally:
+            if not launched:
+                sys.stderr.write(log_path.read_text())
         return code
 
     def await_worker(self, name: str, task_file: Path) -> int:

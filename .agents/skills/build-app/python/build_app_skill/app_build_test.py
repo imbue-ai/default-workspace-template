@@ -317,6 +317,20 @@ def test_a_launch_keeps_its_commands_progress_out_of_what_wakes_the_chat(
     assert capfd.readouterr().err == ""
 
 
+def test_a_failed_launch_keeps_the_launchers_own_explanation_in_its_log_and_prints_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    worker_directory = tmp_path / _WORKER
+    worker_directory.mkdir()
+
+    code = app_build.Runner().launch_worker(_WORKER, worker_directory / "task.md")
+
+    logged = (tmp_path / f"{_WORKER}.launch.log").read_text()
+    assert code != 0
+    assert "--task-file not found" in logged
+    assert capsys.readouterr().err == logged
+
+
 def test_a_failed_launch_ends_the_wait_with_its_code_and_awaits_nothing(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
