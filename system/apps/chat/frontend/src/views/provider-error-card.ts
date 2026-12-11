@@ -36,16 +36,21 @@ interface FailureCopy {
 /** Whether the usage limit this failure names has lifted by `now`; false when the harness did not say when it would.
  *  The card's wording turns on it, so the memo that holds the card has to carry it too. */
 export function hasLimitLifted(event: AssistantMessageEvent, now: Date): boolean {
-  if (!event.limit_resets_at) return false;
-  const reset = new Date(event.limit_resets_at).getTime();
-  return !Number.isNaN(reset) && reset <= now.getTime();
+  const reset = limitResetTime(event);
+  return reset !== null && reset.getTime() <= now.getTime();
+}
+
+/** When the usage limit this failure names lifts, or null when the harness did not say (or said it unreadably). */
+function limitResetTime(event: AssistantMessageEvent): Date | null {
+  if (!event.limit_resets_at) return null;
+  const reset = new Date(event.limit_resets_at);
+  return Number.isNaN(reset.getTime()) ? null : reset;
 }
 
 /** The reset time as the user's clock reads it: a time today, a date and time otherwise. */
 function describeReset(event: AssistantMessageEvent, now: Date): string | null {
-  if (!event.limit_resets_at) return null;
-  const reset = new Date(event.limit_resets_at);
-  if (Number.isNaN(reset.getTime())) return null;
+  const reset = limitResetTime(event);
+  if (reset === null) return null;
   if (hasLimitLifted(event, now)) return "It has reset since.";
   const time = reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (reset.toDateString() === now.toDateString()) return `It resets at ${time}.`;
