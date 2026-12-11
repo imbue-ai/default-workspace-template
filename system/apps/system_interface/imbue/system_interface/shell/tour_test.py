@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -45,11 +46,15 @@ def test_a_record_written_before_the_resume_card_reads_with_nothing_to_resume(tm
 @pytest.mark.parametrize(
     ("resume_index", "resume_card_id"),
     [
-        (0, "intro"),
-        # The chat window's card, since dropped, resumes at the card after it, as does that card's own position.
-        (3, "apps"),
-        (4, "apps"),
+        # The opening card was folded into the agent card.
+        (0, "agent"),
+        (1, "agent"),
+        # The chat window's and the apps' cards, since dropped, resume at the card that now follows the workspace card,
+        # which those tours had not reached; a card the tour still has resumes at itself.
+        (3, "providers"),
+        (4, "providers"),
         (5, "connect"),
+        (10, "providers"),
         (12, "done"),
         (13, None),
         (None, None),
@@ -62,6 +67,24 @@ def test_a_record_that_says_where_to_resume_by_position_resumes_at_the_card_that
     (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_index": resume_index}))
 
     assert store.read() == TourProgress(is_seen=True, resume_card_id=resume_card_id)
+
+
+@pytest.mark.frontend
+def test_every_position_an_older_record_holds_resumes_at_a_card_the_page_has(tmp_path: Path) -> None:
+    """The positions an older record holds map to card ids here, while the cards are the page's (``tourCards.ts``);
+    a card renamed or dropped there and not here would leave such a tour nothing to resume at."""
+    tour_cards_ts = Path(__file__).parents[3] / "frontend" / "src" / "model" / "tourCards.ts"
+    card_ids = set(re.findall(r'\bid: "([^"]+)"', tour_cards_ts.read_text()))
+    assert card_ids, f"no card ids found in {tour_cards_ts}"
+    store = TourStore(state_directory=tmp_path)
+    resumed_card_ids: set[str | None] = set()
+    for resume_index in range(13):
+        (tmp_path / TOUR_FILENAME).write_text(
+            json.dumps({"version": 1, "is_seen": True, "resume_index": resume_index})
+        )
+        resumed_card_ids.add(store.read().resume_card_id)
+
+    assert resumed_card_ids <= card_ids, resumed_card_ids - card_ids
 
 
 def test_a_record_that_names_its_card_resumes_there_whatever_position_it_also_holds(tmp_path: Path) -> None:

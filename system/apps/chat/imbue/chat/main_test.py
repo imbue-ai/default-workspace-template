@@ -22,6 +22,9 @@ from imbue.chat.accounts import index_path
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import reconcile
 from imbue.chat.accounts import regenerate_create_defaults
+from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceRefusalReason
+from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import FastModeMode
 from imbue.chat.chat_settings import SETTINGS_FILENAME
@@ -34,6 +37,10 @@ from imbue.chat.main import build_application
 from imbue.chat.main import build_production_state
 from imbue.chat.message_stamps import STAMPS_FILENAME
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import CreateTemplate
+from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
+from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.secret_requests import SECRET_REQUESTS_DIRNAME
 from imbue.chat.state import ChatAppState
 from imbue.chat.state import state_of
@@ -220,4 +227,31 @@ def test_the_ai_library_brings_no_third_party_package_into_the_chats_start_beyon
             if not {canonicalize_name(owner) for owner in distributions_by_module.get(module, [])} & allowed
         )
         == []
+    )
+
+
+def test_the_recurring_chats_file_is_the_one_in_the_configured_data_dir(tmp_path: Path) -> None:
+    """The file sits beside the main chat's pointer, and one this build cannot read there refuses every call."""
+    data_dir = tmp_path / "scratch"
+    data_dir.mkdir()
+    path = data_dir / RECURRING_CHATS_FILENAME
+    path.write_text('{"version": 2, "chats": {}}')
+    state = build_production_state(Config(chat_data_dir=data_dir))
+    try:
+        answer = state.agent_manager.new_recurrence(
+            RecurringChatKey("update"),
+            RecurrenceCall(
+                recipe=RecurrenceRecipe(title="Updates", template=CreateTemplate.CHAT, labels={}),
+                opening_message="/update-self",
+                request_id="attempt-1",
+                interrupt=False,
+                account=None,
+            ),
+        )
+    finally:
+        state.shutdown()
+
+    assert answer == RecurrenceRefused(
+        reason=RecurrenceRefusalReason.UNAVAILABLE,
+        detail=f"the recurring chats file at {path} is version 2, but this build knows 1",
     )

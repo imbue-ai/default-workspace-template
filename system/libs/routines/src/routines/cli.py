@@ -50,6 +50,7 @@ from routines.primitives import Weekday
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
+from routines.runner import wake_request_id
 from routines.service import DEFAULT_RUN_LIMIT
 from routines.service import RoutinesService
 from routines.service import build_service
@@ -523,8 +524,8 @@ def remove_command(routine_id: str) -> None:
     help=f"How long to wait for the agent's turn; the routine's timeout, else {DEFAULT_WAKE_TIMEOUT}",
 )
 def wake_command(skill: str, routine_id: str | None, title: str | None, timeout: str | None) -> None:
-    """Wake the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a waiting agent are
-    recorded on the run and the agent's summary becomes the run's."""
+    """Start a new recurrence of the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a
+    waiting agent are recorded on the run and the agent's summary becomes the run's."""
     service = _service()
     raw_run_id = os.environ.get(RUN_ID_ENV, "")
     try:
@@ -541,7 +542,9 @@ def wake_command(skill: str, routine_id: str | None, title: str | None, timeout:
             wait = wait_within_run(
                 service.states.read(run_routine_id).current_run, run_id, run_timeout, wait, service.clock.now()
             )
-        outcome = service.runner.wake(wanted_id, run_id, run_routine_id, defaults.title, skill, wait)
+        outcome = service.runner.wake(
+            wanted_id, wake_request_id(None), run_id, run_routine_id, defaults.title, skill, wait
+        )
     except RoutinesError as e:
         _fail(str(e))
     run_dir = os.environ.get(RUN_DIR_ENV, "")

@@ -13,7 +13,9 @@ dependencies = [
     "disk-headroom",
     # and its down closes the windows still showing an instance.
     "workspace-layout",
-    # The preview frame is a Flask server that serves the workspace's themes, colour and fonts.
+    # The preview frame asks the chat app whether the chat rebuilding what it shows is still busy,
+    "chat-background-tasks",
+    # and is a Flask server that serves the workspace's themes, colour and fonts.
     "flask>=3.0",
     "werkzeug>=3.0",
     "workspace-themes",
