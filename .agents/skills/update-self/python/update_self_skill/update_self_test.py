@@ -8705,6 +8705,26 @@ def test_an_apply_names_a_program_it_could_not_start_again_and_still_lands(
     assert not _marker_exists(apply_repo)
 
 
+def test_an_apply_names_a_program_file_it_cannot_read_and_still_starts_the_rest(
+    apply_repo: Path, capsys
+) -> None:
+    # The update has already settled healthy by then: a file that is not UTF-8 must not
+    # roll it back, and the programs it declares are not started, so the output says so.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    unreadable = apply_repo / update_layout.SUPERVISORD_DROPIN_DIR / "vote.conf"
+    unreadable.write_bytes(b"[program:vote]\ncommand=caf\xe9\nautostart=false\n")
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+    ]
+    assert f"could not read {unreadable}" in capsys.readouterr().err
+
+
 def test_an_apply_that_cannot_read_what_was_running_says_so_and_still_lands(
     apply_repo: Path, capsys
 ) -> None:

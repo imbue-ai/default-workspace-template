@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import configparser
 import subprocess
+import sys
 from pathlib import Path
 from typing import NamedTuple, Sequence
 
@@ -76,7 +77,8 @@ def read_started_programs(repo_root: Path, runner: Runner) -> tuple[str, ...] | 
 
 def read_programs_not_started_at_boot(repo_root: Path) -> frozenset[str]:
     """Every program the tree's supervisord table declares with ``autostart=false``. A
-    file that cannot be read or parsed is skipped: this runs on the rollback path too."""
+    file that is there but cannot be read or parsed is skipped with a note: this runs on
+    the rollback path too."""
     paths = [
         repo_root / SUPERVISORD_CONF,
         *sorted((repo_root / SUPERVISORD_DROPIN_DIR).glob("*.conf")),
@@ -89,7 +91,13 @@ def read_programs_not_started_at_boot(repo_root: Path) -> frozenset[str]:
         try:
             with path.open(encoding="utf-8") as conf:
                 parser.read_file(conf)
-        except (OSError, configparser.Error):
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError, configparser.Error) as exc:
+            sys.stderr.write(
+                f"note: could not read {path} for the programs that do not start at boot, "
+                f"so none of its programs is started again ({exc})\n"
+            )
             continue
         for section in parser.sections():
             if not section.startswith("program:"):
