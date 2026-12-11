@@ -377,8 +377,9 @@ def test_the_agent_and_chat_listings_carry_each_chats_busy_verdict_and_pending_t
 def test_the_tracked_agent_listing_says_what_each_agent_is_and_when_its_chat_was_last_engaged_with(
     config: Config, tmp_path: Path
 ) -> None:
-    """What the workspace memory command reads instead of running ``mngr list`` itself: each agent's kind, its title,
-    whether it is the main chat's, and the engagement clock the chat's memory priority ages on."""
+    """What the workspace memory command and the Caretaker read instead of running ``mngr list`` themselves: each
+    agent's kind, its title, whether it was archived, whether it is the main chat's, and the engagement clock the
+    chat's memory priority ages on."""
     manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
     state = build_test_state(config=config, agent_manager=manager)
     manager.note_agent_list_known()
@@ -391,6 +392,21 @@ def test_the_tracked_agent_listing_says_what_each_agent_is_and_when_its_chat_was
         labels={"user_created": "true", "display_name": "Trip plan"},
     )
     seed_agent_state(manager, "agent-worker", name="fix-login", state="WAITING", labels={"agent_created": "true"})
+    seed_agent_state(
+        manager,
+        "agent-stopped-worker",
+        name="crystallize-news",
+        state="STOPPED",
+        labels={"agent_created": "true", "archived_at": "2026-12-10T03:00:00+00:00"},
+    )
+    # `launch-task` blanks the label when it revives a worker, which is not archived any more.
+    seed_agent_state(
+        manager,
+        "agent-revived-worker",
+        name="update-news",
+        state="WAITING",
+        labels={"agent_created": "true", "archived_at": ""},
+    )
     seed_agent_state(manager, "agent-services", name="services", state="WAITING", labels={"is_primary": "true"})
     seed_agent_state(manager, "agent-room", name="lounge", state="WAITING", harness=HarnessType.ROOM)
     assert manager.make_main_chat(ChatId("agent-main"))
@@ -403,12 +419,17 @@ def test_the_tracked_agent_listing_says_what_each_agent_is_and_when_its_chat_was
         state.shutdown()
 
     by_id = {agent["id"]: agent for agent in payload["agents"]}
-    assert {agent_id: (agent["kind"], agent["title"], agent["is_main_chat"]) for agent_id, agent in by_id.items()} == {
-        "agent-main": ("chat", "main", True),
-        "agent-trip": ("chat", "Trip plan", False),
-        "agent-worker": ("worker", "fix-login", False),
-        "agent-services": ("primary", "services", False),
-        "agent-room": ("room", "lounge", False),
+    assert {
+        agent_id: (agent["kind"], agent["title"], agent["is_main_chat"], agent["is_archived"])
+        for agent_id, agent in by_id.items()
+    } == {
+        "agent-main": ("chat", "main", True, False),
+        "agent-trip": ("chat", "Trip plan", False, False),
+        "agent-worker": ("worker", "fix-login", False, False),
+        "agent-stopped-worker": ("worker", "crystallize-news", False, True),
+        "agent-revived-worker": ("worker", "update-news", False, False),
+        "agent-services": ("primary", "services", False, False),
+        "agent-room": ("room", "lounge", False, False),
     }
     # Only the messaged chat has an engagement stamp; none of them has a live process to floor the others.
     assert by_id["agent-trip"]["last_engaged_at"] >= before

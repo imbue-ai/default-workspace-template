@@ -3052,6 +3052,7 @@ def _list_agents_endpoint() -> Response:
                 background_tasks=busy.background_tasks,
                 kind=agent_kind(labels, harness),
                 title=labels.get("display_name") or name,
+                is_archived=bool(labels.get("archived_at")),
                 is_main_chat=busy.chat_id == main_chat_id,
                 last_engaged_at=agent_manager.last_engaged_at_of_chat(busy.chat_id),
             )

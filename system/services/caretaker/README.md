@@ -37,7 +37,10 @@ usage, one line in the routine's run list. It reads:
   for a day (steps aside), each typed as an editing lease, a pass ticket (with
   the worker it names) or anything else, and report files left in flows'
   scratch folders under `data/.tasks` (the harden passes' own reports and the
-  background-task logs aside).
+  background-task logs aside). Each ticket's holder and worker is looked up in
+  the chat app's agent listing (`oom_priority.owners`) as busy, idle, archived
+  or gone; when the listing cannot be read, as unknown, which the Caretaker
+  treats as busy.
 - **Quiet hours** (`quiet_hours.py`): the hours an automatic update may start
   in, from the workspace's update settings: its own hours when it has them,
   else the account's, else 02:00 to 05:00, read in the timezone the workspace
@@ -94,6 +97,9 @@ The agent never edits the state file. It runs:
   itself is left as it is). `set` moves the routine to the new start and says
   whether updates start in the hours too.
 - `caretaker finding <key> resolved|failed`: what came of a problem.
+- `caretaker in-turn <name>`: exits 0 while that agent has a turn in flight,
+  and 1 when it does not (a chat only waiting on its own worker is between
+  turns). With no listing to read it exits 0, so a wait goes on.
 - `caretaker report add --title <title> --details <details> [--ticket <id>]... [--file <path>]...`,
   `caretaker report show`, `caretaker report sent`: the built-in issues
   gathered for one report to Imbue, which goes out only when the user asks;

@@ -22,8 +22,10 @@ from app_manifest.hardening import TicketFile
 from app_manifest.hardening import read_ticket_file
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
+from oom_priority.owners import AgentFacts
 
 TICKETS_DIRECTORY: Final[Path] = Path("data/.tickets")
 TASKS_DIRECTORY: Final[Path] = Path("data/.tasks")
@@ -56,6 +58,21 @@ class TicketKind(UpperCaseStrEnum):
     OTHER = auto()
 
 
+class AgentStanding(UpperCaseStrEnum):
+    """Where a ticket's holder or worker stands, as the chat app's agent listing says."""
+
+    # It will resume on its own: a turn is in flight, or it has a pending background task.
+    BUSY = auto()
+    # Listed, not busy and not archived: waiting on the user, or stopped without being archived (a crash).
+    IDLE = auto()
+    # Carries an `archived_at` label: a chat's agent a handoff retired, or a worker stopped on purpose.
+    ARCHIVED = auto()
+    # Not listed under that name.
+    GONE = auto()
+    # The listing could not be read, so nothing is known: treated as busy.
+    UNKNOWN = auto()
+
+
 class StaleTicket(FrozenModel):
     """An open ticket nobody has changed for a while."""
 
@@ -69,6 +86,12 @@ class StaleTicket(FrozenModel):
         description="For a pass ticket, the worker its pass runs; None when the ticket does not name one"
     )
     changed_at: datetime = Field(description="When the ticket file last changed")
+    holder_standing: AgentStanding | None = Field(
+        default=None, description="Where its holder stands; None when nobody has started it"
+    )
+    worker_standing: AgentStanding | None = Field(
+        default=None, description="Where the worker its pass runs stands; None when it names no worker"
+    )
 
     @property
     def seen_key(self) -> str:
@@ -185,6 +208,38 @@ class StaleState(FrozenModel):
     def keyed(self) -> tuple[tuple[str, datetime], ...]:
         """Each item's key, as a seen record names it, with when it last changed."""
         return tuple((item.seen_key, item.changed_at) for item in (*self.tickets, *self.reports))
+
+
+@pure
+def standing_of(name: str, agents: Sequence[AgentFacts] | None) -> AgentStanding:
+    """Where the agent called ``name`` stands in the chat app's listing, or UNKNOWN when it could not be read."""
+    if agents is None:
+        return AgentStanding.UNKNOWN
+    named = [agent for agent in agents if agent.name == name]
+    if not named:
+        return AgentStanding.GONE
+    if any(agent.is_busy for agent in named):
+        return AgentStanding.BUSY
+    if all(agent.is_archived for agent in named):
+        return AgentStanding.ARCHIVED
+    return AgentStanding.IDLE
+
+
+@pure
+def with_standings(tickets: Sequence[StaleTicket], agents: Sequence[AgentFacts] | None) -> tuple[StaleTicket, ...]:
+    """The tickets with where each one's holder and worker stand."""
+    return tuple(
+        ticket.model_copy_update(
+            to_update(
+                ticket.field_ref().holder_standing, standing_of(ticket.holder, agents) if ticket.holder else None
+            ),
+            to_update(
+                ticket.field_ref().worker_standing,
+                None if ticket.worker_name is None else standing_of(ticket.worker_name, agents),
+            ),
+        )
+        for ticket in tickets
+    )
 
 
 @pure

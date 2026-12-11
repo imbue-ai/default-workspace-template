@@ -4,7 +4,8 @@ Agents record what they could not finish as regular `tk` tickets, hold leases
 while they work, and sometimes write up a report for Imbue they could not
 send. Nobody reads these again. The briefing's `tickets_to_tidy` are open
 tickets nobody has changed for a day, each with its `kind`, `holder` (the
-agent working it), `creator` and, for a pass, its `worker_name`;
+agent working it), `creator` and, for a pass, its `worker_name`, and where the
+holder and worker stand (`holder_standing`, `worker_standing`);
 `reports_to_tidy` are report files left in flows' scratch folders. Each comes
 up once; it comes up again only if it changes, so **leave a ticket you keep
 open exactly as it is**: a note on it would bring it back tomorrow. A lease or
@@ -21,37 +22,35 @@ worker has gone since.
 
 ## Who is at work right now
 
-One listing answers it for every ticket:
+The check looked each holder and worker up in the chat app's agent listing:
 
-```bash
-uv run --no-sync mngr list --format jsonl > /tmp/caretaker-agents.jsonl
-jq -r '[.name, .state, (.labels.archived_at // "")] | @tsv' /tmp/caretaker-agents.jsonl
-```
-
-An agent is **in a turn** when its state is `RUNNING`. A ticket's holder or
-worker that is not listed is **gone**, and so is a holder listed with a
-non-empty `archived_at` (stopped on purpose). Never touch a ticket whose
-holder is in a turn.
+- **`BUSY`**: it will carry on by itself, with a turn in flight or a
+  background task it is waiting on. Never touch a ticket whose holder is busy.
+- **`IDLE`**: waiting on the user, or stopped without being archived.
+- **`ARCHIVED`**: a chat's agent a handoff retired (its chat goes on as a new
+  agent, so it holds nothing any more), or a worker stopped on purpose.
+- **`GONE`**: no agent has that name.
+- **`UNKNOWN`**: the listing could not be read. Treat it as busy.
 
 ## Leases and pass tickets
 
 - **`EDITING_LEASE`** (`editing service <name>`, `editing critical app
   <name>`): held for one turn and released at its end, so a holder that is not
-  in a turn left it behind. Close it:
+  busy left it behind. Close it:
   `tk close <id> "Left behind by <holder>, which is no longer editing; closed by the Caretaker."`
 - **`PASS`** (`crystallize ...`, `update ...`, `heal ...`, `update-self`,
   `migrate-workspace`, `updating workspace`): held across turns while its worker runs,
-  so an idle holder alone means nothing. When `worker_name` is listed, leave
-  it. One listed with a non-empty `archived_at` was stopped on purpose, by its
+  so an idle holder alone means nothing. When the worker is `BUSY`, `IDLE` or
+  `UNKNOWN`, leave it. One `ARCHIVED` was stopped on purpose, by its
   lead after its pass failed
   (`.agents/shared/references/lead-proxy/worker-failure.md`) or by the user to
   free memory (the `free-workspace-memory` skill), and the ticket was left open
   for the user to resume: name it once in your summary as stopped and waiting
-  on them. When the worker is gone and the holder is
-  not in a turn, close it, naming the branch the work may still be on:
+  on them. When the worker is `GONE` and the holder is
+  not busy, close it, naming the branch the work may still be on:
   `tk close <id> "Its worker <worker_name> is gone; any work it did is on branch mngr/<worker_name>. Closed by the Caretaker."`
   With no `worker_name` (`updating workspace`), close it only when its holder
-  is gone.
+  is `GONE` or `ARCHIVED`.
 
 ## Every other ticket
 

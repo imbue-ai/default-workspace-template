@@ -75,6 +75,7 @@ def chat_app_agent(
     chat_id: str | None = None,
     title: str | None = None,
     is_busy: bool = False,
+    is_archived: bool = False,
     is_main_chat: bool = False,
     last_engaged_at: float | None = None,
 ) -> dict[str, Any]:
@@ -88,6 +89,7 @@ def chat_app_agent(
         "background_tasks": [],
         "kind": kind,
         "title": title or name or agent_id,
+        "is_archived": is_archived,
         "is_main_chat": is_main_chat,
         "last_engaged_at": last_engaged_at,
     }

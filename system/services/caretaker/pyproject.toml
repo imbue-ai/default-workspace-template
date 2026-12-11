@@ -14,6 +14,9 @@ dependencies = [
     "disk-headroom",
     "imbue-common",
     "loguru>=0.7",
+    # Who is at work: each agent as the chat app lists it (busy, archived, its lifecycle), which a ticket's holder
+    # and worker are looked up in.
+    "oom-priority",
     "pydantic>=2.0",
     # The other routines' health, this routine's own switch and time of day, and the wake of its chat.
     "routines",
@@ -64,6 +67,7 @@ known-first-party = [
     "workspace_update_control",
     "workspace_layout",
     "disk_headroom",
+    "oom_priority",
     "supervisord_client",
     "imbue",
 ]

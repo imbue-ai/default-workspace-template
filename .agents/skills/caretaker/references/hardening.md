@@ -135,13 +135,14 @@ Three things differ for you:
   merge or a milestone's, is not waited out: this replaces `lead-proxy.md`'s
   wait. The other chat adapts to what changed, as it would to any merge. Wait
   only while its agent is in a turn at that very moment (`tk show <id>` names
-  the holder), re-checking about once a minute:
+  the holder), re-checking about once a minute. A chat only waiting on its own
+  worker is between turns, and is not waited for:
 
   ```bash
-  uv run --no-sync mngr list --include 'name == "<holder>" && state == "RUNNING"' --ids
+  uv run --no-sync caretaker in-turn <holder>
   ```
 
-  Once that prints nothing, commit what is unsaved in the pass's creations, as
+  Once that exits non-zero, commit what is unsaved in the pass's creations, as
   "Before you launch" says, and run the freshness check again: if that commit
   changed them, the pass is stale and goes back to its worker first. Leave the
   lease itself alone; it stays the other chat's.

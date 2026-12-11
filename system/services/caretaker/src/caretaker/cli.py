@@ -46,11 +46,16 @@ from caretaker.tickets import StaleState
 from caretaker.tickets import TICKETS_DIRECTORY
 from caretaker.tickets import find_leftover_reports
 from caretaker.tickets import find_stale_tickets
+from caretaker.tickets import with_standings
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
+from oom_priority.owners import AgentFacts
+from oom_priority.owners import OwnerUnreadableError
+from oom_priority.owners import read_agents
+from oom_priority.owners import resolve_chat_app_url
 from routines.cli import wake_routine_chat
 from routines.data_types import RoutineRow
 from routines.data_types import RunResult
@@ -72,6 +77,8 @@ CARETAKER_ROUTINE_ID: Final[RoutineId] = RoutineId("caretaker")
 CARETAKER_SKILL: Final[str] = "caretaker"
 # The weekly note's first one looks back this far.
 _FIRST_WEEKLY_NOTE_SPAN: Final[timedelta] = timedelta(days=7)
+# The lifecycle state of an agent with a turn in flight.
+_IN_A_TURN_STATE: Final[str] = "RUNNING"
 JSON_FORMAT: Final[str] = "json"
 TEXT_FORMAT: Final[str] = "text"
 
@@ -199,10 +206,22 @@ def perform_check(
     return decision, state_before
 
 
+def read_listed_agents(repo_root: Path) -> tuple[AgentFacts, ...] | None:
+    """Every agent as the chat app lists it; None, with a warning, when the listing cannot be read."""
+    try:
+        return tuple(read_agents(resolve_chat_app_url(repo_root)))
+    except OwnerUnreadableError as e:
+        logger.warning("Could not read who is at work, so every ticket's holder counts as busy: {}", e)
+        return None
+
+
 def read_stale_state(repo_root: Path, now: datetime) -> StaleState:
-    """The tickets left alone for a while and the leftover report files in the workspace."""
+    """The tickets left alone for a while, with where each one's holder and worker stand, and the leftover report
+    files in the workspace."""
+    tickets = find_stale_tickets(repo_root / TICKETS_DIRECTORY, now)
     return StaleState(
-        tickets=find_stale_tickets(repo_root / TICKETS_DIRECTORY, now), reports=find_leftover_reports(repo_root)
+        tickets=with_standings(tickets, read_listed_agents(repo_root) if tickets else ()),
+        reports=find_leftover_reports(repo_root),
     )
 
 
@@ -472,6 +491,22 @@ def pass_command(slug: str, outcome: str, creations: tuple[str, ...], worker_nam
     except CaretakerError as e:
         _fail(str(e))
     click.echo(f"Recorded the pass {slug} as {outcome}")
+
+
+@caretaker.command("in-turn")
+@click.argument("name")
+def in_turn_command(name: str) -> None:
+    """Exit 0 while the agent called NAME has a turn in flight, and 1 when it does not. When the chat app's listing
+    cannot be read nothing is known, and it exits 0, so a wait goes on rather than acting on a guess."""
+    agents = read_listed_agents(_repo_root())
+    if agents is None:
+        click.echo(f"Cannot tell whether {name} is in a turn; counting it as one.")
+        return
+    if any(agent.name == name and agent.state == _IN_A_TURN_STATE for agent in agents):
+        click.echo(f"{name} is in a turn.")
+        return
+    click.echo(f"{name} is not in a turn.")
+    sys.exit(1)
 
 
 @caretaker.group("report")
