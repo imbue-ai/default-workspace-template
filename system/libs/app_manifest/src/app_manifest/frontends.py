@@ -86,8 +86,8 @@ def _read_lockfile_packages(path: Path) -> dict[str, object] | None:
 
 def is_install_current(installed_lockfile: Path, lockfile: Path) -> bool:
     """Whether the install that wrote ``installed_lockfile`` is a finished install of ``lockfile``: every
-    entry it locks is installed at its version and source. An optional entry may be absent, since npm skips
-    the builds of other platforms."""
+    entry it locks is installed at its version and source, and nothing it does not lock is. An optional entry
+    may be absent, since npm skips the builds of other platforms."""
     installed = _read_lockfile_packages(installed_lockfile)
     if installed is None:
         return False
@@ -106,7 +106,7 @@ def is_install_current(installed_lockfile: Path, lockfile: Path) -> bool:
             return False
         if (found.get("version"), found.get("resolved")) != (entry.get("version"), entry.get("resolved")):
             return False
-    return True
+    return all(location in wanted for location in installed if "node_modules/" in location)
 
 
 def _git(directory: Path, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:

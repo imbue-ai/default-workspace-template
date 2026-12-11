@@ -168,10 +168,17 @@ def test_a_linked_install_leaves_none_of_the_worktrees_own_nested_packages(tmp_p
     assert (worktree / "system/node_modules/left-pad/index.js").is_file()
 
 
-def test_a_worktree_whose_lockfile_moved_installs_its_own(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "lockfile",
+    [_lockfile("2.0.0"), json.dumps({"packages": {"": {"workspaces": ["apps/*/frontend"]}}})],
+    ids=["moved", "dropped"],
+)
+def test_a_worktree_whose_lockfile_moved_installs_its_own(tmp_path: Path, lockfile: str) -> None:
+    # A dropped package too: npm ci removes it, while a link of the main checkout's install would keep it for code
+    # that still imports it.
     main_checkout = _installed_checkout(tmp_path)
     worktree = _worktree(main_checkout, tmp_path)
-    write_repo_file(worktree, "system/package-lock.json", _lockfile("2.0.0"))
+    write_repo_file(worktree, "system/package-lock.json", lockfile)
     commit_everything(worktree, "the update moves left-pad")
     npm = _RecordingNpm(worktree)
 

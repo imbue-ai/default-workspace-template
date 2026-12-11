@@ -662,7 +662,7 @@ can print it without repeating an install or a build:
 
 - An install that matches `package-lock.json` (npm's record of the tree it
   installed, `node_modules/.package-lock.json`, has every locked entry at its
-  version and source) is kept.
+  version and source, and nothing else) is kept.
 - In a git worktree whose install does not, the install of the checkout the
   worktree was made from is hard-linked in when that one matches the
   worktree's lockfile: no `npm ci`, and no second copy on disk. vite's and
