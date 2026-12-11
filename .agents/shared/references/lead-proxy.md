@@ -16,9 +16,9 @@ Two things to settle before you launch, when they apply:
   lead). Everything below holds unchanged, and
   `.agents/shared/references/lead-proxy/intermediate-lead.md` adds five rules:
   read it before you launch.
-- **The launcher's copy of the runtime dir to the worker went wrong, or you are
-  writing a sync of your own.** `launch` makes that copy itself, so no lead
-  runs `mngr rsync` by hand;
+- **You are writing a sync of your own**, pushing a directory to a worker
+  that already runs. `launch` copies the runtime dir in itself, as part of
+  creating the worker, so no lead copies that by hand; for any other push,
   `.agents/shared/references/lead-proxy/rsync.md` has the command and why each
   flag is there.
 
@@ -124,8 +124,10 @@ guide makes you its reader (an outline). A `milestone` report also carries
   usable and carried on. Read
   `.agents/shared/references/lead-proxy/milestones.md` and follow it: by
   default you merge the commit the report pins, make it usable, tell the user
-  in one line, and re-arm the poll. Its "Rolling back a provisional merge" is
-  what you follow when the user rejects a milestone you merged.
+  in one line, and re-arm the poll. A milestone your skill names as a note has
+  nothing to merge (its "A milestone that is a note"). Its "Rolling back a
+  provisional merge" is what you follow when the user rejects a milestone you
+  merged.
 - `status`: "Terminal status: act and stop polling".
 
 If the file does not parse (no frontmatter, unknown type, truncated), treat it

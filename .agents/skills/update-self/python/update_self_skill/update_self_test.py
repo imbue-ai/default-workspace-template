@@ -8314,8 +8314,8 @@ def _lists_agent_a_stopped(runner: _RecordingRunner) -> None:
     runner.respond(
         ("mngr", "list"),
         _Result(
-            stdout="agent-services|system-services|RUNNING|true||||\n"
-            "agent-a|a|STOPPED||true|||\n"
+            stdout="agent-services|system-services|RUNNING|true||||||\n"
+            "agent-a|a|STOPPED||true|||||\n"
         ),
     )
 
@@ -9294,6 +9294,246 @@ def test_run_status_verdict_clears_a_hold(tmp_path, monkeypatch) -> None:
     assert not status.is_holding
 
 
+def _raw_run_record(repo_root: Path) -> dict[str, object]:
+    return json.loads(update_apply_contract.run_status_path(repo_root).read_text())
+
+
+def test_run_status_start_stamps_the_recurrence_id_only_when_the_lead_has_one(
+    tmp_path, monkeypatch
+) -> None:
+    """The app tells one update from the next in the shared Updates chat by this id alone."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+
+    monkeypatch.delenv("MINDS_RECURRENCE_ID")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert "recurrence_id" not in _raw_run_record(tmp_path)
+
+
+def test_every_write_of_the_run_record_keeps_its_recurrence_id(
+    tmp_path, monkeypatch
+) -> None:
+    """The staged copy writes everything after the start, and its process may carry no id."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    monkeypatch.delenv("MINDS_RECURRENCE_ID")
+
+    for write in (
+        ["hold", "--detail", "Your widget has no place in the new layout."],
+        ["resume"],
+        ["delegate", "update-self"],
+    ):
+        assert update_self.main(["run-status", *write, *root]) == 0
+        assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+    assert (
+        _raw_run_record(tmp_path)["apply_phase"] == update_apply_contract.PHASE_MERGED
+    )
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+    assert update_self.main(["run-status", "verdict", "UPDATED", *root]) == 0
+    assert _raw_run_record(tmp_path)["verdict"] == "UPDATED"
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_a_writer_with_a_recurrence_id_stamps_a_record_an_older_writer_left_without_one(
+    tmp_path, monkeypatch
+) -> None:
+    """A target older than the field rewrites the record without it mid-run; the next newer
+    writer of the same run puts it back."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert "recurrence_id" not in _raw_run_record(tmp_path)
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "hold", *root]) == 0
+
+    record = _raw_run_record(tmp_path)
+    assert record["is_holding"] is True
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_a_writer_never_replaces_the_run_records_recurrence_id(
+    tmp_path, monkeypatch
+) -> None:
+    """A critical-app pass in another recurring chat lands through the same apply, whose marker
+    mirrors into the update's record."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", "--repo-root", str(tmp_path)]) == 0
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-2")
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+
+    record = _raw_run_record(tmp_path)
+    assert record["apply_phase"] == update_apply_contract.PHASE_MERGED
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_a_writer_of_another_chat_leaves_a_run_record_without_a_recurrence_id_without_one(
+    tmp_path, monkeypatch
+) -> None:
+    """Only the update's own agent stamps its run's record: a critical-app pass in a routine's
+    chat lands through the same apply, whose marker mirrors into the update's record."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    assert update_self.main(["run-status", "start", "--repo-root", str(tmp_path)]) == 0
+
+    monkeypatch.setenv("MNGR_AGENT_NAME", "critical-app-chat")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-3")
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+
+    record = _raw_run_record(tmp_path)
+    assert record["apply_phase"] == update_apply_contract.PHASE_MERGED
+    assert "recurrence_id" not in record
+
+
+def test_run_status_verdict_tells_its_own_run_from_another_by_the_recurrence_id(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """Every update in the shared chat runs under the name Updates, so the name cannot tell an
+    earlier run's record from this run's."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    _plant_marker(tmp_path)
+    update_apply_contract.clear_marker(tmp_path, landed_at=1234.0)
+
+    assert update_self.main(["run-status", "verdict", "UPDATED", *root]) == 0
+    own = _raw_run_record(tmp_path)
+    assert (own["verdict"], own["applied_at"]) == ("UPDATED", 1234.0)
+    assert own["recurrence_id"] == "recurrence-agent-1"
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-2")
+    assert update_self.main(["run-status", "verdict", "STUCK", *root]) == 0
+    fresh = _raw_run_record(tmp_path)
+    assert (fresh["verdict"], fresh["applied_at"]) == ("STUCK", None)
+    assert fresh["recurrence_id"] == "recurrence-agent-2"
+    assert fresh["chat_agent_name"] == "Updates"
+    assert "recurrence-agent-1" in capsys.readouterr().err
+
+
+def _start_run_of_updates(
+    repo_root: Path, monkeypatch, recurrence_id: str | None
+) -> None:
+    """Record a run of the Updates chat, then leave the environment as the dispatcher's cron job
+    has it: no agent and no recurrence."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    if recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", recurrence_id)
+    assert update_self.main(["run-status", "start", "--repo-root", str(repo_root)]) == 0
+    monkeypatch.delenv("MNGR_AGENT_NAME")
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
+
+
+def _dispatchers_stuck_verdict(repo_root: Path, recurrence_id: str) -> int:
+    return update_self.main(
+        [
+            "run-status",
+            "verdict",
+            "STUCK",
+            "--chat",
+            "Updates",
+            "--recurrence-id",
+            recurrence_id,
+            "--detail",
+            "The update stopped making progress.",
+            "--repo-root",
+            str(repo_root),
+        ]
+    )
+
+
+def test_run_status_verdict_records_the_dispatchers_stuck_on_the_run_of_its_recurrence(
+    tmp_path, monkeypatch
+) -> None:
+    _start_run_of_updates(tmp_path, monkeypatch, "recurrence-agent-1")
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 0
+
+    record = _raw_run_record(tmp_path)
+    assert record["verdict"] == "STUCK"
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_run_status_verdict_for_another_recurrence_leaves_the_newer_runs_record_alone(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """The dispatcher closing out a gone run must not mark the run that started since as stuck,
+    nor replace its record with a fresh one."""
+    _start_run_of_updates(tmp_path, monkeypatch, "recurrence-agent-2")
+    before = update_apply_contract.run_status_path(tmp_path).read_bytes()
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 1
+
+    assert update_apply_contract.run_status_path(tmp_path).read_bytes() == before
+    assert "recurrence-agent-2" in capsys.readouterr().err
+
+
+def test_run_status_verdict_for_a_recurrence_matches_a_record_with_no_id_by_its_chat(
+    tmp_path, monkeypatch
+) -> None:
+    """A writer older than the field left the run's record without its id."""
+    _start_run_of_updates(tmp_path, monkeypatch, None)
+    started_at = _raw_run_record(tmp_path)["started_at"]
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 0
+
+    record = _raw_run_record(tmp_path)
+    assert (record["verdict"], record["started_at"]) == ("STUCK", started_at)
+    assert "recurrence_id" not in record
+
+
+def _write_updates_dispatch(repo_root: Path, recurrence_id: str | None) -> None:
+    """The app's last dispatch of an update into the Updates chat, scheduled."""
+    dispatch: dict[str, object] = {
+        "schema": 1,
+        "chat_agent_name": "Updates",
+        "chat_id": "agent-updates-chat",
+        "started_by": "scheduled",
+    }
+    if recurrence_id is not None:
+        dispatch["recurrence_id"] = recurrence_id
+    path = update_apply_contract.last_dispatch_path(repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dispatch))
+
+
+@pytest.mark.parametrize(
+    ("dispatched_recurrence_id", "run_recurrence_id", "expected"),
+    [
+        ("recurrence-agent-1", "recurrence-agent-1", "scheduled"),
+        ("recurrence-agent-1", "recurrence-agent-2", "unknown"),
+        (None, "recurrence-agent-2", "scheduled"),
+        ("recurrence-agent-1", None, "scheduled"),
+    ],
+)
+def test_run_status_started_by_matches_the_last_dispatch_by_the_recurrence_id(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    dispatched_recurrence_id: str | None,
+    run_recurrence_id: str | None,
+    expected: str,
+) -> None:
+    """Every update in the Updates chat has the chat's name and id, so only the recurrence tells
+    the dispatch that started this run from an earlier one; with no id on a side, the name does."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_CHAT_ID", "agent-updates-chat")
+    if run_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", run_recurrence_id)
+    _write_updates_dispatch(tmp_path, dispatched_recurrence_id)
+
+    root = ["--repo-root", str(tmp_path)]
+    assert update_self.main(["run-status", "started-by", *root]) == 0
+    assert capsys.readouterr().out.strip() == expected
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
@@ -9439,6 +9679,40 @@ def test_another_chats_apply_leaves_a_running_updates_worker_alone(
 
     assert code == 0
     assert runner.argvs_starting("mngr", "stop") == []
+
+
+@pytest.mark.parametrize(
+    ("run_recurrence_id", "lead_recurrence_id", "is_worker_stopped"),
+    [
+        ("recurrence-agent-1", "recurrence-agent-2", False),
+        ("recurrence-agent-1", "recurrence-agent-1", True),
+        ("recurrence-agent-1", None, True),
+        (None, "recurrence-agent-2", True),
+    ],
+)
+def test_an_apply_stops_the_worker_only_of_its_leads_own_recurrence(
+    apply_repo: Path,
+    monkeypatch,
+    run_recurrence_id: str | None,
+    lead_recurrence_id: str | None,
+    is_worker_stopped: bool,
+) -> None:
+    """Every update in the Updates chat has the same lead's name, so a later recurrence's apply
+    must not stop the worker an earlier run's record names; with no id on a side, the name decides."""
+    if run_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", run_recurrence_id)
+    _record_delegated_run(apply_repo, monkeypatch)
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
+    if lead_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", lead_recurrence_id)
+    runner = _apply_runner(_DOCS_DIFF, apply_repo)
+
+    code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
+
+    assert code == 0
+    assert runner.argvs_starting("mngr", "stop") == (
+        [["mngr", "stop", "update-self"]] if is_worker_stopped else []
+    )
 
 
 @pytest.mark.parametrize(

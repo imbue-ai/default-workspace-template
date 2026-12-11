@@ -9,10 +9,11 @@
  * and face, threaded by one line (see machine-bubbles). A stretch's parts are a
  * whole ProgressBlock for a turn that has tk steps, an ungrouped assistant
  * message, a system chip or notice, a handoff node, the images a call generated, a trailing wrap-up reply, or
- * the chip row of a compaction that followed it. Sharing it here means a subagent's "View
- * conversation" gets the real progress view -- step timeline, statuses,
- * summaries -- and the same windowed virtualization as the main chat, with zero
- * rendering drift.
+ * the chip row of a compaction that followed it. Where a recurrence begins, its
+ * divider is a row of its own between the two agents' stretches. Sharing it here
+ * means a subagent's "View conversation" gets the real progress view -- step
+ * timeline, statuses, summaries -- and the same windowed virtualization as the
+ * main chat, with zero rendering drift.
  *
  * Structure and decoration both come from the transcript walk (tk prints its
  * step decoration on stdout, which buildSections parses); there is no
@@ -42,6 +43,7 @@ import type { CompactionPart } from "./compaction-chips";
 import { buildSections, isGenuineUserTurn, type LiveCompaction, type SectionView } from "./turn-grouping";
 import { ProgressBlock } from "./ProgressBlock";
 import { renderFramedHandoffNode } from "./handoff-node";
+import { renderRecurrenceDivider } from "./recurrence-divider";
 import { renderAgentTurn, type StretchStaging } from "./machine-bubbles";
 import { renderGeneratedImagesItem } from "./tool-result-images";
 import type { ResentTurns } from "../models/ResentSends";
@@ -265,6 +267,21 @@ function buildRows(
   };
   for (const section of sections) {
     if (section.is_after_switch) endTurn();
+    const divider = section.recurrence_divider;
+    if (divider !== null) {
+      // A recurrence's divider stands between the two agents' output, on neither's line.
+      const key = `recurrence-${divider.switch_event_id}`;
+      rows.push({
+        key,
+        estimate: ESTIMATED_CHIP_ROW_HEIGHT_PX,
+        anchorEventId: divider.switch_event_id,
+        render: () => renderRecurrenceDivider(key, divider.start),
+        takesLiveTail: false,
+        chipCallIds: new Set(),
+        speakerTurn: null,
+      });
+      previousPersonTurn = null;
+    }
     const userEvent = section.user_event;
     if (userEvent !== null && !isHiddenUserMessage(userEvent)) {
       if (isGenuineUserTurn(userEvent) || isPersonsChipMessage(userEvent)) {
