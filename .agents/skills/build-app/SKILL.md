@@ -177,9 +177,11 @@ uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py r
 ```
 
 Change the mock so the change is *visible*, then show it again in the same turn
-with the same check-and-frame call as the first round, without `--screenshot`:
-the window loads the new round in place. Say what is not real again only when
-it has changed. The frame's other commands are in
+with the same check-and-frame call as the first round, without `--screenshot`.
+Its `up` ends the rebuild, and the window loads the new round in place; there is
+no separate step. If the check fails, `up` does not run, and once your turn ends
+the window says the rebuild stopped, until an `up` shows the next round. Say what
+is not real again only when it has changed. The frame's other commands are in
 `.agents/shared/references/apps/mock-frame.md`.
 
 No real routes, data or state before the user's first reaction. The sketch
