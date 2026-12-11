@@ -4,6 +4,8 @@ The `caretaker` skill is the nightly Caretaker's: it reads the brief its check l
 
 - With a yes it repairs what the check found the night it is found: a failing routine from the brief `routines fix-brief` prints, a crashed service by restarting or fixing it, and a chat app that cannot list the agents by reading its logs and restarting it. It deletes nothing: a nearly full disk is described and left to the user. It asks only before something that cannot be undone.
 
+- With a yes it looks into an update that did not go through: it tells the user what only they can do (an update waiting on their answer, a sign-in) and that updates wait on it, fixes what is the workspace's own (a stale lease, a missing dispatcher line, a chat app that is down) and starts the update again, after a failed run only once it has fixed a cause it can name. It starts no harden pass while an update runs.
+
 - It leads harden passes itself, one at a time and oldest unhardened work first, through `crystallize-creation` or `update-creation`: it commits unsaved work first, answers the worker's questions, merges and marks a finished pass without asking (another chat's editing lease is not waited out unless that chat is in a turn right then, and when nothing can say, the merge waits for the next night; its unsaved work is committed and the pass caught up first), and resumes a pass an earlier night left in flight. A critical app's result lands through the update apply.
 
 - The night ends with a summary as the chat's last message, telling only what that run did and offering to put any pass back, and a notification unless there is no news.

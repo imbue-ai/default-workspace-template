@@ -7,6 +7,9 @@ on the workspace whose root is the current directory.
 """
 
 from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
+from datetime import tzinfo
 from typing import Final
 
 from pydantic import Field
@@ -76,6 +79,23 @@ def is_hour_inside(quiet_hours: QuietHours, hour: int) -> bool:
 def is_inside(quiet_hours: QuietHours, now: datetime) -> bool:
     """Whether ``now`` falls inside the hours, read in the timezone the workspace records for its user."""
     return is_hour_inside(quiet_hours, now.astimezone(read_user_zone()).hour)
+
+
+@pure
+def closing_after(quiet_hours: QuietHours, moment: datetime, zone: tzinfo) -> datetime:
+    """When the quiet hours next close after ``moment``, read in ``zone``."""
+    local = moment.astimezone(zone)
+    close = local.replace(hour=quiet_hours.end_hour, minute=0, second=0, microsecond=0)
+    if close <= local:
+        close += timedelta(days=1)
+    return close.astimezone(timezone.utc)
+
+
+def close_of_current(quiet_hours: QuietHours, now: datetime) -> datetime | None:
+    """When the quiet hours ``now`` falls inside close; None when it falls outside them."""
+    if not is_inside(quiet_hours, now):
+        return None
+    return closing_after(quiet_hours, now, read_user_zone())
 
 
 def set_own_hours(start_hour: int, end_hour: int) -> QuietHours:

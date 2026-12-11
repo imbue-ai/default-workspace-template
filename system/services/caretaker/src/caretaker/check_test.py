@@ -25,6 +25,10 @@ from caretaker.tickets import AgentStanding
 from caretaker.tickets import StaleState
 from caretaker.tickets import StaleTicket
 from caretaker.tickets import TicketKind
+from caretaker.updates import NO_UPDATE
+from caretaker.updates import UpdateNight
+from caretaker.updates import UpdateReading
+from caretaker.updates import UpdateStanding
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 
@@ -44,6 +48,7 @@ def _decide(
     is_routine_enabled: bool = True,
     after: timedelta = timedelta(0),
     stale: StaleState = _NOTHING_STALE,
+    update: UpdateNight = NO_UPDATE,
 ) -> CheckDecision:
     return decide(
         state,
@@ -53,6 +58,7 @@ def _decide(
         is_inside_quiet_hours,
         is_routine_enabled,
         stale,
+        update,
         TEST_NOW + after,
     )
 
@@ -212,6 +218,31 @@ def test_a_pass_left_in_flight_wakes_the_chat_at_any_hour_and_is_not_started_aga
     assert decision.briefing.reasons == (WakeReason.RESUME_PASS,)
     assert [record.worker_name for record in decision.briefing.passes_to_resume] == ["update-news"]
     assert _decide(state, hardening=_UNHARDENED_APP, is_inside_quiet_hours=True).briefing.passes_to_harden == ()
+
+
+def _update_night(standing: UpdateStanding, problems: tuple[Finding, ...] = ()) -> UpdateNight:
+    reading = UpdateReading(standing=standing, target_ref="minds-v0.9.0", chat_id="chat-1", problems=problems)
+    return UpdateNight(reading=reading, problems=problems, waited_seconds=0.0, harden_until=None)
+
+
+def test_no_pass_starts_or_resumes_beside_an_update_and_what_went_wrong_with_it_wakes_the_chat() -> None:
+    in_flight = _with_pass(_consenting(), PassStatus.IN_FLIGHT, {})
+    waiting = make_finding("update:run", FindingKind.UPDATE, "WAITING:1")
+
+    held = _decide(
+        in_flight,
+        (waiting,),
+        _UNHARDENED_APP,
+        update=_update_night(UpdateStanding.WAITING_ON_USER, (waiting,)),
+    )
+
+    assert held.briefing.reasons == (WakeReason.PROBLEM,)
+    assert (held.briefing.passes_to_resume, held.briefing.passes_to_harden) == ((), ())
+    assert held.briefing.update.reading.standing is UpdateStanding.WAITING_ON_USER
+
+    # Once the update is over, the pass in flight is resumed and the next one is handed out.
+    after = _decide(held.state, hardening=_UNHARDENED_APP, after=timedelta(days=1))
+    assert after.briefing.reasons == (WakeReason.RESUME_PASS,)
 
 
 def test_a_failed_pass_is_tried_again_only_once_its_creation_has_changed() -> None:

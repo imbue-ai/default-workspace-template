@@ -28,6 +28,7 @@ from caretaker.tickets import StaleState
 from caretaker.tickets import StaleTicket
 from caretaker.tickets import TicketKind
 from caretaker.tickets import leave_out_own_passes
+from caretaker.updates import UpdateNight
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
@@ -69,7 +70,12 @@ class Briefing(FrozenModel):
     reasons: tuple[WakeReason, ...] = Field(description="Why the chat was woken")
     consent: bool | None = Field(description="The user's answer so far; null until they give one")
     quiet_hours: QuietHours = Field(description="The quiet hours in force")
-    is_inside_quiet_hours: bool = Field(description="Whether the check ran inside them, so a harden pass may start")
+    is_inside_quiet_hours: bool = Field(
+        description="Whether a harden pass may start: the check ran inside quiet hours, or before ``harden_until``"
+    )
+    update: UpdateNight = Field(
+        description="The night's update as the check left it, once it had waited for one running or about to start"
+    )
     problems: tuple[Finding, ...] = Field(description="What the check found that the user has not been told of")
     known_problems: tuple[FindingRecord, ...] = Field(
         description="What is still wrong that the user was already told of, for context only"
@@ -207,13 +213,15 @@ def decide(
     is_inside_quiet_hours: bool,
     is_routine_enabled: bool,
     stale: StaleState,
+    update: UpdateNight,
     now: datetime,
 ) -> CheckDecision:
     """Whether to wake the chat, the brief it reads, and the state to store.
 
     ``hardening`` is the workspace's harden status, or None when it could not be read; it is only looked at
     once the user has said yes. ``stale`` is what the check found left alone: after a yes, what the chat has
-    not been shown as it now stands wakes it, and is recorded as shown.
+    not been shown as it now stands wakes it, and is recorded as shown. ``update`` is the night's update: its
+    problems are among ``findings``, and while it runs or waits on the user no harden pass starts or is resumed.
     """
     # A routine that never ran is due at once, which for a new workspace is the minute it is created and for
     # an updated one the minute the update lands. That run only starts the clock, so the Caretaker's first
@@ -221,7 +229,7 @@ def decide(
     if state.first_check_at is None:
         return CheckDecision(
             is_waking=False,
-            briefing=_empty_briefing(state, quiet_hours, is_inside_quiet_hours, now),
+            briefing=_empty_briefing(state, quiet_hours, is_inside_quiet_hours, update, now),
             state=state.model_copy_update(to_update(state.field_ref().first_check_at, now)),
             summary="First run: the Caretaker starts with the next nightly check.",
         )
@@ -254,10 +262,11 @@ def decide(
     else:
         if new_problems:
             reasons.append(WakeReason.PROBLEM)
-        passes_to_resume = tuple(record for record in state.passes if record.status is PassStatus.IN_FLIGHT)
+        if not update.is_holding_passes:
+            passes_to_resume = tuple(record for record in state.passes if record.status is PassStatus.IN_FLIGHT)
         if passes_to_resume:
             reasons.append(WakeReason.RESUME_PASS)
-        if hardening is not None:
+        if hardening is not None and not update.is_holding_passes:
             runnable = select_passes(state, hardening)
         if is_inside_quiet_hours and runnable:
             reasons.append(WakeReason.HARDEN)
@@ -290,6 +299,7 @@ def decide(
         to_update(
             state.field_ref().last_digest_at, now if weekly_note and state.consent is True else state.last_digest_at
         ),
+        to_update(state.field_ref().harden_until, update.harden_until),
     )
     briefing = Briefing(
         written_at=now,
@@ -297,6 +307,7 @@ def decide(
         consent=state.consent,
         quiet_hours=quiet_hours,
         is_inside_quiet_hours=is_inside_quiet_hours,
+        update=update,
         # The introduction says everything the check found; after it, only what is new.
         problems=problems if WakeReason.INTRODUCTION in reasons else new_problems,
         known_problems=() if WakeReason.INTRODUCTION in reasons else known_problems,
@@ -359,7 +370,7 @@ def _seen_after(
 
 @pure
 def _empty_briefing(
-    state: CaretakerState, quiet_hours: QuietHours, is_inside_quiet_hours: bool, now: datetime
+    state: CaretakerState, quiet_hours: QuietHours, is_inside_quiet_hours: bool, update: UpdateNight, now: datetime
 ) -> Briefing:
     return Briefing(
         written_at=now,
@@ -367,6 +378,7 @@ def _empty_briefing(
         consent=state.consent,
         quiet_hours=quiet_hours,
         is_inside_quiet_hours=is_inside_quiet_hours,
+        update=update,
         problems=(),
         known_problems=(),
         weekly_note=(),

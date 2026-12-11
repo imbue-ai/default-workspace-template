@@ -36,6 +36,7 @@ from caretaker.findings import GatheredFindings
 from caretaker.findings import find_agent_listing_findings
 from caretaker.findings import gather_findings
 from caretaker.quiet_hours import QuietHours
+from caretaker.quiet_hours import close_of_current
 from caretaker.quiet_hours import is_inside
 from caretaker.quiet_hours import read_quiet_hours
 from caretaker.quiet_hours import set_own_hours
@@ -51,6 +52,10 @@ from caretaker.tickets import TICKETS_DIRECTORY
 from caretaker.tickets import find_leftover_reports
 from caretaker.tickets import find_stale_tickets
 from caretaker.tickets import with_standings
+from caretaker.updates import UpdateNight
+from caretaker.updates import read_workspace_update
+from caretaker.updates import start_workspace_update
+from caretaker.updates import wait_out_update
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
 from imbue.imbue_common.model_update import to_update
@@ -72,6 +77,10 @@ from routines.service import RoutinesService
 from routines.service import build_service
 from supervisord_client.rpc import SUPERVISOR_LOG_DIR
 from supervisord_client.rpc import supervisor_socket_path
+from workspace_update_control.dispatcher import PROC_ROOT
+from workspace_update_control.protocol import LIVE_CRON_DIRECTORY
+from workspace_update_control.protocol import OUTCOME_CREATED
+from workspace_update_control.protocol import OUTCOME_STARTING
 
 CARETAKER_ROUTINE_ID: Final[RoutineId] = RoutineId("caretaker")
 CARETAKER_SKILL: Final[str] = "caretaker"
@@ -161,6 +170,7 @@ def perform_check(
     read_findings: Callable[[Sequence[RoutineRow], datetime, Sequence[LogPosition]], GatheredFindings],
     read_listing: Callable[[], AgentListing],
     now: datetime,
+    update: UpdateNight,
 ) -> tuple[CheckDecision, CaretakerState]:
     """Run the check once: read what is wrong and what is owed, decide, and store the state and, when the
     chat is to be woken, its briefing. The routine's time of day is kept at the start of quiet hours.
@@ -169,10 +179,11 @@ def perform_check(
     last note's log scan stopped. A weekly note that goes out moves that point to where this scan stopped.
     ``read_listing`` says who is at work, for the stale tickets' holders and workers.
     Answers the decision with the state as it was before, which a wake that never reaches the chat is put
-    back to.
+    back to. ``update`` is the night's update, once the check has waited for it: its problems are found with the
+    rest, and a check that waited may start passes until ``harden_until`` even once quiet hours have closed.
     """
     quiet_hours = read_quiet_hours()
-    is_inside_quiet_hours = is_inside(quiet_hours, now)
+    is_inside_quiet_hours = is_harden_time(quiet_hours, update.harden_until, now)
     rows = service.listing().routines
     is_routine_enabled = any(row.routine_id == routine_id and row.is_enabled for row in rows)
     listing = read_listing()
@@ -186,12 +197,13 @@ def perform_check(
         decision = record_note_scan(
             decide(
                 state,
-                findings,
+                (*findings, *update.problems),
                 hardening,
                 quiet_hours,
                 is_inside_quiet_hours,
                 is_routine_enabled,
                 read_stale_state(repo_root, now, listing),
+                update,
                 now,
             ),
             state,
@@ -206,6 +218,30 @@ def perform_check(
     except RoutinesError as e:
         logger.warning("Could not move {} to the start of quiet hours: {}", routine_id, e)
     return decision, state_before
+
+
+def is_harden_time(quiet_hours: QuietHours, harden_until: datetime | None, now: datetime) -> bool:
+    """Whether a harden pass may start: inside quiet hours, or before the end a night that waited for its update
+    moved them to."""
+    return is_inside(quiet_hours, now) or (harden_until is not None and now < harden_until)
+
+
+def wait_for_tonights_update(repo_root: Path, service: RoutinesService) -> UpdateNight:
+    """Wait while the workspace's update runs or is about to start, so the Caretaker never works beside it."""
+    quiet_hours = read_quiet_hours()
+    clock = service.clock
+    return wait_out_update(
+        lambda: read_workspace_update(
+            repo_root,
+            LIVE_CRON_DIRECTORY,
+            PROC_ROOT,
+            is_inside(quiet_hours, clock.now()),
+            quiet_hours.is_updating_itself,
+            clock.now(),
+        ),
+        clock,
+        close_of_current(quiet_hours, clock.now()),
+    )
 
 
 def read_stale_state(repo_root: Path, now: datetime, listing: AgentListing) -> StaleState:
@@ -259,6 +295,7 @@ def check_command() -> None:
     service = _service()
     store = _store()
     try:
+        update = wait_for_tonights_update(repo_root, service)
         decision, state_before = perform_check(
             repo_root,
             service,
@@ -275,6 +312,7 @@ def check_command() -> None:
             ),
             lambda: read_agent_listing(repo_root, os.environ),
             _now(),
+            update,
         )
     except (CaretakerError, RoutinesError) as e:
         _fail(str(e))
@@ -553,15 +591,21 @@ def report_sent_command() -> None:
     click.echo(json.dumps([issue.model_dump(mode="json") for issue in state.pending_report], indent=2))
 
 
-def find_next_pass(state: CaretakerState, hardening: HardeningStatus | None, is_inside_quiet_hours: bool) -> NextPass:
+def find_next_pass(
+    state: CaretakerState, hardening: HardeningStatus | None, is_harden_time_now: bool, is_update_holding: bool
+) -> NextPass:
     """The harden pass to start now, or why none may start."""
     if state.consent is not True:
         return NextPass(next=None, reason="The user has not said yes, so no pass starts.")
     in_flight = [record.slug for record in state.passes if record.status is PassStatus.IN_FLIGHT]
     if in_flight:
         return NextPass(next=None, reason=f"A pass is in flight ({', '.join(in_flight)}); finish it first.")
-    if not is_inside_quiet_hours:
+    if not is_harden_time_now:
         return NextPass(next=None, reason="It is outside quiet hours, so no pass starts until they next open.")
+    if is_update_holding:
+        return NextPass(
+            next=None, reason="The workspace's update is running or waiting on the user, so no pass starts beside it."
+        )
     if hardening is None:
         return NextPass(next=None, reason="The harden status could not be read.")
     runnable = select_passes(state, hardening)
@@ -581,18 +625,40 @@ def find_next_pass(state: CaretakerState, hardening: HardeningStatus | None, is_
 )
 def next_pass_command(output_format: str) -> None:
     """Print the harden pass to start now, or why none may start: one at a time, oldest unhardened work
-    first, only inside quiet hours, and never a pass that failed and whose creations have not changed."""
+    first, only inside quiet hours (or until the end a night that waited for its update moved them to), never
+    while the workspace's update runs, and never a pass that failed and whose creations have not changed."""
     repo_root = _repo_root()
     try:
         state = _store().read()
     except CaretakerError as e:
         _fail(str(e))
-    answer = find_next_pass(state, read_hardening(repo_root), is_inside(read_quiet_hours(), _now()))
+    quiet_hours = read_quiet_hours()
+    now = _now()
+    is_harden_time_now = is_harden_time(quiet_hours, state.harden_until, now)
+    update = read_workspace_update(
+        repo_root, LIVE_CRON_DIRECTORY, PROC_ROOT, is_inside(quiet_hours, now), quiet_hours.is_updating_itself, now
+    )
+    answer = find_next_pass(state, read_hardening(repo_root), is_harden_time_now, update.is_holding_passes)
     if output_format == JSON_FORMAT:
         click.echo(json.dumps(answer.model_dump(mode="json"), indent=2))
         return
     names = "none" if answer.next is None else " ".join(creation.creation for creation in answer.next.creations)
     click.echo(f"{names}: {answer.reason}")
+
+
+@caretaker.command("start-update")
+def start_update_command() -> None:
+    """Start the workspace's update now, as Imbue Studio's update button does: to the version its armed schedule
+    names, else the version its release channel is on. Only in a workspace that updates itself or has an update
+    scheduled. Prints how the start went as JSON, once the update's chat is made or failed to be."""
+    try:
+        started = start_workspace_update(LIVE_CRON_DIRECTORY, PROC_ROOT)
+    except CaretakerError as e:
+        _fail(str(e))
+    click.echo(json.dumps(started.model_dump(mode="json"), indent=2))
+    attempt_outcome = (started.attempt or {}).get("outcome")
+    if started.outcome != OUTCOME_STARTING or attempt_outcome != OUTCOME_CREATED:
+        sys.exit(1)
 
 
 def main() -> None:

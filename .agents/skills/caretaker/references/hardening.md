@@ -196,8 +196,11 @@ stopped it mid-turn. Bring it back and carry on, the same night:
 - A worker that was stopped twice for memory is not revived a third time: the
   pass does not finish tonight ("When a pass does not finish").
 
-An update and a pass that are due together both start; neither waits for the
-other.
+The Caretaker and the workspace's update never work at the same time. The
+check waits for the night's update to finish before it wakes you, and
+`caretaker next-pass` starts no pass while an update runs or waits on the
+user. An update the user starts while a pass runs may stop its worker: bring it
+back as above.
 
 ## Resuming a pass from an earlier night
 

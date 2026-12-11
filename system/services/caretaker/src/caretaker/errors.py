@@ -12,3 +12,7 @@ class UnknownRecordError(CaretakerError):
 
 class QuietHoursError(CaretakerError):
     """Quiet hours cannot be changed: the hours are not a range of the day, or the workspace has no settings yet."""
+
+
+class UpdateNotWantedError(CaretakerError):
+    """An update was asked for in a workspace that neither updates itself nor has one scheduled."""

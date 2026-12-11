@@ -50,6 +50,23 @@ usage, one line in the routine's run list. It reads:
   else the account's, else 02:00 to 05:00, read in the timezone the workspace
   records, and whether the workspace's automatic updates are on.
 
+Before any of that, the check waits for **the night's update**
+(`updates.py`). The update's window opens with quiet hours, and the Caretaker
+never works beside it. The check reads the update as the shell's update routes
+do (`workspace_update_control.state.read_update_state`) and waits, reading it
+again each minute, while one runs or is about to start: an armed update whose
+window is open and that the dispatcher has not tried yet, or one the workspace
+is about to arm for itself. It stops waiting on an update that has not started
+fifteen minutes on, or that is still running after six hours, and reports
+either. A night it waited moves the end of quiet hours later by as long as it
+waited (`harden_until` in the state and the briefing), so the update does not
+cost that night's passes. While an update runs or waits on the user, no pass
+is started or resumed. What went wrong with an update is a problem like any
+other, of kind `UPDATE`: a window held back or closed without a start, a start
+that made no chat, a run that stalled, ended without updating or waits on the
+user, and, in a workspace that updates itself, a missing dispatcher cron line
+or a release channel not read for a day.
+
 `check.py` decides from those and the stored state:
 
 | The user's answer | The chat is woken when |
@@ -111,7 +128,13 @@ The agent never edits the state file. It runs:
   gathered for one report to Imbue, which goes out only when the user asks;
   `sent` empties it and prints what went.
 - `caretaker next-pass`: the harden pass to start now, or why none may: one at
-  a time, oldest unhardened work first, only inside quiet hours.
+  a time, oldest unhardened work first, only inside quiet hours (or before
+  `harden_until`), never while the workspace's update runs or waits on the
+  user.
+- `caretaker start-update`: starts the workspace's update now, as Imbue
+  Studio's update button does, to the version its armed schedule names, else
+  its release channel's. It refuses in a workspace that neither updates itself
+  nor has an update scheduled, and exits 0 once the update's chat is made.
 - `caretaker pass <slug> started --creation <type>:<name>... --worker <name>`,
   `caretaker pass <slug> done`, `caretaker pass <slug> failed`: a pass the
   Caretaker leads. `failed` with the `--creation` values and `--worker` also
@@ -124,5 +147,5 @@ Everything is under `data/.state/caretaker/`: `state.json` (the answer, when
 the user was asked, the problems reported, the passes in flight or failed,
 whether the markers of earlier passes were written, the last weekly note and
 how far its log scan read, the stale tickets and report files last shown, the
-pending report), written in one step under a file lock, and `briefing.json`,
+pending report, and tonight's `harden_until`), written in one step under a file lock, and `briefing.json`,
 the brief of the latest wake.

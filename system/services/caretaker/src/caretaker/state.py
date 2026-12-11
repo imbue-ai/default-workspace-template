@@ -34,6 +34,8 @@ class FindingKind(UpperCaseStrEnum):
     """What sort of problem the check found."""
 
     ROUTINE = auto()
+    # The workspace's update did not go through, or waits on the user.
+    UPDATE = auto()
     SERVICE = auto()
     DISK = auto()
     LOG_ERRORS = auto()
@@ -137,6 +139,12 @@ class CaretakerState(FrozenModel):
         default=(),
         description="How far the scan behind the last weekly note read each service log; the next note's scan "
         "starts there, so nothing it told is told again",
+    )
+
+    harden_until: datetime | None = Field(
+        default=None,
+        description="When tonight's check waited for an update, the end of the night's quiet hours moved later by "
+        "as long as it waited: harden passes may start until then. None on a night it did not wait",
     )
 
     def finding(self, key: str) -> FindingRecord | None:
