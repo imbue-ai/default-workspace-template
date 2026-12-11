@@ -151,7 +151,9 @@ def test_each_declared_port_reaches_the_programs_and_one_a_browser_reaches_is_re
 def test_a_declared_port_the_record_holds_no_number_for_is_not_generated_around(tmp_path: Path) -> None:
     package = write_user_app(tmp_path, "notes", _RUN_AND_SERVICE_WITH_PORTS)
     manifest = load_manifest(tmp_path / "system" / "apps" / package / "app.toml", mode=ManifestReadMode.STRICT)
-    record = AppRecord(name=manifest.name, package=package, port=8090, ports={"stream": 8092}, origin=AppOrigin.LOCAL)
+    record = AppRecord(
+        name=manifest.name, package=package, port=8090, ports={"stream": 8092}, origin=AppOrigin.LOCAL
+    )
 
     with pytest.raises(PortNotAllocatedError, match="^the record of notes holds no number for the ports .'metrics'"):
         derive_files(tmp_path, record, manifest)

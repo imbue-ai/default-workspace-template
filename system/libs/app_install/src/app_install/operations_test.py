@@ -326,7 +326,8 @@ def test_a_recorded_port_an_app_without_a_record_fixes_is_reported_and_the_recor
 
     assert before == (
         "port 8080 is held more than once: notes, screen (its proxy port, fixed in its manifest)",
-        "port 8081 is held more than once: notes (its stream port), screen (its video port, fixed in its manifest)",
+        "port 8081 is held more than once: notes (its stream port), "
+        "screen (its video port, fixed in its manifest)",
     )
     assert (load_record(tmp_path, "notes").port, load_record(tmp_path, "notes").ports) == (8082, {"stream": 8083})
     assert outcome.port_by_reassigned_name == {"notes": 8082}
@@ -351,7 +352,8 @@ def test_a_recorded_port_a_built_in_program_file_registers_is_reported_and_the_r
     outcome = regenerate(tmp_path, None, never_bound)
 
     assert before == (
-        "port 8080 is held more than once: notes, system/supervisord.conf.d/gallery.conf (registered by its program)",
+        "port 8080 is held more than once: notes, "
+        "system/supervisord.conf.d/gallery.conf (registered by its program)",
     )
     assert load_record(tmp_path, "notes").port == 8081
     assert outcome.port_by_reassigned_name == {"notes": 8081}
