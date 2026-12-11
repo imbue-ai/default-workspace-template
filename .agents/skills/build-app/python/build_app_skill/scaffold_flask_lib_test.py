@@ -1014,7 +1014,9 @@ def _import_scaffolded_runner(tmp_path: Path, icon: str = _HOUSE_ICON) -> Module
     return _import_runner(_write_scaffolded_runner(tmp_path, icon))
 
 
-_ROUTE_GUIDE = _REPO_ROOT / ".agents" / "shared" / "references" / "apps" / "api-schema.md"
+_ROUTE_GUIDE = (
+    _REPO_ROOT / ".agents" / "shared" / "references" / "apps" / "api-schema.md"
+)
 _TABLE_OPENING = "ROUTE_TABLE: RouteTable = {\n"
 # What the guide leaves to the app: where its notes are kept.
 _NOTE_STORE = (
@@ -1044,7 +1046,13 @@ def test_the_route_guides_worked_route_runs_as_written_in_a_scaffolded_runner(
     assert scaffolded.count(_TABLE_OPENING) == 1
     above_table, below_table = scaffolded.split(_TABLE_OPENING)
     runner_path.write_text(
-        above_table + models + _NOTE_STORE + _TABLE_OPENING + entries + below_table + views
+        above_table
+        + models
+        + _NOTE_STORE
+        + _TABLE_OPENING
+        + entries
+        + below_table
+        + views
     )
 
     client = _import_runner(runner_path).app.test_client()
@@ -1055,7 +1063,10 @@ def test_the_route_guides_worked_route_runs_as_written_in_a_scaffolded_runner(
     assert note["text"] == "milk"
     assert client.get(f"/api/notes/{note['id']}").get_json() == note
     blank = client.post("/api/notes", data='{"text": "  "}')
-    assert (blank.status_code, blank.get_json()) == (400, {"detail": "a note needs some text"})
+    assert (blank.status_code, blank.get_json()) == (
+        400,
+        {"detail": "a note needs some text"},
+    )
     unreadable = {
         body: client.post("/api/notes", data=body).get_json() for body in ("{}", "milk")
     }
@@ -1064,7 +1075,10 @@ def test_the_route_guides_worked_route_runs_as_written_in_a_scaffolded_runner(
         "milk": {"detail": "the request body must be a JSON object"},
     }
     unknown = client.get("/api/notes/nope")
-    assert (unknown.status_code, unknown.get_json()) == (404, {"detail": "there is no note nope"})
+    assert (unknown.status_code, unknown.get_json()) == (
+        404,
+        {"detail": "there is no note nope"},
+    )
     document = client.get("/api/schema").get_json()
     assert {"/api/notes", "/api/notes/{note_id}", "/health"} <= set(document["paths"])
 
@@ -1103,6 +1117,7 @@ def test_the_runner_serves_the_shell_modules_and_nothing_else(
         "/",
         "/_csp-report",
         "/_static/{basename}",
+        "/assets/{name}",
         "/health",
         "/icons/{name}",
         "/manifest.webmanifest",
@@ -1146,6 +1161,56 @@ def test_the_runner_serves_its_page_with_no_shell_to_fetch_the_modules_from(
     assert client.get("/_static/context_menu.js").status_code == 404
     assert client.get("/").status_code == 200
     assert client.get("/health").get_json() == {"status": "ok"}
+
+
+def test_the_page_is_put_together_from_its_own_files_and_answers_its_routes_itself_only_while_a_sketch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page is changed in its files, never in the runner; and deleting the sketch's two scripts is all it
+    takes for the same page to reach the app's real routes."""
+    monkeypatch.setenv(
+        SHELL_URL_ENVIRONMENT_VARIABLE, f"http://127.0.0.1:{_free_port()}"
+    )
+    runner_path = _write_scaffolded_runner(tmp_path, _HOUSE_ICON)
+    assets = runner_path.parent / "assets"
+    (assets / "page.html").write_text('<main id="books">No books yet</main>')
+    (assets / "page.css").write_text("main { color: teal }")
+    client = _import_runner(runner_path).app.test_client()
+    sketch_script, sketch_routes = (
+        tmp_path / path
+        for path in scaffold_flask_lib.sketch_script_paths("inbox-status")
+    )
+    assert (sketch_script.parent, sketch_routes.parent) == (assets, assets)
+
+    page = client.get("/").get_data(as_text=True)
+
+    assert '<main id="books">No books yet</main>' in page
+    assert '<link rel="stylesheet" href="/assets/page.css">' in page.split("</head>")[0]
+    # The sketch's script comes first, so the routes are answered before the page's script asks for them.
+    scripts = re.findall(r'<script type="module" src="([^"]+)">', page)
+    assert scripts == ["/assets/sketch.js", "/assets/page.js"]
+    stylesheet = client.get("/assets/page.css")
+    assert (stylesheet.mimetype, stylesheet.get_data(as_text=True)) == (
+        "text/css",
+        "main { color: teal }",
+    )
+    # A file changes under the running app while it is built, so the browser is told to ask again.
+    assert stylesheet.headers["Cache-Control"] == "no-cache"
+    assert client.get("/assets/sketch.js").mimetype == "text/javascript"
+    assert (
+        b"export function answerRoutes" in client.get("/assets/sketch_routes.js").data
+    )
+    assert client.get("/assets/missing.js").status_code == 404
+    assert client.get("/assets/..%2Frunner.py").status_code == 404
+    assert client.get("/assets/../runner.py").status_code == 404
+
+    sketch_script.unlink()
+    sketch_routes.unlink()
+
+    scripts = re.findall(
+        r'<script type="module" src="([^"]+)">', client.get("/").get_data(as_text=True)
+    )
+    assert scripts == ["/assets/page.js"]
 
 
 # An icon to the house style (docs/system/app-icons.md): a rounded tile of one colour and a glyph of another.
@@ -1565,7 +1630,14 @@ def test_a_started_app_that_never_answers_exits_with_the_state_supervisord_repor
         return True
 
     def stop_group(name: str) -> list[dict[str, object]]:
-        return [{"name": name, "group": name, "status": FAILED_FAULT, "description": "FAILED"}]
+        return [
+            {
+                "name": name,
+                "group": name,
+                "status": FAILED_FAULT,
+                "description": "FAILED",
+            }
+        ]
 
     with socket.socket() as unused:
         unused.bind(("127.0.0.1", 0))

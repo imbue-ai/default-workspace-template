@@ -45,6 +45,7 @@ any failure (lib already exists, reserved name, refused registration, sync failu
 """
 
 import argparse
+import html
 import json
 import os
 import re
@@ -307,6 +308,7 @@ WebSockets.
 
 import base64
 import hashlib
+import html
 import json
 import os
 from functools import cache
@@ -314,7 +316,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import resvg_py
-from flask import Flask, Response, request
+from flask import Flask, Response, request, send_from_directory
 from imbue.app_sdk.api_schema import (
     DEFAULT_API_SCHEMA_PATH,
     RouteModels,
@@ -353,6 +355,17 @@ PORT = int(os.environ.get("{port_env_var}", "0"))
 # What the app is called and what it is for: its manifest's display_name and description.
 DISPLAY_NAME = {title_literal}
 DESCRIPTION = {description_literal}
+
+# The page's own files, which are where the page is changed: ``page.html`` is the
+# markup of its body, ``page.css`` its stylesheet and ``page.js`` its script (a
+# module), and anything else it loads (an image, another module) goes beside them.
+# ``index`` below puts them into the page and ``page_asset`` serves them.
+ASSETS_DIR = Path(__file__).parent / "assets"
+# While the app is a UI sketch, this script answers the page's requests to the
+# app's routes from made-up data in the page (``sketch_routes.js`` beside it says
+# how), so the page itself is the real one. Both are deleted when the real routes
+# take their place.
+SKETCH_SCRIPT_NAME = {SKETCH_SCRIPT_NAME!r}
 
 # The script every page serves (keep it on every page): it connects the page to
 # the shell, reports where the page is on the handshake so the shell can reopen
@@ -448,6 +461,7 @@ class HealthResponse(FrozenModel):
 # ``model_response``; a page, a file or a stream is declared schemaless with the reason.
 ROUTE_TABLE: RouteTable = {{
     ("GET", "/"): SchemalessRoute(reason="the app's page"),
+    ("GET", "/assets/{{name}}"): SchemalessRoute(reason="a file the page loads"),
     ("GET", "/health"): RouteModels(response_model=HealthResponse),
     ("GET", "/manifest.webmanifest"): SchemalessRoute(reason="the web app manifest a phone installs the app from"),
     ("GET", "/icons/{{name}}"): SchemalessRoute(reason="a PNG home-screen icon the web app manifest names"),
@@ -568,18 +582,34 @@ def manifest_icon_png(file_name: str) -> bytes:
 @app.route("/")
 def index() -> Response:
     """The app's page."""
+    sketch_script = (
+        f'<script type="module" src="/assets/{{SKETCH_SCRIPT_NAME}}"></script>'
+        if (ASSETS_DIR / SKETCH_SCRIPT_NAME).is_file()
+        else ""
+    )
     return Response(
-        "<!doctype html><html><head><title>{name}</title>"
+        "<!doctype html><html><head><title>" + html.escape(DISPLAY_NAME) + "</title>"
         + VIEWPORT_TAG
         + INSTALL_LINK_TAGS
         + PAGE_STYLE
+        + '<link rel="stylesheet" href="/assets/page.css">'
         + "</head><body>"
-        "<h1>{name}</h1>"
-        "<p>{description}</p>"
+        + (ASSETS_DIR / "page.html").read_text()
         + SHELL_PAGE_SCRIPT
+        + sketch_script
+        + '<script type="module" src="/assets/page.js"></script>'
         + "</body></html>",
         mimetype="text/html",
     )
+
+
+@app.route("/assets/<path:name>")
+def page_asset(name: str) -> Response:
+    """A file the page loads: its stylesheet, its script, an image."""
+    response = send_from_directory(ASSETS_DIR, name)
+    # The files change under a running app while it is being built, so the browser asks again each time.
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.route("/_csp-report", methods=["POST"])
@@ -819,6 +849,29 @@ def _lib_manifest(
     )
 
 
+# The page's files as a new app starts with them (the generated runner says what each is).
+_PAGE_STYLESHEET = "/* The page's styles. */\n"
+_PAGE_SCRIPT = "// The page's script: a module, run once the page's markup is there.\n"
+# The script that answers the app's routes while the app is a UI sketch, as the generated runner names it, and
+# the module beside it that it answers them through. A sketch fills in its data and its routes.
+SKETCH_SCRIPT_NAME = "sketch.js"
+_SKETCH_ROUTES_SOURCE = Path(__file__).resolve().with_name("sketch_routes.js")
+_SKETCH_SCRIPT = f"""\
+// The sketch's made-up data, and what each of the app's routes answers from it while the app is a sketch.
+import {{ answerRoutes, respond }} from "./{_SKETCH_ROUTES_SOURCE.name}";
+
+answerRoutes({{}});
+"""
+
+
+def sketch_script_paths(name: str) -> tuple[Path, Path]:
+    """The two files that make the app ``name`` a sketch, relative to the repo root: deleting them leaves the
+    page talking to the app's real routes."""
+    package = _kebab_to_snake(name)
+    assets_dir = Path("system") / "apps" / package / "src" / package / "assets"
+    return assets_dir / SKETCH_SCRIPT_NAME, assets_dir / _SKETCH_ROUTES_SOURCE.name
+
+
 def _write_lib(
     repo_root: Path,
     name: str,
@@ -852,6 +905,15 @@ def _write_lib(
         _lib_runner(name, package, description, display_name)
     )
     (src_dir / "runner_test.py").write_text(_lib_runner_test(package))
+    assets_dir = src_dir / "assets"
+    assets_dir.mkdir()
+    (assets_dir / "page.html").write_text(
+        f"<h1>{html.escape(display_name)}</h1>\n<p>{html.escape(description)}</p>\n"
+    )
+    (assets_dir / "page.css").write_text(_PAGE_STYLESHEET)
+    (assets_dir / "page.js").write_text(_PAGE_SCRIPT)
+    (assets_dir / SKETCH_SCRIPT_NAME).write_text(_SKETCH_SCRIPT)
+    shutil.copy(_SKETCH_ROUTES_SOURCE, assets_dir / _SKETCH_ROUTES_SOURCE.name)
     return lib_dir
 
 

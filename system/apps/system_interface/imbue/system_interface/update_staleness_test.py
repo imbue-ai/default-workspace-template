@@ -228,6 +228,11 @@ def test_tracker_ignores_a_new_app_joining_the_workspace(git_work_dir: Path) -> 
         "system/apps/finances/src/finances/__init__.py",
         "system/apps/finances/src/finances/runner.py",
         "system/apps/finances/src/finances/runner_test.py",
+        "system/apps/finances/src/finances/assets/page.html",
+        "system/apps/finances/src/finances/assets/page.css",
+        "system/apps/finances/src/finances/assets/page.js",
+        "system/apps/finances/src/finances/assets/sketch.js",
+        "system/apps/finances/src/finances/assets/sketch_routes.js",
     )
     assert tracker.staleness() is None
 
