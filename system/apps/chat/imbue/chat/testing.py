@@ -15,7 +15,9 @@ the agent manager.
 from __future__ import annotations
 
 import base64
+import errno
 import fcntl
+import io
 import json
 import os
 import queue
@@ -777,10 +779,11 @@ def drain_pushes(client_queue: queue.Queue[str | None]) -> list[dict[str, Any]]:
     return messages
 
 
-def drain_is_connecting_pushes(client_queue: queue.Queue[str | None], chat_id: str) -> list[bool]:
-    """Every ``is_connecting`` value the ``chats_updated`` pushes queued so far carried for ``chat_id``, in order."""
+def drain_connecting_pushes(client_queue: queue.Queue[str | None], chat_id: str) -> list[tuple[bool, bool]]:
+    """Every ``(is_connecting, is_waking_up)`` pair the ``chats_updated`` pushes queued so far carried for
+    ``chat_id``, in order."""
     return [
-        chat["active_agent"]["is_connecting"]
+        (chat["active_agent"]["is_connecting"], chat["active_agent"]["is_waking_up"])
         for message in drain_pushes(client_queue)
         if message["type"] == "chats_updated"
         for chat in message["chats"]
@@ -788,11 +791,23 @@ def drain_is_connecting_pushes(client_queue: queue.Queue[str | None], chat_id: s
     ]
 
 
+def drain_is_connecting_pushes(client_queue: queue.Queue[str | None], chat_id: str) -> list[bool]:
+    """Every ``is_connecting`` value the ``chats_updated`` pushes queued so far carried for ``chat_id``, in order."""
+    return [is_connecting for is_connecting, _is_waking_up in drain_connecting_pushes(client_queue, chat_id)]
+
+
 def is_chat_connecting(manager: AgentManager, chat_id: str) -> bool:
     """The ``is_connecting`` the chat's current snapshot reports; the chat must have one."""
     snapshot = manager.get_chat_snapshot(chat_id)
     assert snapshot is not None
     return snapshot.active_agent.is_connecting
+
+
+def is_chat_waking_up(manager: AgentManager, chat_id: str) -> bool:
+    """The ``is_waking_up`` the chat's current snapshot reports; the chat must have one."""
+    snapshot = manager.get_chat_snapshot(chat_id)
+    assert snapshot is not None
+    return snapshot.active_agent.is_waking_up
 
 
 def is_chat_resending_after_sign_in(manager: AgentManager, chat_id: str) -> bool:
@@ -1079,8 +1094,8 @@ class InlineExecutor(Executor):
 class RecordingMngrMessenger(MngrMessenger):
     """A `MngrMessenger` that records sends, key-chord presses and compaction requests and never contacts mngr.
 
-    Overrides `send_to_agent` (records each `(agent_id, message)`), `press_key_chord_to_agent`
-    (records each `(agent_id, key)`) and `request_compaction` (records each
+    Overrides `send_to_agent` (records each `(agent_id, message)`), `press_key_chord_to_agent` and
+    `press_key_reporting_failure` (record each `(agent_id, key)`) and `request_compaction` (records each
     `(agent_id, instructions)`), returning fixed results, so a test exercises the manager's send /
     keypress / compaction paths without building a real mngr context or hitting the network. Inject via
     `AgentManager.build(broadcaster, messenger=RecordingMngrMessenger())`.
@@ -1117,6 +1132,12 @@ class RecordingMngrMessenger(MngrMessenger):
     def press_key_chord_to_agent(self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]) -> bool:
         self.pressed.append((str(agent_id), key))
         return self.press_succeeds
+
+    def press_key_reporting_failure(
+        self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]
+    ) -> SendFailure | None:
+        self.pressed.append((str(agent_id), key))
+        return None if self.press_succeeds else SendFailure(reason=self.failure_reason, kind=self.failure_kind)
 
     def request_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         self.compactions.append((str(agent_id), instructions))
@@ -1799,15 +1820,19 @@ def make_chat_snapshot(chat_id: str, last_messaged_at: float | None = None, name
             state="RUNNING",
             activity_state=ActivityState.IDLE,
             compaction_cause=None,
+            running_tool_call=None,
             model_choice=None,
             queued_messages=(),
             shoulder_tap_available=False,
             is_connecting=False,
+            is_waking_up=False,
             is_resending_after_sign_in=False,
             is_busy=False,
             background_tasks=(),
+            is_interrupted=False,
         ),
         last_messaged_at=last_messaged_at,
+        last_active_at=last_messaged_at,
     )
 
 
@@ -1946,7 +1971,7 @@ def running_workspace(
                 "chat",
                 chat_url,
                 is_critical=True,
-                default_shortcuts=[("root", "new")],
+                default_shortcuts=[("root", "focus")],
                 display_name="Chat",
                 launch_paths=(
                     ("root", "Chat", "/"),
@@ -1980,6 +2005,7 @@ def running_workspace(
                 pin=("/", "avatar", "independent", "floating") if is_chat_pinned else None,
                 message_handlers=chat_message_handlers,
                 suggestion_settings_path="/api/settings/suggestions",
+                cloud_connections_path="/api/cloud-connections",
                 launch_presets={
                     "main": {"target": "main_chat"},
                     "new": {"target": "new_chat"},
@@ -2103,3 +2129,10 @@ def running_workspace(
                 chat_server.shutdown()
                 chat_thread.join(timeout=5.0)
                 chat_state.shutdown()
+
+
+class DiskFullStream(io.BytesIO):
+    """A stream whose every read fails as a write to a full disk does, for an upload's copy into storage."""
+
+    def read(self, size: int | None = -1) -> bytes:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))

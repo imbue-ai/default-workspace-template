@@ -21,6 +21,7 @@ import {
   parseRoster,
   parseWallpaperListings,
   shortcutKey,
+  STANDARD_WINDOW_SETTINGS,
 } from "./records";
 
 const DESKTOP_WIRE = {
@@ -236,6 +237,7 @@ describe("parseAppRecord", () => {
     expect(app.uses_microphone).toBe(false);
     expect(app.system).toBe(false);
     expect(app.pin).toBeNull();
+    expect(app.window).toEqual(STANDARD_WINDOW_SETTINGS);
     const bare = parseAppRecord({ name: "docs", url: "http://127.0.0.1:1", stop_when_no_windows: true });
     expect(bare.stop_when_no_windows).toBe(true);
     expect(bare.default_shortcuts).toEqual([]);
@@ -274,6 +276,42 @@ describe("parseAppRecord", () => {
     expect(() =>
       parseAppRecord({ ...wire, pin: { path: "/", style: "dot", scope: "linked", default_mode: "bar" } }),
     ).toThrow(WireShapeError);
+  });
+
+  it("reads an app's window settings, absent as the standard window's, and refuses one outside the vocabulary", () => {
+    const wire = { name: "checklist", url: "http://127.0.0.1:1" };
+    expect(parseAppRecord(wire).window).toEqual({
+      title_bar: "standard",
+      can_maximize: true,
+      fits_content_height: false,
+      opens_at: "cascade",
+      open_width: null,
+      open_height: null,
+    });
+    const standard = STANDARD_WINDOW_SETTINGS;
+    for (const window of [
+      { ...standard, title_bar: "compact" },
+      { ...standard, can_maximize: false },
+      { ...standard, fits_content_height: true },
+      { ...standard, opens_at: "bottom_left" },
+      { ...standard, open_width: 260 },
+      { ...standard, open_height: 220 },
+    ]) {
+      expect(parseAppRecord({ ...wire, window }).window).toEqual(window);
+    }
+    for (const window of [
+      null,
+      "compact",
+      { ...standard, title_bar: "tall" },
+      { ...standard, can_maximize: "no" },
+      { ...standard, fits_content_height: "yes" },
+      { ...standard, opens_at: "top_right" },
+      { ...standard, open_width: "260" },
+      { ...standard, open_height: true },
+      { title_bar: "compact", can_maximize: true },
+    ]) {
+      expect(() => parseAppRecord({ ...wire, window }), JSON.stringify(window)).toThrow(WireShapeError);
+    }
   });
 
   it("reads several shortcuts and a null rank", () => {

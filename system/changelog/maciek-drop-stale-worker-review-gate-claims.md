@@ -1,1 +1,0 @@
-The comments on the `worker` create template in `.mngr/settings.toml` describe what a worker runs: code-guardian's stop hook for its uncommitted-changes gate only, with its review gates off, and the test gate in `.agents/shared/references/review-gates.md` as the worker's own gate. They no longer say a worker runs `/autofix` or `/verify-architecture`.

@@ -14,6 +14,9 @@ ITS detectors here; a detector only some harnesses emit simply never fires for t
 
 Order of decision (:func:`classify_user_message`):
 
+0. A message opening with a seeded chat's context block is decided by what follows the block, classified as if
+   the block were not there: the seed rides the first message delivered after it was left pending, which can be a
+   verdict or a notice. Only when what follows is a genuine turn does the context-block detector below decide.
 1. An explicit detector matches (stop hook, fleet, task-notification, background-task report,
    workspace-update note, skill, /welcome, a seeded chat's context block, model-bar traffic, a latchkey resolution,
    a secret-card resolution, reports merged into a turn with the user's words)
@@ -171,7 +174,15 @@ def _visible_text(content: str) -> str:
 # announcing the outcome, tagged machine-readably by ``format_resolution_notice`` in the
 # mngr repo's ``latchkey/handlers/messaging.py``: "(resolution: granted, request_id: <id>)".
 # The tag is the classification contract -- no reading of the handler-authored English.
-_RESOLUTION_TAG_RE = re.compile(r"\(resolution:\s*(granted|denied|error),\s*request_id:\s*([^)\s]+)\)")
+#
+# The chat app's own notice when the card's offer of the account's cloud connections is taken
+# (``cloud_connections_endpoints`` builds it with ``format_cloud_connections_notice`` below) carries
+# the same tag with a verdict of its own: the request was not answered, and the page shows that.
+CLOUD_CONNECTIONS_RESOLUTION = "cloud_connections"
+_PERMISSION_RESOLUTION_VALUES = ("granted", "denied", "error", CLOUD_CONNECTIONS_RESOLUTION)
+_RESOLUTION_TAG_RE = re.compile(
+    r"\(resolution:\s*(" + "|".join(_PERMISSION_RESOLUTION_VALUES) + r"),\s*request_id:\s*([^)\s]+)\)"
+)
 
 # Legacy notices predating the tag carry only prose (possibly with a bare request_id
 # suffix); recognise them loosely so historical transcripts keep their verdicts hidden
@@ -203,7 +214,24 @@ SECRET_RESOLUTION_VERDICTS = tuple(verdict.value for verdict in SecretResolution
 _SECRET_RESOLUTION_TAG_RE = re.compile(
     r"\(secret:\s*(" + "|".join(SECRET_RESOLUTION_VERDICTS) + r"),\s*request_id:\s*([^)\s]+)\)"
 )
-_RESOLUTION_VALUES = ("granted", "denied", "error", *SECRET_RESOLUTION_VERDICTS)
+_RESOLUTION_VALUES = (*_PERMISSION_RESOLUTION_VALUES, *SECRET_RESOLUTION_VERDICTS)
+
+
+@pure
+def format_cloud_connections_notice(provider_name: str, request_id: str) -> str:
+    """The user message the chat app sends the agent when the user turns on their account's cloud connections
+    rather than answering a permission request.
+
+    The tag at the end is what :func:`_match_permission_resolution` reads, so the two cannot drift apart. The
+    message says all the agent needs: the connect-external-service skill only tells it to use such tools.
+    """
+    tag = f"(resolution: {CLOUD_CONNECTIONS_RESOLUTION}, request_id: {request_id})"
+    return (
+        f"The user chose to enable the cloud MCP connections of their {provider_name} account instead "
+        f"of answering your permission request, which has been withdrawn. You were restarted so those connections "
+        f"load: the services connected on that account are now tools in your tool list. Use them for what you "
+        f"needed the permission for, and send the request again only if none of those tools can do it. {tag}"
+    )
 
 
 @pure
@@ -246,8 +274,8 @@ class MessageDisplay(FrozenModel):
     # row, the notice alone when background-task reports were flushed with it: the page reads
     # the declined note from it.
     display_body: str | None = None
-    # PERMISSION_RESOLUTION only: granted / denied / error. SECRET_RESOLUTION only: stored /
-    # declined / superseded.
+    # PERMISSION_RESOLUTION only: granted / denied / error / cloud_connections. SECRET_RESOLUTION
+    # only: stored / declined / superseded.
     resolution: str | None = Field(default=None, pattern="^(" + "|".join(_RESOLUTION_VALUES) + ")$")
     # PERMISSION_RESOLUTION and SECRET_RESOLUTION only: the resolved request's own id, when
     # the notice carries one (see _RESOLUTION_REQUEST_ID_RE). None for a permission notice
@@ -514,6 +542,22 @@ def classify_user_message(content: str, *, is_meta: bool = False) -> MessageDisp
     ``_visible_text``); see the module docstring for the precedence rules.
     """
     visible = _visible_text(content)
+    seed = _SEED_CONTEXT_RE.match(visible)
+    if seed is not None:
+        # The seed rides the first message delivered after it was left pending, which need not be the user's own
+        # words: what follows the block is classified as it would be without it.
+        behind_seed = content[seed.end() :]
+        decision_behind_seed = classify_user_message(behind_seed)
+        if decision_behind_seed is not None:
+            is_bare_chip = (
+                decision_behind_seed.display in (DisplayKind.CHIP, DisplayKind.PERSON_CHIP)
+                and decision_behind_seed.display_body is None
+            )
+            if is_bare_chip:
+                return decision_behind_seed.model_copy_update(
+                    to_update(decision_behind_seed.field_ref().display_body, behind_seed.strip())
+                )
+            return decision_behind_seed
     decision: MessageDisplay | None = None
     for detect in _DETECTORS:
         decision = detect(visible)
@@ -574,6 +618,17 @@ def classify_delivered_message(content: str, *, is_meta: bool = False) -> Messag
 
 
 @pure
+def is_spoken_turn(content: str) -> bool:
+    """Whether a message about to be delivered is someone's own words, as the transcript will show it.
+
+    A request's verdict, a background command's report, a workspace-update note, a bash-mode block or a command
+    the chat app sends is not: each is drawn as something other than a turn of the conversation.
+    """
+    decision = classify_delivered_message(content)
+    return decision is None or decision.display is DisplayKind.PROMPT_WITH_CONTEXT
+
+
+@pure
 def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
     """True for a user message that is NOT a genuine turn awaiting a reply.
 
@@ -595,6 +650,16 @@ def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
         return True
     # The detectors themselves, so this can never drift from rendering.
     return _match_composer_command(content) is not None or _match_local_command_output(content) is not None
+
+
+@pure
+def opens_turn(event: dict[str, Any]) -> bool:
+    """Whether a transcript event is a user message that opens a new turn: one that starts a new section of the
+    progress timeline, and was not taken into a turn the agent was already running."""
+    if event.get("type") != "user_message" or event.get("delivered_mid_turn"):
+        return False
+    display = event.get("display")
+    return display is None or not DisplayKind(display).is_in_turn
 
 
 @pure

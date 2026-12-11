@@ -2,7 +2,8 @@
  * The shell's desktop routes (desktop-interface contracts.md section 5), as the frontend calls
  * them: every function posts or fetches one route and answers the parsed record, throwing with
  * the shell's own ``detail`` on a refusal. A placements save refused as stale throws
- * ``StalePlacementsSaveError`` so the caller can refetch rather than retry.
+ * ``StalePlacementsSaveError`` so the caller can refetch rather than retry, and a launch no app took throws
+ * ``LaunchNotTakenError`` so the caller can ask again.
  */
 
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
@@ -45,9 +46,36 @@ import type {
 import { parseThemeCatalog, type ThemeCatalog } from "./themes";
 
 const HTTP_CONFLICT = 409;
+const HTTP_BAD_GATEWAY = 502;
+const GATEWAY_STATUSES: ReadonlySet<number> = new Set([HTTP_BAD_GATEWAY, 503, 504]);
 
 /** The shell refused a placements save because the stored layout is newer than the one it was based on. */
 export class StalePlacementsSaveError extends Error {}
+
+/** A launch failed before any app took it, so nothing was started: asking again later may pass, and cannot run
+ *  the launch twice. */
+export class LaunchNotTakenError extends Error {}
+
+// The shell's details for a launch that failed before its app took it (``shell/launches.py``, ``shell/state.py``):
+// the app was not listening, could not be woken, or answered 503, its "not ready yet". A timeout, a dropped
+// connection, and every other answer of the app's can follow the app acting on the launch, so none of them is here.
+const APP_NOT_READY_DETAILS: readonly RegExp[] = [
+  /could not be reached for the launch: .*Connection refused/,
+  /could not be brought up for the launch/,
+  /answered the launch with 503 /,
+];
+
+/** Whether a failed launch request is one no app took. The launch route carries no id to tell a repeat by, so a
+ *  failure that leaves this in doubt is not one. */
+async function isLaunchNotTaken(error: unknown): Promise<boolean> {
+  // What fetch rejects with when the request got no answer at all.
+  if (error instanceof TypeError) return true;
+  if (!(error instanceof HttpError) || !GATEWAY_STATUSES.has(error.status)) return false;
+  // A gateway's bare answer, which carries no detail of the shell's, stands in for a shell that is not up.
+  const bareAnswer = await errorDetailFromResponse(new Response(null, { status: error.status }));
+  if (error.message === bareAnswer) return true;
+  return error.status === HTTP_BAD_GATEWAY && APP_NOT_READY_DETAILS.some((detail) => detail.test(error.message));
+}
 
 async function getJson(url: string): Promise<unknown> {
   const response = await fetch(url);
@@ -296,7 +324,8 @@ export interface LaunchOutcome {
 }
 
 /** Run a launch path for this client (post-launch-paths plan section 5.3): the shell resolves the page (built for a
- *  GET launch path, asked of the app for a POST one) and opens or navigates a window there. */
+ *  GET launch path, asked of the app for a POST one) and opens or navigates a window there. Throws
+ *  ``LaunchNotTakenError`` when the launch failed before any app took it. */
 export async function launch(desktopId: string, request: LaunchRequest): Promise<LaunchOutcome> {
   const target: Record<string, unknown> = { kind: request.target.kind };
   if (request.target.kind === "window") {
@@ -313,6 +342,9 @@ export async function launch(desktopId: string, request: LaunchRequest): Promise
     client_id: request.clientId,
     target,
     minimized: request.isMinimized,
+  }).catch(async (error: unknown) => {
+    if (await isLaunchNotTaken(error)) throw new LaunchNotTakenError((error as Error).message);
+    throw error;
   });
   return { window: parseWindow(data.window), path: data.path, isNew: data.is_new === true };
 }
@@ -480,6 +512,12 @@ export function avatarSourceUrl(design: string): string {
  *  ``apps_updated`` pushes that follow carry the result. */
 export async function quitApp(appName: string): Promise<void> {
   await postJson<void>(apiUrl(`/api/apps/${encodeURIComponent(appName)}/quit`), {});
+}
+
+/** Ask the shell to reread the workspace colour label (Imbue Studio said it changed to `hex`, which the shell wears at
+ *  once and waits for the label to say); a change comes back to every window as `themes_changed`. */
+export async function refreshWorkspaceColor(hex: string | null): Promise<void> {
+  await postJson<unknown>(apiUrl("/api/workspace-color/refresh"), { hex });
 }
 
 /** Ask the shell to deliver a message this client's page received, from the Imbue Studio chrome or from an app's frame

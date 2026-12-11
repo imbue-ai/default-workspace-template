@@ -108,7 +108,7 @@ def test_arming_with_nothing_named_takes_the_channels_version_the_settings_windo
         schedule["is_backup_configured"],
         schedule["is_auto_armed"],
     ) == (_ON_THE_CHANNEL, 2 * 60, 3 * 60, True, False)
-    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-web.json"]
+    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-workspace.json"]
     assert staged.read_state("schedule-origin.json") == {
         "schema": 1,
         "armed_at": _NOW,

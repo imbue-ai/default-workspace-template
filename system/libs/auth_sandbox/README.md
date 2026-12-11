@@ -109,9 +109,9 @@ The service never sets a cookie and never allows credentials.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /health` | | 200 and `{}` once the Screen's health answers 200 over loopback, 503 and `{}` until then; no token |
+| `GET /health` | | 200 and `{"sign_in_methods": {"<service>": ["<method>", ...]}}` once the Screen's health answers 200 over loopback, 503 and `{}` until then; no token |
 | `PUT /session` | The session, below | 200 and `{}` |
-| `POST /sign-in` | `{"service", "account": "<name>" or null, "is_new_account": true or false, "registration": <object> or null}` | 202 and `{}` |
+| `POST /sign-in` | `{"service", "account": "<name>" or null, "is_new_account": true or false, "registration": <object> or null, "method": "<method>" or null}` | 202 and `{}` |
 | `GET /sign-in` | | 200 and `{"state", "account": "<name>" or null, "detail": "<reason>" or null}` |
 | `POST /sign-in/cancel` | `{}` or nothing | 200 and `{}` |
 | `GET /result` | | 200 and `{"account", "bundle": {"store": "<base64>", "data_format_version": "<base64>"}}` |
@@ -154,6 +154,11 @@ After a sign-in that failed or was cancelled it is taken, so a retry may send it
 - `is_new_account` removes the browser state the session installed before the browser starts, so the sign-in does not land on an account that is logged in already.
 - `account` is named to latchkey only for a service whose description says it cannot tell who logged in (`capabilities.detectsLoginAccount` false).
   Latchkey stores a detecting service's credential under the account it detects, and refuses a named account its store does not hold.
+- `method` names a way to sign in to the service that it has beside its own sign-in, and is null, or left out, for its own.
+  The methods are `imbue.mngr_latchkey`'s (`SIGN_IN_METHODS_BY_SERVICE`): `github` has `APP`, which authorizes the GitHub app the desktop authorizes, in the same browser on the Screen, in place of the personal access token latchkey otherwise creates.
+  A method the service does not have is refused.
+  A sign-in request ignores a field it does not know, so a sandbox from before `method` would take such a request and run the service's own sign-in.
+  `GET /health` therefore lists the methods a sandbox runs, by service (`sign_in_methods`), and the web client names a method only to a sandbox that lists it for the service.
 
 `GET /sign-in` answers how the sign-in stands:
 
@@ -214,10 +219,15 @@ If supervisord restarts the service, the session's files are still in place but 
 
 ## The sign-in program
 
-`auth-sandbox-sign-in <service> [--account A] [--fresh] [--registration-file PATH] --outcome-file PATH [--runtime-dir DIR] [--latchkey-binary PATH]` is what the service starts; nothing else needs to.
+`auth-sandbox-sign-in <service> [--account A] [--fresh] [--method M] [--registration-file PATH] --outcome-file PATH [--runtime-dir DIR] [--latchkey-binary PATH]` is what the service starts; nothing else needs to.
 
 It reads `K` and the fingerprint settings the service wrote, and runs latchkey's browser sign-in on the Screen as the desktop's Approve does (`imbue.mngr_latchkey.core.Latchkey`): minds' part of the config merged in, keeping the template's browser entry, then `auth_browser` with Imbue's Google OAuth client, the MCP redirect pin and the `browser-prepare` fallback.
+With `--method` it runs `auth_browser_by_method` in place of `auth_browser`, in the same browser: for `github`'s `APP` the GitHub app is handed to that one sign-in and never registered with `latchkey auth prepare`.
 It runs under `K` (`LATCHKEY_ENCRYPTION_KEY`) with `TILION_NO_ACTIVATE=1`, `DISPLAY=:99`, the Screen's `XDG_RUNTIME_DIR` and `PULSE_SERVER`, `LATCHKEY_DISABLE_COUNTING=1`, the launcher's three pins, and no `LATCHKEY_GATEWAY`.
+
+Playwright opens the browser on a blank page, whose address bar takes the keyboard, and navigates it over the DevTools protocol, which leaves the keyboard there; the login page's own field shows its focus ring all the same, so the owner would see two things focused and their first keys would replace the address.
+So beside the sign-in the program waits for the browser's window to appear on the display (`xdotool search` by its class, polled every 250 ms for up to a minute) and then sends one Shift+F6 (`xdotool key`, as the Screen's viewer sends keys), which moves Chromium's focus from the address bar into the page and so to that field; measured on the template's Fortress, the move holds across the navigation.
+A display that cannot be asked, or a window that never comes, is logged and left: the owner can still tap the page.
 
 Its last act is to write how the sign-in ended to the outcome file (`/run/auth-sandbox/sign_in_outcome.json`, through a rename): `{"is_signed_in", "account", "detail"}`.
 The service decides from that file and not from what the program prints, so a program that ends without one has failed.

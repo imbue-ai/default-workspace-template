@@ -26,7 +26,7 @@ import {
   externalLinkMessageType,
   isCustomSchemeLink,
 } from "@imbue/workspace-ui/src/links";
-import { StalePlacementsSaveError } from "../model/api";
+import { LaunchNotTakenError, StalePlacementsSaveError } from "../model/api";
 import { refreshShellKeybindings } from "../model/keybindings";
 import {
   NO_DRAFT_APP_REASON,
@@ -95,6 +95,7 @@ import { applyResourceGauge, viewFromWire as resourceGaugeFromWire } from "../mo
 import type { DeepLink } from "../model/deepLinks";
 import {
   backdropFrameOf,
+  contentFittedRect,
   fitFrameToBackdrop,
   fitStateFrame,
   frameForState,
@@ -106,7 +107,7 @@ import {
   snapZoneForRelease,
   unsnapFrame,
 } from "../geometry/frames";
-import type { PixelPoint, PixelRect, PixelSize, ResizeEdge, SnapZone } from "../geometry/frames";
+import type { FitMetrics, PixelPoint, PixelRect, PixelSize, ResizeEdge, SnapZone } from "../geometry/frames";
 import { letterboxFor } from "../geometry/letterbox";
 import type { Letterbox } from "../geometry/letterbox";
 import { defaultFloatingPosition, floatingEntryRect, floatingPositionFromPixels } from "../geometry/floating";
@@ -150,6 +151,8 @@ import {
   pinnedWindowOf,
   reduceDesktopState,
   shownHistoryEntry,
+  windowSettingsOf,
+  withDeclaredWindowsPlacedIn,
   withShownRecorded,
 } from "../reducers/desktopState";
 import type {
@@ -163,6 +166,7 @@ import { focusTargetOf, isShownWindowGone, phoneLanding, shownWindowOf } from ".
 import {
   STILL_CONNECTING_NOTICE,
   cellForAddedShortcut,
+  drawnShortcutsOf,
   findShortcut,
   isShortcutOf,
   nextDesktopName,
@@ -198,9 +202,19 @@ export type SwitchCause = "user" | "landing" | "follow";
 // writing the detach itself: the main window's shell writes it as the window leaves, and that save is on its
 // way while the solo shell boots, so a first load that beats it is followed by the broadcast within this.
 const SOLO_HEAL_GRACE_MS = 1000;
-/** How many times the layout is read for a window the shell just showed before the wait for a read of its own is
- *  given up: each further read is one a broadcast's read displaced. */
-const HELD_LAYOUT_READ_ATTEMPTS = 3;
+/** How long the launcher's field keeps asking for a launch no app has taken yet: a workspace that was just started
+ *  draws its desktop before every app can take one. */
+export const LAUNCHER_SEND_BUDGET_MS = 60_000;
+/** The wait before the launcher's field asks again: this at first, doubled each time, up to the longest. */
+const LAUNCHER_SEND_FIRST_WAIT_MS = 1_000;
+const LAUNCHER_SEND_LONGEST_WAIT_MS = 5_000;
+
+/** What one ask of the shell's launch route came to: a window showing the page, a failure of the ask, or a launch
+ *  that stood down before the shell was asked (the user already told why, when there is a why). */
+type LaunchAttempt =
+  | { readonly kind: "launched"; readonly windowId: string }
+  | { readonly kind: "stood-down" }
+  | { readonly kind: "failed"; readonly error: Error };
 
 /** The routes the store calls, injectable so the store is tested against a fake shell. */
 export interface DesktopApi {
@@ -223,7 +237,8 @@ export interface DesktopApi {
   moveDesktopShortcut(desktopId: string, app: string, launch: string, cell: GridCell): Promise<Desktop>;
   removeDesktopShortcut(desktopId: string, app: string, launch: string): Promise<Desktop>;
   openWindow(desktopId: string, request: WindowOpenRequest): Promise<WindowOpenOutcome>;
-  /** Run a launch path (post-launch-paths plan section 5.3): the shell resolves the page and opens or navigates. */
+  /** Run a launch path (post-launch-paths plan section 5.3): the shell resolves the page and opens or navigates.
+   *  Throws ``LaunchNotTakenError`` when the launch failed before any app took it. */
   launch(desktopId: string, request: LaunchRequest): Promise<LaunchOutcome>;
   /** The ``show`` op for this client (contracts.md section 5.3): the shell chooses the window. */
   showPage(clientId: string, request: PageShowRequest): Promise<PageShowOutcome>;
@@ -518,7 +533,7 @@ interface ReleasedWatchedDrag {
 
 type Listener = () => void;
 
-/** The theme this client wears, and whether it is a choice Desktop settings shows without having saved it. */
+/** The theme this client wears, and whether it is a choice the theme chooser shows without having saved it. */
 export interface ShownTheme {
   readonly record: ThemeRecord;
   readonly isPreview: boolean;
@@ -531,11 +546,20 @@ export class DesktopStore {
   private metrics: ThemeMetrics;
   private backdrop: PixelSize = { width: 0, height: 0 };
   private gesture: ActiveGesture | null = null;
+  /** What this shell draws a window whose app fits it to its page's height by: the size its page last said its
+   *  content has, and how much taller than its content area its chrome is drawn. Never saved, so each window of the
+   *  client, and a viewer of the desktop, draws the page at its own backdrop. */
+  private readonly contentSizeByWindowId = new Map<string, PixelSize>();
+  private readonly chromeHeightByWindowId = new Map<string, number>();
+  /** The fitted windows whose height a person set: drawn at their frame's height until their page's content
+   *  changes. */
+  private readonly heightsSetByHand = new Set<string>();
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
+  private isLauncherSendingNow = false;
   // Set when the shell had to seed a fresh desktop for this user at arrival; the notice shows once.
   private replacedDesktop: ReplacedDesktop | null = null;
-  /** A theme picked in a desktop's settings and not yet saved: shown while that desktop is on screen. */
+  /** A theme picked in the theme chooser and not yet saved: shown while that desktop is on screen. */
   private themePreview: { readonly desktopId: string; readonly choice: string | null } | null = null;
   /** The workspace's themes as the shell last answered or pushed them. */
   private themeCatalog: ThemeCatalog = EMPTY_THEME_CATALOG;
@@ -928,6 +952,11 @@ export class DesktopStore {
     return this.isLauncherOpenNow;
   }
 
+  /** Whether a text sent from the launcher's field is still on its way to its app (``sendLauncherText``). */
+  isLauncherSending(): boolean {
+    return this.isLauncherSendingNow;
+  }
+
   /** How many times the shell has said what the desktops are; changes only with a ``desktops_updated``. */
   getDesktopsRevision(): number {
     return this.desktopsRevision;
@@ -948,13 +977,47 @@ export class DesktopStore {
     return !isPreviewShell() && isAppStoppable(this.state, app);
   }
 
-  /** The rectangle a placement renders at, in backdrop pixels (the fit applied; the whole viewport for a
-   *  fullscreen window). A viewed desktop's fullscreen window fills its letterbox instead: the letterbox is the
-   *  owner's backdrop alone, and the viewer's taskbar keeps "Stop viewing" (the multiplayer spec, 8.3). */
+  /** The rectangle a placement renders at, in backdrop pixels (the fit applied, and the content fit to a window
+   *  that takes its page's height; the whole viewport for a fullscreen window). A viewed desktop's fullscreen window
+   *  fills its letterbox instead: the letterbox is the owner's backdrop alone, and the viewer's taskbar keeps "Stop
+   *  viewing" (the multiplayer spec, 8.3). */
   renderedRect(placement: Placement): PixelRect {
     const stateFrame = frameForState(placement.frame, placement.state);
-    if (this.viewedDesktop() === null) return fitStateFrame(stateFrame, this.backdrop, this.metrics);
-    return fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), this.metrics);
+    const metrics = this.fitMetricsOf(placement.window_id);
+    const rect =
+      this.viewedDesktop() === null
+        ? fitStateFrame(stateFrame, this.backdrop, metrics)
+        : fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), metrics);
+    const contentFittedHeight = this.contentFittedHeightOf(placement);
+    if (contentFittedHeight === null) return rect;
+    return contentFittedRect(rect, contentFittedHeight, this.frameBackdrop(), metrics);
+  }
+
+  private contentFittedHeightOf(placement: Placement): number | null {
+    const windowId = placement.window_id;
+    if (placement.state !== "NORMAL" || this.heightsSetByHand.has(windowId)) return null;
+    if (!windowSettingsOf(this.state, windowId).fits_content_height) return null;
+    const contentHeight = this.contentSizeByWindowId.get(windowId)?.height;
+    const chromeHeight = this.chromeHeightByWindowId.get(windowId);
+    return contentHeight === undefined || chromeHeight === undefined ? null : contentHeight + chromeHeight;
+  }
+
+  /** The frame a placement keeps for when it is normal, at the height it is drawn at then. */
+  private keptFrameAsDrawn(placement: Placement): Frame {
+    const contentFittedHeight = this.contentFittedHeightOf({ ...placement, state: "NORMAL" });
+    if (contentFittedHeight === null) return placement.frame;
+    return { ...placement.frame, height: contentFittedHeight / Math.max(this.backdrop.height, 1) };
+  }
+
+  /** The metrics a window is fitted and resized by: a window under the compact title bar has the smaller minimum
+   *  size. */
+  private fitMetricsOf(windowId: string): FitMetrics {
+    if (windowSettingsOf(this.state, windowId).title_bar !== "compact") return this.metrics;
+    return {
+      ...this.metrics,
+      windowMinWidth: this.metrics.compactWindowMinWidth,
+      windowMinHeight: this.metrics.compactWindowMinHeight,
+    };
   }
 
   /** Whether a fullscreen window is on the active desktop's screen: the desktop then paints over the taskbar's
@@ -991,10 +1054,29 @@ export class DesktopStore {
     // Only an event that changed the layout re-arms the debounce: a broadcast landing while a save
     // waits (every page's location report is one) must not push the save back.
     const isLayoutChanged = next.layoutVersion !== this.state.layoutVersion;
+    const isDesktopsChanged = next.desktops !== this.state.desktops;
     this.state = next;
+    this.placeDeclaredWindows();
+    if (isDesktopsChanged) this.forgetClosedWindowHeights();
     if (isLayoutChanged && isLayoutDirty(next)) this.scheduleSave();
     this.notifyListeners();
     this.followShownWindow();
+  }
+
+  /** Place each window of the active desktop this client has never placed whose app declares where its windows
+   *  first show, as the shell's read of the layout does, so a restore from the taskbar lands it there. Only where
+   *  this window arranges its own desktop on a measured backdrop. */
+  private placeDeclaredWindows(): void {
+    const backdrop = this.knownBackdrop();
+    if (backdrop === null || this.isPhoneLayout() || this.soloWindowId !== null || this.viewedDesktop() !== null) {
+      return;
+    }
+    this.state = withDeclaredWindowsPlacedIn(this.state, backdrop);
+  }
+
+  /** The backdrop's size once it is measured, else null. */
+  private knownBackdrop(): PixelSize | null {
+    return this.backdrop.width > 0 && this.backdrop.height > 0 ? this.backdrop : null;
   }
 
   /** Whether this shell draws the phone layout: the phone mode, and not a solo shell (which shows its one window
@@ -1201,6 +1283,7 @@ export class DesktopStore {
     if (size.width === this.backdrop.width && size.height === this.backdrop.height) return;
     this.backdrop = size;
     this.scheduleViewportReport();
+    this.placeDeclaredWindows();
     this.notifyListeners();
   }
 
@@ -1214,7 +1297,7 @@ export class DesktopStore {
       this.viewportReportTimer = null;
     }
     if (!this.isArrivalSettled || this.isPhoneLayout() || this.soloWindowId !== null) return;
-    if (this.backdrop.width <= 0 || this.backdrop.height <= 0) return;
+    if (this.knownBackdrop() === null) return;
     if (this.lastReportedViewport === null) {
       this.reportViewport();
       return;
@@ -1782,7 +1865,12 @@ export class DesktopStore {
       this.toast(NO_MENTION_APP_REASON);
       return false;
     }
-    return this.launchPinnedFirst(row.app.name, row.launchPath.id, mentionParams(row.launchPath, `@${handle} `));
+    return this.launchPinnedFirst(
+      row.app.name,
+      row.launchPath.id,
+      mentionParams(row.launchPath, `@${handle} `),
+      false,
+    );
   }
 
   /** A click on the agent's tray entry (the multiplayer spec, section 6.2): the avatar's pinned window on the
@@ -2078,48 +2166,62 @@ export class DesktopStore {
     return this.deps.api.relayEmbedderMessage(type, this.deps.clientId, payload, sender);
   }
 
-  /** Send the apps registered for ``type`` a message of the shell's own, and put each window a ``show`` handler
-   *  answered it with at ``frame``: normal, shown, and on top of the stack, with no other window touched. The shell
-   *  names no app: whichever registered the type takes the message. Nothing happens when none did, in a preview
-   *  shell (whose backend refuses the relay), or in a solo shell (which leaves the desktop's arrangement to the
-   *  client's main window). Nobody asked for the page by hand, so a relay that fails is logged and the user is
-   *  told nothing. */
-  async showRegisteredPageAt(type: string, frame: Frame): Promise<void> {
+  /** Send the apps registered for ``type`` a message of the shell's own. The shell puts what a ``show`` handler shows
+   *  for it on this client's screen as it does any window it opens or raises for this client (a new one where its
+   *  app says its windows first open, on top), so this places nothing itself. The shell names no app: whichever
+   *  registered the type takes the message. Nothing happens when none did, in a preview shell (whose backend refuses
+   *  the relay), or in a solo shell (which leaves the desktop's arrangement to the client's main window). Nobody
+   *  asked for the page by hand, so a relay that fails is logged and the user is told nothing. */
+  async showRegisteredPage(type: string): Promise<void> {
     if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
-    let relay: MessageRelay;
     try {
-      relay = await this.relayMessage({ type }, SHELL_SENDER);
+      await this.relayMessage({ type }, SHELL_SENDER);
     } catch (error) {
       console.warn(`[si] could not show the page registered for ${type}`, error);
-      return;
-    }
-    for (const delivery of relay.deliveries) {
-      if (delivery.window_id !== null) await this.placeShownWindow(delivery.window_id, frame);
     }
   }
 
-  /** Put a window the shell just showed this client at ``frame``. The show wrote the window's placement, so the
-   *  shell's desktops and layout are taken first: a frame set over the layout from before the show would be
-   *  refused as stale when saved, and thrown away by the read the show's broadcast starts. A window the show found
-   *  on another desktop is left as it is placed there. */
-  private async placeShownWindow(windowId: string, frame: Frame): Promise<void> {
-    if (findWindow(this.state, windowId) === null) await this.refreshInventory();
-    if (!(await this.readLayoutUntilHeld())) return;
-    if (findWindow(this.state, windowId)?.desktop.id !== this.state.activeDesktopId) return;
-    this.setWindowFrame(windowId, frame);
+  /** The page of a window whose app declares ``fits_content_height`` said how tall its content is, in pixels, at
+   *  ``width``, the width it measured that at (``shell:content-height``): the window is drawn that tall plus its
+   *  chrome. A new height at the width the page measured the last one at is its content changing, which lets go a
+   *  height a person set; a new height at a new width is the same content rewrapped, as the window's width changed
+   *  or a scrollbar came or went, and leaves it. */
+  noteContentHeight(windowId: string, height: number, width: number): void {
+    if (!windowSettingsOf(this.state, windowId).fits_content_height) return;
+    const said = this.contentSizeByWindowId.get(windowId);
+    if (said !== undefined && said.width === width) {
+      if (said.height === height) return;
+      this.heightsSetByHand.delete(windowId);
+    }
+    this.contentSizeByWindowId.set(windowId, { width, height });
+    this.notifyListeners();
   }
 
-  /** Read the shell's layout, again while another read that began meanwhile (a broadcast's) has taken its place:
-   *  a read is dropped when a later one began, and what that later one brings would land over a change made in
-   *  between. Answers whether a read made here is the one this window holds. */
-  private async readLayoutUntilHeld(): Promise<boolean> {
-    for (let attempt = 0; attempt < HELD_LAYOUT_READ_ATTEMPTS; attempt += 1) {
-      const read = this.refetchLayout();
-      const sequence = this.layoutFetchSequence;
-      await read;
-      if (sequence === this.layoutFetchSequence) return true;
+  /** How much taller than its content area a fitted window's chrome is drawn, in whole pixels: its title bar, and
+   *  any frame a theme draws around the window. The page layer measures it after every redraw, so only a change
+   *  redraws, or each redraw would set off another. */
+  noteWindowChromeHeight(windowId: string, chromeHeight: number): void {
+    if (this.chromeHeightByWindowId.get(windowId) === chromeHeight) return;
+    this.chromeHeightByWindowId.set(windowId, chromeHeight);
+    this.notifyListeners();
+  }
+
+  private keepHeightSetByHand(windowId: string): void {
+    if (windowSettingsOf(this.state, windowId).fits_content_height) this.heightsSetByHand.add(windowId);
+  }
+
+  private forgetClosedWindowHeights(): void {
+    const windowIds = new Set([
+      ...this.contentSizeByWindowId.keys(),
+      ...this.chromeHeightByWindowId.keys(),
+      ...this.heightsSetByHand,
+    ]);
+    for (const windowId of windowIds) {
+      if (findWindow(this.state, windowId) !== null) continue;
+      this.contentSizeByWindowId.delete(windowId);
+      this.chromeHeightByWindowId.delete(windowId);
+      this.heightsSetByHand.delete(windowId);
     }
-    return false;
   }
 
   /** Open a link where it belongs in this workspace: a file in Files (``open:file``), a local URL on an
@@ -2779,7 +2881,32 @@ export class DesktopStore {
    *  of it (the page the launch answers is pure, so a linked window is safe too) and the window is restored and
    *  raised; otherwise the launch opens a new window. False when the text cannot go (a GET launch path over the
    *  path bound) or the shell refused, each told to the user. */
-  async runFreeText(appName: string, launchId: string, text: string): Promise<boolean> {
+  runFreeText(appName: string, launchId: string, text: string): Promise<boolean> {
+    return this.runFreeTextRow(appName, launchId, text, false);
+  }
+
+  /** ``runFreeText`` for the launcher's field, whose text stays in the field until this answers true: a launch
+   *  that fails before any app took it is asked again for up to ``LAUNCHER_SEND_BUDGET_MS``, and the user is told
+   *  only of the failure it ends on. One text is on its way at a time: false, with nothing sent, while another
+   *  is. */
+  async sendLauncherText(appName: string, launchId: string, text: string): Promise<boolean> {
+    if (this.isLauncherSendingNow) return false;
+    this.isLauncherSendingNow = true;
+    this.notifyListeners();
+    try {
+      return await this.runFreeTextRow(appName, launchId, text, true);
+    } finally {
+      this.isLauncherSendingNow = false;
+      this.notifyListeners();
+    }
+  }
+
+  private async runFreeTextRow(
+    appName: string,
+    launchId: string,
+    text: string,
+    isAskedUntilTaken: boolean,
+  ): Promise<boolean> {
     const found = this.launchOf(appName, launchId);
     if (found === null) return false;
     const disabledReason = textRowDisabledReason(found.launchPath, text);
@@ -2787,23 +2914,26 @@ export class DesktopStore {
       this.toast(disabledReason);
       return false;
     }
-    return this.launchPinnedFirst(found.app.name, found.launchPath.id, freeTextParams(found.launchPath, text));
+    const params = freeTextParams(found.launchPath, text);
+    return this.launchPinnedFirst(found.app.name, found.launchPath.id, params, isAskedUntilTaken);
   }
 
   /** Run a launch path with ``params`` into the app's pinned window on the active desktop when there is one (the
-   *  window restored and raised), else into a new window. Whether the shell accepted the launch. */
+   *  window restored and raised), else into a new window; asked again while no app has taken it when
+   *  ``isAskedUntilTaken`` (``launchAtUntilTaken``). Whether the shell accepted the launch. */
   private async launchPinnedFirst(
     appName: string,
     launchId: string,
     params: Record<string, string>,
+    isAskedUntilTaken: boolean,
   ): Promise<boolean> {
     const pinned = pinnedWindowOf(this.state, appName);
-    if (pinned !== null) {
-      const launched = await this.launchAt(appName, launchId, params, { kind: "window", windowId: pinned.id });
-      this.restoreWindow(pinned.id);
-      return launched !== null;
-    }
-    return (await this.launchAt(appName, launchId, params, { kind: "new" })) !== null;
+    const target: LaunchTarget = pinned === null ? { kind: "new" } : { kind: "window", windowId: pinned.id };
+    const launched = isAskedUntilTaken
+      ? await this.launchAtUntilTaken(appName, launchId, params, target)
+      : await this.launchAt(appName, launchId, params, target);
+    if (pinned !== null) this.restoreWindow(pinned.id);
+    return launched !== null;
   }
 
   /** A page's ``shell:draft-text`` (element-reference-menu plan section 6): the text is drafted into the pinned
@@ -2867,7 +2997,14 @@ export class DesktopStore {
 
   /** A window the shell opened or answered for this client, applied at once; the phone shows it. */
   private takeOpened(desktopId: string, window: WindowRecord, isNew: boolean, isMinimized: boolean): void {
-    this.dispatch({ type: "window_opened_here", desktopId, window, isNew, isMinimized });
+    this.dispatch({
+      type: "window_opened_here",
+      desktopId,
+      window,
+      isNew,
+      isMinimized,
+      backdrop: this.knownBackdrop(),
+    });
     void this.refetchLayout();
     if (this.isPhoneLayout()) this.showOnPhone({ kind: "window", windowId: window.id });
   }
@@ -2883,7 +3020,42 @@ export class DesktopStore {
     params: Readonly<Record<string, string>>,
     target: LaunchTarget,
   ): Promise<string | null> {
-    if (this.refuseWhileViewing(`open ${app}`)) return null;
+    return this.settleLaunch(app, await this.attemptLaunch(app, launchId, params, target));
+  }
+
+  /** ``launchAt``, asked again while the launch fails before any app took it (``LaunchNotTakenError``), further
+   *  apart each time, until ``LAUNCHER_SEND_BUDGET_MS`` after the first ask; the user is told only of the failure
+   *  it ends on. */
+  private async launchAtUntilTaken(
+    app: string,
+    launchId: string,
+    params: Readonly<Record<string, string>>,
+    target: LaunchTarget,
+  ): Promise<string | null> {
+    const deadline = Date.now() + LAUNCHER_SEND_BUDGET_MS;
+    for (let asked = 0; ; asked += 1) {
+      const attempt = await this.attemptLaunch(app, launchId, params, target);
+      const remaining = deadline - Date.now();
+      const isAskedAgain = attempt.kind === "failed" && attempt.error instanceof LaunchNotTakenError && remaining > 0;
+      if (!isAskedAgain) return this.settleLaunch(app, attempt);
+      const wait = Math.min(LAUNCHER_SEND_FIRST_WAIT_MS * 2 ** asked, LAUNCHER_SEND_LONGEST_WAIT_MS, remaining);
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+
+  /** The window a launch attempt came to, or null with the user told of a failure. */
+  private settleLaunch(app: string, attempt: LaunchAttempt): string | null {
+    if (attempt.kind === "failed") this.toast(`Could not open ${app}: ${attempt.error.message}`);
+    return attempt.kind === "launched" ? attempt.windowId : null;
+  }
+
+  private async attemptLaunch(
+    app: string,
+    launchId: string,
+    params: Readonly<Record<string, string>>,
+    target: LaunchTarget,
+  ): Promise<LaunchAttempt> {
+    if (this.refuseWhileViewing(`open ${app}`)) return { kind: "stood-down" };
     // A launch into a named window runs on that window's desktop, a show beside one on that window's; any other on
     // the desktop an open goes to.
     const named =
@@ -2893,7 +3065,7 @@ export class DesktopStore {
           ? findWindow(this.state, target.besideWindowId)
           : null;
     const desktopId = named?.desktop.id ?? this.openingDesktopId();
-    if (desktopId === null) return null;
+    if (desktopId === null) return { kind: "stood-down" };
     const isMinimized = this.isPhoneLayout();
     await this.flushPendingSave();
     let outcome: LaunchOutcome;
@@ -2907,19 +3079,18 @@ export class DesktopStore {
         isMinimized,
       });
     } catch (error) {
-      this.toast(`Could not open ${app}: ${(error as Error).message}`);
-      return null;
+      return { kind: "failed", error: error as Error };
     }
     if (target.kind === "window") {
       if (named !== null) this.applyOwnNavigation(named, outcome.window);
-      return outcome.window.id;
+      return { kind: "launched", windowId: outcome.window.id };
     }
     if (target.kind === "show") {
       const shown = findWindow(this.state, outcome.window.id);
       if (shown !== null && shown.window.path !== outcome.window.path) this.applyOwnNavigation(shown, outcome.window);
     }
     this.takeOpened(desktopId, outcome.window, outcome.isNew, isMinimized);
-    return outcome.window.id;
+    return { kind: "launched", windowId: outcome.window.id };
   }
 
   /** ``shell:open {path, ifPresent}`` from a page: a window of the posting window's own app, on its desktop. */
@@ -3032,15 +3203,22 @@ export class DesktopStore {
   }
 
   /** Place a window at a fraction of the backdrop -- the size menu's halves and quarters, which no
-   *  window state stands for. Normal, shown and raised, as a drag that ends away from an edge leaves it. */
+   *  window state stands for. Normal, shown and raised, as a drag that ends away from an edge leaves it. The height
+   *  it gives a window whose app fits it to its page is the person's own, as a resize's is. */
   setWindowFrame(windowId: string, frame: Frame): void {
     this.dispatch({ type: "window_frame_set", windowId, frame });
+    this.keepHeightSetByHand(windowId);
   }
 
+  /** Maximize a window, or bring a maximized one back to its kept frame. A window whose app declares it cannot
+   *  maximize never is, so for one this only brings it back, from whatever state its stored placement holds. */
   toggleMaximized(windowId: string): void {
     const placement = placementOf(this.state.layout, windowId);
-    if (placement.state === "MAXIMIZED") this.dispatch({ type: "window_restored", windowId });
-    else this.dispatch({ type: "window_state_set", windowId, state: "MAXIMIZED" });
+    if (placement.state === "MAXIMIZED" || !windowSettingsOf(this.state, windowId).can_maximize) {
+      this.dispatch({ type: "window_restored", windowId });
+    } else {
+      this.dispatch({ type: "window_state_set", windowId, state: "MAXIMIZED" });
+    }
   }
 
   /** Fill the viewport with a window (the title bar's and the menu's "Fullscreen"), or bring a fullscreen window
@@ -3170,8 +3348,9 @@ export class DesktopStore {
     }
   }
 
+  /** Open the launcher's menu; not while a text sent from its field is on its way, when no row can run. */
   openLauncher(): void {
-    if (this.isLauncherOpenNow) return;
+    if (this.isLauncherOpenNow || this.isLauncherSendingNow) return;
     this.isLauncherOpenNow = true;
     this.notifyListeners();
   }
@@ -3218,15 +3397,16 @@ export class DesktopStore {
     if (placement.state !== "NORMAL" && !gesture.isUnsnapped) {
       const distance = Math.hypot(pointer.x - gesture.startPointer.x, pointer.y - gesture.startPointer.y);
       if (distance < this.metrics.unsnapDistance) return;
-      // Un-snap: the kept frame's size hung under the pointer at the grab fraction, from here on a plain move.
+      // Un-snap: the kept frame's size, as tall as it is drawn once normal, hung under the pointer at the grab
+      // fraction, from here on a plain move.
       const grabFraction = (gesture.startPointer.x - gesture.startRect.x) / Math.max(gesture.startRect.width, 1);
       const grabOffsetY = (gesture.startPointer.y - gesture.startRect.y) / Math.max(this.backdrop.height, 1);
       const pointerFraction = {
         x: pointer.x / Math.max(this.backdrop.width, 1),
         y: pointer.y / Math.max(this.backdrop.height, 1),
       };
-      const frame = unsnapFrame(placement.frame, pointerFraction, grabFraction, grabOffsetY);
-      const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.metrics);
+      const frame = unsnapFrame(this.keptFrameAsDrawn(placement), pointerFraction, grabFraction, grabOffsetY);
+      const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.fitMetricsOf(start.windowId));
       start = { ...gesture, startRect: unsnappedRect, startPointer: pointer, isUnsnapped: true };
       // The window the chrome would pull out is a different size now, held elsewhere.
       if (start.isWatched) this.announceWindowDrag(start.windowId, unsnappedRect, pointer);
@@ -3234,8 +3414,12 @@ export class DesktopStore {
     const delta = { x: pointer.x - start.startPointer.x, y: pointer.y - start.startPointer.y };
     const currentRect = movedRect(start.startRect, delta, this.backdrop, this.metrics);
     // While the chrome has the window out, no zone is offered; whether it is out is the chrome's word
-    // (``setTearOut``), since the pointer events here stop at the chrome window's edge on some platforms.
-    const zone = start.isTearingOut ? null : snapZoneForRelease(pointer, this.backdrop, this.metrics.snapThreshold);
+    // (``setTearOut``), since the pointer events here stop at the chrome window's edge on some platforms. A window
+    // that cannot maximize is never snapped either.
+    const zone =
+      start.isTearingOut || !windowSettingsOf(this.state, start.windowId).can_maximize
+        ? null
+        : snapZoneForRelease(pointer, this.backdrop, this.metrics.snapThreshold);
     this.gesture = { ...start, currentRect, zone };
   }
 
@@ -3273,11 +3457,13 @@ export class DesktopStore {
 
   beginWindowResize(windowId: string, edge: ResizeEdge): void {
     const placement = placementOf(this.state.layout, windowId);
-    // Resizing a snapped or maximized window first un-snaps it, at the rectangle it rendered at.
+    // Resizing a snapped or maximized window first un-snaps it, at the rectangle it rendered at, whose height is
+    // the person's own from here: the gesture ends where it draws the window, never at its page's height.
     const startRect = this.renderedRect(placement);
     this.gesture = { kind: "resize", windowId, edge, startRect, currentRect: startRect };
     if (placement.state !== "NORMAL") {
       this.dispatch({ type: "window_frame_set", windowId, frame: frameFromPixels(startRect, this.backdrop) });
+      this.keepHeightSetByHand(windowId);
     } else {
       this.raiseWindow(windowId);
     }
@@ -3288,7 +3474,8 @@ export class DesktopStore {
   updateWindowResize(delta: PixelPoint): void {
     const gesture = this.gesture;
     if (gesture === null || gesture.kind !== "resize") return;
-    this.gesture = { ...gesture, currentRect: resizedRect(gesture.startRect, gesture.edge, delta, this.metrics) };
+    const currentRect = resizedRect(gesture.startRect, gesture.edge, delta, this.fitMetricsOf(gesture.windowId));
+    this.gesture = { ...gesture, currentRect };
   }
 
   endWindowResize(delta: PixelPoint): void {
@@ -3303,6 +3490,7 @@ export class DesktopStore {
       windowId: settled.windowId,
       frame: frameFromPixels(settled.currentRect, this.backdrop),
     });
+    if (settled.currentRect.height !== settled.startRect.height) this.keepHeightSetByHand(settled.windowId);
     this.notifyListeners();
   }
 
@@ -3355,11 +3543,11 @@ export class DesktopStore {
     return this.restingShortcuts();
   }
 
-  /** Where the shortcuts sit with nothing in the hand: their placement over the current grid. */
+  /** Where the drawn shortcuts sit with nothing in the hand: their placement over the current grid. */
   private restingShortcuts(): readonly PlacedShortcut[] {
     const desktop = activeDesktop(this.state);
     if (desktop === null) return [];
-    return placeShortcuts(desktop.shortcuts, this.gridDimensions());
+    return placeShortcuts(drawnShortcutsOf(this.state, desktop), this.gridDimensions());
   }
 
   /** The box of the cell a shortcut is placed in, or null when the desktop holds no such shortcut: what the

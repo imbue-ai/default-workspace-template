@@ -194,27 +194,32 @@ describe("placeCard", () => {
     const viewport = { width: 1200, height: 800 };
     const size = { width: 360, height: 120 };
 
-    expect(placeCard(CARDS[2], size, root, viewport).arrow?.side).toBe("bottom");
+    // A card at the launcher sits up and to the right of the field.
+    expect(placeCard(CARDS[2], size, root, viewport)).toEqual({
+      left: 100 + 300 + 12,
+      top: 760 - 12 - 120,
+      arrow: null,
+    });
     // The fake tour's chrome card is about Share, at the bar's right end.
     expect(placeCard(CARDS[1], size, root, viewport)).toEqual({
       left: 1200 - 360 - 12,
       top: 12,
-      arrow: { side: "top", offset: 320 },
+      arrow: { side: "below", offset: 320 },
     });
     expect(placeCard(CARDS[0], size, root, viewport)).toEqual({ left: 24 + 72 + 12, top: 680 - 120, arrow: null });
-    // The badge points at the launcher; the pause notice pops out of the avatar.
-    expect(placeCard("badge", size, root, viewport).arrow?.side).toBe("bottom");
+    // The badge stands where a card at the launcher does; the pause notice pops out of the avatar.
+    expect(placeCard("badge", size, root, viewport)).toEqual(placeCard(CARDS[2], size, root, viewport));
     expect(placeCard("paused", size, root, viewport)).toEqual({ left: 24 + 72 + 12, top: 680 - 120, arrow: null });
     // A coach card sits under the end of the title bar its control is at, wherever the shell's own markers are.
     expect(placeCard({ coachPlace: { chromeAnchor: "workspace-switcher" } }, size, root, viewport)).toEqual({
       left: 160,
       top: 12,
-      arrow: { side: "top", offset: 40 },
+      arrow: { side: "below", offset: 40 },
     });
     expect(placeCard({ coachPlace: { chromeAnchor: "permissions" } }, size, root, viewport)).toEqual({
       left: 1200 - 360 - 12,
       top: 12,
-      arrow: { side: "top", offset: 320 },
+      arrow: { side: "below", offset: 320 },
     });
     // A coach card at the avatar pops out of it as the tour's own avatar cards do, with no arrow.
     expect(placeCard({ coachPlace: { target: "avatar" } }, size, root, viewport)).toEqual(

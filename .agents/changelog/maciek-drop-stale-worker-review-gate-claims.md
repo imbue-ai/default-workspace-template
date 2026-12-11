@@ -1,1 +1,0 @@
-The update-self lead no longer asks a worker's report for architecture-gate verdicts, and the worker's report format no longer lists them: a worker's review gate is the test gate in `.agents/shared/references/review-gates.md`, and no worker runs code-guardian's architecture check. The update-self clean-pull rule explains its skip by what the test gate would do to upstream's code.

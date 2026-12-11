@@ -1,11 +1,9 @@
 ---
 name: github-sync
-description: Two things, each on its own. (1) Give ONE app a private repository of its own (<name>-dev) holding the app and its history, without syncing the workspace. (2) Enable, check, or disable GitHub sync for the WHOLE workspace, which creates a dedicated PRIVATE repo via latchkey, auto-pushes every commit, and keeps each app's dev repository current. Workspace data under data/ is NOT synced (the restic host backup covers it). Use when the user asks to push or put an app on GitHub, to back up / sync the workspace to GitHub, about GitHub sync status, or to give someone access to an app without publishing it.
-compatibility: Requires latchkey (see the connect-external-service skill) and the user approving GitHub permissions in the Imbue Studio app.
+description: Gives one app a private repository of its own holding the app and its history, or enables, checks, or disables GitHub sync for the whole workspace, which auto-pushes every commit to a dedicated private repo and keeps each app's repository current; one never turns on the other. Use when the user asks to push or put an app on GitHub, to give someone access to an app without publishing it, to back up or sync the workspace to GitHub, enable auto-push, or asks about GitHub sync status. Not for publishing an app as a version others can install (publish-app), nor for workspace data, which is not synced (the host backup covers it).
+compatibility: Requires latchkey and the user approving GitHub permissions in the Imbue Studio app.
 metadata:
   author: imbue
-  exempt-checks: paths
-  exempt-reason: awaiting-restructure
 ---
 
 # GitHub sync
@@ -69,60 +67,14 @@ When the request does not say which, ask first.
    unhealthy). Also run `supervisorctl status github-sync` (it errors when no
    such program exists -- expected before enable).
 
-2. **Request GitHub permissions** through latchkey (the
-   `connect-external-service` skill has the permission-request
-   mechanics). GitHub has two latchkey scopes and a request carries one, so
-   this is two requests, each the **only** command in its tool call: send
-   them back to back, without waiting for the first verdict.
-   Do both **before any other GitHub call**, and say up front that two
-   approvals are coming. Never ask for more later in the flow.
-
-   First call, on its own:
-
-   ```bash
-   latchkey curl -XPOST http://latchkey-self.invalid/permission-requests \
-     -H 'Content-Type: application/json' -H 'X-Latchkey-Device: *' \
-     -d '{"agent_id": "'"${MINDS_CHAT_ID:-$MNGR_AGENT_ID}"'", "type": "predefined", "payload": {"scope": "github-git", "permissions": ["github-git-read", "github-git-write"]}, "rationale": "GitHub sync: push this workspace'"'"'s branches to your private sync repo."}'
-   ```
-
-   Then the second call, on its own:
-
-   ```bash
-   latchkey curl -XPOST http://latchkey-self.invalid/permission-requests \
-     -H 'Content-Type: application/json' -H 'X-Latchkey-Device: *' \
-     -d '{"agent_id": "'"${MINDS_CHAT_ID:-$MNGR_AGENT_ID}"'", "type": "predefined", "payload": {"scope": "github-rest-api", "permissions": ["github-read-user", "github-read-repos", "github-write-all"]}, "rationale": "GitHub sync: create the private sync repo (needs github-write-all), confirm which GitHub account it lands under (github-read-user), and verify it stays private (github-read-repos)."}'
-   ```
-
-   This exact permission set is what the flow needs -- do not trim it, or the
-   user gets asked again mid-flow:
-
-   - `github-write-all` -- repo creation (`POST /user/repos`). The narrower
-     `github-write-repos` covers only existing-repo (`/repos/{owner}/{repo}`)
-     paths and is **not** enough to create a repo. It also covers the
-     optional repo deletion on disable.
-   - `github-read-repos` -- the recurring private-visibility check
-     (`GET /repos/{owner}/{repo}`), which the service repeats forever.
-   - `github-read-user` -- `GET /user`, to name the account the repo will be
-     created under (step 3) and as the one legitimate "did the grants land?"
-     probe (below).
-   - `github-git-read` / `github-git-write` -- clone/fetch and push.
-
-   Then **wait for both approval system messages** ("Your permission request
-   for GitHub (git) / (REST API) was granted..."): they are the signal to
-   proceed.
-
-   **A rejected API call is not evidence that a grant is missing.**
-   `{"error": "Error: Request not permitted by the user."}` means *that
-   endpoint* is outside the granted permissions, not that the approval
-   failed to arrive. To sanity-check after the grant messages, the only
-   probe to use is:
-
-   ```bash
-   latchkey curl -s https://api.github.com/user
-   ```
-
-   Never re-ask for a permission you were told was granted; check *which
-   endpoint* you called instead.
+2. **Request GitHub permissions** through latchkey: two requests, each the
+   **only** command in its tool call, sent back to back without waiting for
+   the first verdict. Do both **before any other GitHub call**, and say up
+   front that two approvals are coming; never ask for more later in the flow.
+   Before you send them, read `references/permissions.md`: it holds the two
+   exact requests, why none of their permissions may be trimmed, and how to
+   tell a missing grant from a refused endpoint. Then wait for both approval
+   messages.
 
 3. **Pick the repo.** Default: create a brand-new private repo named after
    the workspace (`$MINDS_WORKSPACE_NAME`), owned by the authenticated GitHub
@@ -180,37 +132,31 @@ When the request does not say which, ask first.
    for b in $(git for-each-ref --format='%(refname:short)' refs/heads/ | grep -v -x -e "$(git branch --show-current)"); do git push origin "$b"; done
    ```
 
-9. **Add the service** by writing this block to its own
-    `system/supervisord.conf.d/github-sync.conf`, then
-    `supervisorctl reread && supervisorctl update` (see the update-app
-    skill). Its own file, not an append to the shared config, so enabling sync
-    never collides with an app being scaffolded at the same time:
+9. **Add the service.** Its program file ships with the library, not among the
+   installed programs, so that nothing runs until sync is enabled. Copy it in
+   as a file of its own, so enabling sync never collides with an app being
+   scaffolded at the same time, and load it:
 
-    ```ini
-    # Opt-in GitHub sync (added by the github-sync skill): keeps the gateway
-    # git wiring fresh and re-verifies the sync repo stays private (the
-    # post-commit hook does the pushing). See system/libs/github_sync/README.md.
-    # The oom_tag_service.py prefix sets its OOM shed-priority band (see
-    # system/services/oom_priority).
-    [program:github-sync]
-    command=python3 system/services/oom_priority/bin/oom_tag_service.py github-sync bash -c "uv sync --all-packages --frozen && exec .venv/bin/github-sync run"
-    directory=/home/user/workspace
-    autostart=true
-    autorestart=true
-    startretries=1000000
-    stopasgroup=true
-    killasgroup=true
-    stdout_logfile=/var/log/supervisor/github-sync-stdout.log
-    stderr_logfile=/var/log/supervisor/github-sync-stderr.log
-    stdout_logfile_maxbytes=10MB
-    stderr_logfile_maxbytes=10MB
-    stdout_logfile_backups=3
-    stderr_logfile_backups=3
-    ```
+   ```bash
+   cp system/libs/github_sync/github-sync.conf system/supervisord.conf.d/
+   date -u +%Y-%m-%dT%H:%M:%SZ
+   supervisorctl reread && supervisorctl update
+   supervisorctl status github-sync
+   ```
 
-10. **Commit the enablement** (`system/supervisord.conf.d/github-sync.conf`; the
-    config file is gitignored under `data/system/`). The now-active hook pushes
-    the commit.
+   Supervisord's `RUNNING` alone does not prove the service started: the
+   program counts as running while its `uv sync` is still at work, and it
+   restarts forever. The proof is the service's own status:
+   `uv run --no-sync github-sync status` shows a `service` entry, with a
+   `timestamp` (UTC) later than the `date -u` above, once `github-sync run` has
+   written its first status; it writes one every tick. If `service` stays
+   empty or old while `supervisorctl status github-sync` cycles through
+   `BACKOFF` or `EXITED`, read `/var/log/supervisor/github-sync-stderr.log`
+   and fix that before you commit.
+
+10. **Commit the enablement**: the `github-sync.conf` now in
+    `system/supervisord.conf.d/` (the config file is gitignored under
+    `data/system/`). The now-active hook pushes the commit.
 
 11. **Give each app its dev repository**: follow "When sync is enabled" in
     `references/app-dev-repositories.md`.
@@ -240,7 +186,10 @@ the status, read `references/app-dev-repositories.md`.
 (visibility, errors); `supervisorctl status github-sync` shows the
 process; logs are at `/var/log/supervisor/github-sync-*.log` and
 `/tmp/github-sync.log`, hook output at `/tmp/post-commit-push.log`. Explain
-findings in plain language. If `is_push_allowed` is false, the repo is public
+findings in plain language. A GitHub call refused with `Request not
+permitted by the user.` is about that endpoint, not a missing grant: read
+`references/permissions.md` ("After the grants") before you re-request
+anything. If `is_push_allowed` is false, the repo is public
 or unverifiable -- tell the user to make it private again; sync resumes
 automatically. Each app's repository is reported under `service.apps` (each
 `state` is in `references/app-dev-repositories.md`); one app's trouble never
@@ -249,9 +198,9 @@ stops the workspace's sync or another app's.
 ## Repair (workspace recreated from a synced repo)
 
 A workspace created from a previously-synced private repo inherits the
-service block, but not the gitignored `data/system/github_sync.toml`, the
-latchkey permissions, or the container-local wiring. To repair: re-write the
-config file (step 5), then run step 2 (permission requests); the service
+service's program file, but not the gitignored `data/system/github_sync.toml`,
+the latchkey permissions, or the container-local wiring. To repair: re-write
+the config file (step 5), then run step 2 (permission requests); the service
 self-heals within a tick (re-wires git). Verify with "Status", or accelerate
 with `uv run --no-sync github-sync wire-git`. Workspace data under `data/` comes back
 via a restic backup restore, not via GitHub.
@@ -261,9 +210,10 @@ via a restic backup restore, not via GitHub.
 Confirm with the user first, and ask separately whether to keep the remote
 repo (recommend keeping it -- it costs nothing and preserves history).
 
-1. `supervisorctl stop github-sync`, delete
-   `system/supervisord.conf.d/github-sync.conf`, then
-   `supervisorctl reread && supervisorctl update`.
+1. `supervisorctl stop github-sync`, delete the `github-sync.conf` that
+   step 9 copied into `system/supervisord.conf.d/`, then
+   `supervisorctl reread && supervisorctl update`. Leave
+   `system/libs/github_sync/github-sync.conf` in place.
 2. `uv run --no-sync github-sync unwire-git` (removes the gateway git config and the
    hooks path -- auto-push stops).
 3. Delete `data/system/github_sync.toml`.

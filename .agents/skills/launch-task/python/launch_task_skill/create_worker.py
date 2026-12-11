@@ -52,7 +52,9 @@ worker side:
     drops non-blocking milestone reports: one with no same-named entry in
     ``consumed/`` ends the poll the same way (contents on stdout, exit 0), is
     archived under its own name, and its path is named on stderr.
-    ``report.md`` wins when both are present. On timeout it returns non-zero so
+    ``report.md`` wins when both are present. A final report (``type: status``)
+    is followed by a note on stderr naming where the lead reads how to handle
+    it. On timeout it returns non-zero so
     the caller drops into the liveness diagnosis described in
     ``.agents/shared/references/lead-proxy.md``. Callers run this through
     ``system/scripts/workspace_bare_scripts/run_in_background.py --waiter`` and then **end the turn**: when it
@@ -903,25 +905,42 @@ def _worktree_is_clean(runner: Runner) -> bool:
     The worker is created from the lead's committed HEAD (``mngr create``
     branches from the current commit and defaults to ``--ensure-clean``), so any
     uncommitted change in the lead's tree is invisible to the worker *and* makes
-    the subsequent ``mngr create`` abort outright. We check up front through the
-    same ``git status --porcelain`` mngr uses, so a dirty tree surfaces as an
-    actionable message rather than an opaque ``CalledProcessError``.
+    the subsequent ``mngr create`` abort outright. We check up front, so a dirty
+    tree surfaces as an actionable message rather than an opaque
+    ``CalledProcessError``.
+
+    Untracked files are judged by the repository's own ``.gitignore`` files
+    only. ``git status`` also honours ``core.excludesFile`` (which
+    ``GIT_CONFIG_*`` or ``-c`` can set for a single command),
+    ``.git/info/exclude`` and ``status.showUntrackedFiles``, so any of them
+    could make a file the user left unsaved disappear from the check;
+    ``ls-files --exclude-per-directory`` reads none of them. The ``:/``
+    pathspec covers the whole repository from any working directory.
 
     Returns ``True`` (clean -- proceed) when git reports no changes, and also
-    when the command fails (not a git repo, or git unavailable): there is
+    when a command fails (not a git repo, or git unavailable): there is
     nothing for us to gate on, and if ``mngr create`` later needs a repo it
-    surfaces its own error. Any porcelain output -- including untracked files,
-    which mngr also treats as dirty -- means dirty.
+    surfaces its own error. Any tracked change or untracked path means dirty.
     """
-    result = runner.run(
-        ["git", "status", "--porcelain"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if getattr(result, "returncode", 0) != 0:
-        return True
-    return not (getattr(result, "stdout", "") or "").strip()
+    for argv in (
+        ["git", "status", "--porcelain", "--untracked-files=no"],
+        [
+            "git",
+            "ls-files",
+            "--others",
+            "--exclude-per-directory=.gitignore",
+            "--directory",
+            "--no-empty-directory",
+            "--",
+            ":/",
+        ],
+    ):
+        result = runner.run(argv, capture_output=True, text=True, check=False)
+        if getattr(result, "returncode", 0) != 0:
+            return True
+        if (getattr(result, "stdout", "") or "").strip():
+            return False
+    return True
 
 
 def launch(
@@ -1063,7 +1082,10 @@ def launch(
             "tip (this checkout's HEAD, or the branch `--branch` names), so "
             "uncommitted changes never reach it (and `mngr create` refuses a "
             "dirty tree). Commit your changes -- do NOT stash (stashed work "
-            "gets lost during multi-agent coordination) -- then relaunch.",
+            "gets lost during multi-agent coordination) -- then relaunch. "
+            "Files the user left unsaved are committed too, unchanged and in a "
+            "commit of their own, which keeps them exactly as they are. Never "
+            "hide a change from git to get past this check.",
             file=sys.stderr,
         )
         return 2
@@ -2440,19 +2462,41 @@ def _run_await(args: argparse.Namespace) -> int:
     # file; let the ValueError raise for a full traceback rather than swallowing
     # it into a terse exit-2 message (matches ``launch``'s handling above).
     report_path = _read_finish_report_path(args.task_file)
+    buffer = io.StringIO()
     # Watch the shed ledger so a worker paused for memory pressure surfaces
     # promptly (and actionably) instead of as a silent 30-minute timeout. The
     # worker name is the same ``--name`` the caller passed to ``launch``, so it
     # is a required argument here rather than something re-derived from the task
     # file or the directory layout.
-    return await_report(
-        report_path=report_path,
-        timeout_seconds=args.timeout,
-        poll_interval_seconds=args.poll_interval,
-        worker_name=args.name,
-        pending_shed_check=_worker_has_pending_shed,
-        idle_check=functools.partial(_worker_is_idle, runner=Runner()),
-    )
+    try:
+        await_rc = await_report(
+            report_path=report_path,
+            timeout_seconds=args.timeout,
+            poll_interval_seconds=args.poll_interval,
+            out=buffer,
+            worker_name=args.name,
+            pending_shed_check=_worker_has_pending_shed,
+            idle_check=functools.partial(_worker_is_idle, runner=Runner()),
+        )
+    finally:
+        # A report is written before it is archived, and stdout is the only
+        # place the lead is shown it, so it is printed even if archiving raised.
+        text = buffer.getvalue()
+        sys.stdout.write(text)
+    if await_rc == 0 and parse_report(text).report_type == "status":
+        # A lead that merged a milestone earlier tends to handle the terminal
+        # report as one more such merge, and so skips what only it carries.
+        # Flushed first so the note follows the report in a shared log.
+        sys.stdout.flush()
+        print(
+            "create_worker: this is the worker's final report, not a milestone "
+            "or a gate. Before you act on it or tell the user anything, read the "
+            "step of your skill that handles a final report, and "
+            '.agents/shared/references/lead-proxy.md ("Terminal status: act and '
+            'stop polling") where that step sends you to it.',
+            file=sys.stderr,
+        )
+    return await_rc
 
 
 def _run_launch_sync(args: argparse.Namespace, runner: Runner | None) -> int:

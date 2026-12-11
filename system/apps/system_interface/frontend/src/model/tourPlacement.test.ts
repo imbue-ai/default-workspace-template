@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TOUR_EDGE, TOUR_GAP, placeBeside, placeByAvatar, placeUnderChrome } from "./tourPlacement";
+import { TOUR_EDGE, TOUR_GAP, placeBeside, placeByAvatar, placeUnderChrome, placeUpAndRightOf } from "./tourPlacement";
 
 const VIEWPORT = { width: 1200, height: 800 };
 const CARD = { width: 360, height: 160 };
@@ -25,24 +25,50 @@ describe("placeBeside", () => {
     const placed = placeBeside(target, CARD, VIEWPORT);
     expect(placed.top).toBe(100 + 40 + TOUR_GAP);
     expect(placed.left).toBe(550 - 180);
-    expect(placed.arrow).toEqual({ side: "top", offset: 180 });
+    expect(placed.arrow).toEqual({ side: "below", offset: 180 });
   });
 
   it("sits above a target near the bottom, and beside one too tall for either", () => {
     const low = { left: 500, top: 740, width: 100, height: 40 };
     const above = placeBeside(low, CARD, VIEWPORT);
     expect(above.top).toBe(740 - TOUR_GAP - 160);
-    expect(above.arrow?.side).toBe("bottom");
+    expect(above.arrow?.side).toBe("above");
 
     const tall = { left: 100, top: 20, width: 300, height: 760 };
     const right = placeBeside(tall, CARD, VIEWPORT);
     expect(right.left).toBe(100 + 300 + TOUR_GAP);
-    expect(right.arrow?.side).toBe("left");
+    expect(right.arrow?.side).toBe("right");
 
     const tallAtRight = { left: 800, top: 20, width: 390, height: 760 };
     const left = placeBeside(tallAtRight, CARD, VIEWPORT);
     expect(left.left).toBe(800 - TOUR_GAP - 360);
-    expect(left.arrow?.side).toBe("right");
+    expect(left.arrow?.side).toBe("left");
+  });
+
+  it("goes below a target with room on no side, held inside the viewport", () => {
+    const filling = { left: 20, top: 20, width: 1160, height: 760 };
+    const placed = placeBeside(filling, CARD, VIEWPORT);
+    expect(placed.arrow?.side).toBe("below");
+    expect(placed.left).toBe(600 - 180);
+    expect(placed.top).toBe(VIEWPORT.height - CARD.height - TOUR_EDGE);
+  });
+});
+
+describe("placeUpAndRightOf", () => {
+  it("sits past the target's right end and above its top, over neither its row nor what is above it, with no arrow", () => {
+    const field = { left: 8, top: 758, width: 288, height: 36 };
+    const placed = placeUpAndRightOf(field, CARD, VIEWPORT);
+    expect(placed).toEqual({ left: 8 + 288 + TOUR_GAP, top: 758 - TOUR_GAP - 160, arrow: null });
+    expect(placed.top + CARD.height).toBeLessThan(field.top);
+    expect(placed.left).toBeGreaterThan(field.left + field.width);
+  });
+
+  it("falls back to beside the target when the card fits neither past its right end nor above it", () => {
+    const field = { left: 8, top: 758, width: 288, height: 36 };
+    const narrow = { width: 600, height: 800 };
+    expect(placeUpAndRightOf(field, CARD, narrow)).toEqual(placeBeside(field, CARD, narrow));
+    const atTheTop = { left: 8, top: 6, width: 288, height: 36 };
+    expect(placeUpAndRightOf(atTheTop, CARD, VIEWPORT)).toEqual(placeBeside(atTheTop, CARD, VIEWPORT));
   });
 });
 
@@ -51,12 +77,12 @@ describe("placeUnderChrome", () => {
     expect(placeUnderChrome("left", CARD, VIEWPORT)).toEqual({
       left: 160,
       top: TOUR_EDGE,
-      arrow: { side: "top", offset: 40 },
+      arrow: { side: "below", offset: 40 },
     });
     expect(placeUnderChrome("right", CARD, VIEWPORT)).toEqual({
       left: 1200 - 360 - TOUR_EDGE,
       top: TOUR_EDGE,
-      arrow: { side: "top", offset: 320 },
+      arrow: { side: "below", offset: 320 },
     });
   });
 });

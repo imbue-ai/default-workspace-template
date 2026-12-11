@@ -52,21 +52,24 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
         "aria-label": entry.title,
         class:
           // A labelled chip: the icon and the name sit in it, and the chip is what carries the
-          // states. Body text -- this is a name being read, not a dense list.
+          // states. Control text, like the window's title it names.
           "taskbar-entry group relative flex h-(--desk-taskbar-entry-size) min-w-(--desk-touch-target) max-w-48 " +
-          // 4px all round, but 8 on the right: the name ends where the chip does otherwise, and a
-          // title cut off mid-word wants somewhere to stop.
-          "shrink-0 items-center gap-1.5 rounded-md p-1 pr-2 text-(length:--font-size-body) " +
-          "outline-none select-none touch-pan-x focus-visible:ring-2 focus-visible:ring-accent " +
+          // The icon sits as far from the chip's left edge as from its top and bottom. 8 on the right: the name
+          // ends where the chip does otherwise, and a title cut off mid-word wants somewhere to stop.
+          "shrink-0 items-center gap-1.5 rounded-(--desk-taskbar-entry-radius) py-1 pr-2 " +
+          "pl-[calc((var(--desk-taskbar-entry-size)-var(--desk-taskbar-entry-icon))/2)] type-control " +
+          "select-none touch-pan-x focus-ring-gap " +
           // The chrome's own two control tints and nothing else: the hover one under the pointer, the
-          // active one for the window you are in (and for the entry whose menu is open, which is the
+          // pressed one held for the window you are in (and for the entry whose menu is open, which is the
           // same statement about the same chip). No border, no elevation -- a tint is the whole of it.
-          (entry.isFocused || isMenuOpen ? "bg-fill-active " : "hover:bg-fill-hover ") +
+          (entry.isFocused || isMenuOpen
+            ? "bg-neutral-pressed "
+            : "hover:bg-neutral-hover active:bg-neutral-pressed ") +
           // A window's name is a name whichever window you are in: the tint says which is focused and
           // the text stays out of it. Faint is a different thing -- the window is out of sight, not
           // merely not in front -- and it lifts under the pointer, which is the one moment the entry
           // is being read rather than scanned.
-          (isDimmed ? "text-faint hover:text-primary " : "text-primary "),
+          (isDimmed ? "text-content-subtlest hover:text-content " : "text-content "),
         // The bubble carries the whole of a title the chip had to cut short.
         ...hoverTooltipAttrs(entry.title, "above"),
         onclick: onClick,
@@ -85,11 +88,11 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
             // left here is the fade for a window that is out of sight.
             class:
               "flex size-(--desk-taskbar-entry-icon) shrink-0 items-center " +
-              // The bar's own quieter cast, the same in every state, selected included: the tint
+              // The cast is a theme's to give, the same in every state, selected included: the tint
               // behind the icon is what says selected, and the icon has no reason to sit
               // differently on it.
-              "justify-center shadow-(--desk-taskbar-entry-shadow) rounded-[32%] [&>svg]:size-full " +
-              (isDimmed ? "opacity-70 group-hover:opacity-100" : ""),
+              "justify-center shadow-(--desk-taskbar-entry-shadow) rounded-squircle [&>svg]:size-full " +
+              (isDimmed ? "opacity-dimmed group-hover:opacity-100" : ""),
           },
           m.trust(appGlyph(entry.app, ENTRY_GLYPH_MARKUP_SIZE)),
         ),
@@ -99,7 +102,7 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
         entry.isDetached
           ? m(
               "span",
-              { class: "flex shrink-0 items-center text-faint", "aria-label": "In its own window" },
+              { class: "flex shrink-0 items-center text-content-subtlest", "aria-label": "In its own window" },
               m.trust(icon("external-link", { size: DETACHED_GLYPH_SIZE })),
             )
           : null,

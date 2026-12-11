@@ -1,10 +1,10 @@
 """The sign-in program: one browser sign-in, run as a process of its own that the sandbox's service starts and can
 end.
 
-``auth-sandbox-sign-in <service> [--account A] [--fresh] [--registration-file PATH] --outcome-file PATH`` reads the
-session the service installed (the key and the fingerprint settings under the runtime directory), signs in, and
-writes how it ended to the outcome file as its last act. The service decides from that file, not from what the
-program prints: a program that ends without one has failed.
+``auth-sandbox-sign-in <service> [--account A] [--fresh] [--method M] [--registration-file PATH] --outcome-file
+PATH`` reads the session the service installed (the key and the fingerprint settings under the runtime directory),
+signs in, and writes how it ended to the outcome file as its last act. The service decides from that file, not from
+what the program prints: a program that ends without one has failed.
 
 Exit codes: 0 when the sign-in succeeded; 1 when it failed (latchkey's reason is the outcome's detail); 3 when the
 sandbox itself could not run it (a missing key or settings, no ``latchkey`` binary, a config or a directory that
@@ -26,7 +26,13 @@ from pydantic import Field, JsonValue
 
 from auth_sandbox.environment import sandbox_identity, sign_in_environment
 from auth_sandbox.errors import MissingMaterialError, SessionError, SignInRequestError
-from auth_sandbox.interfaces import LatchkeyRunnerInterface, SignInLatchkeyInterface
+from auth_sandbox.interfaces import (
+    BrowserWindowInterface,
+    ClockInterface,
+    LatchkeyRunnerInterface,
+    SignInLatchkeyInterface,
+)
+from auth_sandbox.page_focus import start_giving_page_the_keyboard
 from auth_sandbox.primitives import (
     DEFAULT_LATCHKEY_BINARY,
     LATCHKEY_BINARY_ENV_VAR,
@@ -48,6 +54,7 @@ EXIT_MISSING_MATERIAL: Final[int] = 3
 
 ACCOUNT_OPTION: Final[str] = "--account"
 FRESH_OPTION: Final[str] = "--fresh"
+METHOD_OPTION: Final[str] = "--method"
 REGISTRATION_FILE_OPTION: Final[str] = "--registration-file"
 OUTCOME_FILE_OPTION: Final[str] = "--outcome-file"
 RUNTIME_DIR_OPTION: Final[str] = "--runtime-dir"
@@ -65,6 +72,10 @@ class SignInDependencies(FrozenModel):
     environment: Mapping[str, str] = Field(
         description="The environment the queries run under"
     )
+    browser_window: BrowserWindowInterface = Field(
+        description="The browser's window on the display, whose keyboard is moved into the page once it is there"
+    )
+    clock: ClockInterface = Field(description="The clock that wait runs on")
 
 
 # Builds the dependencies from the sandbox's paths, the ``latchkey`` to run, and the sign-in's environment.
@@ -105,6 +116,9 @@ def _sign_in(
         key,
     )
     dependencies = build_dependencies(paths, latchkey_binary, environment)
+    # The sign-in blocks until the browser closes; the keyboard is moved into the page beside it, once the window
+    # is there (``page_focus``).
+    start_giving_page_the_keyboard(dependencies.browser_window, dependencies.clock)
     return run_sign_in(
         request,
         dependencies.latchkey,
@@ -141,6 +155,14 @@ def build_sign_in_command(
         ),
     )
     @click.option(
+        METHOD_OPTION,
+        default=None,
+        help=(
+            "A way to sign in to SERVICE that it has beside its own sign-in (APP authorizes the app Imbue provides "
+            "for it, which github has), run in place of the service's own."
+        ),
+    )
+    @click.option(
         REGISTRATION_FILE_OPTION,
         type=click.Path(path_type=Path),
         default=None,
@@ -170,6 +192,7 @@ def build_sign_in_command(
         service: str,
         account: str | None,
         is_fresh: bool,
+        method: str | None,
         registration_file: Path | None,
         outcome_file: Path,
         runtime_dir: Path,
@@ -187,6 +210,7 @@ def build_sign_in_command(
                     "account": account,
                     "is_new_account": is_fresh,
                     "registration": _read_registration(registration_file),
+                    "method": method,
                 }
             )
             outcome = _sign_in(request, paths, latchkey_binary, build_dependencies)

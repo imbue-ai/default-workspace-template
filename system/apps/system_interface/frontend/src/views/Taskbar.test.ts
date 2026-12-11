@@ -36,17 +36,16 @@ function trayAttrs(overrides: Partial<SystemTrayAttrs> = {}): SystemTrayAttrs {
     onPersonClick: vi.fn(),
     onAgentClick: vi.fn(),
     onAgentContextMenu: vi.fn(),
-    onPersonHoverStart: vi.fn(),
-    onAgentHoverStart: vi.fn(),
-    onHoverEnd: vi.fn(),
+    personCardTrigger: () => ({}),
+    agentCardTrigger: {},
     resourceGauge: {
       view: null,
       isStale: false,
       onOpen: vi.fn(),
       onContextMenu: vi.fn(),
-      onHoverStart: vi.fn(),
-      onHoverEnd: vi.fn(),
+      cardTrigger: {},
     },
+
     ...overrides,
   };
 }
@@ -90,6 +89,7 @@ function render(overrides: Partial<TaskbarAttrs> = {}): HTMLElement {
     launcher: {
       query: "",
       isOpen: false,
+      isSending: false,
       onOpen: vi.fn(),
       onClose: vi.fn(),
       onQuery: vi.fn(),
@@ -158,13 +158,13 @@ describe("Taskbar", () => {
       true,
       false,
     ]);
-    expect(entries.map((entry) => entry.querySelector(".opacity-70") !== null)).toEqual([true, false]);
+    expect(entries.map((entry) => entry.querySelector(".opacity-dimmed") !== null)).toEqual([true, false]);
   });
 
   it("dims a minimized pinned entry's icon like any other window's", () => {
     const entries = [...render().querySelectorAll("[data-taskbar-entry]")];
     expect(entries.map((entry) => entry.getAttribute("data-minimized"))).toEqual(["false", "true", "true"]);
-    expect(entries.map((entry) => entry.querySelector(".opacity-70") !== null)).toEqual([false, true, true]);
+    expect(entries.map((entry) => entry.querySelector(".opacity-dimmed") !== null)).toEqual([false, true, true]);
   });
 
   it("writes each window's title on its entry, with the whole of it in a bubble above", () => {
@@ -251,7 +251,7 @@ describe("Taskbar", () => {
     expect(chip.getAttribute("data-viewing-desktop")).toBe("alice");
     expect(chip.textContent).toContain("Alice");
     expect(chip.textContent).toContain("Alice's desk");
-    expect(chip.style.backgroundColor).toBe("rgb(59, 91, 169)");
+    expect(chip.style.getPropertyValue("--fill-color")).not.toBe("");
     (chip.querySelector("[data-stop-viewing]") as HTMLElement).click();
     expect(onStopViewing).toHaveBeenCalledTimes(1);
   });
@@ -286,6 +286,7 @@ describe("Taskbar", () => {
         launcher: {
           query: "docs",
           isOpen: true,
+          isSending: false,
           onOpen: vi.fn(),
           onClose,
           onQuery,

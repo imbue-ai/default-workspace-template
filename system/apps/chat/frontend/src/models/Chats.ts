@@ -17,6 +17,14 @@ import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
 import { loadAccounts } from "./Providers";
 import { rereadChatSettings } from "./ChatSettings";
 
+/** The tool call a chat's agent is running (the backend's ``RunningToolCall``): the latest call of its current turn
+ *  with no result yet, in its own conversation. */
+export interface RunningToolCall {
+  tool_call_id: string;
+  // The caption its harness's parser gave it, or null for none.
+  caption_label: string | null;
+}
+
 /** The agent-level facts about a chat's active agent that the pages render (the backend's
  *  ``ActiveAgentSnapshot``). */
 export interface ActiveAgent {
@@ -35,6 +43,8 @@ export interface ActiveAgent {
   // Who started the compaction while ``activity_state`` is COMPACTING; null otherwise, or when the
   // chat app cannot tell.
   compaction_cause: CompactionCause | null;
+  // The tool call the agent is running while ``activity_state`` is TOOL_RUNNING; null otherwise.
+  running_tool_call: RunningToolCall | null;
   // The live model/effort/fast selection plus the catalog option it matched. Null when no
   // model resolution is available.
   model_choice: ModelChoice | null;
@@ -47,6 +57,9 @@ export interface ActiveAgent {
   // A send is in flight and waiting for the agent to come up: the Connecting sub-state of
   // Sending, shown on the status row at the end of the transcript.
   is_connecting: boolean;
+  // The connecting send is starting the agent from stopped (an older chat left idle), not waiting on
+  // one already starting: the status row says "Waking up" rather than "Connecting".
+  is_waking_up: boolean;
   // The account was signed in again and the chat app is restarting the agent to send it the
   // message its sign-in failure refused, if any: the page offers no send of its own meanwhile.
   is_resending_after_sign_in: boolean;
@@ -54,6 +67,8 @@ export interface ActiveAgent {
   is_busy: boolean;
   // The background tasks the chat waits on, oldest first. Rendered as given.
   background_tasks: BackgroundTask[];
+  // The agent's process died mid-turn and nothing has reached it since: the page offers to resume it.
+  is_interrupted: boolean;
 }
 
 /** Who recorded a background task: the workspace's runner (``run_in_background.py``), which outlives the agent and
@@ -178,9 +193,11 @@ export interface ChatSnapshot {
   // Null while the chat is not converging on a new agent.
   handoff: HandoffState | null;
   active_agent: ActiveAgent;
-  // Epoch seconds of the chat's most recent message; null when it has never been messaged.
-  // The chat root's list orders on it.
+  // Epoch seconds of the chat's most recent message from the UI; null when it has never been messaged.
   last_messaged_at: number | null;
+  // Epoch seconds of the later of that message and its agent's most recent finished turn; null when neither has
+  // happened. The chat root's list orders on it and shows it.
+  last_active_at: number | null;
   // The backend's ``ResentSendSnapshot``s, oldest first (see ResentSends.ts).
   resent_sends?: ResentSend[];
   /** The chats a mention from this room sent to and has not heard back from: the room's row shows a working dot
@@ -240,6 +257,7 @@ type WsEvent =
       chats: ChatSnapshot[];
       main_chat_id: string | null;
       is_first_conversation_pending?: boolean;
+      is_tour_asked_by_first_conversation?: boolean;
     }
   | { type: "mentions_updated" }
   | ({ type: "provisional_chat_created" } & ProvisionalChat)
@@ -276,6 +294,8 @@ let mainChatId: string | null = null;
 // Whether a first-run chat among them is still following its tree (the backend's ``first_run_tree.py``), which the
 // chat root passes on to the shell.
 let firstConversationPending = false;
+// Whether that conversation ended asking to see what Studio can do, which the root passes on beside it.
+let firstConversationTourAsked = false;
 // The JSON of the last chats_updated payload, to skip redundant identical pushes.
 let lastChatsSerialized = "";
 let provisionalChats: ProvisionalChat[] = [];
@@ -404,11 +424,13 @@ function handleEvent(event: WsEvent): void {
       // The backend can broadcast the same snapshot many times during a turn (transcript
       // churn), and a redraw on each identical push makes the model bar visibly flicker.
       const isFirstConversationPending = event.is_first_conversation_pending === true;
-      const serialized = JSON.stringify([event.chats, event.main_chat_id, isFirstConversationPending]);
+      const isTourAsked = event.is_tour_asked_by_first_conversation === true;
+      const serialized = JSON.stringify([event.chats, event.main_chat_id, isFirstConversationPending, isTourAsked]);
       if (serialized === lastChatsSerialized) break;
       lastChatsSerialized = serialized;
       mainChatId = event.main_chat_id;
       firstConversationPending = isFirstConversationPending;
+      firstConversationTourAsked = isTourAsked;
       // Diff against the outgoing snapshot (still in `chats` here) so per-chat activity
       // transitions can be reported before replacing it.
       const previousActivityById = new Map(chats.map((c) => [c.chat_id, c.active_agent.activity_state]));
@@ -556,6 +578,11 @@ export function getMainChatId(): string | null {
 /** Whether the workspace's first conversation is still following its tree, as the last chat list said. */
 export function isFirstConversationPending(): boolean {
   return firstConversationPending;
+}
+
+/** Whether the workspace's first conversation ended asking to see what Studio can do, as the last chat list said. */
+export function isTourAskedByFirstConversation(): boolean {
+  return firstConversationTourAsked;
 }
 
 export function getChatById(chatId: string): ChatSnapshot | undefined {

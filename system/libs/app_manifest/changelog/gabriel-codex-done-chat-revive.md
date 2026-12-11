@@ -1,1 +1,0 @@
-The README's account of `select-tests` names the chat suite's new `real_codex` marker beside `real_claude` among the tests its default run deselects. The selection itself is unchanged: it reads the suite's markers.

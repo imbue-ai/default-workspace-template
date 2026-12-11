@@ -33,22 +33,25 @@ import type {
   Viewport,
   Wallpaper,
   WindowRecord,
+  WindowSettings,
 } from "../model/records";
 import {
   placementOf,
+  withDeclaredWindowsPlaced,
   withWindowMinimized,
   withWindowPlacedOnOpen,
   withWindowRaised,
   withWindowState,
   withoutPlacement,
 } from "../geometry/stack";
-import { SHOWN_HOME } from "../model/records";
+import { SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { withShownRecorded } from "../reducers/desktopState";
 import type { ClientStateReport, DesktopSocket, SocketHandlers } from "../store/socket";
 import { clientRecord } from "./records";
 import { EMPTY_THEME_CATALOG, type ThemeCatalog } from "../model/themes";
 
-/** The frame the shell answers for a pinned window a client has never placed (the shell's own constant). */
+/** The frame the shell answers for a pinned window a client has never placed, on a backdrop it fits (the shell's own
+ *  constant); the fake never shrinks it for a large backdrop. */
 export const PINNED_WINDOW_FRAME = { x: 0.05, y: 0.05, width: 0.9, height: 0.9 };
 
 export class FakeDesktopApi implements DesktopApi {
@@ -88,6 +91,10 @@ export class FakeDesktopApi implements DesktopApi {
   refusal: string | null = null;
   /** The page a POST launch path answers (as the app would); a GET launch path's page is built from its path. */
   postLaunchAnswer = "/launched";
+  /** What the next launches throw instead of answering, first in first out. */
+  readonly launchFailures: Error[] = [];
+  /** While set, a launch is recorded at once but answers (or throws) only once this settles. */
+  launchGate: Promise<void> | null = null;
   /** While set, the inventory, the client records, a layout, and the avatar and theme catalogs answer only once
    *  this settles: a test holds those reads open. */
   readGate: Promise<void> | null = null;
@@ -102,6 +109,15 @@ export class FakeDesktopApi implements DesktopApi {
   }
   /** While set, a layout read alone answers only once this settles: a test sees what happens before it does. */
   layoutReadGate: Promise<void> | null = null;
+
+  /** Hold the layout reads open until the answered function is called. */
+  holdLayoutReads(): () => void {
+    let answer: () => void = () => undefined;
+    this.layoutReadGate = new Promise((resolve) => {
+      answer = resolve;
+    });
+    return answer;
+  }
   /** While set, a placements save is recorded at once but answers only once this settles: a test holds a save
    *  open to see what happens before it lands. */
   writeGate: Promise<void> | null = null;
@@ -146,10 +162,13 @@ export class FakeDesktopApi implements DesktopApi {
   }
 
   /** The client's stored layout of the desktop, with its paths for the desktop's independent windows, and, as the
-   *  shell answers it, every pinned window the client never placed at the pinned frame, minimized, below the stack. */
+   *  shell answers it, every pinned window the client never placed at the pinned frame, minimized, below the stack,
+   *  and every other window it never placed at its ``openFrame`` when its app declares one, for the backdrop size
+   *  the client last reported. */
   layoutOf(desktopId: string, clientId: string): Layout {
     const stored = this.layouts.get(`${desktopId}/${clientId}`) ?? { updated_at: null, placements: [] };
-    const windows = this.desktops.find((desktop) => desktop.id === desktopId)?.windows ?? [];
+    const desktop = this.desktops.find((candidate) => candidate.id === desktopId);
+    const windows = desktop?.windows ?? [];
     const window_paths: Record<string, StoredWindowPath> = {};
     for (const window of windows) {
       const path = this.windowPaths.get(`${clientId}/${window.id}`);
@@ -165,7 +184,14 @@ export class FakeDesktopApi implements DesktopApi {
         is_minimized: true,
         is_detached: false,
       }));
-    return { ...stored, placements: [...pinned, ...stored.placements], window_paths };
+    const layout = { ...stored, placements: [...pinned, ...stored.placements], window_paths };
+    const backdrop = this.viewports.get(clientId);
+    if (desktop === undefined || backdrop === undefined) return layout;
+    return withDeclaredWindowsPlaced(layout, desktop, backdrop, (app) => this.appWindowSettings(app));
+  }
+
+  private appWindowSettings(app: string): WindowSettings | null {
+    return this.apps.find((candidate) => candidate.name === app)?.window ?? null;
   }
 
   writeLayout(desktopId: string, clientId: string, layout: Pick<Layout, "updated_at" | "placements">): Layout {
@@ -342,8 +368,15 @@ export class FakeDesktopApi implements DesktopApi {
       is_pinned: false,
       scope: "linked",
     };
-    this.replace({ ...desktop, windows: [...desktop.windows, window] });
-    const placed = withWindowPlacedOnOpen(this.layoutOf(desktopId, request.clientId), window.id);
+    const withWindow = { ...desktop, windows: [...desktop.windows, window] };
+    this.replace(withWindow);
+    const placed = withWindowPlacedOnOpen(
+      this.layoutOf(desktopId, request.clientId),
+      withWindow,
+      window.id,
+      this.appWindowSettings(request.app) ?? STANDARD_WINDOW_SETTINGS,
+      this.viewports.get(request.clientId) ?? null,
+    );
     this.writeLayout(
       desktopId,
       request.clientId,
@@ -365,7 +398,10 @@ export class FakeDesktopApi implements DesktopApi {
       `launch:${desktopId}:${request.app}:${request.launch}:${JSON.stringify(request.params)}:${targetSpelling}` +
         (request.isMinimized ? ":minimized" : ""),
     );
+    if (this.launchGate !== null) await this.launchGate;
     this.refuse();
+    const failure = this.launchFailures.shift();
+    if (failure !== undefined) throw failure;
     const app = this.apps.find((candidate) => candidate.name === request.app);
     const launchPath = app?.launch_paths.find((candidate) => candidate.id === request.launch);
     if (app === undefined || launchPath === undefined) {

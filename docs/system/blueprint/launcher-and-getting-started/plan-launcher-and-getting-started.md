@@ -98,7 +98,7 @@ On a stock machine "Chat" raises the pinned chat window, "Screen" and "Browser" 
 
 ### 3.4 The first-visit window
 
-**Removed in the new onboarding (October 2026):** a new workspace now opens on the welcome chat alone, drawn at most of the backdrop, and the desktop's show-around tour (the new-onboarding spec) introduces the apps once the chat is snapped aside. The opener, its ledger, and the placement below are gone from the app; the rest of this section records the design as it was.
+**Removed in the new onboarding (October 2026):** a new workspace now opens on the welcome chat alone, drawn at most of the backdrop, and the first time its agent goes to work the desktop puts the onboarding checklist up in the backdrop's bottom-left corner; the desktop's show-around tour (the new-onboarding spec) introduces the apps when it is run from the checklist or the launcher, or by itself in the checklist's place when the first conversation asked to see what Studio can do (contracts section 4.5a). The opener, its ledger, and the placement below are gone from the app; the rest of this section records the design as it was.
 
 Getting Started opened its own window once per workspace, the way the chat app surfaces the welcome chat (`imbue/chat/auto_open.py`): from the app, through the loopback op route, for the first client that connects.
 The shell learns nothing new; no manifest field, no shell state, and no placement rule are added for this.
@@ -131,7 +131,7 @@ Rows keep their section order.
 The **highlight** is the first launch-path or window row when any survives, else the primary text action.
 Arrow keys move it through every enabled row, wrapping; hovering a row moves it there.
 Enter runs the highlighted row; Ctrl+Enter (Cmd+Enter on macOS) runs the secondary text action whatever is highlighted; a click runs the clicked row.
-Running any row closes the menu and clears the field.
+Running any row closes the menu and clears the field; a free-text row's text stays in the field until the shell has taken it (section 4.3).
 
 ### 3.6 The Getting Started app
 
@@ -171,7 +171,7 @@ When the machine has no free-text row the shell tells the user through its notif
 - While the menu is open and has an enabled row, exactly one row is highlighted.
 - Enter never starts a chat while a launch-path or window row is highlighted; it never does nothing while a free-text row is enabled.
 - A free-text row never opens a second window of an app that has a pinned window on the active desktop.
-- The shell package and its frontend name no app: the show-around tour's chat card snaps aside the pinned window whose pin declares the avatar style (`reducers/desktopState.ts` `avatarPinnedWindow`), and the free-text rows and the pinned-first rule are read from manifests and windows.
+- The shell package and its frontend name no app: a coach card at the avatar brings forward the pinned window whose pin declares the avatar style (`reducers/desktopState.ts` `avatarPinnedWindow`), and the free-text rows and the pinned-first rule are read from manifests and windows.
 - Getting Started opened its first-visit window at most once per workspace, and only onto the first desktop (removed in the new onboarding, section 3.4: it opens no window of its own now).
 - The shell serves nothing about templates or intents.
 
@@ -223,8 +223,15 @@ Either way the desktop shows the change at once, and puts it back if the shell r
 | Free-text row, app pinned here | This client's view of the pinned window is pointed at the launch path with the text, then restored and raised |
 | Free-text row, app not pinned here | A window opens at the launch path with the text |
 
-The menu closes and the field is cleared after any of these.
-A refusal from the shell is reported through the store's notification, as every other refusal is.
+The menu closes and the field is cleared after any of these, but for a free-text row: its text stays in the field until the shell has taken it, and the field is cleared then.
+While that text is on its way the field holds it read-only and shows a spinner in place of its clear button: it takes no key, the menu does not open and no row runs, so the text can neither change nor be sent a second time.
+A refusal from the shell is reported through the store's notification, as every other refusal is, and after one the text of a free-text row is still in the field to send again.
+
+A free-text row's launch that failed before any app took it is asked again, one second after the first failure and then further apart up to five seconds, until a minute after the first ask; only the failure it ends on is reported.
+A workspace that was just started draws its desktop before every app can take a launch, and this carries a text typed in that time to its app.
+The launch route carries no id to tell a repeated launch by, so the launch is asked again only when the failure itself says no app took it: the request got no answer; a gateway answered `502`, `503` or `504` with no detail of the shell's; or the shell answered `502` because the app refused the connection, could not be woken, or answered `503`.
+Every other failure (a refusal, the app timing out or dropping the connection, any other answer of the app's) may follow the app acting on the launch and is reported at once.
+Every other caller of a launch (a launch-path row, a shortcut, a page's `shell:start-with-text` or `shell:draft-text`, the phone's start sheet) asks once.
 
 ### 4.4 Starting a chat from Getting Started
 
@@ -351,7 +358,7 @@ As amended by the post-launch-paths plan, the chat's free-text launch paths are 
 - The intake route answers the page the shell opens: `/?chat=<id>` when the text was sent, or `/?intake=<token>` for the picker of 4.5, which the root shows on load and on `shell:navigate` before selection and finishes by applying the pending intake; on dismissal it discards the intake and reports the selection alone.
   A `send` with no text answers the root's path with nothing pending.
 - The root serves `/` with no params of its own; a draft goes through the `draft` launch path (pinned-taskbar-entries plan section 4.7).
-  The desktop shortcut still opens a second chat list (window-bound-resources decision 15), which this design leaves alone.
+  The desktop shortcut is in focus mode, so it raises the most recent chat window (window-bound-resources decision 7).
 
 ## 9. mngr-side changes
 
@@ -399,4 +406,4 @@ Each step leaves the tree green; the whole is one pull request per repository.
 - ~~The idempotency key for launch paths on linked windows (issue #646)~~: resolved by the post-launch-paths plan, which made every launch path that creates something a POST.
 - A first-visit window on later desktops, for later clients, or a per-user first visit; a manifest-declared first window the shell would seed itself.
 - Hover-revealed row actions (add to desktop, open in a new window); "Add to desktop" is offered from the right-click menu of the row of an app's desktop shortcut instead (section 4.2).
-- The chat shortcut opening a second chat list while a pinned one exists.
+- ~~The chat shortcut opening a second chat list while a pinned one exists~~: resolved by making the chat's default shortcut focus mode (window-bound-resources decision 7).

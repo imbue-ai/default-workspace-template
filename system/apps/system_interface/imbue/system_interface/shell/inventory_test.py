@@ -5,6 +5,9 @@ import threading
 from collections.abc import Sequence
 from pathlib import Path
 
+from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowSettings
+
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.testing import FakeLivenessProber
@@ -75,12 +78,23 @@ def test_the_registry_read_lists_every_app_with_its_launch_paths(
         "default_shortcuts",
         "launcher_rank",
         "pin",
+        "window",
         "message_handlers",
         "is_running",
         "share_url",
         "theming",
     }
     assert serialized[1]["pin"] is None
+    assert [app["window"] for app in serialized] == [
+        {
+            "title_bar": "standard",
+            "can_maximize": True,
+            "fits_content_height": False,
+            "opens_at": "cascade",
+            "open_width": None,
+            "open_height": None,
+        }
+    ] * 2
     # Neither app declares [theming], so each offers to be made themeable.
     assert [app["theming"] for app in serialized] == ["unthemed", "unthemed"]
     # One broadcast for the read; the liveness probe that found everything running adds none.
@@ -100,6 +114,22 @@ def test_an_app_view_says_whether_the_app_is_part_of_the_workspace_itself(
         "terminal": False,
         "files": False,
         "getting-started": True,
+    }
+
+
+def test_an_app_view_carries_the_window_settings_its_manifest_declares(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    compact = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
+    registry_path = write_two_app_registry(
+        tmp_path, registry_row_toml("checklist", "http://127.0.0.1:1/checklist", window=compact)
+    )
+    inventory = build_inventory(registry_path, broadcaster)
+
+    assert {str(view.name): view.window for view in inventory.views()} == {
+        "terminal": WindowSettings(),
+        "files": WindowSettings(),
+        "checklist": compact,
     }
 
 
