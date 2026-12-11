@@ -2,8 +2,8 @@
  * The vite plugin that ships the voice runtime's own code and model with an app's build, so no code loads from
  * a third-party host (the workspace-voice-input spec, D6): the ONNX Runtime WebAssembly the speech runtime loads (the
  * engine worker runs the detector's model on it too), the detector's audio worklet, and the detector's own model,
- * which ships with its library. In a dev server the files stream
- * straight from ``node_modules``; a build emits them at the stable path the page's URLs name.
+ * which ships with its library. In a dev server the files stream straight from ``node_modules``; a build emits them
+ * at the stable path the page's URLs name.
  */
 
 import fs from "node:fs";
