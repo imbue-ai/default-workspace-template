@@ -668,7 +668,8 @@ can print it without repeating an install or a build:
   worktree's lockfile: no `npm ci`, and no second copy on disk. vite's and
   vitest's caches (`.vite*`) are left out, so a run in one checkout never
   writes into a file the other's install shares; npm replaces an install's
-  files rather than writing into them. Otherwise `npm ci` runs.
+  files rather than writing into them, except its record of the install,
+  which is copied rather than linked. Otherwise `npm ci` runs.
 - The npm root's `prebuild` (the fetch of the mngr assets the bundles embed,
   into `system/vendor/mngr-assets/`) runs every time; it does nothing unless
   the mngr pin moved since the last fetch.

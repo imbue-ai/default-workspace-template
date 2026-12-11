@@ -23,6 +23,9 @@ from imbue.imbue_common.frozen_model import FrozenModel
 _INSTALLED_LOCKFILE: Final[str] = "node_modules/.package-lock.json"
 _LOCKFILE: Final[str] = "package-lock.json"
 
+# The one file of an install npm rewrites in place (on every ``npm install``), so a linked install gets a copy.
+_INSTALL_RECORD_NAME: Final[str] = Path(_INSTALLED_LOCKFILE).name
+
 # A package's ``postbuild`` stamps its bundle with the git trees it was built from; this reads the stamp back.
 _STAMPING_POSTBUILD_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"git rev-parse (?P<refs>(?:HEAD:\S+\s+)+)>\s*(?P<stamp>\S+/\.source-tree-hash)"
@@ -225,8 +228,8 @@ def _node_modules_directories(npm_root: Path, repo_root: Path) -> list[Path]:
 
 
 def _link_tree(source: Path, target: Path) -> None:
-    """Recreate ``source`` at ``target`` with every file hard-linked and every symlink copied as written,
-    leaving out run caches."""
+    """Recreate ``source`` at ``target`` with every file hard-linked (npm's record of the install copied) and
+    every symlink copied as written, leaving out run caches."""
     target.mkdir(parents=True)
     with os.scandir(source) as entries:
         for entry in entries:
@@ -238,6 +241,8 @@ def _link_tree(source: Path, target: Path) -> None:
                 if entry.name.startswith(_RUN_CACHE_DIRECTORY_PREFIX):
                     continue
                 _link_tree(source_path, target_path)
+            elif entry.name == _INSTALL_RECORD_NAME:
+                shutil.copy2(source_path, target_path)
             else:
                 os.link(source_path, target_path)
 
@@ -245,7 +250,8 @@ def _link_tree(source: Path, target: Path) -> None:
 def link_install_from(source_repo_root: Path, repo_root: Path) -> bool:
     """Hard-link ``source_repo_root``'s npm install into ``repo_root`` when it is a finished install of
     ``repo_root``'s lockfile; whether it did. npm replaces an install's files rather than writing into them,
-    so neither checkout's later ``npm ci`` touches the other's. A link that fails part-way (another
+    so neither checkout's later ``npm ci`` touches the other's; the one it rewrites in place, its record of the
+    install, is copied, so an ``npm install`` in either leaves the other's record alone. A link that fails part-way (another
     filesystem, say) is removed again."""
     source_npm_root = source_repo_root / NPM_ROOT
     npm_root = repo_root / NPM_ROOT

@@ -125,6 +125,23 @@ def test_a_worktree_links_the_main_checkouts_install_and_builds_once(tmp_path: P
     assert not (worktree / "system/apps/notes/frontend/node_modules/.vite").exists()
 
 
+def test_an_npm_install_in_a_linked_worktree_leaves_the_main_checkouts_record_of_its_install_alone(
+    tmp_path: Path,
+) -> None:
+    # npm rewrites its record of the install in place after every ``npm install``; were the two checkouts to
+    # share it, a dependency added in the worktree would read as installed in the main checkout too.
+    main_checkout = tmp_path / "workspace"
+    _write_workspace(main_checkout, "1.0.0")
+    _install(main_checkout, "1.0.0")
+    worktree = _worktree(main_checkout, tmp_path)
+    assert ensure_frontends(worktree, _RecordingNpm(worktree)).install == InstallAction.LINKED
+
+    with (worktree / "system/node_modules/.package-lock.json").open("w") as record:
+        record.write(_lockfile("2.0.0"))
+
+    assert ensure_frontends(main_checkout, _RecordingNpm(main_checkout)).install == InstallAction.ALREADY_CURRENT
+
+
 def test_a_linked_install_leaves_none_of_the_worktrees_own_nested_packages(tmp_path: Path) -> None:
     # What a killed npm ci left nested under a frontend would shadow the hoisted package the link brings.
     main_checkout = tmp_path / "workspace"
