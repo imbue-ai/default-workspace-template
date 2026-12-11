@@ -4,10 +4,12 @@ version = "0.1.0"
 description = "Surveys the supervised programs, their logs and the routines for errors in one call"
 requires-python = ">=3.12"
 dependencies = [
+    # The survey itself: the services, the logs and the routines, as typed results.
+    "app-error-scan",
     "imbue-common",
-    # The supervisord control socket reader.
-    "oom-priority",
     "routines",
+    # The supervisord socket and log directory the scan reads by default.
+    "supervisord-client",
 ]
 
 [build-system]
