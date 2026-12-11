@@ -335,8 +335,6 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
 
     auth_label = load_or_create_auth_label(materials_module.AUTH_LABEL_FILE)
     stack = ShareStack(materials, auth_label, assignment)
-    # The credential is an enhancement of the Screen's stream: a refusal here never fails the share.
-    stack.turn.refresh_if_due()
     signing_secret = load_or_create_signing_secret(materials_module.SIGNING_SECRET_FILE, materials.relay_token)
     agent_access = _build_agent_access_context(materials.workspace_domain)
     stack.running_commands = agent_access.running_commands
@@ -531,6 +529,8 @@ def _tick_running_stack(stack: ShareStack) -> ShareStack | None:
         _stop_stack(stack)
         return None
     _verify_relays_if_due(stack)
+    # The stack's start asks for no credential, so that the tunnel does not wait for one: the first of these does.
+    # The credential is an enhancement of the Screen's stream, and a refusal never fails the share.
     stack.turn.refresh_if_due()
 
     current_caddyfile = stack.render_current_caddyfile()

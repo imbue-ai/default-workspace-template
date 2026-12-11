@@ -1,8 +1,9 @@
 """The relay (TURN) credential the gateway brokers for the Screen (specs/turn-relay/spec.md section 7).
 
-Fetched from the connector's ``GET /turn/ice-servers`` with the share's relay token at
-stack start and again at half life (the credential lives one hour), held in memory only
-and served to the Screen service over the loopback ``GET /connect-info``. A refusal
+Fetched from the connector's ``GET /turn/ice-servers`` with the share's relay token on a
+running stack's first tick and again at half life (the credential lives one hour), held in
+memory only and served to the Screen service over the loopback ``GET /connect-info``. The
+stack's start does not wait for it: the tunnel comes up first. A refusal
 (plan, quota, rate limit) or an unreachable connector leaves an empty list and the share
 up: relay is an enhancement of the stream, never a precondition of sharing. A credential
 already held keeps being served until it expires when a refresh is refused.
