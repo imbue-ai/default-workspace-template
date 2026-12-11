@@ -580,6 +580,23 @@ def test_down_removes_the_frame_and_restores_the_app(
     assert _row(registry) == plain_row
 
 
+def test_down_deletes_the_sketchs_copy_of_the_users_data_only_once_the_frame_is_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sketch over fetched data keeps a copy of the user's sample for as long as it is shown; a dropped
+    idea must not leave that copy behind, and a frame still up still needs it."""
+    _registered_app(tmp_path, monkeypatch)
+    sample = tmp_path / "data" / ".apps" / _APP / "sketch-data" / "sample.json"
+    sample.parent.mkdir(parents=True)
+    sample.write_text("{}")
+
+    assert mock_frame.down(_APP, tmp_path, frames=_RecordingFrames(down_code=1)) == 1
+    assert sample.is_file()
+
+    assert mock_frame.down(_APP, tmp_path, frames=_RecordingFrames()) == 0
+    assert not sample.parent.exists()
+
+
 def test_down_restores_the_app_even_when_the_frame_will_not_come_down(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
