@@ -1005,10 +1005,10 @@ def _restart_programs_the_restart_stopped(
         return
     restore = restore_stopped_programs(repo_root, runner, started_before)
     if restore.started:
+        was, does = ("was", "does") if len(restore.started) == 1 else ("were", "do")
         sys.stderr.write(
-            f"restart: started {', '.join(restore.started)} again, which "
-            f"{'was' if len(restore.started) == 1 else 'were'} running before the restart "
-            "and do not start at boot\n"
+            f"restart: started {', '.join(restore.started)} again, which {was} running "
+            f"before the restart and {does} not start at boot\n"
         )
     for problem in restore.problems:
         sys.stderr.write(
