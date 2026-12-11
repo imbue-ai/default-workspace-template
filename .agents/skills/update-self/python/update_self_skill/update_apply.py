@@ -666,7 +666,9 @@ def _install_or_build_bundles(
             destination = repo_root / bundle.static_dir
             try:
                 shutil.rmtree(destination, ignore_errors=True)
-                shutil.copytree(source, destination)
+                # A fresh mtime, not the worker's: `app-manifest ensure-frontends` reads a
+                # stamp older than the mngr-assets fetch or the merge above as stale.
+                shutil.copytree(source, destination, copy_function=shutil.copy)
             except OSError as exc:
                 raise ApplyFailed(
                     f"installing the worker's built {bundle.app} bundle from {source} failed "

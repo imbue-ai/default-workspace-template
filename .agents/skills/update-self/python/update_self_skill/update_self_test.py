@@ -4075,6 +4075,31 @@ def test_apply_installs_the_workers_bundles_instead_of_building(
         assert installed == "console.log('worker');"
 
 
+def test_an_installed_worker_bundle_is_stamped_no_earlier_than_the_apply(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # ensure-frontends reads a stamp older than the apply's mngr-assets fetch or its
+    # merge as stale, so a stamp keeping the worker's build time would have the live
+    # workspace's next gate rebuild every bundle the worker already built.
+    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    for path in worker_bundles.values():
+        os.utime(Path(path) / update_layout.BUNDLE_STAMP_FILENAME, (1_000, 1_000))
+    applied_from = time.time() - 1
+
+    code = _apply(
+        _verifiable_runner(_FRONTEND_DIFF, apply_repo),
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_bundles=worker_bundles,
+    )
+
+    assert code == 0
+    for bundle in update_layout.FRONTEND_BUNDLES:
+        stamp = apply_repo / bundle.static_dir / update_layout.BUNDLE_STAMP_FILENAME
+        assert stamp.stat().st_mtime >= applied_from
+
+
 def test_apply_falls_back_to_a_live_build_when_a_bundle_path_is_empty(
     apply_repo: Path, tmp_path: Path
 ) -> None:
