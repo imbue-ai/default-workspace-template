@@ -870,7 +870,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     });
     const stopObservingLoad = speechModelLoad.subscribe((result) => {
       if (result.status === "success") {
-        // A loaded model's files are on this device, whatever the probe said at mount.
+        // A loaded model needs no download, whatever the probe said at mount.
         isSpeechModelDownloaded = true;
         // A failed load's notice has nothing left to ask for again: its Retry is the mic pressed, which dictates
         // once the model is loaded.
