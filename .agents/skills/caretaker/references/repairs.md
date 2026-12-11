@@ -82,8 +82,9 @@ Otherwise find the cause and fix what is the workspace's own:
 - `update:schedule`, `LEASE_HELD`: an `updating workspace` lease held the
   update back. Deal with the lease as a stale one (`references/tickets.md`):
   close it when its holder is not in a turn.
-- `update:schedule`, `NOT_STARTED`, or `update:dispatcher`, `NO_CRON_LINE`:
-  the dispatcher did not run. A missing line is written back by
+- `update:schedule`, `NOT_STARTED` or `WINDOW_CLOSED`, or `update:dispatcher`,
+  `NO_CRON_LINE`: the dispatcher did not run, or stopped running before the
+  window closed. A missing line is written back by
   `python3 system/scripts/install_update_dispatcher_cron.py /etc/cron.d` from
   the workspace root; a cron daemon that is not running is restarted as a
   service is.
