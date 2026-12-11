@@ -1,0 +1,1 @@
+The desktop interface concepts and contracts and the workspace-app-model contracts describe the `opens_at`, `open_width` and `open_height` window settings and the open frame rule, and the shared geometry vectors gain the open frame's cases, which the shell and its frontend both run.

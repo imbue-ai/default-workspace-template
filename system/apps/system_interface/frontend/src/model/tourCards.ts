@@ -1,13 +1,11 @@
 /**
  * The show-around tour's cards (the new-onboarding spec, section 2.6): what each says, what it points at, and the
- * picture, link, or action it carries. A card points at something the shell draws itself (``target``), names a
- * control of the Imbue Studio chrome for the chrome to ring (``chromeAnchor``), or neither, in which case it pops
- * out of the agent's avatar. A card with an action does it as Next is pressed. The pictures are hosted under
- * content-addressed names; nothing is bundled.
+ * picture or link it carries. A card points at something the shell draws itself (``target``), names a control of
+ * the Imbue Studio chrome for the chrome to ring (``chromeAnchor``), or neither, in which case it pops out of the
+ * agent's avatar. The pictures are hosted under content-addressed names; nothing is bundled.
  */
 
 import type { ShellChromeAnchor, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
-import type { Frame } from "./records";
 
 /** What the shell draws that a card can sit beside: the agent's avatar, the desktop's shortcuts, or the launcher. */
 export type TourTarget = "avatar" | "shortcuts" | "launcher";
@@ -19,20 +17,16 @@ export type ChromeAnchor = ShellChromeAnchor;
  *  of the agent's avatar. */
 export type CoachPlace = ShellCoachCardPlace;
 
-/** What the shell does for the tour, naming no app. ``snap-avatar-window-right``, as a card's Next is pressed:
- *  snap the window the avatar's pinned entry stands for to the right half of the desktop (the avatar's window is
- *  the pinned one whose pin declares the avatar style, ``reducers/desktopState.ts`` ``avatarPinnedWindow``).
- *  ``show-avatar-window``, as a coach card pops out of the avatar: put that window on screen, in front.
- *  ``show-onboarding-checklist``, as the tour ends: send ``ONBOARDING_CHECKLIST_MESSAGE_TYPE`` to whichever app
- *  registered it, and put the window that opens at ``ONBOARDING_CHECKLIST_FRAME``. */
-export type TourAction = "snap-avatar-window-right" | "show-avatar-window" | "show-onboarding-checklist";
+/** What the shell does for the tour, naming no app. ``show-avatar-window``: put the window the avatar's pinned
+ *  entry stands for on screen, in front (the avatar's window is the pinned one whose pin declares the avatar style,
+ *  ``reducers/desktopState.ts`` ``avatarPinnedWindow``). ``show-onboarding-checklist``: send
+ *  ``ONBOARDING_CHECKLIST_MESSAGE_TYPE`` to whichever app registered it, whose window shows where its app says its
+ *  windows first open (``store/tourActions.ts``). */
+export type TourAction = "show-avatar-window" | "show-onboarding-checklist";
 
-/** The message the tour's end sends: the app that lists the onboarding items registers its type and shows them. */
+/** The message that puts the onboarding checklist on screen: the app that lists the onboarding items registers its
+ *  type and shows them. */
 export const ONBOARDING_CHECKLIST_MESSAGE_TYPE = "onboarding:show-checklist";
-
-/** Where the window that message opens is put, in fractions of the backdrop: a narrow column down the left of the
- *  desktop, in front of the other windows, none of which is moved for it. */
-export const ONBOARDING_CHECKLIST_FRAME: Frame = Object.freeze({ x: 0, y: 0, width: 0.3, height: 0.85 });
 
 export interface TourImage {
   readonly url: string;
@@ -54,7 +48,6 @@ export interface TourCard {
   readonly chromeAnchor: ChromeAnchor | null;
   readonly image: TourImage | null;
   readonly link: TourLink | null;
-  readonly action: TourAction | null;
   /** The label of the card's forward button; "Next" when null, "Done" on the last card. */
   readonly buttonLabel: string | null;
 }
@@ -68,7 +61,6 @@ function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCa
     chromeAnchor: null,
     image: null,
     link: null,
-    action: null,
     buttonLabel: null,
     ...fields,
   };
@@ -87,12 +79,6 @@ export const TOUR_CARDS: readonly TourCard[] = [
       "This is your workspace: a virtual computer where everything is customizable, from the apps you build to " +
       "the interface itself.",
     chromeAnchor: "workspace-switcher",
-  }),
-  card({
-    id: "chat-window",
-    text: "Our chat is a window like any other.\n\nLet’s make it smaller so you can see the rest of your desktop.",
-    target: "avatar",
-    action: "snap-avatar-window-right",
   }),
   card({
     id: "apps",
@@ -162,7 +148,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
   }),
 ];
 
-/** What the exit badge says, pointing at the launcher, when the tour is left early. */
+/** What the exit badge says, by the launcher, when the tour is left early. */
 export const TOUR_EXIT_BADGE_TEXT =
   "You can take the tour again any time: open the launcher and choose Show me around.";
 export const TOUR_EXIT_BADGE_BUTTON_LABEL = "Got it";
