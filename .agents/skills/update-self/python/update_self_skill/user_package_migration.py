@@ -910,7 +910,7 @@ def relock_all(repo_root: Path, run: Run) -> int:
     0 when every package relocked, 1 otherwise."""
     try:
         order = relock_order(repo_root)
-    except MigrationError as exc:
+    except (MigrationError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     failed: set[str] = set()
@@ -927,7 +927,7 @@ def relock_all(repo_root: Path, run: Run) -> int:
             continue
         try:
             pinned = relock(repo_root, package, run)
-        except MigrationError as exc:
+        except (MigrationError, OSError) as exc:
             failed.add(package)
             print(f"{package}: error: {exc}", file=sys.stderr)
             continue
@@ -1086,7 +1086,7 @@ def main(argv: Sequence[str] | None = None, run: Run = run_subprocess) -> int:
         relative = args.package.rstrip("/")
         try:
             pinned = relock(repo_root, relative, run)
-        except MigrationError as exc:
+        except (MigrationError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         print(_relocked_line(relative, pinned))
