@@ -1,8 +1,8 @@
 /**
  * What the chat app injects into its document's head (``documents.py``): the chat's own
  * identity (and, on a subagent page, the agent and session it shows), its kind and whether it is
- * the welcome chat, and the terminal app's origin label, so the page reads them off itself
- * rather than guessing them from the URL.
+ * the welcome chat with its welcome unanswered, and the terminal app's origin label, so the page
+ * reads them off itself rather than guessing them from the URL.
  */
 
 /** The content of the document's ``name`` meta tag, or null for none. For what a model reads as well as views do, so
