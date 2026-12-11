@@ -157,9 +157,9 @@ delete), or when its spend question is unanswered. Every other app is not.
 
   The marker is text in the page as the server sends it, such as its title
   or a heading in its HTML. Text a script draws after the page loads is not
-  in it. The sketch's window shows the app being finalized for the few seconds this
-  takes, then closes, and the real app opens as its own window beside the
-  chat. The worker and the side checkout are removed.
+  in it. The sketch's window shows the app being finalized for the few
+  seconds this takes, then closes, and the real app opens as its own window
+  beside the chat. The worker and the side checkout are removed.
 - **Held.** Leave the real app prepared in the side checkout and tell the
   window:
 
