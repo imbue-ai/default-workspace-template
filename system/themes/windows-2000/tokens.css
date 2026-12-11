@@ -72,6 +72,7 @@
   --desk-icon-shadow: none;
   --desk-icon-shadow-lifted: none;
   --desk-shortcut-label-shadow: none;
+  --desk-shortcut-label-weight: var(--font-weight-medium);
   --desk-toast-radius: 0px;
   --desk-phone-sheet-radius: 0px;
   --desk-phone-tile-radius: 0px;

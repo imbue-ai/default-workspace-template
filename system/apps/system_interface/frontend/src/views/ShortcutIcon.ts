@@ -119,7 +119,8 @@ function shortcutContent(
         "span",
         {
           class:
-            "line-clamp-2 max-w-full rounded-md px-2 py-0.5 type-control text-(--desk-shortcut-label-color) " +
+            "line-clamp-2 max-w-full rounded-md px-2 py-0.5 type-control " +
+            "[--text-control--font-weight:var(--desk-shortcut-label-weight)] text-(--desk-shortcut-label-color) " +
             (isSelected ? "bg-(--desk-shortcut-selected-veil)" : ""),
           oncreate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement),
           onupdate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement),

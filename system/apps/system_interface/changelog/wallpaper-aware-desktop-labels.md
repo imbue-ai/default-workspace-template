@@ -1,5 +1,5 @@
 The names under desktop icons follow the wallpaper: the wallpaper is read once, when it changes, and every name wears one ink (dark or light) with one of five shadows: none on a near-flat wallpaper, a soft drop on most, and on a busy one an edge, a halo or a strong halo as the names get harder to read. A theme that sets the label's colour or shadow keeps its own.
-The names under desktop icons are set in the same type as a window's title.
+The names under desktop icons are set in the same face as a window's title, at bold; window titles and taskbar entries stay at medium.
 Desktop icons cast no shadow of their own by default; a theme can still give them one.
 The wallpaper chooser has nothing to save: the wallpaper pressed is the desktop's from that press on, and the dialog only closes (Done, Escape, or a press outside it). Its tiles are 4:3 images with no caption, the name on hover, four across with four and a half rows on show before the list scrolls.
 The wallpaper chooser ends in an "Add" tile, which closes it, drafts a request into the chat, and opens a file picker; the picture picked is attached to that draft. It is left out on a desktop with no window that takes a draft.

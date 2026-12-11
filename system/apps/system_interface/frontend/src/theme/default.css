@@ -65,6 +65,9 @@
   --desk-shortcut-label-shadow: drop-shadow(
     0 1px 2px color-mix(in srgb, var(--desk-shortcut-label-cast) 45%, transparent)
   );
+  /* The name's weight: the control role's face, at bold, so a name holds up over a wallpaper. Title bars and taskbar
+     entries keep the role's own medium. A theme hook. */
+  --desk-shortcut-label-weight: var(--font-weight-bold);
   /* What marks a selected shortcut: a see-through veil, drawn as a band around the tile and a patch behind the name,
      which casts nothing while it wears one. On most wallpapers the name already reads, so the veil is a little of its
      own ink: it darkens a light wallpaper and lightens a dark one. */

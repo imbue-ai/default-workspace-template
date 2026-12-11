@@ -85,6 +85,10 @@ describe("ShortcutIcon", () => {
     expect(icon.style.left).toBe("112px");
     expect(icon.style.top).toBe("240px");
     expect(icon.querySelector(".shortcut-label")?.textContent).toBe("Docs");
+    // The control role's face, at the desktop's own weight for names rather than the role's medium.
+    const name = icon.querySelector(".shortcut-label > span")?.className;
+    expect(name).toContain("type-control");
+    expect(name).toContain("[--text-control--font-weight:var(--desk-shortcut-label-weight)]");
   });
 
   it("selects on a click, runs on a double click, Enter, or Space, and asks for its menu on a right click", () => {
