@@ -6,7 +6,7 @@ Launching a worker (`create_worker.py launch`) is one `mngr create` where it was
 
 The skill scaffold writes a `pyproject.toml` that builds with uv's own build backend (`uv_build`), and every built-in skill and the shared scripts are converted to it, so a new checkout installs them without a build process each. `validate_skill.py` accepts either backend, so a skill built earlier with hatchling stays valid; `spec-summary.md` shows the new shape.
 
-A worker's checkout no longer has every user-built app's environment synced for it. The harden guides for an app and a service, and `running-python.md`, say to run a user package's tests there with `uv run --locked pytest`, which fills its venv from its own lock.
+A worker's checkout no longer has every user-built app's environment synced for it. The harden guides for an app and a service, and `running-python.md`, say to fill a user package's venv there first, with `uv sync --locked` in its directory.
 
 `apps/verify.md` gains "From a worktree: a private instance": one call boots an app from the checkout an agent is working in, on a free port over a copy of its data, for a worker to check its own build. Its `curl` retry example named a fractional `--retry-delay`, which curl refuses; it now names whole seconds.
 

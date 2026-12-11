@@ -101,9 +101,9 @@ and rendered-page rules. App specifics:
 
 - A user-built app is a standalone uv project
   (`.agents/shared/references/running-python.md`, "User packages are standalone
-  projects"): your worktree links its venv and leaves it empty, so start it
-  with `uv run --locked` (below), which fills the venv from the app's own lock
-  the first time; a new dependency is `uv add
+  projects"): your worktree links its venv and leaves it empty, so fill it
+  from the app's own lock once, with `uv sync --locked` in its directory,
+  before anything runs from it; a new dependency is `uv add
   ...` **in its directory**, committing its own `pyproject.toml` and `uv.lock`,
   never the root's. A built-in app is a root workspace member: a fresh worktree
   has no root `.venv`, so run `uv sync --all-packages` once before any `uv run`,
@@ -119,7 +119,7 @@ and rendered-page rules. App specifics:
   run from their own directories):
 
   ```bash
-  (cd system/apps/<package> && uv run --locked pytest)    # a user-built app, plus test_<package>_ratchets.py
+  (cd system/apps/<package> && uv sync --locked && uv run --no-sync pytest)   # a user-built app, plus test_<package>_ratchets.py
   uv run --no-sync pytest system/apps/<package>           # a built-in app
   ```
 
