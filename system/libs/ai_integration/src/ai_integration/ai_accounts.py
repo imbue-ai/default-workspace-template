@@ -227,9 +227,14 @@ def resolve_provider_account(provider: AIProvider | str, root: Path) -> AIAccoun
     """The account a call on ``provider`` runs on, chosen among that provider's accounts as the default is among all."""
     known_provider = SUPPORTED_PROVIDER_BY_LANE.get(provider)
     if known_provider is None:
+        account_type = ACCOUNT_TYPES_BY_ID.get(str(provider))
+        problem = (
+            f"The library knows no provider called {str(provider)!r}"
+            if account_type is None
+            else f"Calling {account_type.provider_name} from code is not supported yet"
+        )
         raise UnsupportedProviderError(
-            str(provider),
-            f"The library knows no provider called {str(provider)!r}; pass one of {', '.join(AIProvider)}.",
+            str(provider), f"{problem}; pass one of {', '.join(AIProvider)}."
         )
     index = read_account_index(root)
     row = choose_default_account(index, lanes=(known_provider,))

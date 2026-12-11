@@ -12,7 +12,7 @@ class NoUsableAccountError(AICallError):
 
 
 class UnsupportedProviderError(AICallError):
-    """The account or provider named is of a type the library does not know."""
+    """The account or provider named is of a type code cannot call."""
 
     def __init__(self, lane: str, message: str) -> None:
         self.lane = lane

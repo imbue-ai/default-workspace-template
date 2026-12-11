@@ -429,6 +429,20 @@ def test_unknown_provider_raises_unsupported_provider_naming_it(
     assert raised.value.lane == provider
 
 
+def test_grok_provider_raises_unsupported_provider_naming_it_as_one_code_cannot_call(
+    tmp_path: Path,
+) -> None:
+    root = write_ai_accounts(tmp_path, [_ANTHROPIC_ROW, _GROK_ROW])
+
+    with pytest.raises(
+        UnsupportedProviderError,
+        match="^Calling Grok from code is not supported yet; pass one of anthropic, openai, google, opencode-go, openrouter, api-key",
+    ) as raised:
+        resolve_provider_account("grok", root)
+
+    assert raised.value.lane == "grok"
+
+
 def _listing_tuples(
     listing: list[AIProviderListing],
 ) -> list[tuple[AIProvider, str, str, AIBilling, bool]]:
