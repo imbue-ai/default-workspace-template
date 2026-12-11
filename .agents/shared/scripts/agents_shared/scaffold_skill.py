@@ -136,7 +136,7 @@ def write_skill(
         package_dir = directory / "python" / package
         package_dir.mkdir(parents=True)
         (directory / "python" / "pyproject.toml").write_text(
-            _PYPROJECT.format(name=name, package=package)
+            _PYPROJECT.format(name=name)
         )
         (package_dir / "__init__.py").write_text("")
         (package_dir / "run.py").write_text(
