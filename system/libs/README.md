@@ -65,9 +65,10 @@ README for details.
   `DWT_REQUIRE_WORKSPACE_ENV=1` set, fails rather than skips any test (the CI
   job that runs the suites inside the workspace image sets it).
 - `supervisord_client/` - The one client for supervisord's control socket:
-  every program's state or one program's, and starting, stopping and
-  restarting a program. Stdlib-only, so the memory guard's programs import it
-  under a bare python3.
+  every program's state or one program's, starting, stopping and restarting a
+  program, and applying changed program files (`supervisorctl update`).
+  Stdlib-only, so the memory guard's programs and the bug-report collector
+  import it under a bare python3.
 - `tk_command_parsing/` - Parsing helpers for the vendored `tk` ticket
   tracker's command output.
 - `workspace_backups/` - What a workspace says of its own backups and does
