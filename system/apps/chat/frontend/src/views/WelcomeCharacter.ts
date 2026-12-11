@@ -22,6 +22,9 @@ const SEATED_INSET_PX = (TURN_FACE_SIZE_PX - SEATED_PX) / 2;
 /** How far down what the chat shows its middle is: a little above half, where the eye rests. */
 const MIDDLE_DEPTH = 0.42;
 const EASE_GLIDE = "cubic-bezier(0.22, 1, 0.36, 1)";
+/** A slide covers a longer way, so it eases in as well as out, as the prototype's character does when it flies off at
+ *  the welcome's end: a glide's quick start would throw it up the transcript. */
+const EASE_SLIDE = "cubic-bezier(0.45, 0, 0.2, 1)";
 /** An arc peaks a little before halfway, at a lift that grows with the drop and is capped. */
 const ARC_PEAK_OFFSET = 0.45;
 const ARC_MIN_LIFT_PX = 18;
@@ -102,7 +105,7 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
       motion === "arc" ? [{ transform: transformOf(arcPeak(from, to)), offset: ARC_PEAK_OFFSET }] : [];
     flight = element.animate([{ transform: transformOf(from) }, ...peak, { transform: transformOf(to) }], {
       duration: durationMs,
-      easing: EASE_GLIDE,
+      easing: motion === "slide" ? EASE_SLIDE : EASE_GLIDE,
     });
   };
 

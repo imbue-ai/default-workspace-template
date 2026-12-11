@@ -71,7 +71,7 @@ describe("the welcome's timeline", () => {
       [5930, "move:glide:seat2"],
       [6190, "land"],
       [6350, "show"],
-      [7050, "move:arc:seat0"],
+      [7050, "move:slide:seat0"],
       [7650, "land"],
       [7810, "hand-over"],
       [7900, "release"],
@@ -135,7 +135,7 @@ describe("playing the welcome", () => {
     expect(welcomeStage(CHAT)?.shownCount).toBe(3);
     expect(welcomeStage(CHAT)?.move?.spot).toEqual({ kind: "seat", index: 2 });
     playTo(cueAt("move", WELCOME.length + 1));
-    expect(welcomeStage(CHAT)?.move).toMatchObject({ spot: { kind: "seat", index: 0 }, motion: "arc" });
+    expect(welcomeStage(CHAT)?.move).toMatchObject({ spot: { kind: "seat", index: 0 }, motion: "slide" });
   });
 
   it("is marked played as it starts, so a later page shows it as it ends", () => {

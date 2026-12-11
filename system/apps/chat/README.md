@@ -978,9 +978,10 @@ out, and for a page visited directly in a visible document). The character appea
 the middle of what the chat shows, jumps, and is carried over an arc into the face beside the
 welcome's first message; each message then fades in whole as the character lands beside it, the
 next one gliding it down a beat after the last could be read, and the agent's name comes in on its
-first landing. After the last message it goes back to the face beside the first, where the chat's
-own picture fades in as it fades out, which leaves the welcome drawn exactly as a later page draws
-it. The character is the shared library's (`@imbue/workspace-ui/src/character/`), in the desktop
+first landing. After the last message it slides straight back up to the face beside the first,
+easing in and out, where the chat's own picture fades in as it fades out, which leaves the welcome
+drawn exactly as a later page draws it. The character is the shared library's
+(`@imbue/workspace-ui/src/character/`), in the desktop
 character's colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the
 workspace colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn
 in the box the stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the

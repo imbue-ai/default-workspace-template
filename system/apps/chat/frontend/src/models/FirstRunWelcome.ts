@@ -16,8 +16,9 @@ import m from "mithril";
  *  message. */
 export type WelcomeSpot = { readonly kind: "middle" } | { readonly kind: "seat"; readonly index: number };
 
-/** How it gets there: put there at once, carried over an arc, or glided straight. */
-export type WelcomeMotion = "place" | "arc" | "glide";
+/** How it gets there: put there at once, carried over an arc, glided straight to the next message, or slid straight
+ *  back up to the first, easing in and out. */
+export type WelcomeMotion = "place" | "arc" | "glide" | "slide";
 
 export interface WelcomeMove {
   readonly spot: WelcomeSpot;
@@ -103,7 +104,7 @@ export function welcomeTimeline(messageCount: number): TimedWelcomeCue[] {
     at(shownAt, { kind: "show" });
   }
   const homeAt = shownAt + HOLD_MS;
-  at(homeAt, { kind: "move", move: { spot: seat(0), motion: "arc", durationMs: TRAVEL_MS } });
+  at(homeAt, { kind: "move", move: { spot: seat(0), motion: "slide", durationMs: TRAVEL_MS } });
   const restAt = homeAt + TRAVEL_MS;
   at(restAt, { kind: "land" });
   const handOverAt = restAt + SETTLE_MS;

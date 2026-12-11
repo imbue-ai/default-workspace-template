@@ -145,6 +145,21 @@ describe("the welcome's character", () => {
     expect(ys[1]).toBeCloseTo(120 + 2.4);
   });
 
+  it("slides straight back up to the first face, easing in and out", () => {
+    mountWelcome();
+    send({ spot: { kind: "seat", index: 2 }, motion: "place", durationMs: 0 });
+    send({ spot: { kind: "seat", index: 0 }, motion: "slide", durationMs: 600 });
+
+    const [keyframes, options] = animate.mock.calls[0] as [Keyframe[], KeyframeAnimationOptions];
+    const ys = keyframes.map((frame) =>
+      Number(/translate\(-?[\d.]+px, (-?[\d.]+)px\)/.exec(String(frame.transform))?.[1]),
+    );
+    expect(ys).toHaveLength(2);
+    expect(ys[0]).toBeCloseTo(120 + 2.4);
+    expect(ys[1]).toBeCloseTo(2.4);
+    expect(options).toEqual({ duration: 600, easing: "cubic-bezier(0.45, 0, 0.2, 1)" });
+  });
+
   it("is put straight where it was last sent when it comes back on the page mid-flight", () => {
     stage = stageAfter(stage, {
       kind: "move",
