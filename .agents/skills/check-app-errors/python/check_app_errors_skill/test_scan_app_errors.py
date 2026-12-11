@@ -1,5 +1,6 @@
 """The scan end to end: main() over a stand-in supervisord, a directory of logs and a workspace's routines."""
 
+import contextlib
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from app_error_scan.testing import (
     run_routine,
     write_log,
 )
+from loguru import logger
 from supervisord_client.testing import fake_supervisord
 
 from check_app_errors_skill.scan_app_errors import main
@@ -103,3 +105,24 @@ def test_a_healthy_workspace_exits_0_with_its_expected_stopped_and_exited_progra
     assert "  screen-xorg  STOPPED  exit status 0  (expected: never started)" in report
     assert "== Routines: there are none ==" in report
     assert report.rstrip().endswith("== Result: nothing found (exit 0) ==")
+
+
+def test_the_scan_leaves_the_log_sinks_as_it_found_them(
+    log_dir: Path, workspace_root: Path
+) -> None:
+    """A sink set inside main() would stay on the stream pytest captures for this test and closes after it,
+    and a warning logged by any later test would then fail on that stream."""
+    seen: list[str] = []
+    sink_id = logger.add(
+        lambda message: seen.append(message.record["message"]), level="WARNING"
+    )
+    try:
+        with fake_supervisord(getAllProcessInfo=lambda: []) as sock:
+            main([], {"MINDS_SUPERVISOR_SOCKET": str(sock)}, log_dir, workspace_root)
+        logger.warning("logged after the scan")
+    finally:
+        # Already gone when the scan replaced the sinks, which is what the assertion reports.
+        with contextlib.suppress(ValueError):
+            logger.remove(sink_id)
+
+    assert "logged after the scan" in seen

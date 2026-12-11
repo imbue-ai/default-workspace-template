@@ -16,7 +16,6 @@ from app_error_scan.log_scan import TAIL_LINE_COUNT, TAIL_WINDOW_SECONDS, grep_c
 from app_error_scan.program_states import SUPERVISOR_CONF_DIR
 from app_error_scan.routine_health import survey_routines, workspace_routines_service
 from app_error_scan.survey import has_findings, run_survey
-from imbue.imbue_common.logging import setup_logging
 from supervisord_client.rpc import supervisor_socket_path
 
 EXIT_NOTHING_FOUND: Final[int] = 0
@@ -185,8 +184,6 @@ def format_report(survey: Survey, log_dir: Path, is_rotated_included: bool) -> s
 def _read_workspace_routines(
     environ: Mapping[str, str], repo_root: Path
 ) -> RoutineSurvey:
-    # At the `routines` command's level, so the library's debug lines stay out of the report.
-    setup_logging(level="INFO")
     return survey_routines(workspace_routines_service(environ, repo_root))
 
 

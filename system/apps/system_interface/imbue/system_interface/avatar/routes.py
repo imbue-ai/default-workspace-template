@@ -104,7 +104,7 @@ def icon_png_response(design_id: str, size: int) -> ResponseReturnValue:
         return detail_response(f"No avatar design {design_id!r}", HTTP_NOT_FOUND)
     response = Response(render_design_icon_png(source, design_id, size), mimetype=_PNG_MIMETYPE)
     response.headers["X-Content-Type-Options"] = "nosniff"
-    # The selection, and a registered design's drawing, can change under one URL.
+    # What one URL draws can change, so the browser must ask again each time it uses it.
     response.headers["Cache-Control"] = "no-cache"
     return response
 

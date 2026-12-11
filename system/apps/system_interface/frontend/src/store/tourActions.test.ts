@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { placementOf } from "../geometry/stack";
-import { ONBOARDING_CHECKLIST_FRAME, ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
+import { ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
 import { activeFocusedWindowId } from "../reducers/desktopState";
 import { FakeDesktopApi, FakeDesktopSocket, settle } from "../testing/fakeShell";
 import {
@@ -66,12 +66,6 @@ afterEach(() => {
 });
 
 describe("what the shell does for the tour", () => {
-  it("snaps the avatar's window to the right half of the desktop", () => {
-    runTourAction(store, "snap-avatar-window-right");
-
-    expect(placementOf(store.getState().layout, "win-9").state).toBe("SNAPPED_RIGHT");
-  });
-
   it("brings the avatar's window forward, restoring it when it is minimized", () => {
     expect(placementOf(store.getState().layout, "win-9").is_minimized).toBe(true);
 
@@ -81,9 +75,9 @@ describe("what the shell does for the tour", () => {
     expect(activeFocusedWindowId(store.getState())).toBe("win-9");
   });
 
-  it("opens the onboarding checklist by its message's type, down the left of the desktop and in front", async () => {
+  it("asks the app registered for the onboarding checklist's message to show it, and leaves its window to the shell", async () => {
     api.relayDeliveries = [{ app: "items", window_id: "win-5", has_no_desktop_window: false }];
-    const docsBefore = placementOf(store.getState().layout, "win-1");
+    const layoutBefore = store.getState().layout;
 
     runTourAction(store, "show-onboarding-checklist");
     await settle();
@@ -91,12 +85,7 @@ describe("what the shell does for the tour", () => {
     expect(api.relayedMessages).toEqual([
       { type: "onboarding:show-checklist", clientId: CLIENT, payload: {}, sender: "system_interface" },
     ]);
-    const placed = placementOf(store.getState().layout, "win-5");
-    expect(placed.frame).toEqual({ x: 0, y: 0, width: 0.3, height: 0.85 });
-    expect(placed.frame).toEqual(ONBOARDING_CHECKLIST_FRAME);
-    expect(placed.is_minimized).toBe(false);
-    expect(activeFocusedWindowId(store.getState())).toBe("win-5");
-    expect(placementOf(store.getState().layout, "win-1")).toEqual(docsBefore);
+    expect(store.getState().layout).toEqual(layoutBefore);
   });
 
   it("does nothing for the checklist when no app registered its message", async () => {

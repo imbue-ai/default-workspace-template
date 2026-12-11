@@ -38,7 +38,12 @@ import {
 import type { ChatPageEmbedApi } from "./embedApi";
 import { setCompactFromRoot } from "./compactLayout";
 import { rootPathFor } from "./root/selection";
-import { focusComposer, prependToComposer, setComposerHint, stopDictationWhenHidden } from "./views/MessageInput";
+import {
+  focusComposerUnasked,
+  prependToComposer,
+  setComposerHint,
+  stopDictationWhenHidden,
+} from "./views/MessageInput";
 import { mirrorParentTheme, wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 
 /** The path of a sub-agent view: the chat, the agent whose session it is, and the session. */
@@ -89,8 +94,8 @@ let isAgentWorkingReported = false;
 
 /**
  * After a look at this page's chat: tell the shell whether a reply is under way in it, when that has changed since
- * the shell was last told. The shell's show-around tour begins when an agent goes to work, and a chat page knows a
- * turn's start and end on every harness.
+ * the shell was last told. The shell puts the onboarding checklist up, or begins the show-around tour, when an agent
+ * goes to work, and a chat page knows a turn's start and end on every harness.
  */
 export function reportAgentWorking(isWorking: boolean): void {
   if (isWorking === isAgentWorkingReported) return;
@@ -229,7 +234,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
         m.redraw();
       },
       focus: () => {
-        if (!focusComposer()) window.focus();
+        if (!focusComposerUnasked()) window.focus();
       },
     };
     window.chatPageEmbed = embedApi;

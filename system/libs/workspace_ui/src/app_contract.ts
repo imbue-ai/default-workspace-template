@@ -91,11 +91,25 @@ export const SHELL_OPEN_LINK = "shell:open-link";
  *  shell covers the desktop with that page, and takes the cover down when it stops being owed. */
 export const SHELL_FIRST_RUN_PROVIDER_STEP = "shell:first-run-provider-step";
 
-/** App to shell: whether the workspace's first conversation is still following its script (the chat app's word for
- *  it), sent once the page knows and when that changes. The shell keeps each page's last report and drops it when the
- *  page goes away or loads again, so a page that is greeted says it again; while any page says yes, the shell's
- *  show-around tour neither begins nor resumes by itself. */
+/** App to shell: whether the workspace's first conversation is still following its script, and whether it ended
+ *  asking to see what Studio can do (the chat app's word for both), sent once the page knows and when either
+ *  changes. The shell keeps each page's last report and drops it when the page goes away or loads again, so a page
+ *  that is greeted says it again; while any page says the conversation is under way, the shell shows nothing by
+ *  itself on the agent's work (neither the onboarding checklist nor its show-around tour), and once it is over, a
+ *  conversation that asked to see what Studio can do has the shell run its tour where it would otherwise put the
+ *  checklist on screen. */
 export const SHELL_FIRST_CONVERSATION_STEP = "shell:first-conversation-step";
+
+/** App to shell: run the show-around tour from its first card, whether or not it has run before, as the launcher's
+ *  "Show me around" does. */
+export const SHELL_START_TOUR = "shell:start-tour";
+
+/** App to shell: the height in CSS pixels the page's content needs and the width it measured that height at
+ *  (``{height, width}``), sent by ``reportContentHeight`` once greeted and whenever either changes. The shell draws
+ *  the window that tall, its chrome added, when the app's manifest declares ``fits_content_height``, and ignores the
+ *  report for any other window. The width tells the content changing (a new height at the same width) from the same
+ *  content rewrapped (a new height at a new width): only the first undoes a height a person set. */
+export const SHELL_CONTENT_HEIGHT = "shell:content-height";
 
 /** App to shell: show a one-button card with the page's words in one place (``ShellCoachCardPlace``): under a
  *  control of the Imbue Studio chrome, which is ringed while the card is up, or popping out of the agent's avatar,
@@ -286,8 +300,16 @@ export interface ShellConnection {
   agentWorking(isWorking: boolean): void;
   /** Say whether the first run's provider page is still owed to this workspace's owner. */
   firstRunProviderStep(isPending: boolean): void;
-  /** Say whether the workspace's first conversation is still following its script. */
-  firstConversationStep(isPending: boolean): void;
+  /** Say whether the workspace's first conversation is still following its script, and whether it ended asking to
+   *  see what Studio can do. */
+  firstConversationStep(isPending: boolean, isTourAsked: boolean): void;
+  /** Ask the shell to run its show-around tour from the first card. */
+  startTour(): void;
+  /** Keep the shell told how tall ``content`` is (``SHELL_CONTENT_HEIGHT``) until the page disconnects, so the page of
+   *  a window whose app declares ``fits_content_height`` is drawn as tall as its content, the window's chrome added.
+   *  ``content`` holds all of the page's content at its own height: never an element sized to the window, whose
+   *  height would follow the window's. A later call watches its own element instead. */
+  reportContentHeight(content: Element): void;
   /** Send the shell a message for the apps registered for ``type``, with ``fields`` as its own fields. */
   sendMessage(type: string, fields: Readonly<Record<string, unknown>>): void;
   /** Ask the shell to open a local URL (as the window of the app on its ``<label>.localhost`` host or at its port, else
@@ -516,6 +538,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         const handshake = readHandshake(message);
         if (handshake === null) return;
         hasShell = true;
+        sendContentSize();
         handlers.onHandshake?.(handshake);
         return;
       }
@@ -564,6 +587,27 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     send(SHELL_INPUT, {});
   };
 
+  // Every handshake is answered with the watched element's last measured size: a shell that greets the page again
+  // may have come since that size last changed.
+  let contentObserver: ResizeObserver | null = null;
+  let contentSize: { height: number; width: number } | null = null;
+  function sendContentSize(): void {
+    if (hasShell && contentSize !== null) send(SHELL_CONTENT_HEIGHT, contentSize);
+  }
+  function reportContentHeight(content: Element): void {
+    if (!isFramed) return;
+    contentObserver?.disconnect();
+    contentSize = null;
+    contentObserver = new ResizeObserver(() => {
+      const { height, width } = content.getBoundingClientRect();
+      if (height <= 0 || width <= 0) return;
+      contentSize = { height, width };
+      sendContentSize();
+    });
+    // The border box, which getBoundingClientRect measures: a padding or border that changes alone changes it.
+    contentObserver.observe(content, { box: "border-box" });
+  }
+
   // On the window, the last stop of a click's bubbling, so the page's own handlers see it first.
   const onLinkClick = (event: MouseEvent): void => {
     if (hasShell) followLinkClick(event, boundWindow, send);
@@ -599,7 +643,10 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     showCoachCard: (text: string, place: ShellCoachCardPlace) => send(SHELL_SHOW_COACH_CARD, { text, ...place }),
     agentWorking: (isWorking: boolean) => send(SHELL_AGENT_WORKING, { isWorking }),
     firstRunProviderStep: (isPending: boolean) => send(SHELL_FIRST_RUN_PROVIDER_STEP, { isPending }),
-    firstConversationStep: (isPending: boolean) => send(SHELL_FIRST_CONVERSATION_STEP, { isPending }),
+    firstConversationStep: (isPending: boolean, isTourAsked: boolean) =>
+      send(SHELL_FIRST_CONVERSATION_STEP, { isPending, isTourAsked }),
+    startTour: () => send(SHELL_START_TOUR, {}),
+    reportContentHeight,
     sendMessage: (type: string, fields: Readonly<Record<string, unknown>>) =>
       send(SHELL_MESSAGE, { message: { ...fields, type } }),
     openLink: (url: string) => send(SHELL_OPEN_LINK, { url }),
@@ -611,6 +658,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         boundWindow.removeEventListener(type, onInput, { capture: true });
       }
       if (boundWindow.open === routedOpen) boundWindow.open = nativeOpen;
+      contentObserver?.disconnect();
     },
   };
 }
