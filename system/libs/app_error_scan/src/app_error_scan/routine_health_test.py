@@ -94,6 +94,26 @@ def test_a_routine_that_succeeds_every_run_while_its_work_fails_is_flagged_with_
     ]
 
 
+def test_a_finished_runs_last_line_counts_without_a_trailing_newline(
+    routines_service: RoutinesService,
+) -> None:
+    add_command_routine(
+        routines_service,
+        "receipts-sync",
+        "sh",
+        "-c",
+        "printf 'synced 0 receipts\\nerror: gmail token expired'",
+    )
+    run_routine(routines_service, "receipts-sync")
+
+    (problem,) = survey_routines(routines_service).problems
+
+    assert problem.latest_success_failures is not None
+    assert [group.text for group in problem.latest_success_failures.groups] == [
+        "error: gmail token expired"
+    ]
+
+
 def test_a_routine_switched_off_is_not_flagged_for_the_failures_its_last_run_logged(
     routines_service: RoutinesService,
 ) -> None:

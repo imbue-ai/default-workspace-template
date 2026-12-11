@@ -230,11 +230,12 @@ def _visible_groups(tally: _LogTally) -> tuple[list[ErrorLineGroup], int]:
 
 
 def scan_log_for_errors(path: Path) -> LogErrors | None:
-    """The log's matching lines grouped, or None when it has none; raises OSError when it cannot be read.
+    """The matching lines of a log nothing writes any more, grouped, its last line counted with or without a
+    newline; None when it has none. Raises OSError when it cannot be read.
 
     A traceback is one entry, at its header's line, named by its exception line: so different exceptions stay
     apart, and the frames between are not scanned on their own."""
-    return scan_log_from(path, None)[0]
+    return _scan_log(path, None, is_still_written=False)[0]
 
 
 def resume_offset(stat: os.stat_result, earlier: LogPosition | None) -> int:
@@ -257,6 +258,12 @@ def scan_log_from(
     """The log's matching lines grouped, from where ``earlier`` stopped (``resume_offset``), or None when it
     has none; and how far this scan read, for the next one. A last line still being written is left for the
     next scan, which reads it whole. Raises OSError when the log cannot be read."""
+    return _scan_log(path, earlier, is_still_written=True)
+
+
+def _scan_log(
+    path: Path, earlier: LogPosition | None, is_still_written: bool
+) -> tuple[LogErrors | None, LogPosition]:
     tally = _LogTally(tally_by_key={})
     open_traceback: _OpenTraceback | None = None
     line_count = 0
@@ -268,7 +275,7 @@ def scan_log_from(
         log.seek(start_offset)
         end_offset = start_offset
         for line_number, raw_line in enumerate(log, start=1):
-            if not raw_line.endswith(b"\n"):
+            if is_still_written and not raw_line.endswith(b"\n"):
                 break
             line_count = line_number
             end_offset += len(raw_line)
