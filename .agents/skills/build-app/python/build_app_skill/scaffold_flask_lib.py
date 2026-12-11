@@ -1030,9 +1030,14 @@ def _create_project_env(repo_root: Path, package: str) -> None:
 def _start_and_wait(name: str, port: int, timeout: float = 10.0) -> None:
     socket_path = supervisor_socket_path()
     try:
-        update_programs(socket_path)
+        update = update_programs(socket_path)
     except SupervisorError as e:
         sys.exit(f"error: supervisord did not pick up the new program: {e}")
+    if update.not_removed:
+        sys.stderr.write(
+            f"warning: supervisord could not stop {', '.join(update.not_removed)}, whose program files are gone,"
+            " so it left them running\n"
+        )
 
     url = f"http://127.0.0.1:{port}/health"
     deadline = time.time() + timeout

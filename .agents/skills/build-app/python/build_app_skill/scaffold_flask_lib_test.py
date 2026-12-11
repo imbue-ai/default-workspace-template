@@ -51,7 +51,7 @@ from imbue.app_sdk.api_schema import NO_SCHEMA_KEY
 from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from loguru import logger
 from onboarding_activity.markers import MARKER_DIR_ENV, Marker, marked_at
-from supervisord_client.rpc import SUPERVISOR_SOCKET_ENV
+from supervisord_client.rpc import FAILED_FAULT, SUPERVISOR_SOCKET_ENV
 from supervisord_client.testing import fake_supervisord
 from workspace_bare_scripts import venv_links
 
@@ -1494,7 +1494,7 @@ def _scaffold_for_real(
 
 
 def test_a_started_app_that_never_answers_exits_with_the_state_supervisord_reports(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     added: list[str] = []
 
@@ -1502,12 +1502,16 @@ def test_a_started_app_that_never_answers_exits_with_the_state_supervisord_repor
         added.append(name)
         return True
 
+    def stop_group(name: str) -> list[dict[str, object]]:
+        return [{"name": name, "group": name, "status": FAILED_FAULT, "description": "FAILED"}]
+
     with socket.socket() as unused:
         unused.bind(("127.0.0.1", 0))
         port = unused.getsockname()[1]
     with fake_supervisord(
-        reloadConfig=lambda: [[["inbox-status"], [], []]],
+        reloadConfig=lambda: [[["inbox-status"], [], ["old-digest"]]],
         addProcessGroup=add_group,
+        stopProcessGroup=stop_group,
         getProcessInfo=lambda name: {
             "name": name,
             "statename": "BACKOFF",
@@ -1520,3 +1524,4 @@ def test_a_started_app_that_never_answers_exits_with_the_state_supervisord_repor
 
     assert added == ["inbox-status"]
     assert str(exited.value).endswith("status: BACKOFF Exited too quickly")
+    assert "warning: supervisord could not stop old-digest" in capsys.readouterr().err
