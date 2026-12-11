@@ -1,20 +1,32 @@
 /**
  * The show-around tour's cards (the new-onboarding spec, section 2.6): what each says, what it points at, and the
- * picture or link it carries. A card points at something the shell draws itself (``target``), names a control of
- * the Imbue Studio chrome for the chrome to ring (``chromeAnchor``), or neither, in which case it pops out of the
- * agent's avatar. The pictures are hosted under content-addressed names; nothing is bundled.
+ * picture or link it carries. A card points at something on screen (``target``), names a control of the Imbue Studio
+ * chrome for the chrome to ring (``chromeAnchor``), or neither, in which case the agent's avatar says it. The
+ * pictures are hosted under content-addressed names; nothing is bundled.
  */
 
-import type { ShellChromeAnchor, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import type { ShellChromeAnchor, ShellCoachCardPlace, ShellTourTarget } from "@imbue/workspace-ui/src/app_contract";
+import { SHELL_TOUR_TARGETS } from "@imbue/workspace-ui/src/app_contract";
 
-/** What the shell draws that a card can sit beside: the agent's avatar, the desktop's shortcuts, or the launcher. */
-export type TourTarget = "avatar" | "shortcuts" | "launcher";
+/** A control in the page of the window the avatar stands for (the agent's chat) a card can point at, which that page
+ *  marks and says the place of when the shell asks (``shell:locate-tour-target``). The shell puts the window on
+ *  screen in front as the card shows, and rings the control. */
+export type PageTourTarget = ShellTourTarget;
+
+/** What a card can point at: what the shell draws itself (the agent's avatar, the launcher's field), or a control in
+ *  the agent's chat. */
+export type TourTarget = "avatar" | "launcher" | PageTourTarget;
+
+/** Whether ``target`` is a control in the agent's chat rather than something the shell draws. */
+export function isPageTarget(target: TourTarget): target is PageTourTarget {
+  return SHELL_TOUR_TARGETS.some((known) => known === target);
+}
 
 /** A control of the Imbue Studio chrome a card talks about, as the embed contract names it (minds:highlight-chrome). */
 export type ChromeAnchor = ShellChromeAnchor;
 
-/** Where a page's coach card goes, as the app contract spells it: under a control of the chrome, or popping out
- *  of the agent's avatar. */
+/** Where a page's coach card goes, as the app contract spells it: under a control of the chrome, or said by the
+ *  agent's avatar. */
 export type CoachPlace = ShellCoachCardPlace;
 
 /** What the shell does for the tour, naming no app. ``show-avatar-window``: put the window the avatar's pinned
@@ -31,6 +43,8 @@ export const ONBOARDING_CHECKLIST_MESSAGE_TYPE = "onboarding:show-checklist";
 export interface TourImage {
   readonly url: string;
   readonly alt: string;
+  /** Its width over its height, so the card takes its size before the picture loads. */
+  readonly aspect: number;
 }
 
 export interface TourLink {
@@ -68,11 +82,10 @@ function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCa
 
 export const TOUR_CARDS: readonly TourCard[] = [
   card({
-    id: "intro",
-    text: "While I work on that, let me show you around.\n\nI’ll let you know when I’m done.",
+    id: "agent",
+    text: "Hi! I’m your Studio agent. Let me show you around.\n\nClick me anytime to open our chat.",
     target: "avatar",
   }),
-  card({ id: "agent", text: "I’m your Studio agent.\n\nClick me anytime to open our chat.", target: "avatar" }),
   card({
     id: "workspace",
     text:
@@ -81,20 +94,21 @@ export const TOUR_CARDS: readonly TourCard[] = [
     chromeAnchor: "workspace-switcher",
   }),
   card({
-    id: "apps",
-    text: "Your apps live here.\n\nUse them inside the workspace, or drag them onto your own desktop.",
-    target: "shortcuts",
+    id: "providers",
+    text: "You can switch AI providers and models here, even mid-chat.",
+    target: "model-picker",
   }),
   card({
     id: "connect",
     text:
-      "Bring in info from the apps and folders you already use.\n\n" +
-      "Just ask me to connect them, and your logins stay secure.",
+      "Bring in info from the apps and folders you already use: “Connect your data”, under this +.\n\n" +
+      "Or just ask me to connect them. Your logins stay secure.",
     bullets: ["Apps like Gmail, Slack, and 100’s more", "Folders on your computer, or in Google Drive, Dropbox, etc"],
-    chromeAnchor: "permissions",
+    target: "composer-plus",
     image: {
       url: `${ONBOARDING_MEDIA_BASE_URL}/e8d3b6777dd115923888f1486459766765c0822a44a2b429a7db7b118b8b49f5.gif`,
       alt: "Logos of services a workspace can connect to, sliding by: Gmail, Slack, Google Calendar, Notion, GitHub, and more",
+      aspect: 420 / 56,
     },
   }),
   card({
@@ -114,6 +128,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
     image: {
       url: `${ONBOARDING_MEDIA_BASE_URL}/688427f2d430397eaba2072c7089bc4e94e5ed6f81e8dff00ed7f4f1579e8bcd.png`,
       alt: "The same workspace on a computer and on a phone",
+      aspect: 800 / 450,
     },
   }),
   card({
@@ -123,15 +138,6 @@ export const TOUR_CARDS: readonly TourCard[] = [
       "You can also share feedback with us on Discord.",
     chromeAnchor: "help",
     link: { label: "Join our Discord", url: "https://discord.com/invite/GvK8MsCVgk" },
-  }),
-  card({
-    id: "providers",
-    text: "You can switch AI providers, even mid-chat.",
-    target: "avatar",
-    image: {
-      url: `${ONBOARDING_MEDIA_BASE_URL}/343b56057e673a194cd4fa7271e3562c121ff0ae1fda10e528ec5e83d735cd9d.png`,
-      alt: "The chat's provider menu",
-    },
   }),
   card({
     id: "durable",
@@ -164,14 +170,18 @@ export const COACH_CARD_BUTTON_LABEL = "Got it";
 export const TOUR_LAUNCHER_LABEL = "Show me around";
 export const TOUR_LAUNCHER_SEARCH_WORDS: readonly string[] = ["tour", "walkthrough"];
 
-/** The selectors, in order of preference, of the shell's own markers a target is found at (contracts.md section 12). */
-export function tourTargetSelectors(target: TourTarget): readonly string[] {
+/** The selectors, in order of preference, of the shell's own markers a target it draws is found at (contracts.md
+ *  section 12). */
+export function tourTargetSelectors(target: Exclude<TourTarget, PageTourTarget>): readonly string[] {
   switch (target) {
     case "avatar":
       return ['[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]', "[data-pinned-entry]"];
-    case "shortcuts":
-      return ["[data-shortcut]"];
     case "launcher":
       return ["[data-launcher-field]"];
   }
+}
+
+/** The selector of the window the avatar stands for, by its id. */
+export function avatarWindowSelector(avatarWindowId: string): string {
+  return `[data-window-id="${CSS.escape(avatarWindowId)}"]`;
 }
