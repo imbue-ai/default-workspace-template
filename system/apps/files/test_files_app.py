@@ -426,6 +426,7 @@ def test_enter_on_a_focused_button_presses_it_rather_than_opening_the_selection(
     page = open_files_page("/")
     _entry(page, "/projects/").click()
     page.locator('[data-sidebar-row="shortcut:uploads"]').focus()
+    _wait_for_keybindings(page)
     page.keyboard.press("Enter")
     expect(page.locator('[data-sidebar-row="shortcut:uploads"]')).to_have_attribute("aria-current", "true")
     assert not page.url.endswith("/projects/")
