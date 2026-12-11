@@ -7,7 +7,6 @@ marker names a live task of its chat, which is what the chat app reads too; one 
 busy, since nothing says it is not.
 """
 
-import json
 import subprocess
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -17,7 +16,9 @@ from pathlib import Path
 from typing import Final
 
 from loguru import logger
+from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import ValidationError
 
 from chat_background_tasks.markers import live_tasks_by_chat
 from chat_background_tasks.markers import marker_root
@@ -71,6 +72,17 @@ class ListedAgent(FrozenModel):
     state: str = Field(description="Its lifecycle state")
     is_busy: bool = Field(description="Whether it will carry on by itself: a turn in flight, or background work")
     is_archived: bool = Field(description="Whether it carries a non-empty archived_at label")
+
+
+class _MngrAgentRecord(FrozenModel):
+    """One line of ``mngr list --format jsonl``, as far as who is at work goes."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(description="Its agent id, which names its chat when it carries no chat_id label")
+    name: NonEmptyStr = Field(description="Its mngr name")
+    state: str = Field(description="Its lifecycle state")
+    labels: dict[str, object] = Field(default_factory=dict, description="Its labels: chat_id, archived_at, ...")
 
 
 class AgentListing(FrozenModel):
@@ -157,22 +169,16 @@ def parse_mngr_listing(stdout: str, chats_with_tasks: Set[str]) -> tuple[ListedA
     agents: list[ListedAgent] = []
     for line in stdout.splitlines():
         try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
+            record = _MngrAgentRecord.model_validate_json(line)
+        except ValidationError:
             continue
-        if not isinstance(record, dict):
-            continue
-        name, state, agent_id, labels = (record.get(key) for key in ("name", "state", "id", "labels"))
-        if not isinstance(name, str) or not name or not isinstance(state, str) or not isinstance(agent_id, str):
-            continue
-        labels = labels if isinstance(labels, dict) else {}
-        chat_id = labels.get("chat_id") or agent_id
+        chat_id = record.labels.get("chat_id") or record.id
         agents.append(
             ListedAgent(
-                name=NonEmptyStr(name),
-                state=state,
-                is_busy=state in _BUSY_STATES or safe_name(str(chat_id)) in chats_with_tasks,
-                is_archived=bool(labels.get("archived_at")),
+                name=record.name,
+                state=record.state,
+                is_busy=record.state in _BUSY_STATES or safe_name(str(chat_id)) in chats_with_tasks,
+                is_archived=bool(record.labels.get("archived_at")),
             )
         )
     return tuple(agents)
