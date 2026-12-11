@@ -21,6 +21,8 @@ from app_manifest.manifest import (
     AppManifest,
     ManifestReadMode,
     TitleBarStyle,
+    WindowOpensAt,
+    WindowSettings,
     load_manifest,
 )
 from app_manifest.primitives import RESERVED_APP_NAMES
@@ -850,12 +852,17 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
     assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
-    # The onboarding checklist is the one built-in drawn as a small panel: the compact title bar, never maximized.
-    assert {
-        name: (manifest.window.title_bar, manifest.window.can_maximize)
-        for name, manifest in by_name.items()
-        if manifest.window.title_bar is not TitleBarStyle.STANDARD or not manifest.window.can_maximize
-    } == {"onboarding-checklist": (TitleBarStyle.COMPACT, False)}
+    # The onboarding checklist is the one built-in drawn as a small panel.
+    assert {name: manifest.window for name, manifest in by_name.items() if manifest.window != WindowSettings()} == {
+        "onboarding-checklist": WindowSettings(
+            title_bar=TitleBarStyle.COMPACT,
+            can_maximize=False,
+            fits_content_height=True,
+            opens_at=WindowOpensAt.BOTTOM_LEFT,
+            open_width=260,
+            open_height=220,
+        )
+    }
     # Where the minds Share tab lists each built-in: never for an internal one, under its System group for the
     # interfaces the workspace is built out of, and up front for the rest.
     assert {
@@ -906,9 +913,9 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         for shortcut in by_name["onboarding-checklist"].default_shortcuts
     ] == [("open", "focus")]
     assert [
-        (handler.type, handler.show)
+        (handler.type, handler.show, handler.reload_when_raised)
         for handler in by_name["onboarding-checklist"].message_handlers
-    ] == [("onboarding:show-checklist", "/")]
+    ] == [("onboarding:show-checklist", "/", True)]
     # Every other built-in leaves its shortcuts to be seeded.
     assert {
         name for name, manifest in by_name.items() if not manifest.seeds_shortcuts

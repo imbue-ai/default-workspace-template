@@ -111,7 +111,7 @@ window keeps showing the old page until it is refreshed. The live change loop
   to fix next round, so it goes live. Go straight to step 2.
 
 When in doubt, it is larger scope only if the user objecting would throw away
-a lot of work. Before you ask the user anything ahead of a change, read
+a lot of work. Before you start your first progress step on a change, read
 `.agents/shared/references/stopping-for-the-user.md`.
 
 The preview is the cheapest convincing form:
