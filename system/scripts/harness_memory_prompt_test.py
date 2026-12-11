@@ -16,7 +16,11 @@ _MEMORY_DIR = f"{_CONTAINER_HOME}/workspace/data/memories"
 _MEMORY_PARAGRAPH_PREFIX = "Workspace memory:"
 _AGENT_TYPES = tomllib.loads(_MNGR_SETTINGS.read_text())["agent_types"]
 _NON_CLAUDE_HARNESSES = tuple(
-    sorted(name for name, config in _AGENT_TYPES.items() if "parent_type" not in config and name != "claude")
+    sorted(
+        name
+        for name, config in _AGENT_TYPES.items()
+        if "parent_type" not in config and name != "claude"
+    )
 )
 
 
@@ -48,7 +52,10 @@ def test_harness_prompt_points_at_the_shared_memory_index(agent_type: str) -> No
 
 
 def test_every_non_claude_harness_gets_the_same_memory_paragraph() -> None:
-    paragraphs = {agent_type: _memory_paragraph(agent_type) for agent_type in _NON_CLAUDE_HARNESSES}
+    paragraphs = {
+        agent_type: _memory_paragraph(agent_type)
+        for agent_type in _NON_CLAUDE_HARNESSES
+    }
     assert len(set(paragraphs.values())) == 1, (
         "the non-Claude harnesses' memory paragraphs differ; keep them identical: "
         f"{json.dumps(paragraphs, indent=2)}"
