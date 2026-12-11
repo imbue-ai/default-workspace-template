@@ -384,7 +384,7 @@ def build_wrapper_html(
       var top = Math.min(offset.top + y + 12, innerHeight - EDGE - callout.offsetHeight);
       callout.style.left = Math.max(left, EDGE) + "px";
       callout.style.top = Math.max(top, EDGE) + "px";
-      calloutTimer = setTimeout(function () {{ callout.hidden = true; }}, 2500);
+      calloutTimer = setTimeout(function () {{ callout.hidden = true; }}, 2000);
     }}
     // A pointer that leaves the stage in one move can skip the sketch page's leave events, so the page
     // never says it left the control. This page sees the pointer only while it is outside the stage,
