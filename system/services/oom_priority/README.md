@@ -438,7 +438,7 @@ rows of their own: `processes.place` gives each process its owner and that role.
 What may be stopped, what not while it is in use, and what never is
 `oom_priority.stopping`'s rule, from the facts each owner reports through
 `oom_priority.owners`: the chat app's `GET /api/agents?tracked=true` for every
-agent (what it is, whether it is busy, whether it is the main chat's, and when
+agent (what it is, whether it is busy or archived, whether it is the main chat's, and when
 its chat was last engaged with) and the Screen's `GET /api/state` for who drives
 it. This command decides nothing about an agent from mngr or the chats' files
 itself.

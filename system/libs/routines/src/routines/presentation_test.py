@@ -256,7 +256,8 @@ def test_an_override_is_in_place_only_for_a_readable_routine_an_app_owns_whose_s
 
     assert not has_schedule_override(in_an_app, RoutineState())
     assert app_schedule_text(in_an_app, RoutineState(), TEST_ZONE) is None
-    # A routine under system/routines never reads the field, and a broken one has no schedule to go back to.
+    # A routine under system/routines has no app's schedule a kept one stands in for, and a broken one has no
+    # schedule to go back to.
     assert not has_schedule_override(in_the_workspace, rescheduled)
     assert app_schedule_text(in_the_workspace, rescheduled, TEST_ZONE) is None
     assert not has_schedule_override(broken_in_an_app, rescheduled)
