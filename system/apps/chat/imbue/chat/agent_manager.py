@@ -435,10 +435,8 @@ _RECURRENCE_STARTING_DETAIL: Final[str] = (
     "This chat is starting a new recurrence; wait for it to start, then try again."
 )
 
-# What a recurrence call refused while an interrupt restarts the chat's agent is told.
-_INTERRUPT_RESTARTING_DETAIL: Final[str] = (
-    "An interrupt is restarting the chat's agent; try again once it has restarted."
-)
+# What a recurrence call refused while a restart a request asked for runs on the chat's agent is told.
+_RESTARTING_ON_REQUEST_DETAIL: Final[str] = "The chat's agent is being restarted. Ask again once it is up."
 
 # What a waited create says of a chat that was deleted while its create ran.
 _CHAT_DELETED_WHILE_CREATED_DETAIL: Final[str] = "The chat was deleted while it was being created."
@@ -5683,7 +5681,7 @@ class AgentManager:
         if transition is not None:
             converging_detail: str | None = _converging_detail_of(transition)
         elif chat.chat_id in self._restarts_on_request_by_chat:
-            converging_detail = _INTERRUPT_RESTARTING_DETAIL
+            converging_detail = _RESTARTING_ON_REQUEST_DETAIL
         else:
             converging_detail = None
         status = self._chat_status_locked(chat.chat_id, agent)

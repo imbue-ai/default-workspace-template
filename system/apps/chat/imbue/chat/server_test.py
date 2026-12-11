@@ -9691,7 +9691,7 @@ def test_a_recurrence_call_while_an_interrupt_restarts_the_chats_agent_is_refuse
     assert response.get_json() == {
         "outcome": "refused",
         "reason": "converging",
-        "detail": "An interrupt is restarting the chat's agent; try again once it has restarted.",
+        "detail": "The chat's agent is being restarted. Ask again once it is up.",
     }
     assert response.status_code == 409
     assert chat.store.read() == pointer_file_before
@@ -9790,8 +9790,12 @@ def test_a_recurrence_call_while_a_queue_flush_restarts_the_chats_agent_is_refus
             flusher.join(timeout=10)
             chat.manager.stop()
 
-    answer = response.get_json()
-    assert (response.status_code, answer.get("outcome"), answer.get("reason")) == (409, "refused", "converging")
+    assert response.get_json() == {
+        "outcome": "refused",
+        "reason": "converging",
+        "detail": "The chat's agent is being restarted. Ask again once it is up.",
+    }
+    assert response.status_code == 409
     assert chat.store.read() == pointer_file_before
     assert mngr.lines() == []
     assert restarted == [["mngr", "start", chat.chat_id, "--restart", "--no-resume"]]

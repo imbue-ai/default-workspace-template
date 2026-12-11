@@ -138,7 +138,10 @@ observe`, its own supervised service) writes, and serves:
   reads its agents from `?tracked=true`.
 - `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent, named by
   its id, with `mngr start --restart --no-resume` (each harness resumes its own session),
-  refusing the services agent and a chat that is converging. Its optional body
+  refusing the services agent and a chat that is converging. It, the queue flush, Stop and a taken
+  offer of cloud connections restart the chat's agent through one guard: refused while a switch is in
+  flight on the chat, of the agent the chat has once the restart is under way, and until it ends a
+  recurrence call on the chat is refused `converging`. Its optional body
   (`InterruptAgentRequest`) asks for more: `only_if_idle` leaves a chat that
   has not ended its turn running and answers 409 with what it is doing
   (`busy_with`); `keep_queue` resends what was queued for the agent as one turn
@@ -758,8 +761,8 @@ repeat gets the answer already given.
 A call is refused before anything is touched (`409`, `refused`, with a `reason`
 and a `detail`): `room` for a chat switched into a room; `converging` for a
 chat in a switch (a handoff or a rebind, a failed handoff waiting on the user,
-an interrupt or a taken offer of cloud connections restarting the chat's agent, or another call on the key);
-`busy` for a chat that is working, in the
+a restart of the chat's agent that a request asked for, whose `detail` is "The chat's agent is being
+restarted. Ask again once it is up.", or another call on the key); `busy` for a chat that is working, in the
 background or waiting on a permission request, unless the call `interrupt`s
 it; `signed_out`, `account_unavailable` or `no_account` when the account the
 next agent would run on is not signed in (the chat's own, unless the call
