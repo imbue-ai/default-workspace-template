@@ -110,6 +110,7 @@ import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
 import {
   ADD_WALLPAPER_PROMPT,
+  GENERATE_WALLPAPER_PROMPT,
   WALLPAPER_NOT_ATTACHED_NOTICE,
   WallpaperChooserDialog,
   isSameWallpaper,
@@ -1241,6 +1242,14 @@ export function App(): m.Component<AppAttrs> {
               wallpaperDialogDesktopId = null;
               wallpaperPreview = null;
               addWallpaperFromFile(current);
+            },
+      onGenerateWallpaper:
+        draftTargetOf(current.getState()) === null
+          ? null
+          : () => {
+              wallpaperDialogDesktopId = null;
+              wallpaperPreview = null;
+              void current.draftIntoPinnedWindow(GENERATE_WALLPAPER_PROMPT, false);
             },
       onClose: () => {
         wallpaperDialogDesktopId = null;

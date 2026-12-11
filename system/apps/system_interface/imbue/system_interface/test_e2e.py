@@ -3853,7 +3853,7 @@ def test_a_persons_card_lists_their_desktops_and_a_click_views_one_with_the_chro
 def test_the_wallpaper_choosers_add_wallpaper_drafts_the_request_into_the_pinned_window(
     tmp_path: Path, page: Page
 ) -> None:
-    """The wallpaper chooser's last tile, "Add wallpaper", closes the chooser, opens a picker for one picture,
+    """The wallpaper chooser's "Add wallpaper" tile, after the wallpapers, closes the chooser, opens a picker for one picture,
     and drafts the request into this client's pinned window, whose app declares a launch path that takes a draft;
     the desktop's wallpaper is left as it was."""
     with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
@@ -3883,6 +3883,42 @@ def test_the_wallpaper_choosers_add_wallpaper_drafts_the_request_into_the_pinned
         )
         (draft,) = urllib.parse.parse_qs(urllib.parse.urlsplit(_drafted_path()).query)[_PINNED_TEXT_PARAM]
         assert draft == "Add the attached picture to my wallpapers."
+        assert _desktop(server.base_url)["wallpaper"] is None
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_wallpaper_choosers_generate_wallpaper_drafts_the_request_into_the_pinned_window(
+    tmp_path: Path, page: Page
+) -> None:
+    """The wallpaper chooser's last tile, "Generate wallpaper", closes the chooser and drafts the request to make one,
+    unfinished, into this client's pinned window for the user to say what it shows; no picker opens."""
+    with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
+        _land(page, server)
+        expect(_pinned_entry(page)).to_be_visible(timeout=15000)
+        page.locator(".shortcut-grid").click(button="right", position={"x": 400, "y": 300})
+        page.locator('[data-menu-row="change-wallpaper"]').click()
+        chooser = page.locator(f'[data-wallpaper-chooser="{_HOME_DESKTOP_ID}"]')
+        expect(chooser).to_be_visible(timeout=5000)
+        chooser.locator("[data-generate-wallpaper]").click()
+        expect(chooser).to_have_count(0)
+        expect(page.locator("[data-add-wallpaper-picker]")).to_have_count(0)
+        pinned_id = _pinned_window(server.base_url)["id"]
+        client_id = _client_id(page)
+        drafted_prefix = _launched_page_path(_PINNED_DRAFT_LAUNCH_ID, {}) + f"&{_PINNED_TEXT_PARAM}="
+
+        def _drafted_path() -> str:
+            return _own_window_path(server.base_url, client_id, pinned_id) or ""
+
+        wait_for(
+            lambda: _drafted_path().startswith(drafted_prefix),
+            timeout=10.0,
+            poll_interval=0.1,
+            error_message="this client's view of the pinned window was never pointed at the draft's page",
+        )
+        (draft,) = urllib.parse.parse_qs(
+            urllib.parse.urlsplit(_drafted_path()).query, keep_blank_values=True, strip_spaces=False
+        )[_PINNED_TEXT_PARAM]
+        assert draft == "Generate a wallpaper and add it to my wallpapers. Make it a picture of "
         assert _desktop(server.base_url)["wallpaper"] is None
 
 

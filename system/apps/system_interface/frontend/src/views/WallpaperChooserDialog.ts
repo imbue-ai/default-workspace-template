@@ -11,7 +11,7 @@ import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
 
@@ -23,6 +23,8 @@ export interface WallpaperChooserDialogAttrs {
   readonly onPick: (wallpaper: Wallpaper | null) => Promise<void>;
   /** Draft the request to add a wallpaper into the chat; null when no window on this desktop takes a draft. */
   readonly onAddWallpaper: (() => void) | null;
+  /** Draft the request to generate a wallpaper into the chat; null when no window on this desktop takes a draft. */
+  readonly onGenerateWallpaper: (() => void) | null;
   readonly onClose: () => void;
 }
 
@@ -43,6 +45,9 @@ export const WALLPAPER_NOT_ATTACHED_NOTICE =
 
 /** The prompt "Add wallpaper" drafts, unsent, into the chat, which the picture picked is attached to. */
 export const ADD_WALLPAPER_PROMPT = "Add the attached picture to my wallpapers.";
+
+/** The prompt "Generate wallpaper" drafts, unsent, into the chat, for the user to finish with what they want. */
+export const GENERATE_WALLPAPER_PROMPT = "Generate a wallpaper and add it to my wallpapers. Make it a picture of ";
 
 export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | null): boolean {
   if (first === null || second === null) return first === second;
@@ -113,25 +118,29 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
     });
   }
 
-  /** "Add": drafts the request into the chat, where the picture is attached and the agent adds it. */
-  function addWallpaperTile(onAddWallpaper: () => void): m.Vnode {
+  /**
+   * A tile that asks the chat for a wallpaper rather than being one: "Add" drafts the request a picked picture is
+   * attached to, "Generate" the request to make one. The tile says its verb to fit; its full name is said to a
+   * screen reader and shown on hover.
+   */
+  function requestTile(dataAttr: string, verb: string, glyph: IconName, onclick: () => void): m.Vnode {
+    const name = `${verb} wallpaper`;
     return m(
       "button",
       {
         type: "button",
-        "data-add-wallpaper": "",
-        // The tile says "Add" to fit; its full name is said to a screen reader and shown on hover.
-        "aria-label": "Add wallpaper",
-        ...hoverTooltipAttrs("Add wallpaper", "above"),
+        [dataAttr]: "",
+        "aria-label": name,
+        ...hoverTooltipAttrs(name, "above"),
         class: tileClass({
           dashed: true,
           extra: "flex aspect-4/3 w-full flex-col items-center justify-center gap-1",
         }),
-        onclick: onAddWallpaper,
+        onclick,
       },
       [
-        m("span", { "aria-hidden": "true", class: "flex text-content-subtle" }, m.trust(icon("plus", { size: 20 }))),
-        m("span", { class: "type-caption text-center text-content-subtle" }, "Add"),
+        m("span", { "aria-hidden": "true", class: "flex text-content-subtle" }, m.trust(icon(glyph, { size: 20 }))),
+        m("span", { class: "type-caption text-center text-content-subtle" }, verb),
       ],
     );
   }
@@ -145,7 +154,10 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
       attrs.wallpapers.map((listing) =>
         wallpaperChoice(attrs, listing.name, { kind: listing.kind, name: listing.name }, listing.url, selected),
       ),
-      attrs.onAddWallpaper === null ? null : addWallpaperTile(attrs.onAddWallpaper),
+      attrs.onAddWallpaper === null ? null : requestTile("data-add-wallpaper", "Add", "plus", attrs.onAddWallpaper),
+      attrs.onGenerateWallpaper === null
+        ? null
+        : requestTile("data-generate-wallpaper", "Generate", "sparkle", attrs.onGenerateWallpaper),
     ]);
   }
 

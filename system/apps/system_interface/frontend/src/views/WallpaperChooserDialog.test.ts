@@ -18,6 +18,7 @@ function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): Wallpaper
     wallpapers: [HARBOUR, DAWN],
     onPick: vi.fn(async () => undefined),
     onAddWallpaper: vi.fn(),
+    onGenerateWallpaper: vi.fn(),
     onClose: vi.fn(),
     ...overrides,
   };
@@ -104,7 +105,8 @@ describe("the Add wallpaper tile", () => {
   it("comes after the wallpapers, is no choice of its own, and asks for a wallpaper to be added", () => {
     const attrs = render();
     const tiles = [...card().querySelectorAll('[role="group"] > button')];
-    const add = tiles[tiles.length - 1] as HTMLElement;
+    const add = tiles[tiles.length - 2] as HTMLElement;
+    expect(tiles[tiles.length - 3]?.getAttribute("data-wallpaper")).toBe("bundled:dawn");
     expect(add.hasAttribute("data-add-wallpaper")).toBe(true);
     expect(add.textContent).toBe("Add");
     expect(add.getAttribute("aria-label")).toBe("Add wallpaper");
@@ -118,6 +120,28 @@ describe("the Add wallpaper tile", () => {
   it("is left out when no window on the desktop takes a draft", () => {
     render({ onAddWallpaper: null });
     expect(card().querySelector("[data-add-wallpaper]")).toBeNull();
+  });
+});
+
+describe("the Generate wallpaper tile", () => {
+  it("comes last, is no choice of its own, and asks for a wallpaper to be generated", () => {
+    const attrs = render();
+    const tiles = [...card().querySelectorAll('[role="group"] > button')];
+    const generate = tiles[tiles.length - 1] as HTMLElement;
+    expect(generate.hasAttribute("data-generate-wallpaper")).toBe(true);
+    expect(generate.textContent).toBe("Generate");
+    expect(generate.getAttribute("aria-label")).toBe("Generate wallpaper");
+    expect(generate.querySelector("svg")).not.toBeNull();
+    expect(generate.hasAttribute("aria-pressed")).toBe(false);
+    generate.click();
+    expect(attrs.onGenerateWallpaper).toHaveBeenCalledTimes(1);
+    expect(attrs.onAddWallpaper).not.toHaveBeenCalled();
+    expect(attrs.onPick).not.toHaveBeenCalled();
+  });
+
+  it("is left out when no window on the desktop takes a draft", () => {
+    render({ onGenerateWallpaper: null });
+    expect(card().querySelector("[data-generate-wallpaper]")).toBeNull();
   });
 });
 
