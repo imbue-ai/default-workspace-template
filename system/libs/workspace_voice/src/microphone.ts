@@ -21,18 +21,19 @@ const BLOCKED_NAMES = new Set(["NotAllowedError", "PermissionDeniedError", "Secu
 const MISSING_NAMES = new Set(["NotFoundError", "DevicesNotFoundError", "OverconstrainedError"]);
 const BUSY_NAMES = new Set(["NotReadableError", "TrackStartError", "AbortError"]);
 
-function errorName(error: unknown): string {
-  return typeof error === "object" && error !== null && "name" in error && typeof error.name === "string"
-    ? error.name
-    : "";
+// Read by shape rather than ``instanceof``: a stream the chat root opens fails with an error of the root's realm.
+function stringProperty(error: unknown, key: "name" | "message"): string {
+  if (typeof error !== "object" || error === null) return "";
+  const value: unknown = (error as Partial<Record<typeof key, unknown>>)[key];
+  return typeof value === "string" ? value : "";
 }
 
-// Read by shape rather than ``instanceof``: a stream the chat root opens fails with an error of the root's realm.
+function errorName(error: unknown): string {
+  return stringProperty(error, "name");
+}
+
 function errorMessage(error: unknown): string {
-  const message =
-    typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
-      ? error.message
-      : "";
+  const message = stringProperty(error, "message");
   if (message !== "") return message;
   if (typeof error === "string" && error !== "") return error;
   return "unknown error";
