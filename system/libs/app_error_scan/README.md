@@ -22,10 +22,9 @@ rather than parsing that report.
   and the words `error`, `critical` and `fatal`, `LineKind.SOFT` for failure
   prose, both in any case), its count, its first and last line numbers, the
   newest occurrence's text and `newest_written_at`, the time its leading
-  timestamp names. A Python
-  traceback is one group named by the exception that ends it. Each kind keeps
-  its newest 8 groups per log. It also reads the last lines of every log
-  changed in the last day. Given the `positions` an earlier survey returned
+  timestamp names. A Python traceback is one group named by the exception that
+  ends it. Each kind keeps its newest 8 groups per log. It also reads the last
+  lines of every log changed in the last day. Given the `positions` an earlier survey returned
   (`resume_from`), it scans each live log only from where that one stopped,
   unless the file was rotated or truncated since (`LogPosition` tells the files
   apart by device and inode); `scan_log_from` does the same for one log.
