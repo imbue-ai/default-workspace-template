@@ -82,4 +82,10 @@ def main(
 
 
 if __name__ == "__main__":
+    # Logging is set up here, in the process, and never in main(): a test calling main() would leave the log sink on
+    # its own captured stderr, which every later log line in that test process then fails to write to. INFO keeps
+    # the routines library's debug lines out of the report.
+    from imbue.imbue_common.logging import setup_logging
+
+    setup_logging(level="INFO")
     sys.exit(main(sys.argv[1:], os.environ, SUPERVISOR_LOG_DIR, _REPO_ROOT))
