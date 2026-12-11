@@ -397,6 +397,28 @@ def test_an_earlier_app_of_the_same_names_finished_worker_does_not_finish_the_ne
     assert len(runner.commands(_CREATE_WORKER, "reply")) == 1
 
 
+def test_recovering_from_a_failed_scaffold_commit_inherits_nothing_from_an_earlier_app_of_the_same_name(
+    repo: Path,
+) -> None:
+    """``start`` tells the lead to commit the app and ``relaunch --contract``; that build is a new app's."""
+    _worker_reports_done(repo)
+    assert app_build.amend(_APP, "Items are shared.", repo, runner=_BuildRunner(repo)) == 0
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    runner = _BuildRunner(repo)
+
+    assert app_build.start(_APP, _contract(repo), [], repo, runner=runner) == 1
+    hook.unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "Scaffold the app")
+    assert app_build.relaunch(_APP, repo, contract=_contract(repo), runner=runner) == 0
+
+    assert not (repo / app_build._consumed_reports(_APP, 1)).exists()
+    assert app_build.read_changed_requirements(_APP, repo) == []
+    assert _record(repo).changes_delivered == 0
+
+
 def test_a_build_stopped_while_its_worker_was_being_created_leaves_no_worker_behind(
     repo: Path,
 ) -> None:

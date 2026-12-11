@@ -437,6 +437,9 @@ def start(
     )
     if code != 0:
         return code
+    # The name was free, so anything left under it is an earlier app's: a new app has no changed requirements.
+    _remove_earlier_worker_directories(app_name, repo_root)
+    (repo_root / changed_requirements_path(app_name)).unlink(missing_ok=True)
     paths = _app_paths(app_name)
     for argv in (
         ["git", "add", "--", *paths],
@@ -459,10 +462,7 @@ def start(
             )
             return code
 
-    _remove_earlier_worker_directories(app_name, repo_root)
     _write_whole(repo_root / contract_path(app_name), contract_text)
-    # A new app has no changed requirements; a file here is an earlier app's of the same name.
-    (repo_root / changed_requirements_path(app_name)).unlink(missing_ok=True)
     record = BuildRecord(
         generation=1,
         reference_branches=tuple(reference_branches),
@@ -623,6 +623,7 @@ def relaunch(
                 f"no build of {app_name!r} is under way; pass --contract to start one "
                 "for an app that is already scaffolded and committed."
             )
+        _remove_earlier_worker_directories(app_name, repo_root)
         _write_whole(repo_root / contract_path(app_name), contract.read_text())
         record = BuildRecord(
             generation=1,
