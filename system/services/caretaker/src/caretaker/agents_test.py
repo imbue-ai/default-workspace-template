@@ -8,6 +8,7 @@ import pytest
 from caretaker.agents import ListedAgent
 from caretaker.agents import read_agent_listing
 from caretaker.testing import mngr_agent
+from caretaker.testing import serve_chat_app
 from caretaker.testing import stand_in_mngr
 from chat_background_tasks.markers import BackgroundTask
 from chat_background_tasks.markers import MARKER_ROOT_ENV
@@ -15,7 +16,6 @@ from chat_background_tasks.markers import TaskSource
 from chat_background_tasks.markers import write_marker
 from imbue.imbue_common.primitives import NonEmptyStr
 from oom_priority.app_registry import ENV_APPS_FILE
-from oom_priority.owners import AGENTS_ROUTE
 from oom_priority.testing import chat_app_agent
 from routines.mock_http_server_test import FakeHttpServer
 
@@ -25,21 +25,13 @@ def test_the_chat_apps_listing_says_who_is_at_work(
 ) -> None:
     monkeypatch.delenv(ENV_APPS_FILE, raising=False)
     environ = stand_in_mngr(tmp_path / "bin", None)
-    registry = tmp_path / "data" / ".state" / "apps.toml"
-    registry.parent.mkdir(parents=True)
-    registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
-    http_server.answer(
-        "GET",
-        AGENTS_ROUTE,
-        (
-            200,
-            {
-                "agents": [
-                    chat_app_agent("agent-trip", name="trip", state="WAITING", is_busy=True),
-                    chat_app_agent("agent-w1", name="crystallize-news", state="STOPPED", is_archived=True),
-                ]
-            },
-        ),
+    serve_chat_app(
+        tmp_path,
+        http_server,
+        [
+            chat_app_agent("agent-trip", name="trip", state="WAITING", is_busy=True),
+            chat_app_agent("agent-w1", name="crystallize-news", state="STOPPED", is_archived=True),
+        ],
     )
 
     listing = read_agent_listing(tmp_path, environ)

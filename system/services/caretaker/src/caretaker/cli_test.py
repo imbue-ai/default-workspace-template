@@ -21,14 +21,12 @@ from app_manifest.testing import write_app_manifest
 from app_manifest.testing import write_app_record
 from caretaker.agents import AgentListing
 from caretaker.agents import ListedAgent
+from caretaker.agents import TurnStanding
 from caretaker.check import Briefing
 from caretaker.check import CheckDecision
 from caretaker.check import WEEKLY_NOTE_EVERY
 from caretaker.check import WakeReason
 from caretaker.cli import CARETAKER_ROUTINE_ID
-from caretaker.cli import IN_TURN
-from caretaker.cli import IN_TURN_UNKNOWN
-from caretaker.cli import NOT_IN_TURN
 from caretaker.cli import caretaker
 from caretaker.cli import find_next_pass
 from caretaker.cli import forget_unheard_wake
@@ -47,6 +45,7 @@ from caretaker.state import PassStatus
 from caretaker.testing import TEST_NOW
 from caretaker.testing import make_finding
 from caretaker.testing import mngr_agent
+from caretaker.testing import serve_chat_app
 from caretaker.testing import stand_in_mngr
 from caretaker.testing import write_ticket
 from caretaker.tickets import AgentStanding
@@ -54,7 +53,6 @@ from caretaker.updates import NO_UPDATE
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from oom_priority.app_registry import ENV_APPS_FILE
-from oom_priority.owners import AGENTS_ROUTE
 from oom_priority.testing import chat_app_agent
 from routines.data_types import RoutineRow
 from routines.mock_http_server_test import FakeHttpServer
@@ -513,7 +511,7 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
     # No chat app registered and mngr broken: nobody can tell.
     for key, value in stand_in_mngr(caretaker_workspace / "broken-mngr", None).items():
         monkeypatch.setenv(key, value)
-    assert _run_cli("in-turn", "trip").output.strip() == IN_TURN_UNKNOWN
+    assert _run_cli("in-turn", "trip").output.strip() == TurnStanding.UNKNOWN
 
     # No chat app, but mngr answers.
     for key, value in stand_in_mngr(
@@ -521,31 +519,23 @@ def test_in_turn_answers_from_the_agents_lifecycle_and_says_when_nobody_can_tell
         [mngr_agent("agent-trip", "trip", "RUNNING", {}), mngr_agent("agent-unseen", "unseen", "UNKNOWN", {})],
     ).items():
         monkeypatch.setenv(key, value)
-    assert _run_cli("in-turn", "trip").output.strip() == IN_TURN
+    assert _run_cli("in-turn", "trip").output.strip() == TurnStanding.IN_TURN
     # mngr could not observe that agent, so nobody can tell.
-    assert _run_cli("in-turn", "unseen").output.strip() == IN_TURN_UNKNOWN
+    assert _run_cli("in-turn", "unseen").output.strip() == TurnStanding.UNKNOWN
 
-    registry = caretaker_workspace / "data" / ".state" / "apps.toml"
-    registry.parent.mkdir(parents=True, exist_ok=True)
-    registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
-    http_server.answer(
-        "GET",
-        AGENTS_ROUTE,
-        (
-            200,
-            {
-                "agents": [
-                    chat_app_agent("agent-trip", name="trip", state="RUNNING", is_busy=True),
-                    # Waiting on its own worker: busy, but between turns, so its lease is not waited out.
-                    chat_app_agent("agent-inbox", name="inbox", state="WAITING", is_busy=True),
-                ]
-            },
-        ),
+    serve_chat_app(
+        caretaker_workspace,
+        http_server,
+        [
+            chat_app_agent("agent-trip", name="trip", state="RUNNING", is_busy=True),
+            # Waiting on its own worker: busy, but between turns, so its lease is not waited out.
+            chat_app_agent("agent-inbox", name="inbox", state="WAITING", is_busy=True),
+        ],
     )
 
-    assert _run_cli("in-turn", "trip").output.strip() == IN_TURN
-    assert _run_cli("in-turn", "inbox").output.strip() == NOT_IN_TURN
-    assert _run_cli("in-turn", "gone").output.strip() == NOT_IN_TURN
+    assert _run_cli("in-turn", "trip").output.strip() == TurnStanding.IN_TURN
+    assert _run_cli("in-turn", "inbox").output.strip() == TurnStanding.NOT_IN_TURN
+    assert _run_cli("in-turn", "gone").output.strip() == TurnStanding.NOT_IN_TURN
 
 
 def test_a_night_whose_update_ran_past_quiet_hours_still_hands_out_its_passes(caretaker_workspace: Path) -> None:

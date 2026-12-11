@@ -7,19 +7,23 @@ marker names a live task of its chat, which is what the chat app reads too; one 
 busy, since nothing says it is not.
 """
 
-import json
 import subprocess
 from collections.abc import Mapping
+from collections.abc import Sequence
 from collections.abc import Set
+from enum import auto
 from pathlib import Path
 from typing import Final
 
 from loguru import logger
+from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import ValidationError
 
 from chat_background_tasks.markers import live_tasks_by_chat
 from chat_background_tasks.markers import marker_root
 from chat_background_tasks.markers import safe_name
+from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
@@ -29,12 +33,12 @@ from oom_priority.owners import resolve_chat_app_url
 
 # The lifecycle states of an agent with a turn in flight, as the chat app reads them: mngr cannot tell the turns of
 # an agent of a type it has no config for from its running.
-IN_A_TURN_STATES: Final[frozenset[str]] = frozenset({"RUNNING", "RUNNING_UNKNOWN_AGENT_TYPE"})
+_IN_A_TURN_STATES: Final[frozenset[str]] = frozenset({"RUNNING", "RUNNING_UNKNOWN_AGENT_TYPE"})
 # The lifecycle state of an agent between turns that waits on its own background work.
 _WAITING_ON_BACKGROUND_STATE: Final[str] = "RUNNING_BACKGROUND"
 # The lifecycle state of an agent mngr could not observe, which says nothing either way.
-UNOBSERVED_STATE: Final[str] = "UNKNOWN"
-_BUSY_STATES: Final[frozenset[str]] = IN_A_TURN_STATES | {_WAITING_ON_BACKGROUND_STATE, UNOBSERVED_STATE}
+_UNOBSERVED_STATE: Final[str] = "UNKNOWN"
+_BUSY_STATES: Final[frozenset[str]] = _IN_A_TURN_STATES | {_WAITING_ON_BACKGROUND_STATE, _UNOBSERVED_STATE}
 _MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
     "uv",
     "run",
@@ -51,6 +55,16 @@ _MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
 _MNGR_LIST_TIMEOUT_SECONDS: Final[float] = 60.0
 
 
+class TurnStanding(UpperCaseStrEnum):
+    """Whether an agent has a turn in flight, as ``caretaker in-turn`` prints it."""
+
+    IN_TURN = auto()
+    # Between turns, a chat only waiting on its own worker included.
+    NOT_IN_TURN = auto()
+    # Nobody could list the agents, or its state could not be observed.
+    UNKNOWN = auto()
+
+
 class ListedAgent(FrozenModel):
     """One agent, as far as who is at work goes."""
 
@@ -60,6 +74,17 @@ class ListedAgent(FrozenModel):
     is_archived: bool = Field(description="Whether it carries a non-empty archived_at label")
 
 
+class _MngrAgentRecord(FrozenModel):
+    """One line of ``mngr list --format jsonl``, as far as who is at work goes."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(description="Its agent id, which names its chat when it carries no chat_id label")
+    name: NonEmptyStr = Field(description="Its mngr name")
+    state: str = Field(description="Its lifecycle state")
+    labels: dict[str, object] = Field(default_factory=dict, description="Its labels: chat_id, archived_at, ...")
+
+
 class AgentListing(FrozenModel):
     """Every agent, and why the chat app could not list them when it could not."""
 
@@ -67,6 +92,20 @@ class AgentListing(FrozenModel):
         description="Every agent; None when neither the chat app nor mngr could list them"
     )
     chat_app_problem: str | None = Field(description="Why the chat app could not list them; None when it did")
+
+
+@pure
+def turn_standing_of(name: str, agents: Sequence[ListedAgent] | None) -> TurnStanding:
+    """Whether the agent called ``name`` has a turn in flight among ``agents`` (None when they could not be
+    listed)."""
+    if agents is None:
+        return TurnStanding.UNKNOWN
+    states = {agent.state for agent in agents if agent.name == name}
+    if states & _IN_A_TURN_STATES:
+        return TurnStanding.IN_TURN
+    if _UNOBSERVED_STATE in states:
+        return TurnStanding.UNKNOWN
+    return TurnStanding.NOT_IN_TURN
 
 
 def read_agent_listing(repo_root: Path, environ: Mapping[str, str]) -> AgentListing:
@@ -107,11 +146,19 @@ def _read_from_mngr(repo_root: Path, environ: Mapping[str, str]) -> tuple[Listed
         return None
     chats_with_tasks = frozenset(live_tasks_by_chat(marker_root(environ, repo_root)))
     agents = parse_mngr_listing(completed.stdout, chats_with_tasks)
-    if not agents and completed.returncode != 0:
+    if completed.returncode == 0:
+        return agents
+    if not agents:
         logger.warning(
             "mngr could not list the agents either: it exited {}: {}", completed.returncode, completed.stderr
         )
         return None
+    logger.warning(
+        "mngr listed {} agents but exited {}, so some may be missing: {}",
+        len(agents),
+        completed.returncode,
+        completed.stderr,
+    )
     return agents
 
 
@@ -122,22 +169,16 @@ def parse_mngr_listing(stdout: str, chats_with_tasks: Set[str]) -> tuple[ListedA
     agents: list[ListedAgent] = []
     for line in stdout.splitlines():
         try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
+            record = _MngrAgentRecord.model_validate_json(line)
+        except ValidationError:
             continue
-        if not isinstance(record, dict):
-            continue
-        name, state, agent_id, labels = (record.get(key) for key in ("name", "state", "id", "labels"))
-        if not isinstance(name, str) or not name or not isinstance(state, str) or not isinstance(agent_id, str):
-            continue
-        labels = labels if isinstance(labels, dict) else {}
-        chat_id = labels.get("chat_id") or agent_id
+        chat_id = record.labels.get("chat_id") or record.id
         agents.append(
             ListedAgent(
-                name=NonEmptyStr(name),
-                state=state,
-                is_busy=state in _BUSY_STATES or safe_name(str(chat_id)) in chats_with_tasks,
-                is_archived=bool(labels.get("archived_at")),
+                name=record.name,
+                state=record.state,
+                is_busy=record.state in _BUSY_STATES or safe_name(str(chat_id)) in chats_with_tasks,
+                is_archived=bool(record.labels.get("archived_at")),
             )
         )
     return tuple(agents)
