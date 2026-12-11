@@ -94,8 +94,8 @@ worker in `worker/older-workspaces.md`.
 - **The prose asks of `create_worker.py` only what every supported launcher
   provides** (`python/update_self_skill/launcher_contract_test.py` pins that set to the oldest
   release the app updates from, over SKILL.md and every reference). Clearing
-  the previous pass's worker uses plain `mngr list` / `mngr destroy`, and
-  clearing its branch plain `git`, for this reason. A reply to a gate uses
+  the previous pass's worker uses `destroy --name`, which every supported
+  launcher has, and clearing its branch plain `git`, for this reason. A reply to a gate uses
   `reply`, which a launcher has from minds-v0.6.1 on, and `older-workspaces.md`
   has the send for one without it.
 - **The worker delivers its report by hand**: the worker guide's Step 6
