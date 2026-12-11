@@ -219,8 +219,13 @@ check resumes it. Otherwise:
 1. Its task file is `data/.tasks/harden/<worker_name>/task.md`, and its ticket
    is the one whose description names the worker.
 2. Read `.agents/shared/references/harden-contention/takeover.md` and take the
-   pass over as it says, from its step 3 when the ticket is already yours: read
-   what the worker last said, act on it, and arm the poll.
+   pass over as it says: read what the worker last said, act on it, and arm
+   the poll. Every run is a new agent under your chat's name, so the ticket
+   usually reads as yours already: then skip its `tk assign` and note, but
+   still label the worker as yours, since its `lead_agent` names an earlier
+   run's agent. The run that started you also stopped the earlier runs'
+   workers, so the worker is usually stopped: the takeover's reply, or
+   `continue`, brings it back.
 3. From there it is your pass: everything above holds.
 
 If the worker is gone (no agent has its name), there is nothing to resume:
