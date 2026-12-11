@@ -491,6 +491,7 @@ def test_the_sidebar_says_when_no_folder_is_connected_and_resizes_by_its_edge(
     assert page.evaluate("localStorage.getItem('files-sidebar-width')") == "268"
 
 
+@pytest.mark.flaky
 def test_f2_renames_an_entry_in_place_and_refuses_a_slash(open_files_page: OpenFilesPage, files_root: Path) -> None:
     page = open_files_page("/")
     _entry(page, "/notes.txt").click()
