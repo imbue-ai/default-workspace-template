@@ -58,7 +58,19 @@ function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
  *  out of sight is not drawn. */
 export function followFirstRunWelcome(chatId: string, isOnScreen: boolean): void {
   decideWelcome(chatId, isOnScreen);
-  reportAvatarHold(isAvatarHeldByWelcome(chatId));
+  reportAvatarHold(isAvatarHeldOnDraw(chatId, isOnScreen));
+}
+
+/** Whether the welcome holds the workspace's avatar out of sight as this draw finds it: while it plays, until the
+ *  shell takes its character (``isAvatarHeldByWelcome``), and on screen before that, from the first draw of a welcome
+ *  chat whose welcome may still play, so the avatar is never seen in its corner before the character flies into it.
+ *  A welcome that turns out not to play (someone has spoken) lets go as soon as the transcript says so. */
+function isAvatarHeldOnDraw(chatId: string, isOnScreen: boolean): boolean {
+  if (isAvatarHeldByWelcome(chatId)) return true;
+  if (!isOnScreen) return false;
+  const phase = welcomePhase(chatId);
+  // Not begun after ``decideWelcome``: a welcome chat whose transcript has yet to say whether anyone has spoken.
+  return phase === "held" || (phase === "none" && isWelcomeChat() && !prefersReducedMotion());
 }
 
 function decideWelcome(chatId: string, isOnScreen: boolean): void {

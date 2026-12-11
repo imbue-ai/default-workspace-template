@@ -349,13 +349,22 @@ describe("what the page tells the shell of the welcome", () => {
     overlay.attrs.onLeave(box);
   }
 
-  it("holds the avatar from the welcome's start, and lets go once it is over", () => {
+  it("holds the avatar on screen from the first draw, before the transcript or the provider page lets it play", () => {
+    mocks.hasSpoken = null;
+    mocks.isTranscriptLoaded = false;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(true);
+
+    mocks.hasSpoken = false;
+    mocks.isTranscriptLoaded = true;
     mocks.isProviderPageUp = true;
     followFirstRunWelcome(CHAT, true);
-    expect(lastHold()).toBe(false);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expect(lastHold()).toBe(true);
 
     mocks.isProviderPageUp = false;
     followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("playing");
     expect(lastHold()).toBe(true);
 
     vi.advanceTimersByTime(cueAt("end"));
@@ -363,8 +372,48 @@ describe("what the page tells the shell of the welcome", () => {
     expect(lastHold()).toBe(false);
   });
 
-  it("holds nothing in a chat that is not the welcome chat", () => {
+  it("holds nothing for a welcome still to play while the chat is off screen", () => {
+    mocks.hasSpoken = null;
+    followFirstRunWelcome(CHAT, false);
+    expect(lastHold()).toBe(false);
+
+    mocks.hasSpoken = false;
+    followFirstRunWelcome(CHAT, false);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expect(lastHold()).toBe(false);
+
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(true);
+  });
+
+  it("lets go as soon as the transcript says someone has spoken", () => {
+    mocks.hasSpoken = null;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(true);
+
+    mocks.hasSpoken = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(false);
+  });
+
+  it("holds nothing in a chat that is not the welcome chat, one that played, or under reduced motion", () => {
+    mocks.hasSpoken = null;
     mocks.isWelcomeChat = false;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(false);
+
+    mocks.isWelcomeChat = true;
+    mocks.motion.matches = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(lastHold()).toBe(false);
+  });
+
+  it("holds nothing on a page that finds the welcome played", () => {
+    followFirstRunWelcome(CHAT, true);
+    resetFirstRunWelcomeForTests();
+    mocks.reportAvatarHold.mockReset();
+
+    mocks.hasSpoken = null;
     followFirstRunWelcome(CHAT, true);
     expect(lastHold()).toBe(false);
   });
