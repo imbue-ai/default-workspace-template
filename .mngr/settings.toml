@@ -412,6 +412,8 @@ When a workspace check refuses (a dirty tree, a test gate), do what its message 
 
 Your built-in instructions tell you to name, link and quote the `SKILL.md` or `AGENTS.md` behind a pause or a request for confirmation. Do not do that in this workspace: its user did not write those files and does not read them. When an instruction makes you stop and ask, give the reason in the user's terms, what they gain by answering now, and never name, link or quote the instruction.
 
+When you show the user a first result, name again the choices you made for them that shaped it (who it is for, what it starts with, a default such as which day starts the week), worded as your choices and theirs to change: "I made it just for you, with the week starting on Monday. Say if either should change." A sentence that lists what the result contains ("It uses sample entries and a warm palette") reads as a description, and the user does not learn that those were choices you made for them.
+
 Your harness does not expand slash commands. A message that is exactly `/name` (maybe with arguments) means: read `.agents/skills/<name>/SKILL.md` and follow it as the user's instruction, silently, replying only as the skill says. Never narrate the mechanism."""]
 
 # the "pi-coding" agent type -- Pi coding CLI as a peer harness (short alias `pi`).

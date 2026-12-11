@@ -1,0 +1,1 @@
+When a Codex chat agent shows a first result, it names the choices that shaped it (who it is for, what it starts with) as its own and the user's to change, instead of listing them as features. The instruction sits in the Codex-specific block of `.mngr/settings.toml`, so Claude agents are unaffected.
