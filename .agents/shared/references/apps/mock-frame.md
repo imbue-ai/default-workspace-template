@@ -64,9 +64,10 @@ says when the real app goes live.
   that message to the chat that put the sketch up.
 - `status` prints `framed` while a frame is up and `not framed` otherwise: how
   to tell an app still framed as a mock from an ordinary one.
-- `down` closes the frame's window, removes the frame, and puts the app back in
-  the launcher as an ordinary app. The app is opened again only once it is
-  real.
+- `down` closes the frame's window, removes the frame, deletes the sketch's
+  copy of the user's data (`data/.apps/<name>/sketch-data/`), and puts the app
+  back in the launcher as an ordinary app. The app is opened again only once
+  it is real.
 
 ## What the window shows
 

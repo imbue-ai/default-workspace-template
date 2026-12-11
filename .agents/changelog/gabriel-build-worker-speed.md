@@ -2,7 +2,7 @@ A new app's real version now takes its sketch's place sooner, and the chat does 
 
 - The sketch's page is the real page. `build-app` has the chat draw the page in the app's own files (`assets/page.html`, `page.css`, `page.js`) against the routes the contract names, and a sketch-only script (`assets/sketch.js`) answers those routes from made-up data until the real ones exist. The page is no longer rewritten when the worker finishes.
 
-- A sketch's copy of the user's fetched sample is no longer committed. It goes under the app's data directory (`data/.apps/<name>/sketch-data/`), is served to the sketch only while the app is a sketch, and is deleted by `go-real`.
+- A sketch's copy of the user's fetched sample is no longer committed. It goes under the app's data directory (`data/.apps/<name>/sketch-data/`), is served to the sketch only while the app is a sketch, and is deleted once the sketch comes down, whether the app goes real or the idea is dropped.
 
 - The contract is exact. `the-contract.md` has the chat state each route's status and the shape of what it answers, and `build-worker.md` has the worker build it to the letter and report only what could not be built as written. A crystallize pass may revise an app's routes, with the page's calls, when the quick build left them oddly organised.
 

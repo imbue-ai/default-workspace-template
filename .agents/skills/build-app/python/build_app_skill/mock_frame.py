@@ -479,7 +479,8 @@ def remove_sketch_data(app_name: str, repo_root: Path) -> None:
 
 
 def down(app_name: str, repo_root: Path, *, frames: Frames) -> int:
-    """Close the mock window, remove the frame, and make the app an ordinary app again.
+    """Close the mock window, remove the frame and the sketch's copy of the user's data, and make the app an
+    ordinary app again.
 
     The frame comes down even when the app itself is gone (removed while still a mock);
     its registration is then left alone, since registering it would add it back. A

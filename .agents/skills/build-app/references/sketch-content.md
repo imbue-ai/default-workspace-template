@@ -32,7 +32,7 @@ load, with no restart.
 were handed holds their real records, and everything under the app's directory
 is committed. Copy it to `data/.apps/<name>/sketch-data/sample.json`: while the
 app is a sketch it is served at `/assets/sketch-data/sample.json`, and it is
-deleted when the app goes real. The sketch's script starts loading it and
+deleted once the sketch comes down. The sketch's script starts loading it and
 answers from it in each handler. It never waits for it at the top of the
 script: the page's script does not wait for that, so its first calls would
 reach the app before the sketch answers them.
