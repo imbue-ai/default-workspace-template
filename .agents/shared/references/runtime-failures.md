@@ -8,6 +8,7 @@ These failures come from the workspace itself, not from what you ran. Each secti
 - A tool that cannot run under gVisor
 - A write to `/tmp` that fails with ENOSPC
 - A `ModuleNotFoundError` from a command this repo defines
+- `Failed to spawn` from `uv run --no-sync` in a user-built package
 - A `test_no_type_errors` failure that looks spurious
 - A commit that fails the first time
 
@@ -41,6 +42,10 @@ A third-party module missing from a command this repo defines (like `mngr`) is f
 - A bare `mngr` on PATH is the uv-managed tool `system/scripts/build_workspace.sh` installs at build time: run `python3 system/scripts/install_mngr.py`, the same program the build runs. It reinstalls the tool with the plugins `system/config/mngr_plugins.toml` assigns it, into the pinned tool directory the build installs into and puts first on `PATH`. If `mngr` on your PATH then still comes from somewhere else (a workspace created before that pin has a second copy under `/home/user/.local`), run `python3 system/scripts/workspace_bare_scripts/tool_env.py drop-shadowing-mngr`, which is what the build runs next and what leaves the refreshed install the one a login shell reaches.
 
 Do not hand-roll the `uv tool install`: installing under the wrong `$HOME`, or with no plugins, leaves an mngr that cannot parse `[agent_types.*]`, which is what `install_mngr.py` exists to prevent. `uv tool list` shows what is installed. Then run the command again.
+
+## `Failed to spawn` from `uv run --no-sync` in a user-built package
+
+A user-built app, service or lib has a venv of its own, and a worker's checkout starts with that venv linked but empty, so nothing is installed for `uv run --no-sync` to start (`error: Failed to spawn: pytest`). Fill it once from the package's own lock, `uv sync --locked` in its directory, then run the command again (`.agents/shared/references/running-python.md`, "User packages are standalone projects").
 
 ## A `test_no_type_errors` failure that looks spurious
 

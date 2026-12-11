@@ -408,7 +408,7 @@ def test_task_block_writes_a_file_the_worker_parses_at_the_path_launch_names(
     frontmatter = parse_task_frontmatter.parse(named_path)
 
     report_path = Path(frontmatter["finish_report_path"])
-    # The runtime dir is what launch rsyncs into the worker, and the worker
+    # The runtime dir is what launch copies into the worker, and the worker
     # pushes its report to dirname(finish_report_path) on the lead: both only
     # line up when the report path lives inside the runtime dir.
     assert report_path.is_relative_to(runtime_dir), (
@@ -422,12 +422,12 @@ def test_task_block_writes_a_file_the_worker_parses_at_the_path_launch_names(
 
 
 @pytest.mark.parametrize("dispatcher", _DISPATCHERS, ids=[d.name for d in _DISPATCHERS])
-def test_launch_on_the_real_task_file_syncs_runtime_dir_and_addresses_the_worker(
+def test_launch_on_the_real_task_file_copies_runtime_dir_and_addresses_the_worker(
     dispatcher: _Dispatcher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Running the launch the prose specifies, on the task file the prose
     writes: the lead's poll target is the worker's report path, the runtime
-    dir holding it is what gets synced, the task file is what gets messaged,
+    dir holding it is what gets copied in, the task file is what gets messaged,
     and the launcher stamps (and labels) the lead's address and stamps the task
     file's own path, so the worker's parse sees both."""
     monkeypatch.chdir(tmp_path)
@@ -444,15 +444,13 @@ def test_launch_on_the_real_task_file_syncs_runtime_dir_and_addresses_the_worker
     runtime_dir = create_worker._normalize_dir(
         dispatcher.launch_option("--runtime-dir")
     )
-    # The local side is rooted at the repo (tmp_path here), the agent side is
+    create_argv = next(argv for argv in argvs if argv[:2] == ["mngr", "create"])
+    assert create_argv[2] == worker_name
+    # The source is rooted at the repo (tmp_path here), the destination is
     # repo-relative, so the two agree wherever the lead runs the launch from.
-    assert [
-        "mngr",
-        "rsync",
-        f"{tmp_path}/{runtime_dir}",
-        f"{worker_name}:{runtime_dir}",
-        "--uncommitted-changes=clobber",
-    ] in argvs
+    assert create_argv[create_argv.index("--extra-provision-command") + 1] == (
+        f"mkdir -p {runtime_dir} && cp -a {tmp_path}/{runtime_dir}. {runtime_dir}"
+    )
     # What was messaged is the task file as it stood before launch recorded the send.
     sent_stamp = f"{create_worker._TASK_SENT_TO_FIELD}: {_WORKER_ID}\n"
     assert sent_stamp in task_file.read_text()
@@ -472,14 +470,13 @@ def test_launch_on_the_real_task_file_syncs_runtime_dir_and_addresses_the_worker
     # own path (repo-relative -- tmp_path stands in for the lead's checkout root).
     assert frontmatter["lead_agent"] == _LEAD_ID
     assert frontmatter["task_file"] == dispatcher.launch_option("--task-file")
-    create_argv = next(argv for argv in argvs if argv[:2] == ["mngr", "create"])
     labels = dict(
         create_argv[i + 1].split("=", 1)
         for i in range(len(create_argv) - 1)
         if create_argv[i] == "--label"
     )
     assert labels["lead_agent"] == _LEAD_ID
-    # The runtime dir the prose synced is the one the worker's record names,
+    # The runtime dir the launch copied in is the one the worker's record names,
     # repo-relative, so a later destroy can pull it out of the lead's tree.
     assert labels["runtime_dir"] == runtime_dir.rstrip("/")
 

@@ -207,11 +207,8 @@ dependencies = [
 {name} = "{package}.runner:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/{package}"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [

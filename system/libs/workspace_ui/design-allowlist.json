@@ -82,6 +82,26 @@
       "reason": "The tray's hop is a one-off flourish, which keeps its own timing (spec: Motion)."
     },
     {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "oklch(0.7 0.16 ",
+      "reason": "The tour's ring is a rainbow by design: every hue at one lightness and chroma, which the system's families cannot give (it has no purple, pink, blue or orange, and the accent turns with the workspace colour)."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "border-radius: calc(var(--tour-ring-inner-radius, var(--desk-window-radius)) + var(--tour-ring-band))",
+      "reason": "The tour's ring is a band just outside a window or a chat control: its outer corner is the inner one (the window's radius, or a control's small one) plus the band's width, so that its inner corner meets what it rings."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #5865f2;",
+      "reason": "The tour card's link to Discord wears Discord's own colour, as Discord's own buttons do."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #4752c4;",
+      "reason": "Discord's own colour for its buttons on hover, on the tour card's link to Discord."
+    },
+    {
       "path": "system/apps/system_interface/frontend/src/views/tray/BubbleLayer.ts",
       "match": "zIndex: String(index + 1)",
       "reason": "Bubbles stack by their order, a local number computed at runtime."
