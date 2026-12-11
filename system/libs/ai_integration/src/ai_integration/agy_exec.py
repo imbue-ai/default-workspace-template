@@ -62,7 +62,8 @@ _AGY_DATA_RELATIVE_PATH: Final = Path(".gemini", "antigravity-cli")
 _CONVERSATIONS_DIRNAME: Final = "conversations"
 _PRESENCE_DIRNAME: Final = "presence"
 _BRAIN_DIRNAME: Final = "brain"
-_STORE_FILE_SUFFIXES: Final = (".db", ".db-wal", ".db-shm")
+_STORE_SUFFIX: Final = ".db"
+_JOURNAL_SUFFIXES: Final = ("-wal", "-shm")
 
 
 class AgyRunOutcome(BaseModel):
@@ -258,11 +259,12 @@ def remove_agy_conversation(account_dir: Path, conversation_id: str | None) -> N
             conversation_id,
         )
         return
+    store = data_dir / _CONVERSATIONS_DIRNAME / f"{conversation_id}{_STORE_SUFFIX}"
+    if not store.exists():
+        logger.warning("agy's conversation store %s was not there to delete", store)
     files = [
-        *(
-            data_dir / _CONVERSATIONS_DIRNAME / f"{conversation_id}{suffix}"
-            for suffix in _STORE_FILE_SUFFIXES
-        ),
+        store,
+        *(store.with_name(f"{store.name}{suffix}") for suffix in _JOURNAL_SUFFIXES),
         data_dir / _PRESENCE_DIRNAME / f"{conversation_id}.lock",
     ]
     for path in files:

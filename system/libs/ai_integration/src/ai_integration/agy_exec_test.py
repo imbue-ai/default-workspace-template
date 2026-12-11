@@ -299,6 +299,30 @@ def test_remove_deletes_nothing_without_a_conversation_id(
     assert logged in caplog.text
 
 
+def test_remove_logs_a_conversation_whose_store_is_not_there(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store, *rest = _write_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
+    store.unlink()
+
+    with caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"):
+        remove_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
+
+    assert [path for path in rest if path.exists()] == []
+    assert f"agy's conversation store {store} was not there to delete" in caplog.text
+
+
+def test_remove_logs_nothing_when_it_deletes_the_whole_conversation(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
+
+    with caplog.at_level(logging.WARNING, logger="ai_integration.agy_exec"):
+        remove_agy_conversation(tmp_path, _CALL_CONVERSATION_ID)
+
+    assert caplog.text == ""
+
+
 def test_remove_logs_a_file_it_cannot_delete_and_deletes_the_others(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
