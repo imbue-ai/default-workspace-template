@@ -341,8 +341,8 @@ model_reasoning_effort = "medium"
 # config_overrides is dumped verbatim into codex's own config.toml, so these are codex's
 # own keys, not mngr fields -- kept here on the agent-type block for one place to read.
 # - memories = false: disable codex's built-in memory system so it never writes to
-#   $CODEX_HOME/memories/ -- a per-agent, non-runtime-backed silo that would compete with the
-#   shared data/memories/. features.memories is the master switch; false wins regardless of
+#   $CODEX_HOME/memories/ -- a per-agent silo that would compete with the shared
+#   data/memories/. features.memories is the master switch; false wins regardless of
 #   any [memories] settings.
 # - code_mode_only / code_mode_host (plus the top-level flag below): pin the tool surface
 #   to code mode (`tools.<fn>({...})`, the schema our tool labels parse). The surface normally
