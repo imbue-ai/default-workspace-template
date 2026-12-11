@@ -985,7 +985,7 @@ tiles while nothing is connected, with Skip, and holds Next hidden in its place.
 connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
 whose hover says several providers can be used side by side and whose press opens the provider
 chooser on its lanes under the title "Add another AI", drawn as the page's tiles so every lane fits
-the dialog without a scroll; Skip goes, and Next comes in a beat after the
+the dialog without a scroll on a laptop's window; Skip goes, and Next comes in a beat after the
 first row (with it, under reduced motion). The first account connected there is pinned as the
 workspace's default (see "Provider accounts"), and with two or more connected the page tags the
 default's row "Default" and gives every other row Make default, which pins that account instead.

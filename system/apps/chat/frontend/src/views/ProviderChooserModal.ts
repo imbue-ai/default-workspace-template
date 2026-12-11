@@ -573,7 +573,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     if (isAddingAnother) {
       return [
         m("p", { class: css.LEAD }, MULTIPLE_SUBSCRIPTIONS_LINE),
-        // Tiles, not rows, so every lane fits the dialog without a scroll.
+        // Tiles, not rows, so on a laptop's window every lane fits the dialog without a scroll.
         m(
           "div",
           { class: css.LANE_TILE_GRID },
