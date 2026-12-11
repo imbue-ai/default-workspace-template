@@ -1,1 +1,1 @@
-The `system/libs/README.md` index says `app_error_scan` also lists the routines that succeed while their logs report failures.
+The `system/libs/README.md` index says `app_error_scan` also lists the routines that succeed while their logs report failures. The routines spec says the Caretaker's check also reads the command routines that keep succeeding while their logs report failures.
