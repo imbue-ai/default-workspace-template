@@ -1226,13 +1226,15 @@ def test_the_first_run_welcomes_character_goes_straight_back_and_is_gone_before_
         assert all(recorded["layer"] == 0 for recorded in with_character), (
             "the suggestions came in under the character"
         )
-        assert any(recorded["layer"] > 0 for recorded in frames), "the suggestions came in once the character had gone"
+        assert any(recorded["layer"] > 0 for recorded in frames), (
+            "the suggestions never came in after the character had gone"
+        )
         assert all(later["first"] <= earlier["first"] + 0.5 for earlier, later in itertools.pairwise(frames)), (
             "the transcript came back down after making room for the suggestions"
         )
         # Against the first message, so that the character's own path is measured whatever the transcript does.
         heights = [recorded["character"] - recorded["first"] for recorded in with_character]
-        assert heights[0] - heights[-1] > 100, "the recording starts with the character beside the last message"
+        assert heights[0] - heights[-1] > 100, "the recording did not start with the character beside the last message"
         assert min(heights) >= heights[-1] - 0.5, "the character rose past the face it went back to"
         _assert_the_welcome_is_drawn_whole(_chat(page, main_chat_id))
 
