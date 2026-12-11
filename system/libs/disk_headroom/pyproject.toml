@@ -13,7 +13,7 @@ disk-headroom = "disk_headroom.cli:main"
 disk-ballast = "disk_headroom.ballast:main"
 
 [build-system]
-requires = ["uv_build>=0.13.4,<0.14"]
+requires = ["uv_build>=0.10,<1"]
 build-backend = "uv_build"
 
 [dependency-groups]

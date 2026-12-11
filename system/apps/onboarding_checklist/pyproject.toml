@@ -33,7 +33,7 @@ dev = [
 onboarding-checklist = "onboarding_checklist.server:main"
 
 [build-system]
-requires = ["uv_build>=0.13.4,<0.14"]
+requires = ["uv_build>=0.10,<1"]
 build-backend = "uv_build"
 
 [tool.ruff]

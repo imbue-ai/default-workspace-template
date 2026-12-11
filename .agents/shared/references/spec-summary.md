@@ -166,7 +166,7 @@ the one workspace lock and its package installs into the root venv:
   dependencies = ["rich>=13"]
 
   [build-system]
-  requires = ["uv_build>=0.13.4,<0.14"]
+  requires = ["uv_build>=0.10,<1"]
   build-backend = "uv_build"
 
   [tool.uv.build-backend]

@@ -24,7 +24,7 @@ dev = [
 workspace-layout = "workspace_layout.cli:main"
 
 [build-system]
-requires = ["uv_build>=0.13.4,<0.14"]
+requires = ["uv_build>=0.10,<1"]
 build-backend = "uv_build"
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.

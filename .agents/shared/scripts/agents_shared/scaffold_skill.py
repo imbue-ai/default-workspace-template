@@ -63,7 +63,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [build-system]
-requires = ["uv_build>=0.13.4,<0.14"]
+requires = ["uv_build>=0.10,<1"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
