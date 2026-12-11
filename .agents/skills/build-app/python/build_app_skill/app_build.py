@@ -73,7 +73,8 @@ Exit codes:
     2  Refused before anything changed: a missing contract or staged-scripts directory, a
        name no app can take, a build already launched or started, a page with
        changes not committed or a control still marked as not built, a worker that has not
-       finished (``go-real``).
+       finished (``go-real``). ``wait`` also exits 2 when its worker is ready and no
+       contract came within ten minutes of it.
     Any other code is that of the command that failed (the scaffold, git, the worker
     launcher, the app's restart), whose own output says why.
 """
