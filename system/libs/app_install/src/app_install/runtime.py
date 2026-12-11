@@ -215,7 +215,7 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
         except SupervisorError as e:
             return str(e)
         if update.not_removed:
-            return f"could not stop {', '.join(update.not_removed)}, so they were left running"
+            return f"could not stop the programs of {', '.join(update.not_removed)}, so they were left running"
         return None
 
     def wait_for_port(self, port: int) -> bool:

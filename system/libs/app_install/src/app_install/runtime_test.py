@@ -343,7 +343,7 @@ def test_a_reload_applies_supervisords_reread_and_reports_a_gone_program_it_coul
         failure = WorkspaceRuntime(repo_root=tmp_path).reload_programs()
 
     assert calls == [("stop", "digest"), ("add", "notes")]
-    assert failure == "could not stop digest, so they were left running"
+    assert failure == "could not stop the programs of digest, so they were left running"
 
 
 def test_a_restart_waits_for_each_program_to_start_and_goes_on_past_one_that_did_not(
