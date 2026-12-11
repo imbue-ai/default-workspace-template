@@ -885,10 +885,8 @@
 /* The layer the open pills float in over the transcript's end (views/SuggestionLayer.ts). It takes no pointer
    events, so a click or a selection beside and between the pills reaches the transcript underneath; each pill
    takes its own. A list taller than the layer scrolls inside it with no scrollbar of its own, which would need
-   the pointer the layer gives up. It clips the pills' rise, which starts them a little low: let out, that would
-   lengthen the transcript's scroll for the rise, and a transcript kept at its end would go up and back down. */
+   the pointer the layer gives up. */
 .suggestion-layer {
-  overflow: clip;
   pointer-events: none;
   user-select: none;
 }
