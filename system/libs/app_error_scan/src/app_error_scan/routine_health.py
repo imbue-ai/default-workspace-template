@@ -122,9 +122,7 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
     for row in listing.routines:
         state = service.states.read(row.routine_id)
         if row.health in ATTENTION_HEALTHS:
-            success_failures = _latest_success_failures(
-                service, row.routine_id, state
-            )
+            success_failures = _latest_success_failures(service, row.routine_id, state)
             recent_runs = _tally_recent_runs(service, row.routine_id)
         else:
             repeated = _repeated_success_failures(service, row, state)
