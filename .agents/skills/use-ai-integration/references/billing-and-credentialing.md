@@ -117,8 +117,13 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
 - **OpenAI.** The account folder is a `CODEX_HOME`, and its `auth.json` says
   which kind it is. A pasted key (`{"auth_mode": "apikey", "OPENAI_API_KEY":
   "sk-..."}`) is called through litellm by `complete()` and through `codex exec`
-  by `run_task()`. A ChatGPT sign-in is only ever used by `codex exec`, with
-  `CODEX_HOME` set to the account folder; the library never reads its tokens.
+  by `run_task()`, both at the endpoint the folder's `config.toml` names as
+  `openai_base_url` (codex's own key for it, for a proxy), else at OpenAI;
+  `codex exec` runs with that config ignored, so it is given the endpoint as
+  `-c openai_base_url=...`. A `config.toml` that cannot be read, or names
+  something that is not an http(s) URL, makes the account unusable. A ChatGPT
+  sign-in is only ever used by `codex exec`, with `CODEX_HOME` set to the
+  account folder; the library never reads its tokens or its endpoint.
 - **Google.** The account folder's sign-in is
   `.gemini/antigravity-cli/antigravity-oauth-token`, and an account without it
   is signed out. `agy` runs with `HOME` set to a temporary folder holding only
