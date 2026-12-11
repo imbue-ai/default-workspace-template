@@ -2044,6 +2044,28 @@ describe("embedder messages", () => {
     expect(notices()).toEqual([SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE]);
   });
 
+  it("keeps where the chrome last said each of its controls is, redrawing only when that changes", () => {
+    let redraws = 0;
+    const store = makeStore(() => void (redraws += 1));
+    const before = redraws;
+    const box = { left: 1180, top: -36, width: 72, height: 28 };
+
+    expect(store.getChromeAnchorBox("share")).toBeUndefined();
+    store.noteChromeAnchorBox("share", box);
+    expect(store.getChromeAnchorBox("share")).toEqual(box);
+    expect(redraws).toBe(before + 1);
+    // The same box again, as the tour's every follow tick brings it, draws nothing new; a moved one does.
+    store.noteChromeAnchorBox("share", { ...box });
+    expect(redraws).toBe(before + 1);
+    store.noteChromeAnchorBox("share", { ...box, left: 1100 });
+    expect(redraws).toBe(before + 2);
+    // A control the chrome does not show is kept as none, apart from one it has not said anything of.
+    store.noteChromeAnchorBox("help", null);
+    expect(store.getChromeAnchorBox("help")).toBeNull();
+    expect(store.getChromeAnchorBox("settings")).toBeUndefined();
+    expect(redraws).toBe(before + 3);
+  });
+
   it("relays no chrome message of a type no app registered for", async () => {
     const store = await startedStore();
     socket.deliver().onAppsUpdated([appRecord("docs"), HANDLING_APP]);

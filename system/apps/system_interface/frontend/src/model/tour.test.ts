@@ -22,7 +22,7 @@ import {
 } from "./tour";
 import type { TourRecord } from "./tour";
 import type { TourAction, TourCard } from "./tourCards";
-import { TOUR_CARDS } from "./tourCards";
+import { TOUR_CARDS, isPageTarget } from "./tourCards";
 import { makeAgentWorkingSignal } from "./agentWorking";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
 
@@ -59,12 +59,21 @@ describe("the tour's state machine", () => {
     expect(dismissPause(IDLE_TOUR)).toEqual(IDLE_TOUR);
   });
 
-  it("ships twelve cards, each with words, ending on a Done card at the launcher", () => {
-    expect(TOUR_CARDS).toHaveLength(12);
-    expect(new Set(TOUR_CARDS.map((card) => card.id)).size).toBe(TOUR_CARDS.length);
+  it("ships ten cards, each with words, ending on a Done card at the launcher", () => {
+    expect(TOUR_CARDS.map((card) => card.id)).toEqual([
+      "agent",
+      "workspace",
+      "providers",
+      "connect",
+      "security",
+      "share",
+      "devices",
+      "feedback",
+      "durable",
+      "done",
+    ]);
     for (const card of TOUR_CARDS) expect(card.text.length).toBeGreaterThan(0);
     const last = TOUR_CARDS[TOUR_CARDS.length - 1];
-    expect(last.id).toBe("done");
     expect(last.target).toBe("launcher");
     expect(last.buttonLabel).toBe("Done");
     expect(last.text.split("\n\n")).toEqual([
@@ -72,11 +81,21 @@ describe("the tour's state machine", () => {
       "You can take it again anytime from the launcher.",
       "Click on any of the entries in the onboarding checklist to learn more!",
     ]);
-    expect(TOUR_CARDS.filter((card) => card.image !== null).map((card) => card.id)).toEqual([
-      "connect",
-      "devices",
-      "providers",
+    // The cards about controls in the agent's chat point at those controls: the model picker under the composer, and
+    // the composer's "+".
+    expect(
+      TOUR_CARDS.filter((card) => card.target !== null && isPageTarget(card.target)).map((card) => [
+        card.id,
+        card.target,
+      ]),
+    ).toEqual([
+      ["providers", "model-picker"],
+      ["connect", "composer-plus"],
     ]);
+    expect(TOUR_CARDS.filter((card) => card.image !== null).map((card) => card.id)).toEqual(["connect", "devices"]);
+    for (const card of TOUR_CARDS) {
+      if (card.image !== null) expect(card.image.aspect, card.id).toBeGreaterThan(0);
+    }
     expect(TOUR_CARDS.find((card) => card.id === "connect")?.bullets).toHaveLength(2);
   });
 
@@ -413,6 +432,40 @@ describe("TourController", () => {
     await settle();
     // The launcher's start clears the card that waited to resume, and reaching the last card finishes it.
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
+  });
+
+  it("has the avatar's window put on screen as each card about it shows, and not while one stays up", async () => {
+    const aboutTheWindow: readonly TourCard[] = [
+      CARDS[0],
+      { ...CARDS[0], id: "models", target: "model-picker" },
+      { ...CARDS[0], id: "connect", target: "composer-plus" },
+      CARDS[2],
+    ];
+    const { tour, actions } = controller(new FakeTourApi({ isSeen: true }), { cards: aboutTheWindow });
+    await tour.load();
+    tour.start();
+    expect(actions).toEqual([]);
+    tour.next();
+    expect(actions).toEqual(["show-avatar-window"]);
+    tour.next();
+    expect(actions).toEqual(["show-avatar-window", "show-avatar-window"]);
+    // The agent's reply marks the card on screen interrupted: the same card stays up, and asks for nothing.
+    tour.noteAgentWorking(true);
+    tour.noteAgentWorking(false);
+    expect(tour.getState()).toEqual({ phase: "card", index: 2, isInterrupted: true });
+    expect(actions).toHaveLength(2);
+    tour.back();
+    expect(tour.shownCard()?.id).toBe("models");
+    expect(actions).toHaveLength(3);
+    // Exit asks for the checklist once its write has settled, and for no window of the avatar's.
+    tour.exit();
+    await settle();
+    expect(actions).toEqual([
+      "show-avatar-window",
+      "show-avatar-window",
+      "show-avatar-window",
+      "show-onboarding-checklist",
+    ]);
   });
 });
 
