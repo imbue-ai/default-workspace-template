@@ -8641,11 +8641,10 @@ def _write_programs_a_restart_leaves_stopped(repo_root: Path) -> None:
     _write_program(repo_root, "screen-xorg", autostart=False)
     _write_program(repo_root, "nightly", autostart=True)
     _write_program(repo_root, "idle", autostart=False)
-    screen = repo_root / update_layout.APPS_DIR / "screen"
-    screen.mkdir(parents=True, exist_ok=True)
-    (screen / update_layout.MANIFEST_FILENAME).write_text(
-        'name = "screen"\nprograms = ["screen-xorg"]\n'
-    )
+    # The Screen's real manifest, so the test reads its stack where the manifest declares it.
+    screen_manifest = Path(update_layout.APPS_DIR) / "screen" / update_layout.MANIFEST_FILENAME
+    (repo_root / screen_manifest).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(_WORKSPACE_ROOT / screen_manifest, repo_root / screen_manifest)
 
 
 def test_an_apply_starts_again_a_program_the_restart_left_stopped(

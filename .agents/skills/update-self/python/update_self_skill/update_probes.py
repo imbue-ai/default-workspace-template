@@ -160,11 +160,12 @@ def read_critical_programs(repo_root: Path) -> tuple[str, ...]:
 
 
 def read_on_demand_programs(repo_root: Path) -> frozenset[str]:
-    """The supervisord programs an app's manifest lists under ``programs``: ones its
-    own service starts and stops on demand (the Screen's stack), never at boot."""
+    """The supervisord programs an app's manifest owns under ``[wiring]``: ones the app's
+    own service starts and stops (the Screen's stack), never supervisord at boot."""
     programs: set[str] = set()
     for manifest in _read_app_manifests(repo_root):
-        listed = manifest.get("programs")
+        wiring = manifest.get("wiring")
+        listed = wiring.get("programs") if isinstance(wiring, dict) else None
         if isinstance(listed, list):
             programs.update(name for name in listed if isinstance(name, str))
     return frozenset(programs)
