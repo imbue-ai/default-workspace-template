@@ -29,7 +29,7 @@ from app_error_scan.errors import SurveyPartError
 # error pattern must stay valid for ``grep -E`` and the soft one for ``grep -iE``.
 ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"Traceback|Exception|ERROR|Error|CRITICAL|FATAL|Fatal"
-    r"|\b(error|fatal|critical):|^[ \t]*\[?(error|fatal|critical)\b|\[(error|fatal|critical)\]"
+    r"|\b(error|fatal|critical):|^\s*\[?(error|fatal|critical)\b|\[(error|fatal|critical)\]"
     r'|level"?[=:] ?"?(error|fatal|critical)\b'
 )
 SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
