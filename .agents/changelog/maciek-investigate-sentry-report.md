@@ -1,1 +1,1 @@
-Published templates include the empty version history their own release expects, so their built-in skills pass validation and adopters can keep their own history. The publishing workspace's entries stay private.
+Published templates include the empty version history their own release expects, so their built-in skills pass validation. When an older template first adds that file, the update keeps the adopting workspace's existing history. The publishing workspace's entries stay private.

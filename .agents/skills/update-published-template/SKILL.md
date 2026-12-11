@@ -247,21 +247,16 @@ re-apply.
   their repo, so state it at §2e's scope gate rather than doing it silently.
 
 **2d. Compute the forward delta -- source side only.** Diff the recorded v(n)
-source sha against the current workspace HEAD. Detect renames across the full tree
-before narrowing to the recipe so both names of a move across its boundary are visible:
+source sha against the current workspace HEAD, from the repository root. Pass the
+recipe's include paths (including data includes) and omit the workspace ledger:
 
 ```bash
-git diff --name-status --find-renames --find-copies-harder <v(n)-source-sha>..HEAD
+git diff --name-status --no-renames <v(n)-source-sha>..HEAD -- <include path> [<include path> ...] ':(exclude)docs/VERSION_HISTORY.md'
 ```
 
-Discard `docs/VERSION_HISTORY.md` and both sides of any rename or copy involving
-it, including for newly proposed paths. If Git reports a ledger move as a
-deletion and an addition, identify and discard the moved ledger too.
-
-For the remaining paths, split each rename into a deletion at its source and
-an addition at its destination. A copy adds only its destination. Filter each
-resulting path against the recipe independently, so a move out of an included
-directory offers only the deletion and a move into it offers only the addition.
+Drop any paths the recipe excludes. A move into scope appears as an addition,
+and a move out as a deletion. Review new paths at §2e and leave out private
+workspace history, including a copy of the ledger under another name.
 
 This is the **forward** delta -- only what changed in the source workspace since
 v(n). NEVER diff the workspace against the published repo: the published tree has
@@ -374,8 +369,7 @@ the bundle is pushed to the worker. The task body directs the worker to:
    current-source versions from the worktree, exactly as `build_template.sh`
    stages includes first): `rsync -aR` every ADDED/MODIFIED approved path (from
    the current-HEAD checkout) into a stage dir. Enumerate individual files even
-   when the user approved a whole directory. Use the individual additions and
-   deletions approved after §2d's filtering. Record the DELETED approved paths
+   when the user approved a whole directory. Record the DELETED approved paths
    as a list.
 4. **Reset the worktree to the PUBLISHED TIP -- never `BASE_REF`.** Confirm you
    are in the throwaway worktree before you run it. `clean -fdxq` deletes
@@ -410,9 +404,6 @@ the bundle is pushed to the worker. The task body directs the worker to:
    ```
    Any finding, scanner error, or missing scanner -> fix or report `stuck`; never
    commit around it. This stays the authoritative, hard-failing blocker.
-   Front matter is YAML: double-quote any value containing a `"`, a `: `, or a
-   leading `#`/`&`/`*`/`%`, escaping inner quotes -- matching what
-   `build_template.sh` emits, or validation fails.
 
 7. **Give the snapshot its empty starter ledger.** Run the publishing workspace's
    writer in the worker's throwaway worktree after the overlay and scan. It also
@@ -423,7 +414,7 @@ the bundle is pushed to the worker. The task body directs the worker to:
    git add -f -- docs/VERSION_HISTORY.md
    ```
 
-   **Update the manifest -- append only, never regenerate.** Bump the version
+8. **Update the manifest -- append only, never regenerate.** Bump the version
    to `v(n+1)` in BOTH `template.md`'s front matter and `template.toml`'s
    `[template].version`; add any newly-approved include path or
    `modification_rule` to the TOML's `[recipe]`; update `[environment]` only if
@@ -433,7 +424,10 @@ the bundle is pushed to the worker. The task body directs the worker to:
    date). Newest last; NEVER rewrite an earlier Publication-history entry, and
    NEVER write into "Adaptation history" (that is the adopters' log). Leave the
    thumbnail as published unless the lead's task says the user wants it changed.
-8. **Boot smoke-check** the result -- validate `system/supervisord.conf` via the
+   Front matter is YAML: double-quote any value containing a `"`, a `: `, or a
+   leading `#`/`&`/`*`/`%`, escaping inner quotes -- matching what
+   `build_template.sh` emits, or validation fails.
+9. **Boot smoke-check** the result -- validate `system/supervisord.conf` via the
    supervisor lib (`ServerOptions().realize()` / `process_config()`), NEVER
    `supervisord -t` (which launches the daemon), the same method
    `build_template.sh` step 9 uses. Like step 9, a clean parse is not enough:
@@ -447,22 +441,22 @@ the bundle is pushed to the worker. The task body directs the worker to:
    ```bash
    uv run --no-project --with 'pydantic>=2' python "$PT/validate_template.py" .
    ```
-9. **Mint ONE clean commit parented on the published tip:**
-   ```bash
-   git add -A
-   SNAPSHOT_COMMIT="$(git commit-tree "$(git write-tree)" -p "<PUBLISHED_TIP>" -m "template: <slug> v(n+1)
+10. **Mint ONE clean commit parented on the published tip:**
+    ```bash
+    git add -A
+    SNAPSHOT_COMMIT="$(git commit-tree "$(git write-tree)" -p "<PUBLISHED_TIP>" -m "template: <slug> v(n+1)
 
-   Update of the <slug> template on top of the published v(n) snapshot; app-delta re-cut, recipe re-applied.")"
-   git merge-base --is-ancestor "<PUBLISHED_TIP>" "$SNAPSHOT_COMMIT"   # must pass
-   test "$(git rev-list --count "$SNAPSHOT_COMMIT")" -gt 1              # must pass
-   git reset --soft "$SNAPSHOT_COMMIT"
-   ```
-   Parenting on the published tip -- which itself descends from `BASE_REF` -- means
-   the published `main` advances by EXACTLY ONE commit, `merge-base(template,
-   tip)` stays `BASE_REF` (composability preserved), and the mint is a single
-   atomic post-cleanup snapshot: no pre-scan / pre-generalization state ever
-   exists as its own commit.
-10. **Report `done`** with the worktree's absolute path and the branch
+    Update of the <slug> template on top of the published v(n) snapshot; app-delta re-cut, recipe re-applied.")"
+    git merge-base --is-ancestor "<PUBLISHED_TIP>" "$SNAPSHOT_COMMIT"   # must pass
+    test "$(git rev-list --count "$SNAPSHOT_COMMIT")" -gt 1              # must pass
+    git reset --soft "$SNAPSHOT_COMMIT"
+    ```
+    Parenting on the published tip -- which itself descends from `BASE_REF` -- means
+    the published `main` advances by EXACTLY ONE commit, `merge-base(template,
+    tip)` stays `BASE_REF` (composability preserved), and the mint is a single
+    atomic post-cleanup snapshot: no pre-scan / pre-generalization state ever
+    exists as its own commit.
+11. **Report `done`** with the worktree's absolute path and the branch
     `mngr/<slug>` -- the lead pushes from there. `git status` must be clean.
 
 Launch the worker and background-await its report exactly as `publish-template`'s
