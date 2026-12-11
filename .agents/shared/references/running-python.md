@@ -162,7 +162,9 @@ Start a process only when the call needs one of its own:
   checkout's current one where an import would load the copy the caller
   started with;
 - the process is the point: a wrapper that execs the command it is given, or
-  a server.
+  a server;
+- the code only prints the command, for an agent to run in a shell (a test
+  selection's lines): it starts nothing itself.
 
 A deadline is a reason only for work that can hang where no timeout reaches.
 Work made of network or subprocess calls that each carry a timeout of their own
@@ -192,6 +194,7 @@ command = ["python3", WITH_SECRETS, SECRETS_FILE, "--", "node", str(SCRIPT)]
 | `other-tree` | the code to run is another tree's |
 | `wrapper` | a wrapper that execs the command it is given |
 | `server` | a server |
+| `printed` | the command is only printed, for an agent to run |
 
 An import-path edit that has to stay takes `# import-path: <reason> -- <why>`
 the same way, with `no-venv` (the code runs with no venv to install what it

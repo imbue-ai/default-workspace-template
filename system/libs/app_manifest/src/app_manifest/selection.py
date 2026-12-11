@@ -1092,6 +1092,7 @@ def _frontend_commands(
     if not requests and not browser_reasons:
         return []
     reasons = _unique_reasons(requests) or browser_reasons
+    # own-process: printed -- a line the selection prints for the agent running the gate to run in its shell
     commands = [
         _command(SuiteKind.FRONTEND_BUILD, ROOT_DIRECTORY, (*_UV_RUN, "app-manifest", "ensure-frontends"), reasons),
     ]
