@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 from loguru import logger
 from mngr_cli_contract.contract import assert_mngr_argv_valid
+from oom_priority import first_page_hold
+from workspace_initial_data import apply as initial_data_apply
 
 from bootstrap.manager import (
     _DRI_WAKE_TIMEOUT_SECONDS,
@@ -24,6 +26,7 @@ from bootstrap.manager import (
     BOOTSTRAP_EVENTS_RELATIVE_PATH,
     BOOTSTRAP_STEP_COMPLETED_EVENT,
     BOOTSTRAP_STEP_STARTED_EVENT,
+    INITIAL_DATA_FILE_NAME,
     MAIN_BRANCH_SIGNAL,
     RETIRED_STATE_FILES,
     ROUTINES_ENV_WRAPPER,
@@ -41,6 +44,7 @@ from bootstrap.manager import (
     _configure_git_global,
     _converge_machine_origin_registration,
     _ensure_git_identity,
+    _hold_other_programs_on_a_creations_boot,
     _initialize_workspace_main_branch,
     _install_runtime_cron_entries,
     _migrate_cron_entries_to_routines,
@@ -1011,6 +1015,76 @@ def test_the_boot_applies_the_initial_data_a_machine_long_past_its_first_boot_wa
     assert timezone_file.read_text() == "UTC\n"
 
 
+def test_the_document_the_boot_looks_for_is_the_one_the_initial_data_entry_applies() -> (
+    None
+):
+    assert INITIAL_DATA_FILE_NAME == initial_data_apply.INITIAL_DATA_FILE_NAME
+
+
+def test_the_boot_that_finds_the_creators_initial_data_holds_other_programs_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host_dir = _stage_the_initial_data_entry(
+        tmp_path, monkeypatch, _UV_RUNNING_THE_ENTRY
+    )
+    (host_dir / INITIAL_DATA_FILE_NAME).write_text(json.dumps({"schema": 1}))
+    hold_path = tmp_path / "run" / "first-page-hold"
+
+    _hold_other_programs_on_a_creations_boot(hold_path)
+    _apply_initial_data()
+
+    # The entry deleted the document, and the mark the boot set before it is what the programs read.
+    assert not (host_dir / INITIAL_DATA_FILE_NAME).exists()
+    assert first_page_hold.read_hold_end(hold_path) is not None
+
+
+def test_a_boot_with_no_initial_data_holds_nothing_back_though_an_earlier_boot_did(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stage_the_initial_data_entry(tmp_path, monkeypatch, _UV_RUNNING_THE_ENTRY)
+    hold_path = tmp_path / "run" / "first-page-hold"
+    first_page_hold.begin_hold(hold_path)
+
+    _hold_other_programs_on_a_creations_boot(hold_path)
+
+    assert first_page_hold.read_hold_end(hold_path) is None
+
+
+def test_a_boot_that_cannot_tell_its_host_directory_holds_nothing_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MNGR_HOST_DIR", raising=False)
+    hold_path = tmp_path / "first-page-hold"
+    first_page_hold.begin_hold(hold_path)
+
+    _hold_other_programs_on_a_creations_boot(hold_path)
+
+    assert first_page_hold.read_hold_end(hold_path) is None
+
+
+def test_the_boot_goes_on_when_the_first_pages_hold_cannot_be_marked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host_dir = _stage_the_initial_data_entry(
+        tmp_path, monkeypatch, _UV_RUNNING_THE_ENTRY
+    )
+    (host_dir / INITIAL_DATA_FILE_NAME).write_text(json.dumps({"schema": 1}))
+    a_file_where_a_directory_is_needed = tmp_path / "not-a-directory"
+    a_file_where_a_directory_is_needed.write_text("")
+
+    warnings: list[str] = []
+    sink = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
+    try:
+        _hold_other_programs_on_a_creations_boot(
+            a_file_where_a_directory_is_needed / "first-page-hold"
+        )
+    finally:
+        logger.remove(sink)
+
+    assert len(warnings) == 1
+    assert "could not be set" in warnings[0]
+
+
 def test_the_boot_goes_on_when_the_initial_data_cannot_be_applied(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1256,6 +1330,11 @@ def _agent_state_dir(tmp_path: Path) -> Path:
     return tmp_path / "agent-state"
 
 
+def _first_page_hold_path(tmp_path: Path) -> Path:
+    """Where a boot prepared by ``_prepare_boot`` marks the first page's hold."""
+    return tmp_path / "run" / "first-page-hold"
+
+
 def _prepare_boot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _StubSubprocess:
     """A ``main()`` run that touches nothing real: an ephemeral cwd holding an apply
     marker for agent-omega, a subprocess stub that models the rollback clearing it, and
@@ -1281,7 +1360,25 @@ def _prepare_boot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _StubSubpr
     ):
         monkeypatch.setattr(f"bootstrap.manager.{name}", lambda: None)
     monkeypatch.delenv("LATCHKEY_GATEWAY", raising=False)
+    monkeypatch.setattr(
+        "bootstrap.manager.first_page_hold.HOLD_PATH", _first_page_hold_path(tmp_path)
+    )
     return stub
+
+
+def test_main_marks_the_first_pages_hold_on_the_boot_that_finds_the_creators_initial_data(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _prepare_boot(monkeypatch, tmp_path)
+    monkeypatch.setattr("bootstrap.manager._exec_supervisord", lambda: None)
+    host_dir = tmp_path / "host-dir"
+    host_dir.mkdir()
+    monkeypatch.setenv("MNGR_HOST_DIR", str(host_dir))
+    (host_dir / INITIAL_DATA_FILE_NAME).write_text(json.dumps({"schema": 1}))
+
+    main()
+
+    assert first_page_hold.read_hold_end(_first_page_hold_path(tmp_path)) is not None
 
 
 def test_main_rolls_back_before_the_venv_sync_and_wakes_the_agent_after_it(
