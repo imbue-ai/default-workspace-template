@@ -652,7 +652,6 @@ selection. When the consumer is an app, listing the path among its references
 (its manifest's `[[references]]` for a built-in app, its record's for a user
 app) is what makes a change to the path select it.
 
-
 ## Installing and building the frontends
 
 `app-manifest ensure-frontends` leaves the npm workspace (`system/`) installed
