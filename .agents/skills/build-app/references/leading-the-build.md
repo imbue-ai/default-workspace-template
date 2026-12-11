@@ -84,8 +84,8 @@ APP_BUILD relaunch --app <name> --contract <new-contract-file>
 
 The old worker is destroyed and its branch kept: the new worker's task names
 it as work to draw on. Draw the new sketch meanwhile. Anything smaller is an
-`amend`. The old worker's armed wait ends later with no report, which is not a
-failure to act on.
+`amend`. The old worker's armed wait ends within a minute, saying there is
+nothing to act on.
 
 When the user wants another app altogether, one the name no longer fits, it
 is "A dropped idea", below, followed by a new build from the skill's step 1.
@@ -223,4 +223,4 @@ Then offer to remove the sketch app, and remove it without asking when it is
 clear they do not want it: `MOCK_FRAME down --app <name>`, then remove the
 app as the `update-app` skill says.
 
-Your armed wait ends later with no report, which is not a failure to act on.
+Your armed wait ends within a minute, saying there is nothing to act on.

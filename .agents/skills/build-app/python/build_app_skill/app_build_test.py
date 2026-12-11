@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -106,10 +106,13 @@ class _BuildRunner(app_build.Runner):
             [_CREATE_WORKER, "launch", "--name", name, "--task-file", str(task_file)]
         )
 
-    def await_worker(self, name: str, task_file: Path) -> int:
-        return self._called(
+    def await_worker(
+        self, name: str, task_file: Path, is_still_wanted: Callable[[], bool]
+    ) -> int | None:
+        code = self._called(
             [_CREATE_WORKER, "await", "--name", name, "--task-file", str(task_file)]
         )
+        return code if is_still_wanted() else None
 
     def send_to_worker(self, task_file: Path, message: str) -> int:
         return self._called(
@@ -650,6 +653,28 @@ def test_relaunch_keeps_the_old_workers_branch_and_sends_the_new_worker_the_new_
     (message,) = runner.messages()
     assert "GET /api/boards answers every board." in message
     assert "done flag" not in message
+
+
+def test_a_wait_whose_worker_was_replaced_ends_at_once_with_nothing_to_act_on(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The wait armed for the first worker is still running when the lead replaces that worker: it must not
+    go on to time out, nor mark the new worker's build as finished."""
+
+    class _ReplacedWhileAwaited(_BuildRunner):
+        def _stand_in_for(self, argv: list[str]) -> None:
+            if "await" in argv and _WORKER in argv:
+                assert app_build.relaunch(_APP, repo, runner=_BuildRunner(repo)) == 0
+            super()._stand_in_for(argv)
+
+    runner = _ReplacedWhileAwaited(repo)
+    _given_its_contract(repo, runner)
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+
+    assert "There is nothing to act on." in capsys.readouterr().out
+    record = _record(repo)
+    assert (record.generation, record.is_worker_finished) == (2, False)
 
 
 def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_window(

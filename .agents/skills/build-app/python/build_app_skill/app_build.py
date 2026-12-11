@@ -82,6 +82,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import io
 import json
 import os
 import shutil
@@ -126,6 +127,11 @@ _NOT_BUILT_MARKER: Final[str] = "data-not-built"
 # looks for one. A contract takes the lead well under a minute.
 _CONTRACT_DEADLINE_SECONDS: Final[float] = 600.0
 _CONTRACT_POLL_SECONDS: Final[float] = 0.5
+# The wait for a report is made in slices, between which it finds out that its worker was replaced or its build
+# stopped. A slice is long enough for the launcher to see a worker go idle, and the slices together are as long
+# as the launcher's own wait.
+_AWAIT_SLICE: Final[str] = "30s"
+_AWAIT_SLICES: Final[int] = 60
 
 _REFUSED: Final[int] = 2
 
@@ -218,10 +224,34 @@ class Runner:
                 sys.stderr.write(log_path.read_text())
         return code
 
-    def await_worker(self, name: str, task_file: Path) -> int:
-        return create_worker.main(
-            ["await", "--name", name, "--task-file", str(task_file)]
-        )
+    def await_worker(
+        self, name: str, task_file: Path, is_still_wanted: Callable[[], bool]
+    ) -> int | None:
+        """Block on the worker's next report and print it, as ``create_worker.py await`` does; None once
+        ``is_still_wanted`` says nothing waits on this worker any more."""
+        code = create_worker._AWAIT_TIMEOUT_RC
+        said = io.StringIO()
+        for _ in range(_AWAIT_SLICES):
+            # What a slice says when it times out is said once, by the last one.
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                code = create_worker.main(
+                    [
+                        "await",
+                        "--name",
+                        name,
+                        "--task-file",
+                        str(task_file),
+                        "--timeout",
+                        _AWAIT_SLICE,
+                    ]
+                )
+            if code != create_worker._AWAIT_TIMEOUT_RC:
+                break
+            if not is_still_wanted():
+                return None
+        sys.stderr.write(said.getvalue())
+        return code
 
     def send_to_worker(self, task_file: Path, message: str) -> int:
         return create_worker.reply(task_file, message, None)
@@ -773,8 +803,22 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
             return _REFUSED
         runner.sleep(_CONTRACT_POLL_SECONDS)
 
+    def is_still_wanted() -> bool:
+        current = read_record(app_name, repo_root)
+        return (
+            current is not None
+            and current.generation == generation
+            and not current.is_taken_over
+        )
+
     done_before = _count_done_reports(app_name, repo_root, generation)
-    code = runner.await_worker(name, task_file)
+    code = runner.await_worker(name, task_file, is_still_wanted)
+    if code is None:
+        sys.stdout.write(
+            f"app build: the worker this waited on ({name}) was replaced, or its build "
+            "stopped or taken over. There is nothing to act on.\n"
+        )
+        return 0
     if code == 0 and _count_done_reports(app_name, repo_root, generation) > done_before:
         update_record(
             app_name,
