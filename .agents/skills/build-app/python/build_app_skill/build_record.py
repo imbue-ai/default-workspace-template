@@ -26,8 +26,9 @@ class BuildRecord(NamedTuple):
     staged_scripts: str | None
     # The current worker's agent id, once its launch has delivered its task.
     worker_agent_id: str | None
-    # Whether the lead has given the build its contract (``contract.md`` beside the record).
-    has_contract: bool
+    # The commit holding the scaffolded app, once the lead has scaffolded it and given the build its contract
+    # (``contract.md`` beside the record). The worker may have been created before that commit.
+    scaffold_commit: str | None
     # Whether the current worker has been sent the contract.
     is_contract_delivered: bool
     # How many of the recorded contract changes the current worker has been sent.
@@ -66,7 +67,7 @@ def read_record(app_name: str, repo_root: Path) -> BuildRecord | None:
         reference_branches=tuple(recorded["reference_branches"]),
         staged_scripts=recorded["staged_scripts"],
         worker_agent_id=recorded["worker_agent_id"],
-        has_contract=bool(recorded["has_contract"]),
+        scaffold_commit=recorded["scaffold_commit"],
         is_contract_delivered=bool(recorded["is_contract_delivered"]),
         changes_delivered=int(recorded["changes_delivered"]),
         is_worker_finished=bool(recorded["is_worker_finished"]),

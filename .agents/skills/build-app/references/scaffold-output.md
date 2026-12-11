@@ -3,7 +3,8 @@
 Read this when you need to change something `scaffold_flask_lib.py` wrote other
 than the app's routes (its dependencies, how its program runs, a credential),
 or when the scaffolder or the app's start fails. `app_build.py start` runs the
-scaffolder with `--start` and takes its other flags as they are; a design-first
+scaffolder with `--start` and takes its other flags as they are, for a build
+`app_build.py launch` began; a design-first
 ask runs the scaffolder itself, as below. `<package>` is the app's name
 with underscores for hyphens.
 

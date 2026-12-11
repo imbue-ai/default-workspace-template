@@ -1682,8 +1682,15 @@ def await_report(
     idle_check: Callable[[str], bool] | None = None,
     archive_timestamp: Callable[[], str] = _utc_timestamp,
     watch_milestones: bool = True,
+    report_check_interval_seconds: float | None = None,
 ) -> int:
     """Block until ``report_path`` exists, print its contents, and consume it.
+
+    ``poll_interval_seconds`` is how often everything is checked: the report, and
+    with it the worker's own state, which costs an ``mngr list``. With
+    ``report_check_interval_seconds`` the wait between two such polls is spent
+    looking for the report alone (a file's existence) that often, so a report is
+    handed over that soon after it lands and the listing runs no more often.
 
     Returns 0 after writing the report contents to ``out`` (default stdout);
     returns ``_AWAIT_TIMEOUT_RC`` if the deadline passes first, leaving a note
@@ -1813,7 +1820,17 @@ def await_report(
                 file=sys.stderr,
             )
             return _AWAIT_TIMEOUT_RC
-        sleeper(poll_interval_seconds)
+        if report_check_interval_seconds is None:
+            sleeper(poll_interval_seconds)
+            continue
+        waited = 0.0
+        while waited < poll_interval_seconds:
+            sleeper(report_check_interval_seconds)
+            waited += report_check_interval_seconds
+            if report_path.is_file() or (
+                watch_milestones and _unconsumed_milestones(report_path)
+            ):
+                break
 
 
 def _dispatch_subtree(
@@ -2499,6 +2516,7 @@ def _run_await(args: argparse.Namespace) -> int:
             report_path=report_path,
             timeout_seconds=args.timeout,
             poll_interval_seconds=args.poll_interval,
+            report_check_interval_seconds=args.report_check_interval,
             out=buffer,
             worker_name=args.name,
             pending_shed_check=_worker_has_pending_shed,
@@ -2673,6 +2691,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=_DEFAULT_POLL_INTERVAL,
         type=_parse_duration,
         help=f"How often to check for the report (default {_DEFAULT_POLL_INTERVAL}).",
+    )
+    await_parser.add_argument(
+        "--report-check-interval",
+        default=None,
+        type=_parse_duration,
+        help="Between polls, look for the report alone this often, so it is handed over "
+        "sooner without the worker's state being listed more often (default: only at each poll).",
     )
 
     launch_sync_parser = subparsers.add_parser(

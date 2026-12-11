@@ -5,8 +5,8 @@ it exactly, and your page calls it as written, so the two halves meet without
 either of you reading the other's code. Nobody reconciles them afterwards: a
 route that answers anything but what the contract says breaks the page.
 
-Write it to a file of your own (`/tmp/<name>-contract.md`) and send it with
-`app_build.py contract`. The build keeps its copy at
+Write it to a file of your own (`/tmp/<name>-contract.md`) and pass it to
+`app_build.py start`. The build keeps its copy at
 `data/.tasks/build-app/<name>/contract.md`, and each later change is appended
 there by `app_build.py amend`.
 

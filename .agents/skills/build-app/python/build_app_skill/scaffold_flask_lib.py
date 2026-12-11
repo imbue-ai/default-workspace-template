@@ -141,6 +141,15 @@ def _validate_name(name: str) -> None:
         sys.exit(f"error: --name {name!r} is reserved")
 
 
+def validate_new_app_name(name: str, repo_root: Path) -> None:
+    """Exit, with the reason, when no new app can be scaffolded as ``name``: the name is refused, or an app's
+    directory is already there."""
+    _validate_name(name)
+    lib_dir = repo_root / "system" / "apps" / _kebab_to_snake(name)
+    if lib_dir.exists():
+        sys.exit(f"error: {lib_dir} already exists")
+
+
 def _validate_secrets(secrets_file: str | None, variables: list[str]) -> None:
     """Refuse, before anything is written, a secret declaration the manifest would refuse.
 

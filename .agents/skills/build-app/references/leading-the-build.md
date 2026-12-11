@@ -1,6 +1,6 @@
 # Leading the build
 
-Your side of the real build, from the moment `app_build.py start` returns to
+Your side of the real build, from the moment `app_build.py launch` returns to
 the moment the real app is on the user's screen. The worker's side is
 `build-worker.md`, which its task has it read; assume it follows it.
 
@@ -24,7 +24,7 @@ and `MOCK_FRAME` for
 
 ## The wait and the worker's names
 
-`start` armed your wait for the worker's reports. Each report arrives in your
+`launch` armed your wait for the worker's reports. Each report arrives in your
 chat as a message that starts your next turn. Before you act on the first,
 read `.agents/shared/references/lead-proxy.md`: it has how a report is read,
 how a gate is answered, and what each exit code of the wait means. After every

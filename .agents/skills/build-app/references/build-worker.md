@@ -1,10 +1,10 @@
 # Building the real app behind its sketch
 
-You are the worker that makes a new app real. The app is scaffolded and
-committed. Your lead writes the contract it must meet and draws the app's
-page, in its own checkout, and the user looks at that page as a sketch while
-you work. When you finish, your routes take the place of the sketch's
-made-up answers, and the same page becomes the real app.
+You are the worker that makes a new app real. Your lead scaffolds the app,
+writes the contract it must meet and draws its page, in its own checkout, and
+the user looks at that page as a sketch while you work. When you finish, your
+routes take the place of the sketch's made-up answers, and the same page
+becomes the real app.
 
 ## Contents
 
@@ -20,17 +20,22 @@ made-up answers, and the same page becomes the real app.
 
 ## Before the contract arrives
 
-Your task says the contract comes as your next message. Use the wait to get
-ready, and change nothing:
+You are launched before the app exists. Your task says the scaffolded app and
+the contract come as your next message. Use the wait to get ready, and change
+nothing:
 
 - Read `.agents/shared/references/apps/api-schema.md`: each route owes the
   app's API document a docstring and a route-table entry, and the scaffolded
   test fails without them.
-- Read `system/apps/<package>/src/<package>/runner.py`, where your routes go.
-- Fill the app's venv: `uv sync --locked` in `system/apps/<package>/`. The
-  app is a standalone project, and a dependency is added there with `uv add`.
+- Read `.agents/shared/references/apps/code.md` ("Where files go"): state is
+  kept under `DATA_DIR`, never at a hardcoded path.
 
-Then end your turn.
+Then end your turn. When the message arrives:
+
+1. Take the commit it names into your checkout: `git merge --ff-only <commit>`.
+2. Fill the app's venv: `uv sync --locked` in `system/apps/<package>/`. The
+   app is a standalone project, and a dependency is added there with `uv add`.
+3. Read `system/apps/<package>/src/<package>/runner.py`, where your routes go.
 
 ## What is yours and what is not
 
@@ -68,10 +73,8 @@ Build to the contract with the change in it, and carry on.
 This is the build the user waits for, not the harden pass that follows it.
 
 - Write no new test file, run no full suite, and run no review gate.
-- Follow `.agents/shared/references/apps/code.md` for where state is kept
-  (`DATA_DIR`, never a hardcoded path), and
-  `.agents/shared/references/apps/manifest.md` when the app works between
-  requests.
+- Read `.agents/shared/references/apps/manifest.md` when the app works
+  between requests.
 - Decide and carry on. Stop with a `question` only when choosing wrong cannot
   be put back later (data lost, something sent, money spent) or you cannot
   name an option you would recommend.
@@ -118,15 +121,24 @@ the real app is live.
 
 ## Check once
 
-Check your work once, in one call from your checkout's root: boot a private
-copy of the app from your own checkout as
-`.agents/shared/references/apps/verify.md` ("From a worktree: a private
-instance") gives, call each route the contract names and read what it
-answers, take the copy down, and run the app's existing tests
-(`uv run --no-sync pytest` in `system/apps/<package>/`). The copy is of the
-live app's data, which holds nothing fetched yet: check a fetch by running it
-from your checkout's root (a metered step on the sample's records only) and
-reading what it writes. Fix what any of these shows and commit.
+Check your work once. Write the check as one script and run it from your
+checkout's root: it boots a private copy of the app from your checkout, calls
+each route the contract names, refusals included, takes the copy down, and
+runs the app's existing tests.
+
+```bash
+PREVIEW=.agents/skills/update-app/python/update_app_skill/preview_app.py
+URL=$(uv run --no-sync $PREVIEW up --app <name> --worktree . --private)
+curl -s -w ' [%{http_code}]\n' "$URL/api/..."      # one line for each route and refusal
+uv run --no-sync $PREVIEW down --app <name>
+(cd system/apps/<package> && uv run --no-sync pytest -q)
+```
+
+Read what each call answered against the contract: the status, and the name
+of every field. The copy is of the live app's data, which holds nothing
+fetched yet: check a fetch by running it from your checkout's root (a metered
+step on the sample's records only) and reading what it writes. Fix what any
+of these shows and commit.
 
 ## Report
 

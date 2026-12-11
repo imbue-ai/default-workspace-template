@@ -720,7 +720,9 @@ def test_the_copy_commands_land_each_directory_in_the_worker_worktree(
         "data/.tasks/launch-task/it's a demo/task.md",
     ]
     assert (worker / "data/.tasks/launch-task/it's a demo/reports").is_dir()
-    assert (worker / "data/.tasks/launch-task/it's a demo/task.md").read_text() == task.read_text()
+    assert (
+        worker / "data/.tasks/launch-task/it's a demo/task.md"
+    ).read_text() == task.read_text()
 
 
 def test_relative_runtime_dir_is_copied_from_its_absolute_path(
@@ -1741,6 +1743,45 @@ def test_await_polls_until_report_appears(tmp_path: Path) -> None:
     assert rc == 0
     assert sleeps == [5, 5, 5]
     assert "name: question" in out.getvalue()
+
+
+def test_await_looks_for_the_report_between_polls_without_checking_the_worker_more_often(
+    tmp_path: Path,
+) -> None:
+    """A report that lands just after a poll is handed over at the next look for it, not a whole poll later,
+    while the worker's own state (an ``mngr list`` each time) is still read once a poll."""
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
+    report.parent.mkdir(parents=True)
+    sleeps: list[float] = []
+    idle_checks: list[str] = []
+
+    def _sleeper_that_creates_report(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 7:
+            report.write_text("---\ntype: status\nname: done\n---\n\nbuilt\n")
+
+    def _never_idle(worker_name: str) -> bool:
+        idle_checks.append(worker_name)
+        return False
+
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        report_check_interval_seconds=1,
+        sleeper=_sleeper_that_creates_report,
+        clock=lambda: 0.0,
+        out=io.StringIO(),
+        worker_name="demo",
+        idle_check=_never_idle,
+    )
+
+    assert rc == 0
+    # Five looks fill the first poll's wait; the report is seen at the second look of the next.
+    assert sleeps == [1] * 7
+    assert idle_checks == ["demo", "demo"]
 
 
 def test_await_times_out_when_report_never_appears(
@@ -3383,7 +3424,9 @@ def test_launch_accepts_a_data_dir_named_absolutely(
 
     assert rc == 0
     create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
-    assert _copied_in(create_argv) == [_copy_in(runtime, "data/.tasks/launch-task/demo")]
+    assert _copied_in(create_argv) == [
+        _copy_in(runtime, "data/.tasks/launch-task/demo")
+    ]
 
 
 def _refused_create(error_class: str) -> subprocess.CalledProcessError:
@@ -3463,7 +3506,10 @@ def test_a_taken_name_is_refused_even_when_the_listing_cannot_describe_its_holde
 
 
 def test_the_name_refusal_is_keyed_on_an_error_class_the_pinned_mngr_raises() -> None:
-    assert DuplicateAgentNameError.__name__ == create_worker_mod._DUPLICATE_NAME_ERROR_CLASS
+    assert (
+        DuplicateAgentNameError.__name__
+        == create_worker_mod._DUPLICATE_NAME_ERROR_CLASS
+    )
 
 
 def test_a_create_that_leaves_a_record_behind_names_it(
