@@ -416,7 +416,7 @@ class Runner(MutableModel):
             return outcome
         return outcome.model_copy_update(
             to_update(outcome.field_ref().outcome, RunOutcome.FAILED),
-            to_update(outcome.field_ref().summary, report.summary),
+            to_update(outcome.field_ref().summary, report.summary or outcome.summary),
         )
 
     def _append_to_log(self, routine_id: RoutineId, run_id: RunId, text: str) -> None:

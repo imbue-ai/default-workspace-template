@@ -46,6 +46,22 @@ def test_a_command_runs_report_keeps_what_its_result_file_already_says(
     assert not paths.failure_report_path(DIGEST).exists()
 
 
+def test_a_command_runs_report_is_cut_to_one_line_and_an_empty_one_keeps_the_summary_already_there(
+    paths: RoutinesPaths, states: FileStateStore, tmp_path: Path
+) -> None:
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / RESULT_FILENAME).write_text(RunResult(summary="Fetched 0 items").model_dump_json())
+
+    report_failure(paths, states, "", run_dir=str(run_dir), chat_id="")
+
+    assert read_result(run_dir / RESULT_FILENAME) == RunResult(summary="Fetched 0 items", outcome=RunOutcome.FAILED)
+
+    report_failure(paths, states, "\nThe feed refused the fetch.\nHTTP 403 at 07:02", run_dir=str(run_dir), chat_id="")
+
+    assert read_result(run_dir / RESULT_FILENAME).summary == "The feed refused the fetch."
+
+
 def test_a_chats_report_goes_to_the_routine_whose_chat_it_is(paths: RoutinesPaths, states: FileStateStore) -> None:
     states.update(
         RoutineId("inbox-digest"),

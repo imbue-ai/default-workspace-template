@@ -22,6 +22,7 @@ from routines.paths import RoutinesPaths
 from routines.paths import STATE_FILENAME
 from routines.primitives import RoutineId
 from routines.primitives import RunOutcome
+from routines.wake import summary_of_message
 
 
 class FailureReport(FrozenModel):
@@ -49,11 +50,12 @@ def _write_atomically(path: Path, text: str) -> None:
 
 
 def report_run_failure(run_dir: Path, summary: str) -> None:
-    """Record in the run's result file that its work failed, keeping what else the file says."""
+    """Record in the run's result file that its work failed, keeping what else the file says (its summary too,
+    when ``summary`` is empty)."""
     earlier = read_result(run_dir / RESULT_FILENAME)
     reported = earlier.model_copy_update(
         to_update(earlier.field_ref().outcome, RunOutcome.FAILED),
-        to_update(earlier.field_ref().summary, summary),
+        to_update(earlier.field_ref().summary, summary or earlier.summary),
     )
     _write_atomically(run_dir / RESULT_FILENAME, reported.model_dump_json())
 
@@ -100,8 +102,9 @@ def take_failure_report(paths: RoutinesPaths, routine_id: RoutineId) -> FailureR
 
 def report_failure(paths: RoutinesPaths, states: StateStoreInterface, summary: str, run_dir: str, chat_id: str) -> str:
     """Report the failure where the run it belongs to will read it, and say where: the result file of the command
-    run in ``run_dir``, else the report of the routine whose chat is ``chat_id``. Raises NoRunToReportOnError
-    outside both (each empty when the caller is not in one)."""
+    run in ``run_dir``, else the report of the routine whose chat is ``chat_id``, cut to a summary's one line.
+    Raises NoRunToReportOnError outside both (each empty when the caller is not in one)."""
+    summary = summary_of_message(summary)
     if run_dir:
         report_run_failure(Path(run_dir), summary)
         return f"This run will be recorded as failed: {summary}"

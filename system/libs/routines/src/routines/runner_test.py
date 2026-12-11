@@ -330,24 +330,37 @@ def test_a_skill_run_wakes_the_chat_and_records_it(
     assert states.read(SYNC).last_run is not None
 
 
+@pytest.mark.parametrize(
+    ("why", "summary"),
+    [
+        ("The Gmail sign-in has expired.\nIt asked for a password at 07:02.", "The Gmail sign-in has expired."),
+        # A report with no reason fails the run under the agent's own summary.
+        ("", "I could not read the inbox."),
+    ],
+)
 def test_a_skill_run_whose_agent_reported_its_work_failed_is_a_failed_run_with_its_reason(
-    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, chat_app: ScriptedChatApp
+    runner: Runner,
+    definitions: FileDefinitionStore,
+    states: FileStateStore,
+    chat_app: ScriptedChatApp,
+    why: str,
+    summary: str,
 ) -> None:
     _skill_routine(definitions)
     chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "I could not read the inbox.")
 
     def report_as_the_agent() -> None:
-        report_failure(runner.paths, states, "The Gmail sign-in has expired.", run_dir="", chat_id="agent-created")
+        report_failure(runner.paths, states, why, run_dir="", chat_id="agent-created")
 
     chat_app.on_reply = report_as_the_agent
 
     event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
 
-    assert (event.outcome, event.summary) == (RunOutcome.FAILED, "The Gmail sign-in has expired.")
+    assert (event.outcome, event.summary) == (RunOutcome.FAILED, summary)
     assert states.read(SYNC).consecutive_failures == 1
     assert not runner.paths.failure_report_path(SYNC).exists()
-    assert runner.paths.run_log_path(SYNC, event.run_id).read_text() == "failed: The Gmail sign-in has expired.\n"
+    assert runner.paths.run_log_path(SYNC, event.run_id).read_text() == f"failed: {summary}\n"
 
 
 def test_a_failure_report_left_by_an_earlier_turn_does_not_fail_the_next_run(
