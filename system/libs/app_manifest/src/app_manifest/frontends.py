@@ -228,17 +228,18 @@ def _link_tree(source: Path, target: Path) -> None:
     """Recreate ``source`` at ``target`` with every file hard-linked and every symlink copied as written,
     leaving out run caches."""
     target.mkdir(parents=True)
-    for entry in os.scandir(source):
-        source_path = Path(entry.path)
-        target_path = target / entry.name
-        if entry.is_symlink():
-            os.symlink(os.readlink(source_path), target_path)
-        elif entry.is_dir(follow_symlinks=False):
-            if entry.name.startswith(_RUN_CACHE_DIRECTORY_PREFIX):
-                continue
-            _link_tree(source_path, target_path)
-        else:
-            os.link(source_path, target_path)
+    with os.scandir(source) as entries:
+        for entry in entries:
+            source_path = Path(entry.path)
+            target_path = target / entry.name
+            if entry.is_symlink():
+                os.symlink(os.readlink(source_path), target_path)
+            elif entry.is_dir(follow_symlinks=False):
+                if entry.name.startswith(_RUN_CACHE_DIRECTORY_PREFIX):
+                    continue
+                _link_tree(source_path, target_path)
+            else:
+                os.link(source_path, target_path)
 
 
 def link_install_from(source_repo_root: Path, repo_root: Path) -> bool:
