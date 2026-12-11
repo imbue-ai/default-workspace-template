@@ -1378,6 +1378,12 @@
             "title": "Override Ref",
             "type": "string"
           },
+          "recurrence_id": {
+            "default": "",
+            "description": "The recurrence of the Updates chat the run is: its record's, or its dispatch's while it has recorded no run. '' while its chat is being created, and for a run outside a recurring chat (a chat of its own, or an update started by hand)",
+            "title": "Recurrence Id",
+            "type": "string"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -1476,6 +1482,12 @@
             "title": "Is Auto Armed",
             "type": "boolean"
           },
+          "last_skip_code": {
+            "default": "",
+            "description": "Why the last window closed without the update starting, as the workspace recorded it: UPDATE_IN_FLIGHT, LEASE_HELD, NEEDS_SIGN_IN, DISPATCH_FAILED, WINDOW_CLOSED or CHAT_BUSY (the user was talking in the Updates chat), and any a later template adds; '' when it did not. Open, so a client meets a value it does not know without failing",
+            "title": "Last Skip Code",
+            "type": "string"
+          },
           "last_skip_reason": {
             "anyOf": [
               {
@@ -1485,7 +1497,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the last window closed without the update starting; null when it did not, and for a reason this template does not know"
+            "description": "The same reason as last_skip_code when this closed list has it, and null otherwise; kept for clients that do not read last_skip_code"
           },
           "override_ref": {
             "description": "The version the user named; '' when the schedule follows the channel's",
@@ -1904,7 +1916,7 @@
                 "type": "null"
               }
             ],
-            "description": "CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED or NEEDS_SIGN_IN once the attempt has ended; null while the chat is being created",
+            "description": "CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED, NEEDS_SIGN_IN, CHAT_BUSY, ALREADY_RUNNING or NO_ANSWER once the attempt has ended, and any a later template adds; null while the chat is being created",
             "title": "Outcome"
           },
           "started_at": {
@@ -1932,7 +1944,10 @@
         "description": "Why a start that was accepted made no chat.",
         "enum": [
           "CREATE_FAILED",
-          "CHAT_APP_UNREACHABLE"
+          "CHAT_APP_UNREACHABLE",
+          "CHAT_BUSY",
+          "ALREADY_RUNNING",
+          "NO_ANSWER"
         ],
         "title": "UpdateStartFailureCode",
         "type": "string"
@@ -1948,7 +1963,7 @@
           },
           "code": {
             "$ref": "#/components/schemas/UpdateStartFailureCode",
-            "description": "Why no chat was made"
+            "description": "Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not start. ALREADY_RUNNING: another update was already starting there, as the detail says. NO_ANSWER: the start got no answer in time (its call was cut off, or the process making it is gone); the update may have started, and starting again repeats the call"
           },
           "detail": {
             "description": "What the create said, or '' when it said nothing",

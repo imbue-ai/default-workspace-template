@@ -50,6 +50,21 @@ def _commit_subjects(paths: RoutinesPaths) -> list[str]:
     return log.stdout.splitlines()
 
 
+DIGEST_RECURRENCES_PATH = "/api/recurring-chats/routine:digest/recurrences"
+STARTED_ON_C1: dict[str, object] = {
+    "outcome": "started",
+    "chat_id": "c1",
+    "agent_id": "agent-next",
+    "recurrence": 42,
+    "recurrence_id": "recurrence-agent-next",
+    "is_chat_created": False,
+    "is_busy_replaced": False,
+    "opening_event_id": "c1:switch:41",
+    "name": "digest",
+    "display_name": "Digest",
+}
+
+
 def _invoke(paths: RoutinesPaths, *args: str, environ: dict[str, str] | None = None) -> Result:
     runner = CliRunner()
     env = {REPO_ROOT_ENV: str(paths.repo_root), **(environ or {})}
@@ -424,26 +439,31 @@ def test_wake_refuses_a_timeout_that_is_not_a_duration_in_the_commands_words(git
     assert "error: 'soon' is not a duration" in result.output
 
 
-def test_a_wake_inside_a_run_wakes_the_routines_chat_and_leaves_its_result_for_the_run(
-    git_paths: RoutinesPaths, http_server: FakeHttpServer
-) -> None:
-    """What the Caretaker's check runs: the chat is woken through the chat app the registry names, and the
-    agent's answer and the chat go into the run directory's result.json for the runner to record."""
-    routine_id = RoutineId("digest")
+def _serve_the_digest_chat(git_paths: RoutinesPaths, http_server: FakeHttpServer) -> None:
+    """The chat app the registry names, where the digest's state names the chat c1, listed idle, whose recurrence
+    the agent answers after the event that opens it."""
     registry = git_paths.repo_root / "data" / ".state" / "apps.toml"
     registry.parent.mkdir(parents=True)
     registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
     FileStateStore(paths=git_paths).update(
-        routine_id, lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "c1"))
+        RoutineId("digest"), lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "c1"))
     )
     http_server.answer("GET", "/api/chats", (200, {"chats": [{"chat_id": "c1", "status": "idle"}]}))
-    http_server.answer("POST", "/api/chats/c1/message", (200, {}))
-    http_server.answer("GET", "/api/chats/c1/events?limit=1", (200, {"events": [{"event_id": "e1"}]}))
     http_server.answer(
         "GET",
-        "/api/chats/c1/events?after=e1&limit=200",
+        "/api/chats/c1/events?after=c1%3Aswitch%3A41&limit=200",
         (200, {"events": [{"event_id": "e2", "type": "assistant_message", "text": "Done: 3 summarized.\nMore."}]}),
     )
+
+
+def test_a_wake_inside_a_run_starts_a_recurrence_of_the_routines_chat_and_leaves_its_result_for_the_run(
+    git_paths: RoutinesPaths, http_server: FakeHttpServer
+) -> None:
+    """What the Caretaker's check runs: one call of newRecurrence through the chat app the registry names, no
+    /clear, and the agent's answer and the chat in the run directory's result.json for the runner to record."""
+    _serve_the_digest_chat(git_paths, http_server)
+    http_server.answer("POST", DIGEST_RECURRENCES_PATH, (200, STARTED_ON_C1))
+    routine_id = RoutineId("digest")
     run_id = RunId.generate()
     run_dir = git_paths.run_dir(routine_id, run_id)
     run_dir.mkdir(parents=True)
@@ -457,7 +477,37 @@ def test_a_wake_inside_a_run_wakes_the_routines_chat_and_leaves_its_result_for_t
 
     assert result.exit_code == 0, result.output
     assert result.stdout == "succeeded: Done: 3 summarized.\n"
-    sent = [request.body["message"] for request in http_server.requests if request.method == "POST" and request.body]
-    assert sent == ["/clear", "/digest"]
+    posts = [request for request in http_server.requests if request.method == "POST"]
+    assert [request.path for request in posts] == [DIGEST_RECURRENCES_PATH]
+    assert posts[0].body is not None and posts[0].body["opening_message"] == "/digest"
+    assert "/clear" not in json.dumps([request.body for request in http_server.requests])
     written = RunResult.model_validate_json((run_dir / "result.json").read_text())
     assert written == RunResult(summary="Done: 3 summarized.", chat_id="c1", outcome=RunOutcome.SUCCEEDED)
+
+
+def test_each_wake_calls_with_an_id_of_its_own_inside_one_run_or_outside_any_and_keeps_it_for_its_repeats(
+    git_paths: RoutinesPaths, http_server: FakeHttpServer
+) -> None:
+    """Two wakes inside one command run are two calls, not a repeat of one; a wake asks again under its own id."""
+    _serve_the_digest_chat(git_paths, http_server)
+    http_server.answer(
+        "POST", DIGEST_RECURRENCES_PATH, (503, {"detail": "agent list not known yet"}), (200, STARTED_ON_C1)
+    )
+    run_id = RunId.generate()
+    inside_a_run = {RUN_ID_ENV: str(run_id), ROUTINE_ID_ENV: "nightly-check"}
+
+    results = [
+        _invoke(git_paths, "wake", "digest", "--routine", "digest", environ=inside_a_run),
+        _invoke(git_paths, "wake", "digest", "--routine", "digest", environ=inside_a_run),
+        _invoke(git_paths, "wake", "digest"),
+        _invoke(git_paths, "wake", "digest"),
+    ]
+
+    assert [result.exit_code for result in results] == [0, 0, 0, 0], [result.output for result in results]
+    request_ids = [
+        request.body["request_id"] for request in http_server.requests if request.method == "POST" and request.body
+    ]
+    assert len(request_ids) == 5
+    assert request_ids[0] == request_ids[1], "the first wake's repeat after the 503 keeps its id"
+    assert len(set(request_ids[1:])) == 4
+    assert str(run_id) not in request_ids
