@@ -12,6 +12,7 @@ sleeper so the poll loop runs without real time.
 from __future__ import annotations
 
 import argparse
+import functools
 import io
 import json
 import os
@@ -199,7 +200,14 @@ def _write_task(task: Path, source_artifacts_dir: str | None) -> None:
 
 
 def _task_message_argv(task: Path) -> list[str]:
-    return [_SEND, _WORKER_ID, task.read_text()]
+    """The task message launch sent: the task file as it stood before the stamp that
+    records the send."""
+    sent = "".join(
+        line
+        for line in task.read_text().splitlines(keepends=True)
+        if not line.startswith(f"{create_worker_mod._TASK_SENT_TO_FIELD}:")
+    )
+    return [_SEND, _WORKER_ID, sent]
 
 
 def _copy_in(source: Path, destination: str | None = None) -> str:
@@ -266,8 +274,10 @@ def test_happy_path_no_artifacts(
         _create_argv(runtime),
         _task_message_argv(task),
     ]
-    # The worker's id is read back from the create and stamped for ``reply``.
+    # The worker's id is read back from the create and stamped for ``reply``, and
+    # once the task reached it, stamped again as the agent ``await`` may read idle.
     assert f"worker_agent_id: {_WORKER_ID}" in task.read_text()
+    assert f"task_sent_to: {_WORKER_ID}" in task.read_text()
 
 
 def test_launch_sends_no_task_when_the_create_reports_no_id(
@@ -1668,6 +1678,13 @@ def _write_await_task(task_file: Path, report_path: Path) -> None:
     )
 
 
+def _task_file_sent_to(tmp_path: Path, worker: str) -> Path:
+    """A task file as ``launch`` leaves it once the task reached ``worker``'s agent."""
+    task_file = tmp_path / "task.md"
+    task_file.write_text(f"---\ntask_sent_to: {_agent_id(worker)}\n---\n\nbody\n")
+    return task_file
+
+
 def test_await_returns_report_immediately_when_present(tmp_path: Path) -> None:
     """A report already on disk is printed at once, before any sleep."""
     report = (
@@ -1981,7 +1998,7 @@ def test_a_relaunch_after_an_awaited_gate_is_not_blocked_by_that_report(
     [("RUNNING", False), ("WAITING", False), ("STOPPED", True), ("DONE", True)],
 )
 def test_a_worker_is_idle_only_once_its_own_children_are_finished(
-    child_state: str, expected_idle: bool
+    child_state: str, expected_idle: bool, tmp_path: Path
 ) -> None:
     """A worker that has ended its turn is idle only if no agent labelled with
     it as lead is still live. RUNNING is obviously live; WAITING is too -- a
@@ -1999,13 +2016,16 @@ def test_a_worker_is_idle_only_once_its_own_children_are_finished(
     )
 
     is_idle = create_worker_mod._worker_is_idle(
-        worker, runner, pending_shed_check=lambda _name: False
+        worker,
+        _task_file_sent_to(tmp_path, worker),
+        runner,
+        pending_shed_check=lambda _name: False,
     )
 
     assert is_idle is expected_idle
 
 
-def test_a_shed_child_does_not_hold_its_parent_open() -> None:
+def test_a_shed_child_does_not_hold_its_parent_open(tmp_path: Path) -> None:
     """A child shed by the OOM daemon keeps a live-looking state forever without
     doing any work, so it must not keep its parent counted as busy -- otherwise
     the lead waits out the full timeout on a dispatch that will never move."""
@@ -2028,7 +2048,10 @@ def test_a_shed_child_does_not_hold_its_parent_open() -> None:
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=_child_was_shed
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=_child_was_shed,
         )
         is True
     )
@@ -2055,14 +2078,24 @@ def test_the_default_shed_check_reads_the_real_ledger(
     )
 
     # Nothing in the ledger yet: the live child keeps its parent busy.
-    assert create_worker_mod._worker_is_idle(worker, runner) is False
+    assert (
+        create_worker_mod._worker_is_idle(
+            worker, _task_file_sent_to(tmp_path, worker), runner
+        )
+        is False
+    )
 
     append_shed_record(pid=8271, comm="claude", agent_name=child, is_worker=True)
 
-    assert create_worker_mod._worker_is_idle(worker, runner) is True
+    assert (
+        create_worker_mod._worker_is_idle(
+            worker, _task_file_sent_to(tmp_path, worker), runner
+        )
+        is True
+    )
 
 
-def test_a_child_of_another_lead_does_not_keep_this_worker_busy() -> None:
+def test_a_child_of_another_lead_does_not_keep_this_worker_busy(tmp_path: Path) -> None:
     """Only agents labelled with *this* worker as their lead count: a sibling
     dispatch running under someone else is irrelevant to this poll."""
     worker = _unique("worker")
@@ -2079,13 +2112,16 @@ def test_a_child_of_another_lead_does_not_keep_this_worker_busy() -> None:
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
         is True
     )
 
 
-def test_a_running_worker_is_never_idle_even_with_no_children() -> None:
+def test_a_running_worker_is_never_idle_even_with_no_children(tmp_path: Path) -> None:
     """The worker's own state is still the first question: mid-turn is not idle."""
     worker = _unique("worker")
     runner = _RecordingRunner()
@@ -2093,13 +2129,125 @@ def test_a_running_worker_is_never_idle_even_with_no_children() -> None:
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
         is False
     )
 
 
-def test_the_idle_check_costs_exactly_one_mngr_list() -> None:
+@pytest.mark.parametrize(
+    "task_frontmatter",
+    ["lead_agent: lead", "task_sent_to: agent-an-earlier-launch"],
+    ids=["task not sent yet", "task sent to an earlier agent of the same name"],
+)
+@pytest.mark.parametrize("state", ["STOPPED", "WAITING"])
+def test_a_worker_its_launch_has_not_sent_the_task_to_is_not_idle(
+    task_frontmatter: str, state: str, tmp_path: Path
+) -> None:
+    """``mngr create`` lists the agent while it is still provisioning (STOPPED), and
+    it waits for its first message once started (WAITING): neither has done any
+    work, so neither is a worker that went idle without reporting."""
+    worker = _unique("worker")
+    task_file = tmp_path / "task.md"
+    task_file.write_text(f"---\n{task_frontmatter}\n---\n\nbody\n")
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(_agent_record(worker, state)))
+
+    assert (
+        create_worker_mod._worker_is_idle(
+            worker,
+            task_file,
+            runner,
+            pending_shed_check=lambda _name: False,
+            chat_busy_check=lambda _chat_id: False,
+        )
+        is False
+    )
+
+
+@pytest.mark.parametrize("task_file_state", ["removed", "broken frontmatter"])
+def test_a_task_file_the_poll_cannot_read_answers_not_idle(
+    task_file_state: str, tmp_path: Path
+) -> None:
+    """A task file moved away or broken by hand mid-wait is no evidence that the
+    worker went idle: the poll answers not idle and the timeout stays the backstop,
+    rather than the ``await`` dying with a traceback."""
+    worker = _unique("worker")
+    task_file = _task_file_sent_to(tmp_path, worker)
+    if task_file_state == "removed":
+        task_file.unlink()
+    else:
+        task_file.write_text("---\ntask_sent_to: [unclosed\n---\n\nbody\n")
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(_agent_record(worker, "WAITING")))
+
+    assert (
+        create_worker_mod._worker_is_idle(
+            worker,
+            task_file,
+            runner,
+            pending_shed_check=lambda _name: False,
+            chat_busy_check=lambda _chat_id: False,
+        )
+        is False
+    )
+
+
+def test_an_await_armed_while_the_launch_still_runs_waits_for_the_report(
+    tmp_path: Path,
+) -> None:
+    """A lead whose harness returns from a long ``launch`` before it ends can arm
+    ``await`` at once. The worker is listed, and reads STOPPED, for the whole of its
+    provisioning, longer than the idle threshold's polls; ``await`` keeps waiting
+    and returns the report the worker sends once ``launch`` has sent it its task."""
+    worker = _unique("worker")
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    task_file = tmp_path / "task.md"
+    _write_await_task(task_file, report)
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(_agent_record(worker, "STOPPED")))
+    polls_while_provisioning = create_worker_mod._IDLE_POLLS_BEFORE_GIVING_UP + 2
+    sleeps: list[float] = []
+
+    def _launch_finishes_then_the_worker_reports(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == polls_while_provisioning:
+            create_worker_mod._stamp_frontmatter_field(
+                task_file, create_worker_mod._TASK_SENT_TO_FIELD, _agent_id(worker)
+            )
+            runner.respond(("mngr", "list"), _listing(_agent_record(worker, "RUNNING")))
+        if len(sleeps) == polls_while_provisioning + 2:
+            report.write_text(
+                "---\ntype: gate\nname: outline-approval\n---\n\noutline\n"
+            )
+
+    out = io.StringIO()
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=_launch_finishes_then_the_worker_reports,
+        clock=lambda: 0.0,
+        out=out,
+        worker_name=worker,
+        pending_shed_check=lambda _name: False,
+        idle_check=functools.partial(
+            create_worker_mod._worker_is_idle,
+            task_file=task_file,
+            runner=runner,
+            chat_busy_check=lambda _chat_id: False,
+        ),
+    )
+
+    assert rc == 0
+    assert "outline" in out.getvalue()
+
+
+def test_the_idle_check_costs_exactly_one_mngr_list(tmp_path: Path) -> None:
     """Both questions -- the worker's own state and its children's -- are
     answered from a single listing, so poll cost does not grow with depth."""
     worker = _unique("worker")
@@ -2113,7 +2261,10 @@ def test_the_idle_check_costs_exactly_one_mngr_list() -> None:
     )
 
     create_worker_mod._worker_is_idle(
-        worker, runner, pending_shed_check=lambda _name: False
+        worker,
+        _task_file_sent_to(tmp_path, worker),
+        runner,
+        pending_shed_check=lambda _name: False,
     )
 
     assert [c.argv for c in runner.calls] == [
@@ -2121,7 +2272,7 @@ def test_the_idle_check_costs_exactly_one_mngr_list() -> None:
     ]
 
 
-def test_an_unreadable_listing_answers_not_idle() -> None:
+def test_an_unreadable_listing_answers_not_idle(tmp_path: Path) -> None:
     """A failed ``mngr list`` must never end a healthy await: a non-zero exit is
     no evidence at all, even when partial output happens to look conclusive, so
     the worker stays counted as busy and the timeout remains the backstop."""
@@ -2136,13 +2287,16 @@ def test_an_unreadable_listing_answers_not_idle() -> None:
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
         is False
     )
 
 
-def test_a_worker_whose_own_chat_is_busy_is_not_idle() -> None:
+def test_a_worker_whose_own_chat_is_busy_is_not_idle(tmp_path: Path) -> None:
     """A worker that ended its turn to wait on a background command of its own
     reads WAITING, but the command's completion starts its next turn. A worker
     is its own chat, so the busy question is asked about its own agent id."""
@@ -2158,6 +2312,7 @@ def test_a_worker_whose_own_chat_is_busy_is_not_idle() -> None:
     assert (
         create_worker_mod._worker_is_idle(
             worker,
+            _task_file_sent_to(tmp_path, worker),
             runner,
             pending_shed_check=lambda _name: False,
             chat_busy_check=_busy,
@@ -2187,7 +2342,10 @@ def test_the_default_busy_check_reads_the_worker_markers(
 
     def _is_idle() -> bool:
         return create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
 
     _write_marker(root, _agent_id(worker), "tests", os.getpid())
@@ -2202,7 +2360,9 @@ def test_the_default_busy_check_reads_the_worker_markers(
     assert _is_idle() is True
 
 
-def test_a_non_agent_row_with_the_same_name_is_not_mistaken_for_the_worker() -> None:
+def test_a_non_agent_row_with_the_same_name_is_not_mistaken_for_the_worker(
+    tmp_path: Path,
+) -> None:
     """``mngr list`` emits more than agents (hosts, and whatever it grows next);
     only ``resource_type: agent`` rows are agent state, so a same-named row of
     another kind must not answer the poll's question."""
@@ -2222,7 +2382,10 @@ def test_a_non_agent_row_with_the_same_name_is_not_mistaken_for_the_worker() -> 
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
         is False
     )
@@ -3044,7 +3207,9 @@ def test_main_destroy_and_stop_flags_reach_the_functions() -> None:
     assert create_worker_mod.main(["destroy", "--name", "x"], runner=runner) == 1
 
 
-def test_an_archived_stopped_child_does_not_hold_its_parent_busy() -> None:
+def test_an_archived_stopped_child_does_not_hold_its_parent_busy(
+    tmp_path: Path,
+) -> None:
     """A lead that stopped its stuck sibling (``stop`` leaves it STOPPED with
     ``archived_at``) reads as idle once its own turn ends -- exactly like a
     child that crashed -- so its own lead's await ends promptly."""
@@ -3061,7 +3226,10 @@ def test_an_archived_stopped_child_does_not_hold_its_parent_busy() -> None:
     )
 
     assert create_worker_mod._worker_is_idle(
-        worker, runner, pending_shed_check=lambda _name: False
+        worker,
+        _task_file_sent_to(tmp_path, worker),
+        runner,
+        pending_shed_check=lambda _name: False,
     )
 
 
@@ -3717,6 +3885,7 @@ def test_a_failed_task_send_is_reported_not_raised(
     err = capsys.readouterr().err
     assert "the task message to demo-worker failed (messenger exit code 1)" in err
     assert "create_worker.py destroy --name demo-worker" in err
+    assert "task_sent_to" not in task.read_text()
 
 
 def _write_worker_task(task: Path, report_path: str, lead_work_dir: str | None) -> None:
