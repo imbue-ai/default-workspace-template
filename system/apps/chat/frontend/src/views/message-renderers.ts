@@ -11,13 +11,23 @@ import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
 import { mayHoldStudioWidget } from "../studio-widgets";
 import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall } from "../models/Response";
-import { getEventDetailState, getEventDetailVersion, getEventsForChat, requestEventDetail } from "../models/Response";
+import {
+  USAGE_LIMIT_KIND,
+  getEventDetailState,
+  getEventDetailVersion,
+  getEventsForChat,
+  requestEventDetail,
+} from "../models/Response";
 import { getChatById } from "../models/Chats";
 import { openSubagentView } from "../shell";
 import { accountOfChat, hasLimitLifted, renderProviderErrorCard } from "./provider-error-card";
 import {
+  type FailureFamily,
+  hasRepliedSince,
+  isAuthFailure,
   isResendingAfterSignIn,
   isSignedInSince,
+  isUsageLimitFailure,
   messagesToSendAgain,
   resendStateOf,
   sendAgain,
@@ -167,21 +177,24 @@ function resolvedResultSignature(
     .join("|");
 }
 
-/** The input outside the event that a failed turn's card renders from: whether the chat is known
- *  yet, which account it is bound to and that account's lane and name, whether a usage limit has
- *  lifted since, and, once that account signed in again after an auth error, the message offered again
- *  and how its send went. The memo below has to carry it -- the chat list and the account list can
- *  land after the transcript, an account can be renamed, and a limit's reset can pass. */
+/** The input outside the event that a failed turn renders from: whether the chat is known yet, which
+ *  account it is bound to and that account's lane and name, whether the agent has replied since, and,
+ *  once the failure is over (the account signed in again, or a usage limit reset), the message offered
+ *  again and how its send went. The memo below has to carry it -- the chat list and the account list
+ *  can land after the transcript, an account can be renamed, and a limit's reset can pass. */
 function errorCardSignature(event: AssistantMessageEvent, chatId: string): string {
   if (!event.is_auth_error && !event.is_api_error) return "";
   const chat = getChatById(chatId);
   if (chat === undefined) return "unknown";
   const account = accountOfChat(chatId);
   const bound = `bound:${chat.active_agent.account_id ?? ""}:${account?.lane ?? ""}:${account?.provider ?? ""}`;
-  if (!event.is_auth_error) return `${bound}|${hasLimitLifted(event, new Date()) ? "lifted" : "-"}`;
-  if (!isSignedInSince(event, chatId)) return bound;
-  const prompts = messagesToSendAgain(getEventsForChat(chatId), event);
-  const resending = isResendingAfterSignIn(chatId) ? "resending" : "-";
+  const recovery = recoveryOf(event, chatId);
+  if (recovery === null) {
+    if (event.api_error_kind !== USAGE_LIMIT_KIND) return bound;
+    return `${bound}|${hasRepliedSince(getEventsForChat(chatId), event) ? "replied" : "-"}`;
+  }
+  const prompts = messagesToSendAgain(getEventsForChat(chatId), event, recovery.isFailure);
+  const resending = recovery.isResendingBySystem(chatId) ? "resending" : "-";
   return `${bound}|recovered|${prompts?.map((prompt) => prompt.event_id).join(",") ?? "-"}|${resendStateOf(event.event_id, prompts) ?? "-"}|${resending}`;
 }
 
@@ -451,14 +464,42 @@ export function renderSubagentCard(
   );
 }
 
-/** The look of the one action a recovered sign-in failure offers: sending the refused message again. */
-const RESEND_ACTION_CLASS = `message-auth-recovered-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`;
+/** A failure that is over: what the neutral line in place of its card says, the marker classes it carries, the
+ *  family whose refused messages it offers again, and whether the chat app is already sending them itself. */
+interface Recovery {
+  lead: string;
+  marker: string;
+  isFailure: FailureFamily;
+  isResendingBySystem: (chatId: string) => boolean;
+}
 
-/** A failed sign-in turn whose account has since been signed in again, wherever that happened: one
- *  neutral line in place of the failure card, and the message it failed on to send again while the
- *  turn is still the chat's newest. The provider's own text stays one click away. */
-function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text: string): m.Vnode {
-  const prompts = messagesToSendAgain(getEventsForChat(chatId), event);
+const SIGNED_IN_AGAIN: Recovery = {
+  lead: "Signed in again.",
+  marker: "message-auth-recovered",
+  isFailure: isAuthFailure,
+  isResendingBySystem: isResendingAfterSignIn,
+};
+
+const LIMIT_RESET: Recovery = {
+  lead: "Usage limit reset.",
+  marker: "message-limit-reset",
+  isFailure: isUsageLimitFailure,
+  isResendingBySystem: () => false,
+};
+
+/** The recovery a failed turn shows instead of its card, or null while the failure still stands: a sign-in
+ *  failure whose account has signed in again since, or a usage limit whose reset time has passed. */
+function recoveryOf(event: AssistantMessageEvent, chatId: string): Recovery | null {
+  if (event.is_auth_error) return isSignedInSince(event, chatId) ? SIGNED_IN_AGAIN : null;
+  if (event.api_error_kind === USAGE_LIMIT_KIND && hasLimitLifted(event, new Date())) return LIMIT_RESET;
+  return null;
+}
+
+/** A failed turn whose failure is over: one neutral line in place of the failure card, and the message it
+ *  failed on to send again while the turn is still the chat's newest. The provider's own text stays one click
+ *  away. */
+function renderRecovered(event: AssistantMessageEvent, chatId: string, text: string, recovery: Recovery): m.Vnode {
+  const prompts = messagesToSendAgain(getEventsForChat(chatId), event, recovery.isFailure);
   const state = resendStateOf(event.event_id, prompts);
   // An unconfirmed send may already be with the agent, so it gets the composer's unconfirmed
   // wording: check before sending, and a button that says it sends again.
@@ -474,7 +515,7 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
   const action =
     prompts === null || state === "sent"
       ? null
-      : isResendingAfterSignIn(chatId)
+      : recovery.isResendingBySystem(chatId)
         ? " Sending your message again\u2026"
         : [
             offer.lead,
@@ -482,16 +523,16 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
               "button",
               {
                 type: "button",
-                class: RESEND_ACTION_CLASS,
+                class: `${recovery.marker}-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`,
                 disabled: state === "sending",
                 onclick: () => void sendAgain(chatId, event.event_id, prompts),
               },
               offer.label,
             ),
           ];
-  return m("div", { class: bannerClass("message-auth-recovered", "neutral", { block: true }) }, [
-    m("p", { class: "message-auth-recovered-lead" }, ["Signed in again.", action]),
-    m("details", { class: "message-auth-recovered-details mt-1.5 type-caption text-content-subtle" }, [
+  return m("div", { class: bannerClass(recovery.marker, "neutral", { block: true }) }, [
+    m("p", { class: `${recovery.marker}-lead` }, [recovery.lead, action]),
+    m("details", { class: `${recovery.marker}-details mt-1.5 type-caption text-content-subtle` }, [
       m("summary", { class: "cursor-pointer" }, "See details"),
       m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
     ]),
@@ -693,8 +734,9 @@ function appendEventParts(
   }
   if (textContent) {
     flushChips();
-    if (event.is_auth_error && isSignedInSince(event, chatId)) {
-      children.push(onLineAsBox(renderSignedInAgain(event, chatId, textContent), placement));
+    const recovery = recoveryOf(event, chatId);
+    if (recovery !== null) {
+      children.push(onLineAsBox(renderRecovered(event, chatId, textContent, recovery), placement));
     } else if (event.is_api_error || event.is_auth_error) {
       children.push(onLineAsBox(renderProviderErrorCard(event, chatId, textContent), placement));
     } else {

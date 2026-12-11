@@ -176,7 +176,7 @@ describe("a usage-limit card without a hand-cranked render", () => {
     vi.useRealTimers();
   });
 
-  it("says the limit has reset once its reset time passes", async () => {
+  it("turns into the reset line once its reset time passes", async () => {
     // Only the clock is faked, so the redraw's animation frame and timeout still run.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 11, 10, 15, 0));
@@ -192,7 +192,8 @@ describe("a usage-limit card without a hand-cranked render", () => {
     m.redraw();
     await settle();
 
-    expect(document.querySelector(".provider-error")?.textContent).toContain("It has reset since.");
+    expect(document.querySelector(".provider-error")).toBeNull();
+    expect(document.querySelector(".message-limit-reset")?.textContent).toContain("Usage limit reset.");
   });
 });
 

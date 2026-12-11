@@ -835,6 +835,64 @@ describe("the auth-error card's switch button", () => {
     expect(findButton(children, "Switch to another provider")).toBeNull();
   });
 
+  describe("a usage limit", () => {
+    const PROMPT = {
+      timestamp: "2026-08-05T23:59:59.000Z",
+      type: "user_message",
+      event_id: "prompt-1",
+      source: "test",
+      content: "Summarize the deploy thread",
+    };
+
+    function usageLimit(resetsAt: string | null): AssistantMessageEvent {
+      return {
+        ...apiErrorEvent("You've hit your 5-hour limit", "usage_limit", false),
+        ...(resetsAt === null ? {} : { limit_resets_at: resetsAt }),
+      };
+    }
+
+    beforeEach(() => {
+      resetResendStatesForTesting();
+      transcript.sendMessage.mockClear();
+    });
+
+    it("stops offering the switch once it has reset, and offers the refused message again", async () => {
+      const failure = usageLimit("2026-08-06T05:00:00.000Z");
+      transcript.events = [PROMPT, failure];
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(allText(children)).toContain("Usage limit reset.");
+      expect(collectClasses(children)).not.toContain("provider-error");
+      expect(findButton(children, "Switch to another provider")).toBeNull();
+      findButton(children, "Send your message again")!.attrs.onclick();
+      await Promise.resolve();
+      expect(transcript.sendMessage).toHaveBeenCalledExactlyOnceWith(
+        "chat-1",
+        "Summarize the deploy thread",
+        expect.any(String),
+      );
+    });
+
+    it("stops offering the switch once the agent has replied since, though no reset time was given", () => {
+      const failure = usageLimit(null);
+      const answer = {
+        ...apiErrorEvent("Done.", null, false),
+        event_id: "answer",
+        timestamp: "2026-08-06T01:00:00.000Z",
+      };
+      transcript.events = [PROMPT, failure];
+      expect(
+        findButton(renderAssistantMessageChildren(failure, new Map(), "chat-1"), "Switch to another provider"),
+      ).not.toBeNull();
+
+      transcript.events = [PROMPT, failure, answer];
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(collectClasses(children)).toContain("provider-error");
+      expect(findButton(children, "Switch to another provider")).toBeNull();
+    });
+  });
+
   describe("once the account has signed in again", () => {
     const PROMPT = {
       timestamp: "2026-08-05T23:59:59.000Z",

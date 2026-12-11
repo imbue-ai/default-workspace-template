@@ -30,10 +30,9 @@ describe("describeFailure", () => {
     expect(describeFailure(usageLimit(resetsAt), null, NOW).detail).toContain(`It resets on ${date} at `);
   });
 
-  it("says a limit that has already lifted has reset, and says nothing of a reset it was not told", () => {
-    expect(describeFailure(usageLimit(new Date(2026, 11, 10, 14, 0)), null, NOW).detail).toContain(
-      "It has reset since.",
-    );
-    expect(describeFailure(usageLimit(null), null, NOW).detail).toBe("This account has used up its plan for now.");
+  it("names no reset it was not told, nor one already past", () => {
+    const base = "This account has used up its plan for now.";
+    expect(describeFailure(usageLimit(null), null, NOW).detail).toBe(base);
+    expect(describeFailure(usageLimit(new Date(2026, 11, 10, 14, 0)), null, NOW).detail).toBe(base);
   });
 });

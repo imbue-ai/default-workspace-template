@@ -16,7 +16,8 @@ import { getChatById } from "../models/Chats";
 import { accountForAgent, areAccountsLoaded, openProviderChooser } from "../models/Providers";
 import type { ProviderAccount, UnpickableReason } from "../models/Providers";
 import type { AssistantMessageEvent } from "../models/Response";
-import { USAGE_LIMIT_KIND } from "../models/Response";
+import { USAGE_LIMIT_KIND, getEventsForChat } from "../models/Response";
+import { hasRepliedSince } from "./auth-recovery";
 import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { beginSwitchToAccountId } from "./SwitchDialog";
@@ -34,7 +35,7 @@ interface FailureCopy {
 }
 
 /** Whether the usage limit this failure names has lifted by `now`; false when the harness did not say when it would.
- *  The card's wording turns on it, so the memo that holds the card has to carry it too. */
+ *  A lifted limit shows as recovered rather than as a card. */
 export function hasLimitLifted(event: AssistantMessageEvent, now: Date): boolean {
   const reset = limitResetTime(event);
   return reset !== null && reset.getTime() <= now.getTime();
@@ -47,11 +48,11 @@ function limitResetTime(event: AssistantMessageEvent): Date | null {
   return Number.isNaN(reset.getTime()) ? null : reset;
 }
 
-/** The reset time as the user's clock reads it: a time today, a date and time otherwise. */
+/** The reset time as the user's clock reads it: a time today, a date and time otherwise. A limit that has already
+ *  reset gets no card at all (the chat shows it as recovered), so this only ever names a time still to come. */
 function describeReset(event: AssistantMessageEvent, now: Date): string | null {
   const reset = limitResetTime(event);
-  if (reset === null) return null;
-  if (hasLimitLifted(event, now)) return "It has reset since.";
+  if (reset === null || reset.getTime() <= now.getTime()) return null;
   const time = reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (reset.toDateString() === now.toDateString()) return `It resets at ${time}.`;
   const date = reset.toLocaleDateString([], { month: "short", day: "numeric" });
@@ -137,8 +138,9 @@ function renderSignInAgainButton(chatId: string, accountId: string, isChatKnown:
 }
 
 /** The ways forward: a sign-in failure offers signing in again (an expired login is fixable) and the switch (a spent
- *  balance mostly is not); a spent plan offers the switch alone, since signing in would not lift it. The switch
- *  waits for the chat list, which can land after the transcript: the move needs the chat. */
+ *  balance mostly is not); a spent plan offers the switch alone, since signing in would not lift it, and only until
+ *  the agent replies again, which says the account answers. The switch waits for the chat list, which can land
+ *  after the transcript: the move needs the chat. */
 function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] {
   const chat = getChatById(chatId);
   const accountId = chat?.active_agent.account_id ?? "";
@@ -149,7 +151,11 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
       ...(chat === undefined ? [] : [renderSwitchButton(chatId, accountId, "failing", false)]),
     ];
   }
-  if (event.api_error_kind === USAGE_LIMIT_KIND && chat !== undefined) {
+  if (
+    event.api_error_kind === USAGE_LIMIT_KIND &&
+    chat !== undefined &&
+    !hasRepliedSince(getEventsForChat(chatId), event)
+  ) {
     return [renderSwitchButton(chatId, accountId, "limited", true)];
   }
   return [];

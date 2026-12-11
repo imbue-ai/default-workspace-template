@@ -37,7 +37,7 @@ import {
   buildToolResultsWithSkillExpansions,
   type RunPart,
 } from "./message-renderers";
-import { computeAuthErrorHiddenEventIds } from "./auth-recovery";
+import { computeResentFailureHiddenEventIds } from "./auth-recovery";
 import { isHiddenUserMessage, isPersonsChipMessage } from "./message-classification";
 import type { CompactionPart } from "./compaction-chips";
 import { buildSections, isGenuineUserTurn, type LiveCompaction, type SectionView } from "./turn-grouping";
@@ -510,7 +510,7 @@ export function buildConversationView(
   replyFollowUp: ReplyFollowUp | null = null,
 ): ConversationView {
   const toolResults = buildToolResultsWithSkillExpansions(events);
-  const hiddenEventIds = computeAuthErrorHiddenEventIds(events);
+  const hiddenEventIds = computeResentFailureHiddenEventIds(events);
   for (const eventId of resentTurns?.foldedTurnIds ?? []) hiddenEventIds.add(eventId);
   const visibleEvents = hiddenEventIds.size > 0 ? events.filter((e) => !hiddenEventIds.has(e.event_id)) : events;
   const sections = buildSections(visibleEvents, toolResults, isTailSettled, liveCompaction);
