@@ -1,20 +1,21 @@
 """The error-line scan and the recent tails, over a directory of real log files."""
 
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from check_app_errors_skill.data_types import LineKind
-from check_app_errors_skill.errors import SurveyPartError
-from check_app_errors_skill.log_scan import (
+from app_error_scan.data_types import LineKind, LogPosition, LogSurvey
+from app_error_scan.errors import SurveyPartError
+from app_error_scan.log_scan import (
     _TAIL_READ_BYTES,
     MAX_GROUPS_PER_KIND,
     MAX_LINE_CHARS,
     TAIL_LINE_COUNT,
     survey_logs,
 )
-from check_app_errors_skill.testing import (
+from app_error_scan.testing import (
     TRACEBACK_LINES,
     survey_live_logs,
     write_log,
@@ -87,6 +88,40 @@ def test_ten_thousand_repeats_collapse_to_one_group_with_their_count_and_line_nu
     ) == (10_000, 2, 10_001, 10_002)
     # The entry shows the newest occurrence, timestamp and all, so a stale repeat is told from a fresh one.
     assert group.text == repeats[-1]
+    # A timestamp naming no offset is the machine's local time, as the program that wrote it saw it.
+    assert (
+        group.newest_written_at
+        == datetime(2026, 11, 10, 10, 0, 39, 123000).astimezone()
+    )
+
+
+def test_each_entry_is_dated_by_its_newest_occurrence_and_a_traceback_by_its_header(
+    log_dir: Path,
+) -> None:
+    write_log(
+        log_dir,
+        "sync-stderr.log",
+        [
+            "2026-12-05T10:00:00Z ERROR sync aborted",
+            "2026-12-05T12:00:00.5+01:00 ERROR sync aborted",
+            "[2026-12-05 09:30:00,250] Traceback (most recent call last):",
+            '  File "/home/user/workspace/sync.py", line 3, in <module>',
+            "ValueError: bad cursor",
+            "2026-13-01 10:00:00 ERROR a month that does not exist",
+            "ERROR no time at all",
+        ],
+        age_seconds=60,
+    )
+
+    (sync,) = survey_live_logs(log_dir).errors
+
+    assert [(group.count, group.newest_written_at) for group in sync.groups] == [
+        (1, None),
+        (1, None),
+        (1, datetime(2026, 12, 5, 9, 30, 0, 250000).astimezone()),
+        (2, datetime(2026, 12, 5, 12, 0, 0, 500000, timezone(timedelta(hours=1)))),
+    ]
+    assert sync.groups[2].text == "Traceback ending in: ValueError: bad cursor"
 
 
 def test_rotated_backups_are_scanned_only_when_asked(log_dir: Path) -> None:
@@ -342,3 +377,71 @@ def test_a_log_directory_that_cannot_be_listed_is_a_part_that_could_not_run(
             program_name=None,
             now_epoch=time.time(),
         )
+
+
+def _survey_resuming(log_dir: Path, earlier: tuple[LogPosition, ...]) -> LogSurvey:
+    return survey_logs(log_dir, False, None, time.time(), earlier)
+
+
+def _error_texts(survey: LogSurvey) -> list[str]:
+    return [
+        group.text
+        for errors in survey.errors
+        for group in errors.groups
+        if group.kind is LineKind.ERROR
+    ]
+
+
+def test_a_survey_resumed_from_an_earlier_one_reads_only_what_was_written_since(
+    log_dir: Path,
+) -> None:
+    log = write_log(
+        log_dir, "news-stderr.log", [*TRACEBACK_LINES, "listening"], age_seconds=60
+    )
+    first = _survey_resuming(log_dir, ())
+    assert _error_texts(first) == ["Traceback ending in: KeyError: 'BUDGET_TOKEN'"]
+
+    # Nothing new: the old traceback is not read again.
+    assert _survey_resuming(log_dir, first.positions).errors == ()
+
+    with log.open("a") as handle:
+        handle.write("ERROR could not reach the feed\n")
+    resumed = _survey_resuming(log_dir, first.positions)
+
+    assert _error_texts(resumed) == ["ERROR could not reach the feed"]
+    (errors,) = resumed.errors
+    assert (errors.is_resumed, errors.total_lines) == (True, 1)
+
+
+def test_a_rotated_or_truncated_log_is_read_from_its_start_again(log_dir: Path) -> None:
+    log = write_log(log_dir, "news-stderr.log", ["ERROR the first one"], age_seconds=60)
+    earlier = _survey_resuming(log_dir, ()).positions
+
+    # supervisord's rotation renames the file and opens a new one at the same path.
+    log.rename(log_dir / "news-stderr.log.1")
+    write_log(log_dir, "news-stderr.log", ["ERROR after rotation"], age_seconds=60)
+    assert _error_texts(_survey_resuming(log_dir, earlier)) == ["ERROR after rotation"]
+
+    rotated_positions = _survey_resuming(log_dir, ()).positions
+    log_dir.joinpath("news-stderr.log").write_text("ERROR\n")
+    assert _error_texts(_survey_resuming(log_dir, rotated_positions)) == ["ERROR"]
+
+
+def test_a_line_still_being_written_is_read_whole_by_the_next_survey(
+    log_dir: Path,
+) -> None:
+    log = write_log(log_dir, "news-stderr.log", ["ok"], age_seconds=60)
+    with log.open("a") as handle:
+        handle.write("ERROR could not")
+    first = _survey_resuming(log_dir, ())
+    (position,) = first.positions
+    assert position.offset == len("ok\n")
+    # Not counted half-written, so it is not told twice.
+    assert first.errors == ()
+
+    with log.open("a") as handle:
+        handle.write(" reach the feed\n")
+
+    assert _error_texts(_survey_resuming(log_dir, first.positions)) == [
+        "ERROR could not reach the feed"
+    ]

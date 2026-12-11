@@ -48,8 +48,9 @@ never "nothing to stop".
 ``free`` reads nothing but the meminfo files and the memory guard's program file, so it is cheap
 enough to poll while memory is short.
 
-Self-contained beyond the stdlib-only ``oom_priority`` and ``chat_background_tasks`` packages
-(imported via ``sys.path`` inserts), so it runs under a plain ``python3``.
+Self-contained beyond the stdlib-only ``oom_priority``, ``chat_background_tasks`` and
+``supervisord_client`` packages (imported via ``sys.path`` inserts), so it runs under a plain
+``python3``.
 """
 
 import argparse
@@ -67,12 +68,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
-# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `chat_background_tasks`
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority`, `chat_background_tasks` and `supervisord_client`
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `chat_background_tasks`
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority`, `chat_background_tasks` and `supervisord_client`
 sys.path.insert(
     0,
     str(Path(__file__).resolve().parents[3] / "libs" / "chat_background_tasks" / "src"),
+)
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority`, `chat_background_tasks` and `supervisord_client`
+sys.path.insert(
+    0,
+    str(Path(__file__).resolve().parents[3] / "libs" / "supervisord_client" / "src"),
 )
 
 from chat_background_tasks import markers
@@ -119,7 +125,7 @@ from oom_priority.stopping import (
     agent_verdict,
     screen_verdict,
 )
-from oom_priority.supervisor_rpc import supervised_pids
+from supervisord_client.rpc import supervised_pids
 
 # The KIND of a row no stop takes: an agent neither a chat nor a worker, a service, a process nothing started.
 SERVICES_AGENT_KIND: Final[str] = "services agent"

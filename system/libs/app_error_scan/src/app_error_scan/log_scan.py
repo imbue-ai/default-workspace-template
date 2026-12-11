@@ -1,23 +1,26 @@
 """Find the error lines in the supervisord logs, grouped so a line repeated a quarter of a million times prints
 once, and read the end of each log that changed recently."""
 
-from __future__ import annotations
-
+import os
 import re
 import shlex
 from collections.abc import Sequence
-from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Final
 
-from check_app_errors_skill.data_types import (
+from imbue.imbue_common.mutable_model import MutableModel
+from pydantic import Field
+
+from app_error_scan.data_types import (
     ErrorLineGroup,
     LineKind,
     LogErrors,
+    LogPosition,
     LogSurvey,
     LogTail,
 )
-from check_app_errors_skill.errors import SurveyPartError
+from app_error_scan.errors import SurveyPartError
 
 # Hard errors, matched case-sensitively, and soft failures: a step that reports failing in lowercase prose,
 # exits 0 and carries on (a pipeline keeping its last good copy looks exactly like "nothing changed").
@@ -30,7 +33,7 @@ SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
 )
 # Lines that differ only in the time they were written are one group.
 _LEADING_TIMESTAMP: Final[re.Pattern[str]] = re.compile(
-    r"^\[?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\]?\s*"
+    r"^\[?(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})([.,]\d+)?(Z|[+-]\d{2}:?\d{2})?\]?\s*"
 )
 _ROTATED_SUFFIX: Final[re.Pattern[str]] = re.compile(r"\.log\.\d+$")
 # Python's traceback header; the exception that ends the traceback names what went wrong.
@@ -54,40 +57,55 @@ TAIL_WINDOW_SECONDS: Final[int] = 24 * 60 * 60
 _TAIL_READ_BYTES: Final[int] = 64 * 1024
 
 
-@dataclass
-class _GroupTally:
-    count: int
-    first_line_number: int
-    last_line_number: int
-    last_text: str
+class _GroupTally(MutableModel):
+    count: int = Field(description="Occurrences so far")
+    first_line_number: int = Field(description="The first occurrence's line number")
+    last_line_number: int = Field(description="The latest occurrence's line number")
+    last_text: str = Field(description="The latest occurrence")
+    last_dated_line: str = Field(
+        description="The line whose leading timestamp dates the latest occurrence"
+    )
 
 
-@dataclass
-class _LogTally:
+class _LogTally(MutableModel):
     """The groups of one log, built line by line."""
 
-    tally_by_key: dict[tuple[LineKind, str], _GroupTally]
+    tally_by_key: dict[tuple[LineKind, str], _GroupTally] = Field(
+        description="Each group by its kind and its text less a leading timestamp"
+    )
 
-    def add(self, kind: LineKind, line_number: int, text: str) -> None:
+    def add(self, kind: LineKind, line_number: int, text: str, dated_line: str) -> None:
         key = (kind, _shortened(_LEADING_TIMESTAMP.sub("", text)))
         tally = self.tally_by_key.get(key)
         if tally is None:
-            self.tally_by_key[key] = _GroupTally(1, line_number, line_number, text)
+            self.tally_by_key[key] = _GroupTally(
+                count=1,
+                first_line_number=line_number,
+                last_line_number=line_number,
+                last_text=text,
+                last_dated_line=dated_line,
+            )
         else:
             tally.count += 1
             tally.last_line_number = line_number
             tally.last_text = text
+            tally.last_dated_line = dated_line
 
 
-@dataclass
-class _OpenTraceback:
+class _OpenTraceback(MutableModel):
     """A traceback whose header has been read and which has not ended yet."""
 
-    header_line_number: int
-    is_exception_group: bool
-    # A plain traceback's frames are indented past its header, and its exception line is not.
-    header_indent: str
-    exception_line: str | None = None
+    header_line_number: int = Field(description="The header's line number")
+    header_line: str = Field(description="The header line, which may carry a timestamp")
+    is_exception_group: bool = Field(
+        description="Whether it is a boxed exception group"
+    )
+    header_indent: str = Field(
+        description="A plain traceback's frames are indented past its header, and its exception line is not"
+    )
+    exception_line: str | None = Field(
+        default=None, description="The exception that ends it, once read"
+    )
 
     def is_body(self, line: str) -> bool:
         return not line.strip() or (
@@ -105,6 +123,22 @@ class _OpenTraceback:
 
 def _shortened(text: str) -> str:
     return text if len(text) <= MAX_LINE_CHARS else f"{text[:MAX_LINE_CHARS]}..."
+
+
+def written_at(line: str) -> datetime | None:
+    """When the line was written, from its leading timestamp, in local time when it names no offset (the
+    programs and this scan share the machine's zone); None when it has none."""
+    match = _LEADING_TIMESTAMP.match(line)
+    if match is None:
+        return None
+    date, time_of_day, fraction, offset = match.groups()
+    iso_text = f"{date}T{time_of_day}{(fraction or '').replace(',', '.')}{offset or ''}"
+    try:
+        moment = datetime.fromisoformat(iso_text)
+    except ValueError:
+        # A date that matched the shape but does not exist, such as month 13.
+        return None
+    return moment if moment.tzinfo is not None else moment.astimezone()
 
 
 def classify_line(line: str) -> LineKind | None:
@@ -180,6 +214,7 @@ def _visible_groups(tally: _LogTally) -> tuple[list[ErrorLineGroup], int]:
                     count=group.count,
                     first_line_number=group.first_line_number,
                     last_line_number=group.last_line_number,
+                    newest_written_at=written_at(group.last_dated_line),
                 )
                 for (group_kind, _text), group in tally.tally_by_key.items()
                 if group_kind is kind
@@ -196,11 +231,44 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
 
     A traceback is one entry, at its header's line, named by its exception line: so different exceptions stay
     apart, and the frames between are not scanned on their own."""
+    return scan_log_from(path, None)[0]
+
+
+def resume_offset(stat: os.stat_result, earlier: LogPosition | None) -> int:
+    """Where a scan of an open log (``stat`` is the open file's) picks up from an earlier one: where it
+    stopped, when the file is still the one it read and has not shrunk below that point; otherwise the start
+    (the log was rotated or truncated, or there was no earlier scan)."""
+    if earlier is None:
+        return 0
+    if (stat.st_dev, stat.st_ino) != (
+        earlier.device,
+        earlier.inode,
+    ) or stat.st_size < earlier.offset:
+        return 0
+    return earlier.offset
+
+
+def scan_log_from(
+    path: Path, earlier: LogPosition | None
+) -> tuple[LogErrors | None, LogPosition]:
+    """The log's matching lines grouped, from where ``earlier`` stopped (``resume_offset``), or None when it
+    has none; and how far this scan read, for the next one. A last line still being written is left for the
+    next scan, which reads it whole. Raises OSError when the log cannot be read."""
     tally = _LogTally(tally_by_key={})
     open_traceback: _OpenTraceback | None = None
     line_count = 0
     with path.open("rb") as log:
-        for line_count, raw_line in enumerate(log, start=1):
+        # The open file's identity, so a rotation between a look at the path and the open cannot pair one
+        # file's offset with another.
+        stat = os.fstat(log.fileno())
+        start_offset = resume_offset(stat, earlier)
+        log.seek(start_offset)
+        end_offset = start_offset
+        for line_number, raw_line in enumerate(log, start=1):
+            if not raw_line.endswith(b"\n"):
+                break
+            line_count = line_number
+            end_offset += len(raw_line)
             line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
             if open_traceback is not None:
                 if open_traceback.is_body(line):
@@ -225,6 +293,7 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
                     LineKind.ERROR,
                     open_traceback.header_line_number,
                     open_traceback.entry_text(),
+                    open_traceback.header_line,
                 )
                 open_traceback = None
                 if is_exception_line:
@@ -233,6 +302,7 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
                 is_exception_group = _EXCEPTION_GROUP_HEADER in line
                 open_traceback = _OpenTraceback(
                     header_line_number=line_count,
+                    header_line=line,
                     is_exception_group=is_exception_group,
                     # An exception group's box lines share its header's indent.
                     header_indent=""
@@ -242,21 +312,29 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
                 continue
             kind = classify_line(line)
             if kind is not None:
-                tally.add(kind, line_count, line)
+                tally.add(kind, line_count, line, line)
     if open_traceback is not None:
         tally.add(
             LineKind.ERROR,
             open_traceback.header_line_number,
             open_traceback.entry_text(),
+            open_traceback.header_line,
         )
+    position = LogPosition(
+        path=path, device=stat.st_dev, inode=stat.st_ino, offset=end_offset
+    )
     if not tally.tally_by_key:
-        return None
+        return None, position
     groups, hidden_count = _visible_groups(tally)
-    return LogErrors(
-        path=path,
-        total_lines=line_count,
-        groups=tuple(groups),
-        hidden_group_count=hidden_count,
+    return (
+        LogErrors(
+            path=path,
+            total_lines=line_count,
+            groups=tuple(groups),
+            hidden_group_count=hidden_count,
+            is_resumed=start_offset > 0,
+        ),
+        position,
     )
 
 
@@ -301,10 +379,18 @@ def _recent_tails(
 
 
 def survey_logs(
-    log_dir: Path, is_rotated_included: bool, program_name: str | None, now_epoch: float
+    log_dir: Path,
+    is_rotated_included: bool,
+    program_name: str | None,
+    now_epoch: float,
+    resume_from: Sequence[LogPosition] = (),
 ) -> LogSurvey:
     """Scan the logs for error lines and read the recent ones' tails; raises SurveyPartError when the directory
-    cannot be listed, or holds no log of the program asked for."""
+    cannot be listed, or holds no log of the program asked for.
+
+    A live log ``resume_from`` has a position for is scanned only from where that scan stopped, so what it
+    read then is not read again; the survey's ``positions`` are where this one stopped. A rotated backup is
+    always scanned whole."""
     try:
         logs = select_logs(log_dir, is_rotated_included, program_name)
     except OSError as error:
@@ -313,14 +399,20 @@ def survey_logs(
         raise SurveyPartError(
             f"{log_dir} holds no log of a program named {program_name!r}"
         )
+    earlier_by_path = {position.path: position for position in resume_from}
     unreadable: list[str] = []
     errors: list[LogErrors] = []
+    positions: list[LogPosition] = []
     for path in logs:
         try:
-            found = scan_log_for_errors(path)
+            found, position = scan_log_from(
+                path, None if _is_rotated(path) else earlier_by_path.get(path)
+            )
         except OSError as error:
             unreadable.append(f"{path}: {error}")
             continue
+        if not _is_rotated(path):
+            positions.append(position)
         if found is not None:
             errors.append(found)
     tails = _recent_tails(logs, now_epoch, unreadable)
@@ -329,4 +421,5 @@ def survey_logs(
         errors=tuple(errors),
         tails=tuple(tails),
         unreadable=tuple(dict.fromkeys(unreadable)),
+        positions=tuple(positions),
     )

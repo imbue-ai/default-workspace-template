@@ -1,7 +1,7 @@
 """The routines part of the survey, over real definition files and runs the real runner made."""
 
-from check_app_errors_skill.routine_health import survey_routines
-from check_app_errors_skill.testing import (
+from app_error_scan.routine_health import survey_routines
+from app_error_scan.testing import (
     add_command_routine,
     run_routine,
     start_run_in_flight,
