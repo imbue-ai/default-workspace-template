@@ -549,8 +549,10 @@ def _migrate_cron_entries_to_routines() -> None:
 
     CLEANUP: remove with ``routines.migrate`` once every workspace has booted a release with routines.
     """
+    # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
+    command = ["uv", "run", "--no-sync", "routines", "migrate-cron"]
     _run_workspace_migration(
-        "routines", "migrate-cron", "ROUTINES_LOG_LEVEL", "cron-to-routines migration"
+        command, "ROUTINES_LOG_LEVEL", "cron-to-routines migration"
     )
 
 
@@ -560,24 +562,23 @@ def _reset_old_caretaker_switch() -> None:
 
     CLEANUP: remove with ``caretaker.old_switch`` once every workspace has booted a release with it.
     """
-    _run_workspace_migration(
-        "caretaker", "reset-old-switch", "CARETAKER_LOG_LEVEL", "Caretaker switch reset"
-    )
+    # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
+    command = ["uv", "run", "--no-sync", "caretaker", "reset-old-switch"]
+    _run_workspace_migration(command, "CARETAKER_LOG_LEVEL", "Caretaker switch reset")
 
 
 def _run_workspace_migration(
-    program: str, subcommand: str, log_level_variable: str, description: str
+    command: list[str], log_level_variable: str, description: str
 ) -> None:
     """Run a workspace command that migrates state, best-effort: the boot must reach supervisord
     either way.
 
-    Runs it as a subprocess from the root venv rather than importing its library, so a workspace
-    whose venv is mid-rebuild still boots; the migration then happens on the next boot.
+    Callers run it as a subprocess from the root venv rather than importing its library, so a
+    workspace whose venv is mid-rebuild still boots; the migration then happens on the next boot.
     """
     try:
-        # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
         completed = subprocess.run(
-            ["uv", "run", "--no-sync", program, subcommand],
+            command,
             cwd=WORKSPACE_ROOT_DIR if WORKSPACE_ROOT_DIR.is_dir() else None,
             # The CLI logs to stderr at INFO by default; only its warnings belong in the boot log.
             env={**os.environ, log_level_variable: "WARNING"},
@@ -596,11 +597,12 @@ def _run_workspace_migration(
             (completed.stderr or completed.stdout).strip(),
         )
         return
+    label = " ".join(command[3:])
     for line in completed.stdout.splitlines():
-        logger.info("{} {}: {}", program, subcommand, line)
+        logger.info("{}: {}", label, line)
     for line in completed.stderr.splitlines():
         if line.strip():
-            logger.warning("{} {}: {}", program, subcommand, line)
+            logger.warning("{}: {}", label, line)
 
 
 def _write_update_dispatcher_cron_entry(target_dir: Path = Path("/etc/cron.d")) -> None:
