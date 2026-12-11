@@ -1,0 +1,1 @@
+A sketch's window draws the shell's character from `/_static/workspace_character.js` while a new app is finalized, as it does during a rebuild. The script itself is the preview-frame rebuilding-state change's, which this branch carries.
