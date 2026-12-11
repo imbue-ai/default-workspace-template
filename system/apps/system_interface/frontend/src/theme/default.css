@@ -27,9 +27,6 @@
   --desk-cell-gap: 4px;
   --desk-window-min-width: 320px;
   --desk-window-min-height: 240px;
-  /* A window under the compact title bar is a small panel, and may be smaller than a standard one. */
-  --desk-compact-window-min-width: 200px;
-  --desk-compact-window-min-height: 120px;
   --desk-title-min-visible: 120px;
   --desk-snap-threshold: 16px;
   --desk-unsnap-distance: 12px;
@@ -156,30 +153,33 @@
 :root:where([data-wallpaper-cast="none"]) {
   --desk-shortcut-label-shadow: none;
 }
-/* Busy: the name leans on its cast to read, and a selected name has none, so its patch does the cast's work, in the
-     ink's opposite and strong enough to back the letters. */
-:root:where([data-wallpaper-cast="edge"], [data-wallpaper-cast="halo"], [data-wallpaper-cast="strong"]) {
+/* The ink is hard to read somewhere: the name leans on its cast, and a selected name has none, so its patch does the
+     cast's work, in the ink's opposite and strong enough to back the letters. */
+:root:where([data-wallpaper-cast="deeper"], [data-wallpaper-cast="deepest"], [data-wallpaper-cast="edged"]) {
   --desk-shortcut-selected-veil: color-mix(in srgb, var(--desk-shortcut-label-cast) 55%, transparent);
 }
-/* Busy, and the ink still reads fairly well: an edge around the letters under a wider, fainter drop. */
-:root:where([data-wallpaper-cast="edge"]) {
+/* Hard to read on part of the wallpaper: the drop, darker and with a wider layer under it. */
+:root:where([data-wallpaper-cast="deeper"]) {
   --desk-shortcut-label-shadow: drop-shadow(
-      0 0 1px color-mix(in srgb, var(--desk-shortcut-label-cast) 50%, transparent)
+      0 1px 2px color-mix(in srgb, var(--desk-shortcut-label-cast) 60%, transparent)
     )
-    drop-shadow(0 1px 3px color-mix(in srgb, var(--desk-shortcut-label-cast) 30%, transparent));
+    drop-shadow(0 1px 5px color-mix(in srgb, var(--desk-shortcut-label-cast) 35%, transparent));
 }
-/* Busy, and the ink is hard to read: a rim and a spread on every side, with no offset. */
-:root:where([data-wallpaper-cast="halo"]) {
+/* Busy, and hard to read: deeper again. */
+:root:where([data-wallpaper-cast="deepest"]) {
   --desk-shortcut-label-shadow: drop-shadow(
-      0 0 1px color-mix(in srgb, var(--desk-shortcut-label-cast) 62%, transparent)
+      0 1px 2px color-mix(in srgb, var(--desk-shortcut-label-cast) 75%, transparent)
     )
-    drop-shadow(0 0 3.5px color-mix(in srgb, var(--desk-shortcut-label-cast) 62%, transparent));
+    drop-shadow(0 1px 6px color-mix(in srgb, var(--desk-shortcut-label-cast) 55%, transparent));
 }
-:root:where([data-wallpaper-cast="strong"]) {
+/* Busy, and hardest to read: the deepest drop under a thin rim on every side, which holds the tops of the letters
+   against fine bright detail. */
+:root:where([data-wallpaper-cast="edged"]) {
   --desk-shortcut-label-shadow: drop-shadow(
-      0 0 1px color-mix(in srgb, var(--desk-shortcut-label-cast) 90%, transparent)
+      0 0 1px color-mix(in srgb, var(--desk-shortcut-label-cast) 60%, transparent)
     )
-    drop-shadow(0 0 5px color-mix(in srgb, var(--desk-shortcut-label-cast) 90%, transparent));
+    drop-shadow(0 1px 2px color-mix(in srgb, var(--desk-shortcut-label-cast) 75%, transparent))
+    drop-shadow(0 1px 6px color-mix(in srgb, var(--desk-shortcut-label-cast) 55%, transparent));
 }
 
 [data-touch] {

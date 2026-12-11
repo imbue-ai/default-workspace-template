@@ -29,10 +29,10 @@ describe("readingOf", () => {
     expect(read(() => 128)).toEqual({ ink: "dark", cast: "none" });
   });
 
-  it("wears one ink everywhere, light, when part of the wallpaper is dark, and keeps the soft drop it then needs", () => {
+  it("wears one ink everywhere, light, when part of the wallpaper is dark, over the deeper drop the light part then needs", () => {
     // A flat light wallpaper with its left third dark: dark ink would vanish there, and light ink over the light
     // two thirds is short of readable, so flat as it is the names keep their cast.
-    expect(read((x) => (x < READING_WIDTH / 3 ? 20 : 240))).toEqual({ ink: "light", cast: "drop" });
+    expect(read((x) => (x < READING_WIDTH / 3 ? 20 : 240))).toEqual({ ink: "light", cast: "deeper" });
   });
 
   it("keeps a gentle gradient on the soft drop", () => {
@@ -43,14 +43,14 @@ describe("readingOf", () => {
   it("climbs past the drop on a wallpaper full of fine detail, further as the ink gets harder to read", () => {
     const checker = (dark: number, light: number) => (x: number, y: number) => ((x + y) % 2 === 0 ? dark : light);
     // Light ink reads about 4.4:1 against the lighter squares, then about 1.9:1, then about 1.25:1.
-    expect(read(checker(20, 120))).toEqual({ ink: "light", cast: "edge" });
-    expect(read(checker(40, 190))).toEqual({ ink: "light", cast: "halo" });
-    expect(read(checker(30, 230)).cast).toBe("strong");
+    expect(read(checker(20, 120))).toEqual({ ink: "light", cast: "deeper" });
+    expect(read(checker(40, 190))).toEqual({ ink: "light", cast: "deepest" });
+    expect(read(checker(30, 230)).cast).toBe("edged");
   });
 
-  it("never climbs past the drop on a wallpaper that is not busy, however hard the ink is to read", () => {
-    // Light ink over a broad light area: a rim there would only look harsh.
-    expect(read((x) => (x < READING_WIDTH / 3 ? 20 : 250)).cast).toBe("drop");
+  it("climbs one step, and no further, on a wallpaper that is not busy but hard to read the ink on", () => {
+    // Light ink over a broad light area: a deeper drop helps, and a rim there would only look harsh.
+    expect(read((x) => (x < READING_WIDTH / 3 ? 20 : 250)).cast).toBe("deeper");
   });
 
   it("reads the default for a wallpaper with no patches", () => {

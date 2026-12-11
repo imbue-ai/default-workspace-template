@@ -1,8 +1,8 @@
 /**
  * What a wallpaper asks of the names drawn over it: one ink for every name (dark or light, never a mix, so no name is
  * the odd one out), and how much of a cast the names need to stay readable: none on a wallpaper that is all but
- * flat, a soft drop on most, and on one full of detail an edge, a halo, or a strong halo as the ink gets harder to
- * read against it.
+ * flat, a soft drop on most, and a drop that deepens as the ink gets harder to read against it, with a thin rim
+ * around the letters only where it is hardest.
  *
  * The wallpaper is read as a whole, at one fixed size, from a name-sized patch under every cell of a nominal icon
  * grid. So the reading belongs to the image alone: moving an icon, resizing the window, or changing the grid does not
@@ -10,9 +10,10 @@
  */
 
 export type WallpaperInk = "dark" | "light";
-/** The cast the names wear, weakest first. Only a busy wallpaper asks for more than a drop: a rim around the letters
- *  answers detail, and looks harsh over a broad plain area however light it is. */
-export const WALLPAPER_CASTS = ["none", "drop", "edge", "halo", "strong"] as const;
+/** The cast the names wear, weakest first: one kind of shadow, a drop, growing deeper, so a change of wallpaper
+ *  changes its strength and not its character. Only the last adds a rim around the letters, which answers fine
+ *  bright detail and looks harsh over a broad plain area however light it is. */
+export const WALLPAPER_CASTS = ["none", "drop", "deeper", "deepest", "edged"] as const;
 export type WallpaperCast = (typeof WALLPAPER_CASTS)[number];
 
 export interface WallpaperReading {
@@ -46,10 +47,10 @@ const CALM_BELOW = 5.5;
 const BUSY_FROM = 18;
 /** A calm wallpaper drops the cast only when the ink clears this contrast on a typical patch. */
 const READABLE_CONTRAST = 4.5;
-/** On a busy wallpaper, the ink's contrast on the harder quarter of it below which the edge gives way to the halo,
- *  and the halo to the strong one. */
-const HALO_BELOW = 2.2;
-const STRONG_BELOW = 1.3;
+/** The ink's contrast on the harder quarter of the wallpaper below which that quarter is hard to read, and, on a
+ *  busy wallpaper, below which it is hardest. */
+const HARD_BELOW = 2.2;
+const HARDEST_BELOW = 1.3;
 
 function linear(channel: number): number {
   const c = channel / 255;
@@ -107,11 +108,12 @@ export function readingOf(patches: readonly WallpaperPatch[]): WallpaperReading 
   const spread = median(patches.map((patch) => lightnessOf(patch.light) - lightnessOf(patch.dark)));
   const inkContrast = [...(ink === "dark" ? darkInk : lightInk)].sort((a, b) => a - b);
   const typical = inkContrast[Math.floor(inkContrast.length / 2)];
-  if (spread < BUSY_FROM) {
-    return { ink, cast: spread < CALM_BELOW && typical >= READABLE_CONTRAST ? "none" : "drop" };
-  }
+  if (spread < CALM_BELOW && typical >= READABLE_CONTRAST) return { ink, cast: "none" };
   const hard = inkContrast[Math.floor(inkContrast.length / 4)];
-  return { ink, cast: hard >= HALO_BELOW ? "edge" : hard >= STRONG_BELOW ? "halo" : "strong" };
+  // Not busy: a broad area the ink reads badly on (light names over a white swan) asks for one step more, and
+  // never the rim. Busy: it starts at that step and climbs as the harder quarter gets harder.
+  if (spread < BUSY_FROM) return { ink, cast: hard < HARD_BELOW ? "deeper" : "drop" };
+  return { ink, cast: hard >= HARD_BELOW ? "deeper" : hard >= HARDEST_BELOW ? "deepest" : "edged" };
 }
 
 /** What the names wear until a wallpaper has been read: light ink over a soft drop. */
