@@ -43,7 +43,7 @@ import { listRowClass } from "@imbue/workspace-ui/src/components/page";
 import { MULTIPLE_SUBSCRIPTIONS_LINE, ProviderChooserModal, openSignInTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { FIRST_RUN_DIALOG } from "./providerSignInStyles";
-import { PROVIDER_MARK_SIZE, laneTile } from "./laneTile";
+import { PROVIDER_CAPTION_CLASS, PROVIDER_MARK_SIZE, PROVIDER_TITLE_CLASS, laneTile } from "./laneTile";
 import { removeAccountDialog } from "./removeAccountDialog";
 
 export const FIRST_RUN_PROVIDERS_TITLE = "Your cloud computer. Any AI, anytime.";
@@ -72,8 +72,6 @@ const ROW_PADDING_CLASS = "px-2.5 py-1";
 /** A row's name and caption. The name takes its whole width before the caption gets any, so where the row is short
  *  of room the caption gives way first and the name is cut short only once the caption is gone. */
 const ROW_WORDS_CLASS = "grid min-w-0 flex-1 grid-cols-[minmax(0,max-content)_minmax(0,1fr)] items-baseline gap-2";
-const ROW_TITLE_CLASS = "truncate type-title";
-const ROW_CAPTION_CLASS = "truncate type-caption text-content-subtle";
 
 /** Pin ``accountId`` as the default. A failure is reloaded over, so the tag never sits on an account the chat app
  *  does not hold as the default. */
@@ -189,8 +187,8 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
           m.trust(providerMark(account.lane, PROVIDER_MARK_SIZE)),
         ),
         m("span", { class: ROW_WORDS_CLASS }, [
-          m("span", { class: ROW_TITLE_CLASS }, account.provider),
-          m("span", { class: ROW_CAPTION_CLASS }, account.harness_label),
+          m("span", { class: PROVIDER_TITLE_CLASS }, account.provider),
+          m("span", { class: PROVIDER_CAPTION_CLASS }, account.harness_label),
         ]),
         m(
           "span",
@@ -231,8 +229,8 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
         [
           m("span", { class: "first-run-mark", "aria-hidden": "true" }, m.trust(icon("plus", { size: 16 }))),
           m("span", { class: ROW_WORDS_CLASS }, [
-            m("span", { class: ROW_TITLE_CLASS }, FIRST_RUN_ADD_ANOTHER_LABEL),
-            m("span", { class: ROW_CAPTION_CLASS }, FIRST_RUN_ADD_ANOTHER_LINE),
+            m("span", { class: PROVIDER_TITLE_CLASS }, FIRST_RUN_ADD_ANOTHER_LABEL),
+            m("span", { class: PROVIDER_CAPTION_CLASS }, FIRST_RUN_ADD_ANOTHER_LINE),
           ]),
         ],
       ),
