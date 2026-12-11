@@ -1782,6 +1782,79 @@ def test_await_looks_for_the_report_between_polls_without_checking_the_worker_mo
     assert idle_checks == ["demo", "demo"]
 
 
+def test_await_ends_quietly_once_its_caller_says_to_stop_and_a_report_on_hand_still_wins(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
+    report.parent.mkdir(parents=True)
+    asked: list[int] = []
+
+    def _stop_at_the_third_poll() -> bool:
+        asked.append(len(asked))
+        return len(asked) == 3
+
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=lambda seconds: None,
+        clock=lambda: 0.0,
+        out=io.StringIO(),
+        should_stop=_stop_at_the_third_poll,
+    )
+
+    assert rc == create_worker_mod.AWAIT_STOPPED_RC
+    assert len(asked) == 3
+    assert capsys.readouterr().err == ""
+
+    report.write_text("---\ntype: status\nname: done\n---\n\nbuilt\n")
+    out = io.StringIO()
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=lambda seconds: None,
+        clock=lambda: 0.0,
+        out=out,
+        should_stop=lambda: True,
+    )
+
+    assert rc == 0
+    assert "built" in out.getvalue()
+
+
+def test_a_report_an_await_handed_over_is_found_by_its_type_and_name(
+    tmp_path: Path,
+) -> None:
+    task_file = tmp_path / "task.md"
+    task_file.write_text(
+        "---\nfinish_report_path: reports/report.md\n---\n\nBuild it.\n"
+    )
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir()
+    report.write_text("---\ntype: status\nname: done\n---\n\nbuilt\n")
+
+    def handed_over(name: str) -> bool:
+        return create_worker_mod.consumed_report_exists(
+            task_file, "status", name, tmp_path
+        )
+
+    assert not handed_over("done")
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=5,
+        poll_interval_seconds=1,
+        out=io.StringIO(),
+    )
+    assert rc == 0
+    assert handed_over("done")
+    # A name that only ends or begins the same way is another report.
+    assert not handed_over("done-after-change-1")
+    assert not handed_over("one")
+
+
 def test_await_times_out_when_report_never_appears(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

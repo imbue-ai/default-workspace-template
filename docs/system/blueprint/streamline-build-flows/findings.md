@@ -425,8 +425,9 @@ What was changed in answer (MIND-967), in the order the list above gives:
   sketch's scripts, restarts the app and checks that its page loads with no
   script error and no failed request, putting the sketch back when it does
   not. The side checkout and the lead's own check are gone.
-- The worker is removed by a process left running behind that command, and a
-  report is handed over within a second of landing.
+- A report is handed over within a second of landing, and each contract
+  change names the report that covers it, so an earlier `done` is never taken
+  for one.
 - The worker is launched as soon as the app has a name, before the icon, the
   scaffold and the contract, and reads its guides meanwhile.
 

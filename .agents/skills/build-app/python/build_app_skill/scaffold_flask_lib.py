@@ -282,6 +282,7 @@ def _lib_runner(
     # The messages the UI sketch's frame listens for (JS string literals).
     not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
     not_built_hover_literal = json.dumps(NOT_BUILT_HOVER_MESSAGE_TYPE)
+    sketch_data_prefix_literal = repr(f"{SKETCH_DATA_DIRECTORY_NAME}/")
     return f'''"""{description}.
 
 Services run from /home/user/workspace (the repo root). Conventions:
@@ -375,6 +376,10 @@ ASSETS_DIR = Path(__file__).parent / "assets"
 # how), so the page itself is the real one. Both are deleted when the real routes
 # take their place.
 SKETCH_SCRIPT_NAME = {SKETCH_SCRIPT_NAME!r}
+# What a sketch shows of the user's own data (a fetched sample) is kept under
+# ``DATA_DIR``, never beside the code, and served to the sketch's script at
+# ``/assets/{SKETCH_DATA_DIRECTORY_NAME}/`` for as long as the app is a sketch.
+SKETCH_DATA_PREFIX = {sketch_data_prefix_literal}
 
 # The script every page serves (keep it on every page): it connects the page to
 # the shell, reports where the page is on the handshake so the shell can reopen
@@ -615,7 +620,12 @@ def index() -> Response:
 @app.route("/assets/<path:name>")
 def page_asset(name: str) -> Response:
     """A file the page loads: its stylesheet, its script, an image."""
-    response = send_from_directory(ASSETS_DIR, name)
+    if name.startswith(SKETCH_DATA_PREFIX) and (ASSETS_DIR / SKETCH_SCRIPT_NAME).is_file():
+        response = send_from_directory(
+            (DATA_DIR / SKETCH_DATA_PREFIX).resolve(), name.removeprefix(SKETCH_DATA_PREFIX)
+        )
+    else:
+        response = send_from_directory(ASSETS_DIR, name)
     # The files change under a running app while it is being built, so the browser asks again each time.
     response.headers["Cache-Control"] = "no-cache"
     return response
@@ -864,6 +874,7 @@ _PAGE_SCRIPT = "// The page's script: a module, run once the page's markup is th
 # The script that answers the app's routes while the app is a UI sketch, as the generated runner names it, and
 # the module beside it that it answers them through. A sketch fills in its data and its routes.
 SKETCH_SCRIPT_NAME = "sketch.js"
+SKETCH_DATA_DIRECTORY_NAME = "sketch-data"
 _SKETCH_ROUTES_SOURCE = Path(__file__).resolve().with_name("sketch_routes.js")
 _SKETCH_SCRIPT = f"""\
 // The sketch's made-up data, and what each of the app's routes answers from it while the app is a sketch.
@@ -881,8 +892,9 @@ def _assets_path(name: str) -> Path:
 
 def sketch_data_path(name: str) -> Path:
     """Where a sketch of the app ``name`` keeps its copy of the user's own data (a fetched sample), relative to
-    the repo root: beside the page's files, where the page can load it, and ignored by git."""
-    return _assets_path(name) / "sketch-data"
+    the repo root: with the app's stored data, never beside its code. The generated runner serves it to the
+    sketch's script at ``/assets/sketch-data/``, and only while the app is a sketch."""
+    return Path("data") / ".apps" / name / SKETCH_DATA_DIRECTORY_NAME
 
 
 def sketch_script_paths(name: str) -> tuple[Path, Path]:
@@ -971,9 +983,6 @@ cov.xml
 # A frontend's packages and its build
 node_modules/
 frontend-dist/
-
-# A sketch's copy of the user's own data
-sketch-data/
 
 # Secret values and machine files
 .env

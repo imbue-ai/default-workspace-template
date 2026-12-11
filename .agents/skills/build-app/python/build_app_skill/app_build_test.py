@@ -15,14 +15,12 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from launch_task_skill import create_worker
 
 from build_app_skill import app_build, build_record
 
@@ -39,7 +37,6 @@ _MOCK_FRAME = "mock-frame"
 _RESTART_AND_CHECK = "restart-and-check"
 _RESTART = "restart"
 _OPEN_WINDOW = "open-window"
-_TIDY_LATER = "tidy-later"
 _ASSETS = Path("system/apps/inbox_status/src/inbox_status/assets")
 _RUNNER_PY = Path("system/apps/inbox_status/src/inbox_status/runner.py")
 
@@ -71,7 +68,8 @@ def _git(checkout: Path, *args: str) -> str:
 class _BuildRunner(app_build.Runner):
     """Runs git for real, and records every call to the workspace's own code as a list of words, answering it
     from ``codes`` (keyed by words the call contains, the longest match winning; 0 otherwise). Each ``await``
-    hands over the next of ``reports`` (a ``done``, or any other report's name), a ``done`` when none is left.
+    hands over the next of ``reports`` (a report's name), and the report the worker was last told to send when
+    none is left.
     Time passes only as the script sleeps."""
 
     repo: Path
@@ -163,18 +161,6 @@ class _BuildRunner(app_build.Runner):
     def open_window(self, app_name: str, repo_root: Path) -> int:
         return self._called([_OPEN_WINDOW, app_name])
 
-    def tidy_later(
-        self, app_name: str, generation: int, has_worker: bool, repo_root: Path
-    ) -> None:
-        self._called(
-            [
-                _TIDY_LATER,
-                app_name,
-                str(generation),
-                *(["--has-worker"] if has_worker else []),
-            ]
-        )
-
     def sleep(self, seconds: float) -> None:
         self.now += seconds
 
@@ -208,11 +194,16 @@ class _BuildRunner(app_build.Runner):
             )
             _git(self.repo, "branch", f"mngr/{argv[argv.index('--name') + 1]}", "HEAD")
         elif _CREATE_WORKER in argv and "await" in argv:
-            report = self.reports.pop(0) if self.reports else "done"
+            # With nothing else queued, the worker reports what it was last told to.
+            report = (
+                self.reports.pop(0)
+                if self.reports
+                else _record(self.repo).awaited_report
+            )
             task = Path(argv[argv.index("--task-file") + 1])
             consumed = self.repo / task.parent / "reports" / "consumed"
             consumed.mkdir(parents=True, exist_ok=True)
-            kind = "status" if report == "done" else "milestone"
+            kind = "status" if report.startswith("done") else "milestone"
             (
                 consumed / f"{len(list(consumed.iterdir())):04d}-{kind}-{report}.md"
             ).write_text(f"{report}\n")
@@ -235,7 +226,7 @@ def repo(tmp_path: Path) -> Path:
     """A workspace checkout with one commit, ``data/`` ignored as the workspace ignores it."""
     checkout = tmp_path / "workspace"
     checkout.mkdir()
-    (checkout / ".gitignore").write_text("data/\nsketch-data/\n")
+    (checkout / ".gitignore").write_text("data/\n")
     _git(checkout, "init", "-q", "-b", "main")
     _git(checkout, "add", "-A")
     _git(checkout, "commit", "-q", "-m", "workspace")
@@ -633,7 +624,7 @@ def test_a_change_made_before_the_worker_has_the_contract_reaches_it_in_the_cont
     assert _record(repo).changes_delivered == 1
 
 
-def test_a_change_after_the_worker_finished_goes_back_to_it_and_holds_the_swap_until_it_is_done_again(
+def test_a_change_after_the_worker_finished_goes_back_to_it_and_holds_the_swap_until_it_reports_the_change(
     repo: Path,
 ) -> None:
     runner = _BuildRunner(repo)
@@ -644,9 +635,27 @@ def test_a_change_after_the_worker_finished_goes_back_to_it_and_holds_the_swap_u
     assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
 
     (message,) = runner.messages()
-    assert "report `done` again" in message
+    assert "`--name done-after-change-1`" in message
     assert runner.commands(_ARM_WAIT) == [[_ARM_WAIT, _APP]]
     assert app_build.go_real(_APP, repo, runner=runner) == 2
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+    assert app_build.go_real(_APP, repo, runner=runner) == 0
+
+
+def test_a_done_that_does_not_cover_the_last_change_does_not_finish_the_build(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A change reaches the worker as it is finishing, and its plain ``done`` is handed over afterwards: the
+    build is not finished until the report that names the change arrives."""
+    runner = _BuildRunner(repo, reports=["contract-change", "done"])
+    _built(repo, runner)
+    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+    assert not _is_finished(repo)
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+    assert "`done-after-change-1`" in capsys.readouterr().err
+
     assert app_build.wait(_APP, repo, runner=runner) == 0
     assert app_build.go_real(_APP, repo, runner=runner) == 0
 
@@ -858,43 +867,6 @@ def test_a_wait_whose_worker_was_replaced_ends_at_once_with_nothing_to_act_on(
     assert (_record(repo).generation, _is_finished(repo)) == (2, False)
 
 
-def _scripted_slices(outcomes: list[tuple[int, str]]) -> Callable[[], int]:
-    """One ``create_worker.py await`` slice per call, each ending with the next exit code and printing its text."""
-    remaining = list(outcomes)
-
-    def run_slice() -> int:
-        code, said = remaining.pop(0)
-        sys.stderr.write(said)
-        return code
-
-    return run_slice
-
-
-def test_the_wait_for_a_report_passes_on_only_what_ended_it(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """The wait is made of short slices so that it can end for a replaced worker; what the lead reads is still
-    one wait, never a slice's own timeout."""
-    sliced_out = (create_worker.AWAIT_TIMEOUT_RC, "timed out after 30s\n")
-
-    code = app_build.await_in_slices(
-        _WORKER, _scripted_slices([sliced_out, (0, "archived\n")]), lambda: True
-    )
-    assert (code, capsys.readouterr().err) == (0, "archived\n")
-
-    code = app_build.await_in_slices(
-        _WORKER, _scripted_slices([sliced_out]), lambda: False
-    )
-    assert (code, capsys.readouterr().err) == (None, "")
-
-    code = app_build.await_in_slices(
-        _WORKER, _scripted_slices([sliced_out] * app_build._AWAIT_SLICES), lambda: True
-    )
-    said = capsys.readouterr().err
-    assert code == create_worker.AWAIT_TIMEOUT_RC
-    assert _WORKER in said and "30s" not in said and said.count("\n") == 1
-
-
 def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_window(
     repo: Path, tmp_path: Path
 ) -> None:
@@ -909,8 +881,8 @@ def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_wind
     )
     _lead_commits(repo, _ASSETS / "page.html", "<h1>Inbox</h1><ul id=items></ul>\n")
     # The sketch showed a sample of the user's own data, which git never holds.
-    sample = repo / _ASSETS / "sketch-data" / "sample.json"
-    sample.parent.mkdir()
+    sample = repo / "data" / ".apps" / _APP / "sketch-data" / "sample.json"
+    sample.parent.mkdir(parents=True)
     sample.write_text("{}")
     runner.calls.clear()
 
@@ -922,23 +894,44 @@ def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_wind
         [_RESTART_AND_CHECK, _APP, "--marker", "Inbox"],
         [_MOCK_FRAME, "down", _APP],
         [_OPEN_WINDOW, _APP],
-        [_TIDY_LATER, _APP, "1", "--has-worker"],
+        [_CREATE_WORKER, "destroy", "--name", _WORKER, "--delete-branches"],
     ]
     # The page is the lead's, the routes the worker's, and nothing of the sketch is left to answer for them.
     assert (repo / _RUNNER_PY).read_text() == "ROUTES = ['/', '/api/items']\n"
     assert (repo / _ASSETS / "page.html").read_text().startswith("<h1>Inbox</h1>")
     assert sorted(path.name for path in (repo / _ASSETS).iterdir()) == ["page.html"]
-    assert "sample.json" not in _git(repo, "log", "--all", "--name-only", "--format=")
+    assert not sample.parent.exists()
     assert _git(repo, "status", "--porcelain") == ""
-    # The build is over at once, so a change from here on is only recorded; the worker goes behind the caller.
+    # Nothing of the build is left: no record, so a change from here on is only recorded, and no branch.
     assert build_record.read_record(_APP, repo) is None
-    assert "mngr/build-inbox-status" in _branches(repo)
-
-    assert app_build.tidy(_APP, repo, 1, True, runner=runner) == 0
-
-    (destroy,) = runner.commands(_CREATE_WORKER, "destroy")
-    assert destroy[-3:] == ["--name", _WORKER, "--delete-branches"]
     assert _branches(repo) == ["main"]
+
+
+def test_an_app_the_lead_built_itself_behind_its_sketch_goes_real_the_same_way(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A design-first build has no worker and no build record; its sketch still comes off through the same
+    guarded swap, and an app that is no sketch has nothing to swap."""
+    runner = _BuildRunner(repo)
+    assert runner.scaffold(["--name", _APP]) == 0
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "scaffold and sketch")
+    _lead_commits(repo, _RUNNER_PY, "ROUTES = ['/', '/api/items']\n")
+    runner.calls.clear()
+
+    assert app_build.go_real(_APP, repo, marker="inbox", runner=runner) == 0
+
+    assert runner.calls == [
+        [_MOCK_FRAME, "finalizing", _APP],
+        [_RESTART_AND_CHECK, _APP, "--marker", "inbox"],
+        [_MOCK_FRAME, "down", _APP],
+        [_OPEN_WINDOW, _APP],
+    ]
+    assert sorted(path.name for path in (repo / _ASSETS).iterdir()) == ["page.html"]
+    assert _git(repo, "status", "--porcelain") == ""
+
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+    assert "not a sketch" in capsys.readouterr().err
 
 
 def test_go_real_refuses_before_the_worker_is_done_a_page_not_committed_and_a_control_still_not_built(
@@ -1087,8 +1080,6 @@ def test_a_worker_that_cannot_finish_is_taken_over_in_the_live_checkout_behind_t
     assert runner.messages() == []
     _lead_commits(repo, _RUNNER_PY, "ROUTES = ['/api/items']\n")
     assert app_build.go_real(_APP, repo, runner=runner) == 0
-    assert runner.commands(_TIDY_LATER) == [[_TIDY_LATER, _APP, "1"]]
-    assert app_build.tidy(_APP, repo, 1, False, runner=runner) == 0
     assert _branches(repo) == ["main"]
 
 

@@ -16,7 +16,6 @@ becomes the real app.
 - A metered step
 - Check once
 - Report
-- A change after your report
 
 ## Before the contract arrives
 
@@ -65,8 +64,11 @@ Its body is what the contract said, what you built in its place and why,
 exact enough to change a page's call to. It carries no `## Tested` section,
 and your lead merges nothing for it.
 
-A change to the contract arrives as a message from your lead while you work.
-Build to the contract with the change in it, and carry on.
+A change to the contract arrives as a message from your lead, while you work
+or after you have reported. Build to the contract with the change in it. The
+message names the report that says the change is built: send that one in place
+of `done`, again if you had already reported, so your lead never takes an
+earlier report for it.
 
 ## The quick build
 
@@ -142,8 +144,9 @@ of these shows and commit.
 
 ## Report
 
-Finish with a `done` report, delivered as your task gives. Its body is for
-your lead, and is short: the contract already says what the routes are.
+Finish with a `done` report (or the one your lead's last change named),
+delivered as your task gives. Its body is for your lead, and is short: the
+contract already says what the routes are.
 
 ```
 Committed on branch `<branch-name>`. Ready to join.
@@ -155,8 +158,3 @@ Committed on branch `<branch-name>`. Ready to join.
 
 Report `stuck` only for what you cannot resolve: a source that refuses you, a
 contract that contradicts itself.
-
-## A change after your report
-
-Your lead may send a change to the contract after your `done`. Build it,
-commit, check what it touched, and report `done` again.

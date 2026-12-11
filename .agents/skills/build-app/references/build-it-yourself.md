@@ -35,27 +35,29 @@ frame, or open it, while some of it works and some does not.
 
 ## Verify, then show
 
-A worker's build you took over goes real with `app_build.py go-real`, as
-`leading-the-build.md` (beside this file, "Going real") says. After a
-design-first yes, delete the sketch's two scripts (and its copy of the user's
-data, if it has one) and commit, take the sketch's frame down, then restart
-the app, check that its page loads cleanly on the real routes, and open its
-window beside the chat:
+Swap the real app in with the same command a worker's build uses:
 
 ```bash
-ASSETS=system/apps/<package>/src/<package>/assets
-git rm -q $ASSETS/sketch.js $ASSETS/sketch_routes.js && rm -rf $ASSETS/sketch-data
-uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
-uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<text on the page>" --loads-cleanly --screenshot /tmp/app.png --open
+uv run --no-sync .agents/skills/build-app/python/build_app_skill/app_build.py go-real --app <name> --marker "<text on the page>"
 ```
 
-- A wrapped server has no sketch's scripts and no frame: leave out all but
-  the last call, and check it without `--loads-cleanly`, which holds a page
-  of the app's own to the routes it calls.
-- `.agents/shared/references/apps/verify.md` has the last call's other
-  forms (an app already on screen is refreshed, not opened), the manual
-  checks, and the window commands after a check done another way. Always
-  refresh after a change, so the user sees it.
+It refuses a page that still marks a control `data-not-built`, deletes the
+sketch's two scripts and its copy of the user's data, restarts the app, checks
+that its page loads cleanly on the real routes, takes the sketch's frame down
+and opens the app's window beside the chat. When the check fails the sketch is
+back, and the call says what to fix.
+
+A wrapped server has no sketch and no frame. Check it and open its window
+with this instead:
+
+```bash
+uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<text on the page>" --open
+```
+
+- `.agents/shared/references/apps/verify.md` has that call's other forms (an
+  app already on screen is refreshed, not opened), the manual checks, and the
+  window commands after a check done another way. Always refresh after a
+  change, so the user sees it.
 - For a symptom in the window (stuck on the loading page, broken WebSockets),
   read `.agents/shared/references/apps/gotchas.md`.
 

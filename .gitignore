@@ -290,9 +290,6 @@ marimo/_lsp/
 */*/_tasks/
 **/.sesskey
 
-# A sketch's copy of the user's own data (a fetched sample), which is never committed
-**/sketch-data/
-
 # Node.js
 **/node_modules/
 

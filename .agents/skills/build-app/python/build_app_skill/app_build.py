@@ -29,9 +29,10 @@ ends it with the launch's exit code and output.
 ``amend`` is the one way a change to the contract reaches the build. It appends the
 change to the build's copy of the contract, records it as a requirement that changed
 after the build started (the record a later harden pass is given), and sends it to the
-worker. A worker that had already reported ``done`` builds the change and reports
-again, and ``amend`` arms the wait for that report. With no build under way, or one the
-lead took over, it only records.
+worker. Each change names the report the worker sends once it is built
+(``done-after-change-<n>``), so a ``done`` that crossed with the change is never taken
+for it; for a worker that had already reported, ``amend`` arms the wait for that
+report. With no build under way, or one the lead took over, it only records.
 
 ``relaunch`` replaces the worker: the current one is destroyed and its branch kept, and
 a new one is launched whose task names that branch as a reference. With ``--contract``
@@ -42,13 +43,15 @@ amendments (for a launch that failed).
 what the worker committed into the live checkout, where the lead finishes the build
 itself. The sketch stays on screen meanwhile, since its script still answers the page.
 
-``go-real`` swaps the real app in, once the worker has reported ``done`` or the lead
-has taken the build over: it shows the sketch's window as finalizing, merges the
-worker's branch into the live checkout, deletes the sketch's scripts, restarts the app
-and checks that its page loads cleanly on the real routes, takes the sketch's frame
-down, opens the app's own window, and leaves a background process removing the worker
-and its branches. When the check fails it puts the sketch's scripts back and restarts
-the app on them, so the user is never left on a page that does not work.
+``go-real`` swaps the real app in, once the worker has reported everything it was sent
+as built or the lead has taken the build over: it shows the sketch's window as
+finalizing, merges the worker's branch into the live checkout, deletes the sketch's
+scripts, restarts the app and checks that its page loads cleanly on the real routes,
+takes the sketch's frame down, opens the app's own window, and removes the worker and
+its branches. When the check fails it puts the sketch's scripts back and restarts the
+app on them, so the user is never left on a page that does not work. With no build
+under way it does the same for an app the lead built itself behind its sketch, which
+has no worker's build to merge or remove.
 
 ``stop`` drops the build: the worker and every branch the build made are destroyed with
 their work, and the record of changed requirements goes with them. The app itself and
@@ -84,7 +87,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
-import io
 import json
 import os
 import shutil
@@ -129,13 +131,8 @@ _NOT_BUILT_MARKER: Final[str] = "data-not-built"
 # looks for one. A contract takes the lead well under a minute.
 _CONTRACT_DEADLINE_SECONDS: Final[float] = 600.0
 _CONTRACT_POLL_SECONDS: Final[float] = 0.5
-# The wait for a report is made in slices, between which it finds out that its worker was replaced or its build
-# stopped. A slice is long enough for the launcher to see a worker go idle, and the slices together are as long
-# as the launcher's own wait.
-_AWAIT_SLICE_SECONDS: Final[int] = 30
-_AWAIT_SLICES: Final[int] = 60
 # How soon after it lands the worker's report is handed over: the user is waiting on `done`.
-_REPORT_CHECK_INTERVAL: Final[str] = "1s"
+_REPORT_CHECK_SECONDS: Final[float] = 1.0
 
 _REFUSED: Final[int] = 2
 
@@ -239,23 +236,13 @@ class Runner:
     ) -> int | None:
         """Block on the worker's next report and print it, as ``create_worker.py await`` does; None once
         ``is_still_wanted`` says nothing waits on this worker any more."""
-        return await_in_slices(
+        code = create_worker.await_worker(
             name,
-            lambda: create_worker.main(
-                [
-                    "await",
-                    "--name",
-                    name,
-                    "--task-file",
-                    str(task_file),
-                    "--timeout",
-                    f"{_AWAIT_SLICE_SECONDS}s",
-                    "--report-check-interval",
-                    _REPORT_CHECK_INTERVAL,
-                ]
-            ),
-            is_still_wanted,
+            task_file,
+            report_check_interval_seconds=_REPORT_CHECK_SECONDS,
+            should_stop=lambda: not is_still_wanted(),
         )
+        return None if code == create_worker.AWAIT_STOPPED_RC else code
 
     def send_to_worker(self, task_file: Path, message: str) -> int:
         return create_worker.reply(task_file, message, None)
@@ -298,62 +285,11 @@ class Runner:
     def open_window(self, app_name: str, repo_root: Path) -> int:
         return mock_frame.Layout(repo_root).run(["open", app_name, "--beside"])
 
-    def tidy_later(
-        self, app_name: str, generation: int, has_worker: bool, repo_root: Path
-    ) -> None:
-        """Start ``tidy`` for the app detached, so the caller returns while the worker is being removed."""
-        with (repo_root / build_directory(app_name) / "tidy.log").open("ab") as log:
-            # A process of its own, in a session of its own, because it outlives this call: removing the worker
-            # takes seconds the chat's turn does not wait out.
-            subprocess.Popen(
-                [
-                    sys.executable,
-                    str(Path(__file__).resolve()),
-                    "tidy",
-                    "--app",
-                    app_name,
-                    "--generation",
-                    str(generation),
-                    *(["--has-worker"] if has_worker else []),
-                    "--repo-root",
-                    str(repo_root),
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
 
     def clock(self) -> float:
         return time.monotonic()
-
-
-def await_in_slices(
-    name: str, await_slice: Callable[[], int], is_still_wanted: Callable[[], bool]
-) -> int | None:
-    """Wait for the worker ``name``'s next report in slices of ``await_slice`` (one ``create_worker.py await``
-    with a slice's timeout), so that between them the wait finds out nothing waits on the worker any more and
-    returns None. The exit code and output of the slice that ended otherwise, or a timeout for the whole wait."""
-    for _ in range(_AWAIT_SLICES):
-        # A slice's own timeout notice names the slice, not the whole wait, so it is never passed on.
-        said = io.StringIO()
-        with contextlib.redirect_stderr(said):
-            code = await_slice()
-        if code != create_worker.AWAIT_TIMEOUT_RC:
-            sys.stderr.write(said.getvalue())
-            return code
-        if not is_still_wanted():
-            return None
-    sys.stderr.write(
-        f"app build: no report from {name} in "
-        f"{_AWAIT_SLICES * _AWAIT_SLICE_SECONDS // 60} minutes; the worker may "
-        "still be alive -- diagnose liveness per lead-proxy/liveness.md before "
-        "invoking the failure flow.\n"
-    )
-    return create_worker.AWAIT_TIMEOUT_RC
 
 
 def package_of(app_name: str) -> str:
@@ -500,7 +436,8 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py report \\
     --task-file "$TASK_FILE" --type status --name done --body-file <body-file>
 ```
 
-- Terminal (`--type status`): `done`, `stuck`.
+- Terminal (`--type status`): `done`, or the name your lead's last change to the
+  contract gave for it, and `stuck`.
 - Gate (`--type gate`): `question`, only where `{worker_guide}` says to ask.
 - Milestones: `contract-change` and `spend-estimate`, which carry a note and
   never stop your turn. Before you declare one, read
@@ -534,12 +471,22 @@ report `done`.
 
 _CHANGE_MESSAGE: Final[
     str
-] = """The contract changed. Build to it with this change in it. If you have \
-already reported `done`, build the change, commit, and report `done` again; otherwise carry on. No reply \
-is needed.
+] = """The contract changed. Build to it with this change in it, and commit. \
+When everything is built, this change included, report with `--name {report}` in place of `done`: that name \
+is how your lead knows the report covers this change. If you have already reported, build the change and \
+report again under that name. No reply is needed.
 
 {change}
 """
+
+# The terminal report of a worker that was sent the contract and no change since.
+_DONE: Final[str] = "done"
+
+
+def _done_after_change(number: int) -> str:
+    """The terminal report a worker sends once it has built the contract's change ``number`` (counted from 1)
+    and every one before it."""
+    return f"{_DONE}-after-change-{number}"
 
 
 def _task_text(app_name: str, record: BuildRecord) -> str:
@@ -607,7 +554,7 @@ def _new_build(
         scaffold_commit=None,
         is_contract_delivered=False,
         changes_delivered=0,
-        done_reports_when_last_sent=0,
+        awaited_report=_DONE,
         is_taken_over=False,
     )
 
@@ -765,7 +712,6 @@ def _deliver_owed(
             return 0, record
         task_file = _task_file(app_name, record.generation)
         changes = read_changed_requirements(app_name, repo_root)
-        done_reports = _count_done_reports(app_name, repo_root, record.generation)
         if not record.is_contract_delivered:
             if record.scaffold_commit is None:
                 return 0, record
@@ -784,18 +730,17 @@ def _deliver_owed(
             record = record._replace(
                 is_contract_delivered=True,
                 changes_delivered=len(changes),
-                done_reports_when_last_sent=done_reports,
+                awaited_report=_DONE,
             )
             write_record(app_name, repo_root, record)
         for index in range(record.changes_delivered, len(changes)):
+            report = _done_after_change(index + 1)
             code = runner.send_to_worker(
-                task_file, _CHANGE_MESSAGE.format(change=changes[index])
+                task_file, _CHANGE_MESSAGE.format(report=report, change=changes[index])
             )
             if code != 0:
                 return code, record
-            record = record._replace(
-                changes_delivered=index + 1, done_reports_when_last_sent=done_reports
-            )
+            record = record._replace(changes_delivered=index + 1, awaited_report=report)
             write_record(app_name, repo_root, record)
         return 0, record
 
@@ -847,23 +792,19 @@ def amend(app_name: str, change: str, repo_root: Path, *, runner: Runner) -> int
     if code == 0:
         sys.stdout.write(
             "app build: recorded. The worker had finished, so it is building the "
-            "change and will report `done` again; go real on that report.\n"
+            "change and will report again; go real on that report.\n"
         )
     return code
 
 
-def _count_done_reports(app_name: str, repo_root: Path, generation: int) -> int:
-    """How many ``done`` reports of the worker ``await`` has handed over (it archives each by its type and name)."""
-    consumed = repo_root / _consumed_reports(app_name, generation)
-    return len(list(consumed.glob("*-status-done*")))
-
-
 def _is_worker_finished(app_name: str, repo_root: Path, record: BuildRecord) -> bool:
-    """Whether the current worker has reported ``done`` since it was last sent the contract or a change, by
-    whichever await handed the report over."""
-    return (
-        _count_done_reports(app_name, repo_root, record.generation)
-        > record.done_reports_when_last_sent
+    """Whether the current worker has reported everything it was sent as built, by whichever await handed
+    the report over."""
+    return create_worker.consumed_report_exists(
+        repo_root / _task_file(app_name, record.generation),
+        "status",
+        record.awaited_report,
+        repo_root,
     )
 
 
@@ -988,7 +929,7 @@ def relaunch(
             ),
             worker_agent_id=None,
             is_contract_delivered=False,
-            done_reports_when_last_sent=0,
+            awaited_report=_DONE,
             is_taken_over=False,
         )
     if contract is not None:
@@ -1140,16 +1081,27 @@ def go_real(
     app_name: str, repo_root: Path, *, marker: str | None = None, runner: Runner
 ) -> int:
     """Swap the real app in for the sketch: merge the worker's build, delete the sketch's scripts, restart the
-    app and check its page, take the sketch's frame down and open the app's window. A page that does not load
-    cleanly on the real routes gets the sketch's scripts back."""
+    app and check its page, take the sketch's frame down, open the app's window and remove the worker. A page
+    that does not load cleanly on the real routes gets the sketch's scripts back. With no build under way the
+    app is one the lead built itself behind its sketch, and there is no worker's build to merge or remove."""
     record = read_record(app_name, repo_root)
-    if record is None:
-        return _refuse(f"no build of {app_name!r} is under way.")
-    if not (record.is_taken_over or _is_worker_finished(app_name, repo_root, record)):
+    sketch_scripts = [
+        str(path)
+        for path in scaffold_flask_lib.sketch_script_paths(app_name)
+        if (repo_root / path).is_file()
+    ]
+    if record is None and not sketch_scripts:
         return _refuse(
-            f"the worker building {app_name} has not reported `done` since it was last "
-            "sent something; go real on that report (or `take-over` a worker that "
-            "cannot finish)."
+            f"no build of {app_name!r} is under way, and it is not a sketch: there is "
+            "nothing to swap in."
+        )
+    if record is not None and not (
+        record.is_taken_over or _is_worker_finished(app_name, repo_root, record)
+    ):
+        return _refuse(
+            f"the worker building {app_name} has not reported `{record.awaited_report}`, "
+            "the report that covers everything it was sent. Arm the wait again and go "
+            "real on that report (or `take-over` a worker that cannot finish)."
         )
     if _uncommitted_app_changes(runner, app_name, repo_root):
         return _refuse(
@@ -1165,14 +1117,10 @@ def go_real(
 
     # Best-effort: the user may have closed the sketch's window, or the frame may be down already.
     runner.show_finalizing(app_name, repo_root)
-    code = _join_worker_build(app_name, repo_root, record, runner)
-    if code != 0:
-        return code
-    sketch_scripts = [
-        str(path)
-        for path in scaffold_flask_lib.sketch_script_paths(app_name)
-        if (repo_root / path).is_file()
-    ]
+    if record is not None:
+        code = _join_worker_build(app_name, repo_root, record, runner)
+        if code != 0:
+            return code
     removal = None
     if sketch_scripts:
         code = _run(runner, ["git", "rm", "--quiet", "--", *sketch_scripts], repo_root)
@@ -1214,27 +1162,19 @@ def go_real(
         code = show(app_name, repo_root)
         if code != 0:
             return code
-    # The build is over the moment the app is on screen; what is left of it is removed behind the caller.
+    sys.stdout.write(f"app build: the real {app_name} is on the user's screen.\n")
+    if record is None:
+        return 0
+    # The app is on screen, so the build is over whatever removing its worker comes to.
     with build_locked(app_name, repo_root):
         (repo_root / record_path(app_name)).unlink(missing_ok=True)
-    runner.tidy_later(
-        app_name, record.generation, record.worker_agent_id is not None, repo_root
-    )
-    sys.stdout.write(f"app build: the real {app_name} is on the user's screen.\n")
-    return 0
-
-
-def tidy(
-    app_name: str,
-    repo_root: Path,
-    generation: int,
-    has_worker: bool,
-    *,
-    runner: Runner,
-) -> int:
-    """Remove the worker and the branches of a build whose app is real."""
     return _remove_worker_and_branches(
-        app_name, repo_root, generation, has_worker, runner, discard=False
+        app_name,
+        repo_root,
+        record.generation,
+        record.worker_agent_id is not None,
+        runner,
+        discard=False,
     )
 
 
@@ -1345,14 +1285,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Launch the app's worker unless it is launched, then wait for its next report "
         "and print it. Run it through run_in_background.py --waiter.",
     )
-    tidy_parser = subparsers.add_parser(
-        "tidy",
-        help="What go-real leaves running behind it: remove the worker and the "
-        "branches of a build whose app is real.",
-    )
-    tidy_parser.add_argument("--generation", required=True, type=int)
-    tidy_parser.add_argument("--has-worker", action="store_true")
-
     app_parsers = (
         amend_parser,
         relaunch_parser,
@@ -1360,7 +1292,6 @@ def build_parser() -> argparse.ArgumentParser:
         go_real_parser,
         stop_parser,
         wait_parser,
-        tidy_parser,
     )
     for subparser in app_parsers:
         subparser.add_argument("--app", required=True, help="The app's name.")
@@ -1412,10 +1343,6 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
         return go_real(args.app, repo_root, marker=args.marker, runner=runner)
     if args.command == "stop":
         return stop(args.app, repo_root, runner=runner)
-    if args.command == "tidy":
-        return tidy(
-            args.app, repo_root, args.generation, args.has_worker, runner=runner
-        )
     return wait(args.app, repo_root, runner=runner)
 
 

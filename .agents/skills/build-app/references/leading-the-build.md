@@ -47,7 +47,7 @@ The names `lead-proxy.md` asks for:
 | Reports dir | `reports/` beside the task file |
 | Gate names | `question` |
 | Milestone names | `contract-change`, `spend-estimate`: notes, with nothing to merge |
-| Terminal statuses | `done`, `stuck` |
+| Terminal statuses | `done` (after a contract change, `done-after-change-<n>`), `stuck` |
 
 Nothing here reaches the user as machinery: to them the real version is being
 built.
@@ -69,8 +69,11 @@ working. Word it as the contract is worded ("Each item also has `due`, an
 optional date; `GET /api/items` answers it"), not as the user said it. Change
 the page and the sketch's script to it in the same turn.
 
-A worker that had already reported `done` builds the change and reports `done`
-again: `amend` arms your wait for that report, and the app goes real on it.
+Each change names the report the worker sends once it is built,
+`done-after-change-<n>`, and that report is a `done` like the first. So a
+`done` that crossed with your change does not count: `go-real` refuses until
+the named one has arrived, and tells you to arm the wait again. For a worker
+that had already reported, `amend` arms the wait itself.
 
 ## A redirect of the basic idea
 
@@ -153,7 +156,7 @@ delete), or when its spend question is unanswered. Every other app is not.
   The marker is text the page shows once it has loaded, such as a heading.
   The sketch's window shows the app being finalized for the few seconds this
   takes, then closes, and the real app opens as its own window beside the
-  chat. The worker is removed behind you.
+  chat. The worker is removed.
 - **Held.** Leave the worker's build where it is and tell the window:
 
   ```bash

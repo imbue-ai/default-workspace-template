@@ -310,7 +310,6 @@ def test_scaffold_authors_only_its_own_files(
 
 # What an app's directory collects as the app is run, tested and given a frontend.
 _LEFT_BEHIND = (
-    "src/news/assets/sketch-data/sample.json",
     ".venv/bin/python",
     ".venv-preview/bin/python",
     "src/news/__pycache__/runner.cpython-312.pyc",
@@ -1173,6 +1172,9 @@ def test_the_page_is_put_together_from_its_own_files_and_answers_its_routes_itse
         SHELL_URL_ENVIRONMENT_VARIABLE, f"http://127.0.0.1:{_free_port()}"
     )
     runner_path = _write_scaffolded_runner(tmp_path, _HOUSE_ICON)
+    monkeypatch.setenv(
+        "INBOX_STATUS_DATA_DIR", str(runner_path.parent / "the-app-s-data")
+    )
     assets = runner_path.parent / "assets"
     (assets / "page.html").write_text('<main id="books">No books yet</main>')
     (assets / "page.css").write_text("main { color: teal }")
@@ -1205,8 +1207,19 @@ def test_the_page_is_put_together_from_its_own_files_and_answers_its_routes_itse
     assert client.get("/assets/..%2Frunner.py").status_code == 404
     assert client.get("/assets/../runner.py").status_code == 404
 
+    # What a sketch shows of the user's own data is served from the app's data directory, and only to a sketch.
+    sample = runner_path.parent / "the-app-s-data" / "sketch-data" / "sample.json"
+    sample.parent.mkdir(parents=True)
+    sample.write_text('{"books": ["Dune"]}')
+    assert client.get("/assets/sketch-data/sample.json").get_json() == {
+        "books": ["Dune"]
+    }
+    assert client.get("/assets/sketch-data/../../runner.py").status_code == 404
+
     sketch_script.unlink()
     sketch_routes.unlink()
+
+    assert client.get("/assets/sketch-data/sample.json").status_code == 404
 
     scripts = re.findall(
         r'<script type="module" src="([^"]+)">', client.get("/").get_data(as_text=True)
