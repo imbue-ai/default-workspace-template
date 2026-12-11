@@ -1086,7 +1086,7 @@ def test_pi_that_exits_non_zero_raises_with_its_stderr(
         complete("hello", system="Answer briefly.", timeout_seconds=8.0)
 
 
-def test_complete_runs_agy_on_the_google_accounts_home(
+def test_complete_runs_agy_on_a_home_linking_the_google_accounts_sign_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
     write_stub_executable(stub_bin_dir, "agy", _STUB_AGY)

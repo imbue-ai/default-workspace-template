@@ -88,7 +88,7 @@ def write_pi_key(account_dir: Path, provider_id: str) -> Path:
 
 
 def write_agy_sign_in(account_dir: Path) -> Path:
-    """Write a placeholder Antigravity sign-in token into ``account_dir``, agy's home."""
+    """Write a placeholder Antigravity sign-in token into the account folder ``account_dir``."""
     path = account_dir / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("placeholder-token")
