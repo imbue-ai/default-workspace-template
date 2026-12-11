@@ -223,7 +223,7 @@ The run directory is passed to the routine as `ROUTINES_RUN_DIR`, with `ROUTINES
 
 The argv runs from the repo root with the agent environment, in its own process group, stdout and stderr to the log.
 A run past `timeout` has its process group killed and the outcome `timed_out`.
-Exit 0 is `succeeded`; anything else is `failed`.
+Exit 0 is `succeeded` unless the result file reports the work failed (6.5); anything else is `failed`.
 
 ### 6.4 A skill run
 
