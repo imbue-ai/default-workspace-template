@@ -133,7 +133,6 @@ def _agent_record(
     work_dir: str | None = None,
     runtime_dir: str | None = None,
     archived: bool = False,
-    agent_created: bool = False,
 ) -> dict[str, object]:
     """One ``mngr list --format jsonl`` agent record, in mngr's own shape.
 
@@ -155,8 +154,6 @@ def _agent_record(
         labels["runtime_dir"] = runtime_dir
     if archived:
         labels["archived_at"] = "2026-01-02T03:04:05Z"
-    if agent_created:
-        labels["agent_created"] = "true"
     if labels:
         record["labels"] = labels
     if work_dir is not None:
@@ -2974,7 +2971,12 @@ def test_destroy_removes_a_worktree_mngr_destroy_left_registered(
     runner = _real_git_runner(
         repo,
         _listing(
-            _agent_record(root, "STOPPED", work_dir=str(worktree), agent_created=True)
+            _agent_record(
+                root,
+                "STOPPED",
+                work_dir=str(worktree),
+                runtime_dir=f"data/.tasks/launch-task/{root}",
+            )
         ),
     )
 
@@ -3006,7 +3008,11 @@ def test_destroy_leaves_a_worktree_it_must_not_remove(
             root,
             "STOPPED",
             work_dir=str(work_dir),
-            agent_created=case != "not a launched worker",
+            runtime_dir=(
+                None
+                if case == "not a launched worker"
+                else f"data/.tasks/launch-task/{root}"
+            ),
         )
     ]
     if case == "shared work dir":
@@ -3032,7 +3038,14 @@ def test_destroy_warns_when_git_cannot_list_the_worktrees(
     runner = _RecordingRunner()
     runner.respond(
         ("mngr", "list"),
-        _listing(_agent_record(root, "STOPPED", work_dir="/w/x", agent_created=True)),
+        _listing(
+            _agent_record(
+                root,
+                "STOPPED",
+                work_dir="/w/x",
+                runtime_dir=f"data/.tasks/launch-task/{root}",
+            )
+        ),
     )
     runner.respond(("git", "worktree", "list"), _StubResult(returncode=128))
 

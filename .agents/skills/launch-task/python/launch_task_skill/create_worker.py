@@ -1104,7 +1104,7 @@ def launch(
         # before user-created agents (but after every agent's
         # subprocesses) under memory pressure.
         "--label",
-        f"{_AGENT_CREATED_LABEL}=true",
+        "agent_created=true",
         # The ``created`` event on stdout names the worker's agent id,
         # which is how the task message and every later ``reply``
         # address it. mngr's progress output stays on stderr.
@@ -1320,7 +1320,6 @@ _LIVE_CHILD_STATES = ("RUNNING", "RUNNING_BACKGROUND", "WAITING")
 
 # Labels ``launch`` stamps on every worker it creates.
 _LEAD_AGENT_LABEL = "lead_agent"
-_AGENT_CREATED_LABEL = "agent_created"
 _RUNTIME_DIR_LABEL = "runtime_dir"
 
 
@@ -2084,15 +2083,15 @@ def _remove_worktree_destroy_left(
     mngr removes a worktree only while its host's records list it as one mngr
     made, and those lists can be lost, so a destroy can report success and leave
     the worktree registered, holding its branch. Only a launched worker's
-    worktree is removed (an agent made in place in a person's own worktree
-    carries no ``agent_created`` label), and not one another listed agent
-    works in, as mngr would. Uncommitted changes go with
+    worktree is removed (only ``launch`` stamps the ``runtime_dir`` label; a
+    helper made by hand in a person's own worktree has none), and not one
+    another listed agent works in, as mngr would. Uncommitted changes go with
     it, as the destroy promises; ``_unmerged_work_warning`` named them first.
     A branch it held stays: mngr deletes only a branch it created, and the
     listing cannot say which.
     """
     work_dir = _record_field(record, "work_dir")
-    if work_dir is None or _record_label(record, _AGENT_CREATED_LABEL) != "true":
+    if work_dir is None or _record_label(record, _RUNTIME_DIR_LABEL) is None:
         return
     path = Path(work_dir).resolve()
     linked = _linked_worktrees(runner)
