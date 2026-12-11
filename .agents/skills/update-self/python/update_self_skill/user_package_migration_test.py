@@ -727,6 +727,33 @@ def test_relock_all_relocks_a_user_library_before_the_app_that_takes_it(
     assert (root / "system/apps/widget/uv.lock").is_file()
 
 
+def test_a_relock_whose_lock_fails_leaves_the_packages_pyproject_as_it_was(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A rerun once the cause is fixed moves the stale pin again, so it reports the
+    # pyproject it changed for the commit beside the new lock.
+    root, url, older = _pinned_workspace(tmp_path)
+    app = _user_package(
+        root,
+        "system/apps/widget",
+        "widget",
+        {"applib": "system/libs/applib"},
+        f'imbue-common = {{ git = "{url}", rev = "{older}" }}\n',
+    )
+    before = (app / "pyproject.toml").read_text()
+
+    def run(command: Sequence[str], cwd: Path) -> migration.Completed:
+        return migration.Completed(1, "", "no solution found")
+
+    code = migration.main(
+        ["--repo-root", str(root), "relock", "system/apps/widget"], run=run
+    )
+
+    assert code == 1
+    assert "no solution found" in capsys.readouterr().err
+    assert (app / "pyproject.toml").read_text() == before
+
+
 def test_relock_all_skips_a_package_whose_library_did_not_relock(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

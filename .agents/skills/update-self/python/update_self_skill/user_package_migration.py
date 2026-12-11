@@ -898,10 +898,20 @@ def relock_order(repo_root: Path) -> list[tuple[str, list[str]]]:
 
 def relock(repo_root: Path, relative: str, run: Run) -> list[str]:
     """Align ``relative``'s own sources to the root's, lock it, and pin what it resolved
-    from the index; returns the packages it moved or pinned."""
-    moved = align_own_sources(repo_root, relative)
-    _lock(repo_root, relative, run)
-    return sorted({*moved, *align_pins(repo_root, relative, run)})
+    from the index; returns the packages it moved or pinned. A step that fails puts the
+    package's pyproject and lock back as they were, so a rerun reports what it moves."""
+    package_dir = repo_root / relative
+    originals = {
+        path: _read_if_present(path)
+        for path in (package_dir / "pyproject.toml", package_dir / "uv.lock")
+    }
+    try:
+        moved = align_own_sources(repo_root, relative)
+        _lock(repo_root, relative, run)
+        return sorted({*moved, *align_pins(repo_root, relative, run)})
+    except BaseException:
+        _put_back(originals)
+        raise
 
 
 def relock_all(repo_root: Path, run: Run) -> int:
