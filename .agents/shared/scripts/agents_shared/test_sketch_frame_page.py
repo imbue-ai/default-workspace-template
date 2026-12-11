@@ -410,10 +410,13 @@ def test_a_rebuild_shows_the_loading_animation_in_place_and_the_next_round_loads
         expect(_sketch_heading(page)).to_have_text("Version 1")
         # Gone if the window's own page is ever loaded again: the rebuild happens inside it.
         page.evaluate("window.sameFramePage = true")
+        stage = box_of(page.locator(".stage"))
 
         _start_rebuild(tmp_path, _CHAT_ID)
 
         expect(page.locator("#rebuild-text")).to_have_text(_REBUILDING)
+        # The status line stands in for the answers at their height, so the stage does not move.
+        assert box_of(page.locator(".stage")) == stage
         expect(page.locator("#rebuild-panel")).to_be_visible()
         expect(page.locator("#confirm")).to_be_hidden()
         expect(page.locator("#request-changes")).to_be_hidden()

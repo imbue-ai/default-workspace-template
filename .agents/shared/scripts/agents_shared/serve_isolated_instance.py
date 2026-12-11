@@ -1691,6 +1691,7 @@ def frame(
                     "forward_port register (frame)",
                     internal=kind is FrameKind.MOCK,
                     display_name=frame_window_title(kind, title),
+                    title_bar=FRAME_TITLE_BAR,
                 )
             except InstanceError as exc:
                 sys.stderr.write(f"frame: {exc}\n")
