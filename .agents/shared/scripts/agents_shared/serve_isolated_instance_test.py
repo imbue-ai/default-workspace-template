@@ -2287,6 +2287,26 @@ def test_reframing_with_nothing_changed_leaves_a_live_wrapper_running(
     assert mod._state_path(tmp_path, _FRAME_NAME).read_text() == state_before
 
 
+def test_reframing_with_nothing_changed_whose_row_is_refused_leaves_the_frame_as_it_was(
+    tmp_path: Path,
+) -> None:
+    runner = _RecordingRunner()
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, runner=runner, spawner=spawner) == 0
+    [wrapper_pid] = spawner.detached_pids
+    runner.alive_pids.add(wrapper_pid)
+    state_before = mod._state_path(tmp_path, _FRAME_NAME).read_text()
+    registry = _RecordingRegistry(refused=frozenset({_FRAME_NAME}))
+
+    code = _frame(tmp_path, runner=runner, registry=registry, spawner=spawner)
+
+    assert code == 1
+    assert not runner.killed_pgroup(wrapper_pid)
+    assert spawner.detached_pids == [wrapper_pid]
+    assert registry.removed == []
+    assert mod._state_path(tmp_path, _FRAME_NAME).read_text() == state_before
+
+
 @pytest.mark.parametrize(
     ("is_alive", "status"),
     [(False, 200), (True, None)],
