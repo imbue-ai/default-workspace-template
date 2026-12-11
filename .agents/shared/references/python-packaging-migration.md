@@ -224,8 +224,9 @@ package's `pyproject.toml` and nothing else; its lock does not change.
    `uv sync --locked` in its directory, then its suite from there
    (`uv run --no-sync pytest`). Commit the `pyproject.toml`.
 
-A hatch `artifacts` list needs no replacement: the package is installed in
-place, so its files are served from its own directory. A package whose build
+Extra files a `[tool.hatch...]` table told the build to ship (ones git
+ignores, say) need nothing in their place: the package is installed in place,
+so they are served from its own directory. A package whose build
 does more than name its code (a build hook, a `force-include`, compiled code)
 is not a `pyproject.toml` edit: uv's backend builds pure Python from one
 directory. Say what its build does and ask your lead, or the user when you are
