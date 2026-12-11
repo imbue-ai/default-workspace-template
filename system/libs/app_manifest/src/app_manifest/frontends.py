@@ -255,7 +255,9 @@ def link_install_from(source_repo_root: Path, repo_root: Path) -> bool:
         for directory in _node_modules_directories(source_npm_root, source_repo_root)
         if (source_npm_root / directory).is_dir()
     ]
-    for directory in directories:
+    # Every node_modules this tree's own install may have left goes, as under ``npm ci``: a nested one the source
+    # has none of would otherwise shadow the linked packages hoisted above it.
+    for directory in dict.fromkeys([*directories, *_node_modules_directories(npm_root, repo_root)]):
         shutil.rmtree(npm_root / directory, ignore_errors=True)
     try:
         for directory in directories:

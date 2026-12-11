@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -122,6 +123,22 @@ def test_a_worktree_links_the_main_checkouts_install_and_builds_once(tmp_path: P
     assert (worktree / "system/node_modules/notes-frontend").readlink() == Path("../apps/notes/frontend")
     assert (worktree / "system/apps/notes/frontend/node_modules/.bin/marker").is_file()
     assert not (worktree / "system/apps/notes/frontend/node_modules/.vite").exists()
+
+
+def test_a_linked_install_leaves_none_of_the_worktrees_own_nested_packages(tmp_path: Path) -> None:
+    # What a killed npm ci left nested under a frontend would shadow the hoisted package the link brings.
+    main_checkout = tmp_path / "workspace"
+    _write_workspace(main_checkout, "1.0.0")
+    _install(main_checkout, "1.0.0")
+    shutil.rmtree(main_checkout / "system/apps/notes/frontend/node_modules")
+    worktree = _worktree(main_checkout, tmp_path)
+    write_repo_file(worktree, "system/apps/notes/frontend/node_modules/left-pad/index.js", "module.exports = 0;\n")
+
+    preparation = ensure_frontends(worktree, _RecordingNpm(worktree))
+
+    assert preparation.install == InstallAction.LINKED
+    assert not (worktree / "system/apps/notes/frontend/node_modules").exists()
+    assert (worktree / "system/node_modules/left-pad/index.js").is_file()
 
 
 def test_a_worktree_whose_lockfile_moved_installs_its_own(tmp_path: Path) -> None:
