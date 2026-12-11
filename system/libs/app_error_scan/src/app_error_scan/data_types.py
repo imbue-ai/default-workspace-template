@@ -150,8 +150,8 @@ class RunTally(FrozenModel):
     finished_count: int = Field(description="How many recent runs have finished")
     succeeded_count: int = Field(description="How many of them succeeded")
     read_success_count: int = Field(
-        description="How many of the successes had their logs read: a command run's whose log the runner has "
-        "not pruned yet (a skill run's log is only the agent's summary of its own outcome)"
+        description="How many of the successes had their logs read: those of command runs whose logs the runner "
+        "has not pruned yet (a skill run's log is only the agent's summary of its own outcome)"
     )
     succeeded_with_failures_count: int = Field(
         description="How many of the successes read logged an error or failure line"
