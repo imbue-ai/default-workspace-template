@@ -1631,8 +1631,9 @@ def frame(
     until the shell next probes it. Re-running it with something changed (a changed
     page, say) re-boots the wrapper on the port it had, so its registration -- and the
     origin an open window shows it at -- stays put; when another process has taken
-    that port, the wrapper boots on a fresh one and its row is re-pointed there. ``down`` with the same
-    ``name`` kills the wrapper and deregisters it, and never touches the inner service.
+    that port, the wrapper boots on a fresh one and its row is re-pointed there.
+    ``down`` with the same ``name`` kills the wrapper and deregisters it, and never
+    touches the inner service.
 
     Returns 1 on failure. A failed boot is torn down, a re-frame's row deregistered
     with it; a failed re-frame keeps only its record (``read_frame``), so a later
