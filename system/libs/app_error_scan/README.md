@@ -24,10 +24,11 @@ rather than parsing that report.
   newest occurrence's text and `newest_written_at`, the time its leading
   timestamp names. A Python traceback is one group named by the exception that
   ends it. Each kind keeps its newest 8 groups per log. It also reads the last
-  lines of every log changed in the last day. Given the `positions` an earlier survey returned
-  (`resume_from`), it scans each live log only from where that one stopped,
-  unless the file was rotated or truncated since (`LogPosition` tells the files
-  apart by device and inode); `scan_log_from` does the same for one log.
+  lines of every log changed in the last day. Given the `positions` an earlier
+  survey returned (`resume_from`), it scans each live log only from where that
+  one stopped, unless the file was rotated or truncated since (`LogPosition`
+  tells the files apart by device and inode); `scan_log_from` does the same for
+  one log.
 - `routine_health.survey_routines(service)` returns a `RoutineSurvey`: each
   routine that is Failing, Overdue, Broken or waiting on the user, and each one
   switched on whose latest run succeeded while its log has matching lines
