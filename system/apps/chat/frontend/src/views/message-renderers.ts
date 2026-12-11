@@ -172,7 +172,7 @@ function resolvedResultSignature(
  *  lifted since, and, once that account signed in again after an auth error, the message offered again
  *  and how its send went. The memo below has to carry it -- the chat list and the account list can
  *  land after the transcript, an account can be renamed, and a limit's reset can pass. */
-function errorNoteSignature(event: AssistantMessageEvent, chatId: string): string {
+function errorCardSignature(event: AssistantMessageEvent, chatId: string): string {
   if (!event.is_auth_error && !event.is_api_error) return "";
   const chat = getChatById(chatId);
   if (chat === undefined) return "unknown";
@@ -211,7 +211,7 @@ export function StableAssistantMessage(): m.Component<{
   let renderedToolResultCount = 0;
   let renderedSubagentCardCount = 0;
   let renderedResultSignature = "";
-  let renderedErrorNoteSignature = "";
+  let renderedErrorCardSignature = "";
   let renderedRunningChipSignature = "";
   let renderedPickerSignature = "";
   let renderedIsStretchHead = false;
@@ -237,7 +237,7 @@ export function StableAssistantMessage(): m.Component<{
         currentToolResultCount !== renderedToolResultCount ||
         currentSubagentCardCount !== renderedSubagentCardCount ||
         currentResultSignature !== renderedResultSignature ||
-        errorNoteSignature(event, chatId) !== renderedErrorNoteSignature ||
+        errorCardSignature(event, chatId) !== renderedErrorCardSignature ||
         runningChipSignature(event, chatId) !== renderedRunningChipSignature ||
         pickerSignature(event, chatId) !== renderedPickerSignature ||
         isStretchHead !== renderedIsStretchHead ||
@@ -256,7 +256,7 @@ export function StableAssistantMessage(): m.Component<{
       renderedToolResultCount = countResolvedToolResults(event.tool_calls, toolResults);
       renderedSubagentCardCount = countSubagentCards(event.tool_calls);
       renderedResultSignature = resolvedResultSignature(event.tool_calls, toolResults);
-      renderedErrorNoteSignature = errorNoteSignature(event, chatId);
+      renderedErrorCardSignature = errorCardSignature(event, chatId);
       renderedRunningChipSignature = runningChipSignature(event, chatId);
       renderedPickerSignature = pickerSignature(event, chatId);
       renderedIsStretchHead = isStretchHead;
