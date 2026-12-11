@@ -674,9 +674,8 @@ def _user_package(
 def test_relock_moves_a_packages_own_stale_pin_to_the_roots_before_it_locks(
     tmp_path: Path,
 ) -> None:
-    # The pin an earlier update wrote stays at its rev while the root's moves on, and the
-    # built-in library brings the root's: two URLs for one package, which uv refuses to
-    # lock. Aligning after the lock never gets the chance to run.
+    # The package's own pin stays at its rev while the root's moves on, and the built-in
+    # library brings the root's: two URLs for one package, which uv refuses to lock.
     root, url, older = _pinned_workspace(tmp_path)
     app = _user_package(
         root,
@@ -706,7 +705,7 @@ def test_relock_all_relocks_a_user_library_before_the_app_that_takes_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # The stale pin is the library's: the app has none of its own, so relocking the app
-    # first (the listing puts apps first) fails however its own sources are aligned.
+    # before the library fails however the app's own sources are aligned.
     root, url, older = _pinned_workspace(tmp_path)
     _user_package(
         root,

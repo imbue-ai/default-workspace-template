@@ -542,8 +542,8 @@ def raise_chromium_into_browser_band(
 ) -> list[int]:
     """Remap every Chromium process below the browser band's floor into the band, whoever launched it, and
     return the pids raised. Chromium writes its own gradation over whatever it inherited, so a browser an
-    agent or a test launches would otherwise sit more protected than the chats around it; the Screen's own
-    sweep covers only the browsers it launched. Raise-only, so repeating it writes nothing more."""
+    agent or a test launches would otherwise sit more protected than the chats around it. Raise-only, so
+    repeating it writes nothing more."""
     raised: list[int] = []
     for pid, name in names_by_pid.items():
         if name not in CHROMIUM_EXECUTABLE_NAMES:

@@ -458,9 +458,8 @@ def test_a_table_of_one_stage_keeps_a_chat_there() -> None:
 def test_every_chromium_below_the_browser_band_is_raised_into_it_and_nothing_else_is() -> (
     None
 ):
-    # A worker's test browser writes Chromium's own gradation (renderer 300, browser 0), which would leave
-    # it more protected than an idle chat (560 and up); a process already in the band, or no Chromium at all,
-    # is left as it is.
+    # A test's browser writes Chromium's own gradation, below an idle chat's band; a process already in the
+    # band, or no Chromium at all, is left as it is.
     adj = {10: 300, 11: 0, 12: bands.SHARED_BROWSER, 13: 300}
     written: dict[int, int] = {}
 

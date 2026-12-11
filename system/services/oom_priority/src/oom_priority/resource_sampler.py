@@ -798,8 +798,7 @@ class Sampler:
         """One round: walk, record, write the files; answer the event of a stretch that closed."""
         now = self.clock()
         ticks = read_process_ticks(self.proc)
-        # The walk already names every process, so the browser band's raise rides on it: a browser launched
-        # outside the Screen (an agent's, a test's) is banded within a round.
+        # The walk already names every process, so the browser band's raise rides on it.
         self.raise_browsers({pid: process.name for pid, process in ticks.items()})
         cores = read_cores(self.cgroup_dir, self.cpu_count)
         memory = read_meminfo(self.proc, self.host_meminfo, self.clock)
