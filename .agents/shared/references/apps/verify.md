@@ -88,7 +88,7 @@ uv run --no-sync $PREVIEW down --app <name>         # when you are finished
   the call waiting on it.
 
 A preview the user opens, sibling previews and the rules for the data copy are
-in `.agents/skills/update-app/references/verify-against-a-copy.md`.
+in the `update-app` skill.
 
 ## Manual checks
 
