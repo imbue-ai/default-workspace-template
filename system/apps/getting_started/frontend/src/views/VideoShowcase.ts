@@ -1,8 +1,8 @@
 /**
  * "See it in use", above Featured on the Showcase page: the vertical reels (``SHOWCASE_REELS``), people talking
  * about what they built, one at a time in a carousel on the brand's pale green. Each slide is the reel on
- * the left and, on the right, its title, its category tags, what they do with it, and a button that opens the app's
- * details when it is one Featured presents. It flips to the next slide by itself every few seconds, holding while
+ * the left and, on the right, its title, its category tags, what they do with it, and "Add to my workspace", which adds
+ * the app it shows, as the Featured pop-over's button does, when it is one Featured presents. It flips to the next slide by itself every few seconds, holding while
  * the pointer is over it, focus is inside it, or a reel plays, and never for someone who asked for less motion. Arrows on either side and dots under the panel move between slides, wrapping at the ends, as does a
  * sideways swipe; with one reel there is nothing to move between, so they are left out. In a narrow window the
  * panel stacks, the reel centred above its text, and the arrows give way to the dots and the swipe.
@@ -14,7 +14,8 @@
 import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
-import { mediaUrl, reelTags } from "./showcaseApps";
+import { isPublished, mediaUrl, reelTags } from "./showcaseApps";
+import { ADD_TO_WORKSPACE_LABEL } from "./TemplatePopover";
 import { tagChips } from "./TemplateShowcase";
 
 /** The slide one step from ``index`` in ``direction``, wrapping at both ends. */
@@ -40,7 +41,8 @@ export interface VideoShowcaseAttrs {
   reels: readonly ShowcaseReel[];
   /** The Featured apps, to find the one a slide's button opens. */
   apps: readonly ShowcaseApp[];
-  onPick: (app: ShowcaseApp) => void;
+  /** Add the slide's app to this workspace, as the Featured pop-over's "Add to my workspace" does. */
+  onAdd: (app: ShowcaseApp) => void;
 }
 
 /** The Featured app a reel's button opens, or null when it names none or one Showcase does not present. */
@@ -171,13 +173,15 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
       timer = null;
     },
     view(vnode) {
-      const { reels, apps, onPick } = vnode.attrs;
+      const { reels, apps, onAdd } = vnode.attrs;
       const slides = reels;
       slideCount = slides.length;
       if (slides.length === 0) return null;
       index = Math.min(index, slides.length - 1);
       const reel = slides[index];
-      const app = reelApp(reel, apps);
+      // The button adds the slide's app, so it shows only for one Featured presents and that is published.
+      const linked = reelApp(reel, apps);
+      const app = linked !== null && isPublished(linked) ? linked : null;
       const isCarousel = slides.length > 1;
       return m(
         "div",
@@ -236,9 +240,9 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
                           "getting-started-video-cta getting-started-popover-primary mt-6 cursor-pointer rounded-md max-phone:w-full " +
                           "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
                           "hover:bg-primary-hover focus-ring-gap",
-                        onclick: () => onPick(app),
+                        onclick: () => onAdd(app),
                       },
-                      reel.buttonLabel,
+                      ADD_TO_WORKSPACE_LABEL,
                     ),
               ]),
               isCarousel ? arrow(1, slides.length) : null,

@@ -14,7 +14,7 @@ import m from "mithril";
 import type { TemplateCatalogState } from "../models/TemplateCatalog";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
 import { SHOWCASE_APPS, SHOWCASE_REELS } from "./showcaseApps";
-import { requirementsForRepository } from "./TemplateDetail";
+import { adoptTemplateUrlMessage, requirementsForRepository } from "./TemplateDetail";
 import { TemplatePopover } from "./TemplatePopover";
 import { ShowcaseSection } from "./TemplateShowcase";
 import { VideoShowcase } from "./VideoShowcase";
@@ -56,14 +56,22 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   }
 
   /** "See it in use": the reels, above Featured; left out while no app has one. */
-  function videos(reels: readonly ShowcaseReel[], apps: readonly ShowcaseApp[]): m.Vnode | null {
+  function videos(
+    reels: readonly ShowcaseReel[],
+    apps: readonly ShowcaseApp[],
+    onStartWithText: (text: string) => void,
+  ): m.Vnode | null {
     if (reels.length === 0) return null;
     return m("section", { class: "getting-started-showcase mt-10", "data-showcase": "videos" }, [
       m("div", { class: "mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1" }, [
         m("h2", { class: "getting-started-overline text-content-subtle" }, VIDEOS_TITLE),
         m("p", { class: "getting-started-body text-content-subtlest" }, VIDEOS_CAPTION),
       ]),
-      m(VideoShowcase, { reels, apps, onPick: pick }),
+      m(VideoShowcase, {
+        reels,
+        apps,
+        onAdd: (app) => onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl)),
+      }),
     ]);
   }
 
@@ -82,7 +90,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
         [
           m("div", { class: "@container mx-auto w-full max-w-6xl" }, [
             hero(),
-            videos(reels, apps),
+            videos(reels, apps, attrs.onStartWithText),
             m(ShowcaseSection, {
               sectionKey: "featured",
               title: FEATURED_TITLE,

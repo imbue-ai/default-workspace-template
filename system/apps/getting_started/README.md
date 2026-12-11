@@ -6,7 +6,7 @@ frames at the app's own origin (`docs/system/blueprint/launcher-and-getting-star
 Top to bottom: a heading ("What will you make?") with its lead line; "See it in use", a carousel
 of vertical reels (with sound) that flips to the next slide on its own every few seconds (holding
 while the pointer is over it, focus is inside it or a reel plays, and never with reduced motion),
-each slide showing its title, category tags, text and a button to its app; and "Featured", a row of
+each slide showing its title, category tags, text and "Add to my workspace" for its app; and "Featured", a row of
 category filters ("Everything (n)" then Productivity, Fun, Organization, Wellness, Creativity,
 Finance, Collaboration and Work) over a grid of pale green cards (the card still with a play
 button, which plays the app's silent demo while the pointer is over the card; a serif title; its
