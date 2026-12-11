@@ -53,12 +53,12 @@ def is_tick_needed(repo_root: str) -> bool:
     definition_paths = [
         definition_path
         for pattern in _DEFINITION_PATTERNS
-        for definition_path in glob.glob(os.path.join(repo_root, pattern), include_hidden=True)
+        for definition_path in glob.glob(os.path.join(glob.escape(repo_root), pattern), include_hidden=True)
     ]
     defined_ids = {_routine_id_of(definition_path) for definition_path in definition_paths}
 
     states: dict[str, dict] = {}
-    for state_path in glob.glob(os.path.join(state_dir, "*", "state.json")):
+    for state_path in glob.glob(os.path.join(glob.escape(state_dir), "*", "state.json")):
         routine_id = os.path.basename(os.path.dirname(state_path))
         if routine_id not in defined_ids:
             continue
