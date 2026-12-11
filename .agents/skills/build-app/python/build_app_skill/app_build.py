@@ -21,7 +21,7 @@ does, printing it. A launch that fails ends it with the launch's exit code and o
 change to the build's copy of the contract, records it as a requirement that changed
 after the build started (the record a later harden pass is given), and sends it to the
 worker. A change made while the worker is still being created is sent once it exists.
-With no build under way it only records.
+With no build under way, or once the worker has reported ``done``, it only records.
 
 ``relaunch`` replaces the worker: the current one is destroyed and its branch kept, and
 a new one is launched whose task names that branch as a reference. With ``--contract``
@@ -513,6 +513,12 @@ def amend(app_name: str, change: str, repo_root: Path, *, runner: Runner) -> int
             "change once it exists.\n"
         )
         return 0
+    if _has_reported_done(app_name, repo_root, record):
+        sys.stdout.write(
+            "app build: recorded; the worker has finished, so build the change "
+            "yourself in the side checkout.\n"
+        )
+        return 0
     return _deliver_changes(app_name, repo_root, record, runner)
 
 
@@ -548,6 +554,22 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
                 f"Fix what it names, then run `relaunch --app {app_name}`.\n"
             )
             return code
+        current = read_record(app_name, repo_root)
+        if current is None or current.generation != record.generation:
+            # The build was stopped, or its worker replaced, while this one was being created.
+            return _run(
+                runner,
+                [
+                    *_UV_RUN,
+                    _CREATE_WORKER,
+                    "destroy",
+                    "--name",
+                    name,
+                    "--delete-branches",
+                    "--discard-unmerged",
+                ],
+                repo_root,
+            )
         # Imported here: it loads yaml, which no other command needs.
         from agents_shared.parse_task_frontmatter import parse
 

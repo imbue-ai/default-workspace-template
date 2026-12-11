@@ -163,9 +163,10 @@ delete), or when its spend question is unanswered. Every other app is not.
   app" button. Tell the user it is ready and what switching means ("The real
   one is ready. It will send real email, so say when you want to switch").
   Go real when they press the button or say so in the chat. A change asked for
-  meanwhile goes into the sketch and into the side checkout: show the round
-  (`MOCK_FRAME rebuilding`, then `up`), check the side checkout again, record
-  the check, and run `ready-to-switch` again.
+  meanwhile goes into the sketch and into the side checkout, where you build
+  it yourself, the worker having finished (`amend` then only records it):
+  show the round (`MOCK_FRAME rebuilding`, then `up`), check the side checkout
+  again, record the check, and run `ready-to-switch` again.
 
 The swap happens between turns. When the worker's `done` arrives while you
 are answering the user, finish that answer first.

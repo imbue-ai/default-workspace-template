@@ -372,6 +372,49 @@ def test_a_change_made_while_the_worker_is_being_created_is_sent_once_it_exists(
     assert len(runner.commands(_CREATE_WORKER, "reply")) == 1
 
 
+def test_a_change_after_the_worker_finished_is_recorded_for_the_lead_to_build(
+    repo: Path,
+) -> None:
+    """A finished worker that was sent a change would start again with nobody waiting on it."""
+    runner = _BuildRunner(repo)
+    _launched(repo, runner)
+    _worker_reports_done(repo)
+
+    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+
+    assert runner.commands(_CREATE_WORKER, "reply") == []
+    assert app_build.read_changed_requirements(_APP, repo) == ["Add a done flag."]
+
+
+def test_a_build_stopped_while_its_worker_was_being_created_leaves_no_worker_behind(
+    repo: Path,
+) -> None:
+    """The user dropped the idea before the worker existed, so ``stop`` found nothing to destroy; the launch
+    that was already under way must not leave its worker running for nobody."""
+
+    class _StoppedDuringLaunch(_BuildRunner):
+        def _stand_in_for(self, argv: list[str]) -> None:
+            if "launch" in argv:
+                assert app_build.stop(_APP, repo, runner=_BuildRunner(repo)) == 0
+            super()._stand_in_for(argv)
+
+    runner = _StoppedDuringLaunch(repo)
+    _started(repo, runner)
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+
+    assert runner.commands(_CREATE_WORKER, "await") == []
+    (destroy,) = runner.commands(_CREATE_WORKER, "destroy")
+    assert destroy[-4:] == [
+        "--name",
+        _WORKER,
+        "--delete-branches",
+        "--discard-unmerged",
+    ]
+    assert _branches(repo) == ["main"]
+    assert app_build.read_record(_APP, repo) is None
+
+
 def test_relaunch_keeps_the_old_workers_branch_and_names_it_in_the_new_task(
     repo: Path,
 ) -> None:
