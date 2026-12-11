@@ -212,7 +212,9 @@ and `worker_name`. The pass is resumed, never started over.
 First make sure it is still in flight: `caretaker next-pass` names the passes
 in flight in its `reason`. One it does not name was finished by an earlier run
 after the check wrote the briefing (that run's summary told the user): leave it
-alone, and leave it out of yours. Otherwise:
+alone, and leave it out of yours. When the `reason` says the workspace's update
+is running or waiting on the user, leave the pass in flight: the next night's
+check resumes it. Otherwise:
 
 1. Its task file is `data/.tasks/harden/<worker_name>/task.md`, and its ticket
    is the one whose description names the worker.

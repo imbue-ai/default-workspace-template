@@ -293,6 +293,12 @@ def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change
     started = _run_cli("pass", "news", "started", "--creation", "app:news", "--worker", "crystallize-news")
     assert started.exit_code == 0, started.output
     assert next_pass(True) == ([], "A pass is in flight (news); finish it first.")
+    # A pass in flight is not carried on beside the update either, though it is still named.
+    assert next_pass(True, is_update_holding=True) == (
+        [],
+        "A pass is in flight (news), but the workspace's update is running or waiting on the user, so it is not "
+        "carried on beside it.",
+    )
 
     assert _run_cli("pass", "news", "failed").exit_code == 0
     (record,) = store.read().passes

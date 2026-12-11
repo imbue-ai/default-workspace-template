@@ -598,6 +598,12 @@ def find_next_pass(
     if state.consent is not True:
         return NextPass(next=None, reason="The user has not said yes, so no pass starts.")
     in_flight = [record.slug for record in state.passes if record.status is PassStatus.IN_FLIGHT]
+    if in_flight and is_update_holding:
+        return NextPass(
+            next=None,
+            reason=f"A pass is in flight ({', '.join(in_flight)}), but the workspace's update is running or waiting "
+            "on the user, so it is not carried on beside it.",
+        )
     if in_flight:
         return NextPass(next=None, reason=f"A pass is in flight ({', '.join(in_flight)}); finish it first.")
     if not is_harden_time_now:
