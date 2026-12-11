@@ -70,8 +70,10 @@ Never re-create the repo to retry a push. The script names the likely cause:
 - the published `main` moved (non-fast-forward): someone else pushed there. Stop
   and tell the user; never force.
 - `github-git-write` missing: request it again.
-- HTTP 413: the user's Imbue Studio app is older than the gateway's body cap and
-  cannot proxy a push this size. Tell the user and stop.
+- HTTP 413: the push is larger than the gateway's body cap. In an Imbue Cloud
+  workspace the cap is the workspace's own, and updating the user's Imbue Studio
+  app does not raise it; anywhere else that app is older than the raised cap.
+  Tell the user and stop.
 - `workflow` scope: the stored GitHub credential cannot push `.github/workflows/`
   files. Tell the user and stop; never strip the files.
 - A `follow-up:` line about the tag: the version is published; mention it.
