@@ -26,7 +26,7 @@ import {
   setEmbedderMessageHandler,
 } from "@imbue/workspace-ui/src/embed";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
+import type { ShellConnection, ShellHandshake, ViewportBox } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import {
   currentPresenceState,
@@ -101,6 +101,45 @@ export function reportAgentWorking(isWorking: boolean): void {
   if (isWorking === isAgentWorkingReported) return;
   isAgentWorkingReported = isWorking;
   connection?.agentWorking(isWorking);
+}
+
+// What this page last told the shell of holding the workspace's avatar out of sight. No to begin with, which is what a
+// shell that has not heard from a page takes it to say.
+let isAvatarHoldReported = false;
+
+/** Tell the shell whether this page holds the workspace's avatar out of sight, drawing the agent's character itself
+ *  (the first-run welcome), when that has changed since the shell was last told. */
+export function reportAvatarHold(isHeld: boolean): void {
+  if (isHeld === isAvatarHoldReported) return;
+  isAvatarHoldReported = isHeld;
+  connection?.avatarHold(isHeld);
+}
+
+/** How long the page waits for the shell's answer to a flight before it takes no answer for a no: a shell that does
+ *  not know the message never answers. */
+const AVATAR_FLIGHT_ANSWER_WAIT_MS = 1000;
+
+// The answer the page is waiting for to its last flight; null while it waits for none.
+let takeAvatarFlightAnswer: ((isTaken: boolean) => void) | null = null;
+
+/**
+ * Ask the shell to fly the agent's character this page draws in ``box`` into the workspace's avatar, and tell
+ * ``onAnswer`` whether it took the flight: no at once where no shell frames the page, and no when none answers in
+ * time. An answer that comes after that is dropped.
+ */
+export function askAvatarFlight(box: ViewportBox, onAnswer: (isTaken: boolean) => void): void {
+  if (connection === null || !connection.hasShell()) {
+    onAnswer(false);
+    return;
+  }
+  const take = (isTaken: boolean): void => {
+    clearTimeout(timer);
+    if (takeAvatarFlightAnswer === take) takeAvatarFlightAnswer = null;
+    onAnswer(isTaken);
+  };
+  const timer = setTimeout(() => take(false), AVATAR_FLIGHT_ANSWER_WAIT_MS);
+  takeAvatarFlightAnswer = take;
+  connection.avatarFlight(box);
 }
 
 // Whether the shell says this page is on screen: true until told otherwise on a top-level
@@ -197,6 +236,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     // A shell forgets what a page said when the page's frame loads, which can be after the page spoke, and greets
     // it then.
     if (isAgentWorkingReported) connection?.agentWorking(true);
+    if (isAvatarHoldReported) connection?.avatarHold(true);
     m.redraw();
   };
   const onShown = (): void => {
@@ -224,6 +264,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     onTheme: (theme, revision, isPreview, workspaceColor) =>
       void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
     onKeybindingsChanged: () => void refreshKeybindings(),
+    onAvatarFlightTaken: (isTaken) => takeAvatarFlightAnswer?.(isTaken),
   });
   void refreshKeybindings();
   mirrorParentTheme();

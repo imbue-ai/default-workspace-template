@@ -3,9 +3,11 @@
  * the welcome's picture sits in, so it scrolls with the transcript and takes no room in it. It is drawn large and
  * scaled down to the face, so it stays crisp at every size, and where it is sent is measured from the page as it
  * goes: the middle of what the chat shows, or the face beside a message, drawn as big as the body in the chat's own
- * picture of it, so the picture takes over without a jump.
+ * picture of it, so the picture takes over without a jump. When it is told to leave, it says where it stands
+ * (``onLeave``), so the shell can draw it there and fly it off; once the shell has, it is not drawn here.
  */
 
+import type { ViewportBox } from "@imbue/workspace-ui/src/app_contract";
 import { STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/appearance";
 import { ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import m from "mithril";
@@ -43,6 +45,9 @@ interface Spot {
 
 export interface WelcomeCharacterAttrs {
   readonly stage: WelcomeStage;
+  /** Told once, as the character is told to leave, the box its resting body is drawn in (the page's viewport); null
+   *  while it is not drawn at all (its frame is hidden). */
+  readonly onLeave: (box: ViewportBox | null) => void;
 }
 
 function transformOf(spot: Spot): string {
@@ -78,6 +83,13 @@ function drawnSpot(element: HTMLElement): Spot | null {
   return { x, y, scale };
 }
 
+/** The box `element` is drawn in, in the page's viewport; null while it is drawn nowhere. */
+function drawnBox(element: HTMLElement): ViewportBox | null {
+  const box = element.getBoundingClientRect();
+  if (box.width <= 0 || box.height <= 0) return null;
+  return { x: box.left, y: box.top, width: box.width, height: box.height };
+}
+
 /** The top of an arc from `from` to `to`: halfway across, lifted above the higher end. */
 function arcPeak(from: Spot, to: Spot): Spot {
   const lift = Math.min(ARC_MAX_LIFT_PX, Math.abs(to.y - from.y) * ARC_LIFT_PER_DROP + ARC_MIN_LIFT_PX);
@@ -92,6 +104,7 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
   let at: Spot | null = null;
   let followedMoveCount = 0;
   let flight: Animation | null = null;
+  let hasSaidWhereItLeaves = false;
 
   const moveTo = (element: HTMLElement, to: Spot, motion: WelcomeMotion, durationMs: number): void => {
     // A move that begins mid-flight sets off from where the character is drawn, not from where it was headed.
@@ -125,12 +138,20 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
     }
   };
 
+  const sayWhereItLeaves = (element: HTMLElement, attrs: WelcomeCharacterAttrs): void => {
+    if (!attrs.stage.isLeaving || hasSaidWhereItLeaves) return;
+    hasSaidWhereItLeaves = true;
+    attrs.onLeave(drawnBox(element));
+  };
+
   return {
     oncreate(vnode) {
       follow(vnode.dom as HTMLElement, vnode.attrs.stage);
+      sayWhereItLeaves(vnode.dom as HTMLElement, vnode.attrs);
     },
     onupdate(vnode) {
       follow(vnode.dom as HTMLElement, vnode.attrs.stage);
+      sayWhereItLeaves(vnode.dom as HTMLElement, vnode.attrs);
     },
     view(vnode) {
       const { stage } = vnode.attrs;
@@ -144,7 +165,7 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
             width: `${DRAWN_PX}px`,
             height: `${DRAWN_PX}px`,
             transformOrigin: "0 0",
-            visibility: stage.move === null ? "hidden" : "visible",
+            visibility: stage.move === null || stage.isFlown ? "hidden" : "visible",
           },
           "aria-hidden": "true",
           "data-welcome-character": "",

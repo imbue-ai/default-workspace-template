@@ -3,8 +3,9 @@
  * The chat root's relay: which of the inner chat page's messages go up to the shell (the
  * ``minds:`` messages, ``shell:focused``, ``shell:open`` of a sub-agent view), which one the root
  * answers itself (``shell:open`` of a root path, by selecting the chat), what it says of its own
- * from what its pages say (``shell:agent-working``), and that only a message from one of the
- * root's own inner frames counts.
+ * from what its pages say (``shell:agent-working``, ``shell:avatar-hold``), how a page's avatar flight
+ * goes up and its answer comes down, and that only a message from one of the root's own inner frames
+ * counts.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isForwardedToInnerFrames, isForwardedToShell, rootOpenDecision, startInnerFrameRelay } from "./relay";
@@ -174,28 +175,28 @@ describe("what the root tells the shell of an agent working in its pages", () =>
 
     says(pageA, true);
     says(pageB, true);
-    relay.forgetAgentWorking(pageA);
+    relay.forgetPage(pageA);
     expect(parent.postMessage.mock.calls).toEqual([WORKING]);
 
     // The last page saying so is evicted mid-turn: nothing is left to say it for.
-    relay.forgetAgentWorking(pageB);
+    relay.forgetPage(pageB);
     expect(parent.postMessage.mock.calls).toEqual([WORKING, STOPPED]);
   });
 
   it("says so again to a shell that greets the root while an agent works, and not otherwise", () => {
     const { parent, pageA, relay, says } = rootWithTwoPages();
 
-    relay.repeatAgentWorking();
+    relay.repeatToShell();
     expect(parent.postMessage).not.toHaveBeenCalled();
 
     says(pageA, true);
     // The page answers the handshake the root hands it by saying so again, which changes nothing here.
     says(pageA, true);
-    relay.repeatAgentWorking();
+    relay.repeatToShell();
     expect(parent.postMessage.mock.calls).toEqual([WORKING, WORKING]);
 
     says(pageA, false);
-    relay.repeatAgentWorking();
+    relay.repeatToShell();
     expect(parent.postMessage.mock.calls).toEqual([WORKING, WORKING, STOPPED]);
   });
 
@@ -219,7 +220,7 @@ describe("what the root tells the shell of an agent working in its pages", () =>
     );
 
     deliver({ type: "shell:agent-working", isWorking: true }, pageA);
-    relay.repeatAgentWorking();
+    relay.repeatToShell();
 
     expect(post).not.toHaveBeenCalled();
   });
@@ -279,5 +280,111 @@ describe("passing the chrome's answers down", () => {
     expect(pageA.postMessage.mock.calls).toEqual([[ack, "*"]]);
     expect(pageB.postMessage.mock.calls).toEqual([[ack, "*"]]);
     expect(parent.postMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("what the root tells the shell of its pages holding the avatar", () => {
+  const HELD = [{ type: "shell:avatar-hold", isHeld: true }, "*"];
+  const LET_GO = [{ type: "shell:avatar-hold", isHeld: false }, "*"];
+
+  it("holds the avatar while any page does, says each change once, and lets go with the last page's word", () => {
+    const parent = framed();
+    const pageA = { name: "page-a" } as unknown as MessageEventSource;
+    const pageB = { name: "page-b" } as unknown as MessageEventSource;
+    const relay = startInnerFrameRelay(
+      (source) => source === pageA || source === pageB,
+      () => [],
+      () => undefined,
+    );
+
+    deliver({ type: "shell:avatar-hold", isHeld: true }, pageA);
+    deliver({ type: "shell:avatar-hold", isHeld: true }, pageB);
+    deliver({ type: "shell:avatar-hold", isHeld: "yes" }, pageB);
+    deliver({ type: "shell:avatar-hold", isHeld: true }, { name: "stranger" });
+    deliver({ type: "shell:avatar-hold", isHeld: false }, pageA);
+    expect(parent.postMessage.mock.calls).toEqual([HELD]);
+
+    relay.repeatToShell();
+    relay.forgetPage(pageB);
+    expect(parent.postMessage.mock.calls).toEqual([HELD, HELD, LET_GO]);
+  });
+
+  it("forgets and repeats a page's hold and its agent working together", () => {
+    const parent = framed();
+    const page = { name: "page" } as unknown as MessageEventSource;
+    const relay = startInnerFrameRelay(
+      (source) => source === page,
+      () => [],
+      () => undefined,
+    );
+
+    deliver({ type: "shell:agent-working", isWorking: true }, page);
+    deliver({ type: "shell:avatar-hold", isHeld: true }, page);
+    parent.postMessage.mockClear();
+
+    relay.repeatToShell();
+    relay.forgetPage(page);
+
+    expect(parent.postMessage.mock.calls).toEqual([
+      [{ type: "shell:agent-working", isWorking: true }, "*"],
+      [{ type: "shell:avatar-hold", isHeld: true }, "*"],
+      [{ type: "shell:agent-working", isWorking: false }, "*"],
+      [{ type: "shell:avatar-hold", isHeld: false }, "*"],
+    ]);
+  });
+});
+
+describe("a page's avatar flight", () => {
+  /** A root framed under a spy parent, nesting one real inner frame drawn at ``drawn`` in the root's viewport. */
+  function rootWithFrameAt(drawn: { left: number; top: number; width: number; height: number }) {
+    const parent = framed();
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    frame.getBoundingClientRect = () =>
+      DOMRect.fromRect({ x: drawn.left, y: drawn.top, width: drawn.width, height: drawn.height });
+    Object.defineProperty(frame, "offsetWidth", { value: drawn.width });
+    Object.defineProperty(frame, "offsetHeight", { value: drawn.height });
+    const inner = frame.contentWindow as Window;
+    const answers: unknown[] = [];
+    vi.spyOn(inner, "postMessage").mockImplementation((message: unknown) => void answers.push(message));
+    startInnerFrameRelay(
+      (source) => source === inner,
+      () => [inner],
+      () => undefined,
+    );
+    return { parent, frame, inner, answers };
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("goes up with its box put in the root's viewport, by where the page's frame is drawn", () => {
+    const { parent, inner, answers } = rootWithFrameAt({ left: 280, top: 48, width: 720, height: 600 });
+
+    deliver({ type: "shell:avatar-flight", x: 32, y: 120, width: 19.2, height: 19.2 }, inner);
+
+    expect(parent.postMessage.mock.calls).toEqual([
+      [{ type: "shell:avatar-flight", x: 312, y: 168, width: 19.2, height: 19.2 }, "*"],
+    ]);
+    expect(answers).toEqual([]);
+  });
+
+  it("is answered no at once when it carries no box, and never reaches the shell", () => {
+    const { parent, inner, answers } = rootWithFrameAt({ left: 280, top: 48, width: 720, height: 600 });
+
+    deliver({ type: "shell:avatar-flight", x: 32, y: 120, width: 0, height: 19.2 }, inner);
+
+    expect(answers).toEqual([{ type: "shell:avatar-flight-taken", isTaken: false }]);
+    expect(parent.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("passes the shell's answer down to the inner pages, from the parent only", () => {
+    const { parent, inner, answers } = rootWithFrameAt({ left: 0, top: 0, width: 720, height: 600 });
+
+    deliver({ type: "shell:avatar-flight-taken", isTaken: true }, parent);
+    deliver({ type: "shell:avatar-flight-taken", isTaken: true }, inner);
+
+    expect(answers).toEqual([{ type: "shell:avatar-flight-taken", isTaken: true }]);
   });
 });

@@ -1,25 +1,30 @@
 /**
- * When the first-run welcome plays in the welcome chat (``models/FirstRunWelcome.ts``), and how its stretch is drawn
- * while it does.
+ * When the first-run welcome plays in the welcome chat (``models/FirstRunWelcome.ts``), how its stretch is drawn
+ * while it does, and what the page tells the shell of it.
  *
  * ``followFirstRunWelcome`` runs on every draw of the chat panel, before anything in the panel is drawn, so the
  * welcome is held in the draw that would first show the chat's start suggestions, which wait behind it
  * (``isWelcomeComingIn``): they never show ahead of it. It plays once the user can see it; reduced motion, or
- * anybody speaking, ends it at once.
+ * anybody speaking, ends it at once. While it plays, the page holds the workspace's avatar out of sight, and when its
+ * character leaves, the page asks the shell to fly it into the avatar (``shell.ts``).
  */
 
+import type { ViewportBox } from "@imbue/workspace-ui/src/app_contract";
 import m from "mithril";
 import { isWelcomeChat } from "../document-meta";
 import {
+  departWelcome,
   endWelcome,
   hasWelcomePlayed,
   holdWelcome,
+  isAvatarHeldByWelcome,
   playWelcome,
   welcomePhase,
   welcomeStage,
 } from "../models/FirstRunWelcome";
 import { areAccountsLoaded, isFirstRunProviderPageUp } from "../models/Providers";
 import { getEventsForChat, isTranscriptLoaded } from "../models/Response";
+import { askAvatarFlight, reportAvatarHold } from "../shell";
 import { hasUserMessage } from "./last-reply";
 import type { StretchStaging } from "./machine-bubbles";
 import { WelcomeCharacter } from "./WelcomeCharacter";
@@ -47,8 +52,14 @@ function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
   return isOnScreen && isTranscriptLoaded(chatId) && areAccountsLoaded() && !isFirstRunProviderPageUp();
 }
 
-/** Hold, play or end the chat's welcome, as this draw of the chat panel finds it. */
+/** Hold, play or end the chat's welcome, as this draw of the chat panel finds it, and tell the shell whether the
+ *  welcome holds the workspace's avatar out of sight. */
 export function followFirstRunWelcome(chatId: string, isOnScreen: boolean): void {
+  decideWelcome(chatId, isOnScreen);
+  reportAvatarHold(isAvatarHeldByWelcome(chatId));
+}
+
+function decideWelcome(chatId: string, isOnScreen: boolean): void {
   if (welcomePhase(chatId) === "over" || !isWelcomeChat()) return;
   // Read on every draw until it plays here: another page of the browser may play it while this one holds it.
   if (welcomePhase(chatId) !== "playing" && hasWelcomePlayed(chatId)) {
@@ -69,6 +80,13 @@ export function followFirstRunWelcome(chatId: string, isOnScreen: boolean): void
   );
   if (eventIds.length === 0) endWelcome(chatId);
   else playWelcome(chatId, eventIds);
+}
+
+/** The welcome's character leaves from `box`: flown into the workspace's avatar when the shell takes it, else slid back
+ *  to the face beside the first message. */
+function leaveWelcome(chatId: string, box: ViewportBox | null): void {
+  if (box === null) departWelcome(chatId, "slide");
+  else askAvatarFlight(box, (isTaken) => departWelcome(chatId, isTaken ? "fly" : "slide"));
 }
 
 /** A stretch with nothing of it drawn yet: every message unseen in its place, its name, picture and line held back. */
@@ -106,6 +124,6 @@ export function welcomeStaging(
     },
     isNameShown: stage.isNameShown,
     isFaceShown: stage.isHandedOver,
-    overlay: m(WelcomeCharacter, { stage }),
+    overlay: m(WelcomeCharacter, { stage, onLeave: (box) => leaveWelcome(chatId, box) }),
   };
 }
