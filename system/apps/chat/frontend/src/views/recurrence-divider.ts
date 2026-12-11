@@ -23,7 +23,7 @@ export function renderRecurrenceDivider(key: string, start: RecurrenceStart): m.
     {
       id: key,
       key,
-      class: "recurrence-divider mb-5 flex items-center gap-3 font-mono text-[11px] text-faint",
+      class: "recurrence-divider mb-5 flex items-center gap-3 type-micro type-literal text-content-subtlest",
       role: "separator",
     },
     [
