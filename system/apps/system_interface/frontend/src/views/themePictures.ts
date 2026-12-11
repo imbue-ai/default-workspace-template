@@ -15,11 +15,10 @@ export const IMBUE_MARK_MARKUP =
   '<defs><clipPath id="imbue-mark-tile"><rect width="216" height="216" rx="69.12"/></clipPath></defs>' +
   "</svg>";
 
-/** One added to the workspace: a wide brush and a thin one standing side by side, each a single shape in
- *  a single colour, with no tile behind them, since the theme chooser's own tile is what they sit on. */
-
-export const THEME_BRUSHES_MARKUP =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="9 16 186 186" fill="none" aria-hidden="true">' +
-  '<path d="M45 26C56 21 67 25 77 22C88 20 98 25 107 23C109 46 108 71 106 97C105 105 97 107 89 109C88 136 88 161 86 185C84 197 69 198 66 186C64 161 64 135 63 109C55 107 47 105 46 96C44 72 43 48 45 26Z" fill="#E4999A"/>' +
-  '<path d="M151 20C158 39 163 60 161 81C160 90 156 95 157 102C158 131 158 161 156 187C154 198 144 198 143 187C142 161 142 131 143 102C144 95 140 90 140 81C139 60 144 39 151 20Z" fill="#8EAFCB"/>' +
+/** One added to the workspace: a painter's palette on a tile, the Style Guide's own picture
+ *  (`apps/style_guide/icon.svg`), since that is where a theme's colours are looked over. */
+export const THEME_PALETTE_MARKUP =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 216 216" fill="none" aria-hidden="true">' +
+  '<rect width="216" height="216" rx="69.12" fill="#97630C"/>' +
+  '<path fill="#FCEFD4" fill-rule="evenodd" transform="rotate(-1 108 108)" d="M 47.8 104.6 C 46.1 73.2, 75.4 47.9, 111.3 46.4 C 148.9 44.8, 178.7 69.6, 179.2 101.8 C 179.6 129.4, 162.3 151.1, 139.6 154.7 C 125.2 156.8, 119.9 149.1, 110.7 151.6 C 101.6 154.3, 102.8 167.9, 88.4 170.1 C 64.2 173.6, 49.2 138.9, 47.8 104.6 Z M 69.1 133.8 C 69.9 127.4, 76.6 124.3, 82.4 125.6 C 88.7 127.1, 90.3 133.9, 87.6 139.1 C 84.8 144.2, 77.9 145.3, 73.2 142.6 C 70.0 140.7, 68.7 137.2, 69.1 133.8 Z M 72.6 83.9 C 72.1 77.2, 77.9 72.4, 84.1 73.0 C 90.2 73.7, 93.4 79.6, 92.0 85.3 C 90.7 90.6, 84.6 93.2, 79.4 91.6 C 75.4 90.3, 72.9 87.4, 72.6 83.9 Z M 103.9 69.4 C 104.4 63.1, 110.2 58.9, 116.3 59.8 C 122.7 60.8, 125.6 66.9, 124.1 72.4 C 122.6 77.6, 116.9 80.1, 111.6 78.9 C 107.1 77.8, 103.6 73.9, 103.9 69.4 Z M 138.4 86.7 C 137.6 80.3, 142.6 75.1, 148.9 75.4 C 155.4 75.8, 159.0 81.5, 157.8 87.4 C 156.6 93.0, 150.8 96.3, 145.3 95.0 C 141.3 94.0, 138.8 90.6, 138.4 86.7 Z"/>' +
   "</svg>";

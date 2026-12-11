@@ -17,7 +17,7 @@ import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 import type { Desktop } from "../model/records";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
 import { glyph as genericGlyph } from "./glyphs";
-import { IMBUE_MARK_MARKUP, THEME_BRUSHES_MARKUP } from "./themePictures";
+import { IMBUE_MARK_MARKUP, THEME_PALETTE_MARKUP } from "./themePictures";
 
 /** A theme tile's own layout: its picture over its name, at one width. */
 const THEME_TILE_LAYOUT = "flex w-28 shrink-0 flex-col items-center gap-1 p-2";
@@ -87,7 +87,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
 
   /** A theme's picture in its tile: its own Files icon, else its generic program icon (an icon a theme
    *  derives is drawn in the page only for the theme being worn). A theme that draws none is pictured by
-   *  the workspace's own mark when it is built in, and by a pair of paintbrushes when it was added here;
+   *  the workspace's own mark when it is built in, and by a painter's palette when it was added here;
    *  an unavailable theme, whose files are not served, by a generic glyph. */
   function themePicture(record: ThemeRecord): m.Children {
     const icons = record.available ? record.icons : null;
@@ -96,8 +96,8 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
       const isBuiltIn = record.source === "builtin";
       return m(
         "span",
-        { "data-theme-picture": isBuiltIn ? "mark" : "brushes", class: "flex size-8 [&>svg]:size-full" },
-        m.trust(isBuiltIn ? IMBUE_MARK_MARKUP : THEME_BRUSHES_MARKUP),
+        { "data-theme-picture": isBuiltIn ? "mark" : "palette", class: "flex size-8 [&>svg]:size-full" },
+        m.trust(isBuiltIn ? IMBUE_MARK_MARKUP : THEME_PALETTE_MARKUP),
       );
     }
     if (url === null || icons === null) {

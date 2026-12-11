@@ -171,7 +171,7 @@ describe("the dimming behind the dialog", () => {
 });
 
 describe("the tiles' pictures", () => {
-  it("draws the workspace's mark for a built-in theme with no icons, paintbrushes for an added one, and a theme's own icon otherwise", () => {
+  it("draws the workspace's mark for a built-in theme with no icons, a palette for an added one, and a theme's own icon otherwise", () => {
     render({
       themes: themeCatalog(
         themeRecord("mac-classic", { name: "Classic Mac" }),
@@ -180,7 +180,7 @@ describe("the tiles' pictures", () => {
     });
 
     expect(card().querySelector('[data-theme="standard"] [data-theme-picture="mark"] svg')).not.toBeNull();
-    expect(card().querySelector('[data-theme="mine"] [data-theme-picture="brushes"] svg')).not.toBeNull();
+    expect(card().querySelector('[data-theme="mine"] [data-theme-picture="palette"] svg')).not.toBeNull();
     expect(card().querySelector('[data-theme="mac-classic"] img')?.getAttribute("src")).toBe(
       "/api/themes/mac-classic/icons/files.png?v=rev-mac-classic",
     );

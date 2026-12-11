@@ -208,13 +208,13 @@
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
-      "match": "fill=\"#E4999A\"",
-      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the wide brush."
+      "match": "fill=\"#97630C\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the tile of the palette."
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
-      "match": "fill=\"#8EAFCB\"",
-      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the thin brush."
+      "match": "fill=\"#FCEFD4\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the palette."
     }
   ],
   "notClasses": {
