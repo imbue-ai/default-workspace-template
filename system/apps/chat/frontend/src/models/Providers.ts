@@ -225,8 +225,8 @@ function noteFirstRunProviderStep(isPending: boolean): void {
 }
 
 // Written by the provider page's frame when the owner leaves it, as it tells the shell. The app's other frames hear
-// it as a storage event: the chat window hands its composer the keyboard the page held, and a chat page takes the
-// step as ended.
+// it as a storage event: the chat window hands its shown chat the keyboard the page held, and a chat page takes
+// the step as ended.
 const FIRST_RUN_PROVIDER_STEP_DONE_KEY = "first-run-provider-step-done";
 
 /** The owner left the first run's provider page (Skip or Next): it is never shown again. */
@@ -237,8 +237,8 @@ export async function finishFirstRunProviderStep(): Promise<void> {
   try {
     localStorage.setItem(FIRST_RUN_PROVIDER_STEP_DONE_KEY, String(Date.now()));
   } catch (error) {
-    // The step is done either way: the chat window's composer misses the keyboard, and a chat page hears of it at
-    // its next read of the accounts.
+    // The step is done either way: the chat window's shown chat misses the keyboard, and a chat page hears of it
+    // at its next read of the accounts.
     console.warn("Could not tell the chat window the first run's provider page was left", error);
   }
 }

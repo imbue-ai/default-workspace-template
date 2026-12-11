@@ -32,6 +32,11 @@ const ensureParticipants = vi.fn(() => Promise.resolve());
 vi.mock("./models/Participants", () => ({ ensureParticipants }));
 const rereadNextStepSuggestions = vi.fn();
 vi.mock("./models/Suggestions", () => ({ rereadNextStepSuggestions }));
+const focusComposerUnasked = vi.fn(() => false);
+vi.mock("./views/MessageInput", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./views/MessageInput")>()),
+  focusComposerUnasked,
+}));
 
 import { CHAT_ON_SCREEN, PROVIDER_CHOOSER_ON_SCREEN } from "@imbue/workspace-ui/src/embed";
 import { SHELL_HANDSHAKE, SHELL_HIDDEN, SHELL_LOCATION, SHELL_SHOWN } from "@imbue/workspace-ui/src/app_contract";
@@ -584,6 +589,23 @@ describe("the embed API", () => {
     const readsBeforeFocus = ensureParticipants.mock.calls.length;
     window.dispatchEvent(new Event("focus"));
     expect(ensureParticipants.mock.calls.length).toBeGreaterThan(readsBeforeFocus);
+  });
+
+  it.each([
+    ["leaves the keyboard in the composer that took it", true, 0],
+    ["takes the page's own focus when the composer did not take the keyboard, as on a touch device", false, 1],
+  ])("%s", async (_name, isTakenByComposer, pageFocuses) => {
+    framed();
+    const focusPage = vi.spyOn(window, "focus").mockImplementation(() => undefined);
+    focusComposerUnasked.mockReturnValue(isTakenByComposer);
+    const { connectChatToShell } = await loadShell();
+    connection = connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+
+    window.chatPageEmbed?.focus();
+
+    expect(focusComposerUnasked).toHaveBeenCalledTimes(1);
+    expect(focusPage).toHaveBeenCalledTimes(pageFocuses);
+    focusPage.mockRestore();
   });
 
   it("is absent on a top-level visit, which no root drives", async () => {

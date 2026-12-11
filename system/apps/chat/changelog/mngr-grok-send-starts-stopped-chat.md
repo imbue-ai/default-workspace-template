@@ -1,0 +1,1 @@
+A message sent to a grok chat after a workspace restart starts grok and reaches it, as it does in a Claude chat. In a chat created a few minutes before the restart it used to stay queued until something else started grok, which then dropped it. A grok chat holds a message only while grok is running a turn.

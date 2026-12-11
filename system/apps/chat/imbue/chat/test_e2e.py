@@ -5289,19 +5289,16 @@ def test_the_onboarding_checklist_lists_the_four_items_and_checks_one_once_it_is
         page.locator(f'[data-window-id="{checklist_id}"]').screenshot(path=str(tmp_path / "checklist-one-done.png"))
 
 
-# Flaky: in CI the chat window is sometimes not back in front 15 s after a checklist entry's click, with the cause
-# not yet found (MIND-950).
-@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_last_card(
     tmp_path: Path, page: Page
 ) -> None:
     """A click on "Build an app" while the tour's last card is up closes that card as Done would and pops a card
-    out of the avatar with the avatar's window in front; Got it removes it, and a second click shows it again. A
-    click on "Work in parallel by starting a new chat" then has the chat list point at its New chat button, with
-    the chat's window in front again although the click raised the checklist's, and does so again once that mark
-    is dismissed."""
+    out of the avatar with the avatar's window in front; Got it removes it, and a second click, made with the
+    keyboard in the chat's message box, shows it again. A click on "Work in parallel by starting a new chat" then
+    has the chat list point at its New chat button, with the chat's window in front again although the click
+    raised the checklist's, and does so again once that mark is dismissed."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         chat_id = _pinned_chat_window_id(server)
@@ -5331,13 +5328,18 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_l
         coach.get_by_role("button", name="Got it").click()
         expect(coach).to_have_count(0)
 
+        # From the chat's page the press moves the keyboard to the checklist's without the shell's own document
+        # losing it, so the shell hears of the press and of the click together.
+        chat_root = _page_of_window(page, chat_id)
+        chat_root.frame_locator(f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]').locator(
+            ".message-input-textbox"
+        ).click()
         build_app.click()
         expect(coach.locator("p")).to_have_text([_BUILD_APP_COACH_TEXT])
         _wait_for_window_in_front(page, chat_id)
 
         checklist.locator('button[data-checklist-item="new_chat"]').click()
 
-        chat_root = _page_of_window(page, chat_id)
         mark_text = chat_root.locator(".coach-mark .coach-mark-text")
         expect(mark_text).to_have_text(_NEW_CHAT_COACH_TEXT, timeout=15000)
         expect(chat_root.locator(".chat-rail-new")).to_have_class(re.compile(r"\bcoach-pulse\b"))
