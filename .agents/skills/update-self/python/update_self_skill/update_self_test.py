@@ -8585,6 +8585,125 @@ def test_recover_restores_snapshots_and_restarts_when_the_apply_had(
     assert not _marker_exists(apply_repo)
 
 
+def _write_program(repo_root: Path, name: str, *, autostart: bool) -> None:
+    dropins = repo_root / update_layout.SUPERVISORD_DROPIN_DIR
+    dropins.mkdir(parents=True, exist_ok=True)
+    (dropins / f"{name}.conf").write_text(
+        f"[program:{name}]\ncommand=sleep 70913\n"
+        f"autostart={'true' if autostart else 'false'}  ; started by hand\n"
+    )
+
+
+@dataclass
+class _RestartStopsRunner(_RecordingRunner):
+    """``supervisorctl status`` (all programs) answers ``before`` until the services
+    restart has run and ``after`` from then on, as supervisord does once a restart
+    has replaced it; the settled verdict's per-program status keeps its canned answer."""
+
+    before: str = ""
+    after: str = ""
+
+    def _canned_result(self, argv_list: list[str]) -> _Result:
+        if argv_list == ["supervisorctl", "status"]:
+            return _Result(
+                returncode=3, stdout=self.after if self.ran(*_RESTART) else self.before
+            )
+        return super()._canned_result(argv_list)
+
+
+def _restart_stops_runner(
+    repo_root: Path, before: str, after: str
+) -> _RestartStopsRunner:
+    runner = _RestartStopsRunner(repo_root=repo_root, before=before, after=after)
+    for prefix, result in _apply_runner(_SETTINGS_DIFF, repo_root)._responses.items():
+        runner.respond(prefix, result)
+    return runner
+
+
+_STATUS_BEFORE_RESTART = (
+    "vote                             RUNNING   pid 811, uptime 3 days, 2:01:13\n"
+    "screen-xorg                      RUNNING   pid 812, uptime 0:10:00\n"
+    "nightly                          RUNNING   pid 813, uptime 3 days, 2:01:13\n"
+    "idle                             STOPPED   Dec 10 09:00 AM\n"
+)
+_STATUS_AFTER_RESTART = (
+    "vote                             STOPPED   Not started\n"
+    "screen-xorg                      STOPPED   Not started\n"
+    "nightly                          RUNNING   pid 905, uptime 0:00:40\n"
+    "idle                             STOPPED   Not started\n"
+)
+
+
+def _write_programs_a_restart_leaves_stopped(repo_root: Path) -> None:
+    """A hand-started program, one the Screen starts on demand, one supervisord starts at
+    boot, and one that was never running."""
+    _write_program(repo_root, "vote", autostart=False)
+    _write_program(repo_root, "screen-xorg", autostart=False)
+    _write_program(repo_root, "nightly", autostart=True)
+    _write_program(repo_root, "idle", autostart=False)
+    screen = repo_root / update_layout.APPS_DIR / "screen"
+    screen.mkdir(parents=True, exist_ok=True)
+    (screen / update_layout.MANIFEST_FILENAME).write_text(
+        'name = "screen"\nprograms = ["screen-xorg"]\n'
+    )
+
+
+def test_an_apply_starts_again_a_program_the_restart_left_stopped(
+    apply_repo: Path, capsys
+) -> None:
+    # The restart replaces supervisord, which starts only autostart=true programs: a
+    # program someone started by hand would stay off with nothing saying so.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "vote"]
+    ]
+    assert "started vote again" in capsys.readouterr().err
+
+
+def test_an_apply_names_a_program_it_could_not_start_again_and_still_lands(
+    apply_repo: Path, capsys
+) -> None:
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    runner.respond(
+        ("supervisorctl", "start", "vote"),
+        _Result(returncode=7, stdout="vote: ERROR (spawn error)"),
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert "could not start vote: vote: ERROR (spawn error)" in capsys.readouterr().err
+    assert not _marker_exists(apply_repo)
+
+
+def test_recover_starts_again_what_the_interrupted_apply_found_running(
+    apply_repo: Path,
+) -> None:
+    # The list is taken before the restart and kept on the marker, so the rollback of
+    # an apply killed after its restart still knows what was running before it.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
+    marker = update_apply_contract.read_marker(apply_repo)
+    assert marker is not None
+    marker.programs_started_before_restart = ["nightly", "screen-xorg", "vote"]
+    update_apply_contract.write_marker(marker, apply_repo, now=lambda: 1000.0)
+    runner = _restart_stops_runner(apply_repo, "", _STATUS_AFTER_RESTART)
+
+    assert _recover(runner, _FakeHttp(_all_healthy), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "vote"]
+    ]
+
+
 def test_recover_no_restart_restores_disk_state_only(apply_repo: Path) -> None:
     _plant_snapshotted_marker(
         apply_repo, live_service_restarted=True, provisioner_ran=True

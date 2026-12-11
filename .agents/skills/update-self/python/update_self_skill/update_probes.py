@@ -159,6 +159,17 @@ def read_critical_programs(repo_root: Path) -> tuple[str, ...]:
     return tuple(programs)
 
 
+def read_on_demand_programs(repo_root: Path) -> frozenset[str]:
+    """The supervisord programs an app's manifest lists under ``programs``: ones its
+    own service starts and stops on demand (the Screen's stack), never at boot."""
+    programs: set[str] = set()
+    for manifest in _read_app_manifests(repo_root):
+        listed = manifest.get("programs")
+        if isinstance(listed, list):
+            programs.update(name for name in listed if isinstance(name, str))
+    return frozenset(programs)
+
+
 def _read_app_manifests(repo_root: Path) -> list[dict]:
     """Every app manifest in the tree at ``repo_root`` that parses and names its app,
     in directory order. A manifest that will not parse or names no app is skipped

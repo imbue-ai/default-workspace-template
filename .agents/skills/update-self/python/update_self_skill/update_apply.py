@@ -135,6 +135,10 @@ from update_self_skill.update_probes import (
     refresh_workspace_view,
     wait_settled,
 )
+from update_self_skill.update_program_restore import (
+    read_started_programs,
+    restore_stopped_programs,
+)
 from update_self_skill.update_runtime import (
     ApplyFailed,
     ApplyPreconditionError,
@@ -865,6 +869,7 @@ def _recover_running_state(
     is_frontend_expected: bool,
     provisioner_ran: bool,
     venv_swap: VenvSwap | None,
+    programs_started_before_restart: Sequence[str] | None,
 ) -> RecoveryOutcome:
     """After the tree is restored to known-good, restore the pre-apply state and
     confirm the workspace is healthy.
@@ -965,6 +970,10 @@ def _recover_running_state(
             sys.stderr.write(
                 f"recovery: the workspace did not settle healthy ({unsettled})\n"
             )
+        elif live_service_restarted:
+            _restart_programs_the_restart_stopped(
+                repo_root, runner, programs_started_before_restart
+            )
     except (ApplyFailed, OSError) as exc:
         sys.stderr.write(f"recovery step failed: {exc}\n")
         return _NOT_RECOVERED
@@ -984,6 +993,28 @@ def _recover_running_state(
     return RecoveryOutcome(
         is_recovered=True, is_frontend_confirmed=frontend_failure is None
     )
+
+
+def _restart_programs_the_restart_stopped(
+    repo_root: Path, runner: Runner, started_before: Sequence[str] | None
+) -> None:
+    """Start again what was running before the services restart and is stopped now, and
+    say what came back and what did not: a program left off is otherwise noticed only
+    when something it does goes missing."""
+    if not started_before:
+        return
+    restore = restore_stopped_programs(repo_root, runner, started_before)
+    if restore.started:
+        sys.stderr.write(
+            f"restart: started {', '.join(restore.started)} again, which "
+            f"{'was' if len(restore.started) == 1 else 'were'} running before the restart "
+            "and do not start at boot\n"
+        )
+    for problem in restore.problems:
+        sys.stderr.write(
+            f"warning: {problem}; it was running before the restart, so start it by hand "
+            "once the cause is fixed\n"
+        )
 
 
 def _phase_timing_line(marker: ApplyMarker) -> str:
@@ -1517,6 +1548,13 @@ def apply_update(
         # this line leaves a marker that tells recovery to restart.
         if marker.venv_swap is not None:
             switch_venv(repo_root, marker.venv_swap)
+        # What is running now, before the restart replaces supervisord: a resumed apply
+        # keeps the list its first run took, since its own restart may have stopped them.
+        if marker.programs_started_before_restart is None:
+            started_before = read_started_programs(repo_root, runner)
+            marker.programs_started_before_restart = (
+                [] if started_before is None else list(started_before)
+            )
         marker.live_service_restarted = True
         write_marker(marker, repo_root, now)
         run_checked(
@@ -1571,6 +1609,9 @@ def apply_update(
                 "not before this apply either, so it was not rolled back for it: "
                 f"{unresolved_frontend_failure}\n"
             )
+        _restart_programs_the_restart_stopped(
+            repo_root, runner, marker.programs_started_before_restart
+        )
         # Past the last rollback point: nothing after the probes can raise
         # ApplyFailed, so the interruption marker and the snapshots come
         # down NOW -- before the view refresh (a shell reloading into a
@@ -1690,6 +1731,7 @@ def apply_update(
                 is_frontend_expected=is_frontend_expected,
                 provisioner_ran=marker.provisioner_ran,
                 venv_swap=marker.venv_swap,
+                programs_started_before_restart=marker.programs_started_before_restart,
             )
         except (subprocess.CalledProcessError, OSError) as rollback_exc:
             sys.stderr.write(f"the rollback itself failed: {rollback_exc}\n")
@@ -2552,6 +2594,7 @@ def recover(
         is_frontend_expected=bool(marker.frontend_expected),
         provisioner_ran=marker.provisioner_ran,
         venv_swap=marker.venv_swap,
+        programs_started_before_restart=marker.programs_started_before_restart,
     )
     if outcome.is_recovered:
         clear_marker(repo_root)
