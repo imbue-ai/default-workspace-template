@@ -216,8 +216,7 @@ what this workspace records about an app its agent built or installed, which
   `marker_path`, `read_marker`, `write_marker` and `mark_hardened` keep it;
   `list_hardenable_creations` names every creation a pass could cover;
   `compute_hardening` gives one creation's `CreationHardening` (its
-  `HardeningState`, the diff base a pass would take, its unsaved paths, and for
-  an unmarked one the `PassEvidence` left of earlier passes);
+  `HardeningState`, the diff base a pass would take, its unsaved paths);
   `compute_hardening_status` groups the ones owed a pass with
   `group_by_overlap` and orders them with `order_passes`.
 - `app_manifest.selection` and `app_manifest.workspace_graph`: the test
@@ -453,11 +452,11 @@ A harden pass that merges records what it covered in a marker per creation,
 folder: `app/<package>.json`, `service/<package>.json` or `skill/<name>.json`
 (an app that carries skills has the one marker, the app's). It holds the
 commit the creation was hardened at, when, and by which operation. It lives
-under `data/`, so git never sees it; a creation renamed loses its marker (the
-Caretaker's audit puts it back), and one deleted leaves a marker nothing
-reads.
+under `data/`, so git never sees it and backups carry it. A creation whose
+folder is renamed loses its marker unless the marker is moved with it, and one
+deleted leaves a marker nothing reads.
 
-    app-manifest mark-hardened <type>:<name>... --operation crystallize|update|heal|audit [--commit REV] [--repo-root DIR]
+    app-manifest mark-hardened <type>:<name>... --operation crystallize|update|heal [--commit REV] [--repo-root DIR]
 
 writes the marker of each creation at `REV` (default `HEAD`, the merge of the
 pass that just landed). A shared script or reference keeps none and is skipped.
@@ -475,7 +474,7 @@ prints the passes the workspace still owes, oldest unhardened change first.
   part of that app; a skill listed in `.agents/third-party-skills.toml` is left
   as it came; shared scripts and references are not covered.
 - **A creation's state.** `UNMARKED` with no marker, or one naming a commit the
-  repository does not hold (a workspace rebuilt from its synced history).
+  repository does not hold.
   Otherwise `CHANGED` when its footprint has unsaved work, or a commit on the
   checked-out line after the marker's that an update did not make, and
   `HARDENED` when it has neither.
@@ -491,10 +490,12 @@ prints the passes the workspace still owes, oldest unhardened change first.
 - **Passes.** Creations whose own files and references share a path are one
   pass. A change to a shared configuration file is not a change to the creation
   whose block it holds.
-- **Evidence.** An unmarked creation carries what is left of the passes that
-  named it: closed pass tickets under `data/.tickets/`, done reports under
-  `data/.tasks/harden/`, and the merges of harden branches that changed its
-  footprint. An audit reads these to restore a marker.
+- **Passes from before markers.** `backfill_markers`, which the Caretaker's
+  check runs once in each workspace, marks an unmarked creation at the newest
+  merge of a harden branch that changed it, when a closed pass ticket under
+  `data/.tickets/` or a done report under `data/.tasks/harden/` names it, or
+  else that merge added test files under its folder. It is marked `CLEANUP:`
+  for removal once such workspaces no longer matter.
 
 The command fails when the checked-out history has no `Initial workspace
 commit`, since nothing then says which creations the template came with.

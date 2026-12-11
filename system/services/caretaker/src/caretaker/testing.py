@@ -10,8 +10,6 @@ from app_manifest.hardening import CreationHardening
 from app_manifest.hardening import HardenPass
 from app_manifest.hardening import HardeningState
 from app_manifest.hardening import HardeningStatus
-from app_manifest.hardening import PassEvidence
-from app_manifest.hardening import PassTicket
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.testing import commit_everything
 from app_manifest.testing import init_git_repository
@@ -41,23 +39,8 @@ def make_finding(key: str, kind: FindingKind, fingerprint: str) -> Finding:
     return Finding(key=NonEmptyStr(key), kind=kind, summary=NonEmptyStr(f"{key} is wrong"), fingerprint=fingerprint)
 
 
-def make_creation(
-    creation: str, state: HardeningState, newest_unhardened_commit: str | None, is_with_evidence: bool
-) -> CreationHardening:
-    """A creation's standing as ``harden-status`` gives it, with a closed pass ticket as its evidence when asked."""
-    evidence = (
-        PassEvidence(
-            closed_tickets=(
-                (PassTicket(ticket_id=NonEmptyStr("t-1"), title=NonEmptyStr(f"update {creation}"), closed_at=""),)
-                if is_with_evidence
-                else ()
-            ),
-            done_reports=(),
-            merges=(),
-        )
-        if state is HardeningState.UNMARKED
-        else None
-    )
+def make_creation(creation: str, state: HardeningState, newest_unhardened_commit: str | None) -> CreationHardening:
+    """A creation's standing as ``harden-status`` gives it."""
     return CreationHardening(
         creation=NonEmptyStr(creation),
         directory=RepoRelativePath(f"system/apps/{creation.partition(':')[2]}"),
@@ -69,7 +52,6 @@ def make_creation(
         oldest_unhardened_change_at=TEST_NOW,
         newest_unhardened_commit=NonEmptyStr(newest_unhardened_commit) if newest_unhardened_commit else None,
         uncommitted_paths=(),
-        evidence=evidence,
     )
 
 

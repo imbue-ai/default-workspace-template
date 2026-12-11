@@ -12,9 +12,7 @@ from typing import Final
 
 from pydantic import Field
 
-from app_manifest.hardening import CreationHardening
 from app_manifest.hardening import HardenPass
-from app_manifest.hardening import HardeningState
 from app_manifest.hardening import HardeningStatus
 from caretaker.findings import Finding
 from caretaker.quiet_hours import QuietHours
@@ -53,7 +51,6 @@ class WakeReason(UpperCaseStrEnum):
     UNANSWERED_REMINDER = auto()
     PROBLEM = auto()
     RESUME_PASS = auto()
-    AUDIT = auto()
     HARDEN = auto()
     WEEKLY_NOTE = auto()
     TIDY = auto()
@@ -80,9 +77,6 @@ class Briefing(FrozenModel):
     weekly_note: tuple[Finding, ...] = Field(description="What was gathered for the weekly note, when it is due")
     passes_to_resume: tuple[PassRecord, ...] = Field(
         description="Harden passes started on an earlier night and not finished"
-    )
-    creations_to_audit: tuple[CreationHardening, ...] = Field(
-        description="Creations with no marker whose earlier passes left records to judge them by"
     )
     passes_to_harden: tuple[HardenPass, ...] = Field(
         description="The harden passes owed, oldest unhardened work first; empty outside quiet hours"
@@ -112,21 +106,6 @@ class CheckDecision(FrozenModel):
     summary: str = Field(description="One line for the routine's run list")
 
 
-class PassSelection(FrozenModel):
-    """Which of the passes the workspace owes the Caretaker takes up now."""
-
-    creations_to_audit: tuple[CreationHardening, ...] = Field(
-        description="The unmarked creations to judge from what their earlier passes left"
-    )
-    runnable: tuple[HardenPass, ...] = Field(description="The passes that may start, in order")
-
-
-@pure
-def _has_evidence(creation: CreationHardening) -> bool:
-    evidence = creation.evidence
-    return evidence is not None and bool(evidence.closed_tickets or evidence.done_reports or evidence.merges)
-
-
 @pure
 def _is_unchanged_since_failure(harden_pass: HardenPass, failed: Sequence[PassRecord]) -> bool:
     """Whether every creation of the pass stands as it did when a pass over it failed."""
@@ -142,33 +121,22 @@ def _is_unchanged_since_failure(harden_pass: HardenPass, failed: Sequence[PassRe
 
 
 @pure
-def select_passes(state: CaretakerState, hardening: HardeningStatus) -> PassSelection:
-    """The creations to audit first, and the passes that may start.
+def select_passes(state: CaretakerState, hardening: HardeningStatus) -> tuple[HardenPass, ...]:
+    """The passes that may start, in order.
 
-    A pass waits while one of its creations awaits an audit, is left to the resume while one of them is in a
-    pass still in flight, and is not tried again while all of them stand as they did when a pass over them failed.
+    A pass is left to the resume while one of its creations is in a pass still in flight, and is not tried again
+    while all of them stand as they did when a pass over them failed.
     """
     in_flight = {
         creation for record in state.passes if record.status is PassStatus.IN_FLIGHT for creation in record.creations
     }
     failed = [record for record in state.passes if record.status is PassStatus.FAILED]
-    to_audit = tuple(
-        creation
-        for harden_pass in hardening.passes
-        for creation in harden_pass.creations
-        if creation.state is HardeningState.UNMARKED
-        and _has_evidence(creation)
-        and creation.creation not in state.audited
-        and creation.creation not in in_flight
-    )
-    awaiting_audit = {creation.creation for creation in to_audit}
-    runnable = tuple(
+    return tuple(
         harden_pass
         for harden_pass in hardening.passes
-        if not any(creation.creation in in_flight | awaiting_audit for creation in harden_pass.creations)
+        if not any(creation.creation in in_flight for creation in harden_pass.creations)
         and not _is_unchanged_since_failure(harden_pass, failed)
     )
-    return PassSelection(creations_to_audit=to_audit, runnable=runnable)
 
 
 @pure
@@ -272,7 +240,7 @@ def decide(
     )
 
     reasons: list[WakeReason] = []
-    selection = PassSelection(creations_to_audit=(), runnable=())
+    runnable: tuple[HardenPass, ...] = ()
     passes_to_resume: tuple[PassRecord, ...] = ()
     if state.consent is False:
         pass
@@ -290,10 +258,8 @@ def decide(
         if passes_to_resume:
             reasons.append(WakeReason.RESUME_PASS)
         if hardening is not None:
-            selection = select_passes(state, hardening)
-        if selection.creations_to_audit:
-            reasons.append(WakeReason.AUDIT)
-        if is_inside_quiet_hours and selection.runnable:
+            runnable = select_passes(state, hardening)
+        if is_inside_quiet_hours and runnable:
             reasons.append(WakeReason.HARDEN)
         is_weekly_note_due = state.last_digest_at is None or now - state.last_digest_at >= WEEKLY_NOTE_EVERY
         if gathered and is_weekly_note_due:
@@ -336,8 +302,7 @@ def decide(
         known_problems=() if WakeReason.INTRODUCTION in reasons else known_problems,
         weekly_note=weekly_note,
         passes_to_resume=passes_to_resume,
-        creations_to_audit=selection.creations_to_audit,
-        passes_to_harden=selection.runnable if is_inside_quiet_hours else (),
+        passes_to_harden=runnable if is_inside_quiet_hours else (),
         tickets_to_tidy=tidy.tickets,
         reports_to_tidy=tidy.reports,
         pending_report=state.pending_report,
@@ -402,7 +367,6 @@ def _empty_briefing(
         known_problems=(),
         weekly_note=(),
         passes_to_resume=(),
-        creations_to_audit=(),
         passes_to_harden=(),
     )
 

@@ -30,7 +30,7 @@ from imbue.imbue_common.primitives import NonEmptyStr
 _BROKEN_ROUTINE = make_finding("routine:inbox-digest", FindingKind.ROUTINE, "FAILING")
 _CRASHED_SERVICE = make_finding("service:notes", FindingKind.SERVICE, "FATAL")
 _LOG_ERRORS = make_finding("log-errors", FindingKind.LOG_ERRORS, "notes-stderr.log")
-_UNHARDENED_APP = make_hardening(make_creation("app:news", HardeningState.CHANGED, TEST_COMMIT, False))
+_UNHARDENED_APP = make_hardening(make_creation("app:news", HardeningState.CHANGED, TEST_COMMIT))
 
 _NOTHING_STALE = StaleState()
 
@@ -102,7 +102,7 @@ def test_a_workspace_the_caretaker_never_met_is_woken_for_the_introduction_with_
     assert decision.briefing.reasons == (WakeReason.INTRODUCTION,)
     assert decision.briefing.problems == (_BROKEN_ROUTINE,)
     assert decision.briefing.weekly_note == (_LOG_ERRORS,)
-    # Nothing is hardened, audited or resumed before the user has answered.
+    # Nothing is hardened or resumed before the user has answered.
     assert decision.briefing.passes_to_harden == ()
     assert decision.state.introduced_at == TEST_NOW
     assert decision.state.asked_at == TEST_NOW
@@ -218,30 +218,8 @@ def test_a_failed_pass_is_tried_again_only_once_its_creation_has_changed() -> No
 
     assert not _decide(state, hardening=_UNHARDENED_APP).is_waking
 
-    changed = make_hardening(make_creation("app:news", HardeningState.CHANGED, "b" * 40, False))
+    changed = make_hardening(make_creation("app:news", HardeningState.CHANGED, "b" * 40))
     assert _decide(state, hardening=changed).briefing.reasons == (WakeReason.HARDEN,)
-
-
-def test_an_unmarked_creation_with_pass_records_is_audited_at_any_hour_before_it_is_hardened() -> None:
-    with_records = make_hardening(
-        make_creation("app:news", HardeningState.UNMARKED, TEST_COMMIT, True),
-        make_creation("app:weather", HardeningState.UNMARKED, TEST_COMMIT, False),
-    )
-
-    outside = _decide(_consenting(), hardening=with_records, is_inside_quiet_hours=False)
-    assert outside.briefing.reasons == (WakeReason.AUDIT,)
-    assert [creation.creation for creation in outside.briefing.creations_to_audit] == ["app:news"]
-
-    # Inside quiet hours the one with nothing to audit may start at once; the other waits for its audit.
-    inside = _decide(_consenting(), hardening=with_records, is_inside_quiet_hours=True)
-    assert inside.briefing.reasons == (WakeReason.AUDIT, WakeReason.HARDEN)
-    assert [harden_pass.creations[0].creation for harden_pass in inside.briefing.passes_to_harden] == ["app:weather"]
-
-    consenting = _consenting()
-    audited = consenting.model_copy_update(to_update(consenting.field_ref().audited, (NonEmptyStr("app:news"),)))
-    judged = _decide(audited, hardening=with_records, is_inside_quiet_hours=True)
-    assert judged.briefing.reasons == (WakeReason.HARDEN,)
-    assert len(judged.briefing.passes_to_harden) == 2
 
 
 def test_the_weekly_note_wakes_the_chat_once_a_week_and_rides_along_when_it_is_awake_anyway() -> None:

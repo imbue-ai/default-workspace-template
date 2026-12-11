@@ -10,6 +10,7 @@ from app_manifest.hardening import HardenOperation
 from app_manifest.hardening import HardeningState
 from app_manifest.hardening import MARKERS_DIRECTORY
 from app_manifest.hardening import MarkerWriteError
+from app_manifest.hardening import backfill_markers
 from app_manifest.hardening import compute_hardening
 from app_manifest.hardening import compute_hardening_status
 from app_manifest.hardening import list_hardenable_creations
@@ -26,6 +27,7 @@ from app_manifest.testing import commit_changes
 from app_manifest.testing import commit_everything
 from app_manifest.testing import commit_everything_at
 from app_manifest.testing import init_git_repository
+from app_manifest.testing import merge_branch
 from app_manifest.testing import run_git
 from app_manifest.testing import write_app_manifest
 from app_manifest.testing import write_app_record
@@ -376,55 +378,55 @@ def test_marking_refuses_a_commit_the_repository_lacks(tmp_path: Path) -> None:
     _build_app(tmp_path, "news", _NOW - timedelta(days=3))
 
     with pytest.raises(ScopeComputationError, match="names no commit"):
-        mark_hardened(tmp_path, [_NEWS], "0" * 40, HardenOperation.AUDIT, _NOW)
+        mark_hardened(tmp_path, [_NEWS], "0" * 40, HardenOperation.UPDATE, _NOW)
 
     assert read_marker(tmp_path, _NEWS) is None
 
 
-def test_an_unmarked_creation_carries_what_is_left_of_its_passes(tmp_path: Path) -> None:
+def test_the_backfill_marks_what_a_finished_pass_covered_before_markers_existed(tmp_path: Path) -> None:
     _build_workspace(tmp_path)
-    _build_app(tmp_path, "news", _NOW - timedelta(days=3))
-    run_git(tmp_path, ("checkout", "-q", "-b", "mngr/crystallize-news"))
-    commit_changes(tmp_path, {"system/apps/news/server_test.py": "def test_port() -> None:\n    pass\n"}, "Test news")
-    run_git(tmp_path, ("checkout", "-q", "main"))
-    run_git(tmp_path, ("merge", "-q", "--no-ff", "-m", "Merge crystallize-news: tested", "mngr/crystallize-news"))
-    merge = run_git(tmp_path, ("rev-parse", "HEAD")).strip()
+    for name in ("news", "weather", "podcasts", "notes"):
+        _build_app(tmp_path, name, _NOW - timedelta(days=3))
+    # news: a pass whose ticket was closed; its merge is the newest harden merge that changed it.
+    merge_branch(tmp_path, "mngr/crystallize-news", {"system/apps/news/a.py": "A = 1\n"}, "Merge crystallize-news")
+    news_merge = merge_branch(
+        tmp_path, "mngr/update-news", {"system/apps/news/b.py": "B = 1\n"}, "Merge branch 'mngr/update-news'"
+    )
     # A merge that names no harden worker is not a pass's, even when it changed the app.
-    run_git(tmp_path, ("checkout", "-q", "-b", "redesign"))
-    commit_changes(tmp_path, {"system/apps/news/style.css": "body {}\n"}, "Restyle news")
-    run_git(tmp_path, ("checkout", "-q", "main"))
-    run_git(tmp_path, ("merge", "-q", "--no-ff", "-m", "Merge the news update", "redesign"))
-    write_repo_file(
+    merge_branch(tmp_path, "redesign", {"system/apps/news/style.css": "body {}\n"}, "Merge the news redesign")
+    write_repo_file(tmp_path, "data/.tickets/t-news1.md", "---\nid: t-news1\nstatus: closed\n---\n# update app:news\n")
+    # weather: no record of the pass is left, but its merge added the app's tests.
+    weather_merge = merge_branch(
         tmp_path,
-        "data/.tickets/t-news1.md",
-        "---\nid: t-news1\nstatus: closed\nclosed: 2026-12-01T10:00:00Z\n---\n# crystallize news\n",
+        "mngr/crystallize-weather",
+        {"system/apps/weather/server_test.py": "def test_port() -> None:\n    pass\n"},
+        "Merge crystallize-weather: tested",
+    )
+    # podcasts: a harden merge with neither a record of the pass finishing nor tests, and an open ticket.
+    merge_branch(tmp_path, "mngr/update-podcasts", {"system/apps/podcasts/a.py": "A = 1\n"}, "Merge update-podcasts")
+    write_repo_file(
+        tmp_path, "data/.tickets/t-pod1.md", "---\nid: t-pod1\nstatus: in_progress\n---\n# update app:podcasts\n"
+    )
+    # notes: a done report of a pass whose task named it.
+    notes_merge = merge_branch(tmp_path, "mngr/heal-notes", {"system/apps/notes/a.py": "A = 1\n"}, "Merge heal-notes")
+    write_repo_file(
+        tmp_path, "data/.tasks/harden/heal-notes/task.md", "---\noperation: heal\ncreations: app:notes\n---\n# Task\n"
     )
     write_repo_file(
-        tmp_path, "data/.tickets/t-open1.md", "---\nid: t-open1\nstatus: in_progress\n---\n# update app:news\n"
+        tmp_path, "data/.tasks/harden/heal-notes/reports/consumed/20261201T100000Z-status-done.md", "done\n"
     )
-    write_repo_file(
-        tmp_path, "data/.tickets/t-other.md", "---\nid: t-other\nstatus: closed\n---\n# update app:newsletter\n"
-    )
-    write_repo_file(
-        tmp_path,
-        "data/.tasks/harden/crystallize-news/task.md",
-        "---\noperation: crystallize\ncreations: app:news\n---\n# Task\n",
-    )
-    write_repo_file(
-        tmp_path, "data/.tasks/harden/crystallize-news/reports/consumed/20261201T100000Z-status-done.md", "done\n"
-    )
-    write_repo_file(
-        tmp_path, "data/.tasks/harden/crystallize-news/reports/consumed/20261201T090000Z-gate-question.md", "?\n"
-    )
+    written = backfill_markers(tmp_path, _NOW)
 
-    evidence = compute_hardening(tmp_path, _NEWS).evidence
-
-    assert evidence is not None
-    assert [ticket.ticket_id for ticket in evidence.closed_tickets] == ["t-news1"]
-    assert evidence.done_reports == (
-        "data/.tasks/harden/crystallize-news/reports/consumed/20261201T100000Z-status-done.md",
-    )
-    assert [found.commit for found in evidence.merges] == [merge]
+    assert sorted(path.name for path in written) == ["news.json", "notes.json", "weather.json"]
+    for name, merge in (("news", news_merge), ("weather", weather_merge), ("notes", notes_merge)):
+        marker = read_marker(tmp_path, parse_creation_spec(f"app:{name}"))
+        assert marker is not None and (marker.commit, marker.operation) == (merge, HardenOperation.BACKFILL)
+    # What changed after the pass's merge is still owed a pass; what did not is hardened.
+    assert compute_hardening(tmp_path, _NEWS).state is HardeningState.CHANGED
+    assert compute_hardening(tmp_path, parse_creation_spec("app:weather")).state is HardeningState.HARDENED
+    assert compute_hardening(tmp_path, parse_creation_spec("app:podcasts")).state is HardeningState.UNMARKED
+    # A creation with a marker is left as it is.
+    assert backfill_markers(tmp_path, _NOW + timedelta(days=1)) == ()
 
 
 def test_a_history_with_no_workspace_commit_is_refused(tmp_path: Path) -> None:

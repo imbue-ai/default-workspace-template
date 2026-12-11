@@ -8,6 +8,7 @@ from pydantic import Field
 
 from app_manifest.errors import AppManifestError
 from app_manifest.hardening import HardenOperation
+from app_manifest.hardening import PASS_OPERATIONS
 from app_manifest.hardening import compute_hardening_status
 from app_manifest.hardening import describe_hardening_status
 from app_manifest.hardening import mark_hardened
@@ -380,9 +381,9 @@ def harden_status(repo_root: Path | None, output_format: str) -> None:
 @click.option(
     "--operation",
     "operation",
-    type=click.Choice([member.value for member in HardenOperation]),
+    type=click.Choice([operation.value for operation in PASS_OPERATIONS]),
     required=True,
-    help="What hardened them: the pass's operation, or audit for a marker restored from a pass's records.",
+    help="The operation of the harden pass that covered them.",
 )
 def mark_hardened_command(
     creation_specs: tuple[str, ...], repo_root: Path | None, commit: str, operation: str

@@ -2,10 +2,9 @@
 
 A harden pass that merges leaves a marker for each creation it covered,
 ``data/.state/hardening/<kind>/<folder>.json`` (``app/news.json`` for ``system/apps/news``), recording the commit the creation was hardened at.
-It lives under ``data/``, which git ignores, so it travels with the workspace and not with the
-history: a workspace rebuilt from its history has none, and an audit of what is left of its
-passes puts them back. A creation renamed loses its marker the same way; one deleted leaves a
-marker nothing reads.
+It lives under ``data/``, which git ignores, so it travels with the workspace (and its backups) and not
+with the history. A creation whose folder is renamed loses its marker unless the marker is moved with it;
+one deleted leaves a marker nothing reads.
 
 A creation with a marker is hardened until something of the workspace's own changes its
 footprint: a commit on the checked-out line after the marker's, or a file left unsaved. What
@@ -54,7 +53,9 @@ from app_manifest.scope import list_tracked_files
 from app_manifest.scope import list_tree_entries
 from app_manifest.scope import list_uncommitted_paths
 from app_manifest.scope import load_app_manifests
+from app_manifest.scope import read_file_at_revision
 from app_manifest.scope import split_against_creations
+from app_manifest.selection import is_test_file_name
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -73,8 +74,6 @@ _MARKER_KIND_BY_PARENT: Final[dict[str, str]] = {
     _SKILLS_DIRECTORY: CreationSpecType.SKILL.value,
 }
 _THIRD_PARTY_SKILLS_FILE: Final[str] = ".agents/third-party-skills.toml"
-_TICKETS_DIRECTORY: Final[str] = "data/.tickets"
-_HARDEN_TASKS_DIRECTORY: Final[str] = "data/.tasks/harden"
 
 # The subjects that mark the template's place in a workspace's history, as
 # .agents/shared/scripts/agents_shared/resolve_template_base.py reads them, and the ones the update
@@ -88,20 +87,22 @@ _UPDATE_ROLLBACK_SUBJECT_PREFIXES: Final[tuple[str, ...]] = (
     'Revert "Roll back update apply',
 )
 
-_PASS_TICKET_TITLE: Final[re.Pattern[str]] = re.compile(r"(crystallize|update|heal) (.+)")
-# A lead words its own merge message, so only the worker's name is looked for in it: "Merge branch
-# 'mngr/update-news'", "Merge update-news: tested", "Provisional merge of crystallize-news at milestone ...".
-_PASS_MERGE_SUBJECT: Final[re.Pattern[str]] = re.compile(r"(?<![\w-])(crystallize|update|heal)-[A-Za-z0-9._]")
-_DONE_REPORT_SUFFIX: Final[str] = "-status-done.md"
-
 
 class HardenOperation(LowerCaseStrEnum):
-    """What wrote a marker: one of the three harden operations, or the audit of a pass that left none."""
+    """What wrote a marker: one of the three harden operations, or the backfill of a pass from before markers."""
 
     CRYSTALLIZE = auto()
     UPDATE = auto()
     HEAL = auto()
-    AUDIT = auto()
+    BACKFILL = auto()
+
+
+# The operations a harden pass marks its creations with; BACKFILL is written only by ``backfill_markers``.
+PASS_OPERATIONS: Final[tuple[HardenOperation, ...]] = (
+    HardenOperation.CRYSTALLIZE,
+    HardenOperation.UPDATE,
+    HardenOperation.HEAL,
+)
 
 
 class HardeningState(UpperCaseStrEnum):
@@ -122,34 +123,6 @@ class HardenedMarker(FrozenModel):
     commit: NonEmptyStr = Field(description="The full sha of the commit the creation was hardened at")
     hardened_at: datetime = Field(description="When the marker was written")
     operation: HardenOperation = Field(description="What wrote it")
-
-
-class PassTicket(FrozenModel):
-    """A closed tracking ticket of a harden pass that named a creation."""
-
-    ticket_id: NonEmptyStr = Field(description="The ticket's id")
-    title: NonEmptyStr = Field(description="Its title: the operation and what it covered")
-    closed_at: str = Field(description="When it was closed, as the ticket records it; empty when it does not")
-
-
-class PassMerge(FrozenModel):
-    """A merge of a harden worker's branch onto the checked-out line that changed a creation."""
-
-    commit: NonEmptyStr = Field(description="The merge commit's full sha")
-    subject: str = Field(description="Its subject, which names the worker's branch")
-    committed_at: datetime = Field(description="When it was committed")
-
-
-class PassEvidence(FrozenModel):
-    """What is left of the harden passes that covered a creation with no marker."""
-
-    closed_tickets: tuple[PassTicket, ...] = Field(description="The closed pass tickets that name it, oldest first")
-    done_reports: tuple[RepoRelativePath, ...] = Field(
-        description="The done reports of passes whose task named it, under data/.tasks/harden/"
-    )
-    merges: tuple[PassMerge, ...] = Field(
-        description="The merges of harden branches that changed its footprint, newest first"
-    )
 
 
 class CreationHardening(FrozenModel):
@@ -179,9 +152,6 @@ class CreationHardening(FrozenModel):
     )
     uncommitted_paths: tuple[RepoRelativePath, ...] = Field(
         description="The paths of its footprint with unsaved work, which a pass needs committed first"
-    )
-    evidence: PassEvidence | None = Field(
-        description="What is left of the passes that covered it, for an UNMARKED creation; null otherwise"
     )
 
 
@@ -536,7 +506,6 @@ def _compute_hardening(
         else None,
         newest_unhardened_commit=unhardened[0].sha if unhardened and state is not HardeningState.HARDENED else None,
         uncommitted_paths=unsaved,
-        evidence=_find_pass_evidence(repo_root, spec, scope, history) if state is HardeningState.UNMARKED else None,
     )
 
 
@@ -555,23 +524,6 @@ def _is_critical(repo_root: Path, spec: CreationSpec) -> bool:
         loaded.manifest.critical
         for loaded in load_app_manifests(repo_root)
         if spec.name in (loaded.manifest.name, loaded.manifest_path.parent.name)
-    )
-
-
-def _find_pass_evidence(
-    repo_root: Path, spec: CreationSpec, scope: CreationScope, history: _WorkspaceHistory
-) -> PassEvidence:
-    names = frozenset({_spec_text(spec), spec.name})
-    return PassEvidence(
-        closed_tickets=_find_closed_pass_tickets(repo_root / _TICKETS_DIRECTORY, names),
-        done_reports=_find_done_reports(repo_root, names),
-        merges=tuple(
-            PassMerge(commit=commit.sha, subject=commit.subject, committed_at=commit.committed_at)
-            for commit in history.commits
-            if len(commit.parents) > 1
-            and _PASS_MERGE_SUBJECT.search(commit.subject) is not None
-            and _owned_paths_among(scope, commit.files)
-        ),
     )
 
 
@@ -603,45 +555,6 @@ def read_ticket_file(path: Path) -> TicketFile | None:
         if separator:
             fields[key.strip()] = value.strip()
     return None
-
-
-def _find_closed_pass_tickets(tickets_directory: Path, names: frozenset[str]) -> tuple[PassTicket, ...]:
-    if not tickets_directory.is_dir():
-        return ()
-    tickets: list[PassTicket] = []
-    for path in sorted(tickets_directory.glob("*.md")):
-        ticket = read_ticket_file(path)
-        if ticket is None:
-            continue
-        fields, title = ticket.fields, ticket.title
-        match = _PASS_TICKET_TITLE.fullmatch(title)
-        if fields.get("status") != "closed" or match is None or names.isdisjoint(match.group(2).split()):
-            continue
-        tickets.append(
-            PassTicket(
-                ticket_id=NonEmptyStr(fields.get("id", path.stem)),
-                title=NonEmptyStr(title),
-                closed_at=fields.get("closed", ""),
-            )
-        )
-    return tuple(sorted(tickets, key=lambda ticket: ticket.closed_at))
-
-
-def _find_done_reports(repo_root: Path, names: frozenset[str]) -> tuple[RepoRelativePath, ...]:
-    tasks_directory = repo_root / _HARDEN_TASKS_DIRECTORY
-    if not tasks_directory.is_dir():
-        return ()
-    reports: list[RepoRelativePath] = []
-    for runtime_directory in sorted(path for path in tasks_directory.iterdir() if path.is_dir()):
-        task = read_ticket_file(runtime_directory / "task.md")
-        covered = task.fields.get("creations", "").split() if task is not None else []
-        if names.isdisjoint(covered):
-            continue
-        reports.extend(
-            RepoRelativePath(report.relative_to(repo_root).as_posix())
-            for report in sorted(runtime_directory.glob(f"reports/consumed/*{_DONE_REPORT_SUFFIX}"))
-        )
-    return tuple(reports)
 
 
 @pure
@@ -763,3 +676,107 @@ def describe_hardening_status(status: HardeningStatus) -> str:
     if status.hardened:
         lines.append(f"hardened: {' '.join(status.hardened)}")
     return "\n".join(lines) + "\n"
+
+
+# CLEANUP: remove backfill_markers and everything below it, its call in the Caretaker's check
+# (caretaker.cli.backfill_markers_once) and CaretakerState.markers_backfilled_at, once workspaces whose harden
+# passes ran before markers existed no longer matter. A workspace that has not run the backfill by then gets a
+# full pass again for each creation those passes covered.
+_TICKETS_DIRECTORY: Final[str] = "data/.tickets"
+_HARDEN_TASKS_DIRECTORY: Final[str] = "data/.tasks/harden"
+_PASS_TICKET_TITLE: Final[re.Pattern[str]] = re.compile(r"(crystallize|update|heal) (.+)")
+# A lead words its own merge message, so only the worker's name is looked for in it: "Merge branch
+# 'mngr/update-news'", "Merge update-news: tested", "Provisional merge of crystallize-news at milestone ...".
+_PASS_MERGE_SUBJECT: Final[re.Pattern[str]] = re.compile(r"(?<![\w-])(crystallize|update|heal)-[A-Za-z0-9._]")
+_DONE_REPORT_SUFFIX: Final[str] = "-status-done.md"
+
+
+def backfill_markers(repo_root: Path, now: datetime) -> tuple[Path, ...]:
+    """Write a marker for each creation a harden pass covered before markers existed, at that pass's merge.
+    Returns the markers written.
+
+    A creation with no marker (or one naming a commit the repository lacks) is marked at the newest merge of a
+    harden worker's branch that changed it, when the pass is shown to have finished: a closed pass ticket or a
+    done report names the creation, or else that merge added test files under its folder. Any other creation is
+    left for a harden pass.
+
+    Raises ScopeComputationError when the history does not say where the template is, and MarkerWriteError, once
+    every other marker is written, when a marker cannot be written.
+    """
+    repo_root = repo_root.resolve()
+    history = _read_workspace_history(repo_root)
+    written: list[Path] = []
+    problems: list[str] = []
+    for spec in _list_hardenable(repo_root, history):
+        marker = read_marker(repo_root, spec)
+        if marker is not None and find_commit(repo_root, marker.commit) is not None:
+            continue
+        merge = _find_finished_pass_merge(repo_root, spec, history)
+        if merge is None:
+            continue
+        try:
+            written.append(
+                write_marker(
+                    repo_root, spec, HardenedMarker(commit=merge, hardened_at=now, operation=HardenOperation.BACKFILL)
+                )
+            )
+        except MarkerWriteError as e:
+            problems.append(f"{_spec_text(spec)}: {e}")
+    if problems:
+        raise MarkerWriteError("not marked: " + "; ".join(problems))
+    return tuple(written)
+
+
+def _find_finished_pass_merge(repo_root: Path, spec: CreationSpec, history: _WorkspaceHistory) -> NonEmptyStr | None:
+    """The merge to mark ``spec`` at: the newest harden merge that changed it when a ticket or done report says a
+    pass over it finished, else the newest one that added test files under its folder; None when there is none."""
+    scope = _scope_of(repo_root, spec)
+    merges = [
+        commit
+        for commit in history.commits
+        if len(commit.parents) > 1
+        and _PASS_MERGE_SUBJECT.search(commit.subject) is not None
+        and _owned_paths_among(scope, commit.files)
+    ]
+    if not merges:
+        return None
+    names = frozenset({_spec_text(spec), spec.name})
+    if _has_closed_pass_ticket(repo_root / _TICKETS_DIRECTORY, names) or _has_done_report(repo_root, names):
+        return merges[0].sha
+    directory = creation_directory(repo_root, spec)
+    return next((merge.sha for merge in merges if _adds_test_files(repo_root, merge, directory)), None)
+
+
+def _has_closed_pass_ticket(tickets_directory: Path, names: frozenset[str]) -> bool:
+    if not tickets_directory.is_dir():
+        return False
+    for path in tickets_directory.glob("*.md"):
+        ticket = read_ticket_file(path)
+        if ticket is None or ticket.fields.get("status") != "closed":
+            continue
+        match = _PASS_TICKET_TITLE.fullmatch(ticket.title)
+        if match is not None and not names.isdisjoint(match.group(2).split()):
+            return True
+    return False
+
+
+def _has_done_report(repo_root: Path, names: frozenset[str]) -> bool:
+    tasks_directory = repo_root / _HARDEN_TASKS_DIRECTORY
+    if not tasks_directory.is_dir():
+        return False
+    for runtime_directory in tasks_directory.iterdir():
+        task = read_ticket_file(runtime_directory / "task.md") if runtime_directory.is_dir() else None
+        covered = task.fields.get("creations", "").split() if task is not None else []
+        if not names.isdisjoint(covered) and any(runtime_directory.glob(f"reports/consumed/*{_DONE_REPORT_SUFFIX}")):
+            return True
+    return False
+
+
+def _adds_test_files(repo_root: Path, merge: HistoryCommit, directory: RepoRelativePath) -> bool:
+    """Whether ``merge`` brought a test file under ``directory`` that its first parent did not have."""
+    return any(
+        is_test_file_name(path)
+        and is_path_covered_by(directory, path)
+        and read_file_at_revision(repo_root, merge.parents[0], path) is None
+        for path in merge.files
+    )

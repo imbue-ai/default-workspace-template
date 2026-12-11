@@ -172,6 +172,16 @@ def commit_changes(repo_root: Path, changes: Mapping[str, str], message: str) ->
     return commit_everything(repo_root, message)
 
 
+def merge_branch(repo_root: Path, branch: str, changes: Mapping[str, str], merge_message: str) -> str:
+    """Commit ``changes`` on a new ``branch`` and merge it into ``main`` with ``merge_message``, as a lead merges a
+    worker's branch; returns the merge's full sha."""
+    run_git(repo_root, ("checkout", "-q", "-b", branch))
+    commit_changes(repo_root, changes, f"Work on {branch}")
+    run_git(repo_root, ("checkout", "-q", "main"))
+    run_git(repo_root, ("merge", "-q", "--no-ff", "-m", merge_message, branch))
+    return run_git(repo_root, ("rev-parse", "HEAD")).strip()
+
+
 def build_news_workspace(repo_root: Path) -> Path:
     """A repo-shaped tree holding the news app, everything it references, and a supervisord conf."""
     manifest_path = write_app_manifest(repo_root, "news", NEWS_MANIFEST, is_icon_written=True)

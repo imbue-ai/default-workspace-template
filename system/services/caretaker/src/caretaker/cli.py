@@ -20,6 +20,7 @@ from app_error_scan.data_types import LogPosition
 from app_manifest.errors import AppManifestError
 from app_manifest.hardening import HardenPass
 from app_manifest.hardening import HardeningStatus
+from app_manifest.hardening import backfill_markers
 from app_manifest.hardening import compute_hardening_status
 from caretaker.announce import announce_question
 from caretaker.check import CheckDecision
@@ -118,6 +119,23 @@ def read_hardening(repo_root: Path) -> HardeningStatus | None:
         return None
 
 
+# CLEANUP: remove with app_manifest.hardening.backfill_markers, whose comment says when.
+def backfill_markers_once(repo_root: Path, state: CaretakerState, now: datetime) -> CaretakerState:
+    """The state once the markers of harden passes from before markers existed are written, which the check does
+    once in each workspace, whatever the user's answer; unchanged, with a warning, when they could not be written,
+    so the next check tries again."""
+    if state.markers_backfilled_at is not None:
+        return state
+    try:
+        written = backfill_markers(repo_root, now)
+    except AppManifestError as e:
+        logger.warning("Could not write the markers of earlier harden passes; the next check tries again: {}", e)
+        return state
+    for path in written:
+        logger.info("Wrote {} for a harden pass from before markers", path.relative_to(repo_root))
+    return state.model_copy_update(to_update(state.field_ref().markers_backfilled_at, now))
+
+
 def follow_quiet_hours(service: RoutinesService, routine_id: RoutineId, quiet_hours: QuietHours) -> bool:
     """Make the routine due when quiet hours open, keeping the time in the routine's state so its file and the
     workspace's history stay as they are; answers whether its time of day had to change."""
@@ -151,7 +169,7 @@ def perform_check(
     rows = service.listing().routines
     is_routine_enabled = any(row.routine_id == routine_id and row.is_enabled for row in rows)
     with store.locked():
-        state = store.read()
+        state = backfill_markers_once(repo_root, store.read(), now)
         gathered = read_findings(rows, state.last_digest_at or now - _FIRST_WEEKLY_NOTE_SPAN, state.log_positions)
         # Only a user who said yes, or who turned the routine back on after a no, is owed harden passes.
         is_looking_after = state.consent is True or (state.consent is False and is_routine_enabled)
@@ -456,23 +474,6 @@ def pass_command(slug: str, outcome: str, creations: tuple[str, ...], worker_nam
     click.echo(f"Recorded the pass {slug} as {outcome}")
 
 
-@caretaker.command("audited")
-@click.argument("creations", nargs=-1, required=True)
-def audited_command(creations: tuple[str, ...]) -> None:
-    """Record that an audit judged each CREATION (<type>:<name>) never hardened, so it is queued for a pass
-    and not audited again. A creation the audit found hardened gets its marker instead."""
-
-    def change(state: CaretakerState) -> CaretakerState:
-        audited = tuple(dict.fromkeys((*state.audited, *(NonEmptyStr(creation) for creation in creations))))
-        return state.model_copy_update(to_update(state.field_ref().audited, audited))
-
-    try:
-        _store().update(change)
-    except CaretakerError as e:
-        _fail(str(e))
-    click.echo(f"Recorded as never hardened: {' '.join(creations)}")
-
-
 @caretaker.group("report")
 def report_group() -> None:
     """The built-in issues gathered for one report to imbue, which goes out only when the user asks."""
@@ -542,12 +543,9 @@ def find_next_pass(state: CaretakerState, hardening: HardeningStatus | None, is_
         return NextPass(next=None, reason="It is outside quiet hours, so no pass starts until they next open.")
     if hardening is None:
         return NextPass(next=None, reason="The harden status could not be read.")
-    selection = select_passes(state, hardening)
-    if selection.runnable:
-        return NextPass(next=selection.runnable[0], reason="The oldest unhardened work a pass may start on.")
-    if selection.creations_to_audit:
-        waiting = ", ".join(creation.creation for creation in selection.creations_to_audit)
-        return NextPass(next=None, reason=f"These creations await an audit first: {waiting}.")
+    runnable = select_passes(state, hardening)
+    if runnable:
+        return NextPass(next=runnable[0], reason="The oldest unhardened work a pass may start on.")
     return NextPass(next=None, reason="No pass is owed that may start.")
 
 

@@ -118,9 +118,9 @@ class CaretakerState(FrozenModel):
     asked_at: datetime | None = Field(default=None, description="When the user was last asked for their answer")
     findings: tuple[FindingRecord, ...] = Field(default=(), description="The problems still there, by key")
     passes: tuple[PassRecord, ...] = Field(default=(), description="The passes started and not finished")
-    audited: tuple[NonEmptyStr, ...] = Field(
-        default=(),
-        description="The unmarked creations an audit judged never hardened, so they are not audited again",
+    markers_backfilled_at: datetime | None = Field(
+        default=None,
+        description="When the markers of harden passes from before markers existed were written, which happens once",
     )
     last_digest_at: datetime | None = Field(default=None, description="When the weekly note last went to the chat")
     seen: tuple[SeenRecord, ...] = Field(

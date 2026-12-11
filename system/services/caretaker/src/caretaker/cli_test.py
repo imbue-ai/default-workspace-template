@@ -10,8 +10,11 @@ from click.testing import Result
 from app_error_scan.data_types import LogPosition
 from app_manifest.hardening import HardenOperation
 from app_manifest.hardening import mark_hardened
+from app_manifest.hardening import marker_path
+from app_manifest.hardening import read_marker
 from app_manifest.scope import parse_creation_spec
 from app_manifest.testing import commit_everything
+from app_manifest.testing import merge_branch
 from app_manifest.testing import run_git
 from app_manifest.testing import write_app_manifest
 from app_manifest.testing import write_app_record
@@ -111,6 +114,29 @@ def test_the_first_check_introduces_the_caretaker_and_a_yes_puts_it_to_work(care
     working = _briefing(caretaker_workspace)
     assert working.reasons == (WakeReason.PROBLEM, WakeReason.HARDEN)
     assert [creation.creation for creation in working.passes_to_harden[0].creations] == ["app:news"]
+
+
+def test_the_check_marks_passes_from_before_markers_once_whatever_the_answer(caretaker_workspace: Path) -> None:
+    _build_app(caretaker_workspace, "news")
+    merge = merge_branch(
+        caretaker_workspace,
+        "mngr/crystallize-news",
+        {"system/apps/news/server_test.py": "def test_port() -> None:\n    pass\n"},
+        "Merge crystallize-news: tested",
+    )
+    news = parse_creation_spec("app:news")
+
+    # The first run, which asks nothing and has no answer yet, writes the marker.
+    _start(caretaker_workspace)
+
+    marker = read_marker(caretaker_workspace, news)
+    assert marker is not None and (marker.commit, marker.operation) == (merge, HardenOperation.BACKFILL)
+    assert CaretakerStateStore(repo_root=caretaker_workspace).read().markers_backfilled_at is not None
+
+    # It is done once: a marker lost later is not written again.
+    marker_path(caretaker_workspace, news).unlink()
+    _check(caretaker_workspace, (), timedelta(0))
+    assert read_marker(caretaker_workspace, news) is None
 
 
 def test_a_no_turns_the_routine_off_and_turning_it_back_on_is_a_yes(caretaker_workspace: Path) -> None:

@@ -50,7 +50,7 @@ usage, one line in the routine's run list. It reads:
 | never asked | at the second check, for the introduction: what the Caretaker is, what the check found, the consent question, the quiet hours |
 | unanswered | a problem the user has not been told of is found, or a week has passed since they were last asked |
 | no | never. A no turns the routine off; a check that runs with the routine switched back on reads that as a yes |
-| yes | a new or changed problem is found; a pass was left in flight; an unmarked creation has pass records to audit; inside quiet hours, a pass may start; the weekly note is due; a stale ticket or leftover report file has not been shown as it now stands (a lease or pass ticket, not within a week) |
+| yes | a new or changed problem is found; a pass was left in flight; inside quiet hours, a pass may start; the weekly note is due; a stale ticket or leftover report file has not been shown as it now stands (a lease or pass ticket, not within a week) |
 
 The check's very first run only starts the clock. A routine that never ran is
 due at once, which is the minute a workspace is created or an update brings
@@ -58,6 +58,11 @@ the routine, so the introduction waits for the nightly check after it.
 
 A wake that never reaches the chat (no provider is signed in, the chat app is
 down) puts the state back as it was, so the next check decides the same again.
+
+Once in each workspace, whatever the user's answer, the check writes the
+markers of harden passes that ran before markers existed
+(`app_manifest.hardening.backfill_markers`), so those creations are not
+hardened again from scratch.
 
 A problem wakes the chat once. It wakes it again when its fingerprint changes
 (a failing routine that is now broken, a disk one band fuller), or when it went
@@ -89,9 +94,6 @@ The agent never edits the state file. It runs:
   itself is left as it is). `set` moves the routine to the new start and says
   whether updates start in the hours too.
 - `caretaker finding <key> resolved|failed`: what came of a problem.
-- `caretaker audited <type>:<name>...`: unmarked creations an audit judged
-  never hardened. One it found hardened gets its marker instead (`app-manifest
-  mark-hardened --operation audit`).
 - `caretaker report add --title <title> --details <details> [--ticket <id>]... [--file <path>]...`,
   `caretaker report show`, `caretaker report sent`: the built-in issues
   gathered for one report to Imbue, which goes out only when the user asks;
@@ -107,7 +109,7 @@ The agent never edits the state file. It runs:
 ## State
 
 Everything is under `data/.state/caretaker/`: `state.json` (the answer, when
-the user was asked, the problems reported, the passes in flight or failed, the
-audited creations, the last weekly note and how far its log scan read, the
+the user was asked, the problems reported, the passes in flight or failed,
+whether the markers of earlier passes were written, the last weekly note and how far its log scan read, the
 stale tickets and report files last shown, the pending report), written in one step under a file
 lock, and `briefing.json`, the brief of the latest wake.

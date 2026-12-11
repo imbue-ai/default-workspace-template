@@ -4,9 +4,11 @@ The Caretaker's check is now nightly, on by default, and a typed package (`caret
 
 - On the nights it asks, the check shows the Caretaker's chat window and notifies the user, filed under the chat, once the chat's turn is over.
 
-- With a yes, the chat is woken only when there is something to do: a new or changed problem (a routine that needs attention, a service down when it should be running, a disk at 85% or more), a harden pass left in flight, a creation with no marker to audit, or, inside quiet hours, a creation no harden pass has covered. Hard errors in the service logs and processes stopped for memory are gathered into one weekly note; each log is scanned from where the last note's scan stopped, so an error is told once. Services and logs are read through `app_error_scan`, the survey `check-app-errors` reports. A problem wakes the chat once, and again only when it changes.
+- With a yes, the chat is woken only when there is something to do: a new or changed problem (a routine that needs attention, a service down when it should be running, a disk at 85% or more), a harden pass left in flight, or, inside quiet hours, a creation no harden pass has covered. Hard errors in the service logs and processes stopped for memory are gathered into one weekly note; each log is scanned from where the last note's scan stopped, so an error is told once. Services and logs are read through `app_error_scan`, the survey `check-app-errors` reports. A problem wakes the chat once, and again only when it changes.
 
-- The Caretaker records its work through `caretaker consent`, `quiet-hours`, `finding`, `audited`, `next-pass` and `pass`; its state is `data/.state/caretaker/state.json`, and the brief of each wake is `briefing.json` beside it. An old `permissions.md` is ignored.
+- The Caretaker records its work through `caretaker consent`, `quiet-hours`, `finding`, `next-pass` and `pass`; its state is `data/.state/caretaker/state.json`, and the brief of each wake is `briefing.json` beside it. An old `permissions.md` is ignored.
+
+- Once in each workspace, whatever the user's answer, the check writes the markers of harden passes that ran before markers existed, so those creations are not hardened again from scratch.
 
 - Quiet hours are the hours an automatic update may start in, 02:00 to 05:00 unless the account or the workspace says otherwise. `caretaker quiet-hours set` gives the workspace hours of its own, which its automatic updates follow when it has them on, and the check keeps the routine's time at their start, in the routine's state, so the routine's file is never rewritten or committed for it.
 
