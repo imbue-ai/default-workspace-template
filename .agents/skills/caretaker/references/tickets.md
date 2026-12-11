@@ -29,9 +29,9 @@ markers:
 - **`BUSY`**: it will carry on by itself, with a turn in flight or a
   background task it is waiting on. Never touch a ticket whose holder is busy.
 - **`IDLE`**: waiting on the user, or stopped without being archived.
-- **`ARCHIVED`**: a worker stopped on purpose. A chat's agent a handoff
-  retired is renamed, so its name finds the chat's new agent and stands as
-  that agent does.
+- **`ARCHIVED`**: a worker stopped on purpose. A chat's agent that a handoff,
+  or a new run of a routine's chat, retired is renamed, so its name finds the
+  chat's new agent and stands as that agent does.
 - **`GONE`**: no agent has that name.
 - **`UNKNOWN`**: neither could list the agents, or mngr failed on some and
   left this one out. Treat it as busy; the ticket comes up again the next
