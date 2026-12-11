@@ -308,6 +308,26 @@ def test_snapshot_commits_only_the_empty_version_history(built_snapshot: Path) -
 
 @_needs_scanners
 @pytest.mark.timeout(_REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_assembly_reports_a_version_history_failure(tmp_path: Path) -> None:
+    source, base_ref = _make_source_repo(tmp_path, has_base_ledger=False)
+    worktree = _linked_worktree(source, tmp_path)
+    original_head = _git("rev-parse", "HEAD", cwd=worktree)
+    ledger = worktree / "docs/VERSION_HISTORY.md"
+    ledger.unlink()
+    ledger.mkdir()
+    (ledger / "entry.md").write_text("A directory cannot be the version history file.\n")
+
+    completed = _assemble(
+        worktree, base_ref, includes=("system/apps/demo", "docs/VERSION_HISTORY.md")
+    )
+
+    assert completed.returncode == 7, completed.stdout + completed.stderr
+    assert "could not prepare and stage the empty version history" in completed.stderr
+    assert _git("rev-parse", "HEAD", cwd=worktree) == original_head
+
+
+@_needs_scanners
+@pytest.mark.timeout(_REAL_ASSEMBLY_TIMEOUT_SECONDS)
 def test_private_history_alone_is_nothing_to_publish(tmp_path: Path) -> None:
     source, base_ref = _make_source_repo(tmp_path)
     worktree = _linked_worktree(source, tmp_path)

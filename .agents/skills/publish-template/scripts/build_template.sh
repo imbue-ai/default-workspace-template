@@ -39,7 +39,8 @@
 # 4 = boot smoke-check failed; 5 = --base-ref does not resolve to a bootable
 # template tree, or carries the workspace's own history; 6 = the generated
 # manifest failed validation, or a declared apt package does not resolve in the
-# pinned snapshot mirror.
+# pinned snapshot mirror; 7 = the snapshot's empty version history could not
+# be prepared or staged.
 
 set -euo pipefail
 
@@ -294,7 +295,10 @@ fi
 cp "$SCHEMA_MODULE" "$SCAN_TOOLS_DIR/python/"
 
 # Keep the publisher's starter available for bases that predate the ledger writer.
-cp -R "$REPO/.agents/skills/update-self/python/update_self_skill" "$SCAN_TOOLS_DIR/python/"
+if ! cp -R "$REPO/.agents/skills/update-self/python/update_self_skill" "$SCAN_TOOLS_DIR/python/"; then
+    echo "build_template.sh: could not copy the version history tools" >&2
+    exit 7
+fi
 
 # Stage the manifest this publish will OVERRIDE, before the reset removes it.
 # Its identity plus [origin] become the newest lineage entry, and its own
@@ -770,10 +774,14 @@ installed) in [\`${MANIFEST_TOML}\`](${MANIFEST_TOML}).
 README_EOF
 
 # 8.5 give the adopting workspace its own empty version history
-# import-path: no-venv -- the worktree reset removes its venv; use the staged stdlib-only update_self_skill for older bases.
-PYTHONPATH="$SCAN_TOOLS_DIR/python" python3 -B \
-    "$SCAN_TOOLS_DIR/python/$TOOL_PACKAGE/snapshot_ledger.py" . "$(git write-tree)"
-git add -f -- docs/VERSION_HISTORY.md
+if ! ledger_tree="$(git write-tree)" ||
+    # import-path: no-venv -- the worktree reset removes its venv; use the staged stdlib-only update_self_skill for older bases.
+    ! PYTHONPATH="$SCAN_TOOLS_DIR/python" python3 -B \
+        "$SCAN_TOOLS_DIR/python/$TOOL_PACKAGE/snapshot_ledger.py" . "$ledger_tree" ||
+    ! git add -f -- docs/VERSION_HISTORY.md; then
+    echo "build_template.sh: could not prepare and stage the empty version history (see above)" >&2
+    exit 7
+fi
 
 # 9. boot smoke-check WITHOUT side effects, then single commit
 

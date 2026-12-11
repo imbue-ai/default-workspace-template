@@ -16,6 +16,7 @@ template.
 | 4 | The base's `system/supervisord.conf` does not parse, or realizes no programs at all. | The base is wrong: re-resolve `BASE_REF` and relaunch. (An included app with unmet requirements is expected and does not fail this.) |
 | 5 | `BASE_REF` is not a bootable template tree (no `pyproject.toml`, `system/supervisord.conf` or `system/supervisord.conf.d`), or it descends from this workspace's `Initial workspace commit`. | Re-resolve with `resolve_template_base.py` (for an `update-self:` merge the base is its second parent) and relaunch. |
 | 6 | The generated manifest did not validate, or the secrets check failed: an included program or MCP server runs under a `data/.secrets/<file>.env` no included `app.toml` or `SKILL.md` declares, or a declared variable is missing from this workspace's own file. | Fix the declaration at its source (the `connect-external-service` skill documents the shapes), commit, and relaunch. |
+| 7 | The empty version history could not be prepared or staged. | Read stderr for the failing tool or path. Fix the cause and relaunch the assembly worker. |
 
 ## The validator (`validate_template.py`)
 
