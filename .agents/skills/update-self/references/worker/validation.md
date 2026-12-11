@@ -177,7 +177,13 @@ workspace before the update, and `$TARGET_REF`, the release alone. Rerun a
 failing test on each one that holds it (a test absent from `$MERGE^1` arrived
 with the update), the way that reference reruns one on the tree before a
 change. A test that fails the same way on either tree is pre-existing: the
-merge did not cause it, and it does not hold back a `done`. A failure on
+merge did not cause it, and it does not hold back a `done`. The same way
+means the same error and message at the same assertion, not just a failure
+of the same test: one test can fail on one tree for the update's change and
+on the other for something else. Every run, reruns included, is on this
+workspace's own toolchain (the Node and Python its setup pins): a failure
+only another machine's versions produce says nothing about the merge, and
+can hide one that does. A failure on
 `$MERGE^1` does not count when it comes from a package whose version the
 merge changed (a `pyproject.toml` or `uv.lock` in its diff): the rerun keeps
 your branch's venv, and the workspace before the update never ran that
