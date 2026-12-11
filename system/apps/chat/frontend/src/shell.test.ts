@@ -510,7 +510,7 @@ describe("what the page tells the shell of its chat's agent", () => {
   });
 });
 
-describe("what the page tells the shell of holding the avatar", () => {
+describe("what the page tells and asks the shell of the welcome's character", () => {
   async function loadConnectedShell(): Promise<typeof import("./shell")> {
     vi.resetModules();
     const shell = await import("./shell");
@@ -518,86 +518,81 @@ describe("what the page tells the shell of holding the avatar", () => {
     return shell;
   }
 
-  function holds(parent: { postMessage: ReturnType<typeof vi.fn> }): unknown[] {
-    return parent.postMessage.mock.calls
-      .map(([data]) => data as { type?: string })
-      .filter((data) => data.type === "shell:avatar-hold");
-  }
+  describe("holding the avatar", () => {
+    function holds(parent: { postMessage: ReturnType<typeof vi.fn> }): unknown[] {
+      return parent.postMessage.mock.calls
+        .map(([data]) => data as { type?: string })
+        .filter((data) => data.type === "shell:avatar-hold");
+    }
 
-  it("says it holds the avatar only when that has changed, and says it again to a shell that greets it meanwhile", async () => {
-    const parent = framed();
-    const shell = await loadConnectedShell();
+    it("says it holds the avatar only when that has changed, and says it again to a shell that greets it meanwhile", async () => {
+      const parent = framed();
+      const shell = await loadConnectedShell();
 
-    shell.reportAvatarHold(false);
-    shell.reportAvatarHold(true);
-    shell.reportAvatarHold(true);
-    deliver(HANDSHAKE, parent);
-    shell.reportAvatarHold(false);
-    deliver(HANDSHAKE, parent);
+      shell.reportAvatarHold(false);
+      shell.reportAvatarHold(true);
+      shell.reportAvatarHold(true);
+      deliver(HANDSHAKE, parent);
+      shell.reportAvatarHold(false);
+      deliver(HANDSHAKE, parent);
 
-    expect(holds(parent)).toEqual([
-      { type: "shell:avatar-hold", isHeld: true },
-      { type: "shell:avatar-hold", isHeld: true },
-      { type: "shell:avatar-hold", isHeld: false },
-    ]);
-  });
-});
-
-describe("asking the shell to fly the character", () => {
-  const BOX = { x: 32, y: 120, width: 19.2, height: 19.2 };
-
-  async function loadConnectedShell(): Promise<typeof import("./shell")> {
-    vi.resetModules();
-    const shell = await import("./shell");
-    connection = shell.connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
-    return shell;
-  }
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("asks with the box and takes the shell's answer, once", async () => {
-    const parent = framed();
-    const shell = await loadConnectedShell();
-    deliver(HANDSHAKE, parent);
-    const answers: boolean[] = [];
-
-    shell.askAvatarFlight(BOX, (isTaken) => void answers.push(isTaken));
-    deliver({ type: "shell:avatar-flight-taken", isTaken: true }, parent);
-    deliver({ type: "shell:avatar-flight-taken", isTaken: false }, parent);
-
-    expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
-      type: "shell:avatar-flight",
-      ...BOX,
+      expect(holds(parent)).toEqual([
+        { type: "shell:avatar-hold", isHeld: true },
+        { type: "shell:avatar-hold", isHeld: true },
+        { type: "shell:avatar-hold", isHeld: false },
+      ]);
     });
-    expect(answers).toEqual([true]);
   });
 
-  it("takes no for an answer at once when no shell frames the page", async () => {
-    framed();
-    const shell = await loadConnectedShell();
-    const answers: boolean[] = [];
+  describe("asking the shell to fly the character", () => {
+    const BOX = { x: 32, y: 120, width: 19.2, height: 19.2 };
 
-    shell.askAvatarFlight(BOX, (isTaken) => void answers.push(isTaken));
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
-    expect(answers).toEqual([false]);
-  });
+    it("asks with the box and takes the shell's answer, once", async () => {
+      const parent = framed();
+      const shell = await loadConnectedShell();
+      deliver(HANDSHAKE, parent);
+      const answers: boolean[] = [];
 
-  it("takes no for an answer from a shell that does not answer in time, and drops a late one", async () => {
-    vi.useFakeTimers();
-    const parent = framed();
-    const shell = await loadConnectedShell();
-    deliver(HANDSHAKE, parent);
-    const answers: boolean[] = [];
+      shell.askAvatarFlight(BOX, (isTaken) => void answers.push(isTaken));
+      deliver({ type: "shell:avatar-flight-taken", isTaken: true }, parent);
+      deliver({ type: "shell:avatar-flight-taken", isTaken: false }, parent);
 
-    shell.askAvatarFlight(BOX, (isTaken) => void answers.push(isTaken));
-    vi.advanceTimersByTime(999);
-    expect(answers).toEqual([]);
-    vi.advanceTimersByTime(1);
-    deliver({ type: "shell:avatar-flight-taken", isTaken: true }, parent);
+      expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
+        type: "shell:avatar-flight",
+        ...BOX,
+      });
+      expect(answers).toEqual([true]);
+    });
 
-    expect(answers).toEqual([false]);
+    it("takes no for an answer at once when no shell frames the page", async () => {
+      framed();
+      const shell = await loadConnectedShell();
+      const answers: boolean[] = [];
+
+      shell.askAvatarFlight(BOX, (isTaken) => void answers.push(isTaken));
+
+      expect(answers).toEqual([false]);
+    });
+
+    it("takes no for an answer from a shell that does not answer in time, and drops a late one", async () => {
+      vi.useFakeTimers();
+      const parent = framed();
+      const shell = await loadConnectedShell();
+      deliver(HANDSHAKE, parent);
+      const answers: boolean[] = [];
+
+      shell.askAvatarFlight(BOX, (isTaken) => void answers.push(isTaken));
+      vi.advanceTimersByTime(999);
+      expect(answers).toEqual([]);
+      vi.advanceTimersByTime(1);
+      deliver({ type: "shell:avatar-flight-taken", isTaken: true }, parent);
+
+      expect(answers).toEqual([false]);
+    });
   });
 });
 
