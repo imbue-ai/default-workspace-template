@@ -8,6 +8,8 @@ dependencies = [
     # The boot writes the machine origin's registry row through it.
     "app-registration",
     "loguru>=0.7.0",
+    # The boot marks the hold the service launch wrapper reads on a creation's boot.
+    "oom-priority",
     "tomli>=2.0; python_version < '3.11'",
 ]
 

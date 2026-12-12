@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app_registration import forward_port
 from loguru import logger
+from oom_priority import first_page_hold
 
 from bootstrap.claude_state_migration import (
     LEGACY_ROOT_HOME,
@@ -784,6 +785,36 @@ def _sync_workspace_venv() -> None:
 
 # Bound on applying the initial data: a handful of small files written from one document.
 _INITIAL_DATA_TIMEOUT_SECONDS = 120.0
+# The document whoever creates a workspace leaves in the host directory. ``workspace_initial_data.apply`` names
+# it, and the boot runs that package as a process of its own and does not import it, so the name is written here too.
+INITIAL_DATA_FILE_NAME = "initial_data.json"
+
+
+def _hold_other_programs_on_a_creations_boot(hold_path: Path) -> None:
+    """Mark the boot that finds the creator's initial data as one a first page is waited on, and any other as not.
+
+    Whoever created the workspace is waiting for its first page, so on that boot the programs the page does not
+    need start after it (``oom_priority.first_page_hold``). The document is the sign of that boot, as it is for
+    ``_apply_initial_data``, which deletes it: so this runs first. A document that could not be applied is still
+    there at the next boot, which then holds the same programs back again. Best-effort: a mark that cannot be
+    written or removed must not stop the boot.
+    """
+    host_dir = os.environ.get(_HOST_DIR_ENV_VAR, "")
+    is_creation_boot = (
+        bool(host_dir) and (Path(host_dir) / INITIAL_DATA_FILE_NAME).is_file()
+    )
+    try:
+        if is_creation_boot:
+            first_page_hold.begin_hold(hold_path)
+        else:
+            first_page_hold.end_hold(hold_path)
+    except OSError as e:
+        logger.warning(
+            "The first page's hold at {} could not be {}: {}",
+            hold_path,
+            "set" if is_creation_boot else "cleared",
+            e,
+        )
 
 
 def _apply_initial_data(timeout_seconds: float = _INITIAL_DATA_TIMEOUT_SECONDS) -> None:
@@ -1095,8 +1126,9 @@ def _emit_bootstrap_event(
     """Append one step event. Best effort: the boot must never fail over its own progress log.
 
     The envelope is spelled out by hand rather than through ``imbue_common``'s
-    ``EventEnvelope``: this package deliberately depends on nothing beyond loguru
-    (see its pyproject), so the first boot has nothing to import.
+    ``EventEnvelope``: beyond loguru this package deliberately depends only on
+    workspace packages that have no dependencies of their own (see its pyproject),
+    so the first boot has nothing more to import.
     """
     events_path = _bootstrap_events_path()
     if events_path is None:
@@ -1178,6 +1210,7 @@ def main() -> None:
     # finds it. After the venv converge, which the entry needs, and before the
     # clock is set, so the timezone it carries is the one this boot applies.
     with _bootstrap_step("apply_initial_data", "Applying the workspace's settings"):
+        _hold_other_programs_on_a_creations_boot(first_page_hold.HOLD_PATH)
         _apply_initial_data()
 
     # Set the container clock to the user's timezone so cron schedules run in

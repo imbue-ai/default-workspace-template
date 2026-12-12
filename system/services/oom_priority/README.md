@@ -141,6 +141,21 @@ every child). Built-in services pass their own name; a **user-created** service
 any built-in service. An unknown key is tagged as `user` too (with a warning):
 an unrecognized service must fail *expendable*, never protected.
 
+The same wrapper is where a program waits on the boot of a workspace's creation.
+Whoever created the workspace is waiting for its first page, which the share
+gateway, the shell and the chat app serve, and every other program starting
+beside those three takes the cores they start on. So the boot that finds the
+creator's initial data marks a hold (`/run/first-page-hold`, written by the
+bootstrap), and the wrapper, once it has tagged itself, keeps a program whose key
+is not one of those three back until the shell and the chat app accept
+connections and ten more seconds have passed (`oom_priority.first_page_hold`).
+A program that finds them accepting already starts at once, so only the boot's
+own start is held, and a mark holds nothing once it is a minute old. supervisord
+reports a waiting program as running. `env-converge`, which starts through no
+wrapper, waits in its own line
+(`system/services/oom_priority/bin/wait_out_first_page_hold.py`). On every other
+boot there is no mark and nothing waits.
+
 A **backstop event listener** (`system/services/oom_priority/bin/oom_tag_backstop.py`, the
 `oom-tag-backstop` supervisord program) covers the one case the prefix cannot: a
 service whose command omits the wrapper entirely, which would otherwise keep the
