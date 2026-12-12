@@ -227,7 +227,7 @@ from pathlib import Path
 from typing import Callable, Mapping, NamedTuple, Sequence, TextIO
 
 import yaml
-from chat_background_tasks import markers
+from chat_background_tasks import listing, markers
 from workspace_bare_scripts import message_chat
 
 _COMMON_TRANSCRIPT_REL = Path("commands/common_transcript.sh")
@@ -637,11 +637,6 @@ def _stamp_frontmatter_field(task_file: Path, key: str, value: str) -> None:
     _write_task_file(task_file, _set_frontmatter_field(text, key, value))
 
 
-# The chat app's agent list as it follows it from mngr's own stream, which answers in milliseconds where an
-# ``mngr list`` takes seconds.
-_TRACKED_AGENTS_PATH = "/api/agents?tracked=true"
-
-
 class Runner:
     """Indirection over the commands this script runs and the messages it sends.
 
@@ -657,10 +652,14 @@ class Runner:
         return message_chat.send(chat_id, text)
 
     def tracked_agents(self) -> tuple[Mapping[str, object], ...] | None:
-        """Every agent as the chat app already lists it, with no discovery of its own; None when it cannot say."""
+        """Every agent as the chat app already lists it, with no discovery of its own; None when it cannot say.
+
+        The app follows that list from mngr's own stream, so it answers in milliseconds where an ``mngr list``
+        takes seconds.
+        """
         try:
             answer = message_chat.get_json(
-                message_chat.chat_app_url(os.environ, Path.cwd()), _TRACKED_AGENTS_PATH
+                message_chat.chat_app_url(os.environ, Path.cwd()), listing.AGENTS_PATH
             )
         except message_chat.ChatAppUnreachableError:
             return None
