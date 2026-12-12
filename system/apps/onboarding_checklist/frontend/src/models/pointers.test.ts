@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUILD_APP_COACH_TEXT, CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
-import { SHOW_NEW_CHAT_POINTER_MESSAGE, isPointerAvailable, showPointer } from "./pointers";
+import { SHOW_NEW_CHAT_POINTER_MESSAGE, isPointerAvailable, pickItem, showPointer } from "./pointers";
 import type { PointerChannels } from "./pointers";
 
 /** Channels that record what goes out through each. */
@@ -14,6 +14,7 @@ function recordingChannels(): { channels: PointerChannels; sent: unknown[] } {
       openShareSettings: (coachMark) => sent.push({ channel: "share-settings", coachMark }),
       startWithText: (text) => sent.push({ channel: "start-with-text", text }),
       startTour: () => sent.push({ channel: "start-tour" }),
+      reportClick: (itemId, isDone) => sent.push({ channel: "click", itemId, isDone }),
     },
   };
 }
@@ -70,6 +71,22 @@ describe("what a click on a checklist entry asks for", () => {
     showPointer("learn_to_juggle", channels);
 
     expect(sent).toEqual([]);
+  });
+});
+
+describe("a click on a checklist entry", () => {
+  it("tells the shell which entry was clicked and whether it was done, then shows the pointer", () => {
+    const { channels, sent } = recordingChannels();
+
+    pickItem({ id: "tour", label: "Take a quick tour", isDone: true }, channels);
+    pickItem({ id: "connect_data", label: "Connect your data", isDone: false }, channels);
+
+    expect(sent).toEqual([
+      { channel: "click", itemId: "tour", isDone: true },
+      { channel: "start-tour" },
+      { channel: "click", itemId: "connect_data", isDone: false },
+      { channel: "start-with-text", text: CONNECT_DATA_REQUEST_TEXT },
+    ]);
   });
 });
 

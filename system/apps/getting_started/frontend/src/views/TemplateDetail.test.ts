@@ -94,11 +94,17 @@ describe("listingActions", () => {
     ]);
     const app = catalogAppRecord("weather-desk");
     expect(listingActions(appListing(app))).toEqual([
-      { label: "Add to this workspace", marker: "new-tab-app-install", message: installAppMessage(app) },
+      {
+        label: "Add to this workspace",
+        marker: "new-tab-app-install",
+        message: installAppMessage(app),
+        actionKind: "app_added",
+      },
       {
         label: "Create a new workspace with this",
         marker: "new-tab-app-create-workspace",
         message: createWorkspaceWithAppMessage(app),
+        actionKind: "app_new_workspace",
       },
     ]);
   });
@@ -122,6 +128,7 @@ describe("TemplateDetail", () => {
       listing: templateListing(catalogTemplateRecord("plain")),
       onBack: vi.fn(),
       onStartWithText: vi.fn(),
+      onAction: vi.fn(),
       ...overrides,
     };
     m.mount(root, { view: () => m(TemplateDetail, attrs) });
@@ -173,6 +180,22 @@ describe("TemplateDetail", () => {
     );
     root.querySelector<HTMLElement>(".new-tab-template-back")!.click();
     expect(attrs.onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("says which action was taken on which listing, by the catalog's own id and never by the message", () => {
+    const attrs = mountDetail({});
+    root.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
+    root.querySelector<HTMLElement>(".new-tab-template-create-machine")!.click();
+    m.mount(root, null);
+    const forApp = mountDetail({ listing: appListing(catalogAppRecord("weather-desk")) });
+    root.querySelector<HTMLElement>(".new-tab-app-install")!.click();
+    root.querySelector<HTMLElement>(".new-tab-app-create-workspace")!.click();
+
+    expect(attrs.onAction).toHaveBeenCalledTimes(2);
+    expect(attrs.onAction).toHaveBeenNthCalledWith(1, "template_adopted", "plain");
+    expect(attrs.onAction).toHaveBeenNthCalledWith(2, "template_new_workspace", "plain");
+    expect(forApp.onAction).toHaveBeenNthCalledWith(1, "app_added", "weather-desk");
+    expect(forApp.onAction).toHaveBeenNthCalledWith(2, "app_new_workspace", "weather-desk");
   });
 
   it("shows an app's icon, description, Needs list and repository, marked with the app's name", () => {

@@ -7,17 +7,20 @@
  * swaps the sections for results: the matching intents and the matching templates and apps, laid
  * out as a grid of cards. Every
  * tile and both detail actions start a chat with a seeded text through the one callback the page
- * is given (``shell:start-with-text``); the page names no app.
+ * is given (``shell:start-with-text``); the page names no app. A tile pressed, a detail page opened,
+ * and a detail action taken are each told to ``onAction`` with the tile's key or the catalog's own
+ * id of the listing, never the search text or the seeded text.
  */
 
 import m from "mithril";
+import type { GettingStartedActionKind } from "@imbue/workspace-ui/src/app_contract";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
 import { listingKey, resolveShelves, searchListings } from "../models/TemplateCatalog";
-import { TemplateDetail } from "./TemplateDetail";
+import { TemplateDetail, listingActionKey } from "./TemplateDetail";
 import { TemplateCard, TemplateShelves } from "./TemplateShelves";
 import { HOVER_GLYPH_GROUP, HOVER_SHADOW_SELF } from "./hoverLift";
 import { EMPTY_NOTE_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
@@ -50,6 +53,8 @@ export interface GettingStartedPageAttrs {
   readonly catalog: TemplateCatalogState;
   /** Start a chat whose first message is ``text``. */
   readonly onStartWithText: (text: string) => void;
+  /** Told which part of the page was used, and the tile's key or the catalog's own id of the listing. */
+  readonly onAction: (actionKind: GettingStartedActionKind, actionKey: string) => void;
 }
 
 export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
@@ -63,6 +68,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     // The template tile has nowhere to scroll to without a catalog.
     const isDisabled = option.prompt === null && !isCatalogOffered;
     const pick = (): void => {
+      attrs.onAction("start_tile", option.key);
       if (option.prompt === null) {
         isScrollToTemplatesPending = true;
         return;
@@ -146,6 +152,11 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     return startSomethingSection(visibleStartOptions(START_OPTIONS, startShownCount), attrs, seeMore);
   }
 
+  function openDetail(listing: CatalogListing, attrs: GettingStartedPageAttrs): void {
+    attrs.onAction(listing.kind === "template" ? "template_opened" : "app_opened", listingActionKey(listing));
+    detailListing = listing;
+  }
+
   function templatesStatus(message: string): m.Vnode {
     return m("p", { class: `getting-started-templates-status py-1 ${EMPTY_NOTE_CLASS}` }, message);
   }
@@ -156,7 +167,8 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     section.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  function templatesSection(catalog: TemplateCatalogState): m.Vnode | null {
+  function templatesSection(attrs: GettingStartedPageAttrs): m.Vnode | null {
+    const catalog = attrs.catalog;
     if (catalog.kind === "disabled") return null;
     let body: m.Children;
     switch (catalog.kind) {
@@ -169,7 +181,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
       case "loaded":
         body = m(TemplateShelves, {
           shelves: resolveShelves(catalog.catalog),
-          onPick: (listing) => (detailListing = listing),
+          onPick: (listing) => openDetail(listing, attrs),
         });
         break;
     }
@@ -226,7 +238,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
                   key: listingKey(listing),
                   listing,
                   isFill: true,
-                  onPick: (picked) => (detailListing = picked),
+                  onPick: (picked) => openDetail(picked, attrs),
                 }),
               ),
             ),
@@ -267,6 +279,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
                 detailListing = null;
               },
               onStartWithText: attrs.onStartWithText,
+              onAction: attrs.onAction,
             })
           : [
               searchField(),
@@ -275,7 +288,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
                 { class: "mt-6" },
                 query.trim() !== ""
                   ? searchResults(attrs)
-                  : [pagedStartSomethingSection(attrs), templatesSection(attrs.catalog)],
+                  : [pagedStartSomethingSection(attrs), templatesSection(attrs)],
               ),
             ];
       return m(

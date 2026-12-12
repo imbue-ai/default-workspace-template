@@ -41,10 +41,21 @@ const LOADED_WITH_APPS: TemplateCatalogState = {
   },
 };
 
-function render(catalog: TemplateCatalogState = LOADED): { root: HTMLElement; started: string[] } {
+function render(catalog: TemplateCatalogState = LOADED): {
+  root: HTMLElement;
+  started: string[];
+  actions: [string, string][];
+} {
   const started: string[] = [];
-  const root = mountView(() => m(GettingStartedPage, { catalog, onStartWithText: (text) => started.push(text) }));
-  return { root, started };
+  const actions: [string, string][] = [];
+  const root = mountView(() =>
+    m(GettingStartedPage, {
+      catalog,
+      onStartWithText: (text) => started.push(text),
+      onAction: (actionKind, actionKey) => actions.push([actionKind, actionKey]),
+    }),
+  );
+  return { root, started, actions };
 }
 
 function typeQuery(root: HTMLElement, query: string): void {
@@ -55,6 +66,36 @@ function typeQuery(root: HTMLElement, query: string): void {
 }
 
 describe("the Getting Started page", () => {
+  it("says which tile was pressed, which listing was opened and what was done with it, by key and never by text", () => {
+    const { root, actions, started } = render(LOADED_WITH_APPS);
+    typeQuery(root, "routine");
+    root.querySelector<HTMLElement>('[data-start="routine"]')!.click();
+    typeQuery(root, "");
+    // The template tile starts no chat, and is a tile pressed all the same.
+    root.querySelector<HTMLElement>('[data-start="template"]')!.click();
+    root.querySelector<HTMLElement>('[data-shelf="popular"] [data-template="inbox"]')!.click();
+    m.redraw.sync();
+    root.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
+    root.querySelector<HTMLElement>(".new-tab-template-back")!.click();
+    m.redraw.sync();
+    root.querySelector<HTMLElement>('[data-shelf="popular"] [data-app="weather-desk"]')!.click();
+    m.redraw.sync();
+    root.querySelector<HTMLElement>(".new-tab-app-create-workspace")!.click();
+
+    expect(actions).toEqual([
+      ["start_tile", "routine"],
+      ["start_tile", "template"],
+      ["template_opened", "inbox"],
+      ["template_adopted", "inbox"],
+      ["app_opened", "weather-desk"],
+      ["app_new_workspace", "weather-desk"],
+    ]);
+    // What was typed into the search field and the seeded messages are in no report.
+    const reported = actions.flat().join(" ");
+    expect(started).toHaveLength(3);
+    expect(started.every((text) => !reported.includes(text))).toBe(true);
+  });
+
   it("shows the first page of tiles, See more reveals the rest, and a tile starts a chat with its prompt", () => {
     const { root, started } = render();
     expect(root.querySelectorAll("[data-start]")).toHaveLength(START_PAGE_SIZE);

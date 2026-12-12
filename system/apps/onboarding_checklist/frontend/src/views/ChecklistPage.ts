@@ -31,8 +31,8 @@ export interface ChecklistPageAttrs {
   readonly items: readonly ChecklistItem[] | null;
   /** Whether a chrome stands above the page that draws coach marks on its own controls. */
   readonly showsCoachMarks: boolean;
-  /** Show the pointer of the item with this id. */
-  readonly onPick: (itemId: string) => void;
+  /** Take a click on the item's entry. */
+  readonly onPick: (item: ChecklistItem) => void;
 }
 
 /** The mark at the head of a row: a filled circle holding a check for a done item, an empty circle otherwise. A
@@ -82,7 +82,7 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs, checkPops: Chec
         ...marks,
         type: "button",
         class: `${ROW_CLASS} ${LIST_ROW_CLASS}`,
-        onclick: () => attrs.onPick(item.id),
+        onclick: () => attrs.onPick(item),
       },
       content,
     ),

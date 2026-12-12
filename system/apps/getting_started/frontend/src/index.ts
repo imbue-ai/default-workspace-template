@@ -3,7 +3,8 @@
  * title once greeted; it has one page, so it declares no navigation and a navigate reloads it),
  * requests the template catalog once, and mounts the page. What a tile or a detail action starts
  * goes to the shell as ``shell:start-with-text``: the shell runs its launcher's primary text action
- * with it, so this page never names the app that takes it.
+ * with it, so this page never names the app that takes it. Which tile or listing was used is told
+ * to the shell for its activity log (``shell:onboarding-activity``): a key, never the text.
  */
 
 import m from "mithril";
@@ -43,6 +44,8 @@ function bootstrap(): void {
       m(GettingStartedPage, {
         catalog: getTemplateCatalogState(),
         onStartWithText: (text) => connection.startWithText(text),
+        onAction: (actionKind, actionKey) =>
+          connection.reportOnboardingActivity({ kind: "getting_started_action", actionKind, actionKey }),
       }),
   });
 }

@@ -9,6 +9,7 @@
  */
 
 import m from "mithril";
+import type { GettingStartedActionKind } from "@imbue/workspace-ui/src/app_contract";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogApp, CatalogListing, CatalogRequiredAccount, CatalogTemplate } from "../models/TemplateCatalog";
@@ -102,26 +103,45 @@ export interface ListingAction {
   /** The button's marker class. */
   marker: string;
   message: string;
+  /** What taking it is reported as (``onAction``). */
+  actionKind: GettingStartedActionKind;
+}
+
+/** The catalog's own id of a listing: a template's slug, or an app's name. */
+export function listingActionKey(listing: CatalogListing): string {
+  return listing.kind === "template" ? listing.template.slug : listing.app.name;
 }
 
 /** The two actions of a detail page, the primary one first. */
 export function listingActions(listing: CatalogListing): [ListingAction, ListingAction] {
   if (listing.kind === "template") {
     return [
-      { label: "Make it mine", marker: "new-tab-template-adopt", message: adoptTemplateMessage(listing.template) },
+      {
+        label: "Make it mine",
+        marker: "new-tab-template-adopt",
+        message: adoptTemplateMessage(listing.template),
+        actionKind: "template_adopted",
+      },
       {
         label: "Create a new workspace from this",
         marker: "new-tab-template-create-machine",
         message: createMachineFromTemplateMessage(listing.template),
+        actionKind: "template_new_workspace",
       },
     ];
   }
   return [
-    { label: "Add to this workspace", marker: "new-tab-app-install", message: installAppMessage(listing.app) },
+    {
+      label: "Add to this workspace",
+      marker: "new-tab-app-install",
+      message: installAppMessage(listing.app),
+      actionKind: "app_added",
+    },
     {
       label: "Create a new workspace with this",
       marker: "new-tab-app-create-workspace",
       message: createWorkspaceWithAppMessage(listing.app),
+      actionKind: "app_new_workspace",
     },
   ];
 }
@@ -139,12 +159,18 @@ export interface TemplateDetailAttrs {
   onBack: () => void;
   /** Start a chat whose first message is ``text``. */
   onStartWithText: (text: string) => void;
+  /** Told which of the two actions was taken, on which listing (the catalog's own id of it). */
+  onAction: (actionKind: GettingStartedActionKind, actionKey: string) => void;
 }
 
 export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
   return {
     view(vnode) {
-      const { listing, onBack, onStartWithText } = vnode.attrs;
+      const { listing, onBack, onStartWithText, onAction } = vnode.attrs;
+      const take = (action: ListingAction): void => {
+        onAction(action.actionKind, listingActionKey(listing));
+        onStartWithText(action.message);
+      };
       const entry = listing.kind === "template" ? listing.template : listing.app;
       const caption = listingCaption(listing);
       const requirements = templateRequirements(entry);
@@ -210,13 +236,13 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
                 {
                   variant: "primary",
                   extra: primaryAction.marker,
-                  onclick: () => onStartWithText(primaryAction.message),
+                  onclick: () => take(primaryAction),
                 },
                 primaryAction.label,
               ),
               m(
                 Button,
-                { extra: secondaryAction.marker, onclick: () => onStartWithText(secondaryAction.message) },
+                { extra: secondaryAction.marker, onclick: () => take(secondaryAction) },
                 secondaryAction.label,
               ),
             ]),
