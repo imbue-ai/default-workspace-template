@@ -224,7 +224,9 @@ fails too, finish the build yourself as "A worker that is stuck or dead" says.
 ## A dropped idea
 
 When the user drops the idea, stop the build and discard its work, with its
-task, its contract and the worker's reports:
+task, its contract and the worker's reports. Do so even when the worker has
+already reported `done`: until `go-real`, its agent and its branch are still
+there.
 
 ```bash
 APP_BUILD stop --app <name>

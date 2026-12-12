@@ -1192,6 +1192,8 @@ def go_real(
         "on the real routes with no error. Do not try it out by adding, changing or "
         "deleting records: what it holds now is the user's data.\n"
     )
+    # Ahead of what removing the worker prints, which a lead reading the top of this output would stop at.
+    sys.stdout.flush()
     if record is None:
         return 0
     # The app is on screen, so the build is over whatever removing its worker comes to.

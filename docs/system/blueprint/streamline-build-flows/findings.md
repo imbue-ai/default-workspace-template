@@ -431,6 +431,63 @@ What was changed in answer (MIND-967), in the order the list above gives:
 - The worker is launched as soon as the app has a name, before the icon, the
   scaffold and the contract, and reads its guides meanwhile.
 
+### Before and after, on one workspace
+
+Measured on 2026-12-11 in one dev workspace (4 vCPU, 7.5 GiB) baked from
+`main`, with three asks (a habit tracker, a packing checklist, a tip
+calculator), one run at a time, each lead and worker on Claude Opus 5.5.
+"Worker" is the ask alone with no reply. "Alone" is the same ask with "Show me
+a sketch first, before you build anything", answered "Looks good." about 11
+seconds after the sketch turn ended. The real app's window time is the
+shell's log line for the open. Medians, in seconds from the ask:
+
+| | `main`, worker (n=9) | `main`, alone (n=9) | Changed, worker (n=9) | Changed, alone (n=3) |
+|---|---|---|---|---|
+| Sketch on screen | 96 | 92 | 105 | 101 |
+| Real app's window opens | 256 (199 to 329) | 242 (194 to 410) | 164 (134 to 225) | 185 (182 to 226) |
+| Turn ends | 282 | 259 | 193 | 200 |
+
+Where the worker flow's 92 seconds went:
+
+- **The join.** From the lead being woken by `done` to `go-real` being called
+  fell from 69 seconds to 8. No lead wrote a check of its own, and every
+  `go-real` passed on its first call.
+- **The worker's start.** Its task arrives 27 seconds after the ask, down from
+  46, and its `done` is sent at 146, down from 183. All nine workers reported
+  no departures from the contract.
+- **The lead's idle time** between the sketch and `done` fell from 69 seconds
+  to 24.
+
+What got slower:
+
+- **The sketch is about 9 seconds later.** `start` takes about 11 seconds
+  against 4, because the scaffolded app takes 6 to 8 seconds to come up when
+  it starts as the worker is being created (3 when `start` runs later). That
+  reads as the two competing for the workspace's CPUs; it was not profiled.
+- **`go-real` opens the window about 9 seconds after it is called**, against
+  3: it now restarts the app and checks its page first.
+
+What a first round of these runs showed, and what was changed for the second
+(the numbers above are the second):
+
+- Four of twelve leads tried the real app out after the swap by writing
+  records to it. The guides and `go-real`'s own output now say not to, and a
+  lead building alone calls its routes on a private instance before the swap
+  (4 to 7 seconds). In the second round none of twelve made any request to the
+  live app after the swap.
+- A worker stopped a copy of the app it had started by hand with `pkill -f`
+  on the app's name, which also killed the live app and the lead's wait, so
+  the lead was never woken. The shared guide for a private instance now says
+  it is stopped with `preview_app.py down` and never by name, and gives a way
+  to call a route over fetched records with no server. No by-name kill and no
+  hand-started copy appeared in the second round, the dashboard build
+  included.
+- `create_worker.py reply` ran `mngr list` after every send (about 6 seconds
+  of `start`). It no longer does for a worker the chat app shows running.
+
+The baseline and the changed runs used different Claude accounts on the same
+plan, since the first reached its weekly limit between them.
+
 ## Caveats
 
 - **One harness.** Only Claude chats are identifiable. Other harnesses may
