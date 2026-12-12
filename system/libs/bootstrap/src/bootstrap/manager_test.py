@@ -1062,13 +1062,22 @@ def test_a_boot_that_cannot_tell_its_host_directory_holds_nothing_back(
     assert first_page_hold.read_hold_end(hold_path) is None
 
 
-def test_the_boot_goes_on_when_the_first_pages_hold_cannot_be_marked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("is_creation_boot", "expected_warning"),
+    [(True, "could not be set"), (False, "could not be cleared")],
+    ids=["a_creations_boot", "any_other_boot"],
+)
+def test_the_boot_goes_on_when_the_first_pages_hold_cannot_be_marked_or_cleared(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    is_creation_boot: bool,
+    expected_warning: str,
 ) -> None:
     host_dir = _stage_the_initial_data_entry(
         tmp_path, monkeypatch, _UV_RUNNING_THE_ENTRY
     )
-    (host_dir / INITIAL_DATA_FILE_NAME).write_text(json.dumps({"schema": 1}))
+    if is_creation_boot:
+        (host_dir / INITIAL_DATA_FILE_NAME).write_text(json.dumps({"schema": 1}))
     a_file_where_a_directory_is_needed = tmp_path / "not-a-directory"
     a_file_where_a_directory_is_needed.write_text("")
 
@@ -1082,7 +1091,7 @@ def test_the_boot_goes_on_when_the_first_pages_hold_cannot_be_marked(
         logger.remove(sink)
 
     assert len(warnings) == 1
-    assert "could not be set" in warnings[0]
+    assert expected_warning in warnings[0]
 
 
 def test_the_boot_goes_on_when_the_initial_data_cannot_be_applied(
