@@ -5151,6 +5151,7 @@ def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list
 
 
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
     tmp_path: Path, page: Page

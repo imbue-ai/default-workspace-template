@@ -2134,9 +2134,16 @@ and the notice, and `MessageInput.ts` follows the page's speech model, drives
 the dictation, and writes its words. The page's policy admits the model's
 WebAssembly (`'wasm-unsafe-eval'`) and Hugging Face's hosts (see
 `create_application`), the manifest declares `uses_microphone`, and the root's
-inner frames allow the microphone. For a side-by-side evaluation, a browser's
-`localStorage` may name another registered engine under
-`workspace-voice:engine`.
+inner frames allow the microphone. A page the root frames has the root open
+the microphone and create the voice detector for it (`models/dictationRoot.ts`,
+`root/rootDictation.ts`): Safari reuses a microphone grant only for the frame
+that received it, and the root's frame outlives the chat pages it frames, so
+switching chats asks for the microphone once. The detector's model runs in the
+workspace's speech engine worker, on the speech model's own runtime, so a
+workspace starts one WebAssembly runtime for dictation. The root releases a
+page's detectors when that page's frame goes. For a
+side-by-side evaluation, a browser's `localStorage` may name another registered
+engine under `workspace-voice:engine`.
 
 Speech recognition mishears, so a message sent from a draft that dictation wrote
 into tells the model so: it ends with a dictation note, a short paragraph in a

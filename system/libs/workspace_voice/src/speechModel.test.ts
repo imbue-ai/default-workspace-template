@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/query-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NO_FILE_STORE } from "./fileStore";
 import {
+  PEER_ANSWER_WAIT_MS,
   createSpeechModels,
   createVoiceQueryClient,
   defaultSpeechModelsDeps,
@@ -14,6 +15,7 @@ import type { PageDictationOptions } from "./support";
 import { EngineLoadError, EngineWorkerLostError, connectEngineWorker } from "./workerClient";
 import type { EngineWorkerPort } from "./workerClient";
 import { createWorkerHost } from "./workerHost";
+import { noDetectorModel } from "./testing/detectorModel";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
 
 const ENGINE_ID = "moonshine-base";
@@ -92,6 +94,13 @@ function observe(queryClient: QueryClient, models: SpeechModels) {
   const seen: string[] = [];
   observer.subscribe((result) => seen.push(`${result.status}/${result.fetchStatus}`));
   return { observer, seen };
+}
+
+/** Discover with the model not on this device, and no other page answering before the wait for one runs out. */
+async function discoverUnanswered(models: SpeechModels): Promise<void> {
+  const discovered = models.discover(OPTIONS, false);
+  await vi.advanceTimersByTimeAsync(PEER_ANSWER_WAIT_MS);
+  await discovered;
 }
 
 async function settled(): Promise<void> {
@@ -290,7 +299,7 @@ describe("discovering what the workspace's worker holds", () => {
     expect(dedicated.createChannel).not.toHaveBeenCalled();
 
     const neverDownloaded = harness();
-    await neverDownloaded.models.discover(OPTIONS, false);
+    await discoverUnanswered(neverDownloaded.models);
     expect(neverDownloaded.ports).toEqual([]);
   });
 
@@ -331,7 +340,7 @@ describe("discovering what the workspace's worker holds", () => {
   it("connects when another page asks for a model this page asked after, and so hears the worker load it", async () => {
     const { queryClient, models, ports, port, channel, progress } = harness();
     const { observer } = observe(queryClient, models);
-    await models.discover(OPTIONS, false);
+    await discoverUnanswered(models);
     expect(ports).toEqual([]);
     channel.hear({ type: "speech-model-requested", engineId: ENGINE_ID });
     expect(ports.length).toBe(1);
@@ -347,9 +356,79 @@ describe("discovering what the workspace's worker holds", () => {
     expect(ports.length).toBe(1);
   });
 
+  it("asks the other pages after a model this device seems not to have, and connects once one says it is loaded", async () => {
+    const { models, ports, port, channel, loadState } = harness();
+    let isKnown = false;
+    const discovered = models.discover(OPTIONS, false).then(() => {
+      isKnown = true;
+    });
+    await settled();
+    expect(channel.posted).toEqual([{ type: "speech-model-query", engineId: ENGINE_ID }]);
+    expect(ports).toEqual([]);
+    channel.hear({ type: "speech-model-loaded", engineId: ENGINE_ID });
+    expect(ports.length).toBe(1);
+    // Hearing it is loaded asks the worker to load nothing, and the page knows once the worker says what it holds.
+    expect(port().sent).toEqual([]);
+    await settled();
+    expect(isKnown).toBe(false);
+    port().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    await discovered;
+    expect(loadState()).toMatchObject({ status: "success", data: LOADED });
+  });
+
+  it("waits for the worker's greeting once another page has answered, however long the worker takes", async () => {
+    const { models, port, channel, loadState } = harness();
+    let isKnown = false;
+    const discovered = models.discover(OPTIONS, false).then(() => {
+      isKnown = true;
+    });
+    await settled();
+    channel.hear({ type: "speech-model-loaded", engineId: ENGINE_ID });
+    await vi.advanceTimersByTimeAsync(PEER_ANSWER_WAIT_MS * 2);
+    expect(isKnown).toBe(false);
+    port().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    await discovered;
+    expect(loadState()).toMatchObject({ status: "success", data: LOADED });
+  });
+
+  it("still connects when another page's answer comes after the wait for one ran out", async () => {
+    const { models, ports, port, channel, loadState } = harness();
+    await discoverUnanswered(models);
+    expect(ports).toEqual([]);
+    channel.hear({ type: "speech-model-loaded", engineId: ENGINE_ID });
+    expect(ports.length).toBe(1);
+    port().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    expect(loadState()).toMatchObject({ status: "success", data: LOADED });
+  });
+
+  it("answers another page's question with whether the model is loaded here, and only then", async () => {
+    const { models, port, channel } = harness();
+    const discovered = models.discover(OPTIONS, true);
+    port().say({ type: "hello", loaded: null });
+    await discovered;
+    channel.hear({ type: "speech-model-query", engineId: ENGINE_ID });
+    expect(channel.posted).toEqual([]);
+    port().say(READY);
+    channel.hear({ type: "speech-model-query", engineId: "another-engine" });
+    channel.hear({ type: "speech-model-query", engineId: ENGINE_ID });
+    expect(channel.posted).toEqual([{ type: "speech-model-loaded", engineId: ENGINE_ID }]);
+  });
+
+  it("answers another page's question while its own load is on its way, so the asking page hears it finish", async () => {
+    const { models, port, channel } = harness();
+    await discoverUnanswered(models);
+    const requested = models.request(OPTIONS);
+    await settled();
+    channel.posted.length = 0;
+    channel.hear({ type: "speech-model-query", engineId: ENGINE_ID });
+    expect(channel.posted).toEqual([{ type: "speech-model-requested", engineId: ENGINE_ID }]);
+    port().say(READY);
+    await requested;
+  });
+
   it("connects to nothing for a model it never asked after, or for anything else said on the channel", async () => {
     const { models, ports, channel } = harness();
-    await models.discover(OPTIONS, false);
+    await discoverUnanswered(models);
     channel.hear({ type: "speech-model-requested", engineId: "another-engine" });
     channel.hear({ type: "speech-model-requested" });
     channel.hear({ type: "dictation-started", token: "another-page" });
@@ -360,9 +439,12 @@ describe("discovering what the workspace's worker holds", () => {
 
   it("tells the workspace's other pages a model is asked for, on one channel, only where the worker is shared", async () => {
     const shared = harness();
-    await shared.models.discover(OPTIONS, false);
+    await discoverUnanswered(shared.models);
     const requested = shared.models.request(OPTIONS);
-    expect(shared.channel.posted).toEqual([{ type: "speech-model-requested", engineId: ENGINE_ID }]);
+    expect(shared.channel.posted).toEqual([
+      { type: "speech-model-query", engineId: ENGINE_ID },
+      { type: "speech-model-requested", engineId: ENGINE_ID },
+    ]);
     expect(shared.createChannel).toHaveBeenCalledTimes(1);
     shared.port().say(READY);
     await requested;
@@ -387,6 +469,7 @@ function workspace() {
   let finishDownload: () => void = () => undefined;
   const loadsStarted = vi.fn();
   const host = createWorkerHost({
+    loadDetectorModel: noDetectorModel,
     loadEngine: async () => ({ transcribe: async () => ({ text: "", words: null }), dispose: async () => undefined }),
     download: async (_spec, files, options = {}) => {
       loadsStarted();
@@ -442,8 +525,8 @@ describe("the pages of a workspace", () => {
     const { openPage, loadsStarted, reportProgress, finishDownload } = workspace();
     const asking = openPage();
     const watching = openPage();
-    await asking.models.discover(OPTIONS, false);
-    await watching.models.discover(OPTIONS, false);
+    await discoverUnanswered(asking.models);
+    await discoverUnanswered(watching.models);
 
     const requested = asking.models.request(OPTIONS);
     await settled();
@@ -477,6 +560,26 @@ describe("the pages of a workspace", () => {
     await opened.models.discover(OPTIONS, true);
     expect(opened.observer.getCurrentResult()).toMatchObject({ status: "success", data: LOADED });
     await expect(opened.models.request(OPTIONS)).resolves.toEqual(LOADED);
+    expect(loadsStarted).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a page opened after another loaded the model", () => {
+  it("finds it loaded though its device kept none of the model's files", async () => {
+    const { openPage, loadsStarted, finishDownload } = workspace();
+    const loading = openPage();
+    await discoverUnanswered(loading.models);
+    const requested = loading.models.request(OPTIONS);
+    await settled();
+    finishDownload();
+    await expect(requested).resolves.toEqual(LOADED);
+
+    // The workspace's store keeps nothing, so the page's own probe says the model was never downloaded.
+    const opened = openPage();
+    const discovered = opened.models.discover(OPTIONS, false);
+    await vi.advanceTimersByTimeAsync(PEER_ANSWER_WAIT_MS);
+    await discovered;
+    expect(opened.observer.getCurrentResult()).toMatchObject({ status: "success", data: LOADED });
     expect(loadsStarted).toHaveBeenCalledTimes(1);
   });
 });

@@ -4,7 +4,7 @@
  * chat page of the workspace reaches the same loaded model; where the browser has none (Chrome on Android), each
  * page owns a dedicated worker instead, and only a page that dictates loads one. What the worker says on the port,
  * and its loss, are also handed to listeners, which is how the page's speech models (``speechModel.ts``) follow a
- * model another page loaded.
+ * model another page loaded. The page's voice detector scores its frames through the same port, on the same runtime.
  */
 
 import type { EngineId } from "./engines";
@@ -40,12 +40,23 @@ export class EngineLoadError extends Error {
   }
 }
 
+/** A voice detector's model, held for one detector by the engine worker. */
+export interface DetectorConnection {
+  /** The probability that ``frame`` (512 samples at 16 kHz) is speech; the frame is copied, not taken. */
+  score(frame: Float32Array): Promise<number>;
+  /** Forget what was heard so far; frames scored after this start fresh. */
+  reset(): void;
+  close(): void;
+}
+
 export interface EngineWorkerClient {
   readonly engineId: EngineId;
   readonly isDead: boolean;
   /** Have the worker load the engine (a download the first time); resolves once it is loaded. */
   load(onProgress: (loadedBytes: number, totalBytes: number) => void): Promise<void>;
   transcribe(audio: Float32Array): Promise<TranscriptionResult>;
+  /** Have the worker load the voice detector's model (on the speech model's runtime) and hold a detector. */
+  openDetector(): Promise<DetectorConnection>;
   /** Called when the worker let the engine go. */
   onUnloaded(listener: () => void): void;
   /** Called with every message the worker sends this port, after the client has acted on it; among them what
@@ -76,6 +87,12 @@ interface PendingTranscription {
   timer: ReturnType<typeof setTimeout>;
 }
 
+interface PendingDetectorRequest {
+  resolve(speechProbability: number | null): void;
+  reject(error: Error): void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 interface PendingLoad {
   resolve(): void;
   reject(error: Error): void;
@@ -92,6 +109,7 @@ export function connectEngineWorker(
   const stallMs = options.loadStallTimeoutMs ?? DEFAULT_LOAD_STALL_TIMEOUT_MS;
   const port = createPort(engineId);
   const pending = new Map<number, PendingTranscription>();
+  const pendingDetector = new Map<number, PendingDetectorRequest>();
   const unloadedListeners: (() => void)[] = [];
   const messageListeners: ((message: WorkerMessage) => void)[] = [];
   const lostListeners: (() => void)[] = [];
@@ -114,6 +132,11 @@ export function connectEngineWorker(
       job.reject(error);
     }
     pending.clear();
+    for (const request of pendingDetector.values()) {
+      clearTimeout(request.timer);
+      request.reject(error);
+    }
+    pendingDetector.clear();
     for (const load of pendingLoads) load.reject(error);
     pendingLoads = [];
     port.onmessage = null;
@@ -175,11 +198,37 @@ export function connectEngineWorker(
         job.reject(new Error(message.message));
         break;
       }
+      case "detector-result":
+      case "detector-error": {
+        const request = pendingDetector.get(message.id);
+        if (request === undefined) break;
+        pendingDetector.delete(message.id);
+        clearTimeout(request.timer);
+        if (message.type === "detector-result") request.resolve(message.speechProbability);
+        else request.reject(new Error(message.message));
+        break;
+      }
     }
     for (const listener of messageListeners) listener(message);
   };
   port.onmessageerror = () => lose("The speech engine sent something unreadable");
   port.onerror = (event) => lose(event.message || "The speech engine worker failed");
+
+  /** Post a detector request and answer what the worker answers it with; ``post`` is given the request's id. */
+  const requestDetector = (post: (id: number) => void): Promise<number | null> => {
+    if (isDead) return Promise.reject(new EngineWorkerLostError("The speech engine worker is gone"));
+    nextId += 1;
+    const id = nextId;
+    return new Promise<number | null>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingDetector.delete(id);
+        reject(new EngineWorkerLostError("The speech engine stopped answering"));
+        lose("The speech engine stopped answering");
+      }, timeoutMs);
+      pendingDetector.set(id, { resolve, reject, timer });
+      post(id);
+    });
+  };
 
   return {
     engineId,
@@ -211,6 +260,29 @@ export function connectEngineWorker(
           audio.buffer as ArrayBuffer,
         ]);
       });
+    },
+    async openDetector() {
+      let detectorId = 0;
+      await requestDetector((id) => {
+        detectorId = id;
+        port.postMessage({ type: "detector-open", id, assetBase });
+      });
+      return {
+        async score(frame) {
+          const copy = frame.slice();
+          const probability = await requestDetector((id) =>
+            port.postMessage({ type: "detector-score", id, detectorId, frame: copy.buffer }, [copy.buffer]),
+          );
+          if (probability === null) throw new Error("The voice detector answered a frame without a probability");
+          return probability;
+        },
+        reset() {
+          if (!isDead) port.postMessage({ type: "detector-reset", detectorId });
+        },
+        close() {
+          if (!isDead) port.postMessage({ type: "detector-close", detectorId });
+        },
+      };
     },
     onUnloaded(listener) {
       unloadedListeners.push(listener);

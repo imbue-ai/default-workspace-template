@@ -226,3 +226,53 @@ describe("the engine worker client", () => {
     expect(isEngineWorkerShared()).toBe(true);
   });
 });
+
+describe("a voice detector on the engine worker", () => {
+  async function openDetector(options: EngineWorkerClientOptions = {}) {
+    const { port, client } = connect(options);
+    const opening = client.openDetector();
+    expect(port.sent[0].message).toEqual({ type: "detector-open", id: 1, assetBase: ASSET_BASE });
+    port.answer({ type: "detector-result", id: 1, speechProbability: null });
+    return { port, client, detector: await opening };
+  }
+
+  it("is opened on the page's port, then scores a copy of each frame, transferred, by the detector's id", async () => {
+    const { port, detector } = await openDetector();
+    const frame = new Float32Array([0.5, 0.25]);
+    const scored = detector.score(frame);
+    const sent = port.sent[1];
+    expect(sent.message).toMatchObject({ type: "detector-score", id: 2, detectorId: 1 });
+    const message = sent.message as Extract<PageMessage, { type: "detector-score" }>;
+    expect(sent.transfer).toEqual([message.frame]);
+    expect(Array.from(new Float32Array(message.frame))).toEqual([0.5, 0.25]);
+    // The caller's frame is its own still: the worklet's frame buffers are reused.
+    expect(frame.length).toBe(2);
+    port.answer({ type: "detector-result", id: 2, speechProbability: 0.875 });
+    await expect(scored).resolves.toBe(0.875);
+    detector.reset();
+    detector.close();
+    expect(port.sent.slice(2).map((entry) => entry.message)).toEqual([
+      { type: "detector-reset", detectorId: 1 },
+      { type: "detector-close", detectorId: 1 },
+    ]);
+  });
+
+  it("rejects an open the worker could not do", async () => {
+    const { port, client } = connect();
+    const opening = client.openDetector();
+    port.answer({ type: "detector-error", id: 1, message: "silero_vad_v5.onnx: 404" });
+    await expect(opening).rejects.toThrow("silero_vad_v5.onnx: 404");
+    expect(client.isDead).toBe(false);
+  });
+
+  it("takes the worker for lost when a frame goes unanswered, and fails the frame", async () => {
+    const { client, detector } = await openDetector({ transcribeTimeoutMs: 1000 });
+    const lost = vi.fn();
+    client.onLost(lost);
+    const scored = detector.score(new Float32Array(512));
+    vi.advanceTimersByTime(1000);
+    await expect(scored).rejects.toBeInstanceOf(EngineWorkerLostError);
+    expect(lost).toHaveBeenCalledTimes(1);
+    await expect(client.openDetector()).rejects.toBeInstanceOf(EngineWorkerLostError);
+  });
+});

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
+import { MICROPHONE_CONSTRAINTS } from "@imbue/workspace-voice/src/microphone";
 import m from "mithril";
 import type { QueryClient } from "@tanstack/query-core";
 import { installLocalStoragePolyfill } from "@imbue/workspace-ui/src/testing/localStorage";
@@ -88,7 +89,11 @@ const mocks = vi.hoisted(() => {
     hasUserTurnLandedSince: vi.fn((_chatId: string, _text: string, _priorTurnIds: ReadonlySet<string>) => false),
     openProviderChooser: vi.fn(),
     // The chat root framing the page, null for a page no root frames (the shell's own frame, a direct visit).
-    framingRoot: null as { chooseProviderForFirstSend: ReturnType<typeof vi.fn> } | null,
+    framingRoot: null as {
+      chooseProviderForFirstSend: ReturnType<typeof vi.fn>;
+      openMicrophone?: ReturnType<typeof vi.fn>;
+      createSpeechDetector?: ReturnType<typeof vi.fn>;
+    } | null,
     // Resolved at once by default: the agent exists. A test of a chat still being created
     // swaps in a deferred promise.
     whenChatRegistered: vi.fn(async (_chatId: string) => {}),
@@ -133,6 +138,11 @@ const mocks = vi.hoisted(() => {
       retryHeld: ReturnType<typeof vi.fn>;
       discardHeld: ReturnType<typeof vi.fn>;
       dispose: ReturnType<typeof vi.fn>;
+    },
+    // What the composer handed its dictation to reach the microphone and the engine with.
+    dictationDeps: null as null | {
+      getStream(): Promise<MediaStream>;
+      createDetector(options: unknown): Promise<unknown>;
     },
     dictationEvents: null as null | {
       onStateChange(state: string): void;
@@ -298,11 +308,17 @@ vi.mock("../embedApi", () => ({ framingChatRoot: () => mocks.framingRoot }));
 vi.mock("@imbue/workspace-voice/src/dictation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@imbue/workspace-voice/src/dictation")>();
   return {
+    defaultDictationDeps: actual.defaultDictationDeps,
     describeSpeechModelLoadError: actual.describeSpeechModelLoadError,
     isSpeechModelLoadProblem: actual.isSpeechModelLoadProblem,
-    createDictation: (_options: unknown, events: NonNullable<typeof mocks.dictationEvents>) => {
+    createDictation: (
+      _options: unknown,
+      events: NonNullable<typeof mocks.dictationEvents>,
+      deps: NonNullable<typeof mocks.dictationDeps>,
+    ) => {
       mocks.dictation = mocks.makeFakeDictation();
       mocks.dictationEvents = events;
+      mocks.dictationDeps = deps;
       return mocks.dictation;
     },
   };
@@ -3349,6 +3365,26 @@ describe("MessageInput dictation", () => {
     // A page with no window to ask has no pointer, and dictates as a desktop.
     vi.unstubAllGlobals();
     expect(deviceClassesAskedAs()).toEqual(["desktop"]);
+  });
+
+  it("has the chat root framing the page open the microphone and the voice detector, so switching chats asks for neither again", async () => {
+    const stream = { id: "root-stream" } as unknown as MediaStream;
+    const detector = { start: vi.fn(), release: vi.fn() };
+    mocks.framingRoot = {
+      chooseProviderForFirstSend: vi.fn(),
+      openMicrophone: vi.fn(async () => stream),
+      createSpeechDetector: vi.fn(async () => detector),
+    };
+    try {
+      startDictating(composer().render);
+      await expect(mocks.dictationDeps!.getStream()).resolves.toBe(stream);
+      expect(mocks.framingRoot.openMicrophone).toHaveBeenCalledWith(MICROPHONE_CONSTRAINTS);
+      const options = { assetBase: "/assets/voice/" };
+      await expect(mocks.dictationDeps!.createDetector(options)).resolves.toBe(detector);
+      expect(mocks.framingRoot.createSpeechDetector).toHaveBeenCalledWith(options, window);
+    } finally {
+      mocks.framingRoot = null;
+    }
   });
 
   it("locks the box while listening, shows the words at the caret, and saves only the final ones", () => {
