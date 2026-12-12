@@ -1,0 +1,1 @@
+`AGENTS.md` states that code needing other workspace code imports it, that `uv run --no-sync` is for commands an agent runs and not for one program calling another, and to read "Calling workspace code from Python" in `running-python.md` before writing a call that starts one anyway.

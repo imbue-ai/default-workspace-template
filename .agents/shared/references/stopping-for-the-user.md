@@ -15,8 +15,10 @@ Stop and wait only for one of these:
   changes with which one you use. Using all of them is a choice too, not a
   way around asking, unless the ask implies all of them. "You have a work
   calendar and a personal one connected. Which is this for?"
-- **Spend, or a long metered run**. "Summarizing all 2,000 would cost about $4
-  and take 20 minutes. All of them, or just the last month?"
+- **Spend, or a long metered run**, worded as the `use-ai-integration` skill's
+  "Cost and usage limits" says. "Summarizing all 2,000 would take 20 minutes
+  and use some of your plan's usage limits. All of them, or just the last
+  month?"
 - **Anything outward-facing or destructive on the user's real accounts**:
   sending, posting, deleting, changing what other people see. "This archives
   340 emails in your inbox. OK to do that?"
@@ -26,6 +28,10 @@ Stop and wait only for one of these:
 Nothing else stops you. There is no "here is the plan, go ahead?": a plan is
 not the user's to approve, and what they have to say about one they say better
 about a result they can see.
+
+A spend estimate can arrive after the first result too: from a worker that is
+building the real thing while the user looks at a sketch. Ask it at once, as
+its own question, and do not save it until they have answered the sketch.
 
 ## Everything else is a stated assumption
 

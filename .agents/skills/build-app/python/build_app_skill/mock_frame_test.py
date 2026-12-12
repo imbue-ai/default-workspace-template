@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from agents_shared.preview_frame import PhaseRecord, RecordedPhase
 from agents_shared.serve_isolated_instance import OpenWindow
 from agents_shared.testing import add_linked_worktree
 from app_registration import forward_port
@@ -45,8 +46,8 @@ class _RecordingFrames(mock_frame.Frames):
     # The frame's record, kept as the real substrate keeps it: written by a successful
     # boot or a failed re-frame, never by a failed first frame.
     current: mock_frame.RecordedFrame | None = None
-    # The chat a rebuild in progress was marked by, as its record holds it; absent while none is.
-    rebuilding_chat_ids: list[str | None] = field(default_factory=list)
+    # The frame's recorded phase; None while it shows the sketch and its answers.
+    phase: PhaseRecord | None = None
 
     def up(
         self,
@@ -69,24 +70,22 @@ class _RecordingFrames(mock_frame.Frames):
     ) -> mock_frame.RecordedFrame | None:
         return self.current
 
-    def mark_rebuilding(
-        self, app_name: str, chat_id: str | None, repo_root: Path
-    ) -> int:
-        self.rebuilding_chat_ids = [chat_id]
+    def record_phase(self, app_name: str, record: PhaseRecord, repo_root: Path) -> int:
+        self.phase = record
         return 0
 
-    def end_rebuilding(self, app_name: str, repo_root: Path) -> bool:
-        was_rebuilding = bool(self.rebuilding_chat_ids)
-        self.rebuilding_chat_ids = []
-        return was_rebuilding
+    def clear_phase(self, app_name: str, repo_root: Path) -> bool:
+        had_phase = self.phase is not None
+        self.phase = None
+        return had_phase
 
-    def is_rebuilding(self, app_name: str, repo_root: Path) -> bool:
-        return bool(self.rebuilding_chat_ids)
+    def recorded_phase(self, app_name: str, repo_root: Path) -> RecordedPhase | None:
+        return self.phase.phase if self.phase is not None else None
 
     def down(self, app_name: str, repo_root: Path) -> int:
         self.downs.append(app_name)
         self.current = None
-        self.rebuilding_chat_ids = []
+        self.phase = None
         return self.down_code
 
 
@@ -347,7 +346,7 @@ def test_the_answer_buttons_stay_on_the_chat_that_first_put_the_sketch_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A re-frame from elsewhere (a worker restarting the app, another chat) must not move
-    "Looks good, build it" to a chat that is not iterating on the sketch; once the frame
+    "Looks good" to a chat that is not iterating on the sketch; once the frame
     is down, the next sketch answers to whoever puts it up."""
     _registered_app(tmp_path, monkeypatch)
     frames = _RecordingFrames()
@@ -423,7 +422,7 @@ def test_a_rebuild_keeps_the_window_up_and_the_next_round_loads_in_it(
         mock_frame.rebuilding(_APP, tmp_path, caller_chat_id="chat-b", frames=frames)
         == 0
     )
-    assert frames.rebuilding_chat_ids == ["chat-b"]
+    assert frames.phase == PhaseRecord(RecordedPhase.REBUILDING, chat_id="chat-b")
     # A restart while rebuilding (``verify_app --restart && mock_frame refresh``) re-frames the
     # app, but the window is left showing the rebuild rather than reloaded on a half-made sketch.
     forward_port.register_manifest(
@@ -431,7 +430,7 @@ def test_a_rebuild_keeps_the_window_up_and_the_next_round_loads_in_it(
     )
     assert mock_frame.refresh(_APP, tmp_path, frames=frames, layout=layout) == 0
     assert _row(registry) == framed_row
-    assert frames.rebuilding_chat_ids == ["chat-b"]
+    assert frames.recorded_phase(_APP, tmp_path) is RecordedPhase.REBUILDING
     assert layout.ops == [["open", "inbox-status-sketch", "--beside"]]
     assert frames.downs == []
 
@@ -440,7 +439,7 @@ def test_a_rebuild_keeps_the_window_up_and_the_next_round_loads_in_it(
     assert (
         mock_frame.up(_APP, tmp_path, surface="open", frames=frames, layout=layout) == 0
     )
-    assert frames.rebuilding_chat_ids == []
+    assert frames.phase is None
     assert layout.ops[-1] == ["focus", "win-1", "--desktop", "desk-1"]
     assert len(layout.ops) == 2
     assert frames.ups[-1].inner_path == "/inbox"
@@ -466,10 +465,10 @@ def test_the_next_round_opens_a_window_again_when_the_user_closed_it_during_the_
     )
 
     assert layout.ops[-1] == ["open", "inbox-status-sketch", "--beside"]
-    assert frames.rebuilding_chat_ids == []
+    assert frames.phase is None
 
 
-def test_a_rebuild_needs_a_frame_up(
+def test_a_phase_needs_a_frame_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _registered_app(tmp_path, monkeypatch)
@@ -479,7 +478,76 @@ def test_a_rebuild_needs_a_frame_up(
         mock_frame.rebuilding(_APP, tmp_path, caller_chat_id="chat-a", frames=frames)
         == 1
     )
-    assert frames.rebuilding_chat_ids == []
+    assert (
+        mock_frame.finalizing(
+            _APP,
+            tmp_path,
+            caller_chat_id="chat-a",
+            worker_agent_id=None,
+            frames=frames,
+        )
+        == 1
+    )
+    assert mock_frame.ready_to_switch(_APP, tmp_path, frames=frames) == 1
+    assert frames.phase is None
+
+
+def test_finalizing_names_the_lead_and_the_worker_and_a_restart_leaves_it_showing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between the user's yes and the real app opening, the window shows the app being finalized for as long
+    as the lead or its worker is busy; the restart that brings the real app up must not reload it."""
+    registry = _registered_app(tmp_path, monkeypatch)
+    frames = _RecordingFrames(registry=registry)
+    layout = _RecordingLayout()
+    assert (
+        mock_frame.up(_APP, tmp_path, surface="open", frames=frames, layout=layout) == 0
+    )
+
+    assert (
+        mock_frame.finalizing(
+            _APP,
+            tmp_path,
+            caller_chat_id="chat-a",
+            worker_agent_id="agent-w",
+            frames=frames,
+        )
+        == 0
+    )
+    assert frames.phase == PhaseRecord(
+        RecordedPhase.FINALIZING, chat_id="chat-a", worker_agent_id="agent-w"
+    )
+    forward_port.register_manifest(
+        registry, tmp_path / "system" / "apps" / "inbox_status" / "app.toml", _URL
+    )
+    assert mock_frame.refresh(_APP, tmp_path, frames=frames, layout=layout) == 0
+
+    assert frames.recorded_phase(_APP, tmp_path) is RecordedPhase.FINALIZING
+    assert layout.ops == [["open", "inbox-status-sketch", "--beside"]]
+
+
+def test_a_held_real_app_keeps_the_sketch_on_screen_until_the_next_round_or_the_switch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sketch stays visible while the real app waits for the user's word, so a restart reloads its window
+    like any round's; a further round puts the plain sketch and its answers back."""
+    registry = _registered_app(tmp_path, monkeypatch)
+    frames = _RecordingFrames(registry=registry)
+    layout = _RecordingLayout()
+    assert (
+        mock_frame.up(_APP, tmp_path, surface="open", frames=frames, layout=layout) == 0
+    )
+
+    assert mock_frame.ready_to_switch(_APP, tmp_path, frames=frames) == 0
+    assert frames.phase == PhaseRecord(RecordedPhase.REAL_APP_READY)
+    assert mock_frame.refresh(_APP, tmp_path, frames=frames, layout=layout) == 0
+    assert layout.ops[-1] == ["refresh", "--app", "inbox-status-sketch"]
+    assert frames.recorded_phase(_APP, tmp_path) is RecordedPhase.REAL_APP_READY
+
+    assert (
+        mock_frame.up(_APP, tmp_path, surface="open", frames=frames, layout=layout) == 0
+    )
+    assert frames.phase is None
 
 
 def test_down_removes_the_frame_and_restores_the_app(

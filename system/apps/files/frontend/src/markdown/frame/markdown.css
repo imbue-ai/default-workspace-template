@@ -17,7 +17,7 @@ body {
   line-height: round(calc(var(--leading) * 1em), 1px);
 }
 
-/* body: 15/21 */
+/* body: 14.5/20 */
 html {
   color: var(--color-content);
   font-family: var(--font-sans);
@@ -53,7 +53,7 @@ details {
   margin: 0 0 16px;
 }
 
-/* display (24/29), heading (20/24), and title (15/18) for every smaller heading, all bold. */
+/* display (24/29), heading (20/24), and title (14.5/17) for every smaller heading, all bold. */
 h1,
 h2,
 h3,

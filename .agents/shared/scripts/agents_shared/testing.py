@@ -98,7 +98,7 @@ def running_wrapper(
     kind: FrameKind = FrameKind.MOCK,
     chat_id: str | None = None,
     send_to_chat: ChatSender | None = None,
-    rebuilding_marker: Path | None = None,
+    phase_record: Path | None = None,
     is_chat_busy: ChatBusyReader | None = None,
 ) -> Generator[str]:
     """A frame's wrapper server showing "Inbox" on a free loopback port, yielding its URL; shut down on exit."""
@@ -109,7 +109,7 @@ def running_wrapper(
         kind=kind,
         chat_id=chat_id,
         send_to_chat=send_to_chat,
-        rebuilding_marker=rebuilding_marker,
+        phase_record=phase_record,
         is_chat_busy=is_chat_busy,
     )
     server = make_server("127.0.0.1", 0, app, threaded=True)
@@ -132,7 +132,7 @@ def opened_frame_page(
     kind: FrameKind = FrameKind.MOCK,
     chat_id: str | None = None,
     send_to_chat: ChatSender | None = None,
-    rebuilding_marker: Path | None = None,
+    phase_record: Path | None = None,
     is_chat_busy: ChatBusyReader | None = None,
 ) -> Generator[Page]:
     """The real frame page, opened in ``context``, framing a service whose requests ``serve_framed_page`` answers.
@@ -152,7 +152,7 @@ def opened_frame_page(
         kind=kind,
         chat_id=chat_id,
         send_to_chat=send_to_chat,
-        rebuilding_marker=rebuilding_marker,
+        phase_record=phase_record,
         is_chat_busy=is_chat_busy,
     ) as url:
         port = urlsplit(url).port

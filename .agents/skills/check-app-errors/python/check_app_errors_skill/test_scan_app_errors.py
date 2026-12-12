@@ -4,17 +4,17 @@ import contextlib
 from pathlib import Path
 
 import pytest
-from loguru import logger
-from oom_priority.testing import fake_supervisord
-
-from check_app_errors_skill.scan_app_errors import main
-from check_app_errors_skill.testing import (
+from app_error_scan.testing import (
     TRACEBACK_LINES,
     add_command_routine,
     process_info,
     run_routine,
     write_log,
 )
+from loguru import logger
+from supervisord_client.testing import fake_supervisord
+
+from check_app_errors_skill.scan_app_errors import main
 from routines.paths import RoutinesPaths
 from routines.service import RoutinesService
 

@@ -1,11 +1,12 @@
-"""Browser: a preview frame's page answering for the user, and showing a rebuild in place, in a real Chromium.
+"""Browser: a preview frame's page answering for the user, and showing each of its phases in place, in a real Chromium.
 
 The real wrapper server is loaded at ``sketch.localhost``, which Chromium resolves to loopback and treats as a
 secure context, so it sends the fetch metadata the server checks, as it does for a workspace's own origins. The
 framed page is a stub served by request routing at the inner app's sibling origin; its controls marked
 ``data-not-built`` post what the scaffolded page script posts for one (build-app's ``test_scaffold_page_script.py``
 runs the real script inside the real frame). The page kit is the shell's build, which the frame serves from the repo
-root. A rebuild is driven through its real record, with the chat app's word on the chat doing it stood in for.
+root. A phase is driven through the frame's real record, with the chat app's word on the agents doing the work stood
+in for.
 """
 
 import contextlib
@@ -21,10 +22,11 @@ from agents_shared import preview_wrapper_server
 from agents_shared.preview_frame import (
     NOT_BUILT_HOVER_MESSAGE_TYPE,
     NOT_BUILT_MESSAGE_TYPE,
-    REBUILDING_MARKER_FILENAME,
+    PHASE_RECORD_FILENAME,
     FrameKind,
-    RebuildingMarker,
-    write_rebuilding_marker,
+    PhaseRecord,
+    RecordedPhase,
+    write_phase_record,
 )
 from agents_shared.testing import (
     RecordingChatSender,
@@ -103,7 +105,7 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
     desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
     with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
-        expect(page.locator("#confirm")).to_have_text("Looks good, build it")
+        expect(page.locator("#confirm")).to_have_text("Looks good")
         # The kit's stylesheet loaded: the confirming answer is the workspace's primary button.
         expect(page.locator("#confirm")).to_have_css(
             "height",
@@ -113,9 +115,7 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
         )
         assert page.locator("body").inner_text().split() == [
             "Looks",
-            "good,",
-            "build",
-            "it",
+            "good",
             "Request",
             "changes",
         ]
@@ -200,9 +200,9 @@ def test_a_callout_by_the_windows_edge_stays_inside_the_window(
     [
         (
             FrameKind.MOCK,
-            "Looks good, build it",
-            "Looks good, build it.",
-            "Sent to the chat. Building the real app now.",
+            "Looks good",
+            "Looks good.",
+            "Sent to the chat. Finalizing your app now.",
         ),
         (
             FrameKind.CHANGE,
@@ -316,10 +316,11 @@ def test_on_a_phone_the_frame_takes_the_phones_width_with_touch_sized_answers(
 
 _REBUILDING: Final[str] = "Rebuilding based on your feedback"
 _STOPPED: Final[str] = "The rebuild stopped before it finished."
-# The playing animations of the rebuild's loading animation: none once it is held still or hidden.
+# The playing animations of the working panel's loading animation (a rebuild's or a finalizing's): none once it is
+# held still or hidden.
 _RUNNING_FRAMES: Final[str] = (
     "() => document.getAnimations().filter((animation) =>"
-    " animation.effect.target.closest('#rebuild-panel') && animation.playState === 'running').length"
+    " animation.effect.target.closest('#working-panel') && animation.playState === 'running').length"
 )
 
 
@@ -339,19 +340,21 @@ class _VersionedSketch:
         )
 
 
-def _rebuild_record(tmp_path: Path) -> Path:
-    """Where the test frame's rebuild is recorded."""
-    return tmp_path / REBUILDING_MARKER_FILENAME
+def _phase_record(tmp_path: Path) -> Path:
+    """Where the test frame's phase is recorded."""
+    return tmp_path / PHASE_RECORD_FILENAME
+
+
+def _record_phase(tmp_path: Path, record: PhaseRecord) -> None:
+    write_phase_record(_phase_record(tmp_path), record)
 
 
 def _start_rebuild(tmp_path: Path, chat_id: str) -> None:
-    write_rebuilding_marker(
-        _rebuild_record(tmp_path), RebuildingMarker(chat_id=chat_id)
-    )
+    _record_phase(tmp_path, PhaseRecord(RecordedPhase.REBUILDING, chat_id=chat_id))
 
 
-def _end_rebuild(tmp_path: Path) -> None:
-    _rebuild_record(tmp_path).unlink()
+def _end_phase(tmp_path: Path) -> None:
+    _phase_record(tmp_path).unlink()
 
 
 @contextlib.contextmanager
@@ -360,6 +363,7 @@ def _rebuildable_frame_page(
     tmp_path: Path,
     sketch: _VersionedSketch,
     chats: StubChatActivity,
+    sender: RecordingChatSender | None = None,
 ) -> Generator[Page]:
     with opened_frame_page(
         context,
@@ -367,8 +371,8 @@ def _rebuildable_frame_page(
         sketch.serve,
         kind=FrameKind.MOCK,
         chat_id=_CHAT_ID,
-        send_to_chat=RecordingChatSender(),
-        rebuilding_marker=_rebuild_record(tmp_path),
+        send_to_chat=sender if sender is not None else RecordingChatSender(),
+        phase_record=_phase_record(tmp_path),
         is_chat_busy=chats,
     ) as page:
         yield page
@@ -390,13 +394,13 @@ def test_a_rebuild_shows_the_loading_animation_in_place_and_the_next_round_loads
 
         _start_rebuild(tmp_path, _CHAT_ID)
 
-        expect(page.locator("#rebuild-text")).to_have_text(_REBUILDING)
-        expect(page.locator("#rebuild-panel")).to_be_visible()
+        expect(page.locator("#phase-text")).to_have_text(_REBUILDING)
+        expect(page.locator("#working-panel")).to_be_visible()
         expect(page.locator("#confirm")).to_be_hidden()
         expect(page.locator("#request-changes")).to_be_hidden()
         expect(page.locator("#open-chat")).to_be_hidden()
         assert page.locator("#preview-frame").get_attribute("src") == "about:blank"
-        animation = page.locator("#rebuild-panel .loading-animation")
+        animation = page.locator("#working-panel .loading-animation")
         expect(animation).to_be_visible()
         assert page.evaluate(_RUNNING_FRAMES) == 6
         # Drawn in the colour of the text on the warning surface it stands on, which it inherits.
@@ -410,11 +414,11 @@ def test_a_rebuild_shows_the_loading_animation_in_place_and_the_next_round_loads
         loads_while_rebuilding = sketch.load_count
 
         sketch.version = 2
-        _end_rebuild(tmp_path)
+        _end_phase(tmp_path)
 
         expect(_sketch_heading(page)).to_have_text("Version 2")
-        expect(page.locator("#rebuild-panel")).to_be_hidden()
-        expect(page.locator("#rebuild-status")).to_be_hidden()
+        expect(page.locator("#working-panel")).to_be_hidden()
+        expect(page.locator("#phase-status")).to_be_hidden()
         assert page.evaluate(_RUNNING_FRAMES) == 0
         expect(page.locator("#confirm")).to_be_visible()
         expect(page.locator("#confirm")).to_be_enabled()
@@ -437,7 +441,7 @@ def test_a_rebuild_whose_chat_went_idle_says_it_stopped_and_brings_the_chat_back
         )
         _start_rebuild(tmp_path, "chat-b")
 
-        expect(page.locator("#rebuild-text")).to_have_text(_STOPPED)
+        expect(page.locator("#phase-text")).to_have_text(_STOPPED)
         expect(page.locator(".loading-animation")).to_have_attribute("data-still", "")
         assert page.evaluate(_RUNNING_FRAMES) == 0
         page.locator("#open-chat").click()
@@ -452,7 +456,7 @@ def test_a_rebuild_whose_chat_went_idle_says_it_stopped_and_brings_the_chat_back
 
         # The chat picked the rebuild up again: it reads as going once more.
         chats.busy_by_chat["chat-b"] = True
-        expect(page.locator("#rebuild-text")).to_have_text(_REBUILDING)
+        expect(page.locator("#phase-text")).to_have_text(_REBUILDING)
         expect(page.locator("#open-chat")).to_be_hidden()
         expect(page.locator(".loading-animation")).not_to_have_attribute(
             "data-still", ""
@@ -471,7 +475,7 @@ def test_a_window_opened_during_a_rebuild_never_loads_the_half_made_sketch(
         sketch,
         StubChatActivity({_CHAT_ID: True}),
     ) as page:
-        expect(page.locator("#rebuild-text")).to_have_text(_REBUILDING)
+        expect(page.locator("#phase-text")).to_have_text(_REBUILDING)
         # The page asks again only once it has acted on the last answer, so by the second
         # answer the first one's state has been shown.
         for _ in range(2):
@@ -483,7 +487,150 @@ def test_a_window_opened_during_a_rebuild_never_loads_the_half_made_sketch(
                 pass
         assert sketch.load_count == 0
 
-        _end_rebuild(tmp_path)
+        _end_phase(tmp_path)
 
         expect(_sketch_heading(page)).to_have_text("Version 1")
         expect(page.locator("#confirm")).to_be_visible()
+
+
+_FINALIZING: Final[str] = "Finalizing your app"
+_FINALIZING_STOPPED: Final[str] = "Finalizing stopped before your app was ready."
+_READY_TO_SWITCH: Final[str] = "Ready when you are"
+_WORKER_ID: Final[str] = "agent-worker"
+
+
+def _start_finalizing(tmp_path: Path) -> None:
+    _record_phase(
+        tmp_path,
+        PhaseRecord(
+            RecordedPhase.FINALIZING, chat_id=_CHAT_ID, worker_agent_id=_WORKER_ID
+        ),
+    )
+
+
+def test_finalizing_shows_the_loading_animation_and_its_line_with_no_buttons_until_neither_agent_works(
+    desktop_context: BrowserContext, tmp_path: Path
+) -> None:
+    sketch = _VersionedSketch()
+    chats = StubChatActivity({_CHAT_ID: False, _WORKER_ID: True})
+    with _rebuildable_frame_page(desktop_context, tmp_path, sketch, chats) as page:
+        expect(_sketch_heading(page)).to_have_text("Version 1")
+        page.evaluate(
+            "window.toParent = []; addEventListener('message', (event) => toParent.push(event.data))"
+        )
+
+        _start_finalizing(tmp_path)
+
+        expect(page.locator("#phase-text")).to_have_text(_FINALIZING)
+        expect(page.locator("#working-panel .loading-animation")).to_be_visible()
+        assert page.evaluate(_RUNNING_FRAMES) == 6
+        assert page.locator("#preview-frame").get_attribute("src") == "about:blank"
+        for button in ("#confirm", "#request-changes", "#open-chat", "#switch"):
+            expect(page.locator(button)).to_be_hidden()
+
+        # The worker finished and the lead never picked its work up.
+        chats.busy_by_chat[_WORKER_ID] = False
+
+        expect(page.locator("#phase-text")).to_have_text(_FINALIZING_STOPPED)
+        expect(page.locator(".loading-animation")).to_have_attribute("data-still", "")
+        assert page.evaluate(_RUNNING_FRAMES) == 0
+        page.locator("#open-chat").click()
+        page.wait_for_function(
+            "() => toParent.some((data) => data.type === 'shell:message')"
+        )
+        assert page.evaluate(
+            "toParent.filter((data) => data.type === 'shell:message').map((data) => data.message)"
+        ) == [{"type": "minds:focus-chat", "chatId": _CHAT_ID}]
+
+
+def test_a_real_app_ready_behind_the_sketch_keeps_the_sketch_with_the_one_answer_that_swaps_it_in(
+    desktop_context: BrowserContext, tmp_path: Path
+) -> None:
+    sketch = _VersionedSketch()
+    sender = RecordingChatSender()
+    with _rebuildable_frame_page(
+        desktop_context,
+        tmp_path,
+        sketch,
+        StubChatActivity(),
+        sender,
+    ) as page:
+        expect(_sketch_heading(page)).to_have_text("Version 1")
+        loads_before = sketch.load_count
+
+        _record_phase(tmp_path, PhaseRecord(RecordedPhase.REAL_APP_READY))
+
+        expect(page.locator("#phase-text")).to_have_text(_READY_TO_SWITCH)
+        expect(page.locator("#switch")).to_have_text("Use the real app")
+        expect(page.locator("#confirm")).to_be_hidden()
+        expect(page.locator("#request-changes")).to_be_hidden()
+        expect(page.locator("#open-chat")).to_be_hidden()
+        # The sketch stays as it was: nothing takes its place and it is not loaded again.
+        expect(page.locator("#working-panel")).to_be_hidden()
+        expect(_sketch_heading(page)).to_have_text("Version 1")
+        assert sketch.load_count == loads_before
+
+        page.locator("#switch").click()
+
+        expect(page.locator("#frame-toast")).to_have_text(
+            "Sent to the chat. Switching to the real app now."
+        )
+        expect(page.locator("#switch")).to_be_disabled()
+
+        # The switch itself: the window finalizes in place.
+        _start_finalizing(tmp_path)
+        expect(page.locator("#phase-text")).to_have_text(_FINALIZING)
+        expect(page.locator("#switch")).to_be_hidden()
+
+    assert sender.sends == [(_CHAT_ID, "Use the real app.", None)]
+
+
+def test_a_further_round_after_the_real_app_was_ready_brings_the_sketchs_own_answers_back(
+    desktop_context: BrowserContext, tmp_path: Path
+) -> None:
+    sketch = _VersionedSketch()
+    _record_phase(tmp_path, PhaseRecord(RecordedPhase.REAL_APP_READY))
+    with _rebuildable_frame_page(
+        desktop_context,
+        tmp_path,
+        sketch,
+        StubChatActivity({_CHAT_ID: True}),
+    ) as page:
+        # A window opened while the real app waits loads in that state.
+        expect(page.locator("#phase-text")).to_have_text(_READY_TO_SWITCH)
+        expect(page.locator("#switch")).to_be_visible()
+        expect(_sketch_heading(page)).to_have_text("Version 1")
+        expect(page.locator("#confirm")).to_be_hidden()
+
+        _start_rebuild(tmp_path, _CHAT_ID)
+        expect(page.locator("#phase-text")).to_have_text(_REBUILDING)
+        expect(page.locator("#switch")).to_be_hidden()
+        sketch.version = 2
+        _end_phase(tmp_path)
+
+        expect(_sketch_heading(page)).to_have_text("Version 2")
+        expect(page.locator("#confirm")).to_be_visible()
+        expect(page.locator("#phase-status")).to_be_hidden()
+
+
+def test_a_window_opened_while_finalizing_loads_in_that_state(
+    desktop_context: BrowserContext, tmp_path: Path
+) -> None:
+    sketch = _VersionedSketch()
+    _start_finalizing(tmp_path)
+    with _rebuildable_frame_page(
+        desktop_context,
+        tmp_path,
+        sketch,
+        StubChatActivity({_CHAT_ID: True, _WORKER_ID: False}),
+    ) as page:
+        expect(page.locator("#phase-text")).to_have_text(_FINALIZING)
+        expect(page.locator("#working-panel")).to_be_visible()
+        expect(page.locator("#confirm")).to_be_hidden()
+        with page.expect_response(
+            lambda response: response.url.endswith(
+                preview_wrapper_server.FRAME_STATE_PATH
+            )
+        ):
+            pass
+        assert sketch.load_count == 0
