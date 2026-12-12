@@ -258,11 +258,13 @@ def test_every_window_close_is_recorded_with_the_client_that_asked_when_one_did(
     client: FlaskClient, app: Flask
 ) -> None:
     """Section 6: a ``window_closed`` per close, naming the app and the window but never the path: a client's own
-    close names it, an op's the client it targets, and a body-less close, an app quit and a deleted desktop none."""
+    close names it, an op's the client it targets, and a body-less close, one naming a client the shell has never
+    seen, an app quit and a deleted desktop none."""
     _register_client(app, "c1", "home")
     by_page = _open_window(client, "files", "/private/folder/").get_json()["window"]["id"]
     by_op = _open_window(client, "files", "/other/").get_json()["window"]["id"]
     by_script = _open_window(client, "files", "/third/").get_json()["window"]["id"]
+    by_stranger = _open_window(client, "files", "/fourth/").get_json()["window"]["id"]
     by_quit = _open_window(client, "terminal", "/").get_json()["window"]["id"]
     work = client.post("/api/desktops", json={"name": "Work"}).get_json()["id"]
     with_desktop = client.post(
@@ -274,6 +276,8 @@ def test_every_window_close_is_recorded_with_the_client_that_asked_when_one_did(
     assert client.post(f"/api/desktops/home/windows/{by_page}/close", json={"client_id": "c1"}).status_code == 204
     assert _op(client, "close", {"window": by_op, "client": "c1"}, _TERMINAL_REQUESTER).status_code == 200
     assert client.post(f"/api/desktops/home/windows/{by_script}/close").status_code == 204
+    stranger = {"client_id": "a-client-nobody-arrived-as"}
+    assert client.post(f"/api/desktops/home/windows/{by_stranger}/close", json=stranger).status_code == 204
     _shell(app).quit_app("terminal")
     assert client.post(f"/api/desktops/{work}/delete").status_code == 200
 
@@ -281,6 +285,7 @@ def test_every_window_close_is_recorded_with_the_client_that_asked_when_one_did(
         {"type": "window_closed", "client_id": "c1", "desktop_id": "home", "app": "files", "window_id": by_page},
         {"type": "window_closed", "client_id": "c1", "desktop_id": "home", "app": "files", "window_id": by_op},
         {"type": "window_closed", "client_id": "", "desktop_id": "home", "app": "files", "window_id": by_script},
+        {"type": "window_closed", "client_id": "", "desktop_id": "home", "app": "files", "window_id": by_stranger},
         {"type": "window_closed", "client_id": "", "desktop_id": "home", "app": "terminal", "window_id": by_quit},
         {"type": "window_closed", "client_id": "", "desktop_id": work, "app": "files", "window_id": with_desktop},
     ]
@@ -321,6 +326,7 @@ _TOUR_REPORTS: list[dict[str, Any]] = [
 
 def test_each_onboarding_report_is_written_as_an_event_of_its_kind(client: FlaskClient, app: Flask) -> None:
     """Section 6: the report's ``kind`` is the event's ``type``, and its fields are the event's."""
+    _register_client(app, "c1", "home")
     for report in _TOUR_REPORTS:
         assert client.post("/api/onboarding-activity", json=report).status_code == 204
 
@@ -384,13 +390,16 @@ def test_an_onboarding_report_with_anything_outside_its_fixed_sets_is_refused_an
     assert _shell(app).activity.read_events() == []
 
 
-def test_an_onboarding_report_from_a_visitor_or_for_an_unregistered_app_writes_nothing(
+def test_an_onboarding_report_from_a_visitor_an_unknown_client_or_an_unregistered_app_writes_nothing(
     client: FlaskClient, app: Flask
 ) -> None:
+    _register_client(app, "c1", "home")
     visitors = client.post("/api/onboarding-activity", json=_TOUR_REPORTS[0], headers=identity_headers(_BOB_IDENTITY))
     assert visitors.status_code == 403
 
-    # The page's app is the shell's word for the window, so an unregistered one is dropped, not refused.
+    # A client the shell has never seen, and an app that is not registered, are dropped rather than refused.
+    unknown_client = {**_TOUR_REPORTS[0], "client_id": "a-client-nobody-arrived-as"}
+    assert client.post("/api/onboarding-activity", json=unknown_client).status_code == 204
     unregistered = {**_TOUR_REPORTS[4], "app": "no-such-app"}
     assert client.post("/api/onboarding-activity", json=unregistered).status_code == 204
 
@@ -399,14 +408,15 @@ def test_an_onboarding_report_from_a_visitor_or_for_an_unregistered_app_writes_n
 
 def test_each_provider_report_is_written_as_an_event_and_only_from_loopback(client: FlaskClient, app: Flask) -> None:
     """Section 6: the chat app's reports of the provider accounts, as counts and a lane; the provider page is left
-    connected when an account is, skipped otherwise."""
+    connected when an account is, skipped otherwise. A client the shell has never seen is not named."""
+    _register_client(app, "c1", "home")
     reports: list[dict[str, Any]] = [
         {"kind": "provider_step_shown", "client_id": "c1", "account_count": 0},
         {"kind": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1},
         {"kind": "provider_connected", "lane": "anthropic", "is_new_account": False, "account_count": 1},
         {"kind": "provider_step_done", "client_id": "c1", "account_count": 1},
         {"kind": "provider_disconnected", "lane": "anthropic", "account_count": 0},
-        {"kind": "provider_step_done", "account_count": 0},
+        {"kind": "provider_step_done", "client_id": "a-client-nobody-arrived-as", "account_count": 0},
     ]
     for report in reports:
         assert client.post("/api/provider-activity", json=report).status_code == 204

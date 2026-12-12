@@ -850,14 +850,26 @@ class ShellState(MutableModel):
         except OSError as e:
             logger.opt(exception=e).warning("Failed to record the open of window {} of {}", window.id, window.app)
 
+    def is_known_client(self, client_id: str) -> bool:
+        """Whether the shell has a record of the client or a window of it connected."""
+        return self.clients.get_client(client_id) is not None or client_id in self.broadcaster.connected_client_ids()
+
+    def _logged_client_id(self, client_id: ClientId | None) -> str:
+        """The client as an event names it: its id when the shell knows the client, else empty. A caller's word for
+        a client the shell has never seen is not written."""
+        if client_id is None or not self.is_known_client(str(client_id)):
+            return ""
+        return str(client_id)
+
     def _record_windows_closed(
         self, client_id: ClientId | None, desktop_id: DesktopId, windows: Sequence[Window]
     ) -> None:
         """Append each close to the client-activity log; a failed append is logged and never fails the close."""
+        logged_client_id = self._logged_client_id(client_id)
         for window in windows:
             try:
                 self.activity.append_window_closed(
-                    client_id="" if client_id is None else str(client_id),
+                    client_id=logged_client_id,
                     desktop_id=str(desktop_id),
                     app=str(window.app),
                     window_id=str(window.id),
@@ -866,14 +878,17 @@ class ShellState(MutableModel):
                 logger.opt(exception=e).warning("Failed to record the close of window {} of {}", window.id, window.app)
 
     def record_onboarding_activity(self, report: OnboardingActivity) -> None:
-        """Record what a shell page reported of the onboarding surfaces in the client-activity log. A report a page
-        made for a window is dropped, with a warning, when the app it names is not registered; a failed append is
-        logged and never fails the report."""
+        """Record what a shell page reported of the onboarding surfaces in the client-activity log. A report is
+        dropped, with a warning, when the shell does not know the client it names, or when the app a page's report
+        names is not registered; a failed append is logged and never fails the report."""
+        client_id = str(report.client_id)
+        if not self.is_known_client(client_id):
+            logger.warning("Dropped a {} report from unknown client {!r}", report.kind, client_id)
+            return
         if isinstance(report, ChecklistItemClickedReport | GettingStartedActionReport):
             if self.inventory.entry(str(report.app)) is None:
                 logger.warning("Dropped a {} report from unregistered app {!r}", report.kind, report.app)
                 return
-        client_id = str(report.client_id)
         try:
             match report:
                 case TourStartedReport():
@@ -902,9 +917,9 @@ class ShellState(MutableModel):
             logger.opt(exception=e).warning("Failed to record a {} report of client {}", report.kind, client_id)
 
     def record_provider_activity(self, report: ProviderActivityReport) -> None:
-        """Record what the chat app reported of the workspace's AI provider accounts in the client-activity log; a
-        failed append is logged and never fails the report."""
-        client_id = "" if report.client_id is None else str(report.client_id)
+        """Record what the chat app reported of the workspace's AI provider accounts in the client-activity log,
+        naming the client only when the shell knows it; a failed append is logged and never fails the report."""
+        client_id = self._logged_client_id(report.client_id)
         try:
             match report.kind:
                 case ProviderActivityKind.PROVIDER_CONNECTED:
