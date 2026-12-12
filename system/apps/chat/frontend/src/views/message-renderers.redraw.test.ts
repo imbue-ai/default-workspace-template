@@ -73,6 +73,16 @@ function usageLimitEvent(resetsAt?: Date): AssistantMessageEvent {
   };
 }
 
+function overloadedEvent(): AssistantMessageEvent {
+  return {
+    ...authErrorEvent(),
+    text: "API Error: 529 Overloaded",
+    is_auth_error: false,
+    api_error_kind: "overloaded",
+    is_provider_fault: true,
+  };
+}
+
 /** The chat as the chat list reports it, bound to `accountId`. */
 function chatOn(accountId: string): ChatSnapshot {
   return chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: accountId } });
@@ -113,16 +123,6 @@ beforeEach(() => {
   if (previous !== null) m.mount(previous, null);
   document.body.innerHTML = '<div id="root"></div>';
 });
-
-function overloadedEvent(): AssistantMessageEvent {
-  return {
-    ...authErrorEvent(),
-    text: "API Error: 529 Overloaded",
-    is_auth_error: false,
-    api_error_kind: "overloaded",
-    is_provider_fault: true,
-  };
-}
 
 describe.each([
   { card: "auth-error", event: authErrorEvent(), reason: "failing" },
