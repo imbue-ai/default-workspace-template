@@ -28,6 +28,13 @@ for ``codex`` the wrapper execs that native binary directly, with the environmen
 the entry point would have given it, keeping the registered pid the one earlyoom
 kills.
 
+agy is the one harness whose credential can be an API key no file of its own
+holds: an account signed in with a Gemini API key keeps the key in its account
+folder, and agy runs on a key only when ``GEMINI_API_KEY`` is exported and its
+``modelProvider`` setting is ``gemini``. So for ``agy`` the wrapper looks up the
+account the agent is bound to and, when that account holds a key, execs agy with
+both.
+
 Harness-agnostic by construction: the band comes from the agent's label
 (``MNGR_AGENT_NAME`` + the host records), never from which binary is being run.
 
@@ -65,6 +72,7 @@ Self-contained beyond the stdlib-only ``oom_priority`` package (imported via a
 ``sys.path`` insert), since this runs under a plain ``python3``.
 """
 
+import json
 import logging
 import os
 import platform
@@ -175,6 +183,112 @@ def _npm_codex_native_launch() -> tuple[Path, dict[str, str]] | None:
     return native, env
 
 
+# Where an agy home keeps its Google sign-in. An agent's home holds a link there to the same path in
+# its account folder, which is what binds the agent to the account.
+_AGY_OAUTH_TOKEN_RELATIVE_PARTS = (
+    ".gemini",
+    "antigravity-cli",
+    "antigravity-oauth-token",
+)
+# Kept in sync with AGY_GEMINI_API_KEY_FILENAME, GEMINI_API_KEY_ENV_VAR and AGY_GEMINI_KEY_SETTINGS in
+# ai_integration's agy_exec.py, which this script cannot import: it runs under a plain python3.
+_AGY_GEMINI_API_KEY_FILENAME = "gemini_api_key"
+_GEMINI_API_KEY_ENV_VAR = "GEMINI_API_KEY"
+_AGY_GEMINI_KEY_SETTINGS = '{"modelProvider":"gemini"}'
+
+
+def _agy_account_home(agy_home: Path) -> Path:
+    """The account folder the sign-in of ``agy_home`` links to, or ``agy_home`` when it links to none."""
+    token_path = agy_home.joinpath(*_AGY_OAUTH_TOKEN_RELATIVE_PARTS)
+    if not token_path.is_symlink():
+        return agy_home
+    target = Path(os.readlink(token_path))
+    if not target.is_absolute():
+        target = token_path.parent / target
+    token_part_count = len(_AGY_OAUTH_TOKEN_RELATIVE_PARTS)
+    if target.parts[-token_part_count:] != _AGY_OAUTH_TOKEN_RELATIVE_PARTS:
+        return agy_home
+    return Path(*target.parts[:-token_part_count])
+
+
+def _with_agy_gemini_key_setting(args: list[str]) -> list[str]:
+    """``args`` with agy's Gemini key setting in them.
+
+    agy uses only the last ``--settings`` it is given and drops the earlier ones,
+    so the setting is merged into the JSON object of the last ``--settings`` in
+    ``args``, or goes ahead of ``args`` when they carry none. A last value that is
+    not a JSON object cannot take it: the setting then goes ahead of ``args`` too,
+    with a warning, since agy uses that last value in its place."""
+    settings_index = None
+    settings_prefix = ""
+    index = 0
+    while index < len(args):
+        if args[index] == "--settings" and index + 1 < len(args):
+            settings_index, settings_prefix = index + 1, ""
+            index += 1
+        elif args[index].startswith("--settings="):
+            settings_index, settings_prefix = index, "--settings="
+        index += 1
+    leading_settings = ["--settings", _AGY_GEMINI_KEY_SETTINGS, *args]
+    if settings_index is None:
+        return leading_settings
+    try:
+        settings = json.loads(args[settings_index].removeprefix(settings_prefix))
+    except json.JSONDecodeError:
+        settings = None
+    if not isinstance(settings, dict):
+        _logger.warning(
+            "agent_oom_launch: agy's last --settings value is not a JSON object;"
+            " it replaces the Gemini API key setting, so agy may not run on the key"
+        )
+        return leading_settings
+    merged = {**settings, **json.loads(_AGY_GEMINI_KEY_SETTINGS)}
+    return [
+        *args[:settings_index],
+        settings_prefix + json.dumps(merged, separators=(",", ":")),
+        *args[settings_index + 1 :],
+    ]
+
+
+def _agy_gemini_key_launch(
+    args: list[str],
+) -> tuple[list[str], dict[str, str]] | None:
+    """The arguments, ``args`` with the key setting added, and the environment
+    that run agy on its account's Gemini API key; None when the account holds no
+    key, which leaves agy on the account's Google sign-in.
+
+    The account is read at every launch, so a key the account is given later, or
+    a Google sign-in that replaces it, takes effect when the agent restarts. The settings
+    argument lasts for the session and is never saved, so the agent's own
+    ``settings.json`` says nothing about which credential it runs on."""
+    home = os.environ.get("HOME", "")
+    if not home:
+        return None
+    account_home = _agy_account_home(Path(home))
+    # A Google sign-in outranks a key, as it does for every other reader of the account.
+    if account_home.joinpath(*_AGY_OAUTH_TOKEN_RELATIVE_PARTS).exists():
+        return None
+    key_path = account_home / _AGY_GEMINI_API_KEY_FILENAME
+    try:
+        api_key = key_path.read_text(encoding="utf-8").strip()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except (OSError, UnicodeDecodeError) as error:
+        _logger.warning(
+            "agent_oom_launch: could not read the Gemini API key at %s (%s);"
+            " launching agy on the account's Google sign-in",
+            key_path,
+            error,
+        )
+        return None
+    if not api_key:
+        return None
+    return (
+        _with_agy_gemini_key_setting(args),
+        {**os.environ, _GEMINI_API_KEY_ENV_VAR: api_key},
+    )
+
+
 def main() -> None:
     # Tag before exec so the band (and registry entry) are in place the instant
     # the harness -- and any child it spawns -- exists. A tagging failure must never
@@ -193,6 +307,12 @@ def main() -> None:
     if native_launch is not None:
         native, env = native_launch
         os.execve(native, [binary, *sys.argv[2:]], env)
+    gemini_key_launch = (
+        _agy_gemini_key_launch(sys.argv[2:]) if binary == "agy" else None
+    )
+    if gemini_key_launch is not None:
+        args, env = gemini_key_launch
+        os.execvpe(binary, [binary, *args], env)
     os.execvp(binary, [binary, *sys.argv[2:]])
 
 
