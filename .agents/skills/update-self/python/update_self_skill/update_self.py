@@ -165,7 +165,9 @@ belong in tested code rather than agent prose:
     it acts only when the marker's recorded process is dead and the marker has
     gone a grace period without an update, and silently exits 0 in every
     normal state. ``--no-restart`` is the boot path (nothing is running yet,
-    so disk state is the whole job). Bare ``recover`` is the explicit
+    so disk state is the whole job); it leaves the programs the apply found
+    running for the next pass, which starts any left stopped once supervisord
+    answers, even with no marker left. Bare ``recover`` is the explicit
     agent-driven rollback. Exit codes: 0 rolled back (or nothing to do) /
     1 the tree restore failed, marker kept for the next pass / 3 the tree is
     rolled back but the pre-apply state or health could not be put back

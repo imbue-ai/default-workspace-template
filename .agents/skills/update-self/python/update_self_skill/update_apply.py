@@ -2525,7 +2525,9 @@ def recover(
     ``--no-restart`` is the boot path: nothing is running yet, so disk state is
     the whole job (bootstrap starts the services fresh from the restored tree)
     and the health probes would only time out against a server that has not
-    booted. The marker survives a failed *tree restore* (exit 1) so the next
+    booted. It leaves the programs the marker found running for a later pass
+    without ``--no-restart``, which starts any of them left stopped once
+    supervisord answers, marker or not, and then drops the list. The marker survives a failed *tree restore* (exit 1) so the next
     pass retries it; a rollback that restored the tree but could not put the
     pre-apply state back (boot path) or confirm a healthy workspace (live
     path) clears the marker and records the emergency (exit 3), like the
