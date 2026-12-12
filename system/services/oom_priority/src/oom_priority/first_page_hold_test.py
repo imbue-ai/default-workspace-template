@@ -5,8 +5,11 @@ import socket
 from pathlib import Path
 
 import pytest
+from imbue.chat.config import Config as ChatConfig
+from imbue.system_interface.config import Config as ShellConfig
 
 from oom_priority.first_page_hold import (
+    FIRST_PAGE_ADDRESSES,
     FIRST_PAGE_LOAD_SECONDS,
     FIRST_PAGE_SERVICE_KEYS,
     HOLD_SECONDS,
@@ -165,6 +168,20 @@ def test_ending_a_hold_removes_the_mark_and_ending_none_is_harmless(
     end_hold(hold_path)
 
     assert read_hold_end(hold_path) is None
+
+
+def test_the_addresses_asked_are_where_the_shell_and_the_chat_app_listen() -> None:
+    # An address neither listens on is never accepted, so every held program would wait out the whole mark.
+    shell = ShellConfig.model_fields
+    chat = ChatConfig.model_fields
+
+    assert FIRST_PAGE_ADDRESSES == (
+        (
+            shell["system_interface_host"].default,
+            shell["system_interface_port"].default,
+        ),
+        (chat["chat_host"].default, chat["chat_port"].default),
+    )
 
 
 def test_an_address_accepts_connections_only_while_something_listens_on_it() -> None:

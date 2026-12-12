@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from oom_priority import bands
+from oom_priority import bands, first_page_hold
 from oom_priority.supervisord_testing import supervisord_commands
 
 _SCRIPT = Path(__file__).parent / "oom_tag_service.py"
@@ -116,6 +116,18 @@ def test_every_service_key_in_supervisord_conf_has_a_band() -> None:
         f"supervisord.conf passes service keys with no band: {unbanded}. "
         "Add each to SERVICE_BANDS, or to _NON_SERVICE_PROGRAM_BANDS under its program name "
         "(or pass 'user' if it really is user-created)."
+    )
+
+
+def test_every_first_page_service_key_is_one_a_supervisord_program_passes() -> None:
+    # A first-page program whose key the hold does not know is held back like any
+    # other: it waits for its own port until the mark runs out, and supervisord
+    # reports it as running all the while.
+    keys = {_service_key_of(command) for command in _supervised_commands().values()}
+    unused = sorted(first_page_hold.FIRST_PAGE_SERVICE_KEYS - keys)
+    assert not unused, (
+        f"no program in supervisord.conf passes these first-page service keys: {unused}. "
+        "Name in FIRST_PAGE_SERVICE_KEYS the keys the share gateway, the shell and the chat app pass."
     )
 
 
