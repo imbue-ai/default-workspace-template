@@ -19,9 +19,8 @@ becomes the real app.
 
 ## Before the contract arrives
 
-You are launched before the app exists. Your task says the scaffolded app and
-the contract come as your next message. Use the wait to get ready, and change
-nothing:
+You are launched before the app exists, and your lead is writing its contract
+while you get ready. Change nothing yet:
 
 - Read `.agents/shared/references/apps/api-schema.md`: each route owes the
   app's API document a docstring and a route-table entry, and the scaffolded
@@ -29,14 +28,24 @@ nothing:
 - Read `.agents/shared/references/apps/code.md` ("Where files go"): state is
   kept under `DATA_DIR`, never at a hardcoded path.
 - Read `.agents/shared/references/apps/verify/private-instance.md`: your one
-  check runs on the instance it boots.
+  check is its `check` command.
+- Declare one progress step for the whole build, named for what the app does.
+  It is the only one: a step each for building, checking and reporting costs
+  the user a wait for every one.
 
-Then end your turn. When the message arrives:
+Then, in one message, start that step and run the `take-contract` command
+your task gives, from your checkout's root. It waits until your lead has
+scaffolded the app, takes that commit into your checkout, fills the app's
+venv, and prints the contract with the scaffolded `runner.py`, where your
+routes go. Do not end your turn to wait for the contract: a turn that ends
+costs the user several seconds before the next can start.
 
-1. Take the commit it names into your checkout: `git merge --ff-only <commit>`.
-2. Fill the app's venv: `uv sync --locked` in `system/apps/<package>/`. The
-   app is a standalone project, and a dependency is added there with `uv add`.
-3. Read `system/apps/<package>/src/<package>/runner.py`, where your routes go.
+- When it says the app is not scaffolded yet, run it again.
+- When it says the contract has already reached you, your lead sent it as a
+  message while you were reading: do what that message says first.
+
+A dependency is added in `system/apps/<package>/` with `uv add`: the app is a
+standalone project.
 
 ## What is yours and what is not
 
@@ -125,13 +134,11 @@ the real app is live.
 
 ## Check once
 
-Check your work once. Write the check as one script and run it from your
-checkout's root. It boots a private instance of the app from your checkout,
-as `.agents/shared/references/apps/verify/private-instance.md` gives, calls
-each route the contract names with its status shown, refusals included, takes
-the instance down, and runs the app's existing tests
-(`uv run --no-sync pytest -q > <a file>` in `system/apps/<package>/`, then
-read the file's last lines).
+Check your work once, in one call from your checkout's root: a `check` as
+`.agents/shared/references/apps/verify/private-instance.md` gives, with a
+`--call` for each route the contract names, refusals included, followed by
+the app's existing tests (`uv run --no-sync pytest -q > <a file>` in
+`system/apps/<package>/`, then the file's last line).
 
 Read what each call answered against the contract: the status, and the name
 of every field. The instance's data is a copy of the live app's, which holds
@@ -157,3 +164,6 @@ Committed on branch `<branch-name>`. Ready to join.
 
 Report `stuck` only for what you cannot resolve: a source that refuses you, a
 contract that contradicts itself.
+
+Close your progress step once the report is delivered, not before: your lead
+is waiting on the report.

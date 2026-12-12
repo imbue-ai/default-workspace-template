@@ -37,9 +37,9 @@ frame, or open it, while some of it works and some does not.
 
 Check the routes you wrote before the user sees them. The running app still
 has only the sketch's, so before you check, read
-`.agents/shared/references/apps/verify/private-instance.md` and boot the
-instance it gives from this checkout. Call each route the page calls, the
-ones that change data included, and take the instance down.
+`.agents/shared/references/apps/verify/private-instance.md` and run its
+`check` from this checkout, with a `--call` for each route the page calls, the
+ones that change data included.
 
 Commit, then swap the real app in with the same command a worker's build
 uses:
