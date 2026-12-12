@@ -4,9 +4,10 @@ import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIUsage
@@ -15,8 +16,9 @@ from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 _HOME_ENV_VAR: Final = "HOME"
 _PWD_ENV_VAR: Final = "PWD"
 _AGY_DISABLE_AUTO_UPDATE_ENV_VAR: Final = "AGY_CLI_DISABLE_AUTO_UPDATE"
-# The variables agy 1.5.8 reads for another sign-in, gateway or Cloud project, so the account folder's sign-in is the only one it can use
-_CREDENTIAL_ENVIRONMENT_VARIABLES: Final = frozenset(
+# The variables agy 1.5.8 reads for another sign-in, gateway or Cloud project; agy runs on the account's
+# own credential only without them, as a Cloud project and location outrank even an exported Gemini API key
+AGY_CREDENTIAL_ENVIRONMENT_VARIABLES: Final = frozenset(
     {
         "AGY_ACP_ENABLE_GATEWAY_AUTH",
         "AGY_ADC_AUTH",
@@ -38,11 +40,16 @@ _CREDENTIAL_ENVIRONMENT_VARIABLES: Final = frozenset(
         "GOOGLE_VERTEX_BASE_URL",
     }
 )
-_STRIPPED_ENVIRONMENT_VARIABLES: Final = _CREDENTIAL_ENVIRONMENT_VARIABLES | {
+_STRIPPED_ENVIRONMENT_VARIABLES: Final = AGY_CREDENTIAL_ENVIRONMENT_VARIABLES | {
     "MNGR_AGENT_STATE_DIR"
 }
 # agy's Default mode, with every command and file edit asking for an approval no one can give
 _COMPLETION_SETTINGS: Final = '{"agentMode":"","toolPermission":"strict"}'
+# The setting that has agy call the Gemini API with the key in GEMINI_API_KEY; agy ignores the key without it
+AGY_GEMINI_KEY_SETTINGS: Final[Mapping[str, str]] = MappingProxyType(
+    {"modelProvider": "gemini"}
+)
+GEMINI_API_KEY_ENV_VAR: Final = "GEMINI_API_KEY"
 _PRINT_TIMEOUT_EXIT_CODE: Final = 3
 _PRINT_TIMEOUT_FINISHED_REASON: Final = "print_timeout"
 _SUCCESS_STATUS: Final = "SUCCESS"
@@ -56,6 +63,10 @@ _LINE_DETAIL_CHARS: Final = 200
 AGY_OAUTH_TOKEN_RELATIVE_PATH: Final = Path(
     ".gemini", "antigravity-cli", "antigravity-oauth-token"
 )
+# The Gemini API key of an account signed in with one, in its account folder. agy reads no key file:
+# whatever runs agy on the account exports the key and passes AGY_GEMINI_KEY_SETTINGS. A Google
+# sign-in in the same folder outranks the key.
+AGY_GEMINI_API_KEY_FILENAME: Final = "gemini_api_key"
 
 
 class AgyRunOutcome(BaseModel):
@@ -98,6 +109,17 @@ class _AgyEnvelope(BaseModel):
 def agy_print_timeout_seconds(timeout_seconds: float) -> float:
     """agy's own turn limit: the call's timeout less a shutdown margin, and never under half of it."""
     return max(timeout_seconds - _SHUTDOWN_MARGIN_SECONDS, timeout_seconds / 2)
+
+
+def read_agy_gemini_api_key(account_dir: Path) -> SecretStr | None:
+    """The Gemini API key agy runs on as the account folder ``account_dir``; None when it holds none it can read, or holds a Google sign-in."""
+    if (account_dir / AGY_OAUTH_TOKEN_RELATIVE_PATH).exists():
+        return None
+    try:
+        key = (account_dir / AGY_GEMINI_API_KEY_FILENAME).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return SecretStr(key.strip()) if key.strip() else None
 
 
 def agy_completion_argv(
