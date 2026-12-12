@@ -1077,7 +1077,8 @@ def take_contract(
     if _run(runner, ["git", "merge", "--ff-only", "--quiet", commit], checkout) != 0:
         sys.stderr.write(
             f"app build: could not take commit {commit} into this checkout (see "
-            f"above). Take it yourself (`git merge {commit}`) before you build.\n"
+            f"above). Take it yourself (`git merge {commit}`, then `uv sync --locked` "
+            f"in `{runner_path.parents[2]}/`) before you build.\n"
         )
     elif runner.fill_app_venv(app_name, checkout) != 0:
         sys.stderr.write(
