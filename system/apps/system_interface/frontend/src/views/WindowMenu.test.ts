@@ -5,6 +5,8 @@ import { appRecord } from "../testing/records";
 import type { ActionRow, MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import {
   enableThemingPrompt,
+  isAppLinkOpen,
+  isAppLinkShareable,
   isAppShareable,
   phoneWindowMenuRows,
   taskbarEntryMenuRows,
@@ -46,6 +48,7 @@ describe("windowMenuRows", () => {
       onSized: vi.fn(),
       fullscreen,
       share: vi.fn(),
+      linkSharing: null,
       quit,
       popOut: null,
       close: vi.fn(),
@@ -67,6 +70,7 @@ describe("windowMenuRows", () => {
           onSized: vi.fn(),
           fullscreen,
           share: null,
+          linkSharing: null,
           quit: vi.fn(),
           popOut: null,
           close: vi.fn(),
@@ -83,6 +87,7 @@ describe("windowMenuRows", () => {
       onSized: vi.fn(),
       fullscreen,
       share,
+      linkSharing: null,
       quit: null,
       popOut: null,
       close: vi.fn(),
@@ -104,6 +109,7 @@ describe("windowMenuRows", () => {
           onSized: vi.fn(),
           fullscreen,
           share: vi.fn(),
+          linkSharing: null,
           quit: null,
           popOut: null,
           close: vi.fn(),
@@ -121,6 +127,7 @@ describe("windowMenuRows", () => {
           onSized: vi.fn(),
           fullscreen,
           share: null,
+          linkSharing: null,
           quit: null,
           popOut: null,
           close: vi.fn(),
@@ -138,6 +145,7 @@ describe("windowMenuRows", () => {
           onSized: vi.fn(),
           fullscreen: null,
           share: null,
+          linkSharing: null,
           quit: null,
           popOut: null,
           close: vi.fn(),
@@ -154,6 +162,7 @@ describe("windowMenuRows", () => {
       onSized: vi.fn(),
       fullscreen,
       share: null,
+      linkSharing: null,
       quit: null,
       popOut: null,
       close,
@@ -172,6 +181,7 @@ describe("windowMenuRows", () => {
           onSized: vi.fn(),
           fullscreen,
           share: vi.fn(),
+          linkSharing: null,
           quit: vi.fn(),
           popOut: null,
           close: vi.fn(),
@@ -317,6 +327,7 @@ describe("the pull-out row", () => {
       onSized: vi.fn(),
       fullscreen,
       share: vi.fn(),
+      linkSharing: null,
       quit: vi.fn(),
       popOut,
       close: vi.fn(),
@@ -331,6 +342,7 @@ describe("the pull-out row", () => {
       onSized: vi.fn(),
       fullscreen,
       share: null,
+      linkSharing: null,
       quit: null,
       popOut: null,
       close: vi.fn(),
@@ -348,6 +360,7 @@ describe("the fullscreen rows", () => {
       onSized: vi.fn(),
       fullscreen: { isFullscreen: false, toggleFullscreen, isImmersive: false, immersive: null },
       share: null,
+      linkSharing: null,
       quit: null,
       popOut: null,
       close: vi.fn(),
@@ -362,6 +375,7 @@ describe("the fullscreen rows", () => {
       onSized: vi.fn(),
       fullscreen: { isFullscreen: true, toggleFullscreen, isImmersive: false, immersive: null },
       share: null,
+      linkSharing: null,
       quit: null,
       popOut: null,
       close: vi.fn(),
@@ -377,6 +391,7 @@ describe("the fullscreen rows", () => {
       onSized: vi.fn(),
       fullscreen: { isFullscreen: false, toggleFullscreen: vi.fn(), isImmersive: false, immersive },
       share: null,
+      linkSharing: null,
       quit: null,
       popOut: null,
       close: vi.fn(),
@@ -391,6 +406,7 @@ describe("the fullscreen rows", () => {
       onSized: vi.fn(),
       fullscreen: { isFullscreen: false, toggleFullscreen: vi.fn(), isImmersive: true, immersive },
       share: null,
+      linkSharing: null,
       quit: null,
       popOut: null,
       close: vi.fn(),
@@ -407,6 +423,7 @@ describe("the window menu's Theming submenu", () => {
       onSized: vi.fn(),
       fullscreen: null,
       share: null,
+      linkSharing: null,
       quit: null,
       popOut: null,
       close: vi.fn(),
@@ -461,12 +478,105 @@ describe("the window menu's Theming submenu", () => {
 describe("phoneWindowMenuRows", () => {
   it("offers Refresh, then Share and Quit where the caller gives them", () => {
     const share = vi.fn();
-    const rows = phoneWindowMenuRows(appRecord("docs"), { refresh: vi.fn(), share, quit: vi.fn() });
+    const rows = phoneWindowMenuRows(appRecord("docs"), { refresh: vi.fn(), share, linkSharing: null, quit: vi.fn() });
     expect(keysOf(rows)).toEqual(["refresh", "share", "quit"]);
     rowOf(rows, "share").onSelect();
     expect(share).toHaveBeenCalledTimes(1);
-    expect(keysOf(phoneWindowMenuRows(appRecord("docs"), { refresh: vi.fn(), share: null, quit: null }))).toEqual([
-      "refresh",
+    expect(
+      keysOf(phoneWindowMenuRows(appRecord("docs"), { refresh: vi.fn(), share: null, linkSharing: null, quit: null })),
+    ).toEqual(["refresh"]);
+  });
+});
+
+describe("sharing by link", () => {
+  const linkSharing = (isOpen: boolean) => ({ isOpen, share: vi.fn(), stop: vi.fn() });
+
+  function menuRows(app: ReturnType<typeof appRecord>, actions: ReturnType<typeof linkSharing> | null): MenuRow[] {
+    return windowMenuRows(app, {
+      size,
+      onSized: vi.fn(),
+      fullscreen,
+      share: vi.fn(),
+      linkSharing: actions,
+      quit: vi.fn(),
+      popOut: null,
+      close: vi.fn(),
+      theme: null,
+    });
+  }
+
+  it("may open by link only an app that is neither internal, part of the workspace itself, nor critical", () => {
+    expect(isAppLinkShareable(appRecord("oracle"))).toBe(true);
+    expect(isAppLinkShareable(appRecord("gateway", { internal: true }))).toBe(false);
+    expect(isAppLinkShareable(appRecord("files", { system: true }))).toBe(false);
+    expect(isAppLinkShareable(appRecord("terminal", { critical: true }))).toBe(false);
+    expect(isAppLinkShareable(appRecord("chat", { system: true, critical: true }))).toBe(false);
+    expect(isAppLinkShareable(undefined)).toBe(false);
+  });
+
+  it("marks a window open by link only for an app that may be and is", () => {
+    expect(isAppLinkOpen(appRecord("oracle", { link_open: true }))).toBe(true);
+    expect(isAppLinkOpen(appRecord("oracle"))).toBe(false);
+    // An older or a hand-edited grant on an app that may never be link-shared is not worn: the gateway ignores it.
+    expect(isAppLinkOpen(appRecord("terminal", { critical: true, link_open: true }))).toBe(false);
+    expect(isAppLinkOpen(undefined)).toBe(false);
+  });
+
+  it("offers Share <App> by link... right after Share while the link is closed, and starts the review", () => {
+    const actions = linkSharing(false);
+    const rows = menuRows(appRecord("oracle"), actions);
+
+    expect(keysOf(rows)).toEqual(["size", "fullscreen", "|", "share", "share-by-link", "quit", "|", "close"]);
+    const row = rowOf(rows, "share-by-link");
+    expect(row.label).toBe("Share Oracle by link...");
+    expect(row.icon).toBe("globe");
+    row.onSelect();
+    expect(actions.share).toHaveBeenCalledTimes(1);
+    expect(actions.stop).not.toHaveBeenCalled();
+  });
+
+  it("reads Stop sharing <App> by link while the link is open, and closes it", () => {
+    const actions = linkSharing(true);
+    const rows = menuRows(appRecord("oracle", { link_open: true }), actions);
+
+    expect(keysOf(rows)).toEqual(["size", "fullscreen", "|", "share", "stop-link-sharing", "quit", "|", "close"]);
+    const row = rowOf(rows, "stop-link-sharing");
+    expect(row.label).toBe("Stop sharing Oracle by link");
+    row.onSelect();
+    expect(actions.stop).toHaveBeenCalledTimes(1);
+    expect(actions.share).not.toHaveBeenCalled();
+  });
+
+  it("offers no link row where the caller gives none (a visitor, or an app that may not be link-shared)", () => {
+    expect(keysOf(menuRows(appRecord("oracle"), null))).toEqual([
+      "size",
+      "fullscreen",
+      "|",
+      "share",
+      "quit",
+      "|",
+      "close",
     ]);
+  });
+
+  it("offers the same row in the phone's window menu, between Share and Quit", () => {
+    const closed = linkSharing(false);
+    const rows = phoneWindowMenuRows(appRecord("oracle"), {
+      refresh: vi.fn(),
+      share: vi.fn(),
+      linkSharing: closed,
+      quit: vi.fn(),
+    });
+    expect(keysOf(rows)).toEqual(["refresh", "share", "share-by-link", "quit"]);
+    const open = linkSharing(true);
+    const openRows = phoneWindowMenuRows(appRecord("oracle", { link_open: true }), {
+      refresh: vi.fn(),
+      share: null,
+      linkSharing: open,
+      quit: null,
+    });
+    expect(keysOf(openRows)).toEqual(["refresh", "stop-link-sharing"]);
+    rowOf(openRows, "stop-link-sharing").onSelect();
+    expect(open.stop).toHaveBeenCalledTimes(1);
   });
 });

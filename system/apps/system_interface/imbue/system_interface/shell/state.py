@@ -1262,6 +1262,10 @@ def build_shell_state(
     the agents either)."""
     app_theming = AppThemingStore(state_directory=state_directory)
     stop_ledger = read_shed_ledger_stops()
+    share_grants = ShareGrantsReader(
+        share_env_path=_under_repo_root(DEFAULT_SHARE_ENV_PATH, repo_root),
+        share_grants_path=_under_repo_root(DEFAULT_SHARE_GRANTS_PATH, repo_root),
+    )
     resolved_inventory = (
         inventory
         if inventory is not None
@@ -1269,15 +1273,12 @@ def build_shell_state(
             registry_path=registry_path,
             broadcaster=broadcaster,
             theming_off=app_theming.read,
+            link_open_apps=share_grants.link_open_app_names,
             on_registry_read=on_registry_read,
             share_domain_path=_under_repo_root(DEFAULT_SHARE_DOMAIN_PATH, repo_root),
         )
     )
     desktops = DesktopStore(state_directory=state_directory)
-    share_grants = ShareGrantsReader(
-        share_env_path=_under_repo_root(DEFAULT_SHARE_ENV_PATH, repo_root),
-        share_grants_path=_under_repo_root(DEFAULT_SHARE_GRANTS_PATH, repo_root),
-    )
     share_identities = ShareIdentitiesReader(
         share_identities_path=_under_repo_root(DEFAULT_SHARE_IDENTITIES_PATH, repo_root)
     )

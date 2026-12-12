@@ -520,6 +520,17 @@ export async function refreshWorkspaceColor(hex: string | null): Promise<void> {
   await postJson<unknown>(apiUrl("/api/workspace-color/refresh"), { hex });
 }
 
+/** Stop letting anyone with the app's link sign in and use it (the owner's "Stop sharing <App> by link"): the shell
+ *  takes the app's link-only grant off the people's grants and answers whether the link is still open; the
+ *  ``apps_updated`` push that follows carries it to every window. Throws with the shell's detail when refused. */
+export async function stopLinkSharing(appName: string): Promise<boolean> {
+  const answer = await postJson<{ readonly link_open?: unknown }>(
+    apiUrl(`/api/apps/${encodeURIComponent(appName)}/link-sharing/stop`),
+    {},
+  );
+  return answer.link_open === true;
+}
+
 /** Ask the shell to deliver a message this client's page received, from the Imbue Studio chrome or from an app's frame
  *  (``sender`` says which: ``embedder`` or the app), to the apps registered for its type (contracts.md section 5.6);
  *  answers what each app did with it, and throws with the shell's detail when an app did not take it. */

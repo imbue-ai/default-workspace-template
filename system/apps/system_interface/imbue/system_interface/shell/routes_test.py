@@ -12,6 +12,7 @@ from flask import Flask
 from flask.testing import FlaskClient
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import is_marked
+from share_grants.grants import load_grants
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import PLACEABLE_STATES
 from workspace_layout.primitives import ClientId
@@ -31,6 +32,7 @@ from imbue.app_sdk.identity import ANONYMOUS_OWNER
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import state_of
+from imbue.system_interface.profiles import DEFAULT_SHARE_ENV_PATH
 from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
 from imbue.system_interface.shell.app_theming import AppThemingStore
 from imbue.system_interface.shell.clients import client_id_of_browser
@@ -46,6 +48,8 @@ from imbue.system_interface.shell.liveness import probe_all_app_liveness
 from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import GLYPH_COUNT
 from imbue.system_interface.shell.route_helpers import resolve_client
+from imbue.system_interface.shell.share_grants import DEFAULT_SHARE_GRANTS_PATH
+from imbue.system_interface.shell.share_grants import ShareGrantsReader
 from imbue.system_interface.shell.state import ShellState
 from imbue.system_interface.shell.testing import FakeLivenessProber
 from imbue.system_interface.shell.testing import TEST_NOW
@@ -3939,3 +3943,131 @@ def test_the_resource_gauge_settings_round_trip_and_are_the_owners_alone(client:
     refused = client.post("/api/resource-gauge/settings", json={"visibility": "when_warning"}, headers=visitor)
     assert refused.status_code == 403
     assert client.get("/api/resource-gauge", headers=visitor).get_json()["settings"] == chosen
+
+
+# "Stop sharing <App> by link": the owner-only route that takes an app's link-only wildcard off the people's grants
+
+_GRANTS_WITH_THE_ORACLE_OPEN_BY_LINK = """\
+[workspace]
+users = ["user-erin-0001"]
+emails = []
+email_domains = []
+
+[services.oracle]
+users = ["user-carol-0002"]
+emails = []
+email_domains = ["*"]
+
+[services.gtd]
+users = []
+emails = []
+email_domains = ["*"]
+"""
+
+
+def _link_sharing_shell(tmp_path: Path, broadcaster: WebSocketBroadcaster, is_preview: bool = False) -> Flask:
+    """A shell over a shared workspace whose grants open the Oracle and GTD by link, its inventory reading the
+    grants where ``shell_application``'s own reader reads them (under ``tmp_path/repo``)."""
+    repo_root = tmp_path / "repo"
+    (repo_root / DEFAULT_SHARE_ENV_PATH).parent.mkdir(parents=True, exist_ok=True)
+    (repo_root / DEFAULT_SHARE_ENV_PATH).write_text("")
+    (repo_root / DEFAULT_SHARE_GRANTS_PATH).write_text(_GRANTS_WITH_THE_ORACLE_OPEN_BY_LINK)
+    reader = ShareGrantsReader(
+        share_env_path=repo_root / DEFAULT_SHARE_ENV_PATH, share_grants_path=repo_root / DEFAULT_SHARE_GRANTS_PATH
+    )
+    registry_path = write_two_app_registry(
+        tmp_path,
+        registry_row_toml("oracle", "http://127.0.0.1:8103", program="oracle"),
+        registry_row_toml("gtd", "http://127.0.0.1:8094", program="gtd"),
+    )
+    inventory = build_inventory(registry_path, broadcaster, link_open_apps=reader.link_open_app_names)
+    return shell_application(tmp_path, inventory, broadcaster, is_preview=is_preview)
+
+
+def _link_open_by_app(client: FlaskClient) -> dict[str, bool]:
+    return {app["name"]: app["link_open"] for app in client.get("/api/inventory").get_json()["apps"]}
+
+
+def test_the_owner_stops_sharing_an_app_by_link_and_every_other_grant_stays(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, loguru_records: list[str]
+) -> None:
+    application = _link_sharing_shell(tmp_path, broadcaster)
+    client = application.test_client()
+    client_queue = _register_client(application, "c1")
+    assert _link_open_by_app(client) == {"terminal": False, "files": False, "oracle": True, "gtd": True}
+    owner = identity_headers(RequestIdentity(owner=True, user_id="user-erin-0001", email="erin@example.com"))
+
+    answer = client.post("/api/apps/oracle/link-sharing/stop", headers=owner)
+
+    assert answer.status_code == 200 and answer.get_json() == {"name": "oracle", "link_open": False}
+    grants = load_grants(tmp_path / "repo" / DEFAULT_SHARE_GRANTS_PATH)
+    assert grants.link_open_app_names() == frozenset({"gtd"})
+    assert grants.services["oracle"].users == {"user-carol-0002"}
+    assert grants.workspace.users == {"user-erin-0001"}
+    assert _link_open_by_app(client)["oracle"] is False
+    # The windows hear it at once, not on the next sweep.
+    assert [
+        [app["link_open"] for app in message["apps"] if app["name"] == "oracle"]
+        for message in drain_messages(client_queue)
+        if message["type"] == "apps_updated"
+    ] == [[False]]
+    assert any(
+        "Link sharing for oracle stopped by the owner (erin@example.com)" in record for record in loguru_records
+    )
+
+
+def test_stopping_a_link_that_is_not_open_changes_nothing_and_answers_the_same(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    client = _link_sharing_shell(tmp_path, broadcaster).test_client()
+    grants_path = tmp_path / "repo" / DEFAULT_SHARE_GRANTS_PATH
+    assert client.post("/api/apps/oracle/link-sharing/stop").status_code == 200
+    after_first = grants_path.read_text()
+
+    for app_name in ("oracle", "files"):
+        again = client.post(f"/api/apps/{app_name}/link-sharing/stop")
+        assert again.status_code == 200 and again.get_json() == {"name": app_name, "link_open": False}
+    assert grants_path.read_text() == after_first
+
+
+def test_only_the_owner_may_stop_sharing_an_app_by_link(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> None:
+    client = _link_sharing_shell(tmp_path, broadcaster).test_client()
+    grants_path = tmp_path / "repo" / DEFAULT_SHARE_GRANTS_PATH
+    visiting_agent = RequestIdentity(owner=False, agent_id="grant-7", agent_name="Helper", granter="erin")
+
+    for visitor in (_BOB_IDENTITY, visiting_agent):
+        refused = client.post("/api/apps/oracle/link-sharing/stop", headers=identity_headers(visitor))
+        assert refused.status_code == 403
+        assert "only the workspace's owner" in refused.get_json()["detail"]
+    assert grants_path.read_text() == _GRANTS_WITH_THE_ORACLE_OPEN_BY_LINK
+    assert _link_open_by_app(client)["oracle"] is True
+
+
+def test_stopping_link_sharing_leaves_a_malformed_grants_file_as_it_is(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    client = _link_sharing_shell(tmp_path, broadcaster).test_client()
+    grants_path = tmp_path / "repo" / DEFAULT_SHARE_GRANTS_PATH
+    grants_path.write_text("[services.oracle\n")
+
+    refused = client.post("/api/apps/oracle/link-sharing/stop")
+
+    assert refused.status_code == 409
+    assert "left as it was" in refused.get_json()["detail"]
+    assert grants_path.read_text() == "[services.oracle\n"
+    # The broken file admits nobody at the gateway, and reads as every link closed here.
+    assert _link_open_by_app(client)["oracle"] is False
+
+
+def test_stopping_link_sharing_is_refused_for_an_unknown_app_and_in_a_preview(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    client = _link_sharing_shell(tmp_path, broadcaster).test_client()
+    assert client.post("/api/apps/nope/link-sharing/stop").status_code == 404
+
+    preview = _link_sharing_shell(tmp_path / "preview", broadcaster, is_preview=True).test_client()
+    refused = preview.post("/api/apps/oracle/link-sharing/stop")
+    assert refused.status_code == 403
+    assert (tmp_path / "preview" / "repo" / DEFAULT_SHARE_GRANTS_PATH).read_text() == (
+        _GRANTS_WITH_THE_ORACLE_OPEN_BY_LINK
+    )

@@ -25,6 +25,13 @@ class AppRunningState(FrozenModel):
     is_running: bool = Field(description="Whether the app's program is running")
 
 
+class LinkSharingState(FrozenModel):
+    """What stopping an app's link sharing answers: the app, and whether anyone with its link may still use it."""
+
+    name: str = Field(description="The app")
+    link_open: bool = Field(description="Whether the app is still open to anyone with its link")
+
+
 class DesktopDeletedResponse(FrozenModel):
     """What deleting a desktop answers."""
 

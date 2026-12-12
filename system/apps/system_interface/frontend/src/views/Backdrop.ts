@@ -34,7 +34,7 @@ import { ShortcutIcon } from "./ShortcutIcon";
 import { SnapPreview } from "./SnapPreview";
 import { Window } from "./Window";
 import type { WindowControl } from "./TitleBar";
-import { isAppSharedFromTitleBar } from "./WindowMenu";
+import { isAppLinkOpen, isAppSharedFromTitleBar } from "./WindowMenu";
 
 export interface BackdropAttrs {
   readonly store: DesktopStore;
@@ -55,6 +55,9 @@ export interface BackdropAttrs {
   /** Whether a window's title bar may offer Share: under an Imbue Studio chrome that has said what it can do, and
    *  to the workspace's owner alone, since the chrome opens its share settings for nobody else. */
   readonly isAppShareOffered: boolean;
+  /** Whether a window's title bar may wear the "Open by link" marker: to the workspace's owner alone, who opened the
+   *  link and is the one to close it. */
+  readonly isLinkMarkerOffered: boolean;
   readonly onSelectShortcut: (key: string | null) => void;
   readonly onRunShortcut: (shortcut: DesktopShortcut) => void;
   readonly onShortcutContextMenu: (shortcut: DesktopShortcut, point: PixelPoint, target: Element) => void;
@@ -230,6 +233,7 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           isMenuOpen: attrs.openMenuWindowId === window.id,
                           hasAppChat: isAppChatOffered && app !== undefined && !app.internal,
                           hasShare: attrs.isAppShareOffered && isAppSharedFromTitleBar(app),
+                          isLinkOpen: attrs.isLinkMarkerOffered && isAppLinkOpen(app),
                           sizeMenuTrigger: attrs.sizeMenuTrigger(window.id),
                           isShielded: attrs.isOverlayOpen || (state.modes.isTouch && window.id !== focusedWindowId),
                           isStopped: isAppShownStopped(state, app),

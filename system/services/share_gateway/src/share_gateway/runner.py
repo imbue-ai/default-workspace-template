@@ -73,6 +73,7 @@ from share_gateway.frpc_config import render_frpc_toml
 from share_gateway.handoff import JwksCache
 from share_gateway.handoff import SingleUseJtiRegistry
 from share_gateway.identity import AgentIdentity
+from share_gateway.link_events import events_dir_from_environ as link_events_dir_from_environ
 from share_gateway.local_address import primary_address
 from share_gateway.log import log as _log
 from share_gateway.materials import ShareMaterials
@@ -353,6 +354,7 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
         get_connect_info=stack.connect_info,
         admit_agent=build_agent_admitter(agent_access, lambda: read_registered_apps(APPS_TOML_PATH)),
         request_counter=request_counter,
+        link_events_dir=link_events_dir_from_environ(os.environ),
     )
     stack.request_count_flusher = RequestCountFlusher(request_counter)
     stack.request_count_flusher.start()

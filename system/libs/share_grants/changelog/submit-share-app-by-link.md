@@ -1,0 +1,1 @@
+Grants gain a per-app link-only wildcard (`email_domains = ["*"]`) that counts only for apps that are not `internal`, `system` or `critical` and is inert at workspace level. `set_link_only_in_file` sets or clears it under the grants lock, a whole-document save keeps the stored wildcard so it cannot undo a Stop, and the temporary file is created owner-only.

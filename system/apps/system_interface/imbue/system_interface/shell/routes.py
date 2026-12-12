@@ -13,6 +13,8 @@ from flask import request
 from flask.typing import ResponseReturnValue
 from loguru import logger
 from onboarding_activity.markers import Marker
+from share_grants.grants import GrantsError
+from share_grants.grants import set_link_only_in_file
 from workspace_layout.answers import ClientsListing
 from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.feed import BubblePost
@@ -41,6 +43,7 @@ from imbue.system_interface.presence import utc_now
 from imbue.system_interface.request_helpers import answer_disk_full
 from imbue.system_interface.shell.api_models import AppRunningState
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
+from imbue.system_interface.shell.api_models import LinkSharingState
 from imbue.system_interface.shell.api_models import PendingUpdateResponse
 from imbue.system_interface.shell.api_models import UpdateRollbackStarted
 from imbue.system_interface.shell.clients import client_view
@@ -295,6 +298,37 @@ def quit_app(name: str) -> ResponseReturnValue:
     return model_response(
         AppRunningState(name=name, is_running=refreshed.is_running if refreshed is not None else False)
     )
+
+
+def stop_link_sharing(name: str) -> ResponseReturnValue:
+    """Stop letting anyone with the app's link sign in and use it ("Stop sharing <App> by link"): the link-only
+    wildcard comes off the app's own table in the people's grants, which the share gateway re-reads on every request,
+    so the next visitor by link is turned away. The workspace's owner alone may, whatever the page offered; it is
+    refused in a preview, whose grants are the live workspace's. Stopping a link that is not open changes nothing."""
+    refusal = _refuse_if_preview()
+    if refusal is not None:
+        return refusal
+    identity = request_identity()
+    if not is_owner_participant(identity):
+        return detail_response("only the workspace's owner can stop sharing an app by link", HTTP_FORBIDDEN)
+    shell = _shell()
+    _entry_or_raise(name)
+    grants_path = shell.share_grants.share_grants_path
+    try:
+        is_changed = set_link_only_in_file(grants_path, name, enabled=False)
+    except GrantsError as e:
+        logger.warning("Could not stop link sharing for {}: the grants at {} are unreadable: {}", name, grants_path, e)
+        return detail_response(
+            f"The sharing settings could not be read, so link sharing for {name} was left as it was: {e}",
+            HTTP_CONFLICT,
+        )
+    if is_changed:
+        logger.info(
+            "Link sharing for {} stopped by the owner ({})", name, identity.email or identity.user_id or "owner"
+        )
+    shell.inventory.broadcast_if_changed()
+    is_link_open = any(view.link_open for view in shell.inventory.views() if str(view.name) == name)
+    return model_response(LinkSharingState(name=name, link_open=is_link_open))
 
 
 def start_app(name: str) -> ResponseReturnValue:
@@ -556,6 +590,12 @@ def register_shell_routes(application: Flask) -> None:
         view_func=quit_app,
         methods=["POST"],
         endpoint="quit_app",
+    )
+    application.add_url_rule(
+        "/api/apps/<name>/link-sharing/stop",
+        view_func=stop_link_sharing,
+        methods=["POST"],
+        endpoint="stop_link_sharing",
     )
     application.add_url_rule(CLIENTS_ROUTE, view_func=list_clients, methods=["GET"], endpoint="list_clients")
     application.add_url_rule(

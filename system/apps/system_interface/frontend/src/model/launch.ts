@@ -52,6 +52,12 @@ export function appChatLaunchOf(apps: readonly AppRecord[]): AppLaunch | null {
   return orderAppLaunches(launchesWhere(apps, (launchPath) => launchPath.app_params !== null))[0] ?? null;
 }
 
+/** The free-text launch path that starts a new chat with the text, the first in launcher order whose presets ask
+ *  its app for a new chat (``target = "new_chat"``, the chat app's intake); null when no app declares one. */
+export function newChatLaunchOf(apps: readonly AppRecord[]): AppLaunch | null {
+  return freeTextRowsOf(apps).find((launch) => launch.launchPath.presets.target === "new_chat") ?? null;
+}
+
 /** The params an app-chat launch runs with: the app's name and display name in the params the path declares. */
 export function appChatParams(launchPath: LaunchPath, about: AppRecord): Record<string, string> {
   if (launchPath.app_params === null) return {};

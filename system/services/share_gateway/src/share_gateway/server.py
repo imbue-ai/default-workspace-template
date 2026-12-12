@@ -30,6 +30,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import urlencode
+from urllib.parse import urlsplit
 
 from flask import Flask
 from flask import Response
@@ -44,6 +45,7 @@ from share_gateway.caddyfile import RegisteredApp
 from share_gateway.caddyfile import build_grantable_service_names
 from share_gateway.caddyfile import build_internal_app_names
 from share_gateway.caddyfile import build_label_to_name
+from share_gateway.caddyfile import build_link_shareable_service_names
 from share_gateway.handoff import HandoffVerificationError
 from share_gateway.handoff import JwksCache
 from share_gateway.handoff import SingleUseJtiRegistry
@@ -55,6 +57,8 @@ from share_gateway.identity import RequesterIdentity
 from share_gateway.identity import bearer_token_from_headers
 from share_gateway.identity import render_agent_identity_header
 from share_gateway.identity import render_identity_header
+from share_gateway.link_events import LINK_ADMITTED
+from share_gateway.link_events import write_link_event
 from share_gateway.log import log
 from share_gateway.materials import ShareMaterials
 from share_gateway.origin_policy import is_request_origin_allowed
@@ -144,11 +148,24 @@ def _html_page(page: str, status: int) -> Response:
 
 
 class PendingLogin:
-    """One in-flight broker login: when its nonce was minted, and whether it is already the retry of a failed callback."""
+    """One in-flight broker login, bound server-side to where it was going.
 
-    def __init__(self, created_at: float, is_retry: bool) -> None:
+    ``is_target_known`` says whether the login began on one of this
+    workspace's own origins; then ``service_name`` is the service that origin
+    serves (None only for the gateway's auth label, which serves no app) and
+    ``next_url`` the validated address to land on. An unknown target has an
+    empty ``next_url`` and lands on the shell. The callback authorizes against
+    these, never against anything in its own query.
+    """
+
+    def __init__(
+        self, created_at: float, is_retry: bool, is_target_known: bool, service_name: str | None, next_url: str
+    ) -> None:
         self.created_at = created_at
         self.is_retry = is_retry
+        self.is_target_known = is_target_known
+        self.service_name = service_name
+        self.next_url = next_url
 
 
 class PendingLoginRegistry:
@@ -158,7 +175,12 @@ class PendingLoginRegistry:
         self._pending_login_by_nonce: dict[str, PendingLogin] = {}
         self._lock = threading.Lock()
 
-    def mint(self, is_retry: bool) -> str:
+    def mint(self, is_retry: bool, is_target_known: bool, service_name: str | None, next_url: str) -> str:
+        """Mint a fresh nonce bound to the login's resolved service and validated return address.
+
+        Pending logins live in memory only, so a gateway restart drops every
+        one of them and their callbacks take the unknown-nonce retry.
+        """
         # A retry nonce marks the one self-heal round trip a failed callback
         # gets: when the callback that consumes it fails too, the visitor sees
         # the expired-link page instead of being bounced to the broker again.
@@ -170,7 +192,13 @@ class PendingLoginRegistry:
                 for pending_nonce, pending_login in self._pending_login_by_nonce.items()
                 if now - pending_login.created_at < _PENDING_LOGIN_TTL_SECONDS
             }
-            self._pending_login_by_nonce[nonce] = PendingLogin(created_at=now, is_retry=is_retry)
+            self._pending_login_by_nonce[nonce] = PendingLogin(
+                created_at=now,
+                is_retry=is_retry,
+                is_target_known=is_target_known,
+                service_name=service_name,
+                next_url=next_url,
+            )
         return nonce
 
     def consume(self, nonce: str) -> PendingLogin | None:
@@ -180,6 +208,39 @@ class PendingLoginRegistry:
         if pending_login is None or time.monotonic() - pending_login.created_at >= _PENDING_LOGIN_TTL_SECONDS:
             return None
         return pending_login
+
+
+class _OncePerVersionWarning:
+    """Logs a warning about one version (mtime) of a file once, not on every read until its writer rewrites it.
+
+    The same pattern as the shell's reader of this grants file
+    (``system_interface/shell/share_grants.py``); copied rather than imported,
+    since the gateway does not depend on the shell.
+    """
+
+    def __init__(self) -> None:
+        self._warned_version: int | None = None
+        self._lock = threading.Lock()
+
+    def warn(self, version: int | None, message: str) -> None:
+        with self._lock:
+            if version is not None and self._warned_version == version:
+                return
+            self._warned_version = version
+        log(message)
+
+    def forget(self) -> None:
+        """A good read: the next bad version is warned about again."""
+        with self._lock:
+            self._warned_version = None
+
+
+def _file_version(path: Path) -> int | None:
+    """A file's version (its mtime), or None when it cannot be stat-ed (then every read warns)."""
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 def _is_html_navigation(method: str, accept_header: str, is_websocket_upgrade: bool) -> bool:
@@ -234,6 +295,9 @@ def build_gateway_app(
     # Counts every request the verify handler answers (request_counts.py); None counts nothing (tests of the
     # routes alone).
     request_counter: RequestCounter | None = None,
+    # Where a link admission is recorded as a ``link_admitted`` event (link_events.py), the timed record the
+    # ``link-sharing monitor`` reads; None records nothing (tests of the routes alone).
+    link_events_dir: Path | None = None,
 ) -> Flask:
     app = Flask(__name__)
     workspace_domain = materials.workspace_domain
@@ -241,6 +305,43 @@ def build_gateway_app(
     chrome_origin = materials.chrome_origin
 
     auth_host = f"{auth_label}.{workspace_domain}"
+    workspace_wildcard_warning = _OncePerVersionWarning()
+    recorded_link_admissions: set[tuple[str, str]] = set()
+    recorded_link_admissions_lock = threading.Lock()
+
+    def _load_grants() -> Grants:
+        """Read the grants file fresh (raising GrantsError when it fails closed), warning once per version of a
+        file that puts the link-only wildcard at workspace level, where it is kept but never honored."""
+        grants = load_grants(grants_path)
+        if grants.ignored_workspace_wildcard:
+            workspace_wildcard_warning.warn(
+                _file_version(grants_path),
+                f'Ignored the link-only "*" under [workspace] in {grants_path}: link-only access is per app only, '
+                "so it opens nothing until it moves to an app's own [services.<name>] table",
+            )
+        else:
+            workspace_wildcard_warning.forget()
+        return grants
+
+    def _grantable_and_link_shareable(apps: Sequence[RegisteredApp]) -> tuple[frozenset[str], frozenset[str]]:
+        return build_grantable_service_names(apps), build_link_shareable_service_names(apps)
+
+    def _record_link_admission(service_name: str | None, user_id: str, email: str) -> None:
+        """Record the first wildcard-only admission for this app and person in this gateway run."""
+        if service_name is None:
+            return
+        admission_key = (service_name, user_id)
+        with recorded_link_admissions_lock:
+            if admission_key in recorded_link_admissions:
+                return
+            recorded_link_admissions.add(admission_key)
+        log(f"Admitted {user_id} <{email}> to {service_name} by its link-only setting")
+        if link_events_dir is not None:
+            write_link_event(
+                link_events_dir,
+                LINK_ADMITTED,
+                {"app": service_name, "user_id": user_id, "email": email},
+            )
 
     def _forbidden() -> Response:
         return _html_page(_FORBIDDEN_PAGE, status=403)
@@ -474,15 +575,28 @@ def build_gateway_app(
                 _log_denied("session is not the owner's, and the machine origin admits the owner alone", host)
                 return _counted(_forbidden(), requester_kind, requester_id, DENIED_NO_GRANT)
             try:
-                grants = load_grants(grants_path)
+                grants = _load_grants()
             except GrantsError as exc:
                 _log_denied(f"grants file is missing or malformed (failing closed): {exc}", host)
                 return _counted(_misconfigured(), requester_kind, requester_id, DENIED_GRANTS_MISCONFIGURED)
+            grantable_service_names, link_shareable_service_names = _grantable_and_link_shareable(registered_apps)
             if not grants.allows(
-                identity.user_id, identity.email, service_name, build_grantable_service_names(registered_apps)
+                identity.user_id,
+                identity.email,
+                service_name,
+                grantable_service_names,
+                link_shareable_service_names,
             ):
                 _log_denied("session identity has no grant admitting it to this service", host)
                 return _counted(_forbidden(), requester_kind, requester_id, DENIED_NO_GRANT)
+            if not grants.allows(
+                identity.user_id,
+                identity.email,
+                service_name,
+                grantable_service_names,
+                frozenset(),
+            ):
+                _record_link_admission(service_name, identity.user_id, identity.email)
             _upgrade_invite(grants, identity)
 
         # Expose the caller's identity so caddy can copy it to the backend. It is
@@ -505,15 +619,22 @@ def build_gateway_app(
     def callback() -> Response:
         token = request.args.get("token", "")
         state = request.args.get("state", "")
-        next_url = request.args.get("next", "")
         pending_login = pending_logins.consume(state) if state else None
-        is_retry = pending_login is not None and pending_login.is_retry
         if pending_login is None:
+            # Nothing was bound server-side for this nonce (expired, replayed,
+            # or minted before a gateway restart), so the broker-echoed ``next``
+            # is the only hint left. It authorizes nothing here: the recovery
+            # validates it and binds it to a fresh nonce, exactly as a visit to
+            # that origin would, and the login that follows is checked against
+            # that binding.
             return _recover_from_failed_handoff(
-                "callback nonce is unknown, already used, or expired", next_url, is_retry
+                "callback nonce is unknown, already used, or expired", request.args.get("next", ""), None
             )
+        # From here on the login's target is the one bound when its nonce was
+        # minted; the callback's own ``next`` is never read.
+        next_url = pending_login.next_url
         if not token:
-            return _recover_from_failed_handoff("callback carries no handoff token", next_url, is_retry)
+            return _recover_from_failed_handoff("callback carries no handoff token", next_url, pending_login)
         try:
             handoff = verify_handoff_token(
                 token=token,
@@ -523,22 +644,43 @@ def build_gateway_app(
                 jti_registry=jti_registry,
             )
         except HandoffVerificationError as exc:
-            return _recover_from_failed_handoff(f"handoff token failed verification: {exc}", next_url, is_retry)
+            return _recover_from_failed_handoff(f"handoff token failed verification: {exc}", next_url, pending_login)
         try:
-            grants = load_grants(grants_path)
+            grants = _load_grants()
         except GrantsError as exc:
             _log_denied(f"grants file is missing or malformed (failing closed): {exc}", auth_host)
             return _misconfigured()
         # The owner always has access regardless of the grants file (the broker
         # vouched for ownership by user id, so an owner never needs an explicit
         # grant to reach their own workspace). Non-owners still need a grant.
-        if not handoff.is_owner and not grants.allows_any(
-            handoff.user_id, handoff.email, build_grantable_service_names(get_registered_apps())
-        ):
-            _log_denied(
-                f"signed-in account {handoff.user_id} has no grant admitting it anywhere on this workspace", auth_host
+        if not handoff.is_owner:
+            grantable_service_names, link_shareable_service_names = _grantable_and_link_shareable(
+                get_registered_apps()
             )
-            return _forbidden()
+            if pending_login.is_target_known:
+                is_allowed = grants.allows(
+                    handoff.user_id,
+                    handoff.email,
+                    pending_login.service_name,
+                    grantable_service_names,
+                    link_shareable_service_names,
+                )
+            else:
+                # No app to authorize against: only an explicit grant somewhere
+                # counts (never a link-only wildcard), and the visitor lands on
+                # the shell, where their grant decides what they see.
+                is_allowed = grants.allows_any(handoff.user_id, handoff.email, grantable_service_names)
+            if not is_allowed:
+                _log_denied(
+                    f"signed-in account {handoff.user_id} has no grant admitting it to "
+                    f"{_describe_target(pending_login)}",
+                    auth_host,
+                )
+                return _forbidden()
+            if pending_login.is_target_known and not grants.allows(
+                handoff.user_id, handoff.email, pending_login.service_name, grantable_service_names, frozenset()
+            ):
+                _record_link_admission(pending_login.service_name, handoff.user_id, handoff.email)
         _upgrade_invite(grants, handoff)
 
         response = Response(status=302, headers={"Location": _post_login_redirect_target(next_url)})
@@ -547,20 +689,22 @@ def build_gateway_app(
         )
         return response
 
-    def _recover_from_failed_handoff(reason: str, next_url: str, is_retry: bool) -> Response:
+    def _recover_from_failed_handoff(reason: str, next_url: str, pending_login: PendingLogin | None) -> Response:
         # A callback that cannot be verified is usually benign -- a reopened
-        # link, a back button, a redirect that outlived the 60-second token --
-        # so rather than a dead end: a visitor who already holds a session is
-        # simply sent on, and anyone else gets exactly one more trip through
-        # the broker (on a retry nonce). A retry that fails again is the end.
+        # link, a back button, a redirect that outlived the 60-second token, a
+        # new account's sign-up that outlived the 600-second nonce -- so rather
+        # than a dead end: a visitor who already holds a session is simply sent
+        # on, and anyone else gets exactly one more trip through the broker (on
+        # a retry nonce). A retry that fails again is the end. ``next_url`` is
+        # the pending login's bound address when there is one, else the
+        # broker-echoed hint; either way it is validated before it is used.
+        is_retry = pending_login is not None and pending_login.is_retry
         _log_denied(reason, auth_host)
         if verify_session_from_cookies(signing_secret, request.cookies, workspace_domain) is not None:
             return Response(status=302, headers={"Location": _post_login_redirect_target(next_url)})
         if is_retry:
             return _expired_login()
-        return _redirect_to_broker(
-            next_url if _is_workspace_url(next_url) else "", is_confirmed=True, is_retry=True, expected_user_id=None
-        )
+        return _redirect_to_broker(next_url, is_confirmed=True, is_retry=True, expected_user_id=None)
 
     def _post_login_redirect_target(next_url: str) -> str:
         # Bounce onward to the origin the visitor was reaching, but only if it
@@ -568,8 +712,9 @@ def build_gateway_app(
         # longer routes, so the safe fallback is the shell (system_interface)
         # label origin; failing that, the workspace's own shell service simply
         # is not registered and there is nowhere sensible to land.
-        if _is_workspace_url(next_url):
-            return next_url
+        validated_next_url, _service_name = _service_for_workspace_url(next_url)
+        if validated_next_url is not None:
+            return validated_next_url
         label_to_name = build_label_to_name(get_registered_apps())
         shell_label = next((label for label, name in label_to_name.items() if name == _SHELL_SERVICE_NAME), None)
         return f"https://{shell_label}.{workspace_domain}/" if shell_label else auth_origin
@@ -582,13 +727,22 @@ def build_gateway_app(
         # as when it is the one its session holds.
         expected_user_id: str | None,
     ) -> Response:
-        nonce = pending_logins.mint(is_retry=is_retry)
+        # The one place a login's target is decided: ``next_url`` is validated
+        # as one of this workspace's own origins and bound, with the service it
+        # serves, to the nonce. Anything else is dropped and the login is bound
+        # to no target (explicit grants only, landing on the shell).
+        bound_next_url, service_name = _service_for_workspace_url(next_url)
+        is_target_known = bound_next_url is not None
+        bound_next_url = bound_next_url or ""
+        nonce = pending_logins.mint(
+            is_retry=is_retry, is_target_known=is_target_known, service_name=service_name, next_url=bound_next_url
+        )
         # The broker delivers its post-login callback to the dedicated auth
         # origin (the only label serving /_auth/callback), then bounces to
         # ``next`` (the origin the visitor was actually reaching).
         query: dict[str, str] = {
             "machine_domain": workspace_domain,
-            "next": next_url,
+            "next": bound_next_url,
             "callback_origin": auth_origin,
             "state": nonce,
         }
@@ -598,14 +752,40 @@ def build_gateway_app(
             query["expected_user_id"] = expected_user_id
         return Response(status=302, headers={"Location": f"{materials.broker_url}/share/authorize?{urlencode(query)}"})
 
-    def _is_workspace_url(url: str) -> bool:
-        if not url.startswith("https://"):
-            return False
-        next_host = url.removeprefix("https://").split("/", 1)[0]
-        is_ours, _service = service_for_host(
-            next_host, workspace_domain, build_label_to_name(get_registered_apps()), auth_label
+    def _service_for_workspace_url(url: str) -> tuple[str | None, str | None]:
+        """Resolve a return URL to ``(validated_url, service_name)``.
+
+        The authority must already be in its canonical HTTPS form. This keeps
+        the hostname used for service binding identical to the URL later sent
+        to the browser, rather than letting a Host-style parser and a URL
+        parser disagree about userinfo, backslashes, or ports.
+        """
+        if "\\" in url:
+            return None, None
+        try:
+            parsed = urlsplit(url)
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            return None, None
+        if parsed.scheme != "https" or not parsed.netloc or hostname is None:
+            return None, None
+        if parsed.username is not None or parsed.password is not None or port not in (None, 443):
+            return None, None
+        canonical_authority = hostname if port is None else f"{hostname}:443"
+        if parsed.netloc != canonical_authority:
+            return None, None
+        is_ours, service_name = service_for_host(
+            canonical_authority,
+            workspace_domain,
+            build_label_to_name(get_registered_apps()),
+            auth_label,
         )
-        return is_ours
+        return (url, service_name) if is_ours else (None, None)
+
+    def _is_workspace_url(url: str) -> bool:
+        validated_url, _service = _service_for_workspace_url(url)
+        return validated_url is not None
 
     def _upgrade_invite(grants: Grants, identity: RequesterIdentity) -> None:
         # An ``emails`` entry is an invitation; once its holder has visited, the
@@ -623,6 +803,12 @@ def build_gateway_app(
             log(f"Upgraded the invitation for {identity.email} to a grant for user {identity.user_id}")
 
     return app
+
+
+def _describe_target(pending_login: PendingLogin) -> str:
+    if not pending_login.is_target_known:
+        return "anything on this workspace"
+    return f"service {pending_login.service_name}" if pending_login.service_name else "the workspace's auth origin"
 
 
 def _json_body(payload: dict[str, object]) -> str:

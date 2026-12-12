@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import os
 from collections.abc import Callable
 from datetime import datetime
 from datetime import timedelta
@@ -24,6 +25,8 @@ from share_gateway.handoff import SingleUseJtiRegistry
 from share_gateway.identity import AgentIdentity
 from share_gateway.identity import IDENTITY_HEADER
 from share_gateway.identity import RequesterIdentity
+from share_gateway.link_events import parse_event_timestamp
+from share_gateway.link_events import read_link_admissions
 from share_gateway.materials import ShareMaterials
 from share_gateway.request_counts import DENIED_AGENT_ACCESS_UNCONFIGURED
 from share_gateway.request_counts import DENIED_AGENT_TOKEN
@@ -61,9 +64,14 @@ _BROKER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 # Every origin is an unguessable ``<name>-<rand>`` label; grants stay keyed by
 # name, and the gateway maps label -> name via this registry.
 _AUTH_LABEL = "auth-x7k9q2w1"
+# ``web`` and ``notes`` stand for the owner's own apps (link-shareable);
+# ``files`` for a ``system`` app and ``terminal`` for a ``critical`` one
+# (grantable to a named person, never link-shareable); the shell and the pty
+# are ``internal``. The flags are parsed from apps.toml in caddyfile_test.py.
 _APPS = [
     RegisteredApp("system_interface", "system_interface-shell111", "127.0.0.1", 8000, is_grantable=False),
-    RegisteredApp("web", "web-web111111", "127.0.0.1", 5001, is_grantable=True),
+    RegisteredApp("web", "web-web111111", "127.0.0.1", 5001, is_grantable=True, is_link_shareable=True),
+    RegisteredApp("notes", "notes-notes111", "127.0.0.1", 5003, is_grantable=True, is_link_shareable=True),
     RegisteredApp("files", "files-files111", "127.0.0.1", 5002, is_grantable=True),
     RegisteredApp("terminal", "terminal-term1111", "127.0.0.1", 7681, is_grantable=True),
     RegisteredApp("terminal-pty", "terminal-pty-pty11111", "127.0.0.1", 7683, is_grantable=False),
@@ -75,6 +83,7 @@ _SHELL_HOST = f"system_interface-shell111.{_DOMAIN}"
 _WEB_HOST = f"web-web111111.{_DOMAIN}"
 _TERMINAL_HOST = f"terminal-term1111.{_DOMAIN}"
 _FILES_HOST = f"files-files111.{_DOMAIN}"
+_NOTES_HOST = f"notes-notes111.{_DOMAIN}"
 _PTY_HOST = f"terminal-pty-pty11111.{_DOMAIN}"
 _MACHINE_HOST = f"machine-mach1111.{_DOMAIN}"
 _AUTH_ORIGIN = f"https://{_AUTH_LABEL}.{_DOMAIN}"
@@ -110,6 +119,7 @@ def _make_harness(
     chrome_origin: str = _CHROME_ORIGIN,
     request_counter: RequestCounter | None = None,
     admit_agent: Callable[[str, str | None], AgentIdentity | None] | None = None,
+    link_events_dir: Path | None = None,
 ) -> _GatewayHarness:
     grants_path = tmp_path / "share_grants.toml"
     grants_path.write_text(grants_text)
@@ -137,6 +147,7 @@ def _make_harness(
         get_connect_info=lambda: {"ice_servers": [], "candidates": []},
         admit_agent=admit_agent,
         request_counter=request_counter,
+        link_events_dir=link_events_dir,
     )
     return _GatewayHarness(app, app.test_client(), grants_path, pending_logins)
 
@@ -154,10 +165,15 @@ def _identity_header(response: TestResponse) -> dict[str, object]:
     return json.loads(response.headers[IDENTITY_HEADER])
 
 
-def _install_session(client: FlaskClient, email: str, extra_cookies: dict[str, str] | None = None) -> None:
+def _install_session(
+    client: FlaskClient,
+    email: str,
+    extra_cookies: dict[str, str] | None = None,
+    user_id: str = _BOB_USER_ID,
+) -> None:
     # The werkzeug test client ignores a hand-written Cookie header; go
     # through its cookie jar instead.
-    client.set_cookie(SESSION_COOKIE_NAME, _session_cookie_for(email))
+    client.set_cookie(SESSION_COOKIE_NAME, _session_cookie_for(email, user_id=user_id))
     for name, value in (extra_cookies or {}).items():
         client.set_cookie(name, value)
 
@@ -181,6 +197,28 @@ def _verify_headers(
     if is_websocket:
         headers["X-Forwarded-Upgrade"] = "websocket"
     return headers
+
+
+def _begin_html_login(harness: _GatewayHarness, host: str, uri: str = "/panel") -> tuple[str, str]:
+    response = harness.client.get("/_auth/verify", headers=_verify_headers(host=host, uri=uri))
+    assert response.status_code == 302
+    query = parse_qs(urlsplit(response.headers["Location"]).query)
+    return query["state"][0], query["next"][0]
+
+
+def _mint_unbound(harness: _GatewayHarness) -> str:
+    """A pending login whose target was not one of this workspace's origins (it lands on the shell)."""
+    return harness.pending_logins.mint(is_retry=False, is_target_known=False, service_name=None, next_url="")
+
+
+def _mint_bound(harness: _GatewayHarness, service_name: str, next_url: str) -> str:
+    return harness.pending_logins.mint(
+        is_retry=False, is_target_known=True, service_name=service_name, next_url=next_url
+    )
+
+
+def _sign_in_through_callback(harness: _GatewayHarness, response: TestResponse) -> None:
+    harness.client.set_cookie(SESSION_COOKIE_NAME, _cookie_value(set_cookies_by_name(response)[SESSION_COOKIE_NAME]))
 
 
 def _mint_handoff(
@@ -363,6 +401,288 @@ def test_per_service_grant_scopes_to_that_service_only(tmp_path: Path) -> None:
     assert sibling.status_code == 403
 
 
+# Link-only sharing: a ``"*"`` in an app's ``email_domains`` admits any
+# signed-in account with a non-empty email to that one app, and only when the
+# registry marks the app link-shareable (not internal, system or critical).
+
+_LINK_VISITOR_EMAIL = "new@example.com"
+_LINK_VISITOR_USER_ID = "user-new-0001"
+
+
+def _link_only(*service_names: str) -> str:
+    return "".join(f'[services.{name}]\nemail_domains = ["*"]\n' for name in service_names)
+
+
+def _verify_as_link_visitor(harness: _GatewayHarness, host: str) -> TestResponse:
+    _install_session(harness.client, _LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID)
+    return harness.client.get("/_auth/verify", headers=_verify_headers(host=host))
+
+
+def _callback_as_link_visitor(harness: _GatewayHarness, host: str, jti: str = "jti-link") -> TestResponse:
+    nonce, _next_url = _begin_html_login(harness, host)
+    token = _mint_handoff(nonce, email=_LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID, jti=jti)
+    return harness.client.get(f"/_auth/callback?token={token}&state={nonce}")
+
+
+def test_a_link_only_app_admits_any_signed_in_visitor_at_verify_and_callback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness = _make_harness(tmp_path, grants_text=_link_only("web"))
+
+    callback = _callback_as_link_visitor(harness, _WEB_HOST)
+
+    assert callback.status_code == 302
+    assert callback.headers["Location"] == f"https://{_WEB_HOST}/panel"
+    # The admission nobody was named for is logged: who, and which app.
+    logged = capsys.readouterr().err
+    assert f"Admitted {_LINK_VISITOR_USER_ID} <{_LINK_VISITOR_EMAIL}> to web by its link-only setting" in logged
+    _sign_in_through_callback(harness, callback)
+    verified = harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST))
+    assert verified.status_code == 200
+    # The app learns exactly who the visitor is, and that they are not the owner.
+    assert _identity_header(verified) == {
+        "owner": False,
+        "user_id": _LINK_VISITOR_USER_ID,
+        "email": _LINK_VISITOR_EMAIL,
+    }
+    assert verified.headers["X-Share-Filtered-Cookie"] == ""
+
+
+def test_a_named_visitor_is_not_logged_as_a_link_admission(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    harness = _make_harness(
+        tmp_path, grants_text='[services.web]\nusers = ["user-carol-7c02"]\nemail_domains = ["*"]\n'
+    )
+    nonce, _next_url = _begin_html_login(harness, _WEB_HOST)
+    token = _mint_handoff(nonce, email="carol@example.com", user_id="user-carol-7c02")
+
+    assert harness.client.get(f"/_auth/callback?token={token}&state={nonce}").status_code == 302
+    assert "link-only setting" not in capsys.readouterr().err
+
+
+def test_a_link_admission_is_recorded_as_a_timed_event_and_a_named_one_is_not(tmp_path: Path) -> None:
+    events_dir = tmp_path / "events" / "link_sharing"
+    harness = _make_harness(
+        tmp_path,
+        grants_text='[services.web]\nusers = ["user-carol-7c02"]\nemail_domains = ["*"]\n',
+        link_events_dir=events_dir,
+    )
+    before = datetime.now(timezone.utc)
+
+    assert _callback_as_link_visitor(harness, _WEB_HOST).status_code == 302
+    nonce, _next_url = _begin_html_login(harness, _WEB_HOST)
+    named = _mint_handoff(nonce, email="carol@example.com", user_id="user-carol-7c02", jti="jti-named")
+    assert harness.client.get(f"/_auth/callback?token={named}&state={nonce}").status_code == 302
+
+    events = [json.loads(line) for line in (events_dir / "events.jsonl").read_text().splitlines()]
+    assert len(events) == 1
+    event = events[0]
+    assert (event["type"], event["source"], event["app"], event["user_id"], event["email"]) == (
+        "link_admitted",
+        "link_sharing",
+        "web",
+        _LINK_VISITOR_USER_ID,
+        _LINK_VISITOR_EMAIL,
+    )
+    assert event["event_id"].startswith("evt-")
+    recorded_at = parse_event_timestamp(event["timestamp"])
+    assert recorded_at is not None and before - timedelta(seconds=1) <= recorded_at <= datetime.now(timezone.utc)
+    admissions = read_link_admissions([events_dir / "events.jsonl"])
+    assert [(admission.app, admission.user_id, admission.at) for admission in admissions] == [
+        ("web", _LINK_VISITOR_USER_ID, recorded_at)
+    ]
+
+
+def test_an_existing_session_records_one_admission_for_each_link_only_app(tmp_path: Path) -> None:
+    events_dir = tmp_path / "events" / "link_sharing"
+    harness = _make_harness(
+        tmp_path,
+        grants_text=_link_only("web", "notes"),
+        link_events_dir=events_dir,
+    )
+
+    callback = _callback_as_link_visitor(harness, _WEB_HOST)
+    _sign_in_through_callback(harness, callback)
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST)).status_code == 200
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_NOTES_HOST)).status_code == 200
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_NOTES_HOST)).status_code == 200
+
+    admissions = read_link_admissions([events_dir / "events.jsonl"])
+    assert [(admission.app, admission.user_id) for admission in admissions] == [
+        ("web", _LINK_VISITOR_USER_ID),
+        ("notes", _LINK_VISITOR_USER_ID),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("service_name", "host"),
+    [
+        # The shell: internal (and critical).
+        ("system_interface", _SHELL_HOST),
+        # A critical app: link-sharing it would hand any account a shell.
+        ("terminal", _TERMINAL_HOST),
+        # A system app: the workspace's own files.
+        ("files", _FILES_HOST),
+        # An internal app.
+        ("terminal-pty", _PTY_HOST),
+    ],
+)
+def test_a_link_only_wildcard_on_an_app_that_is_not_link_shareable_admits_nobody(
+    tmp_path: Path, service_name: str, host: str
+) -> None:
+    harness = _make_harness(tmp_path, grants_text=_link_only(service_name))
+
+    assert _verify_as_link_visitor(harness, host).status_code == 403
+    harness.client.delete_cookie(SESSION_COOKIE_NAME)
+    callback = _callback_as_link_visitor(harness, host)
+    assert callback.status_code == 403
+    assert "Set-Cookie" not in callback.headers
+
+
+def test_a_link_only_session_reaches_only_its_own_app(tmp_path: Path) -> None:
+    harness = _make_harness(
+        tmp_path, grants_text=_link_only("web") + '[services.notes]\nemails = ["carol@example.com"]\n'
+    )
+    callback = _callback_as_link_visitor(harness, _WEB_HOST)
+    _sign_in_through_callback(harness, callback)
+
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST)).status_code == 200
+    for other_host in (_SHELL_HOST, _NOTES_HOST, _FILES_HOST, _TERMINAL_HOST, _PTY_HOST):
+        assert harness.client.get("/_auth/verify", headers=_verify_headers(host=other_host)).status_code == 403
+
+
+def test_a_session_without_an_email_is_no_session_even_on_a_link_only_app(tmp_path: Path) -> None:
+    # The grants refuse the wildcard to an empty email (grants_test.py); the
+    # gateway never even gets that far, since neither a handoff nor a session
+    # without an email counts as signed in.
+    harness = _make_harness(tmp_path, grants_text=_link_only("web"))
+    _install_session(harness.client, "", user_id=_LINK_VISITOR_USER_ID)
+
+    resp = harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST))
+
+    assert resp.status_code == 302
+    assert _broker_query(resp)["next"] == [f"https://{_WEB_HOST}/some/page"]
+
+
+def test_a_workspace_level_wildcard_opens_nothing_and_is_logged_once_per_file_version(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness = _make_harness(tmp_path, grants_text='[workspace]\nemail_domains = ["*"]\n')
+
+    assert _verify_as_link_visitor(harness, _WEB_HOST).status_code == 403
+    assert _verify_as_link_visitor(harness, _SHELL_HOST).status_code == 403
+    harness.client.delete_cookie(SESSION_COOKIE_NAME)
+    assert _callback_as_link_visitor(harness, _WEB_HOST).status_code == 403
+    assert capsys.readouterr().err.count('Ignored the link-only "*" under [workspace]') == 1
+
+    # A new version of the file is warned about afresh.
+    harness.grants_path.write_text('[workspace]\nemail_domains = ["*", "example.org"]\n')
+    _bump_mtime(harness.grants_path)
+    assert _verify_as_link_visitor(harness, _WEB_HOST).status_code == 403
+    assert capsys.readouterr().err.count('Ignored the link-only "*" under [workspace]') == 1
+
+
+def _bump_mtime(path: Path) -> None:
+    # Two writes within one filesystem timestamp tick would share an mtime.
+    stat = path.stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+
+def test_link_only_apps_revoke_independently_for_existing_sessions(tmp_path: Path) -> None:
+    named = '[workspace]\nemails = ["bob@example.com"]\n'
+    harness = _make_harness(
+        tmp_path,
+        grants_text=named
+        + '[services.web]\nemails = ["carol@example.com"]\nemail_domains = ["*"]\n'
+        + _link_only("notes", "files", "terminal"),
+    )
+    _install_session(harness.client, _LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID)
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST)).status_code == 200
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_NOTES_HOST)).status_code == 200
+    # A wildcard on a system or critical app is never honored.
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_FILES_HOST)).status_code == 403
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_TERMINAL_HOST)).status_code == 403
+
+    harness.grants_path.write_text(named + '[services.web]\nemails = ["carol@example.com"]\n' + _link_only("notes"))
+
+    # Revocation lands on the very next request of an existing session.
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST)).status_code == 403
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_NOTES_HOST)).status_code == 200
+    # Named grants are untouched by either change.
+    _install_session(harness.client, "carol@example.com")
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST)).status_code == 200
+    _install_session(harness.client, "bob@example.com")
+    assert harness.client.get("/_auth/verify", headers=_verify_headers()).status_code == 200
+
+
+def test_a_malformed_grants_file_fails_closed_on_a_link_only_app(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path, grants_text=_link_only("web"))
+    _install_session(harness.client, _LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID)
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST)).status_code == 200
+
+    harness.grants_path.write_text('[services.web]\nemail_domains = ["*"\n')
+
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST)).status_code == 503
+    harness.client.delete_cookie(SESSION_COOKIE_NAME)
+    assert _callback_as_link_visitor(harness, _WEB_HOST).status_code == 503
+
+
+@pytest.mark.parametrize(
+    "callback_next", [None, f"https://{_NOTES_HOST}/stolen", f"https://{_FILES_HOST}/", "https://evil.example.com/"]
+)
+def test_a_login_minted_for_one_app_authorizes_only_that_app(tmp_path: Path, callback_next: str | None) -> None:
+    # The nonce was minted on notes, which has no link-only setting; a forged
+    # ``next`` to the link-open web app must not turn it into a web login.
+    harness = _make_harness(tmp_path, grants_text=_link_only("web"))
+    nonce, _original_next = _begin_html_login(harness, _NOTES_HOST)
+    token = _mint_handoff(nonce, email=_LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID)
+    forged = f"&next=https://{_WEB_HOST}/panel"
+
+    assert harness.client.get(f"/_auth/callback?token={token}&state={nonce}{forged}").status_code == 403
+
+    # And a login minted on web lands on web whatever the callback says.
+    nonce, original_next = _begin_html_login(harness, _WEB_HOST)
+    token = _mint_handoff(nonce, email=_LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID, jti="jti-web")
+    callback_query = f"token={token}&state={nonce}"
+    if callback_next is not None:
+        callback_query += f"&next={callback_next}"
+    callback = harness.client.get(f"/_auth/callback?{callback_query}")
+    assert callback.status_code == 302
+    assert callback.headers["Location"] == original_next
+
+
+def test_an_unbound_login_cannot_be_steered_onto_a_link_only_app(tmp_path: Path) -> None:
+    # A login whose target was not ours counts only explicit grants, so a
+    # forged ``next`` naming a link-open app admits nobody.
+    harness = _make_harness(tmp_path, grants_text=_link_only("web"))
+    nonce = _mint_unbound(harness)
+    token = _mint_handoff(nonce, email=_LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID)
+
+    callback = harness.client.get(f"/_auth/callback?token={token}&state={nonce}&next=https://{_WEB_HOST}/panel")
+
+    assert callback.status_code == 403
+    assert "Set-Cookie" not in callback.headers
+
+
+def test_a_link_only_login_is_single_use(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path, grants_text=_link_only("web"))
+    nonce, _next_url = _begin_html_login(harness, _WEB_HOST)
+    token = _mint_handoff(nonce, email=_LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID)
+    first = harness.client.get(f"/_auth/callback?token={token}&state={nonce}")
+    assert first.status_code == 302
+    assert SESSION_COOKIE_NAME in set_cookies_by_name(first)
+
+    # The same state and token again (no session held): no cookie, only the
+    # one self-heal trip through the broker, on a fresh nonce.
+    replay = harness.client.get(f"/_auth/callback?token={token}&state={nonce}")
+
+    assert replay.status_code == 302
+    assert "Set-Cookie" not in replay.headers
+    assert _broker_query(replay)["state"] != [nonce]
+    # The replayed token cannot complete the fresh nonce either.
+    retry_nonce = _broker_query(replay)["state"][0]
+    assert harness.client.get(f"/_auth/callback?token={token}&state={retry_nonce}").status_code == 403
+
+
 def test_a_per_service_grant_on_a_system_app_admits_to_it(tmp_path: Path) -> None:
     grants_text = _GRANTS + '\n[services.terminal]\nemails = ["dan@example.com"]\nemail_domains = []\n'
     harness = _make_harness(tmp_path, grants_text=grants_text)
@@ -396,11 +716,11 @@ def test_callback_refuses_a_visitor_whose_only_grant_is_on_an_internal_app(tmp_p
     )
     harness = _make_harness(tmp_path, grants_text=grants_text)
 
-    pty_nonce = harness.pending_logins.mint(is_retry=False)
+    pty_nonce = _mint_unbound(harness)
     pty_only = harness.client.get(
         f"/_auth/callback?token={_mint_handoff(pty_nonce, email='dan@example.com', jti='jti-dan')}&state={pty_nonce}"
     )
-    terminal_nonce = harness.pending_logins.mint(is_retry=False)
+    terminal_nonce = _mint_unbound(harness)
     terminal_only = harness.client.get(
         f"/_auth/callback?token={_mint_handoff(terminal_nonce, email='erin@example.com', jti='jti-erin')}"
         f"&state={terminal_nonce}"
@@ -474,10 +794,10 @@ def test_post_with_foreign_origin_is_rejected(tmp_path: Path) -> None:
 
 def test_callback_sets_both_domain_cookies_and_redirects_to_next(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
-    nonce = harness.pending_logins.mint(is_retry=False)
+    nonce = _mint_bound(harness, "web", f"https://{_WEB_HOST}/panel")
     token = _mint_handoff(nonce)
 
-    resp = harness.client.get(f"/_auth/callback?token={token}&state={nonce}&next=https://{_WEB_HOST}/panel")
+    resp = harness.client.get(f"/_auth/callback?token={token}&state={nonce}")
 
     assert resp.status_code == 302
     assert resp.headers["Location"] == f"https://{_WEB_HOST}/panel"
@@ -512,16 +832,20 @@ def test_verify_accepts_the_partitioned_copy_alone(tmp_path: Path) -> None:
     assert verified.headers["X-Share-Filtered-Cookie"] == ""
 
 
-def test_callback_clamps_foreign_next_to_the_shell_label(tmp_path: Path) -> None:
+@pytest.mark.parametrize("callback_next", ["https://evil.example.com/", f"https://{_WEB_HOST}/panel"])
+def test_an_unbound_login_lands_on_the_shell_whatever_the_callback_next_says(
+    tmp_path: Path, callback_next: str
+) -> None:
     harness = _make_harness(tmp_path)
-    nonce = harness.pending_logins.mint(is_retry=False)
+    nonce = _mint_unbound(harness)
     token = _mint_handoff(nonce)
 
-    resp = harness.client.get(f"/_auth/callback?token={token}&state={nonce}&next=https://evil.example.com/")
+    resp = harness.client.get(f"/_auth/callback?token={token}&state={nonce}&next={callback_next}")
 
     assert resp.status_code == 302
-    # The bare domain no longer routes, so a foreign next falls back to the
-    # shell (system_interface) label origin.
+    # The bare domain no longer routes, so a login with no bound target falls
+    # back to the shell (system_interface) label origin; the callback's own
+    # ``next`` is never read while a pending login exists.
     assert resp.headers["Location"] == f"https://{_SHELL_HOST}/"
 
 
@@ -567,9 +891,9 @@ def test_callback_with_an_unknown_nonce_drops_a_foreign_next_before_retrying(tmp
 
 def test_callback_replayed_by_a_signed_in_visitor_just_lands_them_on_next(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
-    nonce = harness.pending_logins.mint(is_retry=False)
+    nonce = _mint_bound(harness, "web", f"https://{_WEB_HOST}/panel")
     token = _mint_handoff(nonce)
-    first = harness.client.get(f"/_auth/callback?token={token}&state={nonce}&next=https://{_WEB_HOST}/panel")
+    first = harness.client.get(f"/_auth/callback?token={token}&state={nonce}")
     assert first.status_code == 302
     harness.client.set_cookie(SESSION_COOKIE_NAME, _cookie_value(set_cookies_by_name(first)[SESSION_COOKIE_NAME]))
 
@@ -589,6 +913,44 @@ def test_callback_replayed_with_a_session_clamps_a_foreign_next_to_the_shell(tmp
 
     assert replay.status_code == 302
     assert replay.headers["Location"] == f"https://{_SHELL_HOST}/"
+
+
+@pytest.mark.parametrize(
+    "malformed_next",
+    [
+        f"https://{_WEB_HOST}:443@evil.example/panel",
+        f"https://visitor@{_WEB_HOST}/panel",
+        f"https://{_WEB_HOST}\\@evil.example/panel",
+        f"https://{_WEB_HOST}:444/panel",
+    ],
+)
+def test_callback_replayed_with_a_session_rejects_malformed_workspace_authorities(
+    tmp_path: Path, malformed_next: str
+) -> None:
+    harness = _make_harness(tmp_path)
+    _install_session(harness.client, "bob@example.com")
+
+    replay = harness.client.get(
+        "/_auth/callback",
+        query_string={"token": "whatever", "state": "never-minted", "next": malformed_next},
+    )
+
+    assert replay.status_code == 302
+    assert replay.headers["Location"] == f"https://{_SHELL_HOST}/"
+
+
+def test_callback_replayed_with_a_session_keeps_canonical_https_port(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+    _install_session(harness.client, "bob@example.com")
+    next_url = f"https://{_WEB_HOST}:443/panel"
+
+    replay = harness.client.get(
+        "/_auth/callback",
+        query_string={"token": "whatever", "state": "never-minted", "next": next_url},
+    )
+
+    assert replay.status_code == 302
+    assert replay.headers["Location"] == next_url
 
 
 def test_callback_retry_that_fails_again_shows_the_expired_link_page(tmp_path: Path) -> None:
@@ -622,9 +984,65 @@ def test_callback_retry_with_a_good_token_signs_the_visitor_in(tmp_path: Path) -
     assert set(set_cookies_by_name(resp)) == {SESSION_COOKIE_NAME, PARTITIONED_SESSION_COOKIE_NAME}
 
 
+def test_a_link_visitor_whose_sign_up_outlived_the_nonce_still_gets_in(tmp_path: Path) -> None:
+    # A new account's sign-up can take longer than the 600-second nonce: the
+    # broker comes back on a nonce the gateway no longer knows, echoing the
+    # ``next`` it was given. The gateway validates that ``next``, binds it to a
+    # fresh retry nonce, and the login that follows is checked against it.
+    harness = _make_harness(tmp_path, grants_text=_link_only("web"))
+    _stale_nonce, original_next = _begin_html_login(harness, _WEB_HOST)
+
+    first = harness.client.get(f"/_auth/callback?token=stale-token&state=forgotten-nonce&next={original_next}")
+    retry_query = _broker_query(first)
+    retry_nonce = retry_query["state"][0]
+    token = _mint_handoff(retry_nonce, email=_LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID, jti="jti-late")
+    # Whatever ``next`` the second callback carries, the bound one decides.
+    callback = harness.client.get(
+        f"/_auth/callback?token={token}&state={retry_nonce}&next=https://{_NOTES_HOST}/stolen"
+    )
+
+    assert retry_query["next"] == [original_next]
+    assert retry_query["confirmed"] == ["1"]
+    assert callback.status_code == 302
+    assert callback.headers["Location"] == original_next
+    _sign_in_through_callback(harness, callback)
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST)).status_code == 200
+    assert harness.client.get("/_auth/verify", headers=_verify_headers(host=_NOTES_HOST)).status_code == 403
+
+
+def test_an_unknown_nonce_retry_steered_at_an_app_without_the_setting_is_refused(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path, grants_text=_link_only("web"))
+
+    first = harness.client.get(f"/_auth/callback?token=x&state=forgotten-nonce&next=https://{_TERMINAL_HOST}/")
+    retry_nonce = _broker_query(first)["state"][0]
+    token = _mint_handoff(retry_nonce, email=_LINK_VISITOR_EMAIL, user_id=_LINK_VISITOR_USER_ID, jti="jti-steer")
+    callback = harness.client.get(f"/_auth/callback?token={token}&state={retry_nonce}&next=https://{_WEB_HOST}/")
+
+    assert callback.status_code == 403
+    assert "Set-Cookie" not in callback.headers
+
+
+def test_link_only_retry_keeps_the_original_app_when_callback_next_is_forged(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path, grants_text=_link_only("web"))
+    nonce, original_next = _begin_html_login(harness, _WEB_HOST)
+    mismatched = _mint_handoff("some-other-nonce", email="new@example.com", jti="jti-retry-binding")
+
+    first = harness.client.get(f"/_auth/callback?token={mismatched}&state={nonce}&next=https://{_FILES_HOST}/stolen")
+    retry_query = _broker_query(first)
+    retry_nonce = retry_query["state"][0]
+    token = _mint_handoff(retry_nonce, email="new@example.com", jti="jti-retry-bound-ok")
+    callback = harness.client.get(
+        f"/_auth/callback?token={token}&state={retry_nonce}&next=https://{_FILES_HOST}/stolen"
+    )
+
+    assert retry_query["next"] == [original_next]
+    assert callback.status_code == 302
+    assert callback.headers["Location"] == original_next
+
+
 def test_callback_without_a_token_heals_like_a_bad_one(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
-    nonce = harness.pending_logins.mint(is_retry=False)
+    nonce = _mint_unbound(harness)
 
     resp = harness.client.get(f"/_auth/callback?state={nonce}")
 
@@ -637,16 +1055,16 @@ def test_callback_without_a_token_heals_like_a_bad_one(tmp_path: Path) -> None:
 def test_callback_heals_wrong_audience_and_nonce_mismatch_but_refuses_a_stranger(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
 
-    nonce_one = harness.pending_logins.mint(is_retry=False)
+    nonce_one = _mint_unbound(harness)
     wrong_audience = _mint_handoff(nonce_one, audience="other.example.com", jti="jti-aud")
     assert harness.client.get(f"/_auth/callback?token={wrong_audience}&state={nonce_one}").status_code == 302
 
-    nonce_two = harness.pending_logins.mint(is_retry=False)
+    nonce_two = _mint_unbound(harness)
     mismatched = _mint_handoff("some-other-nonce", jti="jti-nonce")
     assert harness.client.get(f"/_auth/callback?token={mismatched}&state={nonce_two}").status_code == 302
 
     # A verified visitor with no grant is the one case that is a plain refusal.
-    nonce_three = harness.pending_logins.mint(is_retry=False)
+    nonce_three = _mint_unbound(harness)
     stranger = _mint_handoff(nonce_three, email="stranger@nowhere.dev", jti="jti-stranger")
     refused = harness.client.get(f"/_auth/callback?token={stranger}&state={nonce_three}")
     assert refused.status_code == 403
@@ -656,7 +1074,7 @@ def test_callback_heals_wrong_audience_and_nonce_mismatch_but_refuses_a_stranger
 def test_callback_with_a_missing_grants_file_shows_the_misconfigured_page(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
     harness.grants_path.unlink()
-    nonce = harness.pending_logins.mint(is_retry=False)
+    nonce = _mint_unbound(harness)
     token = _mint_handoff(nonce)
 
     resp = harness.client.get(f"/_auth/callback?token={token}&state={nonce}")
@@ -785,7 +1203,7 @@ def test_owner_requests_never_rewrite_the_grants_file(tmp_path: Path) -> None:
 
 def test_callback_upgrades_the_invitation_it_admitted(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
-    nonce = harness.pending_logins.mint(is_retry=False)
+    nonce = _mint_unbound(harness)
     token = _mint_handoff(nonce, email="carol@example.com", user_id="user-carol-7c02")
 
     resp = harness.client.get(f"/_auth/callback?token={token}&state={nonce}")
@@ -799,7 +1217,7 @@ def test_callback_upgrades_the_invitation_it_admitted(tmp_path: Path) -> None:
 
 def test_callback_ignores_profile_claims_from_an_older_broker(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
-    nonce = harness.pending_logins.mint(is_retry=False)
+    nonce = _mint_unbound(harness)
     token = _mint_handoff(
         nonce, display_name="Bob", avatar_url="https://accounts.example.com/users/user-bob-4471/avatar/1234"
     )
@@ -820,7 +1238,7 @@ def test_callback_owner_is_admitted_without_a_grant(tmp_path: Path) -> None:
     # The owner never appears in the grants file, but the broker vouches for
     # ownership by user id, so an owner handoff is admitted regardless.
     harness = _make_harness(tmp_path, grants_text="[workspace]\nemails = []\nemail_domains = []\n")
-    nonce = harness.pending_logins.mint(is_retry=False)
+    nonce = _mint_unbound(harness)
     token = _mint_handoff(nonce, email="owner@example.com", is_owner=True)
 
     resp = harness.client.get(f"/_auth/callback?token={token}&state={nonce}&next=https://{_SHELL_HOST}/")
@@ -835,7 +1253,7 @@ def test_callback_owner_is_admitted_without_a_grant(tmp_path: Path) -> None:
 
 def test_non_owner_without_grant_is_still_rejected_at_callback(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path, grants_text="[workspace]\nemails = []\nemail_domains = []\n")
-    nonce = harness.pending_logins.mint(is_retry=False)
+    nonce = _mint_unbound(harness)
     token = _mint_handoff(nonce, email="stranger@example.com", is_owner=False)
 
     resp = harness.client.get(f"/_auth/callback?token={token}&state={nonce}")

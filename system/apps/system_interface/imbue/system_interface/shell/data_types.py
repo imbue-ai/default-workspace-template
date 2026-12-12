@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from typing import Final
 from typing import Literal
 
@@ -15,6 +16,7 @@ from pydantic import AwareDatetime
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import model_validator
+from share_grants.grants import is_link_shareable_app
 from workspace_layout.answers import InventoryApp
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
@@ -101,9 +103,25 @@ def stoppable_program_of(entry: AppInventoryEntry, entries: Sequence[AppInventor
 
 
 @pure
-def app_view(entry: AppInventoryEntry, share_domain: str | None, theming_off: frozenset[AppName]) -> InventoryApp:
+def is_link_shareable_row(row: RegistryRow) -> bool:
+    """Whether the row's app may be opened by link at all: the share gateway's rule (``is_link_shareable_app``: none
+    of ``LINK_SHARING_EXCLUDING_FLAGS``), over the row's validated flags. A flag the rule gains that is not handed
+    over here fails ``inventory_test``'s check that the shell and the gateway agree on every row of real booleans.
+    A hand-written flag that is not a boolean (``critical = 0``) validates here as off while the gateway fails it
+    closed: the shell may then offer a link the gate never opens, never the reverse."""
+    return is_link_shareable_app({"internal": row.internal, "system": row.system, "critical": row.critical})
+
+
+@pure
+def app_view(
+    entry: AppInventoryEntry,
+    share_domain: str | None,
+    theming_off: frozenset[AppName],
+    link_open_names: AbstractSet[str] = frozenset(),
+) -> InventoryApp:
     """The ``app`` object of desktop contracts.md section 5.5; ``share_domain`` is the domain the workspace was last
-    shared under, if it ever was, on which an app with a label has an address."""
+    shared under, if it ever was, on which an app with a label has an address; ``link_open_names`` the apps the
+    shared workspace's grants open by link, which counts for an app only where it may be link-shared at all."""
     row = entry.row
     return InventoryApp(
         name=row.name,
@@ -125,6 +143,7 @@ def app_view(entry: AppInventoryEntry, share_domain: str | None, theming_off: fr
         message_handlers=row.message_handlers,
         is_running=entry.is_running,
         share_url=f"https://{row.label}.{share_domain}/" if share_domain is not None and row.label else None,
+        link_open=str(row.name) in link_open_names and is_link_shareable_row(row),
         theming=theming_of(row, theming_off),
     )
 

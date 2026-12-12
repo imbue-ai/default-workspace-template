@@ -5,7 +5,14 @@ import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { appRecord } from "../testing/records";
-import { shareLookOf, TitleBar, type ShareFitting, type TitleBarAttrs } from "./TitleBar";
+import {
+  LINK_OPEN_LABEL,
+  LINK_OPEN_TOOLTIP,
+  shareLookOf,
+  TitleBar,
+  type ShareFitting,
+  type TitleBarAttrs,
+} from "./TitleBar";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 
 afterEach(unmountViews);
@@ -465,5 +472,35 @@ describe("shareLookOf", () => {
       "labelled",
       "labelled",
     ]);
+  });
+});
+
+describe("the Open by link marker", () => {
+  function markerOf(bar: HTMLElement): HTMLElement | null {
+    return bar.querySelector<HTMLElement>("[data-link-open-marker]");
+  }
+
+  it("is worn just before the trailing controls, with its word on a bar that has room, and is no control", () => {
+    const bar = render({ linkOpen: { barWidth: 800 } });
+    const marker = markerOf(bar);
+    if (marker === null) throw new Error("no marker");
+    expect(marker.textContent).toBe(LINK_OPEN_LABEL);
+    expect(marker.getAttribute("aria-label")).toBe(LINK_OPEN_TOOLTIP);
+    expect(marker.getAttribute("data-part")).toBe("badge");
+    expect(marker.hasAttribute("data-window-control")).toBe(false);
+    const children = Array.from(bar.children);
+    const markerIndex = children.indexOf(marker);
+    expect(children[markerIndex + 1]?.getAttribute("data-control")).toBe("minimize");
+  });
+
+  it("keeps its glyph alone on a narrow bar, and is not worn where the caller offers none", () => {
+    const narrow = markerOf(render({ linkOpen: { barWidth: 360 } }));
+    expect(narrow?.textContent).toBe("");
+    expect(narrow?.querySelector("svg")).not.toBeNull();
+    expect(markerOf(render({}))).toBeNull();
+  });
+
+  it("is not worn on a compact bar, which has no nearby menu control to stop link access", () => {
+    expect(markerOf(render({ app: COMPACT_APP, linkOpen: { barWidth: 800 } }))).toBeNull();
   });
 });

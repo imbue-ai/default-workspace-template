@@ -44,6 +44,7 @@ from app_manifest.scope import (
 from app_manifest.testing import write_app_manifest
 from oom_priority import bands
 from oom_priority.supervisord_testing import supervisord_commands
+from share_grants.grants import is_link_shareable_app
 from workspace_bare_scripts import user_packages
 from workspace_profile.manifest import find_off_grammar_default_chords
 
@@ -100,6 +101,7 @@ def _installed_app_packages(repo_root: Path) -> frozenset[str]:
 # Built-in apps the root project does not name, besides the manifest-only ones: Datalib is installed by its
 # skill and runs its own server.
 _UNNAMED_BUILT_IN_APPS = (*_MANIFEST_ONLY_BUILT_IN_APPS, "datalib")
+_LINK_SHAREABLE_BUILT_IN_APPS: frozenset[str] = frozenset()
 
 
 _PROGRAM_APP_DIRECTORY_PATTERN = re.compile(r"system/apps/([A-Za-z0-9_.-]+)")
@@ -501,7 +503,9 @@ def test_every_declared_wiring_program_has_a_supervisord_block() -> None:
             )
 
 
-def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(tmp_path: Path) -> None:
+def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(
+    tmp_path: Path,
+) -> None:
     wired = '[wiring]\nprograms = ["indexer-of-its-publisher"]\n'
     manifest_paths = {
         name: write_app_manifest(
@@ -638,6 +642,19 @@ def test_every_built_in_app_directory_ships_a_manifest() -> None:
         if not path.is_file()
     ]
     assert missing == [], f"built-in apps without an {MANIFEST_FILENAME}: {missing}"
+
+
+def test_no_built_in_app_is_link_shareable_unless_explicitly_allowed() -> None:
+    built_in_packages = set(_BUILT_IN_APP_PACKAGES) | set(_UNNAMED_BUILT_IN_APPS)
+    shareable = {
+        package
+        for package in built_in_packages
+        if is_link_shareable_app(
+            tomllib.loads((_APPS_DIR / package / MANIFEST_FILENAME).read_text())
+        )
+    }
+
+    assert shareable == _LINK_SHAREABLE_BUILT_IN_APPS
 
 
 @pytest.mark.parametrize(
@@ -851,9 +868,15 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     }
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
-    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
+    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {
+        "chat"
+    }
     # The onboarding checklist is the one built-in drawn as a small panel.
-    assert {name: manifest.window for name, manifest in by_name.items() if manifest.window != WindowSettings()} == {
+    assert {
+        name: manifest.window
+        for name, manifest in by_name.items()
+        if manifest.window != WindowSettings()
+    } == {
         "onboarding-checklist": WindowSettings(
             title_bar=TitleBarStyle.COMPACT,
             can_maximize=False,

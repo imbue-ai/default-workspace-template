@@ -35,6 +35,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from share_grants.grants import is_link_shareable_app
+
 from share_gateway.web_client import AGENT_ROUTE_PATH_PREFIX
 from share_gateway.web_client import MACHINE_ORIGIN_ALLOWED_HEADERS
 from share_gateway.web_client import MACHINE_ORIGIN_ALLOWED_METHODS
@@ -58,6 +60,7 @@ class RegisteredApp:
         is_grantable: bool,
         description: str = "",
         api_schema_path: str = "",
+        is_link_shareable: bool = False,
     ) -> None:
         self.name = name
         self.label = label
@@ -66,6 +69,10 @@ class RegisteredApp:
         # Whether a per-service grant may admit a visitor to this app; an
         # internal app is reachable only through a workspace-level grant.
         self.is_grantable = is_grantable
+        # Whether the app's own flags permit link-only access: it is neither
+        # ``internal``, ``system`` nor ``critical``. Grantability is a separate
+        # registry property; the builder requires both before routing a link.
+        self.is_link_shareable = is_link_shareable
         # What the app's manifest says it is for, and where on its origin it
         # describes its API (contracts.md section 2); both empty when undeclared.
         self.description = description
@@ -94,6 +101,10 @@ def parse_registered_apps(apps_toml_text: str) -> list[RegisteredApp]:
             continue
         # A missing key or a literal ``false`` is grantable; any other value reads as internal.
         is_grantable = entry.get("internal", False) is False
+        # The same reading for the link-only gate, over ``internal``, ``system``
+        # and ``critical``: the one rule the shell's link-sharing control reads
+        # too, so an app the shell offers is exactly an app this gate admits to.
+        is_link_shareable = is_link_shareable_app(entry)
         description = entry.get("description", "")
         api_schema_path = entry.get("api_schema_path", "")
         apps.append(
@@ -105,6 +116,7 @@ def parse_registered_apps(apps_toml_text: str) -> list[RegisteredApp]:
                 is_grantable=is_grantable,
                 description=description if isinstance(description, str) else "",
                 api_schema_path=api_schema_path if isinstance(api_schema_path, str) else "",
+                is_link_shareable=is_link_shareable,
             )
         )
     return apps
@@ -224,6 +236,11 @@ def render_web_client_access(
 
 def _name_of(app: RegisteredApp) -> str:
     return app.name
+
+
+def build_link_shareable_service_names(apps: Sequence[RegisteredApp]) -> frozenset[str]:
+    """The names of the registered services a per-service link-only wildcard may open to any signed-in account."""
+    return frozenset(app.name for app in apps if app.is_grantable and app.is_link_shareable)
 
 
 APPS_TOML_PATH = Path("data/.state/apps.toml")
