@@ -137,8 +137,9 @@ Read what each call answered against the contract: the status, and the name
 of every field. The instance's data is a copy of the live app's, which holds
 nothing fetched yet: check a fetch by running it from your checkout's root (a
 metered step on the sample's records only) and reading what it writes, and a
-route over fetched records as that file's last item gives. Fix what any of
-these shows and commit.
+route over fetched records as the last item of
+`.agents/shared/references/apps/verify/private-instance.md` gives. Fix what
+any of these shows and commit.
 
 ## Report
 
