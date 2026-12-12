@@ -16,7 +16,7 @@ A new app's real version now takes its sketch's place sooner, and the chat does 
 
 - Checking code the workspace is not serving yet has one shared guide, `apps/verify/private-instance.md` (split out of `apps/verify.md`), which the build worker and a chat building an app itself both follow. It says an instance is stopped with `preview_app.py down` and never by name (`pkill -f` on an app's name also matches the live app and a chat's wait on the build), and how to call a route over records a fetch wrote, in the app's own process.
 
-- `create_worker.py reply` learns whether the worker was stopped on purpose from the chat app's own agent list, and runs `mngr list` only when that list does not show the worker. A reply, and with it `app_build.py start` and `amend`, returns several seconds sooner.
+- `create_worker.py reply` no longer runs `mngr list` after a message to a worker the chat app's own agent list shows running with no `archived_at` label: only a stopped worker carries one to blank. A reply to a running worker, and with it `app_build.py start` and `amend`, returns several seconds sooner.
 
 - `after-a-sketch.md` is now one file per case under `after-a-sketch/`, so `build-app`, `do-something-new` and `update-app` each read only their own.
 

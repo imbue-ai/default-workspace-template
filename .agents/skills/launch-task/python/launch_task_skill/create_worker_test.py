@@ -4745,31 +4745,36 @@ def test_reply_writes_no_label_on_a_worker_that_was_never_archived(
     assert _mngr_argvs(runner, "label") == []
 
 
-def test_reply_takes_the_chat_apps_word_for_the_label_without_listing(
+def test_reply_to_a_worker_the_chat_app_shows_running_lists_nothing(
     tmp_path: Path,
 ) -> None:
     task = _stamped_task_file(tmp_path)
-    live = _RecordingRunner(chat_app_agents=({"id": _WORKER_ID, "is_archived": False},))
-    stopped = _RecordingRunner(
-        chat_app_agents=({"id": _WORKER_ID, "is_archived": True},)
-    )
-
-    for runner in (live, stopped):
-        rc = create_worker_mod.reply(
-            task_file=task, message="go", message_file=None, runner=runner
-        )
-        assert rc == 0
-        assert _mngr_argvs(runner, "list") == []
-
-    assert _mngr_argvs(live, "label") == []
-    assert _mngr_argvs(stopped, "label") == [_UNARCHIVE_ARGV]
-
-
-def test_reply_lists_when_the_chat_app_does_not_show_the_worker(tmp_path: Path) -> None:
-    task = _stamped_task_file(tmp_path)
     runner = _RecordingRunner(
-        chat_app_agents=({"id": "agent-another", "is_archived": False},)
+        chat_app_agents=({"id": _WORKER_ID, "state": "WAITING", "is_archived": False},)
     )
+
+    rc = create_worker_mod.reply(
+        task_file=task, message="go", message_file=None, runner=runner
+    )
+
+    assert rc == 0
+    assert _mngr_argvs(runner, "list", "label") == []
+
+
+@pytest.mark.parametrize(
+    "tracked",
+    [
+        # The app hears of a stop before it hears of the label the stop set.
+        {"id": _WORKER_ID, "state": "STOPPED", "is_archived": False},
+        {"id": _WORKER_ID, "state": "WAITING", "is_archived": True},
+        {"id": "agent-another", "state": "WAITING", "is_archived": False},
+    ],
+)
+def test_reply_lists_unless_the_chat_app_shows_the_worker_running_and_unarchived(
+    tmp_path: Path, tracked: dict[str, object]
+) -> None:
+    task = _stamped_task_file(tmp_path)
+    runner = _RecordingRunner(chat_app_agents=(tracked,))
     runner.respond(("mngr", "list"), _worker_listing("STOPPED", archived=True))
 
     rc = create_worker_mod.reply(

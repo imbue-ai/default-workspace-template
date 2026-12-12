@@ -1269,9 +1269,13 @@ def reply(
             file=sys.stderr,
         )
         return 2
+    # Read before the send, which revives a worker that is not running.
+    was_running_unarchived = _is_running_unarchived(worker_agent_id, runner)
     returncode = runner.send_message(worker_agent_id, text)
-    if returncode in _MESSENGER_DELIVERED_RCS and _may_be_archived(
-        worker_agent_id, runner
+    if (
+        returncode in _MESSENGER_DELIVERED_RCS
+        and not was_running_unarchived
+        and _may_be_archived(worker_agent_id, runner)
     ):
         unarchived = _mngr_lifecycle_call(
             "label", worker_agent_id, ["-l", "archived_at="], "unarchived", runner
@@ -1291,15 +1295,27 @@ def _may_be_archived(agent_id: str, runner: Runner) -> bool:
 
     mngr cannot remove a label, and its ``--archived`` / ``--active`` filters
     test only for the label's presence, so blanking it on an agent that never
-    had one would mark that agent archived. The chat app's list answers when it
-    shows the agent, and ``mngr list`` when it does not. A listing that does
-    not show the agent is no evidence either way, and reads as "may be".
+    had one would mark that agent archived. A listing that does not show the
+    agent is no evidence either way, and reads as "may be".
     """
-    tracked = _record_with_id(runner.tracked_agents() or (), agent_id)
-    if tracked is not None and isinstance(tracked.get("is_archived"), bool):
-        return bool(tracked["is_archived"])
     record = _record_with_id(_agent_records(runner), agent_id)
     return record is None or _record_label(record, "archived_at") is not None
+
+
+def _is_running_unarchived(agent_id: str, runner: Runner) -> bool:
+    """Whether the chat app's own agent list shows the agent in a turn or waiting for one, with no
+    ``archived_at`` label.
+
+    The label is set only on an agent that was stopped, so one still running has none to blank and needs no
+    ``mngr list`` to say so. The app learns of a stop at once and of the label later, so its word is taken
+    for a running agent only.
+    """
+    tracked = _record_with_id(runner.tracked_agents() or (), agent_id)
+    return (
+        tracked is not None
+        and tracked.get("is_archived") is False
+        and tracked.get("state") in _LIVE_CHILD_STATES
+    )
 
 
 def _worker_has_pending_shed(worker_name: str) -> bool:
