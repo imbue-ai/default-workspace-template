@@ -30,6 +30,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import urlencode
+from urllib.parse import urlsplit
 
 from flask import Flask
 from flask import Response
@@ -599,11 +600,30 @@ def build_gateway_app(
         return Response(status=302, headers={"Location": f"{materials.broker_url}/share/authorize?{urlencode(query)}"})
 
     def _is_workspace_url(url: str) -> bool:
-        if not url.startswith("https://"):
+        """Whether ``url`` is an https address on one of this workspace's own origins, in canonical form.
+
+        The URL is parsed once, as a browser will, and its authority must be exactly the bare hostname (or
+        hostname plus ``:443``): userinfo, a backslash or any other port is refused. Splitting the text after
+        ``https://`` as a Host header would read ``https://<app>:443@evil.example/`` as the app while the browser
+        goes to ``evil.example``.
+        """
+        if "\\" in url:
             return False
-        next_host = url.removeprefix("https://").split("/", 1)[0]
+        try:
+            parsed = urlsplit(url)
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            return False
+        if parsed.scheme != "https" or hostname is None:
+            return False
+        if parsed.username is not None or parsed.password is not None or port not in (None, 443):
+            return False
+        canonical_authority = hostname if port is None else f"{hostname}:443"
+        if parsed.netloc != canonical_authority:
+            return False
         is_ours, _service = service_for_host(
-            next_host, workspace_domain, build_label_to_name(get_registered_apps()), auth_label
+            canonical_authority, workspace_domain, build_label_to_name(get_registered_apps()), auth_label
         )
         return is_ours
 
