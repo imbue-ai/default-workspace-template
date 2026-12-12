@@ -1163,6 +1163,8 @@ export class LivePagesLayer implements PageDriver {
       showsCoachMarks: this.store.getShowsCoachMarks(),
       declinesProviderRelay: this.store.getDeclinesProviderRelay(),
       isViewing,
+      // The shell is the top of the page when nothing frames it: a direct share visit, with no chrome above.
+      isChromeless: window.parent === window,
     });
     page.greetedDesktopId = desktopId;
     page.greetedIsViewing = isViewing;
