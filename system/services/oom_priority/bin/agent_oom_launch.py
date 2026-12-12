@@ -288,14 +288,18 @@ def _agy_gemini_key_launch(
     if not api_key:
         return None
     env = {**os.environ, _GEMINI_API_KEY_ENV_VAR: api_key}
+    base_url_path = account_home / _AGY_GEMINI_BASE_URL_FILENAME
     try:
-        base_url = (
-            (account_home / _AGY_GEMINI_BASE_URL_FILENAME)
-            .read_text(encoding="utf-8")
-            .strip()
-            .rstrip("/")
+        base_url = base_url_path.read_text(encoding="utf-8").strip().rstrip("/")
+    except (FileNotFoundError, NotADirectoryError):
+        base_url = ""
+    except (OSError, UnicodeDecodeError) as error:
+        _logger.warning(
+            "agent_oom_launch: could not read the Gemini API key's endpoint at %s (%s);"
+            " launching agy with the key on Google's API",
+            base_url_path,
+            error,
         )
-    except (OSError, UnicodeDecodeError):
         base_url = ""
     if base_url:
         env[_GEMINI_BASE_URL_ENV_VAR] = base_url
