@@ -68,6 +68,8 @@ AGENT_REQUESTER_APP: Final[AppName] = AppName(AGENT_REQUESTER_APP_NAME)
 
 # The shell answers every one of these from memory and its state files; past this a request is suspicious.
 SHELL_REQUEST_SLOW_SECONDS: Final[float] = 0.5
+# CLEANUP: drop this, ``_post_quietly``'s ``is_route_newer_than_some_shells`` and the tests of a shell without the
+# provider-activity route once every workspace's shell runs a build that has the route (any released after it).
 # What a shell answers a POST to a route it does not have: not found, or, since its page answers a GET of every
 # path, method not allowed.
 _NO_SUCH_ROUTE_STATUSES: Final[frozenset[int]] = frozenset({404, 405})
