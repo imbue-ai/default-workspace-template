@@ -255,6 +255,11 @@ function messageFromPage(windowId: string, data: Record<string, unknown>): void 
   );
 }
 
+/** The page inside ``windowId``'s frame asks to fly the character it draws in ``box``, asked at ``sentAt``. */
+function askToFlyFromPage(windowId: string, box: unknown, sentAt: number = Date.now()): void {
+  messageFromPage(windowId, { type: SHELL_AVATAR_FLIGHT, box, sentAt });
+}
+
 /** An independent pinned ``win-4`` of the docs app on the home desktop, this client's page of it at ``/?doc=7``
  *  ("Seven"), placed by ``placements`` in this client's layout, shown with its chrome; answers its frame. */
 async function showIndependentWindow(placements: Placement[]): Promise<HTMLIFrameElement> {
@@ -743,11 +748,7 @@ describe("covered pages", () => {
     layer.reconcile();
     const spy = spyOnFrame("win-1");
 
-    messageFromPage("win-1", {
-      type: SHELL_AVATAR_FLIGHT,
-      box: { left: 20, top: 300, width: 48, height: 48 },
-      sentAt: Date.now(),
-    });
+    askToFlyFromPage("win-1", { left: 20, top: 300, width: 48, height: 48 });
 
     expect(avatarFlights).toEqual([]);
     expect(flightAnswersSeen(spy)).toEqual([false]);
@@ -1689,11 +1690,7 @@ describe("the contract", () => {
     frameOf("win-1").getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
     const spy = spyOnFrame("win-1");
 
-    messageFromPage("win-1", {
-      type: SHELL_AVATAR_FLIGHT,
-      box: { left: 20, top: 300, width: 48, height: 48 },
-      sentAt: Date.now(),
-    });
+    askToFlyFromPage("win-1", { left: 20, top: 300, width: 48, height: 48 });
 
     expect(avatarFlights).toEqual([{ left: 120, top: 360, width: 48, height: 48 }]);
     expect(flightAnswersSeen(spy)).toEqual([true]);
@@ -1703,11 +1700,7 @@ describe("the contract", () => {
     isAvatarFlightTaken = false;
     const spy = spyOnFrame("win-1");
 
-    messageFromPage("win-1", {
-      type: SHELL_AVATAR_FLIGHT,
-      box: { left: 20, top: 300, width: 48, height: 48 },
-      sentAt: Date.now(),
-    });
+    askToFlyFromPage("win-1", { left: 20, top: 300, width: 48, height: 48 });
 
     expect(avatarFlights).toHaveLength(1);
     expect(flightAnswersSeen(spy)).toEqual([false]);
@@ -1716,7 +1709,7 @@ describe("the contract", () => {
   it("tells the page no, flying nothing, for an ask it hears too late or that says nothing of when it was asked", () => {
     const spy = spyOnFrame("win-1");
     const box = { left: 20, top: 300, width: 48, height: 48 };
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box, sentAt: Date.now() - AVATAR_FLIGHT_FRESH_MS - 1 });
+    askToFlyFromPage("win-1", box, Date.now() - AVATAR_FLIGHT_FRESH_MS - 1);
     messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box });
 
     expect(avatarFlights).toEqual([]);
@@ -1725,17 +1718,13 @@ describe("the contract", () => {
 
   it("tells the page no, flying nothing, for a box that is not one or a page that is not shown", () => {
     const spy = spyOnFrame("win-1");
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 0, height: 48 } });
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: "20", top: 300, width: 48, height: 48 } });
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT });
+    askToFlyFromPage("win-1", { left: 20, top: 300, width: 0, height: 48 });
+    askToFlyFromPage("win-1", { left: "20", top: 300, width: 48, height: 48 });
+    askToFlyFromPage("win-1", undefined);
 
     store.minimizeWindow("win-1");
     layer.reconcile();
-    messageFromPage("win-1", {
-      type: SHELL_AVATAR_FLIGHT,
-      box: { left: 20, top: 300, width: 48, height: 48 },
-      sentAt: Date.now(),
-    });
+    askToFlyFromPage("win-1", { left: 20, top: 300, width: 48, height: 48 });
 
     expect(avatarFlights).toEqual([]);
     expect(flightAnswersSeen(spy)).toEqual([false, false, false, false]);
