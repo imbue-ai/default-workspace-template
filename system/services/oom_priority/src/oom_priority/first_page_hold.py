@@ -43,8 +43,8 @@ FIRST_PAGE_ADDRESSES: Final[tuple[tuple[str, int], ...]] = (
 def begin_hold(hold_path: Path) -> None:
     """Mark that this boot is one a first page is waited on."""
     hold_path.parent.mkdir(parents=True, exist_ok=True)
-    # Written, not touched: a mark an earlier boot left must count from this boot.
-    hold_path.write_text("")
+    # Touching a mark an earlier boot left sets its time to now, so it counts from this boot.
+    hold_path.touch()
 
 
 def end_hold(hold_path: Path) -> None:
