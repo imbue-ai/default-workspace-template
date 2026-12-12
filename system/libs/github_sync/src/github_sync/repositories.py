@@ -42,8 +42,11 @@ _PUSH_FAILURE_HINTS = (
     ),
     (
         ("http 413", "too large"),
-        "the user's Imbue Studio app is older than the gateway's raised body cap and "
-        "cannot proxy a push this size; tell the user and stop",
+        "the push is larger than the gateway's body cap: a workspace that runs on a "
+        "machine in the cloud has that machine's own cap, which updating the user's "
+        "Imbue Studio app does not raise, and one whose gateway is that app's (on the "
+        "user's computer, or in a Modal sandbox) has an app older than the raised cap; "
+        "tell the user and stop",
     ),
     (
         ("(non-fast-forward)", "fetch first"),
