@@ -846,7 +846,7 @@ describe("the failed-turn card's switch button", () => {
     ["a provider's server error", apiErrorEvent("API Error: 500 Internal server error", "api_error", true)],
     ["a rate limit", apiErrorEvent("API Error: Request rejected (429)", "rate_limit", false)],
     ["an unnamed failure", apiErrorEvent("API Error: Your computer went to sleep mid-response.", null, false, true)],
-  ])("offers %s the switch beside waiting, naming the chat's own account current", (_name, failure) => {
+  ])("offers %s the switch as a secondary way forward, naming the chat's own account current", (_name, failure) => {
     transcript.events = [PROMPT, failure];
     const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
 
