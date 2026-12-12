@@ -51,7 +51,10 @@ from imbue.system_interface.shell.testing import TEST_PAGE_ID
 from imbue.system_interface.shell.testing import client_report
 from imbue.system_interface.shell.testing import drain_messages
 from imbue.system_interface.shell.testing import identity_headers
+from imbue.system_interface.shell.tour import FIRST_RUN_UNFINISHED_META_TAG
+from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
 from imbue.system_interface.shell.tour import ONBOARDING_MEDIA_ORIGIN
+from imbue.system_interface.shell.tour import TourProgress
 from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import close_ws
 from imbue.system_interface.testing import open_ws
@@ -263,6 +266,30 @@ def test_a_preview_shells_page_says_so_and_carries_no_staleness_banner(tmp_path:
     assert 'name="system-interface-preview"' in response.text
     assert 'content="true"' in response.text
     assert "system-interface-update-staleness" not in response.text
+
+
+def test_the_page_says_the_first_run_is_not_over_until_the_shell_has_put_the_checklist_up(tmp_path: Path) -> None:
+    """The shell keeps the floating avatar out of sight from its load while a first-run welcome may still play, so
+    its page says so from the tour record: in a workspace marked new until the checklist is put up, never in one
+    that existed before the tour."""
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "index.html").write_text("<html><head></head><body>test</body></html>")
+    new_workspace = tmp_path / "new"
+    new_workspace.mkdir()
+    (new_workspace / OFFER_TOUR_FILENAME).touch()
+    state = build_test_state(shell_state_directory=new_workspace, static_directory=static_dir)
+    client = create_application(state).test_client()
+    older_workspace = build_test_state(shell_state_directory=tmp_path / "older", static_directory=static_dir)
+
+    before = client.get("/").text
+    state.shell.tour.write(TourProgress(is_seen=False, is_checklist_offered=True))
+    after = client.get("/").text
+    older = create_application(older_workspace).test_client().get("/").text
+
+    assert f'<meta name="{FIRST_RUN_UNFINISHED_META_TAG}" content="true">' in before
+    assert f'<meta name="{FIRST_RUN_UNFINISHED_META_TAG}" content="false">' in after
+    assert f'<meta name="{FIRST_RUN_UNFINISHED_META_TAG}" content="false">' in older
 
 
 def test_index_is_served_uncacheable(client: FlaskClient, tmp_path: Path) -> None:

@@ -28,6 +28,7 @@ import {
   SHELL_SHOWN,
   SHELL_SHOW_COACH_CARD,
   SHELL_AGENT_WORKING,
+  AVATAR_FLIGHT_FRESH_MS,
   SHELL_AVATAR_FLIGHT,
   SHELL_AVATAR_FLIGHT_TAKEN,
   SHELL_AVATAR_HOLD,
@@ -96,6 +97,8 @@ let pagesFirstConversation: { isPending: boolean; isSaidByPage: boolean; isTourA
 let tourStarts = 0;
 /** What the layers said, each time they said it, of whether any page holds the avatar out of sight. */
 let pagesAvatarHeld: boolean[] = [];
+/** For each of those, whether a page's word since its load brought it. */
+let avatarHoldWordsSaid: boolean[] = [];
 /** The flights the pages asked the layer for, from boxes in the shell's viewport; and whether the layer takes them. */
 let avatarFlights: PageBox[] = [];
 let isAvatarFlightTaken = true;
@@ -106,7 +109,10 @@ const PAGE_OPTIONS: LivePagesOptions = {
   protocol: "http:",
   showCoachCard: (text, place) => coachCards.push([text, place]),
   notePagesAgentWorking: (isWorking) => pagesAgentWorking.push(isWorking),
-  notePagesAvatarHeld: (isHeld) => pagesAvatarHeld.push(isHeld),
+  notePagesAvatarHeld: (isHeld, isSaidByPage) => {
+    pagesAvatarHeld.push(isHeld);
+    avatarHoldWordsSaid.push(isSaidByPage);
+  },
   flyAvatar: (from) => {
     avatarFlights.push(from);
     return isAvatarFlightTaken;
@@ -336,6 +342,7 @@ beforeEach(async () => {
   pagesFirstConversation = [];
   tourStarts = 0;
   pagesAvatarHeld = [];
+  avatarHoldWordsSaid = [];
   avatarFlights = [];
   isAvatarFlightTaken = true;
   tourTargets = [];
@@ -736,7 +743,11 @@ describe("covered pages", () => {
     layer.reconcile();
     const spy = spyOnFrame("win-1");
 
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+    messageFromPage("win-1", {
+      type: SHELL_AVATAR_FLIGHT,
+      box: { left: 20, top: 300, width: 48, height: 48 },
+      sentAt: Date.now(),
+    });
 
     expect(avatarFlights).toEqual([]);
     expect(flightAnswersSeen(spy)).toEqual([false]);
@@ -1634,6 +1645,17 @@ describe("the contract", () => {
     expect(pagesAvatarHeld).toEqual([false, true, true, true, false]);
   });
 
+  it("passes on a page's first word since its load even when it holds nothing, and that word again only after a load", () => {
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: false });
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: false });
+    expect(pagesAvatarHeld).toEqual([false, false]);
+    expect(avatarHoldWordsSaid).toEqual([false, true]);
+
+    load("win-1");
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: false });
+    expect(avatarHoldWordsSaid).toEqual([false, true, true]);
+  });
+
   it("drops a shell:avatar-hold that carries no boolean", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     messageFromPage("win-1", { type: SHELL_AVATAR_HOLD });
@@ -1667,7 +1689,11 @@ describe("the contract", () => {
     frameOf("win-1").getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
     const spy = spyOnFrame("win-1");
 
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+    messageFromPage("win-1", {
+      type: SHELL_AVATAR_FLIGHT,
+      box: { left: 20, top: 300, width: 48, height: 48 },
+      sentAt: Date.now(),
+    });
 
     expect(avatarFlights).toEqual([{ left: 120, top: 360, width: 48, height: 48 }]);
     expect(flightAnswersSeen(spy)).toEqual([true]);
@@ -1677,10 +1703,24 @@ describe("the contract", () => {
     isAvatarFlightTaken = false;
     const spy = spyOnFrame("win-1");
 
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+    messageFromPage("win-1", {
+      type: SHELL_AVATAR_FLIGHT,
+      box: { left: 20, top: 300, width: 48, height: 48 },
+      sentAt: Date.now(),
+    });
 
     expect(avatarFlights).toHaveLength(1);
     expect(flightAnswersSeen(spy)).toEqual([false]);
+  });
+
+  it("tells the page no, flying nothing, for an ask it hears too late or that says nothing of when it was asked", () => {
+    const spy = spyOnFrame("win-1");
+    const box = { left: 20, top: 300, width: 48, height: 48 };
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box, sentAt: Date.now() - AVATAR_FLIGHT_FRESH_MS - 1 });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box });
+
+    expect(avatarFlights).toEqual([]);
+    expect(flightAnswersSeen(spy)).toEqual([false, false]);
   });
 
   it("tells the page no, flying nothing, for a box that is not one or a page that is not shown", () => {
@@ -1691,7 +1731,11 @@ describe("the contract", () => {
 
     store.minimizeWindow("win-1");
     layer.reconcile();
-    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+    messageFromPage("win-1", {
+      type: SHELL_AVATAR_FLIGHT,
+      box: { left: 20, top: 300, width: 48, height: 48 },
+      sentAt: Date.now(),
+    });
 
     expect(avatarFlights).toEqual([]);
     expect(flightAnswersSeen(spy)).toEqual([false, false, false, false]);

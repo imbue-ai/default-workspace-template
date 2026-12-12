@@ -25,7 +25,7 @@ import {
   sendToEmbedder,
   setEmbedderMessageHandler,
 } from "@imbue/workspace-ui/src/embed";
-import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
+import { AVATAR_FLIGHT_ANSWER_WAIT_MS, connectToShell } from "@imbue/workspace-ui/src/app_contract";
 import type { PageBox, ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import {
@@ -103,21 +103,16 @@ export function reportAgentWorking(isWorking: boolean): void {
   connection?.agentWorking(isWorking);
 }
 
-// What this page last told the shell of holding the workspace's avatar out of sight. No to begin with, which is what a
-// shell that has not heard from a page takes it to say.
-let isAvatarHoldReported = false;
+// What this page last told the shell of holding the workspace's avatar out of sight; null until it has said anything.
+let isAvatarHoldReported: boolean | null = null;
 
 /** Tell the shell whether this page holds the workspace's avatar out of sight, drawing the agent's character itself
- *  (the first-run welcome), when that has changed since the shell was last told. */
+ *  (the first-run welcome): the first time, whatever it says, and after that when it has changed. */
 export function reportAvatarHold(isHeld: boolean): void {
   if (isHeld === isAvatarHoldReported) return;
   isAvatarHoldReported = isHeld;
   connection?.avatarHold(isHeld);
 }
-
-/** How long the page waits for the shell's answer to a flight before it takes no answer for a no: a shell that does
- *  not know the message never answers. */
-const AVATAR_FLIGHT_ANSWER_WAIT_MS = 1000;
 
 // The answer the page is waiting for to its last flight; null while it waits for none.
 let takeAvatarFlightAnswer: ((isTaken: boolean) => void) | null = null;
@@ -236,7 +231,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     // A shell forgets what a page said when the page's frame loads, which can be after the page spoke, and greets
     // it then.
     if (isAgentWorkingReported) connection?.agentWorking(true);
-    if (isAvatarHoldReported) connection?.avatarHold(true);
+    if (isAvatarHoldReported !== null) connection?.avatarHold(isAvatarHoldReported);
     m.redraw();
   };
   const onShown = (): void => {

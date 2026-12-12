@@ -4,7 +4,8 @@
  * Some of a page's reports the shell keeps as the page's last word: whether an agent is working with it
  * (``shell:agent-working``), whether it holds the workspace's avatar out of sight (``shell:avatar-hold``). The shell
  * hears every nested page as the root, one frame, so the root keeps each page's last word itself and says one thing:
- * yes while any page it holds says yes. A page that goes away takes its word with it.
+ * yes while any page it holds says yes. A page that goes away takes its word with it. The root's first word is told
+ * whatever it says, as soon as a page has said anything, since the shell may wait to hear one.
  */
 
 export interface PageReports<Page> {
@@ -12,18 +13,19 @@ export interface PageReports<Page> {
   note(page: Page, isYes: boolean): void;
   /** ``page`` is gone, or is a fresh page that has said nothing yet. */
   forget(page: Page): void;
-  /** Whether any page's last word is yes. */
-  isAnyYes(): boolean;
+  /** What the root last told for its pages; null until a page has said anything. */
+  told(): boolean | null;
 }
 
-/** Reports that tell ``onChange`` each time the pages together change their answer, starting from no. */
+/** Reports that tell ``onChange`` the pages' first answer once one has spoken, and then each time they together
+ *  change it. */
 export function makePageReports<Page>(onChange: (isAnyYes: boolean) => void): PageReports<Page> {
   const saying = new Set<Page>();
-  let wasAnyYes = false;
+  let told: boolean | null = null;
   const tell = (): void => {
     const isAnyYes = saying.size > 0;
-    if (isAnyYes === wasAnyYes) return;
-    wasAnyYes = isAnyYes;
+    if (isAnyYes === told) return;
+    told = isAnyYes;
     onChange(isAnyYes);
   };
   return {
@@ -34,8 +36,8 @@ export function makePageReports<Page>(onChange: (isAnyYes: boolean) => void): Pa
     },
     forget: (page) => {
       saying.delete(page);
-      tell();
+      if (told !== null) tell();
     },
-    isAnyYes: () => saying.size > 0,
+    told: () => told,
   };
 }

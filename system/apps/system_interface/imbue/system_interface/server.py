@@ -77,6 +77,7 @@ from imbue.system_interface.shell.route_helpers import IMAGE_CONTENT_SECURITY_PO
 from imbue.system_interface.shell.route_helpers import request_identity
 from imbue.system_interface.shell.routes import register_shell_routes
 from imbue.system_interface.shell.state import ShellState
+from imbue.system_interface.shell.tour import FIRST_RUN_UNFINISHED_META_TAG
 from imbue.system_interface.shell.tour import ONBOARDING_MEDIA_ORIGIN
 from imbue.system_interface.update_staleness import PREVIEW_META_CONTENT
 from imbue.system_interface.update_staleness import PREVIEW_META_TAG
@@ -402,6 +403,11 @@ def _index() -> Response:
         html_content = inject_install_tags(html_content, state.workspace_name.resolve(), root_path)
         html_content = _inject_update_staleness_meta_tag(html_content, staleness)
         html_content = _inject_preview_meta_tag(html_content, state.is_preview)
+        html_content = inject_meta_tag(
+            html_content,
+            FIRST_RUN_UNFINISHED_META_TAG,
+            "false" if state.shell.tour.read().is_checklist_offered else "true",
+        )
         return document_response(html_content, is_frontend_built=True)
     return _frontend_not_built_response(index_path)
 

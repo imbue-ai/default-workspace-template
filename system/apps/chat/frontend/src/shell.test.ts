@@ -525,7 +525,7 @@ describe("what the page tells and asks the shell of the welcome's character", ()
         .filter((data) => data.type === "shell:avatar-hold");
     }
 
-    it("says it holds the avatar only when that has changed, and says it again to a shell that greets it meanwhile", async () => {
+    it("says its first word on holding the avatar and then each change, and says its last again to a shell that greets it", async () => {
       const parent = framed();
       const shell = await loadConnectedShell();
 
@@ -537,8 +537,10 @@ describe("what the page tells and asks the shell of the welcome's character", ()
       deliver(HANDSHAKE, parent);
 
       expect(holds(parent)).toEqual([
+        { type: "shell:avatar-hold", isHeld: false },
         { type: "shell:avatar-hold", isHeld: true },
         { type: "shell:avatar-hold", isHeld: true },
+        { type: "shell:avatar-hold", isHeld: false },
         { type: "shell:avatar-hold", isHeld: false },
       ]);
     });
@@ -551,7 +553,8 @@ describe("what the page tells and asks the shell of the welcome's character", ()
       vi.useRealTimers();
     });
 
-    it("asks with the box and takes the shell's answer, once", async () => {
+    it("asks with the box and when it asked, and takes the shell's answer, once", async () => {
+      vi.useFakeTimers({ now: 1_700_000_000_000 });
       const parent = framed();
       const shell = await loadConnectedShell();
       deliver(HANDSHAKE, parent);
@@ -564,6 +567,7 @@ describe("what the page tells and asks the shell of the welcome's character", ()
       expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
         type: "shell:avatar-flight",
         box: BOX,
+        sentAt: 1_700_000_000_000,
       });
       expect(answers).toEqual([true]);
     });

@@ -1366,6 +1366,48 @@ def test_the_first_run_welcomes_character_flies_out_of_the_chat_into_the_floatin
         _assert_the_welcome_is_drawn_whole(chat)
 
 
+# Installed before the desktop's scripts run, in the desktop's own document: from its first frame until the desktop
+# draws the character flying into the avatar, records whether the floating avatar was shown at any moment, into
+# ``window.__avatarShownBeforeTheFlight`` (null until one or the other is seen).
+_RECORD_WHETHER_THE_AVATAR_SHOWS_BEFORE_THE_FLIGHT_SCRIPT = """
+(() => {
+  if (window.top !== window) return;
+  window.__avatarShownBeforeTheFlight = null;
+  const step = () => {
+    if (document.querySelector('[data-avatar-flight]') !== null) {
+      window.__avatarShownBeforeTheFlight = false;
+      return;
+    }
+    const entry = document.querySelector('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]');
+    if (entry !== null && getComputedStyle(entry).visibility !== 'hidden') {
+      window.__avatarShownBeforeTheFlight = true;
+      return;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+})();
+"""
+
+
+def test_a_desktop_loaded_before_the_first_run_is_over_never_shows_the_avatar_before_the_welcome_flies_into_it(
+    tmp_path: Path, page: Page
+) -> None:
+    """A desktop that loads while a new workspace's first run is not over, as on a reload in the middle of it, keeps
+    its floating avatar out of sight from its first frame: the first-run chat's welcome then plays and flies its
+    character into the avatar, which is never seen in its corner before that."""
+    page.add_init_script(_RECORD_WHETHER_THE_AVATAR_SHOWS_BEFORE_THE_FLIGHT_SCRIPT)
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        server.state_dir.mkdir(parents=True, exist_ok=True)
+        (server.state_dir / OFFER_TOUR_FILENAME).touch()
+        _open_first_run_chat_past_the_provider_page(page, server)
+
+        page.wait_for_function("() => window.__avatarShownBeforeTheFlight !== null", timeout=30000)
+        assert page.evaluate("() => window.__avatarShownBeforeTheFlight") is False, (
+            "the avatar showed in its corner before the welcome's character flew into it"
+        )
+
+
 # Installed before the chat page's scripts run: once the welcome's character first shows, records whether a message
 # of the welcome, the agent's name, its face or a line of suggestions under a message was shown at any moment before
 # that, into ``window.__welcomeShownBeforeItsCharacter``.

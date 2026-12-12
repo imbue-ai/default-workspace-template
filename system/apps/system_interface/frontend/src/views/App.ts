@@ -22,6 +22,7 @@ import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu"
 import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows";
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
+import { AVATAR_FIRST_WORD_WAIT_MS, isFirstRunUnfinished } from "../model/firstRunUnfinished";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
 import { appShortcutsOf, launchPathOf } from "../model/launch";
 import { SHELL_APP_NAME } from "../model/UpdateNotice";
@@ -251,6 +252,13 @@ export function App(): m.Component<AppAttrs> {
   let avatarChooser: AvatarChooserState | null = null;
   /** Whether any page holds the avatar out of sight (``shell:avatar-hold``). */
   let isAvatarHeldByPages = false;
+  /** Whether the avatar waits out of sight for a page's first word on holding it: from the shell's load in a workspace
+   *  whose first run is not over, so a welcome about to play never finds the avatar already shown, until a page has
+   *  said anything of holding it or ``AVATAR_FIRST_WORD_WAIT_MS`` has passed. */
+  let isAvatarAwaitingFirstWord = isFirstRunUnfinished();
+  let avatarFirstWordTimer: ReturnType<typeof setTimeout> | null = isAvatarAwaitingFirstWord
+    ? setTimeout(() => endAvatarFirstWordWait(), AVATAR_FIRST_WORD_WAIT_MS)
+    : null;
   /** A page's character on its way into the floating avatar (``shell:avatar-flight``): where it set off from and
    *  where the avatar is, in viewport pixels; null while none is. */
   let avatarFlight: { readonly from: PixelRect; readonly to: PixelRect } | null = null;
@@ -467,8 +475,9 @@ export function App(): m.Component<AppAttrs> {
         attrs.tour.showCoachCard(text, place);
       },
       notePagesAgentWorking: attrs.notePagesAgentWorking,
-      notePagesAvatarHeld: (isHeld) => {
+      notePagesAvatarHeld: (isHeld, isSaidByPage) => {
         isAvatarHeldByPages = isHeld;
+        if (isSaidByPage) endAvatarFirstWordWait();
         m.redraw();
       },
       flyAvatar: flyAvatarFrom,
@@ -493,6 +502,14 @@ export function App(): m.Component<AppAttrs> {
     pages.setMountPolicy(mountPolicyOf(current));
     pages.start();
     pages.reconcile();
+  }
+
+  function endAvatarFirstWordWait(): void {
+    if (avatarFirstWordTimer !== null) clearTimeout(avatarFirstWordTimer);
+    avatarFirstWordTimer = null;
+    if (!isAvatarAwaitingFirstWord) return;
+    isAvatarAwaitingFirstWord = false;
+    m.redraw();
   }
 
   /**
@@ -1574,6 +1591,7 @@ export function App(): m.Component<AppAttrs> {
       pages?.stop();
       if (travelFrame !== null) cancelAnimationFrame(travelFrame);
       if (avatarFlightTimer !== null) clearTimeout(avatarFlightTimer);
+      if (avatarFirstWordTimer !== null) clearTimeout(avatarFirstWordTimer);
       stopCardRefresh();
     },
     view(vnode) {
@@ -1680,7 +1698,7 @@ export function App(): m.Component<AppAttrs> {
                     selectedShortcutKey,
                     openMenuWindowId: openMenu?.kind === "window" ? openMenu.windowId : null,
                     floatingEntries: floatingEntries(state),
-                    isAvatarHeld: isAvatarHeldByPages || avatarFlight !== null,
+                    isAvatarHeld: isAvatarHeldByPages || avatarFlight !== null || isAvatarAwaitingFirstWord,
                     avatarLandingCount,
                     openEntryMenuWindowId: openMenu?.kind === "entry" ? openMenu.windowId : null,
                     sizeMenuTrigger,
