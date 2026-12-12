@@ -786,7 +786,7 @@ def _sync_workspace_venv() -> None:
 # Bound on applying the initial data: a handful of small files written from one document.
 _INITIAL_DATA_TIMEOUT_SECONDS = 120.0
 # The document whoever creates a workspace leaves in the host directory. ``workspace_initial_data.apply`` names
-# it, and this package imports nothing of the venv it is about to re-sync, so the name is written here too.
+# it, and the boot runs that package as a process of its own and does not import it, so the name is written here too.
 INITIAL_DATA_FILE_NAME = "initial_data.json"
 
 
