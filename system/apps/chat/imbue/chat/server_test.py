@@ -34,6 +34,7 @@ from chat_background_tasks.listing import chats_from_agents_payload
 from disk_headroom.full import DISK_FULL_MESSAGE
 from flask import Flask
 from flask import Request
+from flask import Response
 from flask.testing import FlaskClient
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
@@ -1923,6 +1924,11 @@ def test_the_cloud_connections_bridge_restarts_the_agent_and_hands_back_what_was
     fake_watcher = _fake_queue_watcher("queued text")
     bridge = state_of(client.application).cloud_connections_bridge
     assert bridge is not None
+    blocks: list[str] = []
+
+    def restart_it(current_agent: AgentInfo, restart: Callable[[], str]) -> Response:
+        blocks.append(restart())
+        return Response(status=204)
 
     with (
         patch.object(ChatAppState, "get_or_create_watcher", return_value=fake_watcher),
@@ -1931,9 +1937,9 @@ def test_the_cloud_connections_bridge_restarts_the_agent_and_hands_back_what_was
         client.application.app_context(),
     ):
         assert bridge.refuse_restart(agent_info.id, agent_info) is None
-        block = bridge.restart(agent_info.id)
+        answer = bridge.restarting(agent_info.id, restart_it)
 
-    assert block == "queued text"
+    assert (answer.status_code, blocks) == (204, ["queued text"])
     assert mock_run.call_args.kwargs["command"] == ["mngr", "start", agent_info.id, "--restart", "--no-resume"]
     assert fake_watcher.clear_calls == [True]
 
@@ -9753,6 +9759,55 @@ def test_a_recurrence_call_while_taking_the_cloud_connections_offer_restarts_the
     assert chat.store.read() == pointer_file_before
     assert mngr.lines() == []
     assert enable_statuses == [200]
+
+
+def test_taking_the_cloud_connections_offer_during_a_switch_is_refused_converging_and_leaves_everything_as_it_was(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A restart the chat cannot take now is refused before anything is done: the connections stay off and the card's
+    request stays with the gateway."""
+    monkeypatch.setenv("LATCHKEY_GATEWAY", "http://gateway.invalid")
+    monkeypatch.setenv("LATCHKEY_GATEWAY_PASSWORD", "secret")
+    gateway_requests: list[httpx.Request] = []
+
+    def gateway(request: httpx.Request) -> httpx.Response:
+        gateway_requests.append(request)
+        return httpx.Response(200, json={})
+
+    manager = AgentManager.build(
+        WebSocketBroadcaster(), messenger=RecordingMngrMessenger(), chat_files_root=tmp_path / "chats"
+    )
+    manager.note_agent_list_known()
+    client = create_application(
+        build_test_state(
+            agent_manager=manager, latchkey_http_client=httpx.Client(transport=httpx.MockTransport(gateway))
+        )
+    ).test_client()
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    seed_agent_state(manager, chat_id, name="Chat-1", labels={"account": signed_in_account})
+    manager._chat_record_store.write(
+        ChatRecord(
+            chat_id=chat_id,
+            agents=(make_chat_agent_entry(1, chat_id, is_archived=False),),
+            handoff=make_chat_handoff_record(retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}"),
+        )
+    )
+    manager.refresh_chat_records()
+    host_dir = get_host_dir()
+    (host_dir / "env").write_text("ENABLE_CLAUDEAI_MCP_SERVERS=false\n")
+    state_dir = agent_state_dir(host_dir, chat_id)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "env").write_text(f"MNGR_HOST_DIR={host_dir}\n")
+    try:
+        with patch("imbue.chat.server.run_local_command_modern_version", return_value=_restart_ok()) as restart:
+            response = client.post(f"/api/chats/{chat_id}/cloud-connections/enable", json={"request_id": "req-7"})
+    finally:
+        manager.stop()
+
+    assert (response.status_code, response.get_json()["phase"]) == (409, "summarizing")
+    assert (host_dir / "env").read_text() == "ENABLE_CLAUDEAI_MCP_SERVERS=false\n"
+    assert [request.method for request in gateway_requests] == []
+    assert restart.call_args_list == []
 
 
 def test_taking_the_cloud_connections_offer_on_a_previous_recurrences_card_turns_them_on_and_leaves_the_agent_alone(

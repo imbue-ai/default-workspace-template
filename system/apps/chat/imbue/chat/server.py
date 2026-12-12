@@ -137,7 +137,6 @@ from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
-from imbue.chat.cloud_connections_bridge import RestartRefusedError
 from imbue.chat.compaction_status import compact_command_instructions
 from imbue.chat.compaction_status import is_compact_command
 from imbue.chat.compaction_status import is_context_compacted_event
@@ -951,11 +950,10 @@ class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
     def refuse_restart(self, chat_id: str, agent_info: AgentInfo) -> Response | None:
         return _refuse_queue_action_on_primary(agent_info, "restart")
 
-    def restart(self, chat_id: str) -> str:
-        outcome = _restart_chat_agent(chat_id, _restart_draining_queue)
-        if isinstance(outcome, Response):
-            raise RestartRefusedError(outcome)
-        return outcome
+    def restarting(self, chat_id: str, work: Callable[[AgentInfo, Callable[[], str]], Response]) -> Response:
+        return _restart_chat_agent(
+            chat_id, lambda agent_info: work(agent_info, lambda: _restart_draining_queue(agent_info))
+        )
 
     def send(self, chat_id: str, text: str) -> None:
         message_id = uuid4().hex

@@ -26,6 +26,7 @@ agent, restarting it, and sending it a message -- comes through the ``CloudConne
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from typing import Final
 
 import httpx
@@ -43,6 +44,7 @@ from loguru import logger as _loguru_logger
 from pydantic import Field
 from workspace_layout.identity import IDENTITY_HEADER
 
+from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import get_host_dir
 from imbue.chat.cloud_connections import CloudConnectionsOffer
 from imbue.chat.cloud_connections import ConnectorChoice
@@ -52,7 +54,6 @@ from imbue.chat.cloud_connections import offer_for
 from imbue.chat.cloud_connections import provider_name_of
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
-from imbue.chat.cloud_connections_bridge import RestartRefusedError
 from imbue.chat.harnesses.agent_env import host_env_path_in
 from imbue.chat.harnesses.cloud_connections import CloudConnectionsError
 from imbue.chat.harnesses.cloud_connections import is_switch_on
@@ -237,12 +238,22 @@ def enable(chat_id: str) -> Response:
     agent_info = bridge.find_agent(chat_id)
     if agent_info is None:
         return _chat_not_found(chat_id)
+    if get_state().agent_manager.is_request_of_a_previous_recurrence(ChatId(chat_id), body.request_id):
+        return _take_offer(chat_id, agent_info, body.request_id, None)
+    return bridge.restarting(
+        chat_id, lambda current_agent, restart: _take_offer(chat_id, current_agent, body.request_id, restart)
+    )
+
+
+def _take_offer(chat_id: str, agent_info: AgentInfo, request_id: str, restart: Callable[[], str] | None) -> Response:
+    """Turn the connections on for the card of ``request_id``, withdraw the request, restart ``agent_info`` with
+    ``restart`` and tell it. ``restart`` is None for a late answer, which restarts and tells no agent, whatever
+    ``agent_info`` loads."""
     connections = build_cloud_connections(agent_info.harness)
     provider_name = provider_name_of(agent_info)
     if connections is None or provider_name is None:
         return error_response("This chat's account has no cloud connections to turn on.", 400)
-    is_late_answer = get_state().agent_manager.is_request_of_a_previous_recurrence(ChatId(chat_id), body.request_id)
-    if not is_late_answer:
+    if restart is not None:
         try:
             is_enabled = connections.is_enabled(agent_info.agent_state_dir)
         except CloudConnectionsError as e:
@@ -250,7 +261,7 @@ def enable(chat_id: str) -> Response:
             return error_response("The chat's cloud connections could not be turned on.", 500)
         if is_enabled:
             return error_response("This chat already uses its account's cloud connections.", 409)
-        refusal = bridge.refuse_restart(chat_id, agent_info)
+        refusal = _bridge().refuse_restart(chat_id, agent_info)
         if refusal is not None:
             return refusal
 
@@ -261,21 +272,19 @@ def enable(chat_id: str) -> Response:
         return error_response("The chat's cloud connections could not be turned on.", 500)
     get_state().connector_choice.write(ConnectorChoice.CLOUD)
     logger.info("Turned on the {} cloud connections of chat {} (agent {})", provider_name, chat_id, agent_info.name)
-    is_request_withdrawn = _withdraw_permission_request(body.request_id)
-    if is_late_answer:
+    is_request_withdrawn = _withdraw_permission_request(request_id)
+    if restart is None:
         logger.info(
-            "Request {} is a previous recurrence's: chat {} is neither restarted nor told", body.request_id, chat_id
+            "Request {} is a previous recurrence's: chat {} is neither restarted nor told", request_id, chat_id
         )
         return model_response(
             EnableCloudConnectionsResponse(is_request_withdrawn=is_request_withdrawn, is_notice_delivered=False)
         )
     try:
-        queued_block = bridge.restart(chat_id)
-    except RestartRefusedError as e:
-        return e.refusal
+        queued_block = restart()
     except AgentRestartError as e:
         return error_response(str(e), 500)
-    notice = format_cloud_connections_notice(provider_name, body.request_id)
+    notice = format_cloud_connections_notice(provider_name, request_id)
     is_notice_delivered = _send(chat_id, notice, "The notice")
     if queued_block:
         _send(chat_id, queued_block, "The queued messages")
