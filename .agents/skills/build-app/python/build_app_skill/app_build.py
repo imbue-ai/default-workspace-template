@@ -86,8 +86,9 @@ Exit codes:
        name no app can take, a build already launched or started, a page with
        changes not committed or a control still marked as not built, a worker that has not
        finished (``go-real``). ``wait`` also exits 2 when its worker is ready and no
-       contract came within ten minutes of it.
-    3  ``take-contract`` waited 100 seconds and the app is not scaffolded yet.
+       contract came within ten minutes of it. ``take-contract`` exits 2 when its task file
+       does not lead to the build, or the build is no longer waiting on this worker.
+    3``take-contract`` waited 100 seconds and the app is not scaffolded yet.
     Any other code is that of the command that failed (the scaffold, git, the worker
     launcher, the app's restart), whose own output says why.
 """
