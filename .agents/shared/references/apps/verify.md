@@ -8,7 +8,7 @@ check from inside targets the local port directly.
 ## Contents
 
 - The one call: `verify_app.py`
-- From a worktree: a private instance
+- Code the app is not serving: a private instance
 - Manual checks
 
 ## The one call: `verify_app.py`
@@ -63,7 +63,7 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
 - When a changed API route needs exercising, append one `curl` of it to the
   same tool call.
 
-## From a worktree: a private instance
+## Code the app is not serving: a private instance
 
 `verify_app.py` checks the app the workspace serves, which runs the code the
 live checkout held when the app last started. To check anything else (another
