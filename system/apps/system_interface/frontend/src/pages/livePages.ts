@@ -21,7 +21,8 @@
  * page that declared navigation, a ``src`` reassignment otherwise; an independent window's page follows
  * this client's own stored path, which arrives with the layout), and the pages' own
  * ``shell:capabilities``, ``shell:location``, ``shell:focused``, ``shell:open``, ``shell:start-with-text``,
- * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, ``shell:agent-working``, and
+ * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, ``shell:agent-working``,
+ * ``shell:onboarding-activity``, and
  * ``shell:content-height``, which the store draws a window whose app fits it to its page by, together with the
  * chrome height every reconcile measures around that window; and the tour's question of where a page's control
  * is (``shell:locate-tour-target``) and the page's answer (``shell:tour-target``). Messages cross through
@@ -59,6 +60,7 @@ import {
   SHELL_SHOW_COACH_CARD,
   SHELL_KEYBINDINGS_CHANGED,
   SHELL_THEME,
+  SHELL_ONBOARDING_ACTIVITY,
   SHELL_START_TOUR,
   SHELL_START_WITH_TEXT,
   SHELL_LOCATE_TOUR_TARGET,
@@ -74,6 +76,7 @@ import type { PixelRect } from "../geometry/frames";
 import { isPageCovered } from "../geometry/occlusion";
 import type { FrontWindow } from "../geometry/occlusion";
 import { OVERVIEW_PAGE_Z_INDEX, windowPageZIndex } from "../geometry/stacking";
+import { pageActivityOf } from "../model/onboardingActivity";
 import { windowPageUrl } from "../model/pageUrl";
 import { workspaceColorFor } from "../model/themes";
 import { notePageInput } from "../model/Presence";
@@ -339,6 +342,9 @@ export class LivePagesLayer implements PageDriver {
       this.takeFirstConversationStep(frame, payload),
     );
     setChildFrameMessageHandler(SHELL_START_TOUR, (frame) => this.takeStartTour(frame));
+    setChildFrameMessageHandler(SHELL_ONBOARDING_ACTIVITY, (frame, payload) =>
+      this.takeOnboardingActivity(frame, payload),
+    );
     setChildFrameMessageHandler(SHELL_CONTENT_HEIGHT, (frame, payload) => this.takeContentHeight(frame, payload));
     setChildFrameMessageHandler(SHELL_TOUR_TARGET, (frame, payload) => this.takeTourTarget(frame, payload));
     // The newest layer takes these seats too: whatever the pages of a layer it replaces said went with them.
@@ -1401,6 +1407,17 @@ export class LivePagesLayer implements PageDriver {
   private takeStartTour(frame: HTMLIFrameElement): void {
     if (this.pageOfFrame(frame) === undefined) return;
     this.options.startTour();
+  }
+
+  /** ``shell:onboarding-activity`` from a page: a click on the onboarding checklist or a use of Getting Started,
+   *  reported for the shell's activity log with the page's app as the shell knows it. The frame has to be one the
+   *  shell created; a payload that is no report this build knows is dropped without a word, since the page that
+   *  sent it may be newer than this shell. */
+  private takeOnboardingActivity(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    if (page === undefined) return;
+    const activity = pageActivityOf(payload, page.app);
+    if (activity !== null) this.store.reportOnboardingActivity(activity);
   }
 
   private noteChromeHeight(windowId: string, contentBox: HostRect): void {

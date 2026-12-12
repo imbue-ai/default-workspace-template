@@ -43,6 +43,7 @@ import {
   mentionRowsOf,
   textRowDisabledReason,
 } from "../model/launch";
+import type { OnboardingActivity } from "../model/onboardingActivity";
 import { applyPresence, getOwnIdentity, getOwnParticipant } from "../model/Presence";
 import { applyRoster, getRoster } from "../model/Roster";
 import { isClientOf, isOwnDesktop, ownDesktops, ownerEntryOf } from "../model/Ownership";
@@ -245,7 +246,7 @@ export interface DesktopApi {
   launch(desktopId: string, request: LaunchRequest): Promise<LaunchOutcome>;
   /** The ``show`` op for this client (contracts.md section 5.3): the shell chooses the window. */
   showPage(clientId: string, request: PageShowRequest): Promise<PageShowOutcome>;
-  closeWindow(desktopId: string, windowId: string): Promise<void>;
+  closeWindow(desktopId: string, windowId: string, clientId: string): Promise<void>;
   reportWindowLocation(
     desktopId: string,
     windowId: string,
@@ -275,6 +276,7 @@ export interface DesktopApi {
     payload: Readonly<Record<string, unknown>>,
     sender: string,
   ): Promise<MessageRelay>;
+  reportOnboardingActivity(clientId: string, activity: OnboardingActivity): Promise<void>;
 }
 
 /** A message this page received, from the Imbue Studio chrome or from an app's frame: its type and its own fields. */
@@ -2188,6 +2190,17 @@ export class DesktopStore {
     return true;
   }
 
+  /** Report what this client's person did with an onboarding surface (the tour, or what a page said of the
+   *  checklist or Getting Started) for the shell's activity log. The log's onboarding events are the owner's, in the
+   *  live workspace: a visitor's page and a preview shell report nothing. Best-effort: a report that does not go
+   *  through is a console warning and nothing else. */
+  reportOnboardingActivity(activity: OnboardingActivity): void {
+    if (isPreviewShell() || getOwnIdentity()?.owner === false) return;
+    this.deps.api.reportOnboardingActivity(this.deps.clientId, activity).catch((error: unknown) => {
+      console.warn(`[si] could not report ${activity.kind}`, error);
+    });
+  }
+
   /** The relay itself; throws with the shell's detail when the message did not reach every app. An app that takes
    *  the message may have the shell raise a window, which the shell does over the stored layout: a gesture still
    *  waiting in the debounce (the raise of the window whose page was clicked) goes into the file first, or the
@@ -3146,7 +3159,7 @@ export class DesktopStore {
     // or it is lost.
     await this.flushPendingSave();
     try {
-      await this.deps.api.closeWindow(found.desktop.id, windowId);
+      await this.deps.api.closeWindow(found.desktop.id, windowId, this.deps.clientId);
     } catch (error) {
       this.toast(`Could not close the window: ${(error as Error).message}`);
       return;

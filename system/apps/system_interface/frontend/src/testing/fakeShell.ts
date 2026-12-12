@@ -44,6 +44,7 @@ import {
   withWindowState,
   withoutPlacement,
 } from "../geometry/stack";
+import type { OnboardingActivity } from "../model/onboardingActivity";
 import { SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { withShownRecorded } from "../reducers/desktopState";
 import type { ClientStateReport, DesktopSocket, SocketHandlers } from "../store/socket";
@@ -76,6 +77,10 @@ export class FakeDesktopApi implements DesktopApi {
   /** ``<client>/<window>`` -> the client's own path and title for an independent window. */
   readonly windowPaths = new Map<string, StoredWindowPath>();
   readonly calls: string[] = [];
+  /** The client each close was asked for as, in order. */
+  readonly closingClientIds: string[] = [];
+  /** Every onboarding report made, in order. */
+  readonly onboardingActivities: OnboardingActivity[] = [];
   /** Every message relayed, from the Imbue Studio chrome or an app's page, with its sender, in order. */
   readonly relayedMessages: {
     type: string;
@@ -497,8 +502,9 @@ export class FakeDesktopApi implements DesktopApi {
     return { window: shown, path, isNew };
   }
 
-  async closeWindow(desktopId: string, windowId: string): Promise<void> {
+  async closeWindow(desktopId: string, windowId: string, clientId: string): Promise<void> {
     this.calls.push(`closeWindow:${desktopId}:${windowId}`);
+    this.closingClientIds.push(clientId);
     this.refuse();
     const desktop = this.desktop(desktopId);
     // As the shell does (a 409): a pinned window is never closed.
@@ -671,6 +677,12 @@ export class FakeDesktopApi implements DesktopApi {
     this.refuse();
     this.relayedMessages.push({ type, clientId, payload, sender });
     return { deliveries: this.relayDeliveries };
+  }
+
+  async reportOnboardingActivity(clientId: string, activity: OnboardingActivity): Promise<void> {
+    this.calls.push(`reportOnboardingActivity:${clientId}:${activity.kind}`);
+    this.refuse();
+    this.onboardingActivities.push(activity);
   }
 }
 
