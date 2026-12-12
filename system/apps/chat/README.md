@@ -108,10 +108,15 @@ observe`, its own supervised service) writes, and serves:
   `minds:permission-resolutions`) back down. Their `shell:agent-working` it keeps, and sends
   the shell one of its own for all of them (see "Telling the shell a reply is under way").
 - `GET /<chat-id>` (and `/<chat-id>.<agent-id>.<session-id>` for a subagent view): the
-  chat document, the built `chat.html` with the chat's ids, the workspace
+  chat document, the built `chat.html` with the chat's ids, its kind
+  (`system-interface-chat-kind`), whether it is the welcome chat, the one a
+  first-run workspace opened on (`system-interface-chat-welcome`), the workspace
   hostname, and the origin label of the terminal's pty (the terminal app's while
-  no pty is registered) in meta tags. Every chat page reports its path and the
-  chat's title to the shell.
+  no pty is registered) in meta tags. The kind is what a page goes by until the
+  chat list reaches it, the welcome tag is the page's only word on its chat being
+  the welcome chat, and a subagent view's document says of its chat what the
+  chat's own does. Every chat page reports its path and the chat's title to the
+  shell.
 - Every `/api/chats/<chat-id>/...` route (events, streams, sends, model choice,
   the queue actions, presence and watchers, a notification's desktop bubble, the next-step suggestions,
   destroy, rename, make-main, start, stop; the subagent reads under
@@ -1154,7 +1159,8 @@ column wrapping inside its pill. A pill has a dashed outline in `--color-neutral
 the caption text size (`type-caption`), a light shadow and a solid fill, the raised surface
 (`--color-surface-raised`), and the recommended one (at most one, and the first) is green. A
 pressed pill shrinks a little, except under reduced motion. The pills rise into place over 200 ms
-(`--duration-slow`).
+(`--duration-slow`), inside the layer below, which clips them as they rise, so the rise never adds
+to the transcript's scroll.
 
 The pills of the strip above the composer float over the end of the transcript, directly above
 the footer, which holds the strip's line and nothing else of it: the footer's height and the
@@ -1175,6 +1181,46 @@ press on a pill does not count as one on the transcript.
 A chat's transcript ends with no padding of its own. What it ends on (the last reply's "Done"
 mark, a person's bubble, the status row) brings a 20px margin, which is all that separates it
 from the footer's line, and the first pill of a shown strip sits 4px under that.
+
+The first-run welcome is carried in by the agent's character, once, in the welcome chat, the one a
+first-run workspace opened on (`models/FirstRunWelcome.ts`, `views/first-run-welcome.ts`,
+`views/WelcomeCharacter.ts`): the onboarding prototype's workspace entrance played inside the chat.
+It plays once the first run's provider page is off the chat (`isFirstRunProviderPageUp`,
+`models/Providers.ts`: while the step is owed and, under a chrome that washes the page's exit, for
+the cover time the shell keeps the page up after it, `FIRST_RUN_EXIT_COVER_MS`; the provider
+page's frame hears of the wash and leaves it in session storage for the chat pages under it, which
+take the step as ended when that frame says the owner left the page, as the shell does, rather than
+when their own next read of the accounts, which can come back well after, says so), and
+somebody can be looking at the chat (`isChatOnScreen`, `shell.ts`: shown by the shell and laid
+out, and for a page visited directly in a visible document). The character appears 160px across in
+the middle of what the chat shows, jumps, and is carried over an arc into the face beside the
+welcome's first message; each message then fades in whole as the character lands beside it, the
+next one gliding it down a beat after the last could be read, and the agent's name comes in on its
+first landing. After the last message it slides straight back up to the face beside the first,
+easing in and out, where the chat's own picture fades in as it fades out, which leaves the welcome
+drawn exactly as a later page draws it. The character is the shared library's
+(`@imbue/workspace-ui/src/character/`), in the desktop
+character's colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the
+workspace colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn
+in the box the stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the
+welcome's messages keep their places unseen until they come in, and its name, picture and line are
+held back the same way. The page knows that it shows the welcome chat from its own document
+(`isWelcomeChat`, `document-meta.ts`, which the chat app writes from the chat's first-run mark), so
+the welcome is held from the first draw of its transcript, whether or not the chat list has reached
+the page. A welcome still waiting to play is drawn unseen as well until the page has read its
+accounts and while the chat is off screen. Past that it is drawn whole while it waits on the
+provider page, which covers the owner's chat and nobody else's (a viewer who is not the owner, a
+preview and a visit to the chat's own address read the welcome meanwhile), and what it holds back
+goes at once, without a fade, as it starts to play. The chat's start suggestions wait behind the
+welcome (`isWelcomeComingIn`, which `chatStrips` reads): from the draw that finds the welcome chat
+with nobody having spoken in it until the welcome is over and the character gone, about eight
+seconds in, the line above the composer stays empty and nothing floats over the transcript, and
+no answered reply's line is drawn under the welcome, nor the one saying when its last message
+was; then the set rises in as any set does. The welcome is
+marked played in the page's `localStorage` as it starts, so a reload in the middle of it, or any
+later visit, shows it as it ends, and so does another page of the browser that was still waiting
+to play it, which reads the mark on each draw until it plays; reduced motion skips it, and a
+message sent while it plays ends it at once.
 
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,
@@ -1216,12 +1262,15 @@ no way to switch the placement off. Every answered reply the page knows a set fo
 line: the page keeps each set it is sent by the reply it follows (`sets`, and the stored set it
 drew above the composer, so the line is there the moment the message is sent), and draws one
 under its reply unless that reply is the one the chat now waits on, whose set belongs above the
-composer. Whether a line's pills are shown is the page's own memory, gone with a reload. Since
-the chat app remembers the sets in memory alone, a restart of the app leaves a newly loaded
-page with the line of the last reply only. The line is a part of its own in the reply's stretch
-of the transcript, after the message (`views/conversation-rows.ts`), not inside the message,
-which is drawn once and kept. A room shows neither the line above the composer nor any in its
-transcript, and nor does a chat while next-step suggestions are switched off.
+composer. The welcome chat draws none while its welcome comes in (`isWelcomeComingIn`, read in
+`views/ChatPanel.ts`): no reply there has been answered, and a page the chat list has not
+reached cannot yet tell that the chat waits on its last one. Whether a line's pills are shown is the page's own memory, gone
+with a reload. Since the chat app remembers the sets in memory alone, a restart of the app
+leaves a newly loaded page with the line of the last reply only. The line is a part of its own
+in the reply's stretch of the transcript, after the message (`views/conversation-rows.ts`), not
+inside the message, which is drawn once and kept. A room shows neither the line above the
+composer nor any in its transcript, and nor does a chat while next-step suggestions are switched
+off.
 
 A first-run chat's first conversation is a small tree (`first_run_tree.py`), and the
 suggestions under its scripted replies are the chat app's own. The chat's folder holds the step
@@ -2279,7 +2328,8 @@ calls are never the agent's. The status line is the stretch's last piece on the 
 whenever it shows; the done mark sits just under the stretch. Under the latest message of
 a chat that is not working, a line says when that message was, from either side and by
 the transcript's own time ("Last message 3 days ago", the exact time on hover); it hides
-while a turn runs, during a switch, and while a message is on its way. A command a person
+while a turn runs, during a switch, while a message is on its way, and while the first-run
+welcome comes in. A command a person
 runs in bash mode (`!ls`) and its output are theirs, not the agent's: they stand on the
 person's side and end the stretch (display `person_chip`). The reply the agent is still
 writing, and a switch the transcript does not show yet, end the last stretch while it is

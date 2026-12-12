@@ -147,6 +147,7 @@ from imbue.chat.documents import document_response
 from imbue.chat.documents import inject_base_path_meta_tag
 from imbue.chat.documents import inject_chat_identity_meta_tags
 from imbue.chat.documents import inject_chat_kind_meta_tag
+from imbue.chat.documents import inject_chat_welcome_meta_tag
 from imbue.chat.documents import inject_hostname_meta_tag
 from imbue.chat.documents import inject_plugin_script_tags
 from imbue.chat.documents import inject_primary_agent_id_meta_tag
@@ -3520,11 +3521,13 @@ def _chat_document(key: str) -> Response:
     root_path = (request.script_root or "").rstrip("/")
     with_workspace_tags = _inject_workspace_meta_tags(document_path.read_text(), root_path)
     with_identity = inject_chat_identity_meta_tags(with_workspace_tags, chat_id, agent_id, session_id)
+    agent_manager = get_state().agent_manager
     # The kind as the chat app lists the chat now; a chat it does not list yet (one still being created) is an
     # agent's until the list says otherwise.
-    snapshot = get_state().agent_manager.get_chat_snapshot(chat_id)
+    snapshot = agent_manager.get_chat_snapshot(chat_id)
     kind = snapshot.kind if snapshot is not None else ChatKind.AGENT
-    html_content = inject_chat_kind_meta_tag(with_identity, kind.value)
+    with_kind = inject_chat_kind_meta_tag(with_identity, kind.value)
+    html_content = inject_chat_welcome_meta_tag(with_kind, agent_manager.is_welcome_chat(ChatId(chat_id)))
     if config.javascript_plugin_basenames:
         html_content = inject_plugin_script_tags(html_content, config.javascript_plugin_basenames, root_path)
     return document_response(html_content, is_frontend_built=True)

@@ -11,6 +11,7 @@ document.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -34,6 +35,7 @@ import pytest
 from app_manifest.manifest import load_manifest
 from app_manifest.registry_location import registry_path
 from app_manifest.user_apps import has_user_built_app
+from flask import Flask
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import mark
 from onboarding_checklist.items import read_checklist_items
@@ -1077,6 +1079,418 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         assert _box(footer) == footer_box
         assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
         page.screenshot(path=str(tmp_path / "phone-pills-shown.png"))
+
+
+def _open_first_run_chat_past_the_provider_page(page: Page, server: RunningWorkspace) -> str:
+    """Open a new workspace's first chat, its provider step already ended, in a window of its own. Returns the
+    chat's id."""
+    manager = server.chat_state.agent_manager
+    main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+    finish_provider_step(manager.chat_files_root)
+    _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
+    return main_chat_id
+
+
+# Run in a chat page that holds its welcome's messages: records whether the welcome is staged, now or at any later
+# moment. A welcome that plays keeps its character in the document, and a message it has not reached unseen, for
+# seconds, so one that started before this ran is recorded too.
+_RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS = """
+() => {
+  const isStaged = () => document.querySelector('[data-welcome-character], .message-assistant.invisible') !== null;
+  window.__welcomeStaged = isStaged();
+  new MutationObserver(() => {
+    if (isStaged()) window.__welcomeStaged = true;
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+}
+"""
+
+_WELCOME_MESSAGE_STARTS = ("Hi, I'm your Studio agent.", "With Studio you can", "How do you want to start?")
+
+# The welcome character's body as drawn, and the primary colour the chat page resolves, which is the workspace
+# colour's.
+_WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS = """
+() => {
+  const body = document.querySelector('[data-welcome-character] [data-character-path]');
+  const probe = document.createElement('div');
+  probe.style.color = 'var(--color-surface-primary-bold)';
+  document.body.append(probe);
+  const primary = getComputedStyle(probe).color;
+  probe.remove();
+  return { body: getComputedStyle(body).fill, primary };
+}
+"""
+
+
+def _wait_for_the_welcomes_messages(page: Page, chat_id: str) -> Frame:
+    """Wait until the first-run chat's page holds its welcome's messages. Returns the page's frame."""
+    expect(_chat(page, chat_id).locator(".message-assistant")).to_have_count(
+        len(_WELCOME_MESSAGE_STARTS), timeout=45000
+    )
+    return _chat_frame(page, chat_id)
+
+
+def _record_whether_the_welcome_is_staged(page: Page, chat_id: str) -> Frame:
+    """Once the first-run chat's page holds its welcome's messages, start recording whether it ever stages them
+    (``window.__welcomeStaged``). Returns the page's frame."""
+    frame = _wait_for_the_welcomes_messages(page, chat_id)
+    frame.evaluate(_RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS)
+    return frame
+
+
+def _assert_the_welcome_is_drawn_whole(chat: Frame | FrameLocator) -> None:
+    """The welcome as it ends: the start suggestions open over the transcript, every message, the agent's name and
+    its face beside the first message shown, and no character."""
+    pills = chat.locator(".suggestion-layer .suggestion-pill")
+    expect(pills).to_have_text(_START_LABELS, timeout=20000)
+    messages = chat.locator(".message-assistant")
+    expect(messages).to_have_count(len(_WELCOME_MESSAGE_STARTS))
+    for index, text in enumerate(_WELCOME_MESSAGE_STARTS):
+        expect(messages.nth(index)).to_contain_text(text)
+        expect(messages.nth(index)).to_be_visible()
+        expect(messages.nth(index)).to_have_css("opacity", "1")
+    expect(chat.locator("[data-machine-header]")).to_have_css("opacity", "1")
+    face = chat.locator(".machine-face")
+    expect(face).to_be_visible()
+    expect(face).to_have_css("opacity", "1")
+    # Both read in one go: the transcript scrolls as the suggestions rise in under it.
+    face_offset = messages.first.evaluate(
+        "(message) => document.querySelector('.machine-face').getBoundingClientRect().top"
+        " - message.getBoundingClientRect().top"
+    )
+    assert abs(face_offset) <= 1, "the face is not beside the first message"
+    expect(chat.locator("[data-welcome-character]")).to_have_count(0)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_suggestions(
+    tmp_path: Path, page: Page
+) -> None:
+    """With motion allowed the first-run chat's welcome is carried in. While it plays the character, in the
+    workspace's colour, stands over the transcript, a message it has not reached keeps its place unseen, and the
+    start suggestions wait, neither open over the transcript nor on the line above the composer. Once it is done the
+    welcome is drawn whole, the character is gone, the suggestions rise, and the welcome is marked played."""
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        chat = _chat(page, main_chat_id)
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+
+        expect(chat.locator("[data-welcome-character]")).to_have_count(1, timeout=15000)
+        fills = frame.evaluate(_WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS)
+        assert fills["body"] == fills["primary"], "the character is not drawn in the workspace's colour"
+        expect(chat.locator(".message-assistant").nth(2)).to_have_css("visibility", "hidden")
+        expect(chat.locator(".suggestion-pill")).to_have_count(0)
+        expect(chat.locator(".chat-suggestions .suggestion-line-toggle")).to_have_count(0)
+        page.screenshot(path=str(tmp_path / "1-welcome-playing.png"))
+
+        _assert_the_welcome_is_drawn_whole(chat)
+        assert frame.evaluate("() => window.__welcomeStaged") is True, "the recorder never saw the welcome play"
+        assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
+        page.screenshot(path=str(tmp_path / "2-welcome-played.png"))
+
+
+# Run in a chat page whose welcome is to play: from the frame its last message shows to 600ms after its character
+# has gone, records on every frame the top of the first message and of the character's box, against the page, and
+# the height of the layer the suggestions float in, into ``window.__welcomeEnd``.
+_RECORD_THE_WELCOMES_END_JS = """
+() => {
+  window.__welcomeEnd = null;
+  const frames = [];
+  let characterGoneAt = null;
+  const step = (now) => {
+    const messages = document.querySelectorAll('.message-assistant');
+    const last = messages[messages.length - 1];
+    if (frames.length > 0 || (last !== undefined && last.classList.contains('welcome-message--arriving'))) {
+      const character = document.querySelector('[data-welcome-character]');
+      frames.push({
+        first: messages[0].getBoundingClientRect().top,
+        character: character === null ? null : character.getBoundingClientRect().top,
+        layer: document.querySelector('.suggestion-layer').getBoundingClientRect().height,
+      });
+      if (character === null && characterGoneAt === null) characterGoneAt = now;
+      if (characterGoneAt !== null && now - characterGoneAt > 600) {
+        window.__welcomeEnd = frames;
+        return;
+      }
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcomes_character_goes_straight_back_and_is_gone_before_the_suggestions_come_in(
+    tmp_path: Path, page: Page
+) -> None:
+    """After the welcome's last message the character goes back to the face beside the first message without rising
+    past it, and the transcript holds still under it. The start suggestions come in only once it has gone; the
+    transcript, kept at its end, then makes room for them in one move up, never coming back down."""
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        frame = _wait_for_the_welcomes_messages(page, main_chat_id)
+        frame.evaluate(_RECORD_THE_WELCOMES_END_JS)
+
+        frame.wait_for_function("() => window.__welcomeEnd !== null", timeout=30000)
+        frames = frame.evaluate("() => window.__welcomeEnd")
+        with_character = [recorded for recorded in frames if recorded["character"] is not None]
+        firsts = [recorded["first"] for recorded in with_character]
+        assert max(firsts) - min(firsts) <= 0.5, (
+            f"the transcript moved under the character: {min(firsts)}..{max(firsts)}"
+        )
+        assert all(recorded["layer"] == 0 for recorded in with_character), (
+            "the suggestions came in under the character"
+        )
+        assert any(recorded["layer"] > 0 for recorded in frames), (
+            "the suggestions never came in after the character had gone"
+        )
+        assert all(later["first"] <= earlier["first"] + 0.5 for earlier, later in itertools.pairwise(frames)), (
+            "the transcript came back down after making room for the suggestions"
+        )
+        # Against the first message, so that the character's own path is measured whatever the transcript does.
+        heights = [recorded["character"] - recorded["first"] for recorded in with_character]
+        assert heights[0] - heights[-1] > 100, "the recording did not start with the character beside the last message"
+        assert min(heights) >= heights[-1] - 0.5, "the character rose past the face it went back to"
+        _assert_the_welcome_is_drawn_whole(_chat(page, main_chat_id))
+
+
+# Installed before the chat page's scripts run: once the welcome's character first shows, records whether a message
+# of the welcome, the agent's name, its face or a line of suggestions under a message was shown at any moment before
+# that, into ``window.__welcomeShownBeforeItsCharacter``.
+_RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT = """
+(() => {
+  const isShown = (element) => {
+    const style = getComputedStyle(element);
+    return style.visibility !== 'hidden' && style.opacity !== '0';
+  };
+  let wasShown = false;
+  const observer = new MutationObserver(() => {
+    const character = document.querySelector('[data-welcome-character]');
+    if (character !== null && isShown(character)) {
+      window.__welcomeShownBeforeItsCharacter = wasShown;
+      observer.disconnect();
+      return;
+    }
+    const parts = document.querySelectorAll(
+      '.message-assistant, [data-machine-header], .machine-face, .answered-reply-suggestions',
+    );
+    if ([...parts].some(isShown)) wasShown = true;
+  });
+  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+})();
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_is_held_on_a_page_the_chat_list_has_not_reached(tmp_path: Path, page: Page) -> None:
+    """The chat list reaches a page over its socket, and can come after the transcript the page fetches. Here it
+    never comes: the page's socket opens on nothing. The first-run chat's page still plays its welcome, knowing from
+    its own document which chat it shows, and draws nothing of the welcome before the character appears. It draws no
+    line of suggestions under the welcome either, though it cannot tell that the chat's turn is done."""
+    page.add_init_script(_RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT)
+    page.route_web_socket("**/api/ws", lambda _socket: None)
+    with running_workspace(tmp_path) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        finish_provider_step(manager.chat_files_root)
+
+        page.goto(f"{server.chat_url}/{main_chat_id}")
+
+        expect(page.locator(".message-assistant")).to_have_count(len(_WELCOME_MESSAGE_STARTS), timeout=45000)
+        expect(page.locator("[data-welcome-character]")).to_have_css("visibility", "visible", timeout=15000)
+        assert page.evaluate("() => window.__welcomeShownBeforeItsCharacter") is False
+        expect(page.locator(".answered-reply-suggestions")).to_have_count(0)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_is_never_staged_under_reduced_motion_or_on_a_page_that_finds_it_played(
+    tmp_path: Path, page: Page
+) -> None:
+    """Under reduced motion the first-run chat's welcome does not play: the page never stages it, drawing its three
+    messages, the agent's name and its face whole, with the start suggestions open. The welcome is then over for
+    good, so a page opened again with motion allowed never stages it either."""
+    page.emulate_media(reduced_motion="reduce")
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        chat = _chat(page, main_chat_id)
+
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+        _assert_the_welcome_is_drawn_whole(chat)
+        assert frame.evaluate("() => window.__welcomeStaged") is False, "the welcome played under reduced motion"
+        assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
+        page.screenshot(path=str(tmp_path / "1-welcome-reduced-motion.png"))
+
+        page.emulate_media(reduced_motion="no-preference")
+        page.reload()
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+        _assert_the_welcome_is_drawn_whole(chat)
+        assert frame.evaluate("() => window.__welcomeStaged") is False, "the welcome played again after a reload"
+        page.screenshot(path=str(tmp_path / "2-welcome-revisited.png"))
+
+
+# Run in the shell's document while the first run's cover is up: records when the cover leaves it.
+_RECORD_WHEN_THE_COVER_LEAVES_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (document.getElementById('first-run-cover') !== null) return;
+    window.__coverLeftAt = Date.now();
+    observer.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
+"""
+
+# Run in a chat page before its welcome plays: records when the welcome's character is first drawn, and when a
+# suggestion pill first is.
+_RECORD_WHEN_THE_WELCOME_AND_A_PILL_ARE_DRAWN_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (window.__welcomeDrawnAt === undefined && document.querySelector('[data-welcome-character]') !== null) {
+      window.__welcomeDrawnAt = Date.now();
+    }
+    if (document.querySelector('.suggestion-pill') === null) return;
+    window.__pillDrawnAt = Date.now();
+    observer.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
+"""
+
+# A stand-in for the Imbue Studio chrome: it frames the shell named in its query, answers the shell's readiness by
+# saying it washes the provider page's exit, and records when the shell says the step ended.
+_WASHING_CHROME_PAGE = """<!doctype html>
+<body style="margin: 0">
+<iframe id="workspace" style="border: 0; width: 100vw; height: 100vh"></iframe>
+<script>
+  const frame = document.getElementById("workspace");
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow) return;
+    if (event.data.type === "minds:workspace-ready") {
+      frame.contentWindow.postMessage(
+        { type: "minds:embedder-capabilities", canPopOut: false, washesFirstRunExit: true },
+        "*",
+      );
+    }
+    if (event.data.type === "minds:first-run-provider-step" && event.data.isPending === false) {
+      window.__providerStepEndedAt = Date.now();
+    }
+  });
+  frame.src = new URLSearchParams(window.location.search).get("workspace");
+</script>
+</body>
+"""
+
+# The shell and a chat page each hear of the provider step's end by themselves, a moment apart: far less than the
+# time a washing chrome has the shell keep the provider page up.
+_HEARD_APART_MS = 250
+
+
+def _washing_chrome_app() -> Flask:
+    app = Flask("washing-chrome")
+    app.add_url_rule("/", view_func=lambda: _WASHING_CHROME_PAGE)
+    return app
+
+
+def _leave_the_provider_page_over_the_first_run_chat(
+    page: Page, server: RunningWorkspace, shell: Frame, main_chat_id: str
+) -> float:
+    """With the first-run chat on screen under the provider page, which holds its welcome and with it the start
+    suggestions, press Next, and see the welcome play no sooner than the page leaves the shell's document and the
+    suggestions rise after it. Returns when the page left, in epoch milliseconds."""
+    client_id = shell.evaluate("() => localStorage.getItem('si-client-id')")
+    _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
+    cover = shell.locator("#first-run-cover")
+    next_button = cover.content_frame.locator("#first-run-next")
+    expect(next_button).to_be_visible(timeout=30000)
+    chat = _chat_frame(page, main_chat_id)
+    expect(chat.locator(".message-assistant").last).to_contain_text("How do you want to start?", timeout=45000)
+    expect(chat.locator("[data-welcome-character]")).to_have_count(0)
+    expect(chat.locator(".suggestion-pill")).to_have_count(0)
+    shell.evaluate(_RECORD_WHEN_THE_COVER_LEAVES_JS)
+    chat.evaluate(_RECORD_WHEN_THE_WELCOME_AND_A_PILL_ARE_DRAWN_JS)
+
+    next_button.click()
+
+    expect(cover).to_have_count(0, timeout=15000)
+    _assert_the_welcome_is_drawn_whole(chat)
+    cover_left_at = shell.evaluate("() => window.__coverLeftAt")
+    welcome_drawn_at = chat.evaluate("() => window.__welcomeDrawnAt")
+    pill_drawn_at = chat.evaluate("() => window.__pillDrawnAt")
+    assert welcome_drawn_at is not None, "the welcome never played"
+    assert welcome_drawn_at >= cover_left_at - _HEARD_APART_MS, "the welcome played under the provider page"
+    assert pill_drawn_at > welcome_drawn_at, "a suggestion was drawn ahead of the welcome"
+    return cover_left_at
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_waits_out_a_chrome_washing_the_provider_pages_exit(tmp_path: Path, page: Page) -> None:
+    """Under a chrome that washes the provider page's exit, the shell keeps the page up after the owner leaves it,
+    for the chrome's colour to cover the window, and the first-run chat under it plays its welcome only once the
+    page is down."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
+        shell = page.frame_locator("#workspace")
+        expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
+        shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
+
+        cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
+
+        step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
+        assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash did not keep the page up"
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_plays_as_the_provider_page_is_left_and_its_suggestions_stay_past_the_agents_create(
+    tmp_path: Path, page: Page
+) -> None:
+    """The first-run chat is on screen under the first run's provider page: it plays no welcome and shows no start
+    suggestions while the page is up, and plays the welcome as the owner leaves the page and the shell takes it
+    down, the suggestions rising once it is done. Leaving the page also creates the chat's agent; once the create is
+    done and the chat lists the agent, idle with no turn taken, the suggestions are still open."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        _land(page, server)
+        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+        chat = _chat_frame(page, main_chat_id)
+
+        # The composer offers the source view once the chat lists its agent.
+        expect(chat.get_by_role("switch", name="Source view")).to_be_visible(timeout=15000)
+
+        expect(chat.locator(".suggestion-layer .suggestion-pill")).to_have_text(_START_LABELS)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_plays_as_the_provider_page_is_left_while_the_chat_pages_read_of_the_accounts_is_slow(
+    tmp_path: Path, page: Page
+) -> None:
+    """The shell takes the provider page down on the word of the frame the owner left it in, and the first-run chat
+    under it hears that same word, so its welcome plays as the page comes down however long the chat page's own read
+    of the accounts takes to say the step ended. Waiting for that read would leave the welcome on screen whole from
+    the page's going until the read came back, then take it away to play it."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        _land(page, server)
+        held_reads: list[Route] = []
+        is_step_left = False
+
+        def hold_the_reads_after_the_step(route: Route) -> None:
+            nonlocal is_step_left
+            if route.request.method == "POST":
+                is_step_left = True
+            if is_step_left and route.request.method == "GET":
+                held_reads.append(route)
+            else:
+                route.continue_()
+
+        page.route(re.compile(r".*/api/(accounts|first-run/provider-step/done)$"), hold_the_reads_after_the_step)
+
+        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+
+        assert held_reads, "no page read the accounts again after the owner left the provider page"
+        for route in held_reads:
+            route.continue_()
 
 
 @pytest.mark.timeout(90, func_only=False)
