@@ -1,7 +1,7 @@
 /**
  * The switch dialog (spec 5.1): "Switch to Codex?" with the model the chat should run on after the
  * switch, "Switch this chat" as the thing it is for, and "Start a new chat" for leaving this chat
- * alone. One dialog per page, opened by the provider menu, by the auth-error note's switch link,
+ * alone. One dialog per page, opened by the provider menu, by a failed turn's switch button,
  * by the composer's "Change" link, and by the model bar's armed Model row, so they all open the
  * same one.
  *

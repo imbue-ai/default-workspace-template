@@ -1,5 +1,6 @@
 /**
- * A turn that failed on the chat's sign-in, once that account has been signed in again.
+ * A turn that failed on the chat's sign-in, once that account has been signed in again, or on its
+ * plan's usage limit, once that limit has reset.
  *
  * Every chat page re-reads the account list whenever it changes, wherever the sign-in finished,
  * and each account carries when it last signed in. A failed turn older than that is resolved: it
@@ -10,7 +11,7 @@
  * failure, before the user writes anything else, the original and the failure are hidden, so the
  * message shows once.
  *
- * Which messages a failure refused follows the chat app's rule (``user_turns_refused_for_sign_in``):
+ * Which messages a failure refused follows the chat app's rule (``user_turns_refused``):
  * the user's messages after the agent's last real reply, sent no later than the last failure, by
  * timestamp. The page counts only the user's own messages; the chat app also sends a successor's
  * handoff prompt again, which the page never offers.
@@ -26,7 +27,7 @@ import { getChatById } from "../models/Chats";
 import { withoutDictationNotes } from "../models/dictationNote";
 import { addOutgoing, dropOutgoing, dropOutgoingNoTurnWillRetire } from "../models/OutgoingMessages";
 import { accountForAgent } from "../models/Providers";
-import { mintMessageId, sendMessage } from "../models/Response";
+import { USAGE_LIMIT_KIND, mintMessageId, sendMessage } from "../models/Response";
 import type { AssistantMessageEvent, TranscriptEvent, UserMessageEvent } from "../models/Response";
 import { classifyUserMessage, isTurnUserMessage } from "./message-classification";
 
@@ -49,7 +50,7 @@ export function isResendingAfterSignIn(chatId: string): boolean {
   return getChatById(chatId)?.active_agent.is_resending_after_sign_in === true;
 }
 
-/** The user's messages one or more sign-in failures refused, between two of the agent's real replies. */
+/** The user's messages one or more failures of one family refused, between two of the agent's real replies. */
 export interface RefusedTurn {
   /** The failed replies, in transcript order. */
   failures: AssistantMessageEvent[];
@@ -59,8 +60,30 @@ export interface RefusedTurn {
   isLast: boolean;
 }
 
-function isAuthFailure(event: TranscriptEvent): event is AssistantMessageEvent {
+/** A family of failed turns whose refused messages can be sent again once the failure is over. Each family's
+ *  refused turns are counted apart: a failure of the other family is a reply as far as this one goes. */
+export type FailureFamily = (event: TranscriptEvent) => event is AssistantMessageEvent;
+
+export function isAuthFailure(event: TranscriptEvent): event is AssistantMessageEvent {
   return event.type === "assistant_message" && event.is_auth_error === true;
+}
+
+export function isUsageLimitFailure(event: TranscriptEvent): event is AssistantMessageEvent {
+  return event.type === "assistant_message" && event.api_error_kind === USAGE_LIMIT_KIND;
+}
+
+/** Whether the agent wrote a reply that was not a failure after `failed`: the account answers again. */
+export function hasRepliedSince(
+  events: readonly TranscriptEvent[],
+  failed: Pick<AssistantMessageEvent, "event_id">,
+): boolean {
+  const index = events.findIndex((event) => event.event_id === failed.event_id);
+  return (
+    index !== -1 &&
+    events
+      .slice(index + 1)
+      .some((event) => event.type === "assistant_message" && !event.is_api_error && !event.is_auth_error)
+  );
 }
 
 /** Whether `later` was sent after `earlier`: by timestamp when both have one, since claude can write
@@ -78,20 +101,23 @@ function isSentAfter(
 
 /**
  * Every refused turn of the transcript, oldest first. Between two real replies, the user's messages
- * sent no later than the last sign-in failure are the refused ones. A turn the agent had worked on
- * before its sign-in failed has a real reply between the message and the failure, so it is never one.
+ * sent no later than the last failure are the refused ones. A turn the agent had worked on before
+ * its failure has a real reply between the message and the failure, so it is never one.
  */
-export function refusedTurns(events: readonly TranscriptEvent[]): RefusedTurn[] {
+export function refusedTurns(
+  events: readonly TranscriptEvent[],
+  isFailure: FailureFamily = isAuthFailure,
+): RefusedTurn[] {
   const turns: RefusedTurn[] = [];
   let start = 0;
   for (let end = 0; end <= events.length; end++) {
     const event = end < events.length ? events[end] : undefined;
     const isLast = event === undefined;
-    if (event !== undefined && (event.type !== "assistant_message" || event.is_auth_error === true)) continue;
+    if (event !== undefined && (event.type !== "assistant_message" || isFailure(event))) continue;
     const failures: { event: AssistantMessageEvent; index: number }[] = [];
     for (let index = start; index < end; index++) {
       const candidate = events[index];
-      if (isAuthFailure(candidate)) failures.push({ event: candidate, index });
+      if (isFailure(candidate)) failures.push({ event: candidate, index });
     }
     const lastFailure = failures[failures.length - 1];
     if (lastFailure !== undefined) {
@@ -147,9 +173,10 @@ function copiesSentSince(sentSince: readonly UserMessageEvent[], turn: RefusedTu
  * after the failure (see `copiesSentSince`), and the failures once every message they refused has
  * its copy. Nothing the user wrote is hidden while it exists only once.
  */
-export function computeAuthErrorHiddenEventIds(events: readonly TranscriptEvent[]): Set<string> {
+export function computeResentFailureHiddenEventIds(events: readonly TranscriptEvent[]): Set<string> {
   const hidden = new Set<string>();
-  for (const turn of refusedTurns(events)) {
+  const turns = [...refusedTurns(events, isAuthFailure), ...refusedTurns(events, isUsageLimitFailure)];
+  for (const turn of turns) {
     const copies = copiesSentSince(userTurnsSentSince(events, turn), turn);
     const copiedWords = new Set(copies.map(wordsOf));
     const copiedContents = new Set(copies.map((copy) => copy.content));
@@ -168,21 +195,22 @@ export function computeAuthErrorHiddenEventIds(events: readonly TranscriptEvent[
 
 /**
  * The messages `failed` refused that have no copy in the chat yet, while the user has not moved on:
- * no sign-in failed again after it, and everything the user sent since is a copy of one of them
+ * no failure of its family came after it, and everything the user sent since is a copy of one of them
  * (a resend that stopped partway leaves the rest offered here). With no copy yet, the turn must
  * also still be the chat's last. Null otherwise.
  */
 export function messagesToSendAgain(
   events: readonly TranscriptEvent[],
   failed: Pick<AssistantMessageEvent, "event_id">,
+  isFailure: FailureFamily = isAuthFailure,
 ): UserMessageEvent[] | null {
-  const turn = refusedTurns(events).find(
+  const turn = refusedTurns(events, isFailure).find(
     (candidate) => candidate.failures[candidate.failures.length - 1].event_id === failed.event_id,
   );
   if (turn === undefined) return null;
   const lastFailureIndex = events.indexOf(turn.failures[turn.failures.length - 1]);
   // A later failure is a turn of its own, which offers its own messages.
-  if (events.some((event, index) => index > lastFailureIndex && isAuthFailure(event))) return null;
+  if (events.some((event, index) => index > lastFailureIndex && isFailure(event))) return null;
   const sentSince = userTurnsSentSince(events, turn);
   const copies = copiesSentSince(sentSince, turn);
   if (copies.length < sentSince.length) return null;

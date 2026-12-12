@@ -416,9 +416,9 @@ describe("picking a signed-in account", () => {
     expect(root.textContent).toContain("Remove account");
   });
 
-  it("reads the note as an error only for an account the caller is leaving because it failed", () => {
-    // An account is refused for two unrelated reasons -- it just failed, or the chat already runs
-    // on it -- and only the first is bad news, so the two must not look alike.
+  it("reads the note as an error only for an account the caller is leaving because it failed or ran out", () => {
+    // An account is refused for unrelated reasons -- it just failed, its plan ran out, or the chat
+    // already runs on it -- and only the first two are bad news, so they must not look alike.
     function noteClassFor(reason: UnpickableReason, note: string): string {
       openProviderChooser({ onSignedIn: vi.fn(), unpickable: { accountId: OPENAI.id, reason } });
       const { root } = mount();
@@ -429,6 +429,7 @@ describe("picking a signed-in account", () => {
     }
 
     expect(noteClassFor("failing", "Not working")).toBe(ACCOUNT_FAILING_NOTE);
+    expect(noteClassFor("limited", "Limit reached")).toBe(ACCOUNT_FAILING_NOTE);
     expect(noteClassFor("current", "Current")).toBe(ACCOUNT_NEUTRAL_NOTE);
   });
 

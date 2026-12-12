@@ -179,6 +179,7 @@ from imbue.chat.harnesses.session_watcher import TranscriptReader
 from imbue.chat.identity import forbid_unless_inside_the_workspace
 from imbue.chat.identity import request_identity
 from imbue.chat.identity import request_participant
+from imbue.chat.limit_retry import LimitRetryRefusedError
 from imbue.chat.mention_parser import MentionTarget
 from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import BackgroundMentionDeliverer
@@ -233,6 +234,8 @@ from imbue.chat.models import InterruptAgentRequest
 from imbue.chat.models import InterruptAgentResponse
 from imbue.chat.models import InterruptBusyResponse
 from imbue.chat.models import InvalidRecurrenceResponse
+from imbue.chat.models import LimitRetryRequest
+from imbue.chat.models import LimitRetryResponse
 from imbue.chat.models import MeResponse
 from imbue.chat.models import ModelOptionsResponse
 from imbue.chat.models import NewChatSuggestionsResponse
@@ -2415,6 +2418,29 @@ def _retry_handoff_endpoint(chat_id: str) -> Response:
     return model_response(HandoffRetryResponse(status="converging", phase=phase), 202)
 
 
+def _arm_limit_retry_endpoint(chat_id: str) -> Response:
+    """Arm the chat's retry of the messages a usage limit refused, sent once the limit resets; 409 when the failure is
+    not one a retry can answer (``AgentManager.arm_limit_retry``)."""
+    parsed = parse_chat_ref(chat_id)
+    if parsed is None:
+        return _chat_not_found_response(chat_id)
+    retry_request = parse_request_body(LimitRetryRequest)
+    try:
+        retry = get_state().agent_manager.arm_limit_retry(parsed, retry_request.failed_event_id)
+    except LimitRetryRefusedError as e:
+        return error_response(str(e), 409)
+    return model_response(LimitRetryResponse(limit_retry=retry))
+
+
+def _disarm_limit_retry_endpoint(chat_id: str) -> Response:
+    """Call the chat's armed usage-limit retry off; answers 200 for a chat with none too."""
+    parsed = parse_chat_ref(chat_id)
+    if parsed is None:
+        return _chat_not_found_response(chat_id)
+    get_state().agent_manager.disarm_limit_retry(parsed)
+    return model_response(OkResponse())
+
+
 def _chat_agent_not_found_response(chat_id: str, agent_id: str) -> Response:
     return error_response(f"Chat '{chat_id}' has no agent '{agent_id}'", 404)
 
@@ -3684,6 +3710,8 @@ _PER_CHAT_ROUTES: Final[tuple[tuple[str, Callable[..., Response], tuple[str, ...
     ("handoff", _switch_chat_endpoint, ("POST",)),
     ("handoff/cancel", _cancel_handoff_endpoint, ("POST",)),
     ("handoff/retry", _retry_handoff_endpoint, ("POST",)),
+    ("limit-retry", _arm_limit_retry_endpoint, ("PUT",)),
+    ("limit-retry", _disarm_limit_retry_endpoint, ("DELETE",)),
 )
 
 
@@ -3854,6 +3882,12 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("POST", "/api/chats/{chat_id}/handoff/retry"): RouteModels(
         request_model=HandoffRetryRequest, response_model=HandoffRetryResponse, success_status=202
     ),
+    ("PUT", "/api/chats/{chat_id}/limit-retry"): RouteModels(
+        request_model=LimitRetryRequest,
+        response_model=LimitRetryResponse,
+        alternate_responses=(AlternateResponse(status=409, model=ErrorResponse),),
+    ),
+    ("DELETE", "/api/chats/{chat_id}/limit-retry"): RouteModels(response_model=OkResponse),
     ("GET", "/api/chats/{chat_id}/fast-mode"): RouteModels(response_model=FastModeStateResponse),
     ("PUT", "/api/chats/{chat_id}/fast-mode"): RouteModels(
         request_model=ChatFastModeState, response_model=FastModeStateResponse

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DICTATION_NOTE } from "../models/dictationNote";
 import type { AssistantMessageEvent, TranscriptEvent, UserMessageEvent } from "../models/Response";
-import { computeAuthErrorHiddenEventIds, messagesToSendAgain, refusedTurns } from "./auth-recovery";
+import {
+  computeResentFailureHiddenEventIds,
+  isUsageLimitFailure,
+  messagesToSendAgain,
+  refusedTurns,
+} from "./auth-recovery";
 
 function typed(eventId: string, content: string, timestamp: string): UserMessageEvent {
   return { type: "user_message", event_id: eventId, source: "test", role: "user", content, timestamp };
@@ -50,23 +55,25 @@ describe("refusedTurns", () => {
   });
 });
 
-describe("computeAuthErrorHiddenEventIds", () => {
+describe("computeResentFailureHiddenEventIds", () => {
   it.each<[string, TranscriptEvent[]]>([
     ["after the message", [ASKED, REFUSED, COPY, ANSWER]],
     ["ahead of the message it refused", [REFUSED, ASKED, COPY, ANSWER]],
     ["ahead of the message, before its copy is answered", [REFUSED, ASKED, COPY]],
   ])("hides the refused message and its failure once a copy is sent: failure %s", (_case, events) => {
-    expect(computeAuthErrorHiddenEventIds(events)).toEqual(new Set(["asked", "refused"]));
+    expect(computeResentFailureHiddenEventIds(events)).toEqual(new Set(["asked", "refused"]));
   });
 
   it("counts the same words typed again as the copy of a dictated message, whose note is not among its words", () => {
     const dictated = typed("asked", `what is 2+2?\n\n${DICTATION_NOTE}`, ASKED.timestamp);
 
-    expect(computeAuthErrorHiddenEventIds([dictated, REFUSED, COPY, ANSWER])).toEqual(new Set(["asked", "refused"]));
+    expect(computeResentFailureHiddenEventIds([dictated, REFUSED, COPY, ANSWER])).toEqual(
+      new Set(["asked", "refused"]),
+    );
   });
 
   it("hides nothing while the refused message exists only once", () => {
-    expect(computeAuthErrorHiddenEventIds([ASKED, REFUSED, typed("other", "never mind", COPY.timestamp)])).toEqual(
+    expect(computeResentFailureHiddenEventIds([ASKED, REFUSED, typed("other", "never mind", COPY.timestamp)])).toEqual(
       new Set(),
     );
   });
@@ -74,7 +81,7 @@ describe("computeAuthErrorHiddenEventIds", () => {
   it("keeps the failure for a refused message that has no copy yet", () => {
     const second = typed("second", "and 3+3?", "2026-10-28T00:39:55.600Z");
 
-    expect(computeAuthErrorHiddenEventIds([ASKED, second, REFUSED, COPY])).toEqual(new Set(["asked"]));
+    expect(computeResentFailureHiddenEventIds([ASKED, second, REFUSED, COPY])).toEqual(new Set(["asked"]));
   });
 
   it("hides nothing for the same words typed again after the user wrote something else", () => {
@@ -83,7 +90,7 @@ describe("computeAuthErrorHiddenEventIds", () => {
     const muchLater = typed("much-later", "what is 2+2?", "2026-10-28T09:00:00.000Z");
     const laterAnswer = reply("later-answer", "2026-10-28T09:00:05.000Z");
 
-    expect(computeAuthErrorHiddenEventIds([ASKED, REFUSED, other, otherAnswer, muchLater, laterAnswer])).toEqual(
+    expect(computeResentFailureHiddenEventIds([ASKED, REFUSED, other, otherAnswer, muchLater, laterAnswer])).toEqual(
       new Set(),
     );
   });
@@ -96,8 +103,8 @@ describe("computeAuthErrorHiddenEventIds", () => {
     });
     const reports = contextOnly("reports", ASKED.timestamp);
 
-    expect(computeAuthErrorHiddenEventIds([reports, REFUSED])).toEqual(new Set());
-    expect(computeAuthErrorHiddenEventIds([reports, REFUSED, contextOnly("resent", COPY.timestamp)])).toEqual(
+    expect(computeResentFailureHiddenEventIds([reports, REFUSED])).toEqual(new Set());
+    expect(computeResentFailureHiddenEventIds([reports, REFUSED, contextOnly("resent", COPY.timestamp)])).toEqual(
       new Set(["reports", "refused"]),
     );
   });
@@ -107,9 +114,23 @@ describe("computeAuthErrorHiddenEventIds", () => {
     const other = typed("other", "never mind", "2026-10-28T00:40:20.000Z");
     const secondLater = typed("second-later", "and 3+3?", "2026-10-28T00:41:00.000Z");
 
-    expect(computeAuthErrorHiddenEventIds([ASKED, second, REFUSED, COPY, ANSWER, other, secondLater])).toEqual(
+    expect(computeResentFailureHiddenEventIds([ASKED, second, REFUSED, COPY, ANSWER, other, secondLater])).toEqual(
       new Set(["asked"]),
     );
+  });
+});
+
+describe("a usage limit's refused turns", () => {
+  const LIMITED = {
+    ...reply("limited", "2026-10-28T00:39:55.644Z"),
+    is_api_error: true,
+    api_error_kind: "usage_limit",
+  };
+
+  it("are offered again apart from sign-in failures, and hidden once the message is sent again", () => {
+    expect(ids(messagesToSendAgain([ASKED, LIMITED], LIMITED, isUsageLimitFailure) ?? [])).toEqual(["asked"]);
+    expect(messagesToSendAgain([ASKED, LIMITED], LIMITED)).toBeNull();
+    expect(computeResentFailureHiddenEventIds([ASKED, LIMITED, COPY, ANSWER])).toEqual(new Set(["asked", "limited"]));
   });
 });
 

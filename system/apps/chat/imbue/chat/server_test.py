@@ -9031,6 +9031,20 @@ def test_a_secondary_chat_app_takes_a_notification_and_raises_no_bubble(tmp_path
     assert _fake_shell_of(app).bubbles == []
 
 
+def test_the_limit_retry_route_refuses_a_failure_it_cannot_answer_with_its_reason(tmp_path: Path) -> None:
+    """The failed turn's card shows the refusal's detail, so it has to come back as a 409 carrying it."""
+    app = _peopled_app(tmp_path, RecordingMngrMessenger())
+    client = app.test_client()
+
+    armed = client.put(f"/api/chats/{_MAIN_ID}/limit-retry", json={"failed_event_id": "failure-1"})
+
+    assert armed.status_code == 409
+    assert armed.get_json()["detail"] == f"Chat '{_MAIN_ID}' has no usage-limit failure 'failure-1'"
+    snapshot = state_of(app).agent_manager.get_chat_snapshot(ChatId(_MAIN_ID))
+    assert snapshot is not None and snapshot.active_agent.limit_retry is None
+    assert client.delete(f"/api/chats/{_MAIN_ID}/limit-retry").status_code == 200
+
+
 def test_every_chat_list_push_tells_the_shell_what_each_chat_is_doing(tmp_path: Path) -> None:
     app = _peopled_app(tmp_path, RecordingMngrMessenger())
     shell = _fake_shell_of(app)

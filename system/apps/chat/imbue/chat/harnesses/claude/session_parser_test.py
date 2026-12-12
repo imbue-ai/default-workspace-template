@@ -1112,6 +1112,39 @@ def test_a_limit_notice_reaches_the_wire_as_an_error() -> None:
     assert event["api_error_kind"] == "rate_limit"
     assert event["is_provider_fault"] is False
     assert event["is_auth_error"] is False
+    assert "limit_resets_at" not in event
+
+
+def test_a_spent_plan_reaches_the_wire_with_when_it_resets() -> None:
+    """A verbatim 5-hour-limit record: the frontend says when the limit lifts from the event's
+    `limit_resets_at`, so the parser has to carry the record's `resetsAt` onto the wire."""
+    line = json.dumps(
+        {
+            "type": "assistant",
+            "uuid": "uuid-usage-limit",
+            "timestamp": "2026-12-10T22:00:00Z",
+            "isApiErrorMessage": True,
+            "apiErrorStatus": 429,
+            "error": "rate_limit",
+            "apiError": "usage_limit_reached",
+            "apiErrorParams": {
+                "rate_limit_info": {"status": "rejected", "resetsAt": 1796959800, "rateLimitType": "five_hour"}
+            },
+            "message": {
+                "role": "assistant",
+                "model": _SYNTHETIC_MODEL,
+                "content": [
+                    {"type": "text", "text": "You've hit your 5-hour limit · resets 7:30pm (America/Los_Angeles)"}
+                ],
+                "stop_reason": "stop_sequence",
+                "usage": {},
+            },
+        }
+    )
+    event = parse_lines([line])[0]
+    assert event["is_api_error"] is True
+    assert event["api_error_kind"] == "usage_limit"
+    assert event["limit_resets_at"] == "2026-12-11T03:30:00+00:00"
 
 
 def test_a_stamped_login_failure_reaches_the_wire_as_an_auth_error() -> None:

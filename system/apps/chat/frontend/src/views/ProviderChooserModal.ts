@@ -178,9 +178,10 @@ function callbackPort(relayUrl: string): string | null {
 let savedScroll = 0;
 
 /** The word beside an account the chooser refuses, and the style it reads in: only the one the
- *  caller is leaving because it failed is bad news. */
+ *  caller is leaving because it failed or its plan ran out is bad news. */
 const UNPICKABLE_NOTES: Record<UnpickableReason, { text: string; class: string }> = {
   failing: { text: "Not working", class: css.ACCOUNT_FAILING_NOTE },
+  limited: { text: "Limit reached", class: css.ACCOUNT_FAILING_NOTE },
   current: { text: "Current", class: css.ACCOUNT_NEUTRAL_NOTE },
 };
 

@@ -25,6 +25,14 @@ export interface RunningToolCall {
   caption_label: string | null;
 }
 
+/** A usage-limit retry the user armed (the backend's ``ArmedLimitRetry``): which failure of which agent, and when
+ *  its limit resets (ISO 8601). */
+export interface LimitRetry {
+  agent_id: string;
+  failed_event_id: string;
+  resets_at: string;
+}
+
 /** The agent-level facts about a chat's active agent that the pages render (the backend's
  *  ``ActiveAgentSnapshot``). */
 export interface ActiveAgent {
@@ -63,6 +71,9 @@ export interface ActiveAgent {
   // The account was signed in again and the chat app is restarting the agent to send it the
   // message its sign-in failure refused, if any: the page offers no send of its own meanwhile.
   is_resending_after_sign_in: boolean;
+  // The retry the user armed on this agent's usage-limit failure: the chat app sends the messages the limit
+  // refused once it resets, and keeps reporting the retry until that send is over. Null when none is armed.
+  limit_retry: LimitRetry | null;
   // The agent will resume on its own: a turn is in flight, or a background task is pending.
   is_busy: boolean;
   // The background tasks the chat waits on, oldest first. Rendered as given.

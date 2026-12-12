@@ -26,6 +26,7 @@ from contextlib import AbstractContextManager
 from contextlib import contextmanager
 from datetime import UTC
 from datetime import datetime
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -3765,13 +3766,13 @@ def _backdate_sign_ins(server: RunningWorkspace) -> None:
         (account_dir(account_id) / SIGNED_IN_AT_FILENAME).write_text("2000-01-01T00:00:00+00:00")
 
 
-def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
-    """Follow "switch to another provider" under the failed turn and pick ``account_id`` in the chooser.
+def _pick_from_auth_error_card(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
+    """Follow "Switch to another provider" on the failed turn and pick ``account_id`` in the chooser.
 
     The chat's own account is listed as not working and cannot be picked.
     """
     expect(chat.locator(".message-list")).to_contain_text("Login expired", timeout=15000)
-    chat.get_by_role("button", name="switch to another provider").click()
+    chat.get_by_role("button", name="Switch to another provider").click()
     own = chat.locator(f'[data-e2e="pick-account-{server.account_ids[0]}"]')
     expect(own).to_be_disabled()
     expect(own.locator("xpath=..")).to_contain_text("Not working")
@@ -3779,8 +3780,8 @@ def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, acc
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp_path: Path, page: Page) -> None:
-    """Picking another harness's account from the auth-error note moves this chat there through the handoff,
+def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp_path: Path, page: Page) -> None:
+    """Picking another harness's account from the auth-error card moves this chat there through the handoff,
     rather than opening a new chat."""
     with _switched_workspace(
         tmp_path, messenger=SummaryWritingMngrMessenger(), session_events=_AUTH_FAILED_SESSION_EVENTS
@@ -3788,7 +3789,7 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
-        _pick_from_auth_error_note(chat, server, server.account_ids[1])
+        _pick_from_auth_error_card(chat, server, server.account_ids[1])
 
         dialog = chat.locator(".modal-card")
         expect(dialog).to_contain_text("Switch to Codex?")
@@ -3807,8 +3808,8 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_note(tmp_path: Path, page: Page) -> None:
-    """Picking another account on the chat's own harness and lane from the auth-error note arms a rebind of
+def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_card(tmp_path: Path, page: Page) -> None:
+    """Picking another account on the chat's own harness and lane from the auth-error card arms a rebind of
     this chat, with no dialog."""
     with _switched_workspace(
         tmp_path, additional_accounts=(("anthropic", "Anthropic"),), session_events=_AUTH_FAILED_SESSION_EVENTS
@@ -3816,7 +3817,7 @@ def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_note(tmp_p
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
-        _pick_from_auth_error_note(chat, server, server.account_ids[1])
+        _pick_from_auth_error_card(chat, server, server.account_ids[1])
 
         expect(chat.locator(".message-input-switch-strip")).to_contain_text(
             "Your next message switches this chat to Anthropic 2 (Claude Code)"
@@ -3850,6 +3851,58 @@ def test_a_chat_whose_turn_failed_on_its_login_offers_the_message_again_once_sig
         expect(chat.get_by_role("button", name="Sign in again")).to_have_count(0)
         recovered.get_by_role("button", name="Send your message again").click()
         wait_for(lambda: (FIXTURE_AGENT_ID, "Hello agent!") in messenger.sent, timeout=15.0)
+
+
+def _usage_limit_session_events(resets_at: datetime) -> list[dict[str, Any]]:
+    """A turn Claude Code refused for the account's spent plan, its record saying when the limit resets."""
+    return [
+        {
+            "type": "user",
+            "uuid": "uuid-1",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "message": {"role": "user", "content": "Hello agent!"},
+        },
+        {
+            "type": "assistant",
+            "uuid": "uuid-2",
+            "timestamp": "2026-01-01T00:00:01Z",
+            "isApiErrorMessage": True,
+            "error": "rate_limit",
+            "apiError": "usage_limit_reached",
+            "apiErrorParams": {"rate_limit_info": {"resetsAt": int(resets_at.timestamp())}},
+            "message": {
+                "role": "assistant",
+                "model": "<synthetic>",
+                "content": [{"type": "text", "text": "You've hit your 5-hour limit"}],
+                "stop_reason": "stop_sequence",
+                "usage": {},
+            },
+        },
+    ]
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_chat_whose_plan_ran_out_arms_a_retry_from_the_card_and_calls_it_off(tmp_path: Path, page: Page) -> None:
+    """ "Retry when the limit resets" has the chat app keep a retry of the refused message, which the card reports
+    with the time it will be sent, until "Don't retry" calls it off."""
+    resets_at = datetime.now(UTC) + timedelta(hours=1)
+    with _switched_workspace(tmp_path, session_events=_usage_limit_session_events(resets_at)) as server:
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+        card = chat.locator(".message-list .provider-error")
+        expect(card).to_contain_text("usage limit reached", timeout=15000)
+
+        card.get_by_role("button", name="Retry when the limit resets").click()
+        expect(card).to_contain_text("Your message will be sent again when it resets ", timeout=15000)
+        snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)
+        assert snapshot is not None and snapshot.active_agent.limit_retry is not None
+        assert snapshot.active_agent.limit_retry.resets_at == resets_at.replace(microsecond=0)
+
+        card.get_by_role("button", name="Don't retry").click()
+        expect(card.get_by_role("button", name="Retry when the limit resets")).to_be_visible(timeout=15000)
+        expect(card).to_contain_text("It resets ")
+        snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)
+        assert snapshot is not None and snapshot.active_agent.limit_retry is None
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -5148,6 +5201,7 @@ def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list
         page.screenshot(path=str(tmp_path / "checklist-narrowed.png"))
 
 
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(

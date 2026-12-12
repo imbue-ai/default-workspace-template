@@ -36,6 +36,7 @@ export function chatSnapshotFixture(
       is_connecting: false,
       is_waking_up: false,
       is_resending_after_sign_in: false,
+      limit_retry: null,
       is_busy: false,
       background_tasks: [],
       is_interrupted: false,
