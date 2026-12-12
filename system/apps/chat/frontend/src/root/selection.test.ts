@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  firstRunClientIdFromSearch,
   intakeTokenFromSearch,
+  isFirstRunProvidersViewRequested,
   isNewChatPointerRequested,
   isProviderChooserRequested,
   rootPathFor,
@@ -41,6 +43,13 @@ describe("selection", () => {
     expect(isNewChatPointerRequested("")).toBe(false);
     expect(selectionFromSearch("?open=new-chat-pointer")).toBeNull();
     expect(rootPathFor(selectionFromSearch("?chat=agent-0123abc&open=new-chat-pointer"))).toBe("/?chat=agent-0123abc");
+  });
+
+  it("reads the client the shell framed the first run's provider page for, empty when the URL names none", () => {
+    expect(firstRunClientIdFromSearch("?view=first-run&client_id=client-1")).toBe("client-1");
+    expect(isFirstRunProvidersViewRequested("?view=first-run&client_id=client-1")).toBe(true);
+    expect(firstRunClientIdFromSearch("?view=first-run")).toBe("");
+    expect(firstRunClientIdFromSearch("")).toBe("");
   });
 
   it("writes the selection back as the root's path, with no token", () => {

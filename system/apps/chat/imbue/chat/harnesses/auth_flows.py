@@ -292,6 +292,9 @@ class AuthFlowService:
     # Told of every account a flow signs in, new or signed in again, once its row is committed.
     # Injected for the same reasons, and must return at once: it is called under this service's lock.
     _on_signed_in: Callable[[accounts.Account], None]
+    # Told of every account row a sign-in commits, with whether the commit added the account (false for a sign-in
+    # again to one already connected). Injected, and must return at once, for the same reasons.
+    _on_account_committed: Callable[[accounts.Account, bool], None]
     # Whether the first run's provider page is still owed: a sign-in made while it is pins its
     # account as the default when nothing is pinned. Injected for the same reason as the restart.
     _is_first_run_provider_step_pending: Callable[[], bool]
@@ -312,6 +315,7 @@ class AuthFlowService:
         probe: Callable[[HarnessType, Path], SignedIn] | None = None,
         restart_bound_agents: Callable[[str], None] | None = None,
         on_signed_in: Callable[[accounts.Account], None] | None = None,
+        on_account_committed: Callable[[accounts.Account, bool], None] | None = None,
         is_first_run_provider_step_pending: Callable[[], bool] | None = None,
         fetch_callback: CallbackFetcher | None = None,
         clock: Callable[[], float] | None = None,
@@ -333,6 +337,7 @@ class AuthFlowService:
         service._probe = probe or is_signed_in
         service._restart_bound_agents = restart_bound_agents or (lambda _account_id: None)
         service._on_signed_in = on_signed_in or (lambda _account: None)
+        service._on_account_committed = on_account_committed or (lambda _account, _is_new_account: None)
         service._is_first_run_provider_step_pending = is_first_run_provider_step_pending or (lambda: False)
         service._fetch_callback = fetch_callback or fetch_loopback_callback
         service._clock = clock or time.monotonic
@@ -660,13 +665,15 @@ class AuthFlowService:
             account_id, path = accounts.mint_account_dir(self._home)
             build_account_binding(lane.harness).seed_account(path, self._work_dir)
             write_claude_env(path, managed_env)
-            return accounts.commit_account(
+            account = accounts.commit_account(
                 account_id,
                 lane.id,
                 ADOPTED_DISPLAY,
                 self._home,
                 is_default_when_none_pinned=self._is_first_run_provider_step_pending(),
             )
+            self._on_account_committed(account, True)
+            return account
 
     def poll(self, flow_id: str) -> FlowStatus:
         with self._lock:
@@ -866,6 +873,7 @@ class AuthFlowService:
             is_default_when_none_pinned=self._is_first_run_provider_step_pending(),
         )
         self._on_signed_in(account)
+        self._on_account_committed(account, session.minted)
         # A re-auth is only worth doing if the chats on that account come back. They do not on
         # their own: claude reads its settings env at process start, and nothing shows codex's
         # daemon re-reading a swapped credential either. One rule for every harness rather than

@@ -400,8 +400,9 @@ def discard_account_dir(account_id: str, home: Path | None = None) -> None:
         root.rmdir()
 
 
-def delete_account(account_id: str, home: Path | None = None) -> None:
-    """Drop the row, remove the folder, and clear the mru and the default if they pointed here.
+def delete_account(account_id: str, home: Path | None = None) -> Account:
+    """Drop the row, remove the folder, and clear the mru and the default if they pointed here; answers the row
+    that was dropped.
 
     This takes the credential off DISK. It does not reach into a process that already read it:
     a running agent holds what it loaded at startup, so a chat bound to this account could keep
@@ -416,9 +417,10 @@ def delete_account(account_id: str, home: Path | None = None) -> None:
     """
     with _index_lock(home):
         index = read_index(home)
-        remaining = tuple(a for a in index.accounts if a.id != account_id)
-        if len(remaining) == len(index.accounts):
+        removed = next((a for a in index.accounts if a.id == account_id), None)
+        if removed is None:
             raise AccountError(f"no such account: {account_id}")
+        remaining = tuple(a for a in index.accounts if a.id != account_id)
         mru = None if index.mru == account_id else index.mru
         default_account = None if index.default_account == account_id else index.default_account
         _write_index(
@@ -431,6 +433,7 @@ def delete_account(account_id: str, home: Path | None = None) -> None:
         )
     discard_account_dir(account_id, home)
     logger.info("Deleted account {}", account_id)
+    return removed
 
 
 def rename_account(account_id: str, name: str, home: Path | None = None) -> Account:

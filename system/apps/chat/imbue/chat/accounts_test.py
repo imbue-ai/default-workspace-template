@@ -102,8 +102,9 @@ def test_delete_removes_the_row_the_folder_and_a_stale_mru(tmp_path: Path) -> No
     account = _add(tmp_path, "anthropic", "Anthropic")
     assert account_dir(account.id, tmp_path).is_dir()
 
-    delete_account(account.id, tmp_path)
+    removed = delete_account(account.id, tmp_path)
 
+    assert removed == account
     index = read_index(tmp_path)
     assert index.accounts == ()
     assert index.mru is None

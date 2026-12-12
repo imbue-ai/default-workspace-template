@@ -635,6 +635,49 @@ def test_every_sign_in_that_lands_is_announced_and_a_failed_one_is_not(tmp_path:
     assert signed_in == [account.id, account.id]
 
 
+def test_every_committed_account_is_announced_with_whether_the_sign_in_added_it(tmp_path: Path) -> None:
+    """A first sign-in adds an account, a sign-in again to it does not, and one that fails commits nothing."""
+    verdicts = [SignedIn.YES, SignedIn.YES, SignedIn.NO]
+    committed: list[tuple[str, str, bool]] = []
+    service = AuthFlowService.create(
+        home=tmp_path,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: verdicts.pop(0),
+        on_account_committed=lambda account, is_new_account: committed.append(
+            (account.id, account.lane, is_new_account)
+        ),
+    )
+    started = service.start("opencode-go", "api_key")
+    service.submit_key(started.flow_id, "first-key", "opencode-go")
+    (account,) = read_index(tmp_path).accounts
+    assert committed == [(account.id, "opencode-go", True)]
+
+    again = service.start("opencode-go", "api_key", account_id=account.id)
+    service.submit_key(again.flow_id, "second-key", "opencode-go")
+    assert committed == [(account.id, "opencode-go", True), (account.id, "opencode-go", False)]
+
+    failed = service.start("opencode-go", "api_key", account_id=account.id)
+    assert service.submit_key(failed.flow_id, "bad", "opencode-go").state is FlowState.FAILED
+    assert len(committed) == 2
+
+
+def test_an_adopted_credential_is_announced_as_a_new_account_once_and_a_re_key_of_it_not_at_all(
+    tmp_path: Path,
+) -> None:
+    committed: list[tuple[str, bool]] = []
+    service = AuthFlowService.create(
+        home=tmp_path,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: SignedIn.YES,
+        on_account_committed=lambda account, is_new_account: committed.append((account.lane, is_new_account)),
+    )
+
+    service.adopt_claude_credentials("sk-ant-api03-" + "A" * 40)
+    service.adopt_claude_credentials("sk-ant-api03-" + "B" * 40)
+
+    assert committed == [("anthropic", True)]
+
+
 def test_a_failed_re_auth_restarts_nothing(tmp_path: Path) -> None:
     """The account still holds the credential it had, so its chats are working. Restarting
     them would interrupt turns for no reason."""

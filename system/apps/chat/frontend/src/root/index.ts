@@ -105,6 +105,7 @@ import { groupedRows, provisionalTitle, rowsFromSnapshots } from "./rows";
 import type { ChatRow } from "./rows";
 import {
   intakeTokenFromSearch,
+  firstRunClientIdFromSearch,
   isFirstRunProvidersViewRequested,
   isNewChatPointerRequested,
   isProviderChooserRequested,
@@ -727,7 +728,8 @@ function bootstrap(): void {
   if (rootElement === null) return;
   if (isFirstRunProvidersViewRequested(window.location.search)) {
     const cover = connectFirstRunCoverToShell();
-    m.mount(rootElement, { view: () => m(FirstRunProvidersPage, { shell: cover }) });
+    const clientId = firstRunClientIdFromSearch(window.location.search);
+    m.mount(rootElement, { view: () => m(FirstRunProvidersPage, { shell: cover, clientId }) });
     return;
   }
   const shell = connectRootToShell(accountsLoaded);
