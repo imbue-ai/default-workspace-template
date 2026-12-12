@@ -79,7 +79,8 @@ def wait_out_hold(
     service_key: str,
     hold_path: Path,
     is_first_page_served: Callable[[], bool],
-    clock: Callable[[], float],
+    wall_clock: Callable[[], float],
+    monotonic_clock: Callable[[], float],
     pause: Callable[[float], None],
 ) -> None:
     """Return once the program named by ``service_key`` may start.
@@ -89,19 +90,32 @@ def wait_out_hold(
     started or restarted after it. Otherwise once those programs accept connections and
     ``FIRST_PAGE_LOAD_SECONDS`` have passed, or the mark has run out, whichever is first. Never raises: the
     program must start whatever happens here.
+
+    How much of the mark is left is read on ``wall_clock``, once, and is never more than ``HOLD_SECONDS``. The
+    wait is counted on ``monotonic_clock``, so a wall clock that is set back holds a program no longer.
     """
     if service_key in FIRST_PAGE_SERVICE_KEYS:
         return
     hold_end = read_hold_end(hold_path)
-    if hold_end is None or clock() >= hold_end or is_first_page_served():
+    if hold_end is None:
         return
-    while clock() < hold_end and not is_first_page_served():
-        pause(min(_POLL_SECONDS, max(hold_end - clock(), 0.0)))
-    remaining_seconds = hold_end - clock()
+    wait_end = monotonic_clock() + min(hold_end - wall_clock(), HOLD_SECONDS)
+    if monotonic_clock() >= wait_end or is_first_page_served():
+        return
+    while monotonic_clock() < wait_end and not is_first_page_served():
+        pause(min(_POLL_SECONDS, max(wait_end - monotonic_clock(), 0.0)))
+    remaining_seconds = wait_end - monotonic_clock()
     if remaining_seconds > 0:
         pause(min(FIRST_PAGE_LOAD_SECONDS, remaining_seconds))
 
 
 def wait_out_first_page_hold(service_key: str) -> None:
-    """``wait_out_hold`` against the workspace's own mark, ports and clock."""
-    wait_out_hold(service_key, HOLD_PATH, is_first_page_served, time.time, pause)
+    """``wait_out_hold`` against the workspace's own mark, ports and clocks."""
+    wait_out_hold(
+        service_key,
+        HOLD_PATH,
+        is_first_page_served,
+        time.time,
+        time.monotonic,
+        pause,
+    )

@@ -61,7 +61,12 @@ def _boot_marked_now(
 
 def _wait(boot: _Boot, service_key: str, hold_path: Path) -> None:
     wait_out_hold(
-        service_key, hold_path, boot.is_first_page_served, boot.clock, boot.pause
+        service_key,
+        hold_path,
+        boot.is_first_page_served,
+        boot.clock,
+        boot.clock,
+        boot.pause,
     )
 
 
@@ -125,6 +130,25 @@ def test_the_time_given_to_the_first_page_ends_with_the_mark(tmp_path: Path) -> 
     )
 
     _wait(boot, _HELD_SERVICE_KEY, hold_path)
+
+    assert boot.waited_seconds == pytest.approx(HOLD_SECONDS)
+
+
+def test_a_wall_clock_set_back_since_the_mark_was_written_holds_a_program_no_longer(
+    tmp_path: Path,
+) -> None:
+    hold_path = tmp_path / "hold"
+    boot = _boot_marked_now(hold_path, first_page_served_after_seconds=None)
+    an_hour_before_the_mark = boot.started_at - 3600.0
+
+    wait_out_hold(
+        _HELD_SERVICE_KEY,
+        hold_path,
+        boot.is_first_page_served,
+        lambda: an_hour_before_the_mark,
+        boot.clock,
+        boot.pause,
+    )
 
     assert boot.waited_seconds == pytest.approx(HOLD_SECONDS)
 
