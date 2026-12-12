@@ -8723,11 +8723,47 @@ def test_an_apply_names_a_program_it_could_not_start_again_and_still_lands(
         ("supervisorctl", "start", "vote"),
         _Result(returncode=7, stdout="vote: ERROR (spawn error)"),
     )
+    runner.respond(
+        ("supervisorctl", "status", "vote"),
+        _Result(returncode=3, stdout="vote   FATAL   Exited too quickly\n"),
+    )
 
     assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
 
-    assert "could not start vote: vote: ERROR (spawn error)" in capsys.readouterr().err
+    assert (
+        "could not start vote: vote: ERROR (spawn error) (supervisord reports it FATAL)"
+        in capsys.readouterr().err
+    )
     assert not _marker_exists(apply_repo)
+
+
+def test_an_apply_counts_a_program_supervisords_retry_brings_up_as_started(
+    apply_repo: Path, capsys
+) -> None:
+    # supervisorctl answers a start whose first spawn exits early with a spawn error, while
+    # supervisord spawns it again; warning about it would send someone after a program
+    # that is already running.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    runner.respond(
+        ("supervisorctl", "start", "vote"),
+        _Result(returncode=7, stdout="vote: ERROR (spawn error)"),
+    )
+    runner.respond(
+        ("supervisorctl", "status", "vote"),
+        [
+            _Result(returncode=3, stdout="vote   BACKOFF   Exited too quickly\n"),
+            _Result(stdout="vote   RUNNING   pid 977, uptime 0:00:02\n"),
+        ],
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    err = capsys.readouterr().err
+    assert "started jobs:poller, vote again" in err
+    assert "could not start" not in err
 
 
 def test_an_apply_names_a_program_file_it_cannot_read_and_still_starts_the_rest(
@@ -8788,6 +8824,44 @@ def test_recover_starts_again_what_the_interrupted_apply_found_running(
         ["supervisorctl", "start", "jobs:poller"],
         ["supervisorctl", "start", "vote"],
     ]
+
+
+def test_a_boot_time_rollback_leaves_what_was_running_for_the_recovery_guard(
+    apply_repo: Path, capsys
+) -> None:
+    # The boot path rolls back before supervisord runs, so it cannot start anything: the
+    # guard's later pass starts what was running before the restart, once supervisord answers.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
+    marker = update_apply_contract.read_marker(apply_repo)
+    assert marker is not None
+    marker.programs_started_before_restart = [
+        "jobs:poller",
+        "nightly",
+        "screen-stack:screen-xorg",
+        "vote",
+    ]
+    update_apply_contract.write_marker(marker, apply_repo, now=lambda: 1000.0)
+
+    booting = _restart_stops_runner(apply_repo, "", "")
+    assert _recover(booting, _FakeHttp(_all_healthy), apply_repo, no_restart=True) == 0
+    assert not booting.ran("supervisorctl", "start")
+
+    not_yet_up = _restart_stops_runner(apply_repo, "", "")
+    assert _recover(not_yet_up, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert not not_yet_up.ran("supervisorctl", "start")
+
+    up = _restart_stops_runner(apply_repo, _STATUS_AFTER_RESTART, "")
+    assert _recover(up, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert up.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+    assert "started jobs:poller, vote again" in capsys.readouterr().err
+
+    again = _restart_stops_runner(apply_repo, _STATUS_AFTER_RESTART, "")
+    assert _recover(again, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert not again.ran("supervisorctl", "start")
 
 
 def test_recover_no_restart_restores_disk_state_only(apply_repo: Path) -> None:

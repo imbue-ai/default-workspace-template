@@ -136,7 +136,10 @@ from update_self_skill.update_probes import (
     wait_settled,
 )
 from update_self_skill.update_program_restore import (
+    clear_programs_to_start_again,
+    read_programs_to_start_again,
     read_started_programs,
+    record_programs_to_start_again,
     restore_stopped_programs,
 )
 from update_self_skill.update_runtime import (
@@ -974,7 +977,7 @@ def _recover_running_state(
             )
         elif live_service_restarted:
             _restart_programs_the_restart_stopped(
-                repo_root, runner, programs_started_before_restart
+                repo_root, runner, programs_started_before_restart, sleeper
             )
     except (ApplyFailed, OSError) as exc:
         sys.stderr.write(f"recovery step failed: {exc}\n")
@@ -998,14 +1001,17 @@ def _recover_running_state(
 
 
 def _restart_programs_the_restart_stopped(
-    repo_root: Path, runner: Runner, started_before: Sequence[str] | None
+    repo_root: Path,
+    runner: Runner,
+    started_before: Sequence[str] | None,
+    sleeper: Callable[[float], None],
 ) -> None:
     """Start again what was running before the services restart and is stopped now, and
     say what came back and what did not: a program left off is otherwise noticed only
     when something it does goes missing."""
     if not started_before:
         return
-    restore = restore_stopped_programs(repo_root, runner, started_before)
+    restore = restore_stopped_programs(repo_root, runner, started_before, sleeper)
     if restore.started:
         was, does = ("was", "does") if len(restore.started) == 1 else ("were", "do")
         sys.stderr.write(
@@ -1017,6 +1023,46 @@ def _restart_programs_the_restart_stopped(
             f"warning: {problem}; it was running before the restart, so start it by hand "
             "once the cause is fixed\n"
         )
+
+
+def _leave_programs_to_start_again(
+    repo_root: Path, started_before: Sequence[str] | None
+) -> None:
+    """On the boot path nothing is running to start: leave what was running before the
+    restart for the recovery guard, which starts it once supervisord is up."""
+    if not started_before:
+        return
+    try:
+        record_programs_to_start_again(repo_root, started_before)
+    except OSError as exc:
+        sys.stderr.write(
+            f"warning: could not leave {', '.join(started_before)} for the recovery guard to "
+            f"start again ({exc}); start any of them that is stopped by hand once the "
+            "workspace is up\n"
+        )
+        return
+    sys.stderr.write(
+        f"recover: left {', '.join(started_before)} for the recovery guard, which starts "
+        "again each of them the restart left stopped once the services are up\n"
+    )
+
+
+def _start_again_what_a_boot_rollback_left(
+    repo_root: Path, runner: Runner, sleeper: Callable[[float], None]
+) -> None:
+    """Start the programs a boot-time rollback left to start, once supervisord answers;
+    until it does, the list stays for the next pass."""
+    programs = read_programs_to_start_again(repo_root)
+    if programs is None:
+        return
+    if read_started_programs(repo_root, runner) is None:
+        sys.stderr.write(
+            "note: supervisord is not answering yet, so the programs a boot-time rollback "
+            "left to start again wait for the next pass\n"
+        )
+        return
+    _restart_programs_the_restart_stopped(repo_root, runner, programs, sleeper)
+    clear_programs_to_start_again(repo_root)
 
 
 def _phase_timing_line(marker: ApplyMarker) -> str:
@@ -1692,7 +1738,7 @@ def apply_update(
         # Last: a start can take minutes, and nothing above waits on these programs. Past
         # the marker, so a kill during it cannot roll back an update that settled healthy.
         _restart_programs_the_restart_stopped(
-            repo_root, runner, marker.programs_started_before_restart
+            repo_root, runner, marker.programs_started_before_restart, sleeper
         )
     except ApplyFailed as failed:
         failure = failed
@@ -2489,6 +2535,8 @@ def recover(
     ).rstrip("/")
     marker = read_marker(repo_root)
     if marker is None:
+        if not no_restart:
+            _start_again_what_a_boot_rollback_left(repo_root, runner, sleeper)
         if not if_stale:
             sys.stderr.write("no interrupted apply to recover (no marker found).\n")
         return 0
@@ -2558,6 +2606,9 @@ def recover(
                     f"({provisioner_failure}); the globally pinned tools may be left "
                     "ahead of the tree.\n"
                 )
+        _leave_programs_to_start_again(
+            repo_root, marker.programs_started_before_restart
+        )
         clear_marker(repo_root)
         if failed:
             # The copies stay, for the same reason the emergency path keeps
