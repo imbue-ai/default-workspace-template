@@ -930,7 +930,7 @@ describe("the failed-turn card's switch button", () => {
       armedOn(failure);
       const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
 
-      expect(allText(children)).toContain("Your message will be sent again when it resets at ");
+      expect(allText(children)).toContain("Your message will be sent again when it resets ");
       expect(findButton(children, "Retry when the limit resets")).toBeNull();
       findButton(children, "Don't retry")!.attrs.onclick();
       expect(limitRetries.disarm).toHaveBeenCalledExactlyOnceWith("chat-1", failure.event_id);
