@@ -78,6 +78,10 @@ class ErrorLineGroup(FrozenModel):
     count: int = Field(description="How many times the line occurs in the log")
     first_line_number: int = Field(description="The oldest occurrence's line number")
     last_line_number: int = Field(description="The newest occurrence's line number")
+    first_written_at: datetime | None = Field(
+        description="When the oldest occurrence was written, read as ``newest_written_at`` is; None when it "
+        "has no leading timestamp"
+    )
     newest_written_at: datetime | None = Field(
         description="When the newest occurrence was written, from its leading timestamp (a traceback's header "
         "line's), in local time when the log names no offset; None when it has none"
@@ -139,13 +143,36 @@ class LogSurvey(FrozenModel):
     )
 
 
+class RunTally(FrozenModel):
+    """How a routine's recent finished runs ended, so a few failures among many successes read apart from a
+    routine that fails every time, and one that succeeds every time while logging failures."""
+
+    finished_count: int = Field(description="How many recent runs have finished")
+    succeeded_count: int = Field(description="How many of them succeeded")
+    read_success_count: int = Field(
+        description="How many of the successes had their logs read: those of command runs whose logs the runner "
+        "has not pruned yet (a skill run's log is only the agent's summary of its own outcome)"
+    )
+    succeeded_with_failures_count: int = Field(
+        description="How many of the successes read logged an error or failure line"
+    )
+
+    @property
+    def is_logging_failures_in_most_successes(self) -> bool:
+        """Whether more than half of the successes read logged failures: a routine that keeps succeeding without
+        doing its work, not one that glitched once."""
+        return self.succeeded_with_failures_count * 2 > self.read_success_count
+
+
 class RoutineProblem(FrozenModel):
-    """A routine whose health needs attention."""
+    """A routine whose health needs attention, or one whose runs keep succeeding while their logs report
+    failures."""
 
     routine_id: str = Field(description="The routine's id")
     title: str = Field(description="The routine's title")
     health_text: str = Field(
-        description="Its health as `routines list` names it (Failing, Overdue, Broken, Needs you)"
+        description="Its health as `routines list` names it: Failing, Overdue, Broken or Needs you, or Working "
+        "for one listed for ``latest_success_failures`` alone"
     )
     health_detail: str = Field(description="Why it has that health")
     last_run_text: str = Field(description="When it last ran, as `routines list` says")
@@ -161,14 +188,20 @@ class RoutineProblem(FrozenModel):
     latest_run_log_lines: tuple[str, ...] = Field(
         description="The end of that run's log"
     )
+    recent_runs: RunTally = Field(description="How its recent finished runs ended")
+    latest_success_failures: LogErrors | None = Field(
+        description="The error and failure lines of its latest finished run's log when that run was a command "
+        "run that succeeded; None when it was not, or its log is gone or has none"
+    )
 
 
 class RoutineSurvey(FrozenModel):
-    """The routines that need attention."""
+    """The routines needing attention or succeeding while their logs report failures."""
 
     routine_count: int = Field(description="How many routines there are")
     problems: tuple[RoutineProblem, ...] = Field(
-        description="The routines that are Failing, Overdue, Broken or waiting on the user"
+        description="The routines that are Failing, Overdue, Broken or waiting on the user, and those whose "
+        "latest command run succeeded while its log reports failures, as most of their recent successes did"
     )
 
 
@@ -186,7 +219,9 @@ class Survey(FrozenModel):
     logs: LogSurvey | None = Field(
         description="The logs' matching lines and recent tails"
     )
-    routines: RoutineSurvey | None = Field(description="The routines needing attention")
+    routines: RoutineSurvey | None = Field(
+        description="The routines needing attention or succeeding while their logs report failures"
+    )
     failures: tuple[SurveyFailure, ...] = Field(
         description="What could not be read, in the order the parts ran"
     )

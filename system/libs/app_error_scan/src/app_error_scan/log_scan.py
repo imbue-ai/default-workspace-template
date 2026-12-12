@@ -22,19 +22,28 @@ from app_error_scan.data_types import (
 )
 from app_error_scan.errors import SurveyPartError
 
-# Hard errors, matched case-sensitively, and soft failures: a step that reports failing in lowercase prose,
-# exits 0 and carries on (a pipeline keeping its last good copy looks exactly like "nothing changed").
+# A line's leading timestamp, written for ``grep -E`` as well as Python (no ``\d``).
+_TIMESTAMP: Final[str] = (
+    r"\[?([0-9]{4}-[0-9]{2}-[0-9]{2})[T ]([0-9]{2}:[0-9]{2}:[0-9]{2})([.,][0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})?\]?"
+)
+# Hard errors: the capitalized and upper-case words anywhere, and the lower-case ones only where they name a
+# level or lead a message, after any leading timestamp ("error: ...", "[error]", "level=error"), so
+# "error=None", '"error": null' and "no error" do not match. A soft failure, matched in any case, is a step
+# that reports failing in prose, exits 0 and carries on (a pipeline keeping its last good copy looks exactly
+# like "nothing changed"). The error pattern must stay valid for ``grep -E`` and the soft one for ``grep -iE``.
 ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"Traceback|ERROR|Exception|CRITICAL|Fatal"
+    r"Traceback|Exception|ERROR|Error|CRITICAL|FATAL|Fatal"
+    rf"|\b(error|fatal|critical):|^({_TIMESTAMP})?\s*\[?(error|fatal|critical)([^=A-Za-z0-9_]|$)"
+    r"|\[(error|fatal|critical)\]"
+    r'|level"?[=:] ?"?(error|fatal|critical)\b'
 )
 SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"failed|failure|no such file or directory|command not found|refused|timed out|keep(ing)? last|skipp(ed|ing)",
+    r"failed|failure|no such file or directory|command not found|permission denied|refused|timed out"
+    r"|falling back|keep(ing)? last|skipp(ed|ing)",
     re.IGNORECASE,
 )
 # Lines that differ only in the time they were written are one group.
-_LEADING_TIMESTAMP: Final[re.Pattern[str]] = re.compile(
-    r"^\[?(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})([.,]\d+)?(Z|[+-]\d{2}:?\d{2})?\]?\s*"
-)
+_LEADING_TIMESTAMP: Final[re.Pattern[str]] = re.compile(rf"^{_TIMESTAMP}\s*")
 _ROTATED_SUFFIX: Final[re.Pattern[str]] = re.compile(r"\.log\.\d+$")
 # Python's traceback header; the exception that ends the traceback names what went wrong.
 TRACEBACK_HEADER: Final[str] = "Traceback (most recent call last)"
@@ -60,6 +69,9 @@ _TAIL_READ_BYTES: Final[int] = 64 * 1024
 class _GroupTally(MutableModel):
     count: int = Field(description="Occurrences so far")
     first_line_number: int = Field(description="The first occurrence's line number")
+    first_dated_line: str = Field(
+        description="The line whose leading timestamp dates the first occurrence"
+    )
     last_line_number: int = Field(description="The latest occurrence's line number")
     last_text: str = Field(description="The latest occurrence")
     last_dated_line: str = Field(
@@ -81,6 +93,7 @@ class _LogTally(MutableModel):
             self.tally_by_key[key] = _GroupTally(
                 count=1,
                 first_line_number=line_number,
+                first_dated_line=dated_line,
                 last_line_number=line_number,
                 last_text=text,
                 last_dated_line=dated_line,
@@ -214,6 +227,7 @@ def _visible_groups(tally: _LogTally) -> tuple[list[ErrorLineGroup], int]:
                     count=group.count,
                     first_line_number=group.first_line_number,
                     last_line_number=group.last_line_number,
+                    first_written_at=written_at(group.first_dated_line),
                     newest_written_at=written_at(group.last_dated_line),
                 )
                 for (group_kind, _text), group in tally.tally_by_key.items()
@@ -227,11 +241,12 @@ def _visible_groups(tally: _LogTally) -> tuple[list[ErrorLineGroup], int]:
 
 
 def scan_log_for_errors(path: Path) -> LogErrors | None:
-    """The log's matching lines grouped, or None when it has none; raises OSError when it cannot be read.
+    """The matching lines of a log nothing writes any more, grouped, its last line counted with or without a
+    newline; None when it has none. Raises OSError when it cannot be read.
 
     A traceback is one entry, at its header's line, named by its exception line: so different exceptions stay
     apart, and the frames between are not scanned on their own."""
-    return scan_log_from(path, None)[0]
+    return _scan_log(path, None, is_still_written=False)[0]
 
 
 def resume_offset(stat: os.stat_result, earlier: LogPosition | None) -> int:
@@ -254,6 +269,12 @@ def scan_log_from(
     """The log's matching lines grouped, from where ``earlier`` stopped (``resume_offset``), or None when it
     has none; and how far this scan read, for the next one. A last line still being written is left for the
     next scan, which reads it whole. Raises OSError when the log cannot be read."""
+    return _scan_log(path, earlier, is_still_written=True)
+
+
+def _scan_log(
+    path: Path, earlier: LogPosition | None, is_still_written: bool
+) -> tuple[LogErrors | None, LogPosition]:
     tally = _LogTally(tally_by_key={})
     open_traceback: _OpenTraceback | None = None
     line_count = 0
@@ -265,7 +286,7 @@ def scan_log_from(
         log.seek(start_offset)
         end_offset = start_offset
         for line_number, raw_line in enumerate(log, start=1):
-            if not raw_line.endswith(b"\n"):
+            if is_still_written and not raw_line.endswith(b"\n"):
                 break
             line_count = line_number
             end_offset += len(raw_line)

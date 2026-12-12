@@ -41,6 +41,15 @@ def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
         'echo "gws: command not found" >&2; exit 127',
     )
     run_routine(routines_service, "inbox-digest")
+    add_command_routine(
+        routines_service,
+        "receipts-sync",
+        "sh",
+        "-c",
+        'echo "fatal: could not read the receipts folder"',
+    )
+    run_routine(routines_service, "receipts-sync")
+    run_routine(routines_service, "receipts-sync")
     programs = [
         process_info("chat", "RUNNING", start=1),
         process_info("budget", "BACKOFF", start=100, now=160, exitstatus=1),
@@ -72,7 +81,23 @@ def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
         "inbox-digest (Inbox digest): Failing. Never worked yet; 1 failed try."
         in report
     )
-    assert "It has never worked." in report
+    assert "It has never worked. Recent finished runs: 0 of 1 succeeded." in report
+    report_lines = report.splitlines()
+    receipts_index = next(
+        index
+        for index, line in enumerate(report_lines)
+        if line.startswith("  receipts-sync (Receipts sync): ")
+    )
+    assert report_lines[receipts_index].endswith(
+        " Recent finished runs: 2 of 2 succeeded; 2 of those logged failures."
+    )
+    assert report_lines[receipts_index + 1].startswith(
+        "    its latest finished run succeeded, but its log reports failures ("
+    )
+    assert (
+        report_lines[receipts_index + 2]
+        == "      error  x1  line 1  fatal: could not read the receipts folder"
+    )
     assert "(more: uv run --no-sync routines log inbox-digest " in report
     assert "    | gws: command not found" in report
     assert report.rstrip().endswith("== Result: findings above (exit 1) ==")
