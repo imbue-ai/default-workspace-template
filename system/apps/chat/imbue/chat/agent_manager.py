@@ -435,10 +435,8 @@ _RECURRENCE_STARTING_DETAIL: Final[str] = (
     "This chat is starting a new recurrence; wait for it to start, then try again."
 )
 
-# What a recurrence call refused while an interrupt restarts the chat's agent is told.
-_INTERRUPT_RESTARTING_DETAIL: Final[str] = (
-    "An interrupt is restarting the chat's agent; try again once it has restarted."
-)
+# What a recurrence call refused while a restart a request asked for runs on the chat's agent is told.
+_RESTARTING_ON_REQUEST_DETAIL: Final[str] = "The chat's agent is being restarted. Ask again once it is up."
 
 # What a waited create says of a chat that was deleted while its create ran.
 _CHAT_DELETED_WHILE_CREATED_DETAIL: Final[str] = "The chat was deleted while it was being created."
@@ -2057,8 +2055,8 @@ class AgentManager:
     _interrupted_agent_ids: set[str]
     # Retired chat members found running whose stop is under way, so a burst of observe events starts one stop each.
     _retired_stops_in_flight: set[str]
-    # How many interrupt restarts of each chat are under way (``restarting_for_interrupt``); never written to disk.
-    _interrupt_restarts_by_chat: dict[ChatId, int]
+    # How many restarts of each chat's agent on request are under way (``restarting_on_request``); never written to disk.
+    _restarts_on_request_by_chat: dict[ChatId, int]
     _resent_sends_by_chat: dict[ChatId, tuple[ResentSendSnapshot, ...]]
     # Broadcasts committed codex user-turns emitted by a ledger to the agent's transcript stream
     # (the same SSE fan-out the session watcher's events use). The ledger owns live user-turns and
@@ -2293,7 +2291,7 @@ class AgentManager:
         manager._unrecorded_sends_by_agent = {}
         manager._lost_sends_being_resent = set()
         manager._letting_go_counts_by_agent = {}
-        manager._interrupt_restarts_by_chat = {}
+        manager._restarts_on_request_by_chat = {}
         manager._stops_begun_by_agent = {}
         manager._interrupted_agent_ids = set()
         manager._retired_stops_in_flight = set()
@@ -3635,22 +3633,23 @@ class AgentManager:
             return _transition_state_of(self._chat_record_by_id.get(chat_id)) is None
 
     @contextmanager
-    def restarting_for_interrupt(self, chat_id: ChatId) -> Generator[HandoffState | None, None, None]:
-        """Scope an interrupt's restart of the chat's agent. Yields the switch in flight on the chat, which refuses the
-        interrupt; else None, and until the scope ends the restart is in flight, which refuses a recurrence call on
-        the chat. The check and the registration are one hold of the lock, so no call is admitted between them."""
+    def restarting_on_request(self, chat_id: ChatId) -> Generator[HandoffState | None, None, None]:
+        """Scope a restart of the chat's agent that a request asked for. Yields the switch in flight on the chat, which
+        refuses the restart; else None, and until the scope ends the restart is in flight, which refuses a recurrence
+        call on the chat. The check and the registration are one hold of the lock, so no call is admitted between
+        them."""
         with self._lock:
             switch = _transition_state_of(self._chat_record_by_id.get(chat_id))
             if switch is None:
-                self._interrupt_restarts_by_chat[chat_id] = self._interrupt_restarts_by_chat.get(chat_id, 0) + 1
+                self._restarts_on_request_by_chat[chat_id] = self._restarts_on_request_by_chat.get(chat_id, 0) + 1
         try:
             yield switch
         finally:
             if switch is None:
                 with self._lock:
-                    remaining = self._interrupt_restarts_by_chat.pop(chat_id) - 1
+                    remaining = self._restarts_on_request_by_chat.pop(chat_id) - 1
                     if remaining > 0:
-                        self._interrupt_restarts_by_chat[chat_id] = remaining
+                        self._restarts_on_request_by_chat[chat_id] = remaining
 
     def begin_switch(
         self,
@@ -4451,11 +4450,11 @@ class AgentManager:
         if request_id is None:
             return False
         with self._lock:
-            recurring_chats = self._keyed_chats_locked()
-            key = recurring_chats.key_for_chat(chat_id)
-            entry = recurring_chats.chats[key] if key is not None else None
-            if key is None or entry is None or request_id not in entry.abandoned_requests:
+            key = self._key_that_abandoned_request_locked(chat_id, request_id)
+            if key is None:
                 return False
+            recurring_chats = self._keyed_chats_locked()
+            entry = recurring_chats.chats[key]
             try:
                 self._write_recurring_chats_locked(
                     recurring_chats.with_entry(key, entry_without_abandoned_request(entry, request_id))
@@ -4471,6 +4470,22 @@ class AgentManager:
             "Chat {}: dropped the answer to request {}, which a previous recurrence left pending", chat_id, request_id
         )
         return True
+
+    def is_request_of_a_previous_recurrence(self, chat_id: ChatId, request_id: str) -> bool:
+        """Whether ``request_id`` names a permission or secret request a previous recurrence of the chat left pending,
+        whose answer is a late one."""
+        with self._lock:
+            return self._key_that_abandoned_request_locked(chat_id, request_id) is not None
+
+    def _key_that_abandoned_request_locked(self, chat_id: ChatId, request_id: str) -> RecurringChatKey | None:
+        """The key that points at the chat when a previous recurrence of it left ``request_id`` pending, else None.
+        Lock held."""
+        recurring_chats = self._keyed_chats_locked()
+        key = recurring_chats.key_for_chat(chat_id)
+        entry = recurring_chats.chats[key] if key is not None else None
+        if key is None or entry is None or request_id not in entry.abandoned_requests:
+            return None
+        return key
 
     def _recurring_chat_key_locked(self, chat_id: ChatId) -> RecurringChatKey | None:
         """The key that points at the chat, or None for a chat that is not recurring. Lock held."""
@@ -5681,8 +5696,8 @@ class AgentManager:
         transition = chat.transition
         if transition is not None:
             converging_detail: str | None = _converging_detail_of(transition)
-        elif chat.chat_id in self._interrupt_restarts_by_chat:
-            converging_detail = _INTERRUPT_RESTARTING_DETAIL
+        elif chat.chat_id in self._restarts_on_request_by_chat:
+            converging_detail = _RESTARTING_ON_REQUEST_DETAIL
         else:
             converging_detail = None
         status = self._chat_status_locked(chat.chat_id, agent)

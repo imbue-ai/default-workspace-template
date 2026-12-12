@@ -137,7 +137,6 @@ from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
-from imbue.chat.cloud_connections_bridge import RestartRefusedError
 from imbue.chat.compaction_status import compact_command_instructions
 from imbue.chat.compaction_status import is_compact_command
 from imbue.chat.compaction_status import is_context_compacted_event
@@ -369,6 +368,23 @@ def _refuse_while_converging(chat_id: str) -> Response | None:
     if handoff is None:
         return None
     return _converging_response(handoff)
+
+
+_RestartedT = TypeVar("_RestartedT")
+
+
+def _restart_chat_agent(chat_id: str, restart: Callable[[AgentInfo], _RestartedT]) -> _RestartedT | Response:
+    """Every restart of a chat's agent that a request asks for (an interrupt, a queue flush, Stop, a taken offer of
+    cloud connections) runs ``restart`` through here: refused with the converging 409 while a switch is in flight on
+    the chat, in flight for the chat's recurrence calls until ``restart`` returns, and given the agent the chat has
+    once it is in flight, which ``restart`` restarts by its id. A chat with no agent by then is a 404."""
+    with get_state().agent_manager.restarting_on_request(ChatId(chat_id)) as switch:
+        if switch is not None:
+            return _converging_response(switch)
+        agent_info = _find_active_agent(chat_id)
+        if agent_info is None:
+            return _chat_not_found_response(chat_id)
+        return restart(agent_info)
 
 
 # How long a request to a chat whose handoff has landed waits for the deliveries to its successor. Each delivery
@@ -932,24 +948,12 @@ class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
         return _find_active_agent(chat_id)
 
     def refuse_restart(self, chat_id: str, agent_info: AgentInfo) -> Response | None:
-        converging = _refuse_while_converging(chat_id)
-        if converging is not None:
-            return converging
         return _refuse_queue_action_on_primary(agent_info, "restart")
 
-    def restart(self, chat_id: str) -> str:
-        """An interrupt's restart: in flight for the recurrence calls on the chat until it ends, and of the agent the
-        chat has once it is."""
-        agent_manager = get_state().agent_manager
-        with agent_manager.restarting_for_interrupt(ChatId(chat_id)) as switch:
-            if switch is not None:
-                raise RestartRefusedError(_converging_response(switch))
-            agent_info = _find_active_agent(chat_id)
-            if agent_info is None:
-                raise AgentRestartError(f"Chat '{chat_id}' has no agent to restart")
-            watcher, restart_process, settle_activity = _interrupt_capabilities(agent_info)
-            with agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
-                return restart_drain(agent_info, watcher, restart_process, settle_activity)
+    def restarting(self, chat_id: str, work: Callable[[AgentInfo, Callable[[], str]], Response]) -> Response:
+        return _restart_chat_agent(
+            chat_id, lambda agent_info: work(agent_info, lambda: _restart_draining_queue(agent_info))
+        )
 
     def send(self, chat_id: str, text: str) -> None:
         message_id = uuid4().hex
@@ -964,6 +968,13 @@ class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
         )
         if isinstance(accepted, _SendRefused):
             raise ChatSendRefusedError(accepted.answer.detail)
+
+
+def _restart_draining_queue(agent_info: AgentInfo) -> str:
+    """Restart the agent by its id and return the messages that were queued for it."""
+    watcher, restart_process, settle_activity = _interrupt_capabilities(agent_info)
+    with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
+        return restart_drain(agent_info, watcher, restart_process, settle_activity)
 
 
 def _build_handoff_capabilities(state: ChatAppState) -> HandoffCapabilities:
@@ -1867,23 +1878,16 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
     never a chat), so this is defense-in-depth for callers that hit the
     endpoint directly (curl, scripted use, etc.).
 
-    A recurrence call on the chat is refused as converging from the check for a
-    switch in flight until the restart, and any resend, has ended. The agent is
-    looked up after that check, so a switch that finished before it cannot have
-    the agent it retired restarted.
+    The restart is one a request asks for (``_restart_chat_agent``): a recurrence
+    call on the chat is refused as converging until the restart, and any resend,
+    has ended.
     """
     _wait_for_landed_switch(chat_id)
-    with get_state().agent_manager.restarting_for_interrupt(ChatId(chat_id)) as switch:
-        if switch is not None:
-            return _converging_response(switch)
-        return _interrupt_agent(chat_id)
+    return _restart_chat_agent(chat_id, lambda agent_info: _interrupt_agent(chat_id, agent_info))
 
 
-def _interrupt_agent(chat_id: str) -> Response:
-    """The interrupt of a chat no switch is moving, its restart registered as in flight."""
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
-        return _chat_not_found_response(chat_id)
+def _interrupt_agent(chat_id: str, agent_info: AgentInfo) -> Response:
+    """The interrupt of the chat's agent, its restart registered as in flight."""
     if agent_info.labels.get("is_primary") == "true":
         return error_response(
             f"Refusing to interrupt agent '{agent_info.name}': it carries "
@@ -2137,14 +2141,14 @@ def _flush_queue_endpoint(chat_id: str) -> Response:
     Combining is required: after the restart the agent is idle, so sending the
     messages one at a time would let the first open a turn and the rest re-queue.
     Returns 404 for an unknown agent, 400 for the primary services agent, 500 if
-    the restart or the resend fails, 200 otherwise.
+    the restart or the resend fails, 200 otherwise. The restart is one a request
+    asks for (``_restart_chat_agent``).
     """
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
-        return _chat_not_found_response(chat_id)
-    converging = _refuse_while_converging(chat_id)
-    if converging is not None:
-        return converging
+    return _restart_chat_agent(chat_id, lambda agent_info: _flush_queue(chat_id, agent_info))
+
+
+def _flush_queue(chat_id: str, agent_info: AgentInfo) -> Response:
+    """The flush of the chat's agent's queue, its restart registered as in flight."""
     refusal = _refuse_queue_action_on_primary(agent_info, "flush the queue of")
     if refusal is not None:
         return refusal
@@ -2265,19 +2269,22 @@ def _drain_to_composer_endpoint(chat_id: str) -> Response:
     activity-settle, and the native cancel keypress (routed through mngr's locked message API,
     like the tap) -- and the implementation uses whichever it needs. Returns 404 for an unknown
     agent, 400 for the primary services agent, 500 if the interrupt fails, 200 with ``{block}``
-    otherwise.
+    otherwise. The interrupt is a restart a request asks for (``_restart_chat_agent``), since the
+    harness's implementation may restart the agent.
     """
     agent_manager: AgentManager = get_state().agent_manager
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
+    if _find_active_agent(chat_id) is None:
         parsed = parse_chat_ref(chat_id)
         held = None if parsed is None else agent_manager.withdraw_sends_held_for_chat_being_created(parsed)
         if held is None:
             return _chat_not_found_response(chat_id)
         return model_response(DrainToComposerResponse(block="\n".join(held)))
-    converging = _refuse_while_converging(chat_id)
-    if converging is not None:
-        return converging
+    return _restart_chat_agent(chat_id, _stop_agent)
+
+
+def _stop_agent(agent_info: AgentInfo) -> Response:
+    """Stop's interrupt of the chat's agent, its restart registered as in flight."""
+    agent_manager: AgentManager = get_state().agent_manager
     refusal = _refuse_queue_action_on_primary(agent_info, "interrupt the queue of")
     if refusal is not None:
         return refusal
