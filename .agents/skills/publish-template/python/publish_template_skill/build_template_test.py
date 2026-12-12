@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 
 _SKILL_DIR = Path(__file__).resolve().parents[2]
 _SCRIPTS_DIR = _SKILL_DIR / "scripts"
@@ -46,7 +47,7 @@ def _git(*args: str, cwd: Path) -> str:
     ).stdout.strip()
 
 
-def _make_source_repo(root: Path) -> tuple[Path, str]:
+def _make_source_repo(root: Path, *, has_base_ledger: bool = True) -> tuple[Path, str]:
     """A minimal bootable workspace with one app to publish; returns (repo, base).
 
     The template is its own commit with bootstrap's `Initial workspace commit`
@@ -76,7 +77,12 @@ def _make_source_repo(root: Path) -> tuple[Path, str]:
         "[program:system_interface]\ncommand=bash -c 'system-interface'\n"
     )
     (source / "README.md").write_text("# base\n")
-    (source / "docs/VERSION_HISTORY.md").write_text("# V\n")
+    if has_base_ledger:
+        (source / "docs/VERSION_HISTORY.md").write_text("# Older template starter\n")
+    ledger_package = Path(".agents/skills/update-self/python/update_self_skill")
+    (source / ledger_package).mkdir(parents=True)
+    for name in ("__init__.py", "update_ledger.py", "update_runtime.py"):
+        shutil.copy(_REPO_ROOT / ledger_package / name, source / ledger_package)
     (source / ".gitignore").write_text("data/*\n")
     scripts = source / ".agents/skills/publish-template/scripts"
     for name in (
@@ -98,6 +104,8 @@ def _make_source_repo(root: Path) -> tuple[Path, str]:
     _git("commit", "-q", "--allow-empty", "-m", "Initial workspace commit", cwd=source)
     base_ref = _git("rev-parse", "HEAD", cwd=source)
 
+    (source / "docs").mkdir(exist_ok=True)
+    (source / "docs/VERSION_HISTORY.md").write_text("Private workspace history\n")
     (source / "system/apps/demo").mkdir(parents=True)
     (source / "system/apps/demo/main.py").write_text("x = 1\n")
     # An MCP server the app relies on, included beside it.
@@ -171,7 +179,11 @@ def _linked_worktree(source: Path, root: Path) -> Path:
 
 
 def _assemble(
-    cwd: Path, base_ref: str, *extra: str, live_workspace: Path | None = None
+    cwd: Path,
+    base_ref: str,
+    *extra: str,
+    live_workspace: Path | None = None,
+    includes: tuple[str, ...] = ("system/apps/demo", "mcp-servers.json"),
 ) -> subprocess.CompletedProcess[str]:
     """Run the real script. `live_workspace` is where it reads data paths from."""
     env = dict(os.environ)
@@ -193,10 +205,7 @@ def _assemble(
             "Demo",
             "--description",
             "A demo.",
-            "--include",
-            "system/apps/demo",
-            "--include",
-            "mcp-servers.json",
+            *(arg for path in includes for arg in ("--include", path)),
             *extra,
         ],
         cwd=cwd,
@@ -210,11 +219,13 @@ def _assemble(
 def built_snapshot(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A template assembled by the real script, in a real linked worktree."""
     root = tmp_path_factory.mktemp("publish")
-    source, base_ref = _make_source_repo(root)
+    source, base_ref = _make_source_repo(root, has_base_ledger=False)
     _declare_secret(source)
     worktree = _linked_worktree(source, root)
 
-    completed = _assemble(worktree, base_ref, live_workspace=source)
+    completed = _assemble(
+        worktree, base_ref, "--include", "docs/VERSION_HISTORY.md", live_workspace=source
+    )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     return worktree
@@ -288,11 +299,45 @@ def test_the_readme_is_regenerated_to_describe_this_template(
 
 
 @_needs_scanners
-def test_the_version_history_never_ships(built_snapshot: Path) -> None:
-    # docs/VERSION_HISTORY.md is the SOURCE workspace's ledger -- it records
-    # what that agent published, which is nobody else's business and wrong in an
-    # adopter's tree.
-    assert not (built_snapshot / "docs/VERSION_HISTORY.md").exists()
+def test_snapshot_commits_only_the_empty_version_history(built_snapshot: Path) -> None:
+    ledger = subprocess.check_output(
+        ["git", "show", "HEAD:docs/VERSION_HISTORY.md"], cwd=built_snapshot
+    )
+    assert ledger == VERSION_HISTORY_STARTER.encode("utf-8")
+
+
+@_needs_scanners
+@pytest.mark.timeout(_REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_assembly_reports_a_version_history_failure(tmp_path: Path) -> None:
+    source, base_ref = _make_source_repo(tmp_path, has_base_ledger=False)
+    worktree = _linked_worktree(source, tmp_path)
+    original_head = _git("rev-parse", "HEAD", cwd=worktree)
+    ledger = worktree / "docs/VERSION_HISTORY.md"
+    ledger.unlink()
+    ledger.mkdir()
+    (ledger / "entry.md").write_text("A directory cannot be the version history file.\n")
+
+    completed = _assemble(
+        worktree, base_ref, includes=("system/apps/demo", "docs/VERSION_HISTORY.md")
+    )
+
+    assert completed.returncode == 7, completed.stdout + completed.stderr
+    assert "could not prepare and stage the empty version history" in completed.stderr
+    assert _git("rev-parse", "HEAD", cwd=worktree) == original_head
+
+
+@_needs_scanners
+@pytest.mark.timeout(_REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_private_history_alone_is_nothing_to_publish(tmp_path: Path) -> None:
+    source, base_ref = _make_source_repo(tmp_path)
+    worktree = _linked_worktree(source, tmp_path)
+    original_head = _git("rev-parse", "HEAD", cwd=worktree)
+
+    completed = _assemble(worktree, base_ref, includes=("docs/VERSION_HISTORY.md",))
+
+    assert completed.returncode == 3, completed.stdout + completed.stderr
+    assert "nothing to publish" in completed.stderr
+    assert _git("rev-parse", "HEAD", cwd=worktree) == original_head
 
 
 def test_assembly_refuses_an_update_self_merge_as_the_base(tmp_path: Path) -> None:
@@ -326,6 +371,9 @@ def test_an_updated_workspace_publishes_only_the_selected_app(tmp_path: Path) ->
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert (worktree / "system/apps/demo/main.py").read_text() == "x = 20\n"
     assert (worktree / "system/release_two.md").is_file()
+    assert (worktree / "docs/VERSION_HISTORY.md").read_bytes() == (
+        VERSION_HISTORY_STARTER.encode("utf-8")
+    )
     assert not (worktree / "system/apps/music_scout").exists()
     history = _git("rev-list", "HEAD", cwd=worktree).splitlines()
     assert music_scout_commit not in history
