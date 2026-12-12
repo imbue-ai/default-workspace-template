@@ -27,6 +27,7 @@ from ai_integration.claude_p import (
     read_workspace_ai_credentials,
     write_anthropic_env_snapshot,
 )
+from ai_integration.codex_exec import CodexConfigError, read_codex_base_url
 from ai_integration.data_types import (
     AIAccountListing,
     AIBilling,
@@ -94,7 +95,7 @@ class AICredential(BaseModel):
         description="The API key, for the API-key kinds only"
     )
     api_base: str | None = Field(
-        description="The base URL an Anthropic key is sent to, for a proxy"
+        description="The base URL an Anthropic or OpenAI key is sent to, for a proxy"
     )
     pi_provider_id: str | None = Field(
         description="pi's id of the provider the account's key is for, e.g. groq; for a pi key only"
@@ -110,10 +111,7 @@ class AICredential(BaseModel):
             raise ValueError(
                 f"a {self.kind} credential holds an API key exactly when it is a key kind"
             )
-        if (
-            self.api_base is not None
-            and self.kind is not AICredentialKind.ANTHROPIC_API_KEY
-        ):
+        if self.api_base is not None and not is_api_key_kind:
             raise ValueError(f"a {self.kind} credential has no API base URL")
         if is_api_key_kind and self.billing is not AIBilling.API_KEY:
             raise ValueError(f"a {self.kind} credential is billed per token")
@@ -425,11 +423,17 @@ def _read_openai_credential(account: AIAccount) -> AICredential:
         raise NoUsableAccountError(
             f"The OpenAI account {account.label} has no API key; sign in to it again."
         )
+    try:
+        api_base = read_codex_base_url(account.account_dir)
+    except CodexConfigError as e:
+        raise NoUsableAccountError(
+            f"The OpenAI account {account.label} cannot be called: {e}"
+        ) from e
     return AICredential(
         kind=AICredentialKind.OPENAI_API_KEY,
         billing=AIBilling.API_KEY,
         api_key=api_key,
-        api_base=None,
+        api_base=api_base,
         pi_provider_id=None,
     )
 
