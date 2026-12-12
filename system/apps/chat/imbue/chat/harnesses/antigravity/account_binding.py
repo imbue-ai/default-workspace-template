@@ -18,7 +18,9 @@ from ai_integration.agy_exec import AGY_GEMINI_API_KEY_FILENAME
 from ai_integration.agy_exec import AGY_GEMINI_BASE_URL_FILENAME
 from ai_integration.agy_exec import AGY_GEMINI_KEY_SETTINGS
 from ai_integration.agy_exec import GEMINI_API_KEY_ENV_VAR
+from ai_integration.agy_exec import GEMINI_BASE_URL_ENV_VAR
 from ai_integration.agy_exec import read_agy_gemini_api_key
+from ai_integration.agy_exec import read_agy_gemini_base_url
 from loguru import logger
 
 from imbue.chat.harnesses.account_binding import CredentialLinkAccountBinding
@@ -94,9 +96,16 @@ def remove_gemini_api_key(account_dir: Path) -> None:
 
 
 def gemini_key_cli_env(account_dir: Path) -> dict[str, str]:
-    """The variable that hands agy the Gemini API key the account runs on; empty for an account on a Google sign-in."""
+    """The variables that hand agy the Gemini API key the account runs on, and the endpoint it names for that key;
+    empty for an account on a Google sign-in."""
     api_key = read_agy_gemini_api_key(account_dir)
-    return {GEMINI_API_KEY_ENV_VAR: api_key.get_secret_value()} if api_key is not None else {}
+    if api_key is None:
+        return {}
+    base_url = read_agy_gemini_base_url(account_dir)
+    return {
+        GEMINI_API_KEY_ENV_VAR: api_key.get_secret_value(),
+        **({GEMINI_BASE_URL_ENV_VAR: base_url} if base_url is not None else {}),
+    }
 
 
 def gemini_key_session_settings(account_dir: Path) -> dict[str, str]:

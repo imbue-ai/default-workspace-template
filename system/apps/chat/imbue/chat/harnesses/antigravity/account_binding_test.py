@@ -74,6 +74,12 @@ def test_an_account_on_a_key_runs_agy_with_the_key_and_the_gemini_provider(tmp_p
     assert gemini_key_session_settings(tmp_path) == {"modelProvider": "gemini"}
 
 
+def test_an_account_on_a_key_that_names_an_endpoint_runs_agy_pointed_at_it(tmp_path: Path) -> None:
+    write_gemini_api_key(tmp_path, _KEY, "http://127.0.0.1:4000")
+
+    assert gemini_key_cli_env(tmp_path) == {"GEMINI_API_KEY": _KEY, "GOOGLE_GEMINI_BASE_URL": "http://127.0.0.1:4000"}
+
+
 @pytest.mark.parametrize(
     ("key_file_text", "has_token"),
     [
