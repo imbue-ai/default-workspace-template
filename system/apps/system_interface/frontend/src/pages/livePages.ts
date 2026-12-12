@@ -1361,6 +1361,7 @@ export class LivePagesLayer implements PageDriver {
       opensWorkspaceSettings: this.store.getOpensWorkspaceSettings(),
       showsCoachMarks: this.store.getShowsCoachMarks(),
       declinesProviderRelay: this.store.getDeclinesProviderRelay(),
+      grantsMicrophoneOnRequest: this.store.getGrantsMicrophoneOnRequest(),
       isViewing,
       shellId: this.shellId,
     });

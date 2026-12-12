@@ -980,6 +980,7 @@ describe("the contract", () => {
         opensWorkspaceSettings: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
+        grantsMicrophoneOnRequest: false,
         isViewing: false,
         shellId: expect.any(String),
       },
@@ -1005,6 +1006,7 @@ describe("the contract", () => {
         opensWorkspaceSettings: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
+        grantsMicrophoneOnRequest: false,
         isViewing: false,
         shellId: expect.any(String),
       },
@@ -1141,6 +1143,13 @@ describe("the contract", () => {
     const spy = spyOnFrame("win-1");
     load("win-1");
     expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, declinesProviderRelay: true });
+  });
+
+  it("tells a page in its handshake whether the embedder said it grants the microphone on request", () => {
+    store.setGrantsMicrophoneOnRequest(true);
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: true });
   });
 
   it("greets a page reloaded while hidden with its own desktop, not the active one", async () => {
