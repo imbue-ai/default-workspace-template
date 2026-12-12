@@ -290,7 +290,7 @@ def test_a_fetch_for_an_account_on_a_gemini_key_runs_agy_on_that_key(
     """agy runs on a key only when it is exported and the session's ``modelProvider`` is ``gemini``."""
     home_dir = tmp_path / "home"
     home_dir.mkdir()
-    write_gemini_api_key(home_dir, _GEMINI_KEY)
+    write_gemini_api_key(home_dir, _GEMINI_KEY, None)
     log_path = tmp_path / "agy_calls.log"
     _put_agy_on_path(tmp_path / "bin", _logging_agy_script(log_path), monkeypatch)
 
@@ -337,7 +337,7 @@ def test_a_fetch_drops_other_google_credentials_only_for_an_account_on_a_gemini_
     home_dir = tmp_path / "home"
     home_dir.mkdir()
     if is_on_gemini_key:
-        write_gemini_api_key(home_dir, _GEMINI_KEY)
+        write_gemini_api_key(home_dir, _GEMINI_KEY, None)
     else:
         write_agy_sign_in(home_dir)
     log_path = tmp_path / "agy_env.log"
@@ -359,7 +359,7 @@ def test_a_fetch_for_an_account_signed_in_with_google_ignores_a_key_beside_the_s
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     home_dir = tmp_path / "home"
     home_dir.mkdir()
-    write_gemini_api_key(home_dir, _GEMINI_KEY)
+    write_gemini_api_key(home_dir, _GEMINI_KEY, None)
     write_agy_sign_in(home_dir)
     log_path = tmp_path / "agy_calls.log"
     _put_agy_on_path(tmp_path / "bin", _logging_agy_script(log_path), monkeypatch)

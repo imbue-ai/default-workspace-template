@@ -1913,8 +1913,15 @@ pasted key is checked with Google's API instead (`GET
 generativelanguage.googleapis.com/v1beta/models` with the key in
 `x-goog-api-key`): a 400, 401 or 403 fails the sign-in and puts the account's
 previous credential back, while any other answer, or no answer, keeps the key.
+The same field takes env-file lines for a key behind a proxy: `GEMINI_API_KEY`
+and `GOOGLE_GEMINI_BASE_URL`, the host root the proxy serves the Gemini API
+from. The endpoint is kept beside the key in `gemini_base_url`, agy is started
+with it exported, and the check asks it rather than Google, so a proxy that
+does not serve the model listing (a 404) keeps the key unchecked. A bare key
+pasted over such an account removes the endpoint.
 A sign-in outranks a key, so each way in removes the other's credential: a
-pasted key deletes the token, and a Google sign-in deletes the key. An agent's
+pasted key deletes the token, and a Google sign-in deletes the key and its
+endpoint. An agent's
 token link points at the account's token path either way, and is how its launch
 finds the key, so a changed key reaches a chat when it restarts, which signing
 in again does.
