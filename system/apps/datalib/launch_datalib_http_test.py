@@ -114,6 +114,7 @@ def test_frame_ancestors_cover_studio_desktop_and_every_share_tier() -> None:
     for expected in (
         "http://localhost:*",
         "https://*.localhost:*",
+        "https://*.imbue.space",
         "https://*.personal-imbue.com",
         "https://studio.imbue.com",
     ):
