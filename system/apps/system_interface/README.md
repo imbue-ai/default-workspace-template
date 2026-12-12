@@ -679,7 +679,7 @@ place unseen. In a workspace whose first run is not over (the page's
 record until the checklist has come up by itself), the avatar also starts
 unseen at the shell's load, until a page first says whether it holds it or for
 3 seconds when none does, so a welcome about to play never finds it already
-shown (`frontend/src/model/firstRunUnfinished.ts`). A page's `shell:avatar-flight {box}` (the chat's
+shown (`frontend/src/model/firstRunUnfinished.ts`). A page's `shell:avatar-flight {box, sentAt}` (the chat's
 first-run welcome ending) has the shell draw the character over the desktop
 where the page drew it and fly it into the floating avatar, which lands with a
 small squash (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`). The
