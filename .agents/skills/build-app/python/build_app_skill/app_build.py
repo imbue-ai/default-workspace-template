@@ -934,6 +934,7 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
         untaken = read_record(app_name, repo_root)
         is_untaken = (
             untaken is not None
+            and untaken.generation == generation
             and untaken.scaffold_commit is not None
             and not untaken.is_contract_delivered
         )
