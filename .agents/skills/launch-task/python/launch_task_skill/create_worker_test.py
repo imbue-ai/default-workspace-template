@@ -2136,7 +2136,7 @@ def test_a_worker_is_idle_only_once_its_own_children_are_finished(
         ),
     )
 
-    is_idle = create_worker_mod._worker_is_idle(
+    is_idle = create_worker_mod.worker_is_idle(
         worker,
         _task_file_sent_to(tmp_path, worker),
         runner,
@@ -2168,7 +2168,7 @@ def test_a_shed_child_does_not_hold_its_parent_open(tmp_path: Path) -> None:
         return True
 
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker,
             _task_file_sent_to(tmp_path, worker),
             runner,
@@ -2200,7 +2200,7 @@ def test_the_default_shed_check_reads_the_real_ledger(
 
     # Nothing in the ledger yet: the live child keeps its parent busy.
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker, _task_file_sent_to(tmp_path, worker), runner
         )
         is False
@@ -2209,7 +2209,7 @@ def test_the_default_shed_check_reads_the_real_ledger(
     append_shed_record(pid=8271, comm="claude", agent_name=child, is_worker=True)
 
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker, _task_file_sent_to(tmp_path, worker), runner
         )
         is True
@@ -2232,7 +2232,7 @@ def test_a_child_of_another_lead_does_not_keep_this_worker_busy(tmp_path: Path) 
     )
 
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker,
             _task_file_sent_to(tmp_path, worker),
             runner,
@@ -2249,7 +2249,7 @@ def test_a_running_worker_is_never_idle_even_with_no_children(tmp_path: Path) ->
     runner.respond(("mngr", "list"), _listing(_agent_record(worker, "RUNNING")))
 
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker,
             _task_file_sent_to(tmp_path, worker),
             runner,
@@ -2278,7 +2278,7 @@ def test_a_worker_its_launch_has_not_sent_the_task_to_is_not_idle(
     runner.respond(("mngr", "list"), _listing(_agent_record(worker, state)))
 
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker,
             task_file,
             runner,
@@ -2306,7 +2306,7 @@ def test_a_task_file_the_poll_cannot_read_answers_not_idle(
     runner.respond(("mngr", "list"), _listing(_agent_record(worker, "WAITING")))
 
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker,
             task_file,
             runner,
@@ -2357,7 +2357,7 @@ def test_an_await_armed_while_the_launch_still_runs_waits_for_the_report(
         worker_name=worker,
         pending_shed_check=lambda _name: False,
         idle_check=functools.partial(
-            create_worker_mod._worker_is_idle,
+            create_worker_mod.worker_is_idle,
             task_file=task_file,
             runner=runner,
             chat_busy_check=lambda _chat_id: False,
@@ -2381,7 +2381,7 @@ def test_the_idle_check_costs_exactly_one_mngr_list(tmp_path: Path) -> None:
         ),
     )
 
-    create_worker_mod._worker_is_idle(
+    create_worker_mod.worker_is_idle(
         worker,
         _task_file_sent_to(tmp_path, worker),
         runner,
@@ -2407,7 +2407,7 @@ def test_an_unreadable_listing_answers_not_idle(tmp_path: Path) -> None:
     )
 
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker,
             _task_file_sent_to(tmp_path, worker),
             runner,
@@ -2431,7 +2431,7 @@ def test_a_worker_whose_own_chat_is_busy_is_not_idle(tmp_path: Path) -> None:
         return True
 
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker,
             _task_file_sent_to(tmp_path, worker),
             runner,
@@ -2462,7 +2462,7 @@ def test_the_default_busy_check_reads_the_worker_markers(
     runner.respond(("mngr", "list"), _listing(_agent_record(worker, "WAITING")))
 
     def _is_idle() -> bool:
-        return create_worker_mod._worker_is_idle(
+        return create_worker_mod.worker_is_idle(
             worker,
             _task_file_sent_to(tmp_path, worker),
             runner,
@@ -2502,7 +2502,7 @@ def test_a_non_agent_row_with_the_same_name_is_not_mistaken_for_the_worker(
     )
 
     assert (
-        create_worker_mod._worker_is_idle(
+        create_worker_mod.worker_is_idle(
             worker,
             _task_file_sent_to(tmp_path, worker),
             runner,
@@ -3346,7 +3346,7 @@ def test_an_archived_stopped_child_does_not_hold_its_parent_busy(
         ),
     )
 
-    assert create_worker_mod._worker_is_idle(
+    assert create_worker_mod.worker_is_idle(
         worker,
         _task_file_sent_to(tmp_path, worker),
         runner,

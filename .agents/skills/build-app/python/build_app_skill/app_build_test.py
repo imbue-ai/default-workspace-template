@@ -78,6 +78,8 @@ class _BuildRunner(app_build.Runner):
     reports: list[str] = field(default_factory=list)
     calls: list[list[str]] = field(default_factory=list)
     now: float = 0.0
+    # Whether the worker has ended its turn, as the launcher would report it.
+    is_idle: bool = True
 
     def run(self, argv: Sequence[str], **kwargs):
         assert argv[0] == "git", argv
@@ -164,6 +166,9 @@ class _BuildRunner(app_build.Runner):
 
     def fill_app_venv(self, app_name: str, checkout: Path) -> int:
         return self._called([_FILL_VENV, app_name, str(checkout)])
+
+    def is_worker_idle(self, name: str, task_file: Path) -> bool:
+        return self.is_idle
 
     def sleep(self, seconds: float) -> None:
         self.now += seconds
@@ -310,7 +315,10 @@ def test_launch_arms_the_wait_before_the_app_exists(repo: Path) -> None:
     assert (record.worker_agent_id, record.scaffold_commit) == (None, None)
     # The worker's task gives the command that takes the app from this checkout, and how to report.
     task = _task_text(repo)
-    assert f"take-contract --app {_APP} --repo-root {repo.resolve()}" in task
+    assert (
+        f"take-contract --app {_APP} --task-file {app_build._task_file(_APP, 1)}"
+        in task
+    )
     assert f"parse_task_frontmatter.py {app_build._task_file(_APP, 1)})" in task
 
 
@@ -410,7 +418,7 @@ def test_start_refuses_a_missing_contract_a_second_start_and_what_only_launch_ta
     assert "relaunch --contract" in capsys.readouterr().err
 
 
-def test_a_worker_that_does_not_take_the_app_itself_is_sent_it_as_a_message_once_it_is_overdue(
+def test_a_worker_that_ended_its_turn_without_taking_the_app_is_sent_it_as_a_message(
     repo: Path,
 ) -> None:
     runner = _BuildRunner(repo)
@@ -420,7 +428,6 @@ def test_a_worker_that_does_not_take_the_app_itself_is_sent_it_as_a_message_once
     task_file = str(app_build._task_file(_APP, 1))
 
     assert app_build.wait(_APP, repo, runner=runner) == 0
-    assert runner.now >= 45
     assert app_build.wait(_APP, repo, runner=runner) == 0
 
     launch, contract, first_await, second_await = runner.calls
@@ -471,33 +478,50 @@ class _StartedWhileTheWorkerWaits(_BuildRunner):
             assert code == 0
 
 
-def _worker_checkout(repo: Path, tmp_path: Path) -> Path:
-    """A checkout of the worker's own, cut from the lead's as it stands."""
-    checkout = tmp_path / "worker-checkout"
-    _git(repo, "worktree", "add", "-q", "-b", "worker-checkout", str(checkout), "HEAD")
-    return checkout
+def _worker_checkout(
+    repo: Path, tmp_path: Path, generation: int = 1
+) -> tuple[Path, Path]:
+    """A checkout of the worker's own, cut from the lead's as it stands, and the worker's task file in it, as
+    the launcher copies it in: naming the lead's checkout."""
+    checkout = tmp_path / f"worker-checkout-{generation}"
+    _git(repo, "worktree", "add", "-q", "-b", checkout.name, str(checkout), "HEAD")
+    relative = app_build._task_file(_APP, generation)
+    task_file = checkout.joinpath(relative)
+    task_file.parent.mkdir(parents=True)
+    stamped = (
+        repo.joinpath(relative)
+        .read_text()
+        .replace("---\n", f"---\nlead_work_dir: {repo}\n", 1)
+    )
+    task_file.write_text(stamped)
+    return checkout, task_file
 
 
 def test_the_worker_takes_the_app_and_its_contract_as_soon_as_the_lead_has_scaffolded_it(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    runner = _StartedWhileTheWorkerWaits(repo)
+    runner = _StartedWhileTheWorkerWaits(repo, is_idle=False)
     _launched(repo, runner)
-    checkout = _worker_checkout(repo, tmp_path)
-    assert not (checkout / _RUNNER_PY).exists()
+    checkout, task_file = _worker_checkout(repo, tmp_path)
+    assert not checkout.joinpath(_RUNNER_PY).exists()
 
-    assert app_build.take_contract(_APP, repo, checkout, runner=runner) == 0
+    assert app_build.take_contract(_APP, task_file, checkout, runner=runner) == 0
 
     taken = capsys.readouterr().out
     assert _CONTRACT.strip() in taken
     # The scaffolded app is in the worker's checkout, with its venv filled, and the file its routes go in is shown.
-    assert (checkout / _RUNNER_PY).read_text() == "ROUTES = ['/']\n"
+    assert checkout.joinpath(_RUNNER_PY).read_text() == "ROUTES = ['/']\n"
     assert "ROUTES = ['/']" in taken
     assert runner.commands(_FILL_VENV) == [[_FILL_VENV, _APP, str(checkout)]]
     # Nothing is sent to a worker that took the contract itself, however long the wait then runs.
+    runner.is_idle = True
     assert app_build.wait(_APP, repo, runner=runner) == 0
     assert runner.messages() == []
-    assert app_build.take_contract(_APP, repo, checkout, runner=runner) == 2
+    # Asked again, the worker is given the same again, and nothing is counted twice.
+    assert app_build.take_contract(_APP, task_file, checkout, runner=runner) == 0
+    taken_again = capsys.readouterr().out
+    assert _CONTRACT.strip() in taken_again and taken.endswith(taken_again)
+    assert _record(repo).changes_delivered == 0
 
 
 def test_a_change_made_before_the_worker_takes_the_contract_is_in_it_and_is_not_sent_again(
@@ -506,12 +530,10 @@ def test_a_change_made_before_the_worker_takes_the_contract_is_in_it_and_is_not_
     runner = _BuildRunner(repo)
     _started(repo, runner)
     assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+    checkout, task_file = _worker_checkout(repo, tmp_path)
 
-    code = app_build.take_contract(
-        _APP, repo, _worker_checkout(repo, tmp_path), runner=runner
-    )
+    assert app_build.take_contract(_APP, task_file, checkout, runner=runner) == 0
 
-    assert code == 0
     assert "- Add a done flag." in capsys.readouterr().out
     assert (_record(repo).changes_delivered, runner.messages()) == (1, [])
     assert app_build.wait(_APP, repo, runner=runner) == 0
@@ -520,34 +542,61 @@ def test_a_change_made_before_the_worker_takes_the_contract_is_in_it_and_is_not_
     assert "`--name done-after-change-2`" in change
 
 
+def test_a_worker_still_in_its_turn_is_not_sent_the_contract_it_has_yet_to_take(
+    repo: Path, tmp_path: Path
+) -> None:
+    """The worker is still reading when the app exists: a message then would wait for the end of its turn."""
+
+    class _TakesAfterReading(_BuildRunner):
+        def sleep(self, seconds: float) -> None:
+            super().sleep(seconds)
+            if self.now >= 30 and not _record(self.repo).is_contract_delivered:
+                checkout, task_file = _worker_checkout(self.repo, tmp_path)
+                assert (
+                    app_build.take_contract(_APP, task_file, checkout, runner=self) == 0
+                )
+
+    runner = _TakesAfterReading(repo, is_idle=False)
+    _started(repo, runner)
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+
+    assert runner.messages() == []
+    assert len(runner.commands(_CREATE_WORKER, "await")) == 1
+
+
 def test_taking_a_contract_that_has_not_come_says_to_ask_again_and_a_stopped_build_has_none(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     runner = _BuildRunner(repo)
     _launched(repo, runner)
-    checkout = _worker_checkout(repo, tmp_path)
+    checkout, task_file = _worker_checkout(repo, tmp_path)
 
-    assert app_build.take_contract(_APP, repo, checkout, runner=runner) == 3
+    assert app_build.take_contract(_APP, task_file, checkout, runner=runner) == 3
     assert runner.now >= 100
     assert "Run this command again." in capsys.readouterr().err
 
     assert app_build.stop(_APP, repo, runner=runner) == 0
-    assert app_build.take_contract(_APP, repo, checkout, runner=runner) == 2
+    assert app_build.take_contract(_APP, task_file, checkout, runner=runner) == 2
 
 
-def test_a_worker_sent_the_contract_as_a_message_is_not_given_it_a_second_time(
-    repo: Path, tmp_path: Path
+def test_a_worker_that_was_replaced_is_refused_the_contract_and_its_replacement_takes_it_at_once(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     runner = _BuildRunner(repo)
-    _built(repo, runner)
-    assert len(runner.messages()) == 1
+    _started(repo, runner)
+    replaced_checkout, replaced_task = _worker_checkout(repo, tmp_path)
+    assert app_build.relaunch(_APP, repo, runner=runner) == 0
+    checkout, task_file = _worker_checkout(repo, tmp_path, generation=2)
 
-    code = app_build.take_contract(
-        _APP, repo, _worker_checkout(repo, tmp_path), runner=runner
+    assert (
+        app_build.take_contract(_APP, replaced_task, replaced_checkout, runner=runner)
+        == 2
     )
+    assert app_build.take_contract(_APP, task_file, checkout, runner=runner) == 0
 
-    assert code == 2
-    assert runner.commands(_FILL_VENV) == []
+    assert runner.now == 0
+    assert _CONTRACT.strip() in capsys.readouterr().out
 
 
 def test_a_build_stopped_while_its_wait_waits_for_the_contract_ends_the_wait_saying_so(

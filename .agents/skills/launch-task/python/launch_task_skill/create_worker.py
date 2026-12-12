@@ -1488,7 +1488,7 @@ def _task_sent_to(task_file: Path) -> str | None:
         return None
 
 
-def _worker_is_idle(
+def worker_is_idle(
     worker_name: str,
     task_file: Path,
     runner: Runner,
@@ -1777,7 +1777,7 @@ def await_report(
     stalled -- both deserve an immediate, actionable ``_AWAIT_IDLE_RC`` rather
     than the remainder of the timeout in silence. The shed check runs first:
     a shed agent also reads as not-running, and the shed diagnosis is the more
-    specific (and differently-recovered) one. ``_worker_is_idle`` -- the check
+    specific (and differently-recovered) one. ``worker_is_idle`` -- the check
     the CLI wires in -- counts a worker that is waiting on a live sub-worker of
     its own, or on a background command of its own, as busy, and one its
     ``launch`` has not yet sent the task to as well, so neither a nested
@@ -2484,7 +2484,7 @@ def launch_sync(
         worker_name=name,
         pending_shed_check=_worker_has_pending_shed,
         idle_check=functools.partial(
-            _worker_is_idle, task_file=task_file, runner=runner
+            worker_is_idle, task_file=task_file, runner=runner
         ),
         archive_timestamp=archive_timestamp,
         # A milestone returned here would be emitted as *the* run result and the
@@ -2581,7 +2581,7 @@ def await_worker(
             worker_name=name,
             pending_shed_check=_worker_has_pending_shed,
             idle_check=functools.partial(
-                _worker_is_idle, task_file=task_file, runner=Runner()
+                worker_is_idle, task_file=task_file, runner=Runner()
             ),
         )
     finally:

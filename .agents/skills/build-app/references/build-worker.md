@@ -40,9 +40,8 @@ venv, and prints the contract with the scaffolded `runner.py`, where your
 routes go. Do not end your turn to wait for the contract: a turn that ends
 costs the user several seconds before the next can start.
 
-- When it says the app is not scaffolded yet, run it again.
-- When it says the contract has already reached you, your lead sent it as a
-  message while you were reading: do what that message says first.
+When it says the app is not scaffolded yet, run it again. Running it again
+after it has given you the contract prints the same again.
 
 A dependency is added in `system/apps/<package>/` with `uv add`: the app is a
 standalone project.
