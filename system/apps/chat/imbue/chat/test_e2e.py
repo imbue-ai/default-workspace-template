@@ -5039,16 +5039,19 @@ _STARTED_ANIMATIONS_JS = "() => window.startedAnimations ?? []"
 def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_off_one_once_it_is_done(
     tmp_path: Path, page: Page
 ) -> None:
-    """The checklist is an app in the launcher with no shortcut on the desktop, in a window with the compact title
-    bar fitted to its list. Its page lists the five onboarding items in order under no heading, none checked in a
+    """The checklist is an app with a shortcut on the desktop, which opens it in a window with the compact title bar
+    fitted to its list. Its page lists the five onboarding items in order under no heading, none checked in a
     workspace where none is done; the one whose pointer needs the Imbue Studio chrome is a plain row here, where no
     chrome frames the workspace. An item that becomes done is checked and crossed off the next time the page
     reads, its check popping in unless the user asked for reduced motion."""
     with _new_onboarding_workspace(tmp_path) as server:
         page.add_init_script(_RECORD_STARTED_ANIMATIONS_JS)
         _land_on_the_desktop(page, server)
-        expect(page.locator(f'[data-shortcut^="{_CHECKLIST_APP_NAME}:"]')).to_have_count(0)
-        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        shortcut = page.locator(f'[data-shortcut="{_CHECKLIST_APP_NAME}:open"]')
+        # A shortcut runs only once the page has the app list; until then it draws as connecting.
+        expect(shortcut).not_to_have_attribute("data-connecting", "true", timeout=15000)
+        shortcut.dblclick()
+        checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
 
         items = checklist.locator("[data-checklist-item]")
