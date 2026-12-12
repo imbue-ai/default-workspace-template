@@ -1043,6 +1043,7 @@ def take_contract(
         record = read_record(app_name, repo_root)
         if (
             record is None
+            or record.is_taken_over
             or record.scaffold_commit is None
             or worker_name(app_name, record.generation) != own_name
         ):
