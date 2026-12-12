@@ -439,7 +439,7 @@ calculator), one run at a time, each lead and worker on Claude Opus 5.5.
 "Worker" is the ask alone with no reply. "Alone" is the same ask with "Show me
 a sketch first, before you build anything", answered "Looks good." about 11
 seconds after the sketch turn ended. The real app's window time is the
-shell's log line for the open. Medians, in seconds from the ask:
+shell's log line for the open. Medians (range), in seconds from the ask:
 
 | | `main`, worker (n=9) | `main`, alone (n=9) | Changed, worker (n=9) | Changed, alone (n=3) |
 |---|---|---|---|---|
