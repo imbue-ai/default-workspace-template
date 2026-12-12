@@ -23,8 +23,9 @@ build that was not launched first is launched by ``start``.
 ``wait`` is what the lead arms again after each report it handles, through
 ``run_in_background.py --waiter``: it launches the current worker when that has not
 happened yet, sends it the contract and every change it is owed, and then blocks on
-its next report as ``create_worker.py await`` does, printing it. A launch that fails
-ends it with the launch's exit code and output.
+its next report as ``create_worker.py await`` does, printing it. A ``done`` that crossed
+with a change to the contract is printed and waited past, so the lead is woken by the
+report it can act on. A launch that fails ends it with the launch's exit code and output.
 
 ``amend`` is the one way a change to the contract reaches the build. It appends the
 change to the build's copy of the contract, records it as a requirement that changed
@@ -54,8 +55,9 @@ under way it does the same for an app the lead built itself behind its sketch, w
 has no worker's build to merge or remove.
 
 ``stop`` drops the build: the worker and every branch the build made are destroyed with
-their work, and the record of changed requirements goes with them. The app itself and
-its sketch are left for the lead to remove.
+their work, and the record of changed requirements and the build's own directory (the
+task, the contract, the worker's reports) go with them. The app itself and its sketch
+are left for the lead to remove.
 
 Run from the repo root via ``uv run --no-sync``:
 
@@ -808,6 +810,19 @@ def _is_worker_finished(app_name: str, repo_root: Path, record: BuildRecord) -> 
     )
 
 
+def _dones_handed_over(app_name: str, repo_root: Path, record: BuildRecord) -> set[str]:
+    """The names of the ``done`` reports the current worker has sent that an await has handed over."""
+    task_file = repo_root / _task_file(app_name, record.generation)
+    names = [_DONE] + [
+        _done_after_change(number) for number in range(1, record.changes_delivered + 1)
+    ]
+    return {
+        name
+        for name in names
+        if create_worker.consumed_report_exists(task_file, "status", name, repo_root)
+    }
+
+
 def _say_nothing_to_act_on(name: str) -> None:
     """What a wait whose worker no longer builds the app says as it ends, so its exit 0 is not read as a report."""
     sys.stdout.write(
@@ -818,7 +833,8 @@ def _say_nothing_to_act_on(name: str) -> None:
 
 def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
     """Launch the app's current worker unless it is launched, send it what it is owed, then block on its next
-    report and print it."""
+    report and print it. A ``done`` that does not cover the last change it was sent is printed and waited
+    past."""
     record = read_record(app_name, repo_root)
     if record is None:
         return _refuse(f"no build of {app_name!r} is under way.")
@@ -848,9 +864,13 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
         if launched is None or launched.generation != generation:
             # The build was stopped, or its worker replaced, while this one was being created.
             _say_nothing_to_act_on(name)
-            return runner.destroy_worker(
+            code = runner.destroy_worker(
                 name, delete_branches=True, discard_unmerged=True
             )
+            if launched is None and code == 0:
+                # What `stop` left for this launch to finish with.
+                shutil.rmtree(repo_root / build_directory(app_name))
+            return code
 
     deadline = runner.clock() + _CONTRACT_DEADLINE_SECONDS
     while True:
@@ -879,11 +899,25 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
             and not current.is_taken_over
         )
 
-    code = runner.await_worker(name, task_file, is_still_wanted)
-    if code is None:
-        _say_nothing_to_act_on(name)
-        return 0
-    return code
+    dones_seen = _dones_handed_over(app_name, repo_root, record)
+    while True:
+        code = runner.await_worker(name, task_file, is_still_wanted)
+        if code is None:
+            _say_nothing_to_act_on(name)
+            return 0
+        current = read_record(app_name, repo_root)
+        if code != 0 or current is None or current.generation != generation:
+            return code
+        new_dones = _dones_handed_over(app_name, repo_root, current) - dones_seen
+        if not new_dones or current.awaited_report in new_dones:
+            return code
+        # The lead can do nothing with this one, so it is not woken for it.
+        dones_seen |= new_dones
+        sys.stdout.write(
+            "\napp build: the report above crossed with a change to the contract and "
+            f"does not cover it. Still waiting for `{current.awaited_report}`.\n\n"
+        )
+        sys.stdout.flush()
 
 
 def relaunch(
@@ -1153,7 +1187,11 @@ def go_real(
         code = show(app_name, repo_root)
         if code != 0:
             return code
-    sys.stdout.write(f"app build: the real {app_name} is on the user's screen.\n")
+    sys.stdout.write(
+        f"app build: the real {app_name} is on the user's screen, and its page loaded "
+        "on the real routes with no error. Do not try it out by adding, changing or "
+        "deleting records: what it holds now is the user's data.\n"
+    )
     if record is None:
         return 0
     # The app is on screen, so the build is over whatever removing its worker comes to.
@@ -1183,7 +1221,8 @@ def go_real(
 
 
 def stop(app_name: str, repo_root: Path, *, runner: Runner) -> int:
-    """Drop the app's build: its worker, its branches and its changed requirements."""
+    """Drop the app's build: its worker, its branches, its changed requirements, and what the build kept of
+    its own (the task, the contract, the worker's reports)."""
     record = read_record(app_name, repo_root)
     if record is None:
         return _refuse(f"no build of {app_name!r} is under way.")
@@ -1198,6 +1237,10 @@ def stop(app_name: str, repo_root: Path, *, runner: Runner) -> int:
         discard=True,
     )
     (repo_root / changed_requirements_path(app_name)).unlink(missing_ok=True)
+    if code == 0 and record.worker_agent_id is not None:
+        # Last, since the worker may write a report there until it is gone. With no worker recorded, the
+        # wait may be creating one from the task in there, and removes the directory once it has destroyed it.
+        shutil.rmtree(repo_root / build_directory(app_name))
     return code
 
 

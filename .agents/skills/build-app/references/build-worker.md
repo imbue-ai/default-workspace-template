@@ -28,6 +28,8 @@ nothing:
   test fails without them.
 - Read `.agents/shared/references/apps/code.md` ("Where files go"): state is
   kept under `DATA_DIR`, never at a hardcoded path.
+- Read `.agents/shared/references/apps/verify/private-instance.md`: your one
+  check runs on the instance it boots.
 
 Then end your turn. When the message arrives:
 
@@ -124,23 +126,19 @@ the real app is live.
 ## Check once
 
 Check your work once. Write the check as one script and run it from your
-checkout's root: it boots a private copy of the app from your checkout, calls
-each route the contract names, refusals included, takes the copy down, and
-runs the app's existing tests.
-
-```bash
-PREVIEW=.agents/skills/update-app/python/update_app_skill/preview_app.py
-URL=$(uv run --no-sync $PREVIEW up --app <name> --worktree . --private)
-curl -s -w ' [%{http_code}]\n' "$URL/api/..."      # one line for each route and refusal
-uv run --no-sync $PREVIEW down --app <name>
-(cd system/apps/<package> && uv run --no-sync pytest -q)
-```
+checkout's root. It boots a private instance of the app from your checkout,
+as `.agents/shared/references/apps/verify/private-instance.md` gives, calls
+each route the contract names with its status shown, refusals included, takes
+the instance down, and runs the app's existing tests
+(`uv run --no-sync pytest -q > <a file>` in `system/apps/<package>/`, then
+read the file's last lines).
 
 Read what each call answered against the contract: the status, and the name
-of every field. The copy is of the live app's data, which holds nothing
-fetched yet: check a fetch by running it from your checkout's root (a metered
-step on the sample's records only) and reading what it writes. Fix what any
-of these shows and commit.
+of every field. The instance's data is a copy of the live app's, which holds
+nothing fetched yet: check a fetch by running it from your checkout's root (a
+metered step on the sample's records only) and reading what it writes, and a
+route over fetched records as that file's last item gives. Fix what any of
+these shows and commit.
 
 ## Report
 

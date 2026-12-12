@@ -637,6 +637,11 @@ def _stamp_frontmatter_field(task_file: Path, key: str, value: str) -> None:
     _write_task_file(task_file, _set_frontmatter_field(text, key, value))
 
 
+# The chat app's agent list as it follows it from mngr's own stream, which answers in milliseconds where an
+# ``mngr list`` takes seconds.
+_TRACKED_AGENTS_PATH = "/api/agents?tracked=true"
+
+
 class Runner:
     """Indirection over the commands this script runs and the messages it sends.
 
@@ -650,6 +655,19 @@ class Runner:
     def send_message(self, chat_id: str, text: str) -> int:
         """Send ``text`` to the chat; returns the messenger's exit code (``mngr message``'s codes)."""
         return message_chat.send(chat_id, text)
+
+    def tracked_agents(self) -> tuple[Mapping[str, object], ...] | None:
+        """Every agent as the chat app already lists it, with no discovery of its own; None when it cannot say."""
+        try:
+            answer = message_chat.get_json(
+                message_chat.chat_app_url(os.environ, Path.cwd()), _TRACKED_AGENTS_PATH
+            )
+        except message_chat.ChatAppUnreachableError:
+            return None
+        agents = answer.body.get("agents") if isinstance(answer.body, dict) else None
+        if answer.status != 200 or not isinstance(agents, list):
+            return None
+        return tuple(agent for agent in agents if isinstance(agent, dict))
 
 
 def _flush_common_transcript(state_dir: Path | None, runner: Runner) -> None:
@@ -1273,9 +1291,13 @@ def _may_be_archived(agent_id: str, runner: Runner) -> bool:
 
     mngr cannot remove a label, and its ``--archived`` / ``--active`` filters
     test only for the label's presence, so blanking it on an agent that never
-    had one would mark that agent archived. A listing that does not show the
-    agent is no evidence either way, and reads as "may be".
+    had one would mark that agent archived. The chat app's list answers when it
+    shows the agent, and ``mngr list`` when it does not. A listing that does
+    not show the agent is no evidence either way, and reads as "may be".
     """
+    tracked = _record_with_id(runner.tracked_agents() or (), agent_id)
+    if tracked is not None and isinstance(tracked.get("is_archived"), bool):
+        return bool(tracked["is_archived"])
     record = _record_with_id(_agent_records(runner), agent_id)
     return record is None or _record_label(record, "archived_at") is not None
 
@@ -1697,10 +1719,10 @@ def await_report(
     looking for the report alone (a file's existence) that often, so a report is
     handed over that soon after it lands and the listing runs no more often.
 
-    ``should_stop`` is asked at each poll, once no report is there: when it says
-    so, the wait ends with ``AWAIT_STOPPED_RC`` and says nothing, for a caller
-    that knows when nothing waits on this worker any more (it was replaced, or
-    its work dropped).
+    ``should_stop`` is asked first at each poll: when it says so, the wait ends
+    with ``AWAIT_STOPPED_RC`` and says nothing, leaving any report unread, for
+    a caller that knows when nothing waits on this worker any more (it was
+    replaced, or its work dropped).
 
     Returns 0 after writing the report contents to ``out`` (default stdout);
     returns ``AWAIT_TIMEOUT_RC`` if the deadline passes first, leaving a note
@@ -1755,6 +1777,8 @@ def await_report(
     deadline = clock() + timeout_seconds
     consecutive_idle_count = 0
     while True:
+        if should_stop is not None and should_stop():
+            return AWAIT_STOPPED_RC
         if report_path.is_file():
             text = report_path.read_text(encoding="utf-8")
             stream.write(text)
@@ -1778,8 +1802,6 @@ def await_report(
                     file=sys.stderr,
                 )
                 return 0
-        if should_stop is not None and should_stop():
-            return AWAIT_STOPPED_RC
         if (
             worker_name is not None
             and pending_shed_check is not None

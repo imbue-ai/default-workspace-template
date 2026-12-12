@@ -66,12 +66,17 @@ class _RecordingRunner(create_worker_mod.Runner):
 
     calls: list[_RecordedCall] = field(default_factory=list)
     _responses: dict[tuple[str, ...], Any] = field(default_factory=dict)
+    # What the chat app's own agent list holds; None for a chat app that cannot say.
+    chat_app_agents: tuple[Mapping[str, object], ...] | None = None
 
     def respond(self, prefix: tuple[str, ...], result: Any) -> None:
         self._responses[prefix] = result
 
     def send_message(self, chat_id: str, text: str) -> int:
         return int(self.run([_SEND, chat_id, text]).returncode)
+
+    def tracked_agents(self) -> tuple[Mapping[str, object], ...] | None:
+        return self.chat_app_agents
 
     def run(self, argv: Sequence[str], **kwargs):
         argv_list = list(argv)
@@ -1782,7 +1787,7 @@ def test_await_looks_for_the_report_between_polls_without_checking_the_worker_mo
     assert idle_checks == ["demo", "demo"]
 
 
-def test_await_ends_quietly_once_its_caller_says_to_stop_and_a_report_on_hand_still_wins(
+def test_await_ends_quietly_once_its_caller_says_to_stop_and_leaves_a_report_on_hand_unread(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     report = (
@@ -1821,8 +1826,9 @@ def test_await_ends_quietly_once_its_caller_says_to_stop_and_a_report_on_hand_st
         should_stop=lambda: True,
     )
 
-    assert rc == 0
-    assert "built" in out.getvalue()
+    assert rc == create_worker_mod.AWAIT_STOPPED_RC
+    assert out.getvalue() == ""
+    assert report.is_file()
 
 
 def test_a_report_an_await_handed_over_is_found_by_its_type_and_name(
@@ -4737,6 +4743,41 @@ def test_reply_writes_no_label_on_a_worker_that_was_never_archived(
 
     assert rc == 0
     assert _mngr_argvs(runner, "label") == []
+
+
+def test_reply_takes_the_chat_apps_word_for_the_label_without_listing(
+    tmp_path: Path,
+) -> None:
+    task = _stamped_task_file(tmp_path)
+    live = _RecordingRunner(chat_app_agents=({"id": _WORKER_ID, "is_archived": False},))
+    stopped = _RecordingRunner(
+        chat_app_agents=({"id": _WORKER_ID, "is_archived": True},)
+    )
+
+    for runner in (live, stopped):
+        rc = create_worker_mod.reply(
+            task_file=task, message="go", message_file=None, runner=runner
+        )
+        assert rc == 0
+        assert _mngr_argvs(runner, "list") == []
+
+    assert _mngr_argvs(live, "label") == []
+    assert _mngr_argvs(stopped, "label") == [_UNARCHIVE_ARGV]
+
+
+def test_reply_lists_when_the_chat_app_does_not_show_the_worker(tmp_path: Path) -> None:
+    task = _stamped_task_file(tmp_path)
+    runner = _RecordingRunner(
+        chat_app_agents=({"id": "agent-another", "is_archived": False},)
+    )
+    runner.respond(("mngr", "list"), _worker_listing("STOPPED", archived=True))
+
+    rc = create_worker_mod.reply(
+        task_file=task, message="go", message_file=None, runner=runner
+    )
+
+    assert rc == 0
+    assert _mngr_argvs(runner, "label") == [_UNARCHIVE_ARGV]
 
 
 def test_reply_blanks_the_label_when_the_listing_cannot_say(tmp_path: Path) -> None:

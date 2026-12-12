@@ -35,6 +35,12 @@ frame, or open it, while some of it works and some does not.
 
 ## Verify, then show
 
+Check the routes you wrote before the user sees them. The running app still
+has only the sketch's, so before you check, read
+`.agents/shared/references/apps/verify/private-instance.md` and boot the
+instance it gives from this checkout. Call each route the page calls, the
+ones that change data included, and take the instance down.
+
 Commit, then swap the real app in with the same command a worker's build
 uses:
 
@@ -46,7 +52,9 @@ It refuses a page that still marks a control `data-not-built`, deletes the
 sketch's two scripts and its copy of the user's data, restarts the app, checks
 that its page loads cleanly on the real routes, takes the sketch's frame down
 and opens the app's window beside the chat. When the check fails the sketch is
-back, and the call says what to fix.
+back, and the call says what to fix. Once the real app is on screen, do not
+try it out by adding, changing or deleting records: what it holds is the
+user's data.
 
 A wrapped server has no sketch and no frame. Check it and open its window
 with this instead:

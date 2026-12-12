@@ -71,9 +71,9 @@ the page and the sketch's script to it in the same turn.
 
 Each change names the report the worker sends once it is built,
 `done-after-change-<n>`, and that report is a `done` like the first. So a
-`done` that crossed with your change does not count: `go-real` refuses until
-the named one has arrived, and tells you to arm the wait again. For a worker
-that had already reported, `amend` arms the wait itself.
+`done` that crossed with your change does not count: your wait prints it and
+goes on waiting for the named one, and `go-real` refuses until that has
+arrived. For a worker that had already reported, `amend` arms the wait itself.
 
 ## A redirect of the basic idea
 
@@ -171,8 +171,11 @@ delete), or when its spend question is unanswered. Every other app is not.
   (`MOCK_FRAME rebuilding`, then `up`), `amend` when it changes the contract,
   and run `ready-to-switch` again once the worker has reported `done` again.
 
-The swap happens between turns. When the worker's `done` arrives while you
-are answering the user, finish that answer first.
+When the worker's `done` arrives while you are answering the user, finish
+that answer first. When it arrives before you have ended the turn that first
+shows the sketch, finish framing and committing the sketch, go real in that
+same turn, and end it with the message "After the swap" gives in place of the
+sketch's.
 
 ## After the swap
 
@@ -182,6 +185,10 @@ the command on the `done` report's `Fetch:` line, refresh the app's window
 (`uv run --no-sync workspace-layout refresh --app <name>`), and check that the
 page shows what it fetched. A metered fetch runs on the full set only once the
 user has agreed.
+
+Do not try the real app out by adding, changing or deleting records: the
+worker called every route on a copy of its own, `go-real` checked the page on
+them, and what the app holds now is the user's data.
 
 Then one message: what the app now does for real, in the user's terms; each
 choice the worker listed under `Decisions made:`, with the alternative on
@@ -216,7 +223,8 @@ fails too, finish the build yourself as "A worker that is stuck or dead" says.
 
 ## A dropped idea
 
-When the user drops the idea, stop the build and discard its work:
+When the user drops the idea, stop the build and discard its work, with its
+task, its contract and the worker's reports:
 
 ```bash
 APP_BUILD stop --app <name>

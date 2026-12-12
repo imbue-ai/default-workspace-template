@@ -642,22 +642,44 @@ def test_a_change_after_the_worker_finished_goes_back_to_it_and_holds_the_swap_u
     assert app_build.go_real(_APP, repo, runner=runner) == 0
 
 
-def test_a_done_that_does_not_cover_the_last_change_does_not_finish_the_build(
+def test_a_wait_goes_on_past_a_done_that_does_not_cover_the_last_change(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A change reaches the worker as it is finishing, and its plain ``done`` is handed over afterwards: the
-    build is not finished until the report that names the change arrives."""
+    wait does not end on it, so the lead is woken only by the report that names the change."""
     runner = _BuildRunner(repo, reports=["contract-change", "done"])
     _built(repo, runner)
     assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+    runner.calls.clear()
 
     assert app_build.wait(_APP, repo, runner=runner) == 0
-    assert not _is_finished(repo)
+
+    assert len(runner.commands(_CREATE_WORKER, "await")) == 2
+    assert "Still waiting for `done-after-change-1`" in capsys.readouterr().out
+    assert app_build.go_real(_APP, repo, runner=runner) == 0
+
+
+def test_a_done_handed_over_before_its_change_was_sent_does_not_let_the_app_go_real(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = _BuildRunner(repo)
+    _built(repo, runner)
+    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+
     assert app_build.go_real(_APP, repo, runner=runner) == 2
     assert "`done-after-change-1`" in capsys.readouterr().err
 
+
+def test_a_wait_still_ends_on_a_milestone_while_a_change_is_owed(repo: Path) -> None:
+    runner = _BuildRunner(repo, reports=["contract-change", "spend-estimate"])
+    _built(repo, runner)
+    assert app_build.amend(_APP, "Add a done flag.", repo, runner=runner) == 0
+    runner.calls.clear()
+
     assert app_build.wait(_APP, repo, runner=runner) == 0
-    assert app_build.go_real(_APP, repo, runner=runner) == 0
+
+    assert len(runner.commands(_CREATE_WORKER, "await")) == 1
+    assert not _is_finished(repo)
 
 
 def test_only_a_done_report_finishes_the_worker(repo: Path) -> None:
@@ -789,7 +811,7 @@ def test_a_build_stopped_while_its_worker_was_being_created_leaves_no_worker_beh
         "--discard-unmerged",
     ]
     assert _branches(repo) == ["main"]
-    assert build_record.read_record(_APP, repo) is None
+    assert not (repo / build_record.build_directory(_APP)).exists()
 
 
 def test_relaunch_keeps_the_old_workers_branch_and_sends_the_new_worker_the_new_contract(
@@ -1137,4 +1159,5 @@ def test_stop_leaves_no_worker_branch_or_record_behind(repo: Path) -> None:
     assert _branches(repo) == ["main"]
     assert build_record.read_record(_APP, repo) is None
     assert not (repo / app_build.changed_requirements_path(_APP)).exists()
+    assert not (repo / build_record.build_directory(_APP)).exists()
     assert app_build.stop(_APP, repo, runner=runner) == 2
