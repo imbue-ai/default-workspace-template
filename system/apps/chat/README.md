@@ -1900,6 +1900,25 @@ into each agent it provisions. In a grok chat, `/login` and `/logout` open the
 provider chooser instead of being sent, since grok's own would sign every agent
 on the account in or out.
 
+A Gemini account runs on the Antigravity CLI (agy) and holds one of two
+credentials. "Continue with Google" and "Use a Google Cloud project" drive bare
+`agy`'s own sign-in menu, which writes agy's OAuth token into the account
+folder; the probe that decides them is `agy models`. "Use an API key" writes the
+pasted key to `gemini_api_key` (0600) in the account folder
+(`harnesses/antigravity/account_binding.py`), since agy reads no key file: it
+runs on a key only when `GEMINI_API_KEY` is exported and its `modelProvider`
+setting is `gemini`, so whatever runs agy on the account (the model list, and an
+agent's launch at every start) passes both. agy lists models for any key, so a
+pasted key is checked with Google's API instead (`GET
+generativelanguage.googleapis.com/v1beta/models` with the key in
+`x-goog-api-key`): a 400, 401 or 403 fails the sign-in and puts the account's
+previous credential back, while any other answer, or no answer, keeps the key.
+A sign-in outranks a key, so each way in removes the other's credential: a
+pasted key deletes the token, and a Google sign-in deletes the key. An agent's
+token link points at the account's token path either way, and is how its launch
+finds the key, so a changed key reaches a chat when it restarts, which signing
+in again does.
+
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,
 `imbue_studio_notifications.py`). A chat's refusals form a run, from its first

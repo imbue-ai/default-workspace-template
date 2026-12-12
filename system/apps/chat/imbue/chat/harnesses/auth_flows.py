@@ -46,6 +46,10 @@ from loguru import logger as _loguru_logger
 from pydantic import Field
 
 from imbue.chat import accounts
+from imbue.chat.harnesses.antigravity.account_binding import AntigravityAccountBinding
+from imbue.chat.harnesses.antigravity.account_binding import gemini_api_key_path
+from imbue.chat.harnesses.antigravity.account_binding import write_gemini_api_key
+from imbue.chat.harnesses.antigravity.model_list import agy_model_list_path
 from imbue.chat.harnesses.claude.auth import ANTHROPIC_API_KEY_ENV_VAR
 from imbue.chat.harnesses.claude.auth import CLAUDE_CODE_OAUTH_TOKEN_ENV_VAR
 from imbue.chat.harnesses.claude.auth import MANAGED_AUTH_ENV_KEYS
@@ -616,6 +620,10 @@ class AuthFlowService:
                 known = {k.provider_id for k in session.lane.key_providers}
                 if key_provider not in known:
                     raise FlowError(f"{session.lane.provider_name} has no key provider {key_provider!r}")
+            # Checked before the write: a key refused for its shape never touches a live
+            # account's credential files.
+            if method.sink is PasteSink.AGY_GEMINI_KEY_FILE:
+                _check_gemini_api_key_shape(api_key)
             path = accounts.account_dir(session.account_id, self._home)
             # Write, ask, and put the old credential back if the answer is no. The probe needs
             # the file in place to answer at all, so the write has to happen first -- but on a
@@ -858,6 +866,13 @@ class AuthFlowService:
         method = session.method
         if isinstance(method, PtyMethod) and method.result_sink is None and session.lane.harness is HarnessType.CLAUDE:
             _drop_claude_env_credential(accounts.account_dir(session.account_id, self._home))
+        if isinstance(method, PtyMethod) and session.lane.harness is HarnessType.ANTIGRAVITY:
+            # The sign-in outranks a Gemini API key the account held, which nothing reads any more.
+            gemini_api_key_path(accounts.account_dir(session.account_id, self._home)).unlink(missing_ok=True)
+        if session.lane.harness is HarnessType.ANTIGRAVITY:
+            # The kept model list belongs to the credential it was fetched on: a Google sign-in's
+            # list depends on its plan, a key's is the Gemini API's. The next picker fetches anew.
+            agy_model_list_path(accounts.account_dir(session.account_id, self._home)).unlink(missing_ok=True)
         account = accounts.commit_account(
             session.account_id,
             session.lane.id,
@@ -1037,6 +1052,9 @@ def _binary_for(lane: Lane) -> str:
 _OAUTH_TOKEN_PREFIX: Final = "sk-ant-oat01-"
 
 
+# What a pasted Gemini API key may hold: printable ASCII with no whitespace.
+_GEMINI_API_KEY_PATTERN: Final = re.compile(r"[\x21-\x7e]+")
+
 # What an adopted account is called. Distinct from the lane's own provider name on purpose:
 # it is how re-keying finds the row it already owns, and it is the only thing that tells the
 # user which of their anthropic accounts came from the keys page rather than a browser sign-in.
@@ -1115,6 +1133,9 @@ def _credential_paths(sink: PasteSink, account_path: Path) -> tuple[Path, ...]:
             return (account_path / "auth.json",)
         case PasteSink.CLAUDE_ENV:
             return (account_path / "settings.json",)
+        case PasteSink.AGY_GEMINI_KEY_FILE:
+            # The key it writes, and the Google sign-in it removes.
+            return AntigravityAccountBinding().credential_paths(account_path)
         case _ as unreachable:
             assert_never(unreachable)
 
@@ -1173,6 +1194,16 @@ def _credentials_restored_on_error(paths: Sequence[Path]) -> Generator[Mapping[P
         raise
 
 
+def _check_gemini_api_key_shape(api_key: str) -> None:
+    """Refuse a pasted Gemini API key that agy could not send.
+
+    The key becomes the value of an environment variable and of an HTTP header, and neither can
+    carry whitespace or a character outside printable ASCII.
+    """
+    if not _GEMINI_API_KEY_PATTERN.fullmatch(api_key):
+        raise FlowError("That is not a Gemini API key: a key is one run of letters, digits and symbols.")
+
+
 def _write_paste(sink: PasteSink, account_path: Path, api_key: str, key_provider: str | None, lane: Lane) -> str:
     """Write a pasted credential and return the provider noun the account is named after."""
     match sink:
@@ -1196,6 +1227,9 @@ def _write_paste(sink: PasteSink, account_path: Path, api_key: str, key_provider
             return lane.provider_name
         case PasteSink.CLAUDE_ENV:
             write_claude_env(account_path, claude_env_from_paste(api_key))
+            return lane.provider_name
+        case PasteSink.AGY_GEMINI_KEY_FILE:
+            write_gemini_api_key(account_path, api_key)
             return lane.provider_name
         case _ as unreachable:
             assert_never(unreachable)

@@ -64,6 +64,8 @@ class PasteSink(StrEnum):
     PI_AUTH_JSON = "pi_auth_json"
     # codex's own 0600 auth.json, holding a raw key in API-key mode.
     CODEX_AUTH_JSON = "codex_auth_json"
+    # A 0600 file holding a Gemini API key, which whatever starts agy on the account exports to it.
+    AGY_GEMINI_KEY_FILE = "agy_gemini_key_file"
 
 
 class Scrape(FrozenModel):
@@ -146,6 +148,9 @@ class PasteMethod(FrozenModel):
     # Where to go to get a key in the first place. A lane whose provider you have to subscribe
     # to before a key exists needs this; one you already have an account with does not.
     signup_url: str = ""
+    # What a key looks like, for the paste field of a lane without key providers (each of those
+    # carries its own hint).
+    key_hint: str = ""
     # As on `PtyMethod`, and for the same reason: nothing else bounds a flow, and the service
     # is single-flight, so an abandoned one is in the way of the next. Shorter than a browser
     # method's, because there is no round trip to wait out -- the field is already on screen.
@@ -263,6 +268,7 @@ LANE_ANTHROPIC = _lane(
             label="Use an API key",
             description="Paste a raw sk-ant-... API key.",
             sink=PasteSink.CLAUDE_ENV,
+            key_hint="sk-ant-...",
         ),
         PtyMethod(
             id="setup_token",
@@ -314,13 +320,15 @@ LANE_OPENAI = _lane(
             label="Use an API key",
             description="Paste a raw sk-... API key.",
             sink=PasteSink.CODEX_AUTH_JSON,
+            key_hint="sk-...",
         ),
     ),
 )
 
 # antigravity
 # No auth subcommand at all: bare `agy` prompts on first launch. The menu is a blind
-# keystroke script, which is exactly why `expect_before_keys` exists.
+# keystroke script, which is exactly why `expect_before_keys` exists. That menu offers no API
+# key: agy takes one only from its environment, so pasting a key is a file write of ours.
 
 _AGY_URL_CHARSET: Final = r"[A-Za-z0-9%&=?_.~/:+#-]"
 _AGY_URL_SCRAPE = Scrape(
@@ -367,6 +375,14 @@ LANE_GOOGLE = _lane(
             scrape=_AGY_URL_SCRAPE,
             failures=_AGY_FAILURES,
             frame_marker=None,
+        ),
+        PasteMethod(
+            id="api_key",
+            label="Use an API key",
+            description="Paste a Gemini API key (AIza...) to pay per token.",
+            sink=PasteSink.AGY_GEMINI_KEY_FILE,
+            signup_url="https://aistudio.google.com/apikey",
+            key_hint="AIza...",
         ),
     ),
 )

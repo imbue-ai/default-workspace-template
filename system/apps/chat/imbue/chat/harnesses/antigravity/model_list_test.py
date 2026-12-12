@@ -9,7 +9,9 @@ from datetime import timezone
 from pathlib import Path
 
 import pytest
+from ai_integration.testing import write_agy_sign_in
 
+from imbue.chat.harnesses.antigravity.account_binding import write_gemini_api_key
 from imbue.chat.harnesses.antigravity.model import model_command
 from imbue.chat.harnesses.antigravity.model_list import AgyModelList
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListError
@@ -223,10 +225,11 @@ def _put_agy_on_path(bin_dir: Path, script: str, monkeypatch: pytest.MonkeyPatch
 
 
 def _logging_agy_script(log_path: Path) -> str:
-    """An ``agy`` that logs each call to ``log_path`` and answers like agy 1.5.8 does."""
+    """An ``agy`` that logs each call's home, directory, Gemini API key and arguments to ``log_path``, and answers
+    like agy 1.5.8 does."""
     flash_effort = _effort_output(True, "high", ["low", "medium", "high"])
     return f"""#!/bin/sh
-printf '%s|%s|%s\\n' "$HOME" "$PWD" "$*" >> '{log_path}'
+printf '%s|%s|%s|%s\\n' "$HOME" "$PWD" "${{GEMINI_API_KEY-unset}}" "$*" >> '{log_path}'
 case "$*" in
   *" models") printf 'Fetching available models...\\n' >&2; printf '%s' '{_MIXED_MODELS_OUTPUT}' ;;
   *"--model gemini-3.8-flash -p /effort"*) printf '%s\\n' '{flash_effort}' ;;
@@ -235,12 +238,22 @@ esac
 """
 
 
+def _logged_agy_calls(log_path: Path) -> list[tuple[str, Path, str, str]]:
+    """The home, directory, Gemini API key and arguments of each call ``_logging_agy_script`` logged."""
+    calls = []
+    for line in log_path.read_text().splitlines():
+        home, cwd, gemini_api_key, arguments = line.split("|", 3)
+        calls.append((home, Path(cwd).resolve(), gemini_api_key, arguments))
+    return calls
+
+
 def test_a_fetch_asks_the_agy_of_the_home_with_its_status_line_cleared(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every agy run is the home's own -- HOME and working directory -- and clears ``statusLine`` for
     itself alone. Each model listed at several levels has its base slug probed; the one probe agy
     rejects is dropped."""
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     home_dir = tmp_path / "home"
     home_dir.mkdir()
     log_path = tmp_path / "agy_calls.log"
@@ -248,9 +261,11 @@ def test_a_fetch_asks_the_agy_of_the_home_with_its_status_line_cleared(
 
     snapshot = fetch_agy_model_list(home_dir)
 
-    calls = [line.split("|", 2) for line in log_path.read_text().splitlines()]
-    assert {(home, Path(cwd).resolve()) for home, cwd, _ in calls} == {(str(home_dir), home_dir.resolve())}
-    assert sorted(arguments for _, _, arguments in calls) == sorted(
+    calls = _logged_agy_calls(log_path)
+    assert {(home, cwd, gemini_api_key) for home, cwd, gemini_api_key, _ in calls} == {
+        (str(home_dir), home_dir.resolve(), "unset")
+    }
+    assert sorted(arguments for _, _, _, arguments in calls) == sorted(
         [
             '--settings {"statusLine": null} --output-format json models',
             '--settings {"statusLine": null} --model gemini-3.8-flash -p /effort --output-format json',
@@ -263,6 +278,99 @@ def test_a_fetch_asks_the_agy_of_the_home_with_its_status_line_cleared(
         "claude-sonnet-4-6",
         "gpt-oss-120b-medium",
     ]
+
+
+_GEMINI_KEY = "AIzaSyD-test-key-61ac0d"
+_KEY_SESSION_SETTINGS = '{"statusLine": null, "modelProvider": "gemini"}'
+
+
+def test_a_fetch_for_an_account_on_a_gemini_key_runs_agy_on_that_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """agy runs on a key only when it is exported and the session's ``modelProvider`` is ``gemini``."""
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    write_gemini_api_key(home_dir, _GEMINI_KEY)
+    log_path = tmp_path / "agy_calls.log"
+    _put_agy_on_path(tmp_path / "bin", _logging_agy_script(log_path), monkeypatch)
+
+    fetch_agy_model_list(home_dir)
+
+    calls = _logged_agy_calls(log_path)
+    assert {gemini_api_key for _, _, gemini_api_key, _ in calls} == {_GEMINI_KEY}
+    assert sorted(arguments for _, _, _, arguments in calls) == sorted(
+        [
+            f"--settings {_KEY_SESSION_SETTINGS} --output-format json models",
+            f"--settings {_KEY_SESSION_SETTINGS} --model gemini-3.8-flash -p /effort --output-format json",
+            f"--settings {_KEY_SESSION_SETTINGS} --model gpt-oss-120b -p /effort --output-format json",
+        ]
+    )
+
+
+def _environment_logging_agy_script(log_path: Path, names: tuple[str, ...]) -> str:
+    """An ``agy`` that logs each of ``names`` it runs with (``unset`` when absent) to ``log_path`` and lists models."""
+    fields = " ".join(f"{name}=${{{name}-unset}}" for name in names)
+    return f"""#!/bin/sh
+printf '%s\\n' "{fields}" >> '{log_path}'
+case "$*" in
+  *" models") printf '%s' '{_MIXED_MODELS_OUTPUT}' ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+_OTHER_GOOGLE_CREDENTIALS = {
+    "GOOGLE_API_KEY": "ambient-google-key",
+    "GOOGLE_CLOUD_PROJECT": "ambient-project",
+    "GOOGLE_CLOUD_LOCATION": "us-central1",
+    "AGY_LLM_GATEWAY_URL": "https://gateway",
+}
+
+
+@pytest.mark.parametrize("is_on_gemini_key", [True, False], ids=["gemini-key", "google-sign-in"])
+def test_a_fetch_drops_other_google_credentials_only_for_an_account_on_a_gemini_key(
+    is_on_gemini_key: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a key, a Cloud project and location or another credential from the environment would outrank the key."""
+    for name, value in _OTHER_GOOGLE_CREDENTIALS.items():
+        monkeypatch.setenv(name, value)
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    if is_on_gemini_key:
+        write_gemini_api_key(home_dir, _GEMINI_KEY)
+    else:
+        write_agy_sign_in(home_dir)
+    log_path = tmp_path / "agy_env.log"
+    _put_agy_on_path(
+        tmp_path / "bin", _environment_logging_agy_script(log_path, tuple(_OTHER_GOOGLE_CREDENTIALS)), monkeypatch
+    )
+
+    fetch_agy_model_list(home_dir)
+
+    expected = " ".join(
+        f"{name}={'unset' if is_on_gemini_key else value}" for name, value in _OTHER_GOOGLE_CREDENTIALS.items()
+    )
+    assert set(log_path.read_text().splitlines()) == {expected}
+
+
+def test_a_fetch_for_an_account_signed_in_with_google_ignores_a_key_beside_the_sign_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    write_gemini_api_key(home_dir, _GEMINI_KEY)
+    write_agy_sign_in(home_dir)
+    log_path = tmp_path / "agy_calls.log"
+    _put_agy_on_path(tmp_path / "bin", _logging_agy_script(log_path), monkeypatch)
+
+    fetch_agy_model_list(home_dir)
+
+    calls = _logged_agy_calls(log_path)
+    assert calls
+    for _, _, gemini_api_key, arguments in calls:
+        assert gemini_api_key == "unset"
+        assert arguments.startswith('--settings {"statusLine": null} ')
 
 
 def test_a_signed_out_agy_fails_the_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
