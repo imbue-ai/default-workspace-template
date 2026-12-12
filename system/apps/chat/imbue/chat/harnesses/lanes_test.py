@@ -93,14 +93,30 @@ def test_chatgpt_signs_in_through_codexs_app_server_in_a_browser_first() -> None
 def test_the_google_lane_reads_as_gemini_but_signs_in_with_a_google_account() -> None:
     """The user picks the lane by its Gemini name, while stored accounts and the frontend's marks key on its id."""
     assert (LANE_GOOGLE.id, LANE_GOOGLE.provider_name) == ("google", "Gemini")
-    assert [method.label for method in LANE_GOOGLE.methods] == ["Continue with Google", "Use a Google Cloud project"]
+    assert [(method.id, method.label) for method in LANE_GOOGLE.methods] == [
+        ("oauth", "Continue with Google"),
+        ("gcloud", "Use a Google Cloud project"),
+        ("api_key", "Use an API key"),
+    ]
+
+
+def test_a_gemini_api_key_is_pasted_into_a_key_file_of_its_own() -> None:
+    """agy's sign-in menu offers no key and agy reads no key file, so the paste is a file the chat app writes."""
+    method = get_method("google", "api_key")
+    assert isinstance(method, PasteMethod)
+    assert method.sink is PasteSink.AGY_GEMINI_KEY_FILE
+    assert method.signup_url == "https://aistudio.google.com/apikey"
+
+
+def _agy_terminal_methods() -> list[PtyMethod]:
+    return [method for method in LANE_GOOGLE.methods if isinstance(method, PtyMethod)]
 
 
 def test_agy_methods_assert_the_menu_before_typing() -> None:
     """agy's keystrokes are a blind script: without a screen assertion, a reordered menu
     silently selects a different login method and nothing fails."""
-    for method in LANE_GOOGLE.methods:
-        assert isinstance(method, PtyMethod)
+    assert [method.id for method in _agy_terminal_methods()] == ["oauth", "gcloud"]
+    for method in _agy_terminal_methods():
         assert method.expect_before_keys, method.id
         assert method.keys
 
@@ -108,9 +124,19 @@ def test_agy_methods_assert_the_menu_before_typing() -> None:
 def test_agy_declares_no_frame_marker() -> None:
     """It renders without Ink's synchronized updates, so the replay sees only the final
     screen. Recorded here so a future frame-marker default cannot silently apply to it."""
-    for method in LANE_GOOGLE.methods:
-        assert isinstance(method, PtyMethod)
+    for method in _agy_terminal_methods():
         assert method.frame_marker is None
+
+
+def test_each_key_paste_on_a_lane_without_key_providers_says_what_a_key_looks_like() -> None:
+    """The paste field shows the hint; a lane with key providers takes it from the provider picked."""
+    hints = {
+        lane.id: method.key_hint
+        for lane in LANES
+        for method in lane.methods
+        if isinstance(method, PasteMethod) and not lane.key_providers
+    }
+    assert hints == {"anthropic": "sk-ant-...", "openai": "sk-...", "google": "AIza..."}
 
 
 def test_grok_signs_in_with_one_terminal_method_that_takes_nothing_back() -> None:

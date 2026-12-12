@@ -210,6 +210,18 @@ fails the build if a codex version bump moves that binary, and the wrapper warns
 stderr if it finds the npm entry point without it before falling back to the entry
 point.
 
+agy bound to an account that holds a Gemini API key is the other exception. agy
+reads no key file: it runs on a key only when `GEMINI_API_KEY` is exported and its
+`modelProvider` setting is `gemini`. So for `agy` the wrapper follows the agent
+home's link to its account's OAuth token back to the account folder and, when that
+folder holds a `gemini_api_key` and no Google sign-in (which outranks the key), execs
+agy with the key in `GEMINI_API_KEY` and `"modelProvider":"gemini"` in its settings.
+agy uses only the last `--settings` it is given, so the wrapper merges the setting
+into the last one among mngr's arguments, or puts `--settings
+{"modelProvider":"gemini"}` ahead of them when they carry none. It is still one exec
+of agy, so the registered pid stays the one earlyoom kills. The account is read at
+every launch, so a changed key takes effect when the agent restarts.
+
 ## The Chromium exception
 
 Everything above rests on inheritance: tag a process once and its whole subtree

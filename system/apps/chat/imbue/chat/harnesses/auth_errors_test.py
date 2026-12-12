@@ -21,6 +21,10 @@ _CODEX_401 = (
 _PI_401 = (
     '401 {"type":"error","error":{"type":"authentication_error","message":"API key is invalid."},"request_id":null}'
 )
+_GEMINI_400 = (
+    '400 {"error":{"code":400,"message":"API key not valid. Please pass a valid API key.",'
+    '"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}'
+)
 
 
 @pytest.mark.parametrize(
@@ -28,6 +32,9 @@ _PI_401 = (
     [
         pytest.param(_CODEX_401, id="codex-bogus-key"),
         pytest.param(_PI_401, id="pi-bogus-key"),
+        pytest.param(_GEMINI_400, id="gemini-api-bogus-key"),
+        pytest.param("API key not valid. Please pass a valid API key.", id="gemini-api-key-message"),
+        pytest.param("reason: API_KEY_INVALID", id="gemini-api-key-reason"),
         pytest.param("Please sign in to view available models.", id="agy-signed-out"),
         pytest.param("Error: authentication failed or timed out", id="agy-auth-failed"),
         pytest.param("API Error: 401 Unauthorized", id="claude-style-401"),

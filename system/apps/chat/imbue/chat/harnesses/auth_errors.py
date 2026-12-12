@@ -44,6 +44,10 @@ _SOURCES: Final[tuple[str, ...]] = (
     r"incorrect api key",
     r"invalid api key",
     r"api key is invalid",
+    # Google's Gemini API rejecting a key: an HTTP 400 whose message says so, and whose error
+    # details carry the reason API_KEY_INVALID.
+    r"api key not valid",
+    r"api_key_invalid",
     r"invalid authentication credentials",
     r"please sign in",
     r"not (?:logged|signed) in",

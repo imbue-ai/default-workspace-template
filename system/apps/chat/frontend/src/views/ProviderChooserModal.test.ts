@@ -96,6 +96,7 @@ function lane(overrides: Partial<Lane> = {}): Lane {
         label: "Claude subscription",
         description: "Sign in with your Claude account.",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "url_then_code",
         is_primary: true,
@@ -116,6 +117,7 @@ const PI_KEY_LANE = lane({
       label: "Paste a key",
       description: "Pick the provider, then paste its key.",
       signup_url: "",
+      key_hint: "",
       note: "",
       shape: "paste",
       is_primary: true,
@@ -140,6 +142,22 @@ function account(id: string, laneId: string, label: string): ProviderAccount {
     reauth_method: "subscription",
     signed_in_at: null,
   };
+}
+
+/** Let the chooser's pending promises and the timers they schedule run. */
+async function settled(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Render the chooser, click the row of ``laneId``, and return the element it is drawn into once it has settled. */
+async function clickLane(laneId: string): Promise<HTMLElement> {
+  const root = document.createElement("div");
+  const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+  draw();
+  (root.querySelector(`[data-e2e="lane-${laneId}"]`) as HTMLElement).click();
+  await settled();
+  draw();
+  return root;
 }
 
 beforeEach(() => {
@@ -340,10 +358,6 @@ describe("the provider chooser", () => {
 });
 
 describe("a provider list that cannot be loaded", () => {
-  async function settled(): Promise<void> {
-    for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
   it("offers Try again under the hook the e2e runner presses, and loads the list again", async () => {
     state.loaded = false;
     loadLanesAndAccountsWithRetry.mockRejectedValueOnce(new Error("Service Unavailable"));
@@ -491,6 +505,7 @@ describe("a sign-in finished in the browser", () => {
         label: "Use your ChatGPT plan (runs on Codex)",
         description: "",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "browser",
         is_primary: true,
@@ -500,6 +515,7 @@ describe("a sign-in finished in the browser", () => {
         label: "ChatGPT with a code",
         description: "",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "code_then_wait",
         is_primary: false,
@@ -517,26 +533,13 @@ describe("a sign-in finished in the browser", () => {
           label: "Use an API key",
           description: "",
           signup_url: "",
+          key_hint: "",
           note: "",
           shape: "paste",
           is_primary: false,
         },
       ],
     });
-  }
-
-  async function settled(): Promise<void> {
-    for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  async function clickLane(laneId: string): Promise<HTMLElement> {
-    const root = document.createElement("div");
-    const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
-    draw();
-    (root.querySelector(`[data-e2e="lane-${laneId}"]`) as HTMLElement).click();
-    await settled();
-    draw();
-    return root;
   }
 
   function startedFlow(shape: string, relayUrl: string | null): unknown {
@@ -1069,6 +1072,7 @@ describe("a sign-in finished in the browser", () => {
             label: "Continue with Cursor",
             description: "",
             signup_url: "",
+            key_hint: "",
             note: "",
             shape: "url_then_wait",
             is_primary: true,
@@ -1218,5 +1222,51 @@ describe("a sign-in finished in the browser", () => {
     [...root.querySelectorAll("button")].find((b) => b.textContent === "Sign in again")!.click();
 
     expect(startFlow).toHaveBeenCalledExactlyOnceWith("anthropic", "api_key", "a1");
+  });
+});
+
+describe("the key field", () => {
+  /** A lane signed in to by pasting a key alone, whose method describes the key with ``keyHint``. */
+  function keyLane(keyHint: string): Lane {
+    return lane({
+      id: "google",
+      provider_name: "Gemini",
+      harness: "antigravity",
+      methods: [
+        {
+          id: "api_key",
+          label: "Use an API key",
+          description: "",
+          signup_url: "",
+          key_hint: keyHint,
+          note: "",
+          shape: "paste",
+          is_primary: true,
+        },
+      ],
+    });
+  }
+
+  async function keyFieldPlaceholder(chosen: Lane): Promise<string | null> {
+    state.lanes = [chosen];
+    const root = await clickLane(chosen.id);
+    return (root.querySelector('[data-e2e="api-key-input"]') as HTMLInputElement).getAttribute("placeholder");
+  }
+
+  it("shows what the method says a key looks like", async () => {
+    expect(await keyFieldPlaceholder(keyLane("AIza..."))).toBe("AIza...");
+  });
+
+  it("asks for a key in words when the method says nothing about its shape", async () => {
+    expect(await keyFieldPlaceholder(keyLane(""))).toBe("Paste your key");
+  });
+
+  it("shows the hint of the key provider a lane names over its method's", async () => {
+    const onlyGroq = { ...PI_KEY_LANE, key_providers: [PI_KEY_LANE.key_providers[0]] };
+    expect(await keyFieldPlaceholder(onlyGroq)).toBe("gsk-...");
+  });
+
+  it("asks for a key in words until a provider is picked on a lane with several", async () => {
+    expect(await keyFieldPlaceholder(PI_KEY_LANE)).toBe("Paste your key");
   });
 });

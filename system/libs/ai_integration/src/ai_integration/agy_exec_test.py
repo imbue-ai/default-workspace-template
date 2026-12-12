@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from ai_integration.agy_exec import (
+    AGY_GEMINI_API_KEY_FILENAME,
     agy_completion_argv,
     agy_environment,
     agy_print_timeout_seconds,
@@ -12,9 +13,11 @@ from ai_integration.agy_exec import (
     agy_task_argv,
     link_agy_sign_in,
     parse_agy_output,
+    read_agy_gemini_api_key,
 )
 from ai_integration.data_types import AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.testing import write_agy_gemini_api_key, write_agy_sign_in
 
 _SUCCESS_ENVELOPE = {
     "conversation_id": "055a398f-db14-4c5f-abbb-1bf03f8120a7",
@@ -114,6 +117,55 @@ def test_environment_sets_home_disables_auto_update_and_strips_other_google_cred
         "PWD": "/tmp/agy_x/cwd",
         "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
     }
+
+
+def test_gemini_api_key_of_an_account_without_a_key_file_is_none(
+    tmp_path: Path,
+) -> None:
+    assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_api_key_of_a_missing_account_folder_is_none(tmp_path: Path) -> None:
+    assert read_agy_gemini_api_key(tmp_path / "gone") is None
+
+
+@pytest.mark.parametrize("content", ["", " \n\t\n"])
+def test_gemini_api_key_of_a_blank_key_file_is_none(
+    content: str, tmp_path: Path
+) -> None:
+    (tmp_path / AGY_GEMINI_API_KEY_FILENAME).write_text(content)
+
+    assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_api_key_of_a_key_file_that_is_not_utf8_is_none(tmp_path: Path) -> None:
+    (tmp_path / AGY_GEMINI_API_KEY_FILENAME).write_bytes(b"\xff\xfeAIza\n")
+
+    assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_api_key_of_a_key_path_that_is_a_folder_is_none(tmp_path: Path) -> None:
+    (tmp_path / AGY_GEMINI_API_KEY_FILENAME).mkdir()
+
+    assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_api_key_is_the_key_file_without_its_trailing_newline(
+    tmp_path: Path,
+) -> None:
+    write_agy_gemini_api_key(tmp_path, "AIza-account-key-5823")
+
+    api_key = read_agy_gemini_api_key(tmp_path)
+
+    assert api_key is not None
+    assert api_key.get_secret_value() == "AIza-account-key-5823"
+
+
+def test_a_google_sign_in_outranks_the_gemini_api_key(tmp_path: Path) -> None:
+    write_agy_gemini_api_key(tmp_path, "AIza-account-key-6091")
+    write_agy_sign_in(tmp_path)
+
+    assert read_agy_gemini_api_key(tmp_path) is None
 
 
 def test_the_home_holds_only_a_link_to_the_accounts_sign_in(tmp_path: Path) -> None:

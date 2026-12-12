@@ -844,7 +844,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         ...FIELD_PART,
         type: "password",
         value: keyInput,
-        placeholder: withPicker ? (selected?.hint ?? "Paste your key") : (selected?.hint ?? "sk-..."),
+        placeholder: selected?.hint || method?.key_hint || "Paste your key",
         spellcheck: false,
         autocomplete: "off",
         "data-1p-ignore": "",

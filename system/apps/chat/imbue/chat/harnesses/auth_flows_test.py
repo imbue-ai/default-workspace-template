@@ -9,6 +9,7 @@ real PTY, because what it checks is the environment our spawn hands the child.
 
 import itertools
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -18,6 +19,9 @@ from imbue.chat.accounts import AccountError
 from imbue.chat.accounts import choose_default_account
 from imbue.chat.accounts import harness_for
 from imbue.chat.accounts import read_index
+from imbue.chat.harnesses.antigravity.account_binding import AntigravityAccountBinding
+from imbue.chat.harnesses.antigravity.account_binding import gemini_api_key_path
+from imbue.chat.harnesses.antigravity.model_list import agy_model_list_path
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.auth_flows import FlowError
 from imbue.chat.harnesses.auth_flows import FlowShape
@@ -25,7 +29,6 @@ from imbue.chat.harnesses.auth_flows import FlowState
 from imbue.chat.harnesses.auth_flows import flow_shape
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import get_method
-from imbue.chat.harnesses.registry import build_account_binding
 from imbue.chat.harnesses.sign_in_relay import RelayCallbackError
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.testing import FakePexpectProcess
@@ -663,9 +666,7 @@ def _agy_account(tmp_path: Path, service: AuthFlowService) -> tuple[str, Path]:
     started = service.start("google", "oauth")
     service.submit_code(started.flow_id, "4/0Aexample")
     (account,) = read_index(tmp_path).accounts
-    (token,) = build_account_binding(HarnessType.ANTIGRAVITY).credential_paths(
-        tmp_path / ".minds" / "accounts" / account.id
-    )
+    token = AntigravityAccountBinding().account_credential_path(tmp_path / ".minds" / "accounts" / account.id)
     token.parent.mkdir(parents=True, exist_ok=True)
     token.write_text("live-token")
     return account.id, token
@@ -696,6 +697,177 @@ def test_a_re_auth_is_not_decided_by_the_credential_it_replaces(tmp_path: Path) 
 
     token.write_text("new-token")
     assert service.poll(again.flow_id).state is FlowState.OK
+
+
+# a Gemini API key, which the chat app keeps for agy beside the Google sign-in it would replace
+
+_GEMINI_KEY = "AIzaSyD-test-key-2b9d41"
+
+
+def _gemini_key_file(tmp_path: Path, account_id: str) -> Path:
+    return gemini_api_key_path(tmp_path / ".minds" / "accounts" / account_id)
+
+
+def test_a_gemini_key_paste_writes_a_private_key_file_and_commits(service: AuthFlowService, tmp_path: Path) -> None:
+    started = service.start("google", "api_key")
+    assert started.shape is FlowShape.PASTE
+
+    status = service.submit_key(started.flow_id, _GEMINI_KEY)
+
+    assert status.state is FlowState.OK
+    (account,) = read_index(tmp_path).accounts
+    assert (account.display, harness_for(account)) == ("Gemini", HarnessType.ANTIGRAVITY)
+    key_file = _gemini_key_file(tmp_path, account.id)
+    assert key_file.read_text() == f"{_GEMINI_KEY}\n"
+    assert key_file.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_gemini_key_takes_the_place_of_the_google_sign_in_it_is_pasted_over(tmp_path: Path) -> None:
+    """The template runs agy on a sign-in whenever an account holds one, so a key left beside it would never be used."""
+    restarted: list[str] = []
+    service = AuthFlowService.create(
+        home=tmp_path,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: SignedIn.YES,
+        restart_bound_agents=restarted.append,
+    )
+    account_id, token = _agy_account(tmp_path, service)
+
+    again = service.start("google", "api_key", account_id=account_id)
+    status = service.submit_key(again.flow_id, _GEMINI_KEY)
+
+    assert status.state is FlowState.OK
+    assert not token.exists()
+    assert _gemini_key_file(tmp_path, account_id).read_text() == f"{_GEMINI_KEY}\n"
+    # The bound chats restart, which is when an agent's launch reads the key.
+    assert restarted == [account_id]
+
+
+def test_a_rejected_gemini_key_leaves_the_google_sign_in_it_would_have_replaced(tmp_path: Path) -> None:
+    verdicts = [SignedIn.YES, SignedIn.NO]
+    service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: verdicts.pop(0))
+    account_id, token = _agy_account(tmp_path, service)
+
+    again = service.start("google", "api_key", account_id=account_id)
+    status = service.submit_key(again.flow_id, _GEMINI_KEY)
+
+    assert status.state is FlowState.FAILED
+    assert status.detail == "Gemini did not accept that key."
+    assert token.read_text() == "live-token"
+    assert not _gemini_key_file(tmp_path, account_id).exists()
+
+
+def test_a_rejected_gemini_key_leaves_the_key_it_would_have_replaced(tmp_path: Path) -> None:
+    verdicts = [SignedIn.YES, SignedIn.NO]
+    service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: verdicts.pop(0))
+    account_id = _key_sign_in(service, "google", _GEMINI_KEY)
+    key_file = _gemini_key_file(tmp_path, account_id)
+    accepted = key_file.read_bytes()
+
+    again = service.start("google", "api_key", account_id=account_id)
+    assert service.submit_key(again.flow_id, "AIzaSyD-rejected").state is FlowState.FAILED
+
+    assert key_file.read_bytes() == accepted
+    assert key_file.stat().st_mode & 0o777 == 0o600
+    assert not AntigravityAccountBinding().account_credential_path(key_file.parent).exists()
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        pytest.param("AIzaSyD test", id="space"),
+        pytest.param("AIzaSyD\ttest", id="tab"),
+        pytest.param("AIzaSyD\ntest", id="newline"),
+        pytest.param("AIzaSyD-t\u00e9st", id="non-ascii"),
+        # What the route hands over for a field of blanks, which it strips.
+        pytest.param("", id="empty"),
+    ],
+)
+def test_a_malformed_gemini_key_is_refused_before_anything_is_written(
+    service: AuthFlowService, tmp_path: Path, malformed: str
+) -> None:
+    """It would become an environment variable and an HTTP header, neither of which can carry it. The flow
+    stays open, so the field can be corrected and sent again."""
+    started = service.start("google", "api_key")
+
+    with pytest.raises(FlowError, match="not a Gemini API key"):
+        service.submit_key(started.flow_id, malformed)
+
+    (folder,) = (tmp_path / ".minds" / "accounts").glob("*/")
+    assert not gemini_api_key_path(folder).exists()
+    assert read_index(tmp_path).accounts == ()
+    assert service.poll(started.flow_id).state is FlowState.PENDING
+    assert service.submit_key(started.flow_id, _GEMINI_KEY).state is FlowState.OK
+
+
+def test_a_gemini_key_paste_kept_when_the_probe_cannot_run(tmp_path: Path) -> None:
+    service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: SignedIn.UNKNOWN)
+    started = service.start("google", "api_key")
+
+    status = service.submit_key(started.flow_id, _GEMINI_KEY)
+
+    assert status.state is FlowState.OK
+    (account,) = read_index(tmp_path).accounts
+    assert _gemini_key_file(tmp_path, account.id).read_text() == f"{_GEMINI_KEY}\n"
+
+
+def test_a_malformed_gemini_key_leaves_a_live_accounts_credential_files_untouched(tmp_path: Path) -> None:
+    service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: SignedIn.YES)
+    account_id = _key_sign_in(service, "google", _GEMINI_KEY)
+    key_file = _gemini_key_file(tmp_path, account_id)
+    os.utime(key_file, ns=(1_000_000_000, 1_000_000_000))
+    before = key_file.stat()
+
+    again = service.start("google", "api_key", account_id=account_id)
+    with pytest.raises(FlowError, match="not a Gemini API key"):
+        service.submit_key(again.flow_id, "AIzaSyD malformed")
+
+    after = key_file.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    assert not AntigravityAccountBinding().account_credential_path(key_file.parent).exists()
+
+
+def _write_kept_model_list(account_dir: Path) -> Path:
+    path = agy_model_list_path(account_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}")
+    return path
+
+
+def test_a_gemini_key_paste_drops_the_model_list_kept_for_the_previous_credential(tmp_path: Path) -> None:
+    service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: SignedIn.YES)
+    account_id, token = _agy_account(tmp_path, service)
+    model_list = _write_kept_model_list(token.parents[2])
+
+    again = service.start("google", "api_key", account_id=account_id)
+    assert service.submit_key(again.flow_id, _GEMINI_KEY).state is FlowState.OK
+
+    assert not model_list.exists()
+
+
+def test_a_google_sign_in_takes_the_place_of_a_gemini_key(tmp_path: Path) -> None:
+    """The key would otherwise sit unused in the folder, outranked by the sign-in."""
+    service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: SignedIn.YES)
+    account_id = _key_sign_in(service, "google", _GEMINI_KEY)
+    key_file = _gemini_key_file(tmp_path, account_id)
+    process = FakePexpectProcess([(0, f"Visit {_AGY_URL}")], drain_chunks=[f"Visit {_AGY_URL}\r\n"])
+    service._spawner = lambda *_a, **_k: process
+    again = service.start("google", "oauth", account_id=account_id)
+
+    # Until agy writes its token the account still holds only the key, so the sign-in has not landed.
+    assert service.submit_code(again.flow_id, "4/0Aexample").state is FlowState.PENDING
+    assert key_file.exists()
+
+    token = AntigravityAccountBinding().account_credential_path(key_file.parent)
+    token.parent.mkdir(parents=True, exist_ok=True)
+    token.write_text("new-token")
+    model_list = _write_kept_model_list(key_file.parent)
+    assert service.poll(again.flow_id).state is FlowState.OK
+
+    assert not key_file.exists()
+    assert token.read_text() == "new-token"
+    # The list kept for the key is not the sign-in's.
+    assert not model_list.exists()
 
 
 def _finished_claude(output: str, exitstatus: int | None) -> FakePexpectProcess:

@@ -8,7 +8,8 @@ the real thing). Parametrized over every harness that uses the wrapper, since th
 argv[1] form treats them all alike; a bare fake ``codex`` is not an npm install, so
 it takes the same plain exec. An npm-installed codex is the exception: a fake npm
 layout checks that the wrapper execs its native binary, so the pid earlyoom sheds
-maps back to the agent.
+maps back to the agent. agy bound to an account that holds a Gemini API key is the
+other: a fake account folder checks that the wrapper execs agy on that key.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ from pathlib import Path
 
 import agent_oom_launch as wrapper
 import pytest
+from ai_integration import agy_exec
+from ai_integration.testing import write_agy_gemini_api_key, write_agy_sign_in
 from oom_priority.ledger import has_pending_shed, read_records
 from oom_priority.registry import lookup_agent
 
@@ -153,13 +156,27 @@ def test_tag_self_noops_without_agent_name(
     assert lookup_agent(os.getpid()) is None
 
 
-def _fake_harness_dir(tmp_path: Path, args_out: Path, binary: str = "claude") -> Path:
+_UNSET = "<unset>"
+
+
+def _fake_harness_dir(
+    tmp_path: Path,
+    args_out: Path,
+    binary: str = "claude",
+    *,
+    gemini_api_key_out: Path | None = None,
+) -> Path:
     """A directory holding a fake ``binary`` that records the args it was exec'd
-    with, so the wrapper's real ``execvp`` can be observed without the real harness."""
+    with, so the wrapper's real ``execvp`` can be observed without the real harness.
+    With ``gemini_api_key_out``, it also records the ``GEMINI_API_KEY`` it was
+    exec'd with there, or ``_UNSET`` when it had none."""
     bindir = tmp_path / "bin"
-    bindir.mkdir()
+    bindir.mkdir(exist_ok=True)
     fake = bindir / binary
-    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > ' + str(args_out) + "\n")
+    script = '#!/bin/sh\nprintf "%s\\n" "$@" > ' + str(args_out) + "\n"
+    if gemini_api_key_out is not None:
+        script += f'printf "%s" "${{GEMINI_API_KEY-{_UNSET}}}" > {gemini_api_key_out}\n'
+    fake.write_text(script)
     fake.chmod(0o755)
     return bindir
 
@@ -416,3 +433,230 @@ def test_npm_codex_with_another_platforms_binary_installed_launches_this_machine
     assert not other_report.exists()
     harness_pid = int(native_report.read_text().splitlines()[0])
     assert (runtime / "agent_pids" / f"{harness_pid}.json").exists()
+
+
+_GEMINI_KEY_SETTINGS_JSON = '{"modelProvider":"gemini"}'
+
+
+def _bind_agy_home(agent_home: Path, account_dir: Path, *, is_relative: bool) -> None:
+    """Link ``agent_home``'s agy sign-in to the same path in ``account_dir``, as the
+    chat binds an agy agent to its account. The link dangles while the account holds
+    no sign-in."""
+    token = agent_home / agy_exec.AGY_OAUTH_TOKEN_RELATIVE_PATH
+    token.parent.mkdir(parents=True)
+    target = account_dir / agy_exec.AGY_OAUTH_TOKEN_RELATIVE_PATH
+    token.symlink_to(os.path.relpath(target, token.parent) if is_relative else target)
+
+
+def _agent_home_bound_to_an_account(
+    tmp_path: Path, *, is_relative: bool = False
+) -> tuple[Path, Path]:
+    """An empty account folder and an agent home bound to it; returns both."""
+    account_dir = tmp_path / "accounts" / "g1"
+    account_dir.mkdir(parents=True)
+    agent_home = tmp_path / "agent-home"
+    _bind_agy_home(agent_home, account_dir, is_relative=is_relative)
+    return account_dir, agent_home
+
+
+def _launch_with_home(
+    tmp_path: Path,
+    binary: str,
+    agent_home: Path,
+    *,
+    ambient_gemini_api_key: str | None,
+    mngr_args: tuple[str, ...] | list[str] = ("--resume", "bar"),
+) -> tuple[list[str], str]:
+    """Run the wrapper for ``binary`` and ``mngr_args`` with ``HOME`` set to
+    ``agent_home``; returns the args and the ``GEMINI_API_KEY`` the fake harness was
+    exec'd with."""
+    args_out = tmp_path / f"{binary}_args.txt"
+    gemini_api_key_out = tmp_path / f"{binary}_gemini_api_key.txt"
+    bindir = _fake_harness_dir(
+        tmp_path, args_out, binary, gemini_api_key_out=gemini_api_key_out
+    )
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("GEMINI_API_KEY", "MNGR_HOST_DIR", "MNGR_AGENT_NAME")
+    }
+    env.update(
+        PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}",
+        HOME=str(agent_home),
+        OOM_PRIORITY_RUNTIME_DIR=str(tmp_path / "rt"),
+    )
+    if ambient_gemini_api_key is not None:
+        env["GEMINI_API_KEY"] = ambient_gemini_api_key
+
+    result = subprocess.run(
+        [sys.executable, str(_SCRIPT), binary, *mngr_args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
+    return args_out.read_text().splitlines(), gemini_api_key_out.read_text()
+
+
+@pytest.mark.parametrize("is_relative", [False, True], ids=["absolute", "relative"])
+def test_agy_bound_to_an_account_on_a_gemini_api_key_runs_on_that_key(
+    tmp_path: Path, is_relative: bool
+) -> None:
+    """The account holds a key and no sign-in: agy is exec'd with the session
+    setting that makes it use the key, ahead of mngr's args, and with the key
+    exported in place of any ambient one."""
+    account_dir, agent_home = _agent_home_bound_to_an_account(
+        tmp_path, is_relative=is_relative
+    )
+    write_agy_gemini_api_key(account_dir, "AIza-account-key-9157")
+
+    args, gemini_api_key = _launch_with_home(
+        tmp_path, "agy", agent_home, ambient_gemini_api_key="ambient"
+    )
+
+    assert args == ["--settings", _GEMINI_KEY_SETTINGS_JSON, "--resume", "bar"]
+    assert gemini_api_key == "AIza-account-key-9157"
+
+
+@pytest.mark.parametrize(
+    ("binary", "key_file_bytes", "has_sign_in"),
+    [
+        pytest.param(
+            "agy", b"AIza-account-key-9158\n", True, id="sign-in-beside-a-key"
+        ),
+        pytest.param("agy", None, False, id="no-key"),
+        pytest.param("agy", b"\xff\xfe-not-utf-8\n", False, id="key-file-not-utf-8"),
+        pytest.param("claude", b"AIza-account-key-9160\n", False, id="another-harness"),
+    ],
+)
+def test_a_launch_bound_to_an_account_not_on_a_usable_key_is_unchanged(
+    tmp_path: Path, binary: str, key_file_bytes: bytes | None, has_sign_in: bool
+) -> None:
+    """The launch is mngr's own when the account's Google sign-in outranks its key,
+    when it holds no key, when its key file is not UTF-8 (skipped with a warning,
+    never a failed launch), and for every harness but agy."""
+    account_dir, agent_home = _agent_home_bound_to_an_account(tmp_path)
+    if key_file_bytes is not None:
+        (account_dir / agy_exec.AGY_GEMINI_API_KEY_FILENAME).write_bytes(key_file_bytes)
+    if has_sign_in:
+        write_agy_sign_in(account_dir)
+
+    args, gemini_api_key = _launch_with_home(
+        tmp_path, binary, agent_home, ambient_gemini_api_key=None
+    )
+
+    assert args == ["--resume", "bar"]
+    assert gemini_api_key == _UNSET
+
+
+def test_agy_whose_home_holds_its_own_sign_in_launches_unchanged(
+    tmp_path: Path,
+) -> None:
+    """A home whose sign-in is a file, not a link to an account, is bound to no
+    account, and its own sign-in outranks a key file beside it."""
+    agent_home = tmp_path / "agent-home"
+    write_agy_sign_in(agent_home)
+    write_agy_gemini_api_key(agent_home, "AIza-account-key-9159")
+
+    args, gemini_api_key = _launch_with_home(
+        tmp_path, "agy", agent_home, ambient_gemini_api_key=None
+    )
+
+    assert args == ["--resume", "bar"]
+    assert gemini_api_key == _UNSET
+
+
+def test_the_wrappers_gemini_api_key_constants_match_ai_integrations() -> None:
+    """The wrapper runs under a plain python3 and cannot import ai_integration, so
+    it keeps its own copies of the names agy's key launch depends on."""
+    assert wrapper._AGY_GEMINI_API_KEY_FILENAME == agy_exec.AGY_GEMINI_API_KEY_FILENAME
+    assert wrapper._GEMINI_API_KEY_ENV_VAR == agy_exec.GEMINI_API_KEY_ENV_VAR
+    assert wrapper._AGY_GEMINI_KEY_SETTINGS == json.dumps(
+        dict(agy_exec.AGY_GEMINI_KEY_SETTINGS), separators=(",", ":")
+    )
+    assert wrapper._AGY_OAUTH_TOKEN_RELATIVE_PARTS == (
+        agy_exec.AGY_OAUTH_TOKEN_RELATIVE_PATH.parts
+    )
+
+
+def test_agy_key_setting_goes_ahead_of_args_without_a_settings_argument() -> None:
+    assert wrapper._with_agy_gemini_key_setting(["--resume", "bar"]) == [
+        "--settings",
+        _GEMINI_KEY_SETTINGS_JSON,
+        "--resume",
+        "bar",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        pytest.param(
+            ["--settings", '{"a":1}', "--settings", '{"agentMode":"plan"}', "-r"],
+            [
+                "--settings",
+                '{"a":1}',
+                "--settings",
+                '{"agentMode":"plan","modelProvider":"gemini"}',
+                "-r",
+            ],
+            id="separate-value",
+        ),
+        pytest.param(
+            ['--settings={"a":1}', '--settings={"modelProvider":"google"}', "-r"],
+            ['--settings={"a":1}', '--settings={"modelProvider":"gemini"}', "-r"],
+            id="equals-value",
+        ),
+        pytest.param(
+            ["--settings", '{"a":1}', '--settings={"b":2}'],
+            ["--settings", '{"a":1}', '--settings={"b":2,"modelProvider":"gemini"}'],
+            id="mixed-spellings",
+        ),
+    ],
+)
+def test_agy_key_setting_merges_into_the_last_settings_argument(
+    args: list[str], expected: list[str]
+) -> None:
+    """agy uses only the last ``--settings``, so the key setting joins that one and
+    the wrapper adds no flag of its own."""
+    assert wrapper._with_agy_gemini_key_setting(args) == expected
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["--settings", "/etc/agy.json"], ["--settings=[1]"]],
+    ids=["path", "json-array"],
+)
+def test_agy_key_setting_goes_ahead_of_a_last_settings_value_that_is_not_an_object(
+    args: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    assert wrapper._with_agy_gemini_key_setting(args) == [
+        "--settings",
+        _GEMINI_KEY_SETTINGS_JSON,
+        *args,
+    ]
+    assert any("not a JSON object" in record.getMessage() for record in caplog.records)
+
+
+def test_agy_on_a_gemini_api_key_with_mngrs_own_settings_runs_on_that_key(
+    tmp_path: Path,
+) -> None:
+    account_dir, agent_home = _agent_home_bound_to_an_account(tmp_path)
+    write_agy_gemini_api_key(account_dir, "AIza-account-key-9162")
+
+    args, gemini_api_key = _launch_with_home(
+        tmp_path,
+        "agy",
+        agent_home,
+        ambient_gemini_api_key=None,
+        mngr_args=['--settings={"agentMode":"plan"}', "--resume", "bar"],
+    )
+
+    assert args == [
+        '--settings={"agentMode":"plan","modelProvider":"gemini"}',
+        "--resume",
+        "bar",
+    ]
+    assert gemini_api_key == "AIza-account-key-9162"

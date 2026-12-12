@@ -15,11 +15,13 @@ from pathlib import Path
 import pytest
 from flask.testing import FlaskClient
 
+from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import read_index
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
+from imbue.chat.harnesses.antigravity.account_binding import write_gemini_api_key
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import write_codex_model_options
@@ -78,7 +80,16 @@ def test_lanes_carry_every_key_the_chooser_reads() -> None:
         }
         assert lane["harness_label"], "the sign-in header has nothing to name the harness with"
         for method in lane["methods"]:
-            assert set(method) == {"id", "label", "description", "signup_url", "note", "shape", "is_primary"}
+            assert set(method) == {
+                "id",
+                "label",
+                "description",
+                "signup_url",
+                "key_hint",
+                "note",
+                "shape",
+                "is_primary",
+            }
         for key_provider in lane["key_providers"]:
             assert set(key_provider) == {"provider_id", "display", "env_var", "hint"}
 
@@ -89,6 +100,16 @@ def test_exactly_one_method_per_lane_is_primary() -> None:
         lanes = client.get("/api/lanes").get_json()["lanes"]
     for lane in lanes:
         assert [m["is_primary"] for m in lane["methods"]].count(True) == 1
+
+
+def test_a_key_paste_says_what_a_key_looks_like_and_no_other_method_does() -> None:
+    with _client() as client:
+        lanes = client.get("/api/lanes").get_json()["lanes"]
+    hints = {(lane["id"], method["id"]): method["key_hint"] for lane in lanes for method in lane["methods"]}
+    assert hints[("google", "api_key")] == "AIza..."
+    assert hints[("anthropic", "api_key")] == "sk-ant-..."
+    assert hints[("google", "oauth")] == ""
+    assert hints[("openai", "chatgpt")] == ""
 
 
 def test_accounts_carry_every_key_the_picker_reads() -> None:
@@ -342,6 +363,22 @@ def test_a_key_provider_the_lane_does_not_have_is_refused(tmp_path: Path) -> Non
     assert response.status_code == 400
 
 
+def test_a_malformed_gemini_key_is_refused_with_why_and_the_same_flow_takes_a_corrected_one(tmp_path: Path) -> None:
+    with _client(_signed_in_service(tmp_path)) as client:
+        flow_id = client.post("/api/accounts", json={"lane_id": "google", "method_id": "api_key"}).get_json()[
+            "flow_id"
+        ]
+        refused = client.post(f"/api/accounts/flow/{flow_id}", json={"api_key": "AIza with spaces"})
+        corrected = client.post(f"/api/accounts/flow/{flow_id}", json={"api_key": " AIzaSyD-test-key-e04f "})
+
+    assert refused.status_code == 400
+    assert "not a Gemini API key" in refused.get_json()["detail"]
+    assert corrected.status_code == 200
+    assert corrected.get_json()["state"] == "ok"
+    (account,) = read_index().accounts
+    assert (account_dir(account.id) / "gemini_api_key").read_text() == "AIzaSyD-test-key-e04f\n"
+
+
 def test_a_null_name_clears_rather_than_naming_the_account_None() -> None:
     """`str(None)` is "None" -- a four-character name the user never typed, under the cap."""
     account_id, _unused = mint_account_dir()
@@ -496,6 +533,11 @@ def test_an_api_key_account_signs_in_again_with_a_key() -> None:
     codex_key_id, codex_key_dir = mint_account_dir()
     commit_account(codex_key_id, "openai", "OpenAI")
     (codex_key_dir / "auth.json").write_text('{"auth_mode": "apikey", "OPENAI_API_KEY": "sk-proj-7d2a"}')
+    google_id, _ = mint_account_dir()
+    commit_account(google_id, "google", "Gemini")
+    gemini_key_id, gemini_key_dir = mint_account_dir()
+    commit_account(gemini_key_id, "google", "Gemini")
+    write_gemini_api_key(gemini_key_dir, "AIzaSyD-test-key-a31c")
 
     with _client() as client:
         rows = client.get("/api/accounts").get_json()["accounts"]
@@ -504,4 +546,6 @@ def test_an_api_key_account_signs_in_again_with_a_key() -> None:
         subscription_id: "subscription",
         key_id: "api_key",
         codex_key_id: "api_key",
+        google_id: "oauth",
+        gemini_key_id: "api_key",
     }
