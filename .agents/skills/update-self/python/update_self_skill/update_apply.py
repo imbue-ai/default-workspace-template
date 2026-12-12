@@ -2528,15 +2528,14 @@ def recover(
     the whole job (bootstrap starts the services fresh from the restored tree)
     and the health probes would only time out against a server that has not
     booted. It leaves the programs the marker found running for a later pass
-    without ``--no-restart``, which starts any of them left stopped once
-    supervisord answers, marker or not, and then drops the list. The marker
-    survives a failed *tree restore* (exit 1) so the next
-    pass retries it; a rollback that restored the tree but could not put the
-    pre-apply state back (boot path) or confirm a healthy workspace (live
-    path) clears the marker and records the emergency (exit 3), like the
-    apply's own emergency path -- re-running the same failed rollback from
-    cron would not help, and the record is what makes the state visible once
-    the marker is gone.
+    without ``--no-restart`` that finds no marker, which starts any of them
+    left stopped once supervisord answers and then drops the list. The marker
+    survives a failed *tree restore* (exit 1) so the next pass retries it; a
+    rollback that restored the tree but could not put the pre-apply state back
+    (boot path) or confirm a healthy workspace (live path) clears the marker
+    and records the emergency (exit 3), like the apply's own emergency path --
+    re-running the same failed rollback from cron would not help, and the
+    record is what makes the state visible once the marker is gone.
     """
     resolved_base = (
         base_url or os.environ.get(ENV_WORKSPACE_URL, DEFAULT_WORKSPACE_URL)
