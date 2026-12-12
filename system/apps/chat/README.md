@@ -104,7 +104,8 @@ observe`, its own supervised service) writes, and serves:
   one module the embed ratchet allows, hands them the shell's handshake and
   forwards their `minds:`, `shell:focused`, `shell:open`, `shell:draft-text`,
   `shell:message`, and `shell:open-link` messages, and their `shell:avatar-flight` with its
-  box put in the root's own viewport and when it was asked kept, and passes the desktop app's answers to them
+  box put in the root's own viewport and its `sentAt` (when the page asked) as it came, and passes the desktop
+  app's answers to them
   (`minds:provider-sign-in-ack`, `minds:permission-resolutions`) and the shell's
   `shell:avatar-flight-taken` back down. Their `shell:agent-working` and `shell:avatar-hold` it
   keeps, and sends the shell one of each of its own for all of them, its first as soon as a
