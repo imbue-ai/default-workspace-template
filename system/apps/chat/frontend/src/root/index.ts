@@ -122,6 +122,8 @@ let selectedChatId: string | null = null;
 let connection: ShellConnection | null = null;
 let handshake: ShellHandshake | null = null;
 let isRootShown = true;
+// Whether the root knows if it is on screen: at once unframed, and once the shell has said shown or hidden.
+let isRootShownKnown = true;
 let pool: InnerFramePool | null = null;
 let relay: InnerFrameRelay | null = null;
 const transcripts = new TranscriptPrefetch(requestTailEvents, (chatId) => getChatById(chatId) !== undefined);
@@ -546,7 +548,7 @@ const ChatRoot: m.Component = {
               pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetPage(inner));
               pool.setCompact(isCompact);
               if (handshake !== null) pool.setHandshake(handshake);
-              pool.setRootShown(isRootShown);
+              if (isRootShownKnown) pool.setRootShown(isRootShown);
               pool.show(selectedChatId);
             },
             onremove: () => {
@@ -639,6 +641,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
     },
     onShown: () => {
       isRootShown = true;
+      isRootShownKnown = true;
       pool?.setRootShown(true);
       if (selectedChatId !== null) markRead(selectedChatId);
       fillSlot();
@@ -647,6 +650,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
     },
     onHidden: () => {
       isRootShown = false;
+      isRootShownKnown = true;
       pool?.setRootShown(false);
       m.redraw();
     },
@@ -695,7 +699,10 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
     pool?.setHandshake(handshake);
   });
   // Hidden until the shell says shown: the root can load into a background tab.
-  if (shell.isFramed) isRootShown = false;
+  if (shell.isFramed) {
+    isRootShown = false;
+    isRootShownKnown = false;
+  }
   window.addEventListener("focus", () => shell.focused());
   return shell;
 }
