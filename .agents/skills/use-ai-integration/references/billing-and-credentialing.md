@@ -21,8 +21,8 @@ it shares with the user's own chats.
 | `codex exec` on a ChatGPT sign-in | The ChatGPT plan's usage limits | Yes |
 | Interactive Codex chat | The ChatGPT plan's usage limits | -- |
 | `agy` on a Google sign-in | The Google AI plan's quota (per token at Cloud API prices, on a Cloud project's Pay As You Go) | Yes |
-| Gemini API key (direct or through a proxy; litellm, or `agy` on the key) | Pay-per-token Gemini API account of the key's project | No |
-| Interactive Antigravity chat | The Google AI plan's quota on a sign-in; pay-per-token Gemini API account of the key's project on a key | -- |
+| Gemini API key (direct or through a proxy; litellm, or `agy` on the key) | Pay-per-token Gemini API account of the key's project; through a proxy, the account the proxy calls Google on | No |
+| Interactive Antigravity chat | The Google AI plan's quota on a sign-in; on a key, the same account as the Gemini API key row | -- |
 | `pi` on an Opencode Go key | The Opencode Go subscription (then its pay-as-you-go balance, once Extra Usage is on) | Yes |
 | `pi` on OpenRouter or a per-token key added through the API key option | Pay-per-token account at that provider | No |
 | `pi` on a coding or token plan key (ZAI Coding Plan, Kimi For Coding, Qwen Token Plan, Xiaomi MiMo Token Plan) | That plan's quota | Yes, with pi chats on the same key |
