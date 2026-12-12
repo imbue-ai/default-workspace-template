@@ -144,7 +144,7 @@ export interface UserMessageEvent extends BaseTranscriptEvent {
 export type CompactionCause = "idle" | "manual" | "native";
 
 /** The API-error kind of a plan whose usage ran out (a 5-hour, weekly or monthly limit): unlike a
- *  rate limit it does not pass in a moment, so its card offers the move to another provider. */
+ *  rate limit it does not pass in a moment, so its card leads with the move to another provider. */
 export const USAGE_LIMIT_KIND = "usage_limit";
 
 /**
