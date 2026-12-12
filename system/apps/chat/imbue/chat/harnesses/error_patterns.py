@@ -39,7 +39,7 @@ from imbue.chat.harnesses.auth_errors import is_auth_error_text
 
 # The account's plan has run out (a 5-hour, weekly or monthly limit, or no usage left), as
 # opposed to a transient throttle. Both arrive as a 429, but only this one is cured by moving
-# the chat to another provider rather than by waiting a moment, so the frontend offers that.
+# the chat to another provider rather than by waiting a moment, so the frontend leads with that.
 USAGE_LIMIT_KIND: Final[str] = "usage_limit"
 
 # HTTP status -> normalized kind. Sourced from the Anthropic API errors reference
