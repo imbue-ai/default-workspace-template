@@ -30,7 +30,8 @@ uv run --no-sync $PREVIEW check --app <name> --worktree . \
   can act on what an earlier one made. A longer path reaches further in:
   `{1.items.0.id}`.
 - A call the app refuses is printed with its status like any other. The
-  command fails only when the instance does not boot or a call gets no answer.
+  command fails only when the instance does not boot, or a call cannot be made
+  (written wrong, or naming a field no earlier call answered) or gets no answer.
 
 ## An instance you drive yourself
 
