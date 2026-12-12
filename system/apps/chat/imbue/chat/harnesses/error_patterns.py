@@ -14,8 +14,9 @@ transcript, in its own surface form:
 The kind set and the provider-fault split are ordinary HTTP semantics, so they are
 harness-agnostic; only the surface-form regexes differ, and both live below. The one kind
 no status names is the usage limit: a 429 that the provider says is a spent plan rather
-than a throttle. Claude and codex say so in a structured field their parsers read; the
-others only in their own wording, which each harness's parser reads itself.
+than a throttle. Claude and codex say so in a structured field their parsers read (codex's
+falls back to its wording when the field names no kind); the others only in their own
+wording. Each harness's parser reads its own wording itself.
 
 Auth-family failures are handled by :mod:`auth_errors`, which has its own recovery surface --
 so they are deliberately NOT classified here. That is enforced rather than left to the tables:
