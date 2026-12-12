@@ -937,20 +937,19 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
             and untaken.scaffold_commit is not None
             and not untaken.is_contract_delivered
         )
+        now = runner.clock()
         if is_untaken and next_untaken_check is None:
-            next_untaken_check = runner.clock() + _UNTAKEN_CONTRACT_CHECK_SECONDS
+            next_untaken_check = now + _UNTAKEN_CONTRACT_CHECK_SECONDS
         # A worker that ended its turn without the contract can only be reached by a message.
         must_send_contract = False
-        if (
-            is_untaken
-            and next_untaken_check is not None
-            and runner.clock() >= next_untaken_check
-        ):
+        if is_untaken and now >= deadline:
             # Past the deadline it is sent whatever the worker is doing, to wait for the end of its turn.
-            must_send_contract = runner.clock() >= deadline or runner.is_worker_idle(
-                name, repo_root / task_file
-            )
-            next_untaken_check = runner.clock() + _UNTAKEN_CONTRACT_CHECK_SECONDS
+            must_send_contract = True
+        elif (
+            is_untaken and next_untaken_check is not None and now >= next_untaken_check
+        ):
+            must_send_contract = runner.is_worker_idle(name, repo_root / task_file)
+            next_untaken_check = now + _UNTAKEN_CONTRACT_CHECK_SECONDS
         code, record = _deliver_owed(
             app_name, repo_root, runner, must_send_contract=must_send_contract
         )

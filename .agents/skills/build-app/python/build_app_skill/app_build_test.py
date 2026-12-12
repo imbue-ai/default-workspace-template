@@ -466,6 +466,20 @@ def test_a_build_started_while_its_worker_waits_sends_the_app_and_contract_once(
     assert len(runner.commands(_CREATE_WORKER, "await")) == 1
 
 
+def test_a_worker_that_never_ends_its_turn_or_takes_the_app_is_sent_it_at_the_deadline(
+    repo: Path,
+) -> None:
+    runner = _StartedWhileTheWorkerWaits(repo, is_idle=False)
+    _launched(repo, runner)
+
+    assert app_build.wait(_APP, repo, runner=runner) == 0
+
+    (message,) = runner.messages()
+    assert _CONTRACT.strip() in message
+    assert runner.now >= app_build._CONTRACT_DEADLINE_SECONDS
+    assert len(runner.commands(_CREATE_WORKER, "await")) == 1
+
+
 class _StartedWhileTheWorkerWaits(_BuildRunner):
     """The lead runs ``start`` while something is sleeping on it."""
 
