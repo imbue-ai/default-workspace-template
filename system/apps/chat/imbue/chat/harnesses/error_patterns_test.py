@@ -29,21 +29,6 @@ def test_rate_limit_is_an_error_but_not_a_provider_fault() -> None:
     assert is_provider_fault(kind) is False
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        pytest.param(
-            '429 {"error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}',
-            id="bare-status-body",
-        ),
-        pytest.param("API Error: 429 Claude AI usage limit reached", id="api-error-prefix"),
-    ],
-)
-def test_a_429_that_names_a_spent_plan_is_a_usage_limit_not_a_rate_limit(text: str) -> None:
-    """The plan limit and a throttle share the 429, so the wording has to win over the status."""
-    assert classify_api_error(text) == "usage_limit"
-
-
 def test_invalid_request_is_a_client_error() -> None:
     kind = classify_api_error("API Error: 400 Bad Request")
     assert kind == "invalid_request"

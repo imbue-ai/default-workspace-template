@@ -51,6 +51,7 @@ from __future__ import annotations
 import binascii
 import hashlib
 import json
+import re
 from datetime import datetime
 from datetime import timezone
 from typing import Any
@@ -120,6 +121,8 @@ _CODEX_ERROR_KINDS: Final[dict[str, str]] = {
 }
 # The tag codex gives a credential it could not use or refresh.
 _CODEX_UNAUTHORIZED_TAG: Final[str] = "unauthorized"
+# codex's wording for a spent plan (0.169.0), read when the turn's tag names no kind.
+_USAGE_LIMIT_PROSE_RE: Final[re.Pattern[str]] = re.compile(r"hit your usage limit", re.IGNORECASE)
 
 
 def _join_output_text(content: Any) -> str:
@@ -413,7 +416,14 @@ def _turn_error_event(
     """
     tag = _codex_error_tag(payload.get("error"))
     is_auth = tag == _CODEX_UNAUTHORIZED_TAG or is_auth_error_text(detail)
-    api_error_kind = None if is_auth else (_CODEX_ERROR_KINDS.get(tag) or classify_api_error(detail))
+    if is_auth:
+        api_error_kind = None
+    elif tag in _CODEX_ERROR_KINDS:
+        api_error_kind = _CODEX_ERROR_KINDS[tag]
+    elif _USAGE_LIMIT_PROSE_RE.search(detail):
+        api_error_kind = USAGE_LIMIT_KIND
+    else:
+        api_error_kind = classify_api_error(detail)
     return {
         "timestamp": timestamp,
         "type": "assistant_message",

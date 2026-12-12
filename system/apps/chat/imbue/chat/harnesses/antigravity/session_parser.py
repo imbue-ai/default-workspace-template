@@ -25,7 +25,6 @@ from imbue.chat.harnesses.antigravity.tool_labels import shell_command
 from imbue.chat.harnesses.antigravity.tool_labels import tool_labels
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
 from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
-from imbue.chat.harnesses.error_patterns import is_usage_limit_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 from imbue.chat.harnesses.tool_output import classify_tool_call_display
 from imbue.chat.harnesses.tool_output import error_snippet
@@ -48,6 +47,8 @@ _HUMAN_SOURCE: Final[str] = "USER_EXPLICIT"
 
 # agy wraps the human prompt as ``<USER_REQUEST>\n...\n</USER_REQUEST>`` followed by
 # ``<ADDITIONAL_METADATA>`` / ``<USER_SETTINGS_CHANGE>`` trailers we strip.
+# agy's wording for a model whose quota ran out, from the strings in its binary.
+_USAGE_LIMIT_ERROR_RE: Final[re.Pattern[str]] = re.compile(r"exhausted your quota|usage limit reached", re.IGNORECASE)
 _USER_REQUEST_RE: Final[re.Pattern[str]] = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
 
 
@@ -200,10 +201,9 @@ def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
         # Which error it is decides what the user can do about it. An auth failure is one they
         # can fix by signing in, and it is what the dead-account notice keys on; a spent plan
         # is one they can leave for another provider; everything else is just a failed turn.
-        # agy passes the provider's own words through, so the shared vocabulary reads them.
         event["is_api_error"] = True
         event["is_auth_error"] = is_auth_error_text(step.error_text)
-        if not event["is_auth_error"] and is_usage_limit_text(step.error_text):
+        if not event["is_auth_error"] and _USAGE_LIMIT_ERROR_RE.search(step.error_text):
             event["api_error_kind"] = USAGE_LIMIT_KIND
         return [event]
     return []

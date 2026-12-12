@@ -1940,7 +1940,7 @@ its `token_count` events' `rate_limits`, so the other harnesses offer no retry
 yet. Each harness says it hit a usage limit its own way: Claude Code stamps the record
 `apiError: "usage_limit_reached"` (its `error` and status are a rate limit's),
 codex tags the turn `usage_limit_exceeded`, and grok, pi and agy say it in their
-error text (`error_patterns.py`).
+error text, which each one's parser reads in its own wording.
 
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,

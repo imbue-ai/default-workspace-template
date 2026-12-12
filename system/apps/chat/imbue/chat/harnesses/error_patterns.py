@@ -15,7 +15,7 @@ The kind set and the provider-fault split are ordinary HTTP semantics, so they a
 harness-agnostic; only the surface-form regexes differ, and both live below. The one kind
 no status names is the usage limit: a 429 that the provider says is a spent plan rather
 than a throttle. Claude and codex say so in a structured field their parsers read; the
-others only in their wording, which :func:`is_usage_limit_text` matches.
+others only in their own wording, which each harness's parser reads itself.
 
 Auth-family failures are handled by :mod:`auth_errors`, which has its own recovery surface --
 so they are deliberately NOT classified here. That is enforced rather than left to the tables:
@@ -41,14 +41,6 @@ from imbue.chat.harnesses.auth_errors import is_auth_error_text
 # opposed to a transient throttle. Both arrive as a 429, but only this one is cured by moving
 # the chat to another provider rather than by waiting a moment, so the frontend offers that.
 USAGE_LIMIT_KIND: Final[str] = "usage_limit"
-
-# How the harnesses that state no structured kind word a plan limit, taken from each CLI's own
-# source or binary at its pinned version (the codes are the ChatGPT backend's and codex's).
-_USAGE_LIMIT_RE = re.compile(
-    r"usage_limit_reached|usage_not_included|usage_limit_exceeded"
-    r"|hit your (?:chatgpt )?usage limit|usage limit reached|exhausted your quota",
-    re.IGNORECASE,
-)
 
 # HTTP status -> normalized kind. Sourced from the Anthropic API errors reference
 # (platform.claude.com/docs/en/api/errors). 401 is intentionally omitted -- auth is
@@ -99,9 +91,6 @@ def classify_api_error(text: str) -> str | None:
     """
     if not text or is_auth_error_text(text):
         return None
-    # Ahead of the status: a plan limit comes as a 429, which the table names a rate limit.
-    if is_usage_limit_text(text):
-        return USAGE_LIMIT_KIND
     status_match = _API_ERROR_STATUS_RE.search(text) or _BARE_STATUS_RE.match(text)
     if status_match is not None:
         status_kind = _STATUS_KINDS.get(status_match.group(1))
@@ -113,11 +102,6 @@ def classify_api_error(text: str) -> str | None:
         if type_kind is not None:
             return type_kind
     return None
-
-
-def is_usage_limit_text(text: str) -> bool:
-    """Whether a harness's failure text says the account's plan has run out."""
-    return _USAGE_LIMIT_RE.search(text) is not None
 
 
 def kind_for_status(status: int | None) -> str | None:
