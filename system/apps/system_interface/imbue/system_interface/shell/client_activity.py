@@ -134,6 +134,9 @@ class WindowClosedEvent(EventEnvelope):
     desktop_id: str = Field(description="The desktop the window was on")
     app: str = Field(description="The app whose page the window showed; never the path or the title")
     window_id: str = Field(description="The window")
+    requester: str = Field(
+        description="The op requester's spelling (an app, or app:marker) when an op closed it; empty otherwise"
+    )
 
 
 class TourStartedEvent(EventEnvelope):
@@ -383,7 +386,7 @@ class ClientActivityLog(MutableModel):
             remembered[key] = minute
         return True
 
-    def append_window_closed(self, client_id: str, desktop_id: str, app: str, window_id: str) -> None:
+    def append_window_closed(self, client_id: str, desktop_id: str, app: str, window_id: str, requester: str) -> None:
         self._append(
             WindowClosedEvent(
                 timestamp=_now_iso(),
@@ -394,6 +397,7 @@ class ClientActivityLog(MutableModel):
                 desktop_id=desktop_id,
                 app=app,
                 window_id=window_id,
+                requester=requester,
             )
         )
 

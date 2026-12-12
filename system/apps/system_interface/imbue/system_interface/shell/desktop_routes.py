@@ -357,7 +357,7 @@ def _parse_window_close() -> WindowCloseRequest:
 
 def close_window(desktop_id: str, window_id: str) -> ResponseReturnValue:
     """Close a window on every client, for the client the body names when it names one."""
-    _shell().close_window(desktop_id, WindowId(window_id), _parse_window_close().client_id)
+    _shell().close_window(desktop_id, WindowId(window_id), _parse_window_close().client_id, None)
     return "", HTTP_NO_CONTENT
 
 
@@ -1016,7 +1016,7 @@ def _op_window(
         case LayoutOp.CLOSE:
             if window.is_pinned:
                 raise LayoutOpError(f"window {window.id} is pinned and cannot be closed; minimize it instead")
-            shell.close_window(desktop.id, window.id, target.client_id)
+            shell.close_window(desktop.id, window.id, target.client_id, requester)
             return window.id, _PopOutNotes()
         case _:
             assert_never(op)

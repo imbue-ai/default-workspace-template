@@ -862,7 +862,11 @@ class ShellState(MutableModel):
         return str(client_id)
 
     def _record_windows_closed(
-        self, client_id: ClientId | None, desktop_id: DesktopId, windows: Sequence[Window]
+        self,
+        client_id: ClientId | None,
+        desktop_id: DesktopId,
+        windows: Sequence[Window],
+        requester: OpRequester | None,
     ) -> None:
         """Append each close to the client-activity log; a failed append is logged and never fails the close."""
         logged_client_id = self._logged_client_id(client_id)
@@ -873,6 +877,7 @@ class ShellState(MutableModel):
                     desktop_id=str(desktop_id),
                     app=str(window.app),
                     window_id=str(window.id),
+                    requester=requester_spelling(requester),
                 )
             except OSError as e:
                 logger.opt(exception=e).warning("Failed to record the close of window {} of {}", window.id, window.app)
@@ -1001,14 +1006,17 @@ class ShellState(MutableModel):
         for desktop in self.list_desktops():
             for window in desktop.windows:
                 if window.app == app and not window.is_pinned:
-                    self.close_window(desktop.id, window.id, None)
+                    self.close_window(desktop.id, window.id, None, None)
         self.lifecycle.stop_app(app)
 
-    def close_window(self, desktop_id: str, window_id: WindowId, client_id: ClientId | None) -> bool:
+    def close_window(
+        self, desktop_id: str, window_id: WindowId, client_id: ClientId | None, requester: OpRequester | None
+    ) -> bool:
         """Close a window for everyone: off the desktop and out of every client's layout of it, and its app told;
         False when the desktop did not hold it (idempotent). Raises PinnedWindowError (a 409) for a pinned window,
         which is never closed. The close is recorded in the client-activity log as a ``window_closed``, with
-        ``client_id`` (the client that asked, None when no client did)."""
+        ``client_id`` (the client that asked, None when no client did) and ``requester`` (an op's, None for a
+        client's own)."""
         desktop = self.get_desktop(desktop_id)
         closing = find_window(desktop, window_id)
         if closing is None:
@@ -1023,7 +1031,7 @@ class ShellState(MutableModel):
         self.broadcast_desktops_updated()
         self._broadcast_placements_written(rewritten)
         logger.info("Closed window {} on desktop {} ({} layout(s) rewritten)", window_id, desktop_id, len(rewritten))
-        self._record_windows_closed(client_id, desktop.id, (closing,))
+        self._record_windows_closed(client_id, desktop.id, (closing,), requester)
         self._hint_windows_closed(desktop.id, (closing,))
         self.lifecycle.wake_soon()
         return True
@@ -1080,7 +1088,7 @@ class ShellState(MutableModel):
                 self.set_client_active_desktop(client.id, outcome.fallback_desktop_id)
         self.broadcast_desktops_updated()
         logger.info("Deleted desktop {} (fallback {})", desktop_id, outcome.fallback_desktop_id)
-        self._record_windows_closed(None, outcome.deleted.id, outcome.deleted.windows)
+        self._record_windows_closed(None, outcome.deleted.id, outcome.deleted.windows, None)
         self._hint_windows_closed(outcome.deleted.id, outcome.deleted.windows)
         self.lifecycle.wake_soon()
         return outcome

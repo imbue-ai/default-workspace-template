@@ -258,7 +258,7 @@ def test_every_window_close_is_recorded_with_the_client_that_asked_when_one_did(
     client: FlaskClient, app: Flask
 ) -> None:
     """Section 6: a ``window_closed`` per close, naming the app and the window but never the path: a client's own
-    close names it, an op's the client it targets, and a body-less close, one naming a client the shell has never
+    close names it, an op's the client it targets and its requester, and a body-less close, one naming a client the shell has never
     seen, an app quit and a deleted desktop none."""
     _register_client(app, "c1", "home")
     by_page = _open_window(client, "files", "/private/folder/").get_json()["window"]["id"]
@@ -281,14 +281,18 @@ def test_every_window_close_is_recorded_with_the_client_that_asked_when_one_did(
     _shell(app).quit_app("terminal")
     assert client.post(f"/api/desktops/{work}/delete").status_code == 200
 
-    assert _events_of(app, "window_closed") == [
-        {"type": "window_closed", "client_id": "c1", "desktop_id": "home", "app": "files", "window_id": by_page},
-        {"type": "window_closed", "client_id": "c1", "desktop_id": "home", "app": "files", "window_id": by_op},
-        {"type": "window_closed", "client_id": "", "desktop_id": "home", "app": "files", "window_id": by_script},
-        {"type": "window_closed", "client_id": "", "desktop_id": "home", "app": "files", "window_id": by_stranger},
-        {"type": "window_closed", "client_id": "", "desktop_id": "home", "app": "terminal", "window_id": by_quit},
-        {"type": "window_closed", "client_id": "", "desktop_id": work, "app": "files", "window_id": with_desktop},
+    assert [
+        (event["client_id"], event["desktop_id"], event["app"], event["window_id"], event["requester"])
+        for event in _events_of(app, "window_closed")
+    ] == [
+        ("c1", "home", "files", by_page, ""),
+        ("c1", "home", "files", by_op, "terminal:terminal-7"),
+        ("", "home", "files", by_script, ""),
+        ("", "home", "files", by_stranger, ""),
+        ("", "home", "terminal", by_quit, ""),
+        ("", work, "files", with_desktop, ""),
     ]
+    assert all("path" not in event and "title" not in event for event in _events_of(app, "window_closed"))
 
 
 def test_a_close_naming_a_client_off_its_rule_is_refused_and_closes_nothing(client: FlaskClient, app: Flask) -> None:

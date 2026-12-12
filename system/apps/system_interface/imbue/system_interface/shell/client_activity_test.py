@@ -88,25 +88,37 @@ def test_a_window_open_advances_last_seen_and_nothing_else_and_an_unplaced_open_
     assert [message.text for message in summary.recent_messages] == ["hello"]
 
 
+def _without_envelope(event: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in event.items() if key not in ("timestamp", "event_id", "source")}
+
+
 def test_a_window_close_names_the_app_and_the_window_and_no_client_when_none_asked(tmp_path: Path) -> None:
     log = _log(tmp_path)
-    log.append_window_closed("c1", "home", "files", "w1")
-    log.append_window_closed("", "research", "terminal", "w2")
+    log.append_window_closed("c1", "home", "files", "w1", requester="")
+    log.append_window_closed("", "research", "terminal", "w2", requester="chat:agent-1")
 
     events = log.read_events()
 
-    assert [
-        (event["type"], event["client_id"], event["desktop_id"], event["app"], event["window_id"]) for event in events
-    ] == [
-        ("window_closed", "c1", "home", "files", "w1"),
-        ("window_closed", "", "research", "terminal", "w2"),
+    assert [_without_envelope(event) for event in events] == [
+        {
+            "type": "window_closed",
+            "client_id": "c1",
+            "desktop_id": "home",
+            "app": "files",
+            "window_id": "w1",
+            "requester": "",
+        },
+        {
+            "type": "window_closed",
+            "client_id": "",
+            "desktop_id": "research",
+            "app": "terminal",
+            "window_id": "w2",
+            "requester": "chat:agent-1",
+        },
     ]
     assert all(event["source"] == "client_activity" and event["event_id"] for event in events)
     assert all("path" not in event and "title" not in event and "is_new" not in event for event in events)
-
-
-def _without_envelope(event: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in event.items() if key not in ("timestamp", "event_id", "source")}
 
 
 def test_the_tours_events_carry_the_card_and_its_place_among_the_cards(tmp_path: Path) -> None:
