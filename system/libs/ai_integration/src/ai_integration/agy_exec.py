@@ -52,6 +52,8 @@ AGY_GEMINI_KEY_SETTINGS: Final[Mapping[str, str]] = MappingProxyType(
     {"modelProvider": "gemini"}
 )
 GEMINI_API_KEY_ENV_VAR: Final = "GEMINI_API_KEY"
+# Where agy sends a Gemini API key's calls in place of Google's API: the host root, to which agy adds /v1beta/models/...
+GEMINI_BASE_URL_ENV_VAR: Final = "GOOGLE_GEMINI_BASE_URL"
 # agy exits 3 when its print timeout expires, and when a turn ends on a model or API failure
 _FAILED_TURN_EXIT_CODE: Final = 3
 _PRINT_TIMEOUT_FINISHED_REASON: Final = "print_timeout"
@@ -72,6 +74,9 @@ AGY_OAUTH_TOKEN_RELATIVE_PATH: Final = Path(
 # whatever runs agy on the account exports the key and passes AGY_GEMINI_KEY_SETTINGS. A Google
 # sign-in in the same folder outranks the key.
 AGY_GEMINI_API_KEY_FILENAME: Final = "gemini_api_key"
+# The endpoint that key is sent to in place of Google's API, beside it in the account folder; absent for Google's
+# own. It is the host root a proxy serves the Gemini API from, as GOOGLE_GEMINI_BASE_URL takes it.
+AGY_GEMINI_BASE_URL_FILENAME: Final = "gemini_base_url"
 
 
 class AgyRunOutcome(BaseModel):
@@ -127,6 +132,19 @@ def read_agy_gemini_api_key(account_dir: Path) -> SecretStr | None:
     return SecretStr(key.strip()) if key.strip() else None
 
 
+def read_agy_gemini_base_url(account_dir: Path) -> str | None:
+    """The endpoint the Gemini API key of the account folder ``account_dir`` is sent to; None for Google's API, and for an account agy runs on no key as."""
+    if read_agy_gemini_api_key(account_dir) is None:
+        return None
+    try:
+        base_url = (account_dir / AGY_GEMINI_BASE_URL_FILENAME).read_text(
+            encoding="utf-8"
+        )
+    except (OSError, UnicodeDecodeError):
+        return None
+    return base_url.strip().rstrip("/") or None
+
+
 def _settings_argument(settings: Mapping[str, str]) -> str:
     return f"--settings={json.dumps(dict(settings), separators=(',', ':'))}"
 
@@ -166,8 +184,9 @@ def agy_environment(
     base_environment: Mapping[str, str],
     *,
     gemini_api_key: SecretStr | None,
+    gemini_base_url: str | None,
 ) -> dict[str, str]:
-    """``base_environment`` with agy's home set to ``home_dir``, its self-updater off, and no Google credential but ``gemini_api_key``."""
+    """``base_environment`` with agy's home set to ``home_dir``, its self-updater off, and no Google credential but ``gemini_api_key``, sent to ``gemini_base_url`` when one is given."""
     environment = {
         name: value
         for name, value in base_environment.items()
@@ -181,6 +200,11 @@ def agy_environment(
         **(
             {GEMINI_API_KEY_ENV_VAR: gemini_api_key.get_secret_value()}
             if gemini_api_key is not None
+            else {}
+        ),
+        **(
+            {GEMINI_BASE_URL_ENV_VAR: gemini_base_url}
+            if gemini_api_key is not None and gemini_base_url is not None
             else {}
         ),
     }
@@ -278,13 +302,15 @@ def run_agy(
     prompt_text: str,
     account_dir: Path,
     gemini_api_key: SecretStr | None,
+    gemini_base_url: str | None,
     run_dir: Path,
     timeout_seconds: float,
 ) -> AgyRunOutcome:
     """Run agy in print mode with the prompt on stdin, then closed, and parse its JSON result.
 
     agy runs under a temporary home, deleted with everything agy wrote there once the run ends. The home holds
-    only a link to the account's sign-in, or nothing when the run is on ``gemini_api_key``.
+    only a link to the account's sign-in, or nothing when the run is on ``gemini_api_key``, whose calls go to
+    ``gemini_base_url`` when one is given.
     """
     # agy reads a print-mode prompt only from a non-empty stdin; an empty one starts its terminal UI
     if not prompt_text.strip():
@@ -298,7 +324,11 @@ def run_agy(
                 argv,
                 input_text=prompt_text,
                 env=agy_environment(
-                    home_dir, run_dir, os.environ, gemini_api_key=gemini_api_key
+                    home_dir,
+                    run_dir,
+                    os.environ,
+                    gemini_api_key=gemini_api_key,
+                    gemini_base_url=gemini_base_url,
                 ),
                 cwd=str(run_dir),
                 timeout_seconds=timeout_seconds,
@@ -342,6 +372,7 @@ def agy_complete(
             prompt_text=f"{system}\n\n{prompt}",
             account_dir=account_dir,
             gemini_api_key=None,
+            gemini_base_url=None,
             run_dir=run_dir,
             timeout_seconds=timeout_seconds,
         )
@@ -354,6 +385,7 @@ def agy_run_task(
     model: str | None,
     account_dir: Path,
     gemini_api_key: SecretStr | None,
+    gemini_base_url: str | None,
     working_dir: Path,
     timeout_seconds: float,
 ) -> AgyRunOutcome:
@@ -368,6 +400,7 @@ def agy_run_task(
             prompt_text=f"{instructions}\n\n{prompt}" if instructions else prompt,
             account_dir=account_dir,
             gemini_api_key=gemini_api_key,
+            gemini_base_url=gemini_base_url,
             run_dir=agy_run_dir(working_dir, Path(scratch)),
             timeout_seconds=timeout_seconds,
         )

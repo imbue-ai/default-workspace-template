@@ -537,7 +537,7 @@ def test_an_api_key_account_signs_in_again_with_a_key() -> None:
     commit_account(google_id, "google", "Gemini")
     gemini_key_id, gemini_key_dir = mint_account_dir()
     commit_account(gemini_key_id, "google", "Gemini")
-    write_gemini_api_key(gemini_key_dir, "AIzaSyD-test-key-a31c")
+    write_gemini_api_key(gemini_key_dir, "AIzaSyD-test-key-a31c", None)
 
     with _client() as client:
         rows = client.get("/api/accounts").get_json()["accounts"]

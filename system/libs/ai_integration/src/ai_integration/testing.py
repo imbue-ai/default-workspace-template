@@ -4,7 +4,10 @@ from pathlib import Path
 from typing import Final
 
 from ai_integration.account_index import INDEX_VERSION
-from ai_integration.agy_exec import AGY_GEMINI_API_KEY_FILENAME
+from ai_integration.agy_exec import (
+    AGY_GEMINI_API_KEY_FILENAME,
+    AGY_GEMINI_BASE_URL_FILENAME,
+)
 
 _ROW: Final[Mapping[str, object]] = {
     "id": "a1",
@@ -101,5 +104,14 @@ def write_agy_gemini_api_key(account_dir: Path, api_key: str) -> Path:
     path = account_dir / AGY_GEMINI_API_KEY_FILENAME
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"{api_key}\n")
+    path.chmod(0o600)
+    return path
+
+
+def write_agy_gemini_base_url(account_dir: Path, base_url: str) -> Path:
+    """Write ``base_url`` as the endpoint the Gemini API key of the account folder ``account_dir`` goes to, as the chat's sign-in writes it."""
+    path = account_dir / AGY_GEMINI_BASE_URL_FILENAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{base_url}\n")
     path.chmod(0o600)
     return path

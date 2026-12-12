@@ -24,7 +24,11 @@ from pathlib import Path
 import agent_oom_launch as wrapper
 import pytest
 from ai_integration import agy_exec
-from ai_integration.testing import write_agy_gemini_api_key, write_agy_sign_in
+from ai_integration.testing import (
+    write_agy_gemini_api_key,
+    write_agy_gemini_base_url,
+    write_agy_sign_in,
+)
 from oom_priority.ledger import has_pending_shed, read_records
 from oom_priority.registry import lookup_agent
 
@@ -568,11 +572,69 @@ def test_agy_whose_home_holds_its_own_sign_in_launches_unchanged(
     assert gemini_api_key == _UNSET
 
 
+@pytest.mark.parametrize(
+    ("endpoint", "exported"),
+    [
+        pytest.param("http://127.0.0.1:4000/", "http://127.0.0.1:4000", id="named"),
+        pytest.param(None, "https://ambient.example.invalid", id="not-named"),
+    ],
+)
+def test_agy_on_a_key_that_names_an_endpoint_is_pointed_at_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str | None,
+    exported: str,
+) -> None:
+    """The account's endpoint replaces an ambient one; an account that names
+    none leaves the environment's own in place."""
+    account_dir, agent_home = _agent_home_bound_to_an_account(tmp_path)
+    write_agy_gemini_api_key(account_dir, "sk-proxy-key-9163")
+    if endpoint is not None:
+        write_agy_gemini_base_url(account_dir, endpoint)
+    monkeypatch.setenv("HOME", str(agent_home))
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://ambient.example.invalid")
+
+    launch = wrapper._agy_gemini_key_launch(["--resume", "bar"])
+
+    assert launch is not None
+    _args, env = launch
+    assert env["GEMINI_API_KEY"] == "sk-proxy-key-9163"
+    assert env["GOOGLE_GEMINI_BASE_URL"] == exported
+
+
+def test_agy_on_a_key_whose_endpoint_cannot_be_read_launches_with_a_warning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An endpoint file that is there but unreadable is logged, never a failed launch."""
+    account_dir, agent_home = _agent_home_bound_to_an_account(tmp_path)
+    write_agy_gemini_api_key(account_dir, "sk-proxy-key-9164")
+    (account_dir / agy_exec.AGY_GEMINI_BASE_URL_FILENAME).mkdir()
+    monkeypatch.setenv("HOME", str(agent_home))
+    monkeypatch.delenv("GOOGLE_GEMINI_BASE_URL", raising=False)
+
+    launch = wrapper._agy_gemini_key_launch(["--resume", "bar"])
+
+    assert launch is not None
+    _args, env = launch
+    assert env["GEMINI_API_KEY"] == "sk-proxy-key-9164"
+    assert "GOOGLE_GEMINI_BASE_URL" not in env
+    assert any(
+        "could not read the Gemini API key's endpoint" in record.getMessage()
+        for record in caplog.records
+    )
+
+
 def test_the_wrappers_gemini_api_key_constants_match_ai_integrations() -> None:
     """The wrapper runs under a plain python3 and cannot import ai_integration, so
     it keeps its own copies of the names agy's key launch depends on."""
     assert wrapper._AGY_GEMINI_API_KEY_FILENAME == agy_exec.AGY_GEMINI_API_KEY_FILENAME
     assert wrapper._GEMINI_API_KEY_ENV_VAR == agy_exec.GEMINI_API_KEY_ENV_VAR
+    assert (
+        wrapper._AGY_GEMINI_BASE_URL_FILENAME == agy_exec.AGY_GEMINI_BASE_URL_FILENAME
+    )
+    assert wrapper._GEMINI_BASE_URL_ENV_VAR == agy_exec.GEMINI_BASE_URL_ENV_VAR
     assert wrapper._AGY_GEMINI_KEY_SETTINGS == json.dumps(
         dict(agy_exec.AGY_GEMINI_KEY_SETTINGS), separators=(",", ":")
     )

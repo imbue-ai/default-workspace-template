@@ -3,7 +3,8 @@
 An account holds one of two credentials. A Google sign-in is agy's own OAuth token file. A Gemini
 API key is a file agy never reads: agy runs on a key only when `GEMINI_API_KEY` is exported and its
 `modelProvider` setting is `gemini`, so whatever starts agy on the account passes both
-(`gemini_key_cli_env`, `gemini_key_session_settings`). A sign-in outranks a key, so each way of
+(`gemini_key_cli_env`, `gemini_key_session_settings`). A key can come with an endpoint, a second
+file, that its calls go to in place of Google's API. A sign-in outranks a key, so each way of
 signing in removes the other's credential. An agent's launch wrapper
 (`agent_oom_launch.py`) does the same at every start, finding the account through the token link,
 so that link binds an agent whichever credential the account holds.
@@ -14,9 +15,12 @@ from pathlib import Path
 from typing import Final
 
 from ai_integration.agy_exec import AGY_GEMINI_API_KEY_FILENAME
+from ai_integration.agy_exec import AGY_GEMINI_BASE_URL_FILENAME
 from ai_integration.agy_exec import AGY_GEMINI_KEY_SETTINGS
 from ai_integration.agy_exec import GEMINI_API_KEY_ENV_VAR
+from ai_integration.agy_exec import GEMINI_BASE_URL_ENV_VAR
 from ai_integration.agy_exec import read_agy_gemini_api_key
+from ai_integration.agy_exec import read_agy_gemini_base_url
 from loguru import logger
 
 from imbue.chat.harnesses.account_binding import CredentialLinkAccountBinding
@@ -66,18 +70,42 @@ def gemini_api_key_path(account_dir: Path) -> Path:
     return account_dir / AGY_GEMINI_API_KEY_FILENAME
 
 
-def write_gemini_api_key(account_dir: Path, api_key: str) -> None:
-    """Put the account on ``api_key``, removing the Google sign-in that would outrank it."""
+def gemini_base_url_path(account_dir: Path) -> Path:
+    """Where an account whose Gemini API key goes to an endpoint other than Google's API names it."""
+    return account_dir / AGY_GEMINI_BASE_URL_FILENAME
+
+
+def write_gemini_api_key(account_dir: Path, api_key: str, base_url: str | None) -> None:
+    """Put the account on ``api_key``, sent to ``base_url`` or else to Google's API, removing the Google sign-in that would outrank it."""
     path = gemini_api_key_path(account_dir)
     path.write_text(api_key + "\n")
     path.chmod(0o600)
+    base_url_path = gemini_base_url_path(account_dir)
+    if base_url is None:
+        base_url_path.unlink(missing_ok=True)
+    else:
+        base_url_path.write_text(base_url + "\n")
+        base_url_path.chmod(0o600)
     get_antigravity_oauth_token_path(account_dir).unlink(missing_ok=True)
 
 
+def remove_gemini_api_key(account_dir: Path) -> None:
+    """Take the account off its Gemini API key and the endpoint that key went to."""
+    gemini_api_key_path(account_dir).unlink(missing_ok=True)
+    gemini_base_url_path(account_dir).unlink(missing_ok=True)
+
+
 def gemini_key_cli_env(account_dir: Path) -> dict[str, str]:
-    """The variable that hands agy the Gemini API key the account runs on; empty for an account on a Google sign-in."""
+    """The variables that hand agy the Gemini API key the account runs on, and the endpoint it names for that key;
+    empty for an account on a Google sign-in."""
     api_key = read_agy_gemini_api_key(account_dir)
-    return {GEMINI_API_KEY_ENV_VAR: api_key.get_secret_value()} if api_key is not None else {}
+    if api_key is None:
+        return {}
+    base_url = read_agy_gemini_base_url(account_dir)
+    return {
+        GEMINI_API_KEY_ENV_VAR: api_key.get_secret_value(),
+        **({GEMINI_BASE_URL_ENV_VAR: base_url} if base_url is not None else {}),
+    }
 
 
 def gemini_key_session_settings(account_dir: Path) -> dict[str, str]:

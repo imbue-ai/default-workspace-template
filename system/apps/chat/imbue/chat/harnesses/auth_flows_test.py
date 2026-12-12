@@ -21,6 +21,7 @@ from imbue.chat.accounts import harness_for
 from imbue.chat.accounts import read_index
 from imbue.chat.harnesses.antigravity.account_binding import AntigravityAccountBinding
 from imbue.chat.harnesses.antigravity.account_binding import gemini_api_key_path
+from imbue.chat.harnesses.antigravity.account_binding import gemini_base_url_path
 from imbue.chat.harnesses.antigravity.model_list import agy_model_list_path
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.auth_flows import FlowError
@@ -811,6 +812,98 @@ def test_a_gemini_key_paste_kept_when_the_probe_cannot_run(tmp_path: Path) -> No
     assert _gemini_key_file(tmp_path, account.id).read_text() == f"{_GEMINI_KEY}\n"
 
 
+_GEMINI_ENDPOINT = "http://127.0.0.1:4000"
+_GEMINI_KEY_BEHIND_A_PROXY = f"GEMINI_API_KEY={_GEMINI_KEY}\nGOOGLE_GEMINI_BASE_URL={_GEMINI_ENDPOINT}/\n"
+
+
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        pytest.param(_GEMINI_KEY_BEHIND_A_PROXY, id="lines"),
+        # The field is a single-line input: a browser turns the paste's line breaks into spaces.
+        pytest.param(" ".join(_GEMINI_KEY_BEHIND_A_PROXY.split()), id="joined-by-the-field"),
+    ],
+)
+def test_a_gemini_paste_naming_an_endpoint_writes_the_key_and_the_endpoint(
+    service: AuthFlowService, tmp_path: Path, pasted: str
+) -> None:
+    """How a key behind a proxy arrives: env-file lines in the field a bare key goes in."""
+    started = service.start("google", "api_key")
+
+    status = service.submit_key(started.flow_id, pasted)
+
+    assert status.state is FlowState.OK
+    (account,) = read_index(tmp_path).accounts
+    key_file = _gemini_key_file(tmp_path, account.id)
+    assert key_file.read_text() == f"{_GEMINI_KEY}\n"
+    endpoint_file = gemini_base_url_path(key_file.parent)
+    assert endpoint_file.read_text() == f"{_GEMINI_ENDPOINT}\n"
+    assert endpoint_file.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_bare_gemini_key_pasted_over_one_behind_a_proxy_goes_to_google(tmp_path: Path) -> None:
+    service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: SignedIn.YES)
+    account_id = _key_sign_in(service, "google", _GEMINI_KEY_BEHIND_A_PROXY)
+    endpoint_file = gemini_base_url_path(_gemini_key_file(tmp_path, account_id).parent)
+    assert endpoint_file.exists()
+
+    again = service.start("google", "api_key", account_id=account_id)
+    assert service.submit_key(again.flow_id, "AIzaSyD-googles-own").state is FlowState.OK
+
+    assert not endpoint_file.exists()
+    assert _gemini_key_file(tmp_path, account_id).read_text() == "AIzaSyD-googles-own\n"
+
+
+def test_a_rejected_gemini_key_leaves_the_endpoint_of_the_key_it_would_have_replaced(tmp_path: Path) -> None:
+    verdicts = [SignedIn.YES, SignedIn.NO]
+    service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: verdicts.pop(0))
+    account_id = _key_sign_in(service, "google", _GEMINI_KEY_BEHIND_A_PROXY)
+    key_file = _gemini_key_file(tmp_path, account_id)
+
+    again = service.start("google", "api_key", account_id=account_id)
+    assert service.submit_key(again.flow_id, "AIzaSyD-rejected").state is FlowState.FAILED
+
+    assert key_file.read_text() == f"{_GEMINI_KEY}\n"
+    assert gemini_base_url_path(key_file.parent).read_text() == f"{_GEMINI_ENDPOINT}\n"
+
+
+@pytest.mark.parametrize(
+    ("malformed", "message"),
+    [
+        pytest.param(f"GOOGLE_GEMINI_BASE_URL={_GEMINI_ENDPOINT}", "Paste a Gemini API key", id="endpoint-alone"),
+        pytest.param(f"GEMINI_API_KEY={_GEMINI_KEY}\nGOOGLE_API_KEY=x", "Paste a Gemini API key", id="other-name"),
+        pytest.param("GEMINI_API_KEY=", "Paste a Gemini API key", id="empty-key"),
+        pytest.param(
+            f"GEMINI_API_KEY={_GEMINI_KEY}\nGOOGLE_GEMINI_BASE_URL=127.0.0.1:4000",
+            "not an http or https address",
+            id="endpoint-without-a-scheme",
+        ),
+        pytest.param(
+            f"GEMINI_API_KEY={_GEMINI_KEY}\nGOOGLE_GEMINI_BASE_URL=http://127.0.0.1:port",
+            "not an http or https address",
+            id="endpoint-with-a-bad-port",
+        ),
+        pytest.param(
+            f"GEMINI_API_KEY={_GEMINI_KEY}\nGOOGLE_GEMINI_BASE_URL=http:///gemini",
+            "not an http or https address",
+            id="endpoint-without-a-host",
+        ),
+    ],
+)
+def test_malformed_gemini_credential_lines_are_refused_before_anything_is_written(
+    service: AuthFlowService, tmp_path: Path, malformed: str, message: str
+) -> None:
+    started = service.start("google", "api_key")
+
+    with pytest.raises(FlowError, match=message):
+        service.submit_key(started.flow_id, malformed)
+
+    (folder,) = (tmp_path / ".minds" / "accounts").glob("*/")
+    assert not gemini_api_key_path(folder).exists()
+    assert not gemini_base_url_path(folder).exists()
+    assert read_index(tmp_path).accounts == ()
+
+
 def test_a_malformed_gemini_key_leaves_a_live_accounts_credential_files_untouched(tmp_path: Path) -> None:
     service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: SignedIn.YES)
     account_id = _key_sign_in(service, "google", _GEMINI_KEY)
@@ -848,7 +941,7 @@ def test_a_gemini_key_paste_drops_the_model_list_kept_for_the_previous_credentia
 def test_a_google_sign_in_takes_the_place_of_a_gemini_key(tmp_path: Path) -> None:
     """The key would otherwise sit unused in the folder, outranked by the sign-in."""
     service = AuthFlowService.create(home=tmp_path, work_dir=tmp_path / "work", probe=lambda *_a: SignedIn.YES)
-    account_id = _key_sign_in(service, "google", _GEMINI_KEY)
+    account_id = _key_sign_in(service, "google", _GEMINI_KEY_BEHIND_A_PROXY)
     key_file = _gemini_key_file(tmp_path, account_id)
     process = FakePexpectProcess([(0, f"Visit {_AGY_URL}")], drain_chunks=[f"Visit {_AGY_URL}\r\n"])
     service._spawner = lambda *_a, **_k: process
@@ -865,6 +958,7 @@ def test_a_google_sign_in_takes_the_place_of_a_gemini_key(tmp_path: Path) -> Non
     assert service.poll(again.flow_id).state is FlowState.OK
 
     assert not key_file.exists()
+    assert not gemini_base_url_path(key_file.parent).exists()
     assert token.read_text() == "new-token"
     # The list kept for the key is not the sign-in's.
     assert not model_list.exists()

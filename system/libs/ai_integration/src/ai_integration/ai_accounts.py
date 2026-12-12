@@ -25,6 +25,7 @@ from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
 from ai_integration.agy_exec import (
     AGY_OAUTH_TOKEN_RELATIVE_PATH,
     read_agy_gemini_api_key,
+    read_agy_gemini_base_url,
 )
 from ai_integration.claude_p import (
     read_workspace_ai_credentials,
@@ -98,7 +99,7 @@ class AICredential(BaseModel):
         description="The API key, for the API-key kinds only"
     )
     api_base: str | None = Field(
-        description="The base URL an Anthropic key is sent to, for a proxy"
+        description="The base URL an Anthropic or Gemini key is sent to in place of the provider's own, for a proxy"
     )
     pi_provider_id: str | None = Field(
         description="pi's id of the provider the account's key is for, e.g. groq; for a pi key only"
@@ -115,9 +116,9 @@ class AICredential(BaseModel):
             raise ValueError(
                 f"a {self.kind} credential holds an API key exactly when it is a key kind"
             )
-        if (
-            self.api_base is not None
-            and self.kind is not AICredentialKind.ANTHROPIC_API_KEY
+        if self.api_base is not None and self.kind not in (
+            AICredentialKind.ANTHROPIC_API_KEY,
+            AICredentialKind.GOOGLE_API_KEY,
         ):
             raise ValueError(f"a {self.kind} credential has no API base URL")
         if is_api_key_kind and self.billing is not AIBilling.API_KEY:
@@ -446,7 +447,7 @@ def _read_google_credential(account: AIAccount) -> AICredential:
             kind=AICredentialKind.GOOGLE_API_KEY,
             billing=AIBilling.API_KEY,
             api_key=gemini_api_key,
-            api_base=None,
+            api_base=read_agy_gemini_base_url(account.account_dir),
             pi_provider_id=None,
         )
     if not (account.account_dir / AGY_OAUTH_TOKEN_RELATIVE_PATH).is_file():
