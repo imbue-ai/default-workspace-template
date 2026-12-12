@@ -82,6 +82,12 @@ UPDATE_RECOVER_CRON_NAME = "update-apply-recover"
 # written straight into /etc/cron.d at every boot.
 ROUTINES_TICK_CRON_NAME = "routines"
 ROUTINES_ENV_WRAPPER = Path("system/libs/routines/with_agent_env.sh")
+# Run ahead of the tick, which runs unless the gate exits ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE.
+# own-process: outlives-caller -- cron runs it every minute, long after the boot that writes its line has exited
+ROUTINES_TICK_GATE = Path("system/libs/routines/tick_gate.py")
+ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE = 3
+# A drop-in under /etc/cron.d gets cron's compiled-in /usr/bin:/bin, which misses the image's python3, uv and mngr.
+_CRON_PATH_LINE = "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 # The entry that writes the update dispatcher's cron line (``update-self-dispatch``): its durable
 # copy under RUNTIME_CRON_DIR and its live copy. The line is the update library's own
 # (system/libs/workspace_update_control), which the shell's update routes write it through too.
@@ -499,7 +505,7 @@ def _write_update_recovery_cron_entry(target_dir: Path = Path("/etc/cron.d")) ->
         f"cd {WORKSPACE_ROOT_DIR} && python3 {UPDATE_APPLY_SCRIPT} recover --if-stale"
     )
     entry = (
-        "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
+        f"{_CRON_PATH_LINE}\n"
         f"*/5 * * * * root flock -n {_UPDATE_RECOVER_LOCK_PATH} "
         f"-c '{command}' "
         f">> {SUPERVISOR_LOG_DIR}/{UPDATE_RECOVER_CRON_NAME}.log 2>&1\n"
@@ -521,7 +527,9 @@ def _write_routines_tick_cron_entry(target_dir: Path = Path("/etc/cron.d")) -> N
 
     One entry for the whole workspace: every minute it runs ``routines tick`` through the
     env wrapper, which restores the services agent's environment cron scrubs and runs from
-    the repo root. The routines themselves are definition files, never cron entries.
+    the repo root, unless the tick gate says the tick has nothing to do. Any other answer
+    from the gate, a failure included, runs the tick. The routines themselves are definition
+    files, never cron entries.
 
     The wrapper reads that environment from files inside mngr's host dir, whose path differs
     between hosts and which cron scrubs like everything else. This boot knows it, so the entry
@@ -529,9 +537,12 @@ def _write_routines_tick_cron_entry(target_dir: Path = Path("/etc/cron.d")) -> N
     host that keeps the dir elsewhere every tick would fail.
     """
     host_dir = os.environ.get(_HOST_DIR_ENV_VAR, "")
+    gate = f"python3 {WORKSPACE_ROOT_DIR / ROUTINES_TICK_GATE} {WORKSPACE_ROOT_DIR}"
+    tick = f"{WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick"
     entry = (
         (f"{_HOST_DIR_ENV_VAR}={host_dir}\n" if host_dir else "")
-        + f"* * * * * root {WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick "
+        + f"{_CRON_PATH_LINE}\n"
+        + f"* * * * * root {{ {gate}; [ $? -eq {ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE} ] || {tick}; }} "
         f">> {SUPERVISOR_LOG_DIR}/{ROUTINES_TICK_CRON_NAME}-tick.log 2>&1\n"
     )
     target = target_dir / ROUTINES_TICK_CRON_NAME

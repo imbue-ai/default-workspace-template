@@ -186,10 +186,16 @@ The bootstrap writes one code-owned entry into `/etc/cron.d/routines` at every b
 
 ```
 MNGR_HOST_DIR=/home/user/.mngr
-* * * * *   root   /home/user/workspace/system/libs/routines/with_agent_env.sh uv run --no-sync routines tick >> /var/log/supervisor/routines-tick.log 2>&1
+PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root { python3 /home/user/workspace/system/libs/routines/tick_gate.py /home/user/workspace; [ $? -eq 3 ] || /home/user/workspace/system/libs/routines/with_agent_env.sh uv run --no-sync routines tick; } >> /var/log/supervisor/routines-tick.log 2>&1
 ```
 
 The first line is the boot's own `MNGR_HOST_DIR`, which cron would otherwise scrub: the wrapper reads the agent environment from files inside that directory, and a host need not keep it at the container's `/home/user/.mngr`.
+The second is a full `PATH`, since cron's own `/usr/bin:/bin` misses the image's `python3`, which runs the gate.
+
+`tick_gate.py` runs first, on the system `python3` with the standard library only, because the tick's own Python start costs most of a second of CPU under gVisor.
+It exits 3, and the tick is skipped, only when every routine is off (the switch in its state, else its definition's `enabled`, else on), no defined routine's state names a `current_run`, and the housekeeping stamp names today's UTC date.
+Any other exit, a failure included, runs the tick.
 
 `routines tick`:
 

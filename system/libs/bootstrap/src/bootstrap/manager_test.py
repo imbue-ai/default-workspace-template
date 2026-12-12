@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,8 @@ from bootstrap.manager import (
     RETIRED_STATE_FILES,
     ROUTINES_ENV_WRAPPER,
     ROUTINES_TICK_CRON_NAME,
+    ROUTINES_TICK_GATE,
+    ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE,
     RUNTIME_CRON_DIR,
     STATE_DIR,
     UPDATE_APPLY_MARKER,
@@ -1572,7 +1575,7 @@ def test_routines_tick_cron_entry_is_rewritten_every_boot(
 
     entry = installed.read_text()
     assert "stale entry" not in entry
-    assert entry.startswith("* * * * * root ")
+    assert entry.splitlines()[1].startswith("* * * * * root ")
     assert (
         f"{WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick"
         in entry
@@ -1591,17 +1594,45 @@ def test_routines_tick_cron_entry_runs_through_the_env_wrapper_and_logs_to_the_s
     target.mkdir()
     _write_routines_tick_cron_entry(target_dir=target)
     entry = (target / ROUTINES_TICK_CRON_NAME).read_text()
-    assert entry.count("\n") == 1
+    assert entry.count("\n") == 2
     assert ">> /var/log/supervisor/routines-tick.log 2>&1" in entry
-    # cron's own PATH is bare: the wrapper is named by its absolute path, and the wrapper sets the rest.
-    wrapper_in_entry = entry.split()[6]
-    assert wrapper_in_entry == str(WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER)
-    assert Path(wrapper_in_entry).is_absolute()
-    # The wrapper the line names has to be in the tree and runnable, or the tick fails at every fire.
+    assert entry.startswith("PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:")
+    gate_in_entry = str(WORKSPACE_ROOT_DIR / ROUTINES_TICK_GATE)
+    wrapper_in_entry = str(WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER)
+    assert (
+        f"{{ python3 {gate_in_entry} {WORKSPACE_ROOT_DIR}; "
+        f"[ $? -eq {ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE} ] || {wrapper_in_entry} uv run --no-sync routines tick; }}"
+        in entry
+    )
+    # The gate and the wrapper the line names have to be in the tree, or the tick fails at every fire.
     # This file sits at system/libs/bootstrap/src/bootstrap/, five levels under the checkout.
-    wrapper = Path(__file__).resolve().parents[5] / ROUTINES_ENV_WRAPPER
+    checkout = Path(__file__).resolve().parents[5]
+    assert (checkout / ROUTINES_TICK_GATE).is_file()
+    wrapper = checkout / ROUTINES_ENV_WRAPPER
     assert wrapper.is_file()
     assert os.access(wrapper, os.X_OK)
+
+
+def test_routines_tick_gate_answers_nothing_to_do_with_the_code_the_cron_entry_tests_for(
+    tmp_path: Path,
+) -> None:
+    # A workspace with no routines whose house was kept today is the gate's "nothing to do".
+    stamp = tmp_path / "data" / ".state" / "routines" / "housekeeping.json"
+    stamp.parent.mkdir(parents=True)
+    stamp.write_text(
+        json.dumps({"date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}) + "\n"
+    )
+    gate = Path(__file__).resolve().parents[5] / ROUTINES_TICK_GATE
+
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", str(gate), str(tmp_path)],
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE, (
+        result.stderr
+    )
 
 
 def test_routines_tick_cron_entry_states_the_boot_host_dir_for_the_wrapper(
@@ -1618,10 +1649,15 @@ def test_routines_tick_cron_entry_states_the_boot_host_dir_for_the_wrapper(
 
     lines = (target / ROUTINES_TICK_CRON_NAME).read_text().splitlines()
     assert lines[0] == "MNGR_HOST_DIR=/mngr"
-    assert lines[1].startswith(
-        f"* * * * * root {WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} "
+    assert lines[1].startswith("PATH=")
+    assert lines[2].startswith(
+        f"* * * * * root {{ python3 {WORKSPACE_ROOT_DIR / ROUTINES_TICK_GATE} "
     )
-    assert len(lines) == 2
+    assert (
+        f"{WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick"
+        in lines[2]
+    )
+    assert len(lines) == 3
 
 
 def test_routines_tick_cron_entry_tolerates_an_unwritable_target(
