@@ -105,11 +105,14 @@ While the stack is up the gateway also brokers the Screen's stream for visitors
   `media_port` and the workspace has a routable address; a connector or a share without
   one renders none (an older connector's answer still parses, with `media_port` null and
   no `published_endpoints`).
-- At stack start, and again at half life (the credential lives one hour), the gateway
-  fetches `GET /turn/ice-servers` from the connector with the relay token and keeps the
-  answer in memory only. A refusal (plan, quota, rate limit) or an unreachable connector
-  leaves an empty list and the next attempt five minutes away; a credential already held
-  keeps being served until it expires. The share never fails over it.
+- On a running stack's first tick, and again at half life (the credential lives one hour),
+  the gateway fetches `GET /turn/ice-servers` from the connector with the relay token and
+  keeps the answer in memory only. The stack's start does not wait for it, so the tunnel
+  comes up first and the first tick, at most the ten seconds between two ticks later, asks
+  for the credential; until it arrives `GET /connect-info` answers no ICE servers. A refusal
+  (plan, quota, rate limit) or an unreachable connector leaves an empty list and the next
+  attempt five minutes away; a credential already held keeps being served until it expires.
+  The share never fails over it.
 - `GET /connect-info` on the loopback port (`127.0.0.1:8791`, beside `/_auth/*`) answers
   `{"ice_servers": [...], "candidates": [...]}` to the Screen service: the ICE servers as
   fetched, and as candidates the assignment's `published_endpoints` (the box's own ports,

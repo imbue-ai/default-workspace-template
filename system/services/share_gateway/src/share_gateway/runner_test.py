@@ -169,6 +169,27 @@ def test_a_relay_re_pinned_by_the_connector_is_verified_again_on_the_tick_that_a
     assert status["last_error"] == ""
 
 
+def test_a_running_stacks_first_tick_fetches_the_relay_credential_its_start_did_not_wait_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    relay_cert, relay_key = self_signed_ip_certificate("127.0.0.1")
+    ice_servers = [{"urls": "turns:turn.example.com:443?transport=tcp", "username": "user", "credential": "secret"}]
+    credential = {
+        "ice_servers": ice_servers,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+    }
+
+    with serve_tls(relay_cert, relay_key) as relay_port, serve_json(credential) as connector_url:
+        stack = _stack_tunneling_to(relay_port, relay_cert, connector_url=connector_url)
+        stack.last_caddyfile_text = stack.render_current_caddyfile()
+        assert stack.connect_info()["ice_servers"] == []
+
+        assert _tick_running_stack(stack) is stack
+
+    assert stack.connect_info()["ice_servers"] == ice_servers
+
+
 def _assignment_body_with_no_certificate_for(relay_id: str) -> dict[str, object]:
     return {
         "relay_endpoints": [{"relay_id": relay_id, "endpoint": "127.0.0.1:7000", "tls_cert_pem": None}],
