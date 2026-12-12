@@ -16,13 +16,19 @@ worker is created, and reads what it needs, while the lead draws the icon and wr
 contract.
 
 ``start`` scaffolds the app (``scaffold_flask_lib.py``, with ``--start``), commits what the
-scaffold wrote, and gives the build its contract: the worker is sent the commit to take
-and the contract to build, at once when it exists and otherwise as soon as it does. A
-build that was not launched first is launched by ``start``.
+scaffold wrote, and gives the build its contract, which the worker then takes. A build
+that was not launched first is launched by ``start``.
+
+``take-contract`` is the worker's command, the last step of its getting ready: it waits
+until the app is scaffolded, takes that commit into the worker's checkout, fills the
+app's venv, and prints the contract with the file the routes go in. So the contract
+reaches the worker inside the turn it is already in, with no message and no turn to end
+first.
 
 ``wait`` is what the lead arms again after each report it handles, through
 ``run_in_background.py --waiter``: it launches the current worker when that has not
-happened yet, sends it the contract and every change it is owed, and then blocks on
+happened yet, sends it every change it is owed, sends it the contract as a message when
+it has not taken it within 45 seconds of the app existing, and then blocks on
 its next report as ``create_worker.py await`` does, printing it. A ``done`` that crossed
 with a change to the contract is printed and waited past, so the lead is woken by the
 report it can act on. A launch that fails ends it with the launch's exit code and output.
@@ -70,6 +76,7 @@ Run from the repo root via ``uv run --no-sync``:
     uv run --no-sync $APP_BUILD take-over --app <name>
     uv run --no-sync $APP_BUILD go-real --app <name> [--marker "<text on the real app's page>"]
     uv run --no-sync $APP_BUILD stop --app <name>
+    uv run --no-sync $APP_BUILD take-contract --app <name> --repo-root <the lead's checkout>
     python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Build the real app" \\
         --waiter -- uv run --no-sync $APP_BUILD wait --app <name>
 
@@ -80,6 +87,7 @@ Exit codes:
        changes not committed or a control still marked as not built, a worker that has not
        finished (``go-real``). ``wait`` also exits 2 when its worker is ready and no
        contract came within ten minutes of it.
+    3  ``take-contract`` waited 100 seconds and the app is not scaffolded yet.
     Any other code is that of the command that failed (the scaffold, git, the worker
     launcher, the app's restart), whose own output says why.
 """
@@ -100,6 +108,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Final
 
+from agents_shared import serve_isolated_instance
 from agents_shared.parse_task_frontmatter import parse
 from launch_task_skill import create_worker
 from workspace_bare_scripts import run_in_background
@@ -133,10 +142,17 @@ _NOT_BUILT_MARKER: Final[str] = "data-not-built"
 # looks for one. A contract takes the lead well under a minute.
 _CONTRACT_DEADLINE_SECONDS: Final[float] = 600.0
 _CONTRACT_POLL_SECONDS: Final[float] = 0.5
+# How long one `take-contract` waits for the app, under the two minutes a harness gives a command by default.
+_TAKE_CONTRACT_WAIT_SECONDS: Final[float] = 100.0
+# How long the worker has to take the scaffolded app itself before it is sent to it as a message: longer than
+# a worker spends reading its guides before it runs `take-contract`.
+_CONTRACT_TAKE_GRACE_SECONDS: Final[float] = 45.0
 # How soon after it lands the worker's report is handed over: the user is waiting on `done`.
 _REPORT_CHECK_SECONDS: Final[float] = 1.0
 
 _REFUSED: Final[int] = 2
+# `take-contract` waited its whole time and the app is not scaffolded yet.
+_NOT_YET: Final[int] = 3
 
 
 def _exit_code(entry_point: Callable[[], object]) -> int:
@@ -287,6 +303,26 @@ class Runner:
     def open_window(self, app_name: str, repo_root: Path) -> int:
         return mock_frame.Layout(repo_root).run(["open", app_name, "--beside"])
 
+    def fill_app_venv(self, app_name: str, checkout: Path) -> int:
+        """Link and fill the app's own venv in ``checkout``, saying why when it cannot."""
+        project = checkout / "system" / "apps" / package_of(app_name)
+        try:
+            serve_isolated_instance.VenvLinker().link_project(project)
+        except (OSError, RuntimeError) as exc:
+            sys.stderr.write(
+                f"app build: could not link the venv of {project}: {exc}\n"
+            )
+            return 1
+        synced = subprocess.run(
+            ["uv", "sync", "--locked", "--project", str(project)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if synced.returncode != 0:
+            sys.stderr.write(synced.stdout + synced.stderr)
+        return synced.returncode
+
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
 
@@ -421,12 +457,15 @@ finish_report_path: {reports}/report.md
 Your lead is making a new app, `{app}`, at `system/apps/{package}/`. The user
 will be looking at a sketch of it, whose page your lead draws in its own
 checkout while you work. You build what makes the app real, to a contract your
-lead is writing now. **The scaffolded app and the contract arrive as your next
-message.**
+lead is writing now.
 
-Until then, get ready, and change nothing: read `{worker_guide}` and what it
-has you read before the contract arrives. Then end your turn. The message
-starts your next one.
+Get ready first, and change nothing: read `{worker_guide}` and what it has you
+read before the contract arrives. Then take the app and its contract, as that
+guide says, with this command from your checkout's root, which waits for them:
+
+```bash
+uv run --no-sync {app_build} take-contract --app {app} --repo-root {lead_checkout}
+```
 {staged_section}{reference_section}
 ## Reporting back
 
@@ -465,10 +504,24 @@ given.
 _CONTRACT_MESSAGE: Final[
     str
 ] = """The app `{app}` is scaffolded at commit `{commit}`. Take it into your \
-checkout first (`git merge --ff-only {commit}`), then build to this contract exactly, as your guide says, and \
-report `done`.
+checkout first (`git merge --ff-only {commit}`, then `uv sync --locked` in `system/apps/{package}/`), then build \
+to this contract exactly, as your guide says, and report `done`.
 
 {contract}
+"""
+
+_TAKEN_CONTRACT: Final[
+    str
+] = """The app `{app}` is scaffolded at commit `{commit}`, which is now in your \
+checkout. Build to this contract exactly, as your guide says, and report `done`.
+
+{contract}
+
+## `{runner_path}`, where your routes go
+
+```python
+{runner}
+```
 """
 
 _CHANGE_MESSAGE: Final[
@@ -491,7 +544,7 @@ def _done_after_change(number: int) -> str:
     return f"{_DONE}-after-change-{number}"
 
 
-def _task_text(app_name: str, record: BuildRecord) -> str:
+def _task_text(app_name: str, repo_root: Path, record: BuildRecord) -> str:
     reports = _worker_directory(app_name, record.generation) / "reports"
     staged_section = (
         _STAGED_SECTION.format(staged=record.staged_scripts)
@@ -510,6 +563,8 @@ def _task_text(app_name: str, record: BuildRecord) -> str:
     )
     return _TASK_TEMPLATE.format(
         app=app_name,
+        app_build=_APP_BUILD,
+        lead_checkout=repo_root.resolve(),
         package=package_of(app_name),
         reports=reports,
         task_file=_task_file(app_name, record.generation),
@@ -526,7 +581,7 @@ def _write_task_and_record(app_name: str, repo_root: Path, record: BuildRecord) 
     """Write the current worker's task, and record the build."""
     write_whole(
         repo_root / _task_file(app_name, record.generation),
-        _task_text(app_name, record),
+        _task_text(app_name, repo_root, record),
     )
     write_record(app_name, repo_root, record)
 
@@ -689,25 +744,23 @@ def start(
         lambda current: current._replace(scaffold_commit=scaffold_commit),
     )
 
-    if is_launched:
-        code, _ = _deliver_owed(app_name, repo_root, runner)
-    else:
-        code = runner.arm_wait(app_name)
+    code = 0 if is_launched else runner.arm_wait(app_name)
     if code == 0:
         sys.stdout.write(
-            f"app build: {app_name} is scaffolded and committed, and its worker is "
-            "given the contract as soon as it exists; its reports arrive in your "
+            f"app build: {app_name} is scaffolded and committed, and its worker takes "
+            "it with the contract as soon as it is ready; its reports arrive in your "
             "chat. Draw the sketch now.\n"
         )
     return code
 
 
 def _deliver_owed(
-    app_name: str, repo_root: Path, runner: Runner
+    app_name: str, repo_root: Path, runner: Runner, *, is_contract_overdue: bool
 ) -> tuple[int, BuildRecord | None]:
-    """Send the current worker the scaffolded app with its contract, and every recorded change it has not been
-    sent, as far as each exists; the exit code of a send that failed, and the record as it then stands (None
-    with no build)."""
+    """Send the current worker every recorded change it has not been sent, once it has the contract; the exit
+    code of a send that failed, and the record as it then stands (None with no build). The worker takes the
+    scaffolded app and its contract itself (``take-contract``), and is sent them as a message only when
+    ``is_contract_overdue``."""
     with build_locked(app_name, repo_root):
         record = read_record(app_name, repo_root)
         if record is None or record.worker_agent_id is None or record.is_taken_over:
@@ -715,13 +768,14 @@ def _deliver_owed(
         task_file = _task_file(app_name, record.generation)
         changes = read_changed_requirements(app_name, repo_root)
         if not record.is_contract_delivered:
-            if record.scaffold_commit is None:
+            if record.scaffold_commit is None or not is_contract_overdue:
                 return 0, record
             contract = (repo_root / contract_path(app_name)).read_text()
             code = runner.send_to_worker(
                 task_file,
                 _CONTRACT_MESSAGE.format(
                     app=app_name,
+                    package=package_of(app_name),
                     commit=record.scaffold_commit,
                     contract=contract.strip(),
                 ),
@@ -778,12 +832,12 @@ def amend(app_name: str, change: str, repo_root: Path, *, runner: Runner) -> int
         )
         return 0
     was_finished = _is_worker_finished(app_name, repo_root, record)
-    code, record = _deliver_owed(app_name, repo_root, runner)
+    code, record = _deliver_owed(app_name, repo_root, runner, is_contract_overdue=False)
     if code != 0 or record is None:
         return code
     if record.worker_agent_id is None or not record.is_contract_delivered:
         sys.stdout.write(
-            "app build: recorded; the worker has not been sent the contract yet, and "
+            "app build: recorded; the worker does not have the contract yet, and "
             "gets it with the change in it.\n"
         )
         return 0
@@ -873,8 +927,22 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
             return code
 
     deadline = runner.clock() + _CONTRACT_DEADLINE_SECONDS
+    takeable_since: float | None = None
     while True:
-        code, record = _deliver_owed(app_name, repo_root, runner)
+        scaffolded = read_record(app_name, repo_root)
+        if (
+            takeable_since is None
+            and scaffolded is not None
+            and scaffolded.scaffold_commit is not None
+        ):
+            takeable_since = runner.clock()
+        code, record = _deliver_owed(
+            app_name,
+            repo_root,
+            runner,
+            is_contract_overdue=takeable_since is not None
+            and runner.clock() - takeable_since >= _CONTRACT_TAKE_GRACE_SECONDS,
+        )
         if code != 0:
             return code
         if record is None or record.generation != generation or record.is_taken_over:
@@ -918,6 +986,90 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
             f"does not cover it. Still waiting for `{current.awaited_report}`.\n\n"
         )
         sys.stdout.flush()
+
+
+def take_contract(
+    app_name: str, repo_root: Path, checkout: Path, *, runner: Runner
+) -> int:
+    """The worker's side of the handoff: wait until the lead has scaffolded the app, take that commit into
+    ``checkout``, fill the app's venv there, and print the contract with the file the routes go in.
+    ``repo_root`` is the lead's checkout, which holds the build's record."""
+    deadline = runner.clock() + _TAKE_CONTRACT_WAIT_SECONDS
+    while True:
+        # Read without the hold first: taking it would put the build's directory back after a `stop`.
+        record = read_record(app_name, repo_root)
+        if record is None or record.is_taken_over:
+            return _refuse(
+                f"no build of {app_name!r} is waiting on a worker any more. End your turn."
+            )
+        if record.is_contract_delivered:
+            return _refuse(
+                "the app and its contract have already reached you, from this command "
+                "or as a message: build to them."
+            )
+        if record.scaffold_commit is not None:
+            break
+        if runner.clock() >= deadline:
+            sys.stderr.write(
+                f"app build: {app_name} is not scaffolded yet. Run this command again.\n"
+            )
+            return _NOT_YET
+        runner.sleep(_CONTRACT_POLL_SECONDS)
+    with build_locked(app_name, repo_root):
+        record = read_record(app_name, repo_root)
+        if (
+            record is None
+            or record.scaffold_commit is None
+            or record.is_contract_delivered
+        ):
+            return _refuse(
+                f"the build of {app_name!r} changed as you took its contract. Run this "
+                "command again."
+            )
+        commit = record.scaffold_commit
+        contract = (repo_root / contract_path(app_name)).read_text()
+        changes = read_changed_requirements(app_name, repo_root)
+        # The contract as taken holds every change so far, so none of them is owed.
+        write_record(
+            app_name,
+            repo_root,
+            record._replace(
+                is_contract_delivered=True,
+                changes_delivered=len(changes),
+                awaited_report=_DONE,
+            ),
+        )
+    runner_path = (
+        Path("system/apps")
+        / package_of(app_name)
+        / "src"
+        / package_of(app_name)
+        / "runner.py"
+    )
+    # The contract is the worker's from here, so it is printed whatever the two steps below come to.
+    if _run(runner, ["git", "merge", "--ff-only", "--quiet", commit], checkout) != 0:
+        sys.stderr.write(
+            f"app build: could not take commit {commit} into this checkout (see "
+            f"above). Take it yourself (`git merge {commit}`) before you build.\n"
+        )
+    elif runner.fill_app_venv(app_name, checkout) != 0:
+        sys.stderr.write(
+            "app build: the app's venv was not filled (see above). Fill it yourself: "
+            f"`uv sync --locked` in `{runner_path.parents[2]}/`.\n"
+        )
+    scaffolded_runner = checkout / runner_path
+    sys.stdout.write(
+        _TAKEN_CONTRACT.format(
+            app=app_name,
+            commit=commit,
+            contract=contract.strip(),
+            runner_path=runner_path,
+            runner=scaffolded_runner.read_text().rstrip()
+            if scaffolded_runner.is_file()
+            else "(not in this checkout yet)",
+        )
+    )
+    return 0
 
 
 def relaunch(
@@ -1332,6 +1484,12 @@ def build_parser() -> argparse.ArgumentParser:
         "stop",
         help="Drop the build: destroy the worker and its work.",
     )
+    take_contract_parser = subparsers.add_parser(
+        "take-contract",
+        help="For the worker, from its own checkout: wait until the app is scaffolded, "
+        "take it into that checkout, and print its contract. --repo-root is the lead's "
+        "checkout.",
+    )
     wait_parser = subparsers.add_parser(
         "wait",
         help="Launch the app's worker unless it is launched, then wait for its next report "
@@ -1343,6 +1501,7 @@ def build_parser() -> argparse.ArgumentParser:
         take_over_parser,
         go_real_parser,
         stop_parser,
+        take_contract_parser,
         wait_parser,
     )
     for subparser in app_parsers:
@@ -1365,6 +1524,8 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
         return _REFUSED
     runner = runner or Runner()
     repo_root = Path(args.repo_root).resolve()
+    # The checkout `take-contract` was run from, read before the directory changes.
+    checkout = Path.cwd()
     # The workspace's code this calls resolves its paths from the repo root.
     os.chdir(repo_root)
     if args.command == "launch":
@@ -1395,6 +1556,8 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
         return go_real(args.app, repo_root, marker=args.marker, runner=runner)
     if args.command == "stop":
         return stop(args.app, repo_root, runner=runner)
+    if args.command == "take-contract":
+        return take_contract(args.app, repo_root, checkout, runner=runner)
     return wait(args.app, repo_root, runner=runner)
 
 
