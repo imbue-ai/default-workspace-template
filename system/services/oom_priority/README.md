@@ -216,6 +216,8 @@ reads no key file: it runs on a key only when `GEMINI_API_KEY` is exported and i
 home's link to its account's OAuth token back to the account folder and, when that
 folder holds a `gemini_api_key` and no Google sign-in (which outranks the key), execs
 agy with the key in `GEMINI_API_KEY` and `"modelProvider":"gemini"` in its settings.
+A folder that also holds a `gemini_base_url` names the endpoint its key goes to in
+place of Google's API, and agy gets it in `GOOGLE_GEMINI_BASE_URL`.
 agy uses only the last `--settings` it is given, so the wrapper merges the setting
 into the last one among mngr's arguments, or puts `--settings
 {"modelProvider":"gemini"}` ahead of them when they carry none. It is still one exec
