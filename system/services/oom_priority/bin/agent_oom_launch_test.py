@@ -448,6 +448,17 @@ def _bind_agy_home(agent_home: Path, account_dir: Path, *, is_relative: bool) ->
     token.symlink_to(os.path.relpath(target, token.parent) if is_relative else target)
 
 
+def _agent_home_bound_to_an_account(
+    tmp_path: Path, *, is_relative: bool = False
+) -> tuple[Path, Path]:
+    """An empty account folder and an agent home bound to it; returns both."""
+    account_dir = tmp_path / "accounts" / "g1"
+    account_dir.mkdir(parents=True)
+    agent_home = tmp_path / "agent-home"
+    _bind_agy_home(agent_home, account_dir, is_relative=is_relative)
+    return account_dir, agent_home
+
+
 def _launch_with_home(
     tmp_path: Path,
     binary: str,
@@ -496,10 +507,10 @@ def test_agy_bound_to_an_account_on_a_gemini_api_key_runs_on_that_key(
     """The account holds a key and no sign-in: agy is exec'd with the session
     setting that makes it use the key, ahead of mngr's args, and with the key
     exported in place of any ambient one."""
-    account_dir = tmp_path / "accounts" / "g1"
+    account_dir, agent_home = _agent_home_bound_to_an_account(
+        tmp_path, is_relative=is_relative
+    )
     write_agy_gemini_api_key(account_dir, "AIza-account-key-9157")
-    agent_home = tmp_path / "agent-home"
-    _bind_agy_home(agent_home, account_dir, is_relative=is_relative)
 
     args, gemini_api_key = _launch_with_home(
         tmp_path, "agy", agent_home, ambient_gemini_api_key="ambient"
@@ -509,33 +520,31 @@ def test_agy_bound_to_an_account_on_a_gemini_api_key_runs_on_that_key(
     assert gemini_api_key == "AIza-account-key-9157"
 
 
-def test_agy_bound_to_an_account_with_a_sign_in_and_a_key_runs_on_the_sign_in(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("binary", "key_file_bytes", "has_sign_in"),
+    [
+        pytest.param(
+            "agy", b"AIza-account-key-9158\n", True, id="sign-in-beside-a-key"
+        ),
+        pytest.param("agy", None, False, id="no-key"),
+        pytest.param("agy", b"\xff\xfe-not-utf-8\n", False, id="key-file-not-utf-8"),
+        pytest.param("claude", b"AIza-account-key-9160\n", False, id="another-harness"),
+    ],
+)
+def test_a_launch_bound_to_an_account_not_on_a_usable_key_is_unchanged(
+    tmp_path: Path, binary: str, key_file_bytes: bytes | None, has_sign_in: bool
 ) -> None:
-    account_dir = tmp_path / "accounts" / "g1"
-    write_agy_gemini_api_key(account_dir, "AIza-account-key-9158")
-    write_agy_sign_in(account_dir)
-    agent_home = tmp_path / "agent-home"
-    _bind_agy_home(agent_home, account_dir, is_relative=False)
+    """The launch is mngr's own when the account's Google sign-in outranks its key,
+    when it holds no key, when its key file is not UTF-8 (skipped with a warning,
+    never a failed launch), and for every harness but agy."""
+    account_dir, agent_home = _agent_home_bound_to_an_account(tmp_path)
+    if key_file_bytes is not None:
+        (account_dir / agy_exec.AGY_GEMINI_API_KEY_FILENAME).write_bytes(key_file_bytes)
+    if has_sign_in:
+        write_agy_sign_in(account_dir)
 
     args, gemini_api_key = _launch_with_home(
-        tmp_path, "agy", agent_home, ambient_gemini_api_key=None
-    )
-
-    assert args == ["--resume", "bar"]
-    assert gemini_api_key == _UNSET
-
-
-def test_agy_bound_to_an_account_without_a_key_launches_unchanged(
-    tmp_path: Path,
-) -> None:
-    account_dir = tmp_path / "accounts" / "g1"
-    account_dir.mkdir(parents=True)
-    agent_home = tmp_path / "agent-home"
-    _bind_agy_home(agent_home, account_dir, is_relative=False)
-
-    args, gemini_api_key = _launch_with_home(
-        tmp_path, "agy", agent_home, ambient_gemini_api_key=None
+        tmp_path, binary, agent_home, ambient_gemini_api_key=None
     )
 
     assert args == ["--resume", "bar"]
@@ -559,22 +568,6 @@ def test_agy_whose_home_holds_its_own_sign_in_launches_unchanged(
     assert gemini_api_key == _UNSET
 
 
-def test_another_harness_in_a_home_bound_to_a_gemini_api_key_launches_unchanged(
-    tmp_path: Path,
-) -> None:
-    account_dir = tmp_path / "accounts" / "g1"
-    write_agy_gemini_api_key(account_dir, "AIza-account-key-9160")
-    agent_home = tmp_path / "agent-home"
-    _bind_agy_home(agent_home, account_dir, is_relative=False)
-
-    args, gemini_api_key = _launch_with_home(
-        tmp_path, "claude", agent_home, ambient_gemini_api_key=None
-    )
-
-    assert args == ["--resume", "bar"]
-    assert gemini_api_key == _UNSET
-
-
 def test_the_wrappers_gemini_api_key_constants_match_ai_integrations() -> None:
     """The wrapper runs under a plain python3 and cannot import ai_integration, so
     it keeps its own copies of the names agy's key launch depends on."""
@@ -586,25 +579,6 @@ def test_the_wrappers_gemini_api_key_constants_match_ai_integrations() -> None:
     assert wrapper._AGY_OAUTH_TOKEN_RELATIVE_PARTS == (
         agy_exec.AGY_OAUTH_TOKEN_RELATIVE_PATH.parts
     )
-
-
-def test_agy_bound_to_an_account_with_an_unreadable_key_file_launches_unchanged(
-    tmp_path: Path,
-) -> None:
-    """A key file that is not UTF-8 is skipped with a warning, never a failed launch."""
-    account_dir = tmp_path / "accounts" / "g1"
-    write_agy_gemini_api_key(account_dir, "AIza-account-key-9161").write_bytes(
-        b"\xff\xfe-not-utf-8\n"
-    )
-    agent_home = tmp_path / "agent-home"
-    _bind_agy_home(agent_home, account_dir, is_relative=False)
-
-    args, gemini_api_key = _launch_with_home(
-        tmp_path, "agy", agent_home, ambient_gemini_api_key=None
-    )
-
-    assert args == ["--resume", "bar"]
-    assert gemini_api_key == _UNSET
 
 
 def test_agy_key_setting_goes_ahead_of_args_without_a_settings_argument() -> None:
@@ -669,10 +643,8 @@ def test_agy_key_setting_goes_ahead_of_a_last_settings_value_that_is_not_an_obje
 def test_agy_on_a_gemini_api_key_with_mngrs_own_settings_runs_on_that_key(
     tmp_path: Path,
 ) -> None:
-    account_dir = tmp_path / "accounts" / "g1"
+    account_dir, agent_home = _agent_home_bound_to_an_account(tmp_path)
     write_agy_gemini_api_key(account_dir, "AIza-account-key-9162")
-    agent_home = tmp_path / "agent-home"
-    _bind_agy_home(agent_home, account_dir, is_relative=False)
 
     args, gemini_api_key = _launch_with_home(
         tmp_path,
