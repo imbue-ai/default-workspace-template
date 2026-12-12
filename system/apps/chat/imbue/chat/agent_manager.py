@@ -2188,9 +2188,10 @@ class AgentManager:
         workspace's fast-mode turn limit; the default keeps it in memory only.
         ``is_secondary`` marks a second chat instance beside the live one (a preview): it
         withholds the chat memory scores, the automatic context compaction, the
-        resumption of unfinished switches, and the stop of a retired member found running,
-        all of which belong to the live chat alone, and
-        refuses every switch (a handoff or a rebind), since its chat records are a scratch copy.
+        resumption of unfinished switches, the stop of a retired member found running, and the
+        run of armed usage-limit retries, all of which belong to the live chat alone, and
+        refuses every switch (a handoff or a rebind) and every usage-limit retry, since its chat
+        records are a scratch copy.
         ``imbue_studio_gateway`` is how the Imbue Studio app is reached to mark a chat read when the user
         starts watching it; the default reaches nobody. ``background_tasks`` reads each chat's
         background-task markers; the default reads none, so no chat is ever busy on a task.
