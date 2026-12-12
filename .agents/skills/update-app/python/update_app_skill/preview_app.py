@@ -25,6 +25,8 @@ the root venv):
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py refresh --app <name> [--repo-root PATH]
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilt --app <name> [--repo-root PATH]
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py down --app <name> [--close-windows] [--repo-root PATH]
+    uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py check \\
+        --app <name> --worktree <dir> --call '<METHOD> <path> [<json body>]'... [--repo-root PATH]
 
 ``up`` prints the preview's app name (``<name>-preview``) on stdout; open a window
 of it with ``uv run --no-sync workspace-layout open <name>-preview``. A preview the
@@ -41,7 +43,8 @@ animation and "Rebuilding based on your feedback" in place of the app and its an
 leaves that showing, so the round can be checked on the preview's own port first, and
 ``rebuilt`` ends it, the same window loading the rebuilt preview. ``down`` tears the preview down together
 with the siblings it booted, and verifies the processes died; while a window still
-shows the preview it refuses, unless ``--close-windows`` closes it first.
+shows the preview it refuses, unless ``--close-windows`` closes it first. ``check`` is
+a private ``up``, the calls it is given (``route_check``), and ``down``, in one command.
 
 Exit codes:
     0  Success.
@@ -53,6 +56,9 @@ Exit codes:
        ``--close-windows``, or one could not be closed), or a process survived
        SIGKILL. A re-run reaches the siblings not yet torn down. For
        ``rebuilding``, no preview with a frame is up (a ``--private`` one has none).
+       For ``check``, also a call that is malformed, names a field no earlier call
+       answered, or got no answer; a call the app answered with an error status is
+       printed like any other.
 """
 
 from __future__ import annotations
@@ -492,6 +498,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _add_repo_root_arg(down_parser)
 
+    check_parser = subparsers.add_parser(
+        "check",
+        help="Boot a private instance from a worktree, make each call and print what it "
+        "answered, and take the instance down.",
+    )
+    check_parser.add_argument("--app", required=True, help="The app's registered name.")
+    check_parser.add_argument(
+        "--worktree", required=True, help="The checkout whose code is checked."
+    )
+    check_parser.add_argument(
+        "--call",
+        dest="calls",
+        action="append",
+        required=True,
+        metavar="CALL",
+        help="'<METHOD> <path> [<json body>]' (repeatable, made in order); {2.id} is the "
+        "id field of what the second call answered.",
+    )
+    _add_repo_root_arg(check_parser)
+
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
     try:
@@ -526,6 +552,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 repo_root,
                 instances=Instances(),
                 close_windows=args.close_windows,
+            )
+        if args.command == "check":
+            from update_app_skill import route_check
+
+            return route_check.check(
+                args.app,
+                Path(args.worktree).resolve(),
+                repo_root,
+                args.calls,
+                instances=Instances(),
+                sender=route_check.send,
             )
     except (PreviewError, ManifestLoadError) as exc:
         sys.stderr.write(f"preview: {exc}\n")
