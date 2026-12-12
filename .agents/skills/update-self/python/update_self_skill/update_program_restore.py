@@ -49,9 +49,11 @@ _FALSE_VALUES = frozenset({"false", "no", "off", "0"})
 
 _STATUS_TIMEOUT_SECONDS = 30.0
 
-# How long a program supervisorctl could not start has to come up while supervisord retries it.
+# How long a program supervisorctl could not start has to come up while supervisord retries it:
+# the retry follows a backoff and stays STARTING for the program's startsecs (30 for a user
+# program), so a minute covers that with room for a second spawn.
 _RETRY_POLL_SECONDS = 1.0
-_RETRY_POLLS = 30
+_RETRY_POLLS = 60
 
 # The programs a boot-time rollback found on the apply's marker. Nothing runs while it rolls
 # back, so it leaves them here, and the recovery guard starts them once supervisord is up.
