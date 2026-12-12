@@ -509,7 +509,7 @@ def test_a_worker_parked_on_its_own_background_command_does_not_read_idle(
     )
 
     def _is_idle() -> bool:
-        return create_worker._worker_is_idle(
+        return create_worker.worker_is_idle(
             "demo",
             task_file,
             _WaitingWorkerRunner(),
