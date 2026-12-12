@@ -1,1 +1,0 @@
-- The type table shows title and label at 14.5/17 and body at 14.5/20.

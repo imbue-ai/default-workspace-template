@@ -4,6 +4,54 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-11
+
+### .agents
+
+`running-python.md`'s short version now states that code needing other workspace code imports it rather than starting the workspace's own scripts, modules or commands as a process, and points at "Calling workspace code from Python" for the reasons a process may stay.
+
+A build worker's spend estimate, and the chat's question about it, are worded as the `use-ai-integration` skill's "Cost and usage limits" says: in dollars on an API key, and on a plan in calls and tokens with no dollar figure, as usage of the same limits as the user's own chats (`build-worker.md`, `leading-the-build.md`).
+
+The `use-ai-integration` skill's "Cost and usage limits" now shows one example of each wording for a metered step: on a plan, how many calls and that they use the same limits as the user's own chats, with no dollar figure; on an API key, dollars. The other places that tell an agent how to word spend (`fetch-process-show`'s cost gate, `stopping-for-the-user.md`, and the cost-estimate field of a harden worker's skill outline) point to that rule, and their examples no longer quote dollars.
+
+Published templates include the empty version history their own release expects, so their built-in skills pass validation. When an older template first adds that file, the update keeps the adopting workspace's existing history. The publishing workspace's entries stay private.
+
+### system
+
+- The type roles title, label and body are 14.5px (title and label 14.5/17, body 14.5/20), between the prototype's 14 and the 15 the design system shipped with. Every app picks it up from the shared `workspace_ui` tokens; `docs/system/design-system.md` says the new sizes.
+
+`AGENTS.md` states that code needing other workspace code imports it, that `uv run --no-sync` is for commands an agent runs and not for one program calling another, and to read "Calling workspace code from Python" in `running-python.md` before writing a call that starts one anyway.
+
+- Workspaces, and the sign-in sandbox image, now install latchkey 3.33.1 (previously 3.32.0).
+
+Bump the pinned Antigravity CLI (`agy`) baked into the workspace image from 1.5.8 to 1.5.29, using the 1.5.29 release URLs and sha512 checksums from Google's release manifests so workspaces support `Gemini 4 Neon (Medium)` (`gemini-4-neon`).
+
+Pi logs the child process's exit status and error output when a guard exits before reading its input.
+
+Codex, pi, opencode, Antigravity and Grok chats now read the workspace's shared memory, `/home/user/workspace/data/memories/`, the folder Claude's built-in memory writes: their harness prompts in `.mngr/settings.toml` tell them to read its index, `MEMORY.md`, before their first reply in a chat and before saying they don't know something about the user, and to open the relevant notes. They only read; Claude remains the only writer. Claude's `autoMemoryDirectory` is now the absolute `/home/user/workspace/data/memories`, so its notes land in that folder on every provider, including Lima and Modal workspaces whose chats run with `HOME=/root`, and its own prompt no longer tells it to avoid built-in memory tools. `system/scripts/harness_memory_prompt_test.py` pins that every non-Claude harness carries the same memory paragraph and that its folder is Claude's `autoMemoryDirectory`.
+
+### system/apps/chat
+
+Marked `test_e2e.py::test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour_ends` flaky: in CI the tour card sometimes still shows its providers step when the test expects the connect step, and the same test passes in a workspace every time.
+
+### system/apps/files
+
+- The list view's Size column no longer uses tabular figures: Diatype's tabular set widens the period, space and hyphen to a digit's width, which spread out "2.7 KB" and turned the folder dash into "- -". The markdown view's size notes say 14.5/20 and 14.5/17.
+
+Marked `test_files_markdown.py::test_a_link_within_a_markdown_file_moves_within_it` flaky: in CI its in-page link sometimes does not scroll the heading into view within the wait, and the same run passes on a retry.
+
+### system/apps/style_guide
+
+- The type table shows title and label at 14.5/17 and body at 14.5/20.
+
+### system/libs/ai_integration
+
+Test-only: the library's import checks read the installed distributions' metadata once instead of once for each source file. `test_the_librarys_code_imports_only_its_direct_dependencies` ran past its ten seconds in a busy workspace, which failed the template's suites in the minds 0.11.5 staging rehearsal.
+
+### system/services/oom_priority
+
+The Linux process-environment test waits for its child to signal readiness before reading its environment, fixing an intermittent CI failure.
+
 ## 2026-12-10
 
 ### .agents
