@@ -1,1 +1,0 @@
-`running-python.md`'s short version now states that code needing other workspace code imports it rather than starting the workspace's own scripts, modules or commands as a process, and points at "Calling workspace code from Python" for the reasons a process may stay.
