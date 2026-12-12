@@ -44,6 +44,12 @@ USER_TIMEZONE_FILE_PATH: Final[str] = "data/.state/user_timezone"
 # The backup credentials, whose presence is whether the workspace has backups to fall back on.
 BACKUP_CREDENTIALS_FILE_PATH: Final[str] = "data/.secrets/restic.env"
 
+# The template's agent-pid registry: one ``<pid>.json`` per agent main process, naming its agent.
+AGENT_PIDS_DIR: Final[str] = "data/.state/oom_priority/agent_pids"
+# What the dispatcher's last finished minute says its next one needs, which cron's line reads (``tick_gate``)
+# before it starts a minute. Outside the directories the gate watches, so writing it changes none of them.
+TICK_GATE_STAMP_PATH: Final[str] = "data/.state/update-self-dispatch-gate"
+
 # The cron drop-in that runs the dispatcher's tick, in the directory the cron daemon reads.
 DISPATCHER_CRON_NAME: Final[str] = "update-self-dispatch"
 LIVE_CRON_DIRECTORY: Final[str] = "/etc/cron.d"
