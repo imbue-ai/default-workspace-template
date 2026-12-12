@@ -878,6 +878,16 @@ def test_a_rejected_gemini_key_leaves_the_endpoint_of_the_key_it_would_have_repl
             "not an http or https address",
             id="endpoint-without-a-scheme",
         ),
+        pytest.param(
+            f"GEMINI_API_KEY={_GEMINI_KEY}\nGOOGLE_GEMINI_BASE_URL=http://127.0.0.1:port",
+            "not an http or https address",
+            id="endpoint-with-a-bad-port",
+        ),
+        pytest.param(
+            f"GEMINI_API_KEY={_GEMINI_KEY}\nGOOGLE_GEMINI_BASE_URL=http:///gemini",
+            "not an http or https address",
+            id="endpoint-without-a-host",
+        ),
     ],
 )
 def test_malformed_gemini_credential_lines_are_refused_before_anything_is_written(

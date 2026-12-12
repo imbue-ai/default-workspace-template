@@ -41,6 +41,7 @@ from typing import Any
 from typing import Final
 from typing import assert_never
 
+import httpx
 import pexpect
 from ai_integration.agy_exec import GEMINI_API_KEY_ENV_VAR
 from ai_integration.agy_exec import GEMINI_BASE_URL_ENV_VAR
@@ -1223,9 +1224,19 @@ def gemini_credential_from_paste(pasted: str) -> tuple[str, str | None]:
         base_url = lines.get(GEMINI_BASE_URL_ENV_VAR, "").rstrip("/") or None
     if not _GEMINI_API_KEY_PATTERN.fullmatch(api_key):
         raise FlowError("That is not a Gemini API key: a key is one run of letters, digits and symbols.")
-    if base_url is not None and not _GEMINI_BASE_URL_PATTERN.fullmatch(base_url):
+    if base_url is not None and not _is_http_address(base_url):
         raise FlowError(f"{GEMINI_BASE_URL_ENV_VAR} is not an http or https address.")
     return api_key, base_url
+
+
+def _is_http_address(address: str) -> bool:
+    """Whether ``address`` is an http or https URL with a host that httpx, and so the key check, can request."""
+    if not _GEMINI_BASE_URL_PATTERN.fullmatch(address):
+        return False
+    try:
+        return bool(httpx.URL(address).host)
+    except httpx.InvalidURL:
+        return False
 
 
 def _write_paste(sink: PasteSink, account_path: Path, api_key: str, key_provider: str | None, lane: Lane) -> str:
