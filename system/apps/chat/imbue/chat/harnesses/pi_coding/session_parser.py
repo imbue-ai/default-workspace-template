@@ -181,8 +181,9 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
         "is_auth_error": is_auth_error,
         # pi passes the provider's own body through, so the shared classifier reads it the same
         # way it reads claude's -- the status and the structured type are the parts that do not
-        # change when a provider rewords its prose. `classify_api_error` yields to the auth
-        # vocabulary, so these three are all off whenever `is_auth_error` is on.
+        # change when a provider rewords its prose. The exception is a spent ChatGPT plan, whose
+        # message pi writes itself and `_CHATGPT_USAGE_LIMIT_RE` reads. Both readings yield to
+        # the auth vocabulary, so these three are all off whenever `is_auth_error` is on.
         "is_api_error": api_error_kind is not None,
         "api_error_kind": api_error_kind,
         "is_provider_fault": is_provider_fault(api_error_kind),
