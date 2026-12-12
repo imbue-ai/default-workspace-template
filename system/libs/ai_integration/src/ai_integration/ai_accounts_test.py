@@ -21,6 +21,7 @@ from ai_integration.errors import (
 )
 from ai_integration.testing import (
     UNREADABLE_INDEX_CONTENTS,
+    write_agy_gemini_api_key,
     write_agy_sign_in,
     write_ai_accounts,
     write_pi_key,
@@ -502,6 +503,27 @@ def test_list_ai_providers_lists_every_provider_in_index_order_agreeing_with_pro
     ] == [row.account_id for row in listing]
 
 
+def test_a_google_account_on_a_gemini_api_key_is_listed_as_billed_per_token(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts", [_GOOGLE_ROW, ("g2", "google", "Google")]
+    )
+    write_agy_gemini_api_key(root / "g1", "AIza-account-key-8114")
+    write_agy_sign_in(root / "g2")
+
+    accounts = list_ai_accounts(root, anthropic_snapshot_path=anthropic_snapshot_path)
+    providers = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert [(row.account_id, row.billing) for row in accounts] == [
+        ("g1", AIBilling.API_KEY),
+        ("g2", AIBilling.SUBSCRIPTION),
+    ]
+    assert _listing_tuples(providers) == [
+        (AIProvider.GOOGLE, "Google", "g1", AIBilling.API_KEY, True)
+    ]
+
+
 def test_list_ai_providers_names_the_pinned_second_account_of_a_provider_where_its_first_account_sits(
     tmp_path: Path, anthropic_snapshot_path: str
 ) -> None:
@@ -854,6 +876,40 @@ def test_google_sign_in_is_a_subscription_credential(tmp_path: Path) -> None:
     assert credential.billing is AIBilling.SUBSCRIPTION
     assert credential.api_key is None
     assert credential.pi_provider_id is None
+
+
+def test_google_account_holding_a_gemini_api_key_is_an_api_key_credential(
+    tmp_path: Path,
+) -> None:
+    account = _account(tmp_path, AIProvider.GOOGLE)
+    write_agy_gemini_api_key(account.account_dir, "AIza-account-key-7302")
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.GOOGLE_API_KEY
+    assert credential.billing is AIBilling.API_KEY
+    assert credential.api_key is not None
+    assert credential.api_key.get_secret_value() == "AIza-account-key-7302"
+    assert credential.api_base is None
+    assert credential.pi_provider_id is None
+
+
+def test_google_sign_in_outranks_a_gemini_api_key_in_the_same_account(
+    tmp_path: Path,
+) -> None:
+    account = _account(tmp_path, AIProvider.GOOGLE)
+    write_agy_gemini_api_key(account.account_dir, "AIza-account-key-7303")
+    write_agy_sign_in(account.account_dir)
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.GOOGLE_SIGN_IN
+    assert credential.billing is AIBilling.SUBSCRIPTION
+    assert credential.api_key is None
 
 
 def test_google_account_without_its_token_is_signed_out(tmp_path: Path) -> None:

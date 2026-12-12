@@ -88,6 +88,17 @@ def test_model_name_is_prefixed_with_the_provider_once() -> None:
     assert litellm_model_name(AIProvider.OPENAI, "openai/gpt-x") == "openai/gpt-x"
 
 
+def test_model_name_on_google_is_prefixed_with_litellms_gemini_api_provider() -> None:
+    assert (
+        litellm_model_name(AIProvider.GOOGLE, "gemini-3.8-flash")
+        == "gemini/gemini-3.8-flash"
+    )
+    assert (
+        litellm_model_name(AIProvider.GOOGLE, "gemini/gemini-4-neon")
+        == "gemini/gemini-4-neon"
+    )
+
+
 def test_call_passes_the_model_key_base_and_messages() -> None:
     calls: list[dict[str, object]] = []
 
