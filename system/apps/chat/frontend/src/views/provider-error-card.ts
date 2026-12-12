@@ -212,8 +212,10 @@ function renderRetryButton(event: AssistantMessageEvent, chatId: string): m.Vnod
 
 /** The ways forward: a sign-in failure offers signing in again (an expired login is fixable) and the switch (a spent
  *  balance mostly is not); a spent plan offers the switch and a retry once it resets, since signing in would not
- *  lift it, and only until the agent replies again, which says the account answers. Both wait for the chat list,
- *  which can land after the transcript: the move needs the chat, and the retry is reported on it. */
+ *  lift it; any other failure offers the switch beside waiting it out, its account named current rather than
+ *  failing. Every switch but the sign-in's lasts only until the agent replies again, which says the provider answers.
+ *  All wait for the chat list, which can land after the transcript: the move needs the chat, and the retry is
+ *  reported on it. */
 function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] {
   const chat = getChatById(chatId);
   const accountId = chat?.active_agent.account_id ?? "";
@@ -224,15 +226,12 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
       ...(chat === undefined ? [] : [renderSwitchButton(chatId, accountId, "failing", false)]),
     ];
   }
-  if (
-    event.api_error_kind === USAGE_LIMIT_KIND &&
-    chat !== undefined &&
-    !hasRepliedSince(getEventsForChat(chatId), event)
-  ) {
+  if (chat === undefined || hasRepliedSince(getEventsForChat(chatId), event)) return [];
+  if (event.api_error_kind === USAGE_LIMIT_KIND) {
     const retry = renderRetryButton(event, chatId);
     return [renderSwitchButton(chatId, accountId, "limited", true), ...(retry === null ? [] : [retry])];
   }
-  return [];
+  return [renderSwitchButton(chatId, accountId, "current", false)];
 }
 
 function renderBadge(account: ProviderAccount | null): m.Vnode {

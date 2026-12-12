@@ -723,7 +723,7 @@ function findByClass(node: unknown, name: string): { attrs?: Record<string, unkn
   });
 }
 
-describe("the auth-error card's switch button", () => {
+describe("the failed-turn card's switch button", () => {
   const OPENAI_ID = "acct-openai";
   const ANTHROPIC_ID = "acct-anthropic";
   const PROMPT = {
@@ -738,9 +738,11 @@ describe("the auth-error card's switch button", () => {
     return { ...apiErrorEvent("API Error: 401 invalid api key", null, false, true), is_auth_error: true };
   }
 
-  function findButton(node: unknown, label: string): { attrs: { onclick: () => void } } | null {
+  type FoundButton = { attrs: { onclick: () => void; variant?: string } };
+
+  function findButton(node: unknown, label: string): FoundButton | null {
     const found = findVnode(node, (v) => (v.tag === "button" || v.tag === Button) && allText(v).trim() === label);
-    return found === null ? null : (found as { attrs: { onclick: () => void } });
+    return found === null ? null : (found as FoundButton);
   }
 
   beforeEach(() => {
@@ -839,13 +841,45 @@ describe("the auth-error card's switch button", () => {
     expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
   });
 
-  it("offers no switch under a rate limit, which passes on its own", () => {
-    const children = renderAssistantMessageChildren(
-      apiErrorEvent("API Error: Request rejected (429)", "rate_limit", false),
-      new Map(),
-      "chat-1",
-    );
+  it.each([
+    ["an overloaded provider", apiErrorEvent("API Error: 529 Overloaded", "overloaded", true)],
+    ["a provider's server error", apiErrorEvent("API Error: 500 Internal server error", "api_error", true)],
+    ["a rate limit", apiErrorEvent("API Error: Request rejected (429)", "rate_limit", false)],
+    ["an unnamed failure", apiErrorEvent("API Error: Your computer went to sleep mid-response.", null, false, true)],
+  ])("offers %s the switch beside waiting, naming the chat's own account current", (_name, failure) => {
+    transcript.events = [PROMPT, failure];
+    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
 
+    expect(findButton(children, "Sign in again")).toBeNull();
+    const switchButton = findButton(children, "Switch to another provider")!;
+    expect(switchButton.attrs.variant).toBe("secondary");
+    switchButton.attrs.onclick();
+
+    expect(isPickingAccount()).toBe(true);
+    expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "current" });
+    pickAccount(ANTHROPIC_ID);
+
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+  });
+
+  it("stops offering the switch on an overloaded provider once the agent has replied since", () => {
+    const failure = apiErrorEvent("API Error: 529 Overloaded", "overloaded", true);
+    const laterFailure = { ...failure, event_id: "err-2", timestamp: "2026-08-06T00:30:00.000Z" };
+    const answer = {
+      ...apiErrorEvent("Done.", null, false),
+      event_id: "answer",
+      timestamp: "2026-08-06T01:00:00.000Z",
+    };
+
+    // Another failure is not an answer: the provider is still not replying.
+    transcript.events = [PROMPT, failure, laterFailure];
+    expect(
+      findButton(renderAssistantMessageChildren(failure, new Map(), "chat-1"), "Switch to another provider"),
+    ).not.toBeNull();
+
+    transcript.events = [PROMPT, failure, laterFailure, answer];
+    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+    expect(collectClasses(children)).toContain("provider-error");
     expect(findButton(children, "Switch to another provider")).toBeNull();
   });
 

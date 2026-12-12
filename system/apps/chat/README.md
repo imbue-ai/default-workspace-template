@@ -1905,9 +1905,12 @@ A failed turn (`is_api_error` or `is_auth_error`) renders as a card
 plain-language title and line chosen by the failure's kind, its ways forward as
 buttons, and the harness's own failure text folded under "Show the provider's
 message". A sign-in error offers "Sign in again" and "Switch to another
-provider"; a usage limit offers the switch, and a retry once it resets; a
-provider fault (overloaded, a server error) says it is not an Imbue Studio
-problem; a rate limit says to try again in a moment.
+provider"; a usage limit offers the switch, and a retry once it resets; any
+other failure offers the switch beside its advice to try again in a moment (a
+provider fault, overloaded or a server error, also says it is not an Imbue
+Studio problem), and its chooser names the chat's own account "Current". Every
+switch but a sign-in error's goes once the agent has replied since the failure,
+which says the provider answers again.
 
 A turn that failed because the account's plan ran out (a 5-hour, weekly or
 monthly limit) is not a sign-in error: signing in again would not lift it. It
@@ -1917,9 +1920,7 @@ the harness states when the limit lifts (`limit_resets_at`, from Claude Code's
 `apiErrorParams.rate_limit_info.resetsAt`), the card says so in the user's time,
 and once that time has passed the card gives way to a neutral "Usage limit
 reset." line that offers the refused message again, the way a sign-in error
-does once its account has signed in again ("Signed in again.", above). On any
-harness, the card drops its switch once the agent has replied since the
-failure.
+does once its account has signed in again ("Signed in again.", above).
 
 While such a limit is still to reset and the failure still has a message to
 send again, the card also offers "Retry when the limit resets"
