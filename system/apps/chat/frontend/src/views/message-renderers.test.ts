@@ -862,8 +862,10 @@ describe("the failed-turn card's switch button", () => {
     expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
   });
 
-  it("stops offering the switch on an overloaded provider once the agent has replied since", () => {
-    const failure = apiErrorEvent("API Error: 529 Overloaded", "overloaded", true);
+  it.each([
+    ["a usage limit that gave no reset time", apiErrorEvent("You've hit your 5-hour limit", "usage_limit", false)],
+    ["an overloaded provider", apiErrorEvent("API Error: 529 Overloaded", "overloaded", true)],
+  ])("stops offering the switch on %s once the agent has replied since", (_name, failure) => {
     const laterFailure = { ...failure, event_id: "err-2", timestamp: "2026-08-06T00:30:00.000Z" };
     const answer = {
       ...apiErrorEvent("Done.", null, false),
@@ -989,25 +991,6 @@ describe("the failed-turn card's switch button", () => {
         "Summarize the deploy thread",
         expect.any(String),
       );
-    });
-
-    it("stops offering the switch once the agent has replied since, though no reset time was given", () => {
-      const failure = usageLimit(null);
-      const answer = {
-        ...apiErrorEvent("Done.", null, false),
-        event_id: "answer",
-        timestamp: "2026-08-06T01:00:00.000Z",
-      };
-      transcript.events = [PROMPT, failure];
-      expect(
-        findButton(renderAssistantMessageChildren(failure, new Map(), "chat-1"), "Switch to another provider"),
-      ).not.toBeNull();
-
-      transcript.events = [PROMPT, failure, answer];
-      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
-
-      expect(collectClasses(children)).toContain("provider-error");
-      expect(findButton(children, "Switch to another provider")).toBeNull();
     });
   });
 
