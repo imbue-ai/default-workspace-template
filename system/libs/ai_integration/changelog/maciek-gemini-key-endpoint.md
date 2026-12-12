@@ -1,0 +1,1 @@
+A Gemini API key account can name the endpoint its key goes to in place of Google's API (`gemini_base_url` in the account folder, the host root a proxy serves the Gemini API from). `complete()` on such an account sends its litellm call there, and `run_task()` exports it to `agy` as `GOOGLE_GEMINI_BASE_URL`.
