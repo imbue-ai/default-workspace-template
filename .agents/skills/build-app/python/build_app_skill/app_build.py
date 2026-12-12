@@ -1223,11 +1223,14 @@ def go_real(
 def stop(app_name: str, repo_root: Path, *, runner: Runner) -> int:
     """Drop the app's build: its worker, its branches, its changed requirements, and what the build kept of
     its own (the task, the contract, the worker's reports)."""
-    record = read_record(app_name, repo_root)
+    if read_record(app_name, repo_root) is None:
+        return _refuse(f"no build of {app_name!r} is under way.")
+    # Read again in the hold that drops it, so a worker the wait records meanwhile is not missed.
+    with build_locked(app_name, repo_root):
+        record = read_record(app_name, repo_root)
+        (repo_root / record_path(app_name)).unlink(missing_ok=True)
     if record is None:
         return _refuse(f"no build of {app_name!r} is under way.")
-    with build_locked(app_name, repo_root):
-        (repo_root / record_path(app_name)).unlink(missing_ok=True)
     code = _remove_worker_and_branches(
         app_name,
         repo_root,
