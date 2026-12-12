@@ -1,1 +1,0 @@
-- The type roles title, label and body are 14.5px (title and label 14.5/17, body 14.5/20), between the prototype's 14 and the 15 the design system shipped with. Every app picks it up from the shared `workspace_ui` tokens; `docs/system/design-system.md` says the new sizes.

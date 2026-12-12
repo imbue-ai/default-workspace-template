@@ -1,1 +1,0 @@
-Bump the pinned Antigravity CLI (`agy`) baked into the workspace image from 1.5.8 to 1.5.29, using the 1.5.29 release URLs and sha512 checksums from Google's release manifests so workspaces support `Gemini 4 Neon (Medium)` (`gemini-4-neon`).
