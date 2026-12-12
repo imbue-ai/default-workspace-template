@@ -1,0 +1,1 @@
+The share gateway never replaces a TLS key that is in place: it writes a new key beside its place and links it in, and always makes its certificate request from the key on disk. A web create's connector makes the key at the same path while the workspace boots, and two keys for one share would leave its certificates bound to a key the workspace does not hold.

@@ -7,6 +7,9 @@ and cert persist under ``data/.secrets/share_tls/`` so a re-share skips
 reissuance while the cert is still fresh.
 """
 
+import contextlib
+import os
+import tempfile
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -68,22 +71,42 @@ def classify_connector_refusal(status_code: int, retry_after_header: str | None)
 
 
 def load_or_create_workspace_key(key_path: Path) -> rsa.RSAPrivateKey:
-    """The workspace's TLS private key, generated once and persisted with 0600."""
-    if key_path.exists():
-        loaded = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
-        assert isinstance(loaded, rsa.RSAPrivateKey)
-        return loaded
+    """The workspace's TLS private key, generated once and persisted with 0600.
+
+    The key answered is always the one in place at ``key_path``: the
+    connector binds the share to the key its first certificate is for, so a
+    CSR must never be made from a key that is not the one on disk.
+    """
+    if not key_path.exists():
+        create_workspace_key_unless_present(key_path)
+    loaded = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    assert isinstance(loaded, rsa.RSAPrivateKey)
+    return loaded
+
+
+def create_workspace_key_unless_present(key_path: Path) -> None:
+    """Make a key and put it in place at ``key_path``, unless a key has come to be there.
+
+    The connector of a web create makes a key at this path while the
+    workspace boots, so two makers can be at it at once. The key is written
+    beside its place and linked into it, which puts it there whole and never
+    over a key that is there.
+    """
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=_WORKSPACE_KEY_BITS)
     key_path.parent.mkdir(parents=True, exist_ok=True)
-    key_path.write_bytes(
-        private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
+    # Made readable by its owner alone, and removed once it is linked in or found not to be needed.
+    with tempfile.NamedTemporaryFile(dir=key_path.parent, prefix=f".{key_path.name}.") as new_key_file:
+        new_key_file.write(
+            private_key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.PKCS8,
+                encryption_algorithm=serialization.NoEncryption(),
+            )
         )
-    )
-    key_path.chmod(0o600)
-    return private_key
+        new_key_file.flush()
+        # A link is refused where a file is: the key that got there first stays.
+        with contextlib.suppress(FileExistsError):
+            os.link(new_key_file.name, key_path)
 
 
 def build_share_csr(private_key: rsa.RSAPrivateKey, workspace_domain: str) -> str:

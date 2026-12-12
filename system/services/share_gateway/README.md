@@ -77,7 +77,10 @@ three things running:
 
 The TLS private key is generated in the workspace and never leaves it: the
 runner sends a CSR to the connector, which completes ACME DNS-01 and returns
-the chain. Key and cert persist across unshare for a fast re-share; a daily
+the chain. A web create's connector has the container make the key at the
+same path while the workspace boots, so the runner writes a new key beside
+its place and links it in, never over a key that is there, and makes its CSR
+from the key on disk: the share's certificates are bound to one key. Key and cert persist across unshare for a fast re-share; a daily
 check renews the cert when it is within 30 days of expiry. The cookie signing
 secret does not persist: unsharing deletes `data/.secrets/share_gateway_signing_key`,
 so every session -- the owner's included -- stops verifying the moment the
