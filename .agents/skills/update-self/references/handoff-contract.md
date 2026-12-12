@@ -94,10 +94,10 @@ worker in `worker/older-workspaces.md`.
 - **The prose asks of `create_worker.py` only what every supported launcher
   provides** (`python/update_self_skill/launcher_contract_test.py` pins that set to the oldest
   release the app updates from, over SKILL.md and every reference). Clearing
-  the previous pass's worker uses plain `mngr list` / `mngr destroy`, and
-  clearing its branch plain `git`, for this reason. A reply to a gate uses
-  `reply`, which a launcher has from minds-v0.6.1 on, and `older-workspaces.md`
-  has the send for one without it.
+  the previous pass's worker uses `destroy --name`, which every supported
+  launcher has, and clearing its branch plain `git`, for this reason. A reply
+  to a gate uses `reply`, which a launcher has from minds-v0.6.1 on, and
+  `older-workspaces.md` has the send for one without it.
 - **The worker delivers its report by hand**: the worker guide's Step 6
   writes the report file and copies it into place, which is all the
   launcher's `report` subcommand does, since a launcher from before
@@ -168,7 +168,7 @@ release needs, and when each can go:
   Remove `--ceiling` as a spelling of `--app-version` (`update_self.py`), and
   the dispatcher's message drops its `--ceiling` instruction.
 - CLEANUP: at a floor of minds-v0.10.0 `launching-the-worker.md` may use the
-  launcher's own subcommands (`stop`, `destroy`) and the task file may drop
+  launcher's own `stop` subcommand and the task file may drop
   the two frontmatter lines the launcher stamps. Update
   `launcher_contract_test.py` and
   `test_skill_md_task_template_carries_the_lead_agent_and_report_fields` with

@@ -24,6 +24,7 @@ which that item could go by itself or the condition that ends it.
 - The first apply that lands the recovery machinery
 - A workspace with no update settings
 - A workspace without `workspace_memory.py`
+- A worker copy the destroy left behind
 
 ## The history rewrite and shallow clones
 
@@ -218,3 +219,36 @@ CLEANUP: remove this section, with its run of
 `system/services/oom_priority/bin/memory_candidates.py` and its pointer in
 `freeing-memory-for-an-update.md`, once the floor reaches the first release
 that ships `workspace_memory.py`.
+
+## A worker copy the destroy left behind
+
+mngr's destroy can leave a worker's copy of the workspace (its git worktree)
+in place, as it did on a Docker workspace whose container restarted after the
+worker was made. A launcher from minds-v0.11.5 or earlier does not notice,
+nor does a later one when a launcher from before minds-v0.6.2 made the worker
+(its `destroy` knows a launched worker by the `runtime_dir` label those never
+stamped), so the copy still has `mngr/update-self` checked out. Find it and
+see whether it holds unsaved work:
+
+```bash
+LEFTOVER=$(git worktree list --porcelain | awk '/^worktree /{path=substr($0,10)} $0=="branch refs/heads/mngr/update-self"{print path}')
+git -C "$LEFTOVER" status --porcelain
+```
+
+When the status prints anything, save it on the branch first, so Step 4's
+check finds it and keeps it under an archive name:
+
+```bash
+git -C "$LEFTOVER" add -A && git -C "$LEFTOVER" commit -m "Keep the work an earlier update left unsaved"
+```
+
+Then remove the copy:
+
+```bash
+git worktree remove "$LEFTOVER"
+```
+
+CLEANUP: remove this section and its pointer in `launching-the-worker.md`
+once the floor is past minds-v0.11.5, whose launcher's `destroy` removes a
+copy mngr's destroy left, and no workspace's last update-self worker can
+still be one a launcher from before minds-v0.6.2 made.
