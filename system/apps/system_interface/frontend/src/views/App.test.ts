@@ -1802,11 +1802,11 @@ describe("the agent's character flown from a page into the floating avatar", () 
       m.redraw.sync();
       expect(entry.classList).not.toContain("invisible");
     });
+  });
 
-    it("shows the avatar from the shell's load once the first run is over", () => {
-      // The App the suite mounts reads a page that says nothing of the first run.
-      expect(floatTheCharacter().classList).not.toContain("invisible");
-    });
+  it("shows the avatar from the shell's load once the first run is over", () => {
+    // The App the suite mounts reads a page that says nothing of the first run.
+    expect(floatTheCharacter().classList).not.toContain("invisible");
   });
 
   it("refuses a flight it hears too long after the page asked, as the page may have given up on the answer", () => {
