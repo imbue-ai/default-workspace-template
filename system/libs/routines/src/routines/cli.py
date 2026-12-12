@@ -47,6 +47,7 @@ from routines.primitives import RunId
 from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import Weekday
+from routines.run_results import report_failure
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
@@ -59,6 +60,8 @@ JSON_FORMAT: Final[str] = "json"
 HUMAN_FORMAT: Final[str] = "human"
 # How long a wake outside any defined routine waits for the agent's turn.
 DEFAULT_WAKE_TIMEOUT: Final[str] = "1h"
+# The chat a chat app's agent belongs to, which every agent it creates carries in its environment.
+CHAT_ID_ENV: Final[str] = "MINDS_CHAT_ID"
 # A wake inside a run stops this much before the run's own deadline, so it can interrupt the chat and write
 # its result before the runner stops the run's process group.
 WAKE_MARGIN_BEFORE_RUN_DEADLINE: Final[timedelta] = timedelta(seconds=30)
@@ -580,6 +583,21 @@ def wake_routine_chat(
         result = wake_run_result(outcome, wanted_id, environ.get(ROUTINE_ID_ENV, ""))
         (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
     return outcome
+
+
+@routines.command("report-failure")
+@click.argument("summary")
+def report_failure_command(summary: str) -> None:
+    """Record that this run's work failed although its command exits 0 or its agent answers, with one line saying
+    why: run from a routine's command, or by the agent of a routine's chat before its last message."""
+    service = _service()
+    try:
+        said = report_failure(
+            service.paths, service.states, summary, os.environ.get(RUN_DIR_ENV, ""), os.environ.get(CHAT_ID_ENV, "")
+        )
+    except RoutinesError as e:
+        _fail(str(e))
+    click.echo(said)
 
 
 @routines.command("tick")

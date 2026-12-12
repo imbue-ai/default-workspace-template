@@ -245,8 +245,9 @@ class RunResult(FrozenModel):
     chat_id: str | None = Field(default=None, description="The chat a wake inside the run used")
     outcome: RunOutcome | None = Field(
         default=None,
-        description="How the work ended when the command knows better than its exit code (a wake's TIMED_OUT); "
-        "read only for a non-zero exit, and never as a success",
+        description="How the work ended when the command knows better than its exit code: FAILED for work that "
+        "failed although the command exited 0 (``routines report-failure``), or the kind of a failed exit (a "
+        "wake's TIMED_OUT); never read as a success",
     )
     warnings: tuple[RunWarning, ...] = Field(default=(), description="What a wake inside the run had to say")
 

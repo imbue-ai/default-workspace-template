@@ -60,6 +60,9 @@ from routines.primitives import RunKind
 from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import RunWarning
+from routines.run_results import clear_failure_report
+from routines.run_results import read_result
+from routines.run_results import take_failure_report
 from routines.schedule import effective_routine
 from routines.schedule import is_switched_on
 from routines.schedule import next_due
@@ -362,7 +365,8 @@ class Runner(MutableModel):
         timeout: timedelta,
     ) -> WakeOutcome:
         """Start a new recurrence of the routine's chat with the skill, every attempt carrying the request id, and
-        wait for the turn, keeping the chat on the routine's state.
+        wait for the turn, keeping the chat on the routine's state. An agent that answers after reporting its work
+        failed (``routines report-failure``) ends the wake FAILED, with its report as the summary.
 
         Given the run this happens inside (``run_id`` of ``run_routine_id``: a skill run's own, or the run of a
         command that calls ``routines wake``, possibly for another routine's chat), an agent that stops to wait
@@ -391,7 +395,9 @@ class Runner(MutableModel):
                 lambda current: current.model_copy_update(to_update(current.field_ref().chat_id, chat_id)),
             )
 
-        return wake_skill(
+        # A report left by an earlier turn says nothing about this one.
+        clear_failure_report(self.paths, routine_id)
+        outcome = wake_skill(
             routine_id=routine_id,
             title=title,
             skill=skill,
@@ -402,6 +408,15 @@ class Runner(MutableModel):
             clock=self.clock,
             on_blocked=on_blocked,
             on_chat_known=on_chat_known,
+        )
+        if outcome.outcome is not RunOutcome.SUCCEEDED:
+            return outcome
+        report = take_failure_report(self.paths, routine_id)
+        if report is None:
+            return outcome
+        return outcome.model_copy_update(
+            to_update(outcome.field_ref().outcome, RunOutcome.FAILED),
+            to_update(outcome.field_ref().summary, report.summary or outcome.summary),
         )
 
     def _append_to_log(self, routine_id: RoutineId, run_id: RunId, text: str) -> None:
@@ -688,23 +703,13 @@ def _mark_current_run_blocked(state: RoutineState) -> RoutineState:
 
 
 def _command_outcome(exit_code: int, result: RunResult) -> RunOutcome:
-    """Exit 0 is a success; otherwise the failure kind the result names (a wake's TIMED_OUT), else FAILED."""
+    """Exit 0 is a success unless the result reports the work FAILED; otherwise the failure kind the result
+    names (a wake's TIMED_OUT), else FAILED."""
     if exit_code == 0:
-        return RunOutcome.SUCCEEDED
+        return RunOutcome.FAILED if result.outcome is RunOutcome.FAILED else RunOutcome.SUCCEEDED
     if result.outcome is None or result.outcome is RunOutcome.SUCCEEDED:
         return RunOutcome.FAILED
     return result.outcome
-
-
-def read_result(path: Path) -> RunResult:
-    """What the run left in its ``result.json``; an empty result when there is none or it does not parse."""
-    if not path.is_file():
-        return RunResult()
-    try:
-        return RunResult.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        logger.warning("Ignoring the run's result file: {}", e)
-        return RunResult()
 
 
 def _stop_process_group(process: subprocess.Popen[bytes]) -> None:
