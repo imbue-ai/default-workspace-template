@@ -1,9 +1,17 @@
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
+from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from ai_integration.data_types import AIProvider, AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+
+# litellm's prefix for each provider it does not name by the provider's value: it has no google
+# provider, and calls the Gemini API on an API key as gemini
+_LITELLM_PROVIDER_PREFIXES: Final[Mapping[AIProvider, str]] = MappingProxyType(
+    {AIProvider.GOOGLE: "gemini"}
+)
 
 
 class LiteLLMRequest(BaseModel):
@@ -79,7 +87,7 @@ class _Response(BaseModel):
 
 def litellm_model_name(provider: AIProvider, model: str) -> str:
     """``model`` with its provider prefix, e.g. ``anthropic/claude-haiku-4-5``."""
-    prefix = f"{provider.value}/"
+    prefix = f"{_LITELLM_PROVIDER_PREFIXES.get(provider, provider.value)}/"
     return model if model.startswith(prefix) else f"{prefix}{model}"
 
 

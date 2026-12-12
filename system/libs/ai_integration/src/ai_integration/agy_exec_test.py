@@ -1,8 +1,10 @@
+import functools
 import json
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 
 from ai_integration.agy_exec import (
     AGY_GEMINI_API_KEY_FILENAME,
@@ -52,14 +54,41 @@ def test_completion_argv_pins_default_mode_with_strict_permissions() -> None:
 
 
 def test_task_argv_approves_every_tool() -> None:
-    argv = agy_task_argv(model=None, print_timeout_seconds=290.0)
+    argv = agy_task_argv(
+        model=None, print_timeout_seconds=290.0, is_on_gemini_key=False
+    )
 
-    assert "--dangerously-skip-permissions" in argv
-    assert not any(arg.startswith("--settings") for arg in argv)
-    assert "-p" not in argv and "--print" not in argv
+    assert argv == [
+        "agy",
+        "--output-format=json",
+        "--disable-slash-commands",
+        "--print-timeout=290.000s",
+        "--dangerously-skip-permissions",
+    ]
 
 
-@pytest.mark.parametrize("argv_builder", [agy_completion_argv, agy_task_argv])
+def test_task_argv_on_a_gemini_key_sets_only_the_gemini_model_provider() -> None:
+    argv = agy_task_argv(model=None, print_timeout_seconds=290.0, is_on_gemini_key=True)
+
+    assert argv == [
+        "agy",
+        "--output-format=json",
+        "--disable-slash-commands",
+        "--print-timeout=290.000s",
+        "--dangerously-skip-permissions",
+        '--settings={"modelProvider":"gemini"}',
+    ]
+
+
+@pytest.mark.parametrize(
+    "argv_builder",
+    [
+        agy_completion_argv,
+        functools.partial(agy_task_argv, is_on_gemini_key=False),
+        functools.partial(agy_task_argv, is_on_gemini_key=True),
+    ],
+    ids=["completion", "task", "task-on-gemini-key"],
+)
 def test_argv_names_the_model_only_when_given(
     argv_builder: Callable[..., list[str]],
 ) -> None:
@@ -108,7 +137,10 @@ def test_environment_sets_home_disables_auto_update_and_strips_other_google_cred
     }
 
     environment = agy_environment(
-        Path("/tmp/agy_home_x"), Path("/tmp/agy_x/cwd"), base_environment
+        Path("/tmp/agy_home_x"),
+        Path("/tmp/agy_x/cwd"),
+        base_environment,
+        gemini_api_key=None,
     )
 
     assert environment == {
@@ -116,6 +148,31 @@ def test_environment_sets_home_disables_auto_update_and_strips_other_google_cred
         "HOME": "/tmp/agy_home_x",
         "PWD": "/tmp/agy_x/cwd",
         "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+    }
+
+
+def test_environment_on_a_gemini_key_exports_that_key_in_place_of_an_ambient_one() -> (
+    None
+):
+    base_environment = {
+        "PATH": "/usr/bin",
+        "GEMINI_API_KEY": "ambient",
+        "GOOGLE_API_KEY": "ambient",
+    }
+
+    environment = agy_environment(
+        Path("/tmp/agy_home_x"),
+        Path("/tmp/agy_x/cwd"),
+        base_environment,
+        gemini_api_key=SecretStr("AIza-account-key-4417"),
+    )
+
+    assert environment == {
+        "PATH": "/usr/bin",
+        "HOME": "/tmp/agy_home_x",
+        "PWD": "/tmp/agy_x/cwd",
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+        "GEMINI_API_KEY": "AIza-account-key-4417",
     }
 
 
