@@ -4,25 +4,29 @@ set -euo pipefail
 # stays blank; its job is recording the session's live model state for the chat
 # model bar. See docs/system/blueprint/live-model-state/plan-live-model-state.md.
 #
-# .claude/settings.json re-runs it every refreshInterval seconds in every claude
-# session, so it uses shell builtins and spawns one jq per run, plus an mv only
-# when the state changed.
+# Claude Code runs it in every claude session on each model, effort or fast-mode
+# change and after each assistant message, so it uses shell builtins and spawns
+# one jq per run, plus an mv only when the state changed.
 
 # Only inside an mngr agent (MNGR_AGENT_STATE_DIR set), and only for the
 # agent's MAIN session -- a nested interactive claude in the same pane
-# environment would otherwise fight over the file every refresh tick. The main
-# session's id is recorded by mngr's SessionStart hook; before that first write
-# there is nothing to match and we skip, corrected on the next fire.
-RECORDED_SID=""
-if [[ -n "${MNGR_AGENT_STATE_DIR:-}" && -f "$MNGR_AGENT_STATE_DIR/claude_session_id" ]]; then
-    read -r RECORDED_SID < "$MNGR_AGENT_STATE_DIR/claude_session_id" || true
+# environment would otherwise fight over the file. The main session's id is
+# recorded by mngr's SessionStart hook, which can finish after the session-start
+# run; until it has, fall back to the id mngr launched claude with, so a new
+# chat's model bar is filled before its first turn.
+if [[ -z "${MNGR_AGENT_STATE_DIR:-}" ]]; then
+    exit 0
 fi
+MAIN_SID=""
+if [[ -f "$MNGR_AGENT_STATE_DIR/claude_session_id" ]]; then
+    read -r MAIN_SID < "$MNGR_AGENT_STATE_DIR/claude_session_id" || true
+fi
+MAIN_SID="${MAIN_SID:-${MAIN_CLAUDE_SESSION_ID:-}}"
 
 # Claude Code pipes a JSON payload on stdin (model.id, effort.level, fast_mode,
 # session_id, ...). jq reads it directly: bash's read builtin would take it one
-# byte per syscall. select() drops it when no main session is recorded, when it
-# is from another session, or when it has no model id, yielding empty output.
-STATE=$(jq -c --arg sid "$RECORDED_SID" 'select($sid != "" and .session_id == $sid
+# byte per syscall.
+STATE=$(jq -c --arg sid "$MAIN_SID" 'select($sid != "" and .session_id == $sid
         and .model.id != null and .model.id != "")
     | {model: .model.id, effort: (.effort.level // null), fast: (.fast_mode == true)}' \
     2>/dev/null) || true
