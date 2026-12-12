@@ -7879,11 +7879,13 @@ def _in_an_hour() -> datetime:
 
 
 def _limit_retry_manager(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, events: list[dict[str, Any]]
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, events: list[dict[str, Any]], is_secondary: bool = False
 ) -> tuple[AgentManager, ChatId, _ResendTranscripts, list[str]]:
     """A manager whose one chat's transcript is ``events``, and the texts delivered to its agent."""
     mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
-    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
+    manager = AgentManager.build(
+        broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats", is_secondary=is_secondary
+    )
     agent_id = f"agent-{uuid4().hex}"
     seed_agent_state(manager, agent_id, name="Limited-Chat", labels={"account": "acct-1"})
     landing = _ResendTranscripts(lambda _agent_id: events)
@@ -7932,6 +7934,41 @@ def test_a_usage_limit_retry_sends_nothing_once_the_user_wrote_again(
     finally:
         manager.stop()
     assert delivered == []
+
+
+def test_a_usage_limit_retry_sends_nothing_once_the_chat_left_the_agent_it_was_armed_on(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    failure = _usage_limit_failure(_in_an_hour())
+    manager, chat_id, _landing, delivered = _limit_retry_manager(
+        broadcaster, tmp_path, [_typed_turn("Who is Aaron?"), failure]
+    )
+    # A live agent whose transcript still holds the refused message, which this chat does not run on.
+    left_id = f"agent-{uuid4().hex}"
+    seed_agent_state(manager, left_id, name="Left-Chat", labels={"account": "acct-1"})
+    try:
+        armed = manager.arm_limit_retry(chat_id, failure["event_id"])
+        left_behind = ArmedLimitRetry(
+            agent_id=left_id, failed_event_id=armed.failed_event_id, resets_at=armed.resets_at
+        )
+        manager._run_limit_retry(chat_id, left_behind)
+    finally:
+        manager.stop()
+    assert delivered == []
+
+
+def test_a_preview_arms_no_usage_limit_retry(broadcaster: WebSocketBroadcaster, tmp_path: Path) -> None:
+    failure = _usage_limit_failure(_in_an_hour())
+    manager, chat_id, _landing, _delivered = _limit_retry_manager(
+        broadcaster, tmp_path, [_typed_turn("Who is Aaron?"), failure], is_secondary=True
+    )
+    try:
+        with pytest.raises(LimitRetryRefusedError):
+            manager.arm_limit_retry(chat_id, failure["event_id"])
+        assert _armed_limit_retry_of(manager, chat_id) is None
+        assert not (tmp_path / "chats" / chat_id / LIMIT_RETRY_FILENAME).exists()
+    finally:
+        manager.stop()
 
 
 def test_a_usage_limit_retry_can_be_called_off(broadcaster: WebSocketBroadcaster, tmp_path: Path) -> None:
