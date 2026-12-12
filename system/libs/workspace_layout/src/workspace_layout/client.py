@@ -37,6 +37,7 @@ from workspace_layout.ops import OpenBody
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import PlaceArgs
 from workspace_layout.ops import PlaceBody
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import RefreshAppArgs
 from workspace_layout.ops import RefreshAppBody
 from workspace_layout.ops import RefreshArgs
@@ -57,6 +58,7 @@ from workspace_layout.shell_url import DESKTOPS_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import POPPED_OUT_REFUSAL_STATUS
+from workspace_layout.shell_url import PROVIDER_ACTIVITY_ROUTE
 from workspace_layout.shell_url import ROSTER_ROUTE
 from workspace_layout.transport import HTTP_SUCCESS_RANGE
 from workspace_layout.transport import exchange_with_shell
@@ -66,6 +68,9 @@ AGENT_REQUESTER_APP: Final[AppName] = AppName(AGENT_REQUESTER_APP_NAME)
 
 # The shell answers every one of these from memory and its state files; past this a request is suspicious.
 SHELL_REQUEST_SLOW_SECONDS: Final[float] = 0.5
+# What a shell answers a POST to a route it does not have: not found, or, since its page answers a GET of every
+# path, method not allowed.
+_NO_SUCH_ROUTE_STATUSES: Final[frozenset[int]] = frozenset({404, 405})
 
 _Answer = TypeVar("_Answer", bound=FrozenModel)
 
@@ -186,22 +191,30 @@ class ShellLayoutClient(ShellLayoutInterface):
     def record_client_activity(self, report: ClientActivityReport) -> None:
         self._post_quietly(CLIENT_ACTIVITY_ROUTE, report, "client activity")
 
+    def record_provider_activity(self, report: ProviderActivityReport) -> None:
+        self._post_quietly(PROVIDER_ACTIVITY_ROUTE, report, "provider activity", is_route_newer_than_some_shells=True)
+
     def post_bubble(self, bubble: BubblePost) -> None:
         self._post_quietly(BUBBLES_ROUTE, bubble, "a bubble")
 
     def report_chats_activity(self, report: ChatsActivityReport) -> None:
         self._post_quietly(CHATS_ACTIVITY_ROUTE, report, "the chats' activity")
 
-    def _post_quietly(self, route: str, body: FrozenModel, described: str) -> None:
+    def _post_quietly(
+        self, route: str, body: FrozenModel, described: str, is_route_newer_than_some_shells: bool = False
+    ) -> None:
         """A best-effort post. The shell may be down or restarting, and the caller keeps working without it, so an
         unreachable or failing shell is a debug log; one that refuses the body is a warning, since the two apps
-        disagree about its shape."""
+        disagree about its shape. A shell with no such route is a debug log too when the route is one a shell
+        still running an older build lacks."""
         try:
             self._request("POST", route, body.model_dump(mode="json"), f"{described} report")
         except ShellUnreachableError as e:
             logger.debug("Skipped reporting {}: {}", described, e)
         except ShellRefusedOpError as e:
-            if e.status_code < 500:
+            if is_route_newer_than_some_shells and e.status_code in _NO_SUCH_ROUTE_STATUSES:
+                logger.debug("Skipped reporting {}: the shell has no route for it: {}", described, e)
+            elif e.status_code < 500:
                 logger.warning("Reported {} and the shell refused it: {}", described, e)
             else:
                 logger.debug("Reported {} and the shell failed: {}", described, e)
@@ -245,6 +258,9 @@ class DisconnectedShell(ShellLayoutInterface):
         return []
 
     def record_client_activity(self, report: ClientActivityReport) -> None:
+        return None
+
+    def record_provider_activity(self, report: ProviderActivityReport) -> None:
         return None
 
     def roster(self) -> RosterDocument:

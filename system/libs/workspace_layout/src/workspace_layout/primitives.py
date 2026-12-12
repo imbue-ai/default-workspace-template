@@ -157,6 +157,29 @@ class ClientActivityKind(LowerCaseStrEnum):
     MESSAGE = auto()
 
 
+class ProviderActivityKind(LowerCaseStrEnum):
+    """What a provider-activity report records (a wire value, and the ``type`` of the event the shell writes): an AI
+    provider's sign-in committed, a connected account removed, or the first run's provider page shown or left."""
+
+    PROVIDER_CONNECTED = auto()
+    PROVIDER_DISCONNECTED = auto()
+    PROVIDER_STEP_SHOWN = auto()
+    PROVIDER_STEP_DONE = auto()
+
+
+class ProviderLane(LowerCaseStrEnum):
+    """The kinds of AI provider account a workspace signs in to (a wire value): the ids of the account types
+    ``ai_integration.account_types`` lists."""
+
+    ANTHROPIC = auto()
+    OPENAI = auto()
+    GOOGLE = auto()
+    GROK = auto()
+    OPENCODE_GO = "opencode-go"
+    OPENROUTER = auto()
+    API_KEY = "api-key"
+
+
 class ChatActivityStatus(LowerCaseStrEnum):
     """What a chat is doing, as the chat app reports it to the shell for the tray's agent card (a wire value): a turn
     in flight, a background task about to start one, nothing, a permission waiting on the user, the agent dead, or

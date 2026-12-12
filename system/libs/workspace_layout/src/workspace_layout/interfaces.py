@@ -14,6 +14,7 @@ from workspace_layout.ops import ClientActivityReport
 from workspace_layout.ops import NavigateArgs
 from workspace_layout.ops import OpenArgs
 from workspace_layout.ops import PlaceArgs
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import RefreshArgs
 from workspace_layout.ops import ShowArgs
 from workspace_layout.ops import WindowArgs
@@ -64,6 +65,11 @@ class ShellLayoutInterface(MutableModel, ABC):
     @abstractmethod
     def record_client_activity(self, report: ClientActivityReport) -> None:
         """Tell the shell a client sent a message to a page; best-effort, never raises."""
+
+    @abstractmethod
+    def record_provider_activity(self, report: ProviderActivityReport) -> None:
+        """Tell the shell an AI provider was connected or removed, or the first run's provider page shown or left,
+        for its activity log; best-effort, never raises."""
 
     @abstractmethod
     def roster(self) -> RosterDocument:
