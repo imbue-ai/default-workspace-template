@@ -192,12 +192,14 @@ function errorCardSignature(event: AssistantMessageEvent, chatId: string): strin
   const bound = `bound:${chat.active_agent.account_id ?? ""}:${account?.lane ?? ""}:${account?.provider ?? ""}`;
   const recovery = recoveryOf(event, chatId);
   if (recovery === null) {
-    if (event.api_error_kind !== USAGE_LIMIT_KIND) return bound;
+    if (event.is_auth_error) return bound;
     const events = getEventsForChat(chatId);
+    const replied = hasRepliedSince(events, event) ? "replied" : "-";
+    if (event.api_error_kind !== USAGE_LIMIT_KIND) return `${bound}|${replied}`;
     const offered = messagesToSendAgain(events, event, isUsageLimitFailure);
     return [
       bound,
-      hasRepliedSince(events, event) ? "replied" : "-",
+      replied,
       offered?.map((prompt) => prompt.event_id).join(",") ?? "-",
       isRetryArmed(event, chatId) ? "armed" : "-",
       isLimitRetryRequestInFlight(event.event_id) ? "requesting" : "-",

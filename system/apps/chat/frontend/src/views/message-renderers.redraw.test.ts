@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * A failed turn's card must catch up when the chat lands after the transcript, when its
- * account is renamed, and when a usage limit's reset time passes.
+ * account is renamed, when a usage limit's reset time passes, and when the agent replies after it.
  *
  * `message-renderers.test.ts` calls the render functions directly, which is exactly the
  * redraw whose absence was the bug: assistant messages go on screen through the memoized
@@ -114,9 +114,20 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="root"></div>';
 });
 
+function overloadedEvent(): AssistantMessageEvent {
+  return {
+    ...authErrorEvent(),
+    text: "API Error: 529 Overloaded",
+    is_auth_error: false,
+    api_error_kind: "overloaded",
+    is_provider_fault: true,
+  };
+}
+
 describe.each([
   { card: "auth-error", event: authErrorEvent(), reason: "failing" },
   { card: "usage-limit", event: usageLimitEvent(), reason: "limited" },
+  { card: "overloaded", event: overloadedEvent(), reason: "current" },
 ])("the $card card without a hand-cranked render", ({ event, reason }) => {
   beforeEach(() => {
     // The transcript's first paint, before the chat list has arrived. The event and its result
@@ -168,6 +179,36 @@ describe.each([
     await settle();
 
     expect(document.querySelector(".provider-error")?.textContent).toContain("Work");
+  });
+});
+
+describe("an overloaded provider's card without a hand-cranked render", () => {
+  it("drops the switch once the agent replies after it", async () => {
+    const chatId = "chat-overloaded";
+    const event = { ...overloadedEvent(), event_id: "overloaded-1" };
+    appendEvents(chatId, [event]);
+    store.chat = chatSnapshotFixture(chatId, { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    const toolResults = new Map<string, ToolResultEvent>();
+    m.mount(document.getElementById("root") as HTMLElement, {
+      view: () => m(StableAssistantMessage, { event, toolResults, chatId, isStretchHead: false }),
+    });
+    expect(switchLink()).not.toBeNull();
+
+    appendEvents(chatId, [
+      {
+        ...event,
+        event_id: "answer-1",
+        timestamp: "2026-08-06T01:00:00.000Z",
+        text: "Done.",
+        is_api_error: false,
+        api_error_kind: null,
+        is_provider_fault: false,
+      },
+    ]);
+    await settle();
+
+    expect(document.querySelector(".provider-error")).not.toBeNull();
+    expect(switchLink()).toBeNull();
   });
 });
 
