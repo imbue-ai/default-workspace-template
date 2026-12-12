@@ -173,7 +173,6 @@ def test_a_running_stacks_first_tick_fetches_the_relay_credential_its_start_did_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    STATE_DIR.mkdir(parents=True)
     relay_cert, relay_key = self_signed_ip_certificate("127.0.0.1")
     ice_servers = [{"urls": "turns:turn.example.com:443?transport=tcp", "username": "user", "credential": "secret"}]
     credential = {
