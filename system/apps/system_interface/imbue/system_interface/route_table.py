@@ -19,6 +19,7 @@ from workspace_layout.answers import TransientOpAnswer
 from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.records import DesktopLayoutView
 from workspace_layout.records import DesktopView
 from workspace_layout.records import EntryPresentation
@@ -32,6 +33,7 @@ from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import DESKTOPS_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
+from workspace_layout.shell_url import PROVIDER_ACTIVITY_ROUTE
 from workspace_layout.shell_url import ROSTER_ROUTE
 from workspace_profile.manifest import KeybindingsMeResponse
 from workspace_themes.desktop_wallpaper import DESKTOP_WALLPAPER_ROUTE_TABLE
@@ -67,8 +69,11 @@ from imbue.system_interface.shell.api_models import UpdateRollbackStarted
 from imbue.system_interface.shell.api_models import WindowOpenedResponse
 from imbue.system_interface.shell.data_types import ClientShownRequest
 from imbue.system_interface.shell.data_types import LaunchRequest
+from imbue.system_interface.shell.data_types import ONBOARDING_ACTIVITY_ROUTE
+from imbue.system_interface.shell.data_types import OnboardingActivityReport
 from imbue.system_interface.shell.data_types import PageShowRequest
 from imbue.system_interface.shell.data_types import PlacementsSaveRequest
+from imbue.system_interface.shell.data_types import WindowCloseRequest
 from imbue.system_interface.shell.data_types import WindowLocationReport
 from imbue.system_interface.shell.data_types import WindowOpenRequest
 from imbue.system_interface.shell.desktop_routes import DesktopMetadataRequest
@@ -152,6 +157,12 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("GET", f"{ROSTER_ROUTE}/{{key}}/picture"): _IMAGE,
     # Section 5.1 and 5: the client-activity report, and an app's lifecycle
     ("POST", CLIENT_ACTIVITY_ROUTE): RouteModels(request_model=ClientActivityReport, success_status=HTTP_NO_CONTENT),
+    ("POST", PROVIDER_ACTIVITY_ROUTE): RouteModels(
+        request_model=ProviderActivityReport, success_status=HTTP_NO_CONTENT
+    ),
+    ("POST", ONBOARDING_ACTIVITY_ROUTE): RouteModels(
+        request_model=OnboardingActivityReport, success_status=HTTP_NO_CONTENT
+    ),
     # The multiplayer spec, sections 6.4 and 6.5: the tray's feed from the chat app
     ("POST", BUBBLES_ROUTE): RouteModels(request_model=BubblePost, success_status=HTTP_NO_CONTENT),
     ("POST", CHATS_ACTIVITY_ROUTE): RouteModels(request_model=ChatsActivityReport, success_status=HTTP_NO_CONTENT),
@@ -183,7 +194,10 @@ SHELL_ROUTE_TABLE: RouteTable = {
         response_model=LaunchResponse,
         alternate_responses=(AlternateResponse(status=HTTP_CREATED, model=LaunchResponse),),
     ),
-    ("POST", "/api/desktops/{desktop_id}/windows/{window_id}/close"): RouteModels(success_status=HTTP_NO_CONTENT),
+    # The view reads the body itself: a page from before the body named the client posts an empty one, or none.
+    ("POST", "/api/desktops/{desktop_id}/windows/{window_id}/close"): RouteModels(
+        request_model=WindowCloseRequest, success_status=HTTP_NO_CONTENT, is_body_parsed_by_view=True
+    ),
     ("POST", "/api/desktops/{desktop_id}/windows/{window_id}/location"): RouteModels(
         request_model=WindowLocationReport, response_model=WindowView
     ),

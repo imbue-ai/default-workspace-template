@@ -4,8 +4,11 @@ from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
+from onboarding_activity.items import OnboardingItem
+from workspace_layout.primitives import ProviderLane
 
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.shell.client_activity import ClientActivityLog
@@ -15,6 +18,9 @@ from imbue.system_interface.shell.client_activity import MESSAGE_TEXT_TRUNCATION
 from imbue.system_interface.shell.client_activity import RECENT_MESSAGES_PER_CLIENT
 from imbue.system_interface.shell.client_activity import find_client_id_for_page
 from imbue.system_interface.shell.client_activity import summarize_client_activity
+from imbue.system_interface.shell.primitives import GettingStartedActionKind
+from imbue.system_interface.shell.primitives import TourOutcome
+from imbue.system_interface.shell.primitives import TourTrigger
 from imbue.system_interface.shell.primitives import WindowInputKind
 from imbue.system_interface.shell.testing import message_report
 from imbue.system_interface.ws_broadcaster import ConnectionRegistration
@@ -78,6 +84,120 @@ def test_a_window_open_advances_last_seen_and_nothing_else_and_an_unplaced_open_
 
     assert summary.client_id == "c1"
     assert summary.last_seen == events[1]["timestamp"] and summary.last_seen > events[0]["timestamp"]
+    assert summary.active_desktop == "home"
+    assert [message.text for message in summary.recent_messages] == ["hello"]
+
+
+def test_a_window_close_names_the_app_and_the_window_and_no_client_when_none_asked(tmp_path: Path) -> None:
+    log = _log(tmp_path)
+    log.append_window_closed("c1", "home", "files", "w1")
+    log.append_window_closed("", "research", "terminal", "w2")
+
+    events = log.read_events()
+
+    assert [
+        (event["type"], event["client_id"], event["desktop_id"], event["app"], event["window_id"]) for event in events
+    ] == [
+        ("window_closed", "c1", "home", "files", "w1"),
+        ("window_closed", "", "research", "terminal", "w2"),
+    ]
+    assert all(event["source"] == "client_activity" and event["event_id"] for event in events)
+    assert all("path" not in event and "title" not in event and "is_new" not in event for event in events)
+
+
+def _without_envelope(event: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in event.items() if key not in ("timestamp", "event_id", "source")}
+
+
+def test_the_tours_events_carry_the_card_and_its_place_among_the_cards(tmp_path: Path) -> None:
+    log = _log(tmp_path)
+    log.append_tour_started("c1", TourTrigger.CHECKLIST, "agent")
+    log.append_tour_card_shown("c1", "agent", 0, 10)
+    log.append_tour_paused("c1", "agent", "workspace")
+    log.append_tour_started("c1", TourTrigger.RESUME, "workspace")
+    log.append_tour_ended("c1", TourOutcome.EXITED, "workspace", 1, 10)
+    log.append_tour_ended("c1", TourOutcome.COMPLETED, "done", 9, 10)
+
+    events = log.read_events()
+
+    assert [_without_envelope(event) for event in events] == [
+        {"type": "tour_started", "client_id": "c1", "trigger": "checklist", "card_id": "agent"},
+        {"type": "tour_card_shown", "client_id": "c1", "card_id": "agent", "card_index": 0, "card_count": 10},
+        {"type": "tour_paused", "client_id": "c1", "card_id": "agent", "resume_card_id": "workspace"},
+        {"type": "tour_started", "client_id": "c1", "trigger": "resume", "card_id": "workspace"},
+        {
+            "type": "tour_ended",
+            "client_id": "c1",
+            "outcome": "exited",
+            "card_id": "workspace",
+            "card_index": 1,
+            "card_count": 10,
+        },
+        {
+            "type": "tour_ended",
+            "client_id": "c1",
+            "outcome": "completed",
+            "card_id": "done",
+            "card_index": 9,
+            "card_count": 10,
+        },
+    ]
+    assert all(event["source"] == "client_activity" and event["event_id"] and event["timestamp"] for event in events)
+
+
+def test_a_checklist_click_and_a_getting_started_action_name_the_entry_and_the_reporting_app(tmp_path: Path) -> None:
+    log = _log(tmp_path)
+    log.append_checklist_item_clicked("c1", "onboarding-checklist", OnboardingItem.CONNECT_DATA, is_done=False)
+    log.append_getting_started_action("c1", "getting-started", GettingStartedActionKind.TEMPLATE_ADOPTED, "orchard")
+
+    assert [_without_envelope(event) for event in log.read_events()] == [
+        {
+            "type": "checklist_item_clicked",
+            "client_id": "c1",
+            "app": "onboarding-checklist",
+            "item_id": "connect_data",
+            "is_done": False,
+        },
+        {
+            "type": "getting_started_action",
+            "client_id": "c1",
+            "app": "getting-started",
+            "action_kind": "template_adopted",
+            "action_key": "orchard",
+        },
+    ]
+
+
+def test_the_provider_events_carry_counts_and_a_lane_and_the_page_is_skipped_with_no_account(tmp_path: Path) -> None:
+    log = _log(tmp_path)
+    log.append_provider_step_shown("c1", 0)
+    log.append_provider_connected(ProviderLane.OPENCODE_GO, is_new_account=True, account_count=1)
+    log.append_provider_step_done("c1", 1)
+    log.append_provider_disconnected(ProviderLane.OPENCODE_GO, account_count=0)
+    log.append_provider_step_done("", 0)
+
+    assert [_without_envelope(event) for event in log.read_events()] == [
+        {"type": "provider_step_shown", "client_id": "c1", "connected_account_count": 0},
+        {"type": "provider_connected", "lane": "opencode-go", "is_new_account": True, "account_count": 1},
+        {"type": "provider_step_done", "client_id": "c1", "outcome": "connected", "connected_account_count": 1},
+        {"type": "provider_disconnected", "lane": "opencode-go", "account_count": 0},
+        {"type": "provider_step_done", "client_id": "", "outcome": "skipped", "connected_account_count": 0},
+    ]
+
+
+def test_an_onboarding_event_advances_last_seen_and_nothing_else_and_a_provider_event_lists_no_client(
+    tmp_path: Path,
+) -> None:
+    log = _log(tmp_path)
+    log.append_message(message_report("c1", "home", "chat", "agent-1", "hello"))
+    log.append_tour_card_shown("c1", "agent", 0, 10)
+    log.append_provider_connected(ProviderLane.ANTHROPIC, is_new_account=True, account_count=1)
+    events = log.read_events()
+
+    (summary,) = summarize_client_activity(events, [])
+
+    assert summary.client_id == "c1"
+    assert summary.last_seen == events[1]["timestamp"]
     assert summary.active_desktop == "home"
     assert [message.text for message in summary.recent_messages] == ["hello"]
 

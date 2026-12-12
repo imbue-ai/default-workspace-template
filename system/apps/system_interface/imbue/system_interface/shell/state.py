@@ -26,11 +26,13 @@ from pydantic import PrivateAttr
 from pydantic import field_validator
 from watchdog.observers.api import BaseObserver
 from workspace_layout.ops import OpRequester
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import requester_spelling
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import IfPresent
 from workspace_layout.primitives import ParticipantKey
+from workspace_layout.primitives import ProviderActivityKind
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
@@ -83,16 +85,23 @@ from imbue.system_interface.shell.close_hints import post_window_closed_hint
 from imbue.system_interface.shell.close_hints import window_closed_hint
 from imbue.system_interface.shell.data_types import AppInventoryEntry
 from imbue.system_interface.shell.data_types import BrowserArrivalOutcome
+from imbue.system_interface.shell.data_types import ChecklistItemClickedReport
 from imbue.system_interface.shell.data_types import ClientArrivalOutcome
 from imbue.system_interface.shell.data_types import ClientDesktopView
 from imbue.system_interface.shell.data_types import ClientReportOutcome
 from imbue.system_interface.shell.data_types import ClientStateReport
 from imbue.system_interface.shell.data_types import DesktopDeleteOutcome
+from imbue.system_interface.shell.data_types import GettingStartedActionReport
 from imbue.system_interface.shell.data_types import LaunchOutcome
 from imbue.system_interface.shell.data_types import LaunchRequest
+from imbue.system_interface.shell.data_types import OnboardingActivity
 from imbue.system_interface.shell.data_types import PlacementsEditOutcome
 from imbue.system_interface.shell.data_types import PlacementsSaveRequest
 from imbue.system_interface.shell.data_types import ShownWindow
+from imbue.system_interface.shell.data_types import TourCardShownReport
+from imbue.system_interface.shell.data_types import TourEndedReport
+from imbue.system_interface.shell.data_types import TourPausedReport
+from imbue.system_interface.shell.data_types import TourStartedReport
 from imbue.system_interface.shell.data_types import UserRecord
 from imbue.system_interface.shell.data_types import WindowInputReport
 from imbue.system_interface.shell.data_types import WindowOpenOutcome
@@ -841,6 +850,78 @@ class ShellState(MutableModel):
         except OSError as e:
             logger.opt(exception=e).warning("Failed to record the open of window {} of {}", window.id, window.app)
 
+    def _record_windows_closed(
+        self, client_id: ClientId | None, desktop_id: DesktopId, windows: Sequence[Window]
+    ) -> None:
+        """Append each close to the client-activity log; a failed append is logged and never fails the close."""
+        for window in windows:
+            try:
+                self.activity.append_window_closed(
+                    client_id="" if client_id is None else str(client_id),
+                    desktop_id=str(desktop_id),
+                    app=str(window.app),
+                    window_id=str(window.id),
+                )
+            except OSError as e:
+                logger.opt(exception=e).warning("Failed to record the close of window {} of {}", window.id, window.app)
+
+    def record_onboarding_activity(self, report: OnboardingActivity) -> None:
+        """Record what a shell page reported of the onboarding surfaces in the client-activity log. A report a page
+        made for a window is dropped, with a warning, when the app it names is not registered; a failed append is
+        logged and never fails the report."""
+        if isinstance(report, ChecklistItemClickedReport | GettingStartedActionReport):
+            if self.inventory.entry(str(report.app)) is None:
+                logger.warning("Dropped a {} report from unregistered app {!r}", report.kind, report.app)
+                return
+        client_id = str(report.client_id)
+        try:
+            match report:
+                case TourStartedReport():
+                    self.activity.append_tour_started(client_id, report.trigger, report.card_id)
+                case TourCardShownReport():
+                    self.activity.append_tour_card_shown(
+                        client_id, report.card_id, report.card_index, report.card_count
+                    )
+                case TourPausedReport():
+                    self.activity.append_tour_paused(client_id, report.card_id, report.resume_card_id)
+                case TourEndedReport():
+                    self.activity.append_tour_ended(
+                        client_id, report.outcome, report.card_id, report.card_index, report.card_count
+                    )
+                case ChecklistItemClickedReport():
+                    self.activity.append_checklist_item_clicked(
+                        client_id, str(report.app), report.item_id, report.is_done
+                    )
+                case GettingStartedActionReport():
+                    self.activity.append_getting_started_action(
+                        client_id, str(report.app), report.action_kind, report.action_key
+                    )
+                case _ as unreachable:
+                    assert_never(unreachable)
+        except OSError as e:
+            logger.opt(exception=e).warning("Failed to record a {} report of client {}", report.kind, client_id)
+
+    def record_provider_activity(self, report: ProviderActivityReport) -> None:
+        """Record what the chat app reported of the workspace's AI provider accounts in the client-activity log; a
+        failed append is logged and never fails the report."""
+        client_id = "" if report.client_id is None else str(report.client_id)
+        try:
+            match report.kind:
+                case ProviderActivityKind.PROVIDER_CONNECTED:
+                    self.activity.append_provider_connected(
+                        report.account_lane(), report.is_new_account, report.account_count
+                    )
+                case ProviderActivityKind.PROVIDER_DISCONNECTED:
+                    self.activity.append_provider_disconnected(report.account_lane(), report.account_count)
+                case ProviderActivityKind.PROVIDER_STEP_SHOWN:
+                    self.activity.append_provider_step_shown(client_id, report.account_count)
+                case ProviderActivityKind.PROVIDER_STEP_DONE:
+                    self.activity.append_provider_step_done(client_id, report.account_count)
+                case _ as unreachable:
+                    assert_never(unreachable)
+        except OSError as e:
+            logger.opt(exception=e).warning("Failed to record a {} report", report.kind)
+
     def record_window_input(self, client_id: ClientId, reports: Sequence[WindowInputReport]) -> None:
         """Record a heartbeat's input reports in the client-activity log as ``window_input`` events (the
         app-usage-signals spec, section 6.2). A window still on a desktop is recorded with that desktop's app and
@@ -905,13 +986,14 @@ class ShellState(MutableModel):
         for desktop in self.list_desktops():
             for window in desktop.windows:
                 if window.app == app and not window.is_pinned:
-                    self.close_window(desktop.id, window.id)
+                    self.close_window(desktop.id, window.id, None)
         self.lifecycle.stop_app(app)
 
-    def close_window(self, desktop_id: str, window_id: WindowId) -> bool:
+    def close_window(self, desktop_id: str, window_id: WindowId, client_id: ClientId | None) -> bool:
         """Close a window for everyone: off the desktop and out of every client's layout of it, and its app told;
         False when the desktop did not hold it (idempotent). Raises PinnedWindowError (a 409) for a pinned window,
-        which is never closed."""
+        which is never closed. The close is recorded in the client-activity log as a ``window_closed``, with
+        ``client_id`` (the client that asked, None when no client did)."""
         desktop = self.get_desktop(desktop_id)
         closing = find_window(desktop, window_id)
         if closing is None:
@@ -926,6 +1008,7 @@ class ShellState(MutableModel):
         self.broadcast_desktops_updated()
         self._broadcast_placements_written(rewritten)
         logger.info("Closed window {} on desktop {} ({} layout(s) rewritten)", window_id, desktop_id, len(rewritten))
+        self._record_windows_closed(client_id, desktop.id, (closing,))
         self._hint_windows_closed(desktop.id, (closing,))
         self.lifecycle.wake_soon()
         return True
@@ -972,7 +1055,8 @@ class ShellState(MutableModel):
 
     def delete_desktop(self, desktop_id: str) -> DesktopDeleteOutcome:
         """Delete a desktop with its windows and every client's layout of it, and move the clients on it to the
-        first remaining desktop. Raises LastDesktopError for the last one."""
+        first remaining desktop. Raises LastDesktopError for the last one. Each window that goes with it is recorded
+        in the client-activity log as a ``window_closed`` with no client."""
         outcome = self.desktops.delete_desktop(desktop_id)
         self.placements.delete_desktop_layouts(desktop_id)
         self.clients.drop_windows([window.id for window in outcome.deleted.windows])
@@ -981,6 +1065,7 @@ class ShellState(MutableModel):
                 self.set_client_active_desktop(client.id, outcome.fallback_desktop_id)
         self.broadcast_desktops_updated()
         logger.info("Deleted desktop {} (fallback {})", desktop_id, outcome.fallback_desktop_id)
+        self._record_windows_closed(None, outcome.deleted.id, outcome.deleted.windows)
         self._hint_windows_closed(outcome.deleted.id, outcome.deleted.windows)
         self.lifecycle.wake_soon()
         return outcome
