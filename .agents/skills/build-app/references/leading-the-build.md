@@ -236,4 +236,4 @@ Then offer to remove the sketch app, and remove it without asking when it is
 clear they do not want it: `MOCK_FRAME down --app <name>`, then remove the
 app as the `update-app` skill says.
 
-Your armed wait ends within a minute, saying there is nothing to act on.
+A wait still armed ends within a minute, saying there is nothing to act on.
