@@ -2520,14 +2520,17 @@ def recover(
     ``--if-stale`` is the unattended guard (boot and cron): act only when a
     marker exists, its recorded process is dead, and it has gone ``grace``
     without an update -- and stay silent in every normal state, because the
-    cron runs forever. Bare ``recover`` is the explicit agent-driven rollback.
+    cron runs forever. With no marker it still starts what a boot-time
+    rollback left (below). Bare ``recover`` is the explicit agent-driven
+    rollback.
 
     ``--no-restart`` is the boot path: nothing is running yet, so disk state is
     the whole job (bootstrap starts the services fresh from the restored tree)
     and the health probes would only time out against a server that has not
     booted. It leaves the programs the marker found running for a later pass
     without ``--no-restart``, which starts any of them left stopped once
-    supervisord answers, marker or not, and then drops the list. The marker survives a failed *tree restore* (exit 1) so the next
+    supervisord answers, marker or not, and then drops the list. The marker
+    survives a failed *tree restore* (exit 1) so the next
     pass retries it; a rollback that restored the tree but could not put the
     pre-apply state back (boot path) or confirm a healthy workspace (live
     path) clears the marker and records the emergency (exit 3), like the
