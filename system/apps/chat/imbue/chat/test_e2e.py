@@ -1390,6 +1390,7 @@ _RECORD_WHETHER_THE_AVATAR_SHOWS_BEFORE_THE_FLIGHT_SCRIPT = """
 """
 
 
+@pytest.mark.timeout(120, func_only=False)
 def test_a_desktop_loaded_before_the_first_run_is_over_never_shows_the_avatar_before_the_welcome_flies_into_it(
     tmp_path: Path, page: Page
 ) -> None:
