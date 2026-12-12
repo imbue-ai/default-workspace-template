@@ -93,21 +93,22 @@ def classify_branches(
 
 
 def _remote_git(target: SshTarget, repo_root: str, git_args: str) -> str:
-    return run_remote(target, f"git -C {shell_quote(repo_root)} {git_args}")
+    """Run ``git`` in the source's checkout. A failure raises: its empty output would
+    read as no history, no changes or no branches, and be migrated as such."""
+    return run_remote(
+        target, f"git -C {shell_quote(repo_root)} {git_args}", is_checked=True
+    )
 
 
 def cmd_baseline_diff(args: argparse.Namespace) -> int:
     if cached(args, "baseline.json"):
         return 0
     target = ssh_target(args)
-    first_parent_log = _remote_git(
-        target,
-        args.repo_root,
-        " ".join(
-            shell_quote(arg) for arg in resolve_template_base.FIRST_PARENT_LOG_ARGS
-        ),
+    base = resolve_template_base.find_template_base(
+        lambda git_args: _remote_git(
+            target, args.repo_root, " ".join(shell_quote(arg) for arg in git_args)
+        )
     )
-    base = resolve_template_base.find_template_base(first_parent_log)
     if base is None:
         print(
             json.dumps(
