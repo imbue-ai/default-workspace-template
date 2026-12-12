@@ -71,6 +71,25 @@ def test_the_reader_warns_once_per_version_of_a_document_the_gateway_would_refus
     assert reader.granted_app_names() == {"docs"}
 
 
+def test_the_reader_lists_the_apps_open_by_link_and_none_while_the_document_cannot_be_read(
+    tmp_path: Path, loguru_records: list[str]
+) -> None:
+    reader = _reader_over(tmp_path)
+    reader.share_grants_path.write_text(
+        _GRANTS_WITH_A_PER_APP_GRANT + '\n[services.oracle]\nusers = []\nemails = []\nemail_domains = ["*"]\n'
+    )
+    assert reader.link_open_app_names() == frozenset()
+
+    reader.share_env_path.write_text("")
+    assert reader.link_open_app_names() == frozenset({"oracle"})
+
+    # A malformed document fails closed: every link reads as closed, as the gateway then admits nobody by it.
+    reader.share_grants_path.write_text('[services.oracle]\nemail_domains = "*"\n')
+    _bump_mtime(reader.share_grants_path)
+    assert reader.link_open_app_names() == frozenset()
+    assert len([record for record in loguru_records if record.startswith("WARNING")]) == 1
+
+
 def _bump_mtime(path: Path) -> None:
     """Move a file's mtime forward by a second, so a rewrite within the clock's resolution still reads as a new
     version."""

@@ -4,7 +4,10 @@
  * maximize control opens on hover, as a submenu; Fullscreen fills the viewport with the window
  * (Exit fullscreen brings it back) and Immersive asks the Imbue Studio chrome to take the whole
  * app window with the keyboard locked, where the chrome can (the Screen spec, section 12); Share asks the Imbue Studio chrome
- * to open its share settings for the app (for every app but an internal one: ``isAppShareable``); Quit closes every window of
+ * to open its share settings for the app (for every app but an internal one: ``isAppShareable``); beside it, for the
+ * workspace's owner and an app that may be opened by link (``isAppLinkShareable``), "Share <App> by link..." starts a
+ * chat that reviews the app before opening it to anyone with its link, and "Stop sharing <App> by link" closes an open
+ * link at once; Quit closes every window of
  * the app and stops its program where the workspace can honestly do so (the stop-when-no-windows
  * spec, section 7); Close removes the window for
  * everyone, and closes a pinned window, which is never closed for everyone, for this client alone --
@@ -109,6 +112,8 @@ export interface WindowMenuActions {
   readonly fullscreen: WindowFullscreenActions | null;
   /** Null when there is no share surface for the app (an internal app). */
   readonly share: (() => void) | null;
+  /** Null unless the viewer owns the workspace and the app may be opened by link. */
+  readonly linkSharing: LinkSharingActions | null;
   /** Null when the workspace cannot stop the app (a critical one). */
   readonly quit: (() => void) | null;
   /** Pull the window out into a desktop window of the embedding chrome's own (the pull-out-window spec); null
@@ -134,16 +139,62 @@ export function isAppSharedFromTitleBar(app: AppRecord | undefined): app is AppR
   return isAppShareable(app) && !app.system;
 }
 
+/** Whether the app may be opened to anyone with its link: the share gateway's rule (``share_grants``'
+ *  ``is_link_shareable_app``), which the shell's records carry as the three flags it reads. Never an internal app,
+ *  a part of the workspace itself (the terminal, the chat, files), or a critical one: a link to any of those would
+ *  hand a stranger the workspace. */
+export function isAppLinkShareable(app: AppRecord | undefined): app is AppRecord {
+  return app !== undefined && !app.internal && !app.system && !app.critical;
+}
+
+/** Whether a window of the app wears the "Open by link" marker: an app that may be opened by link and is. */
+export function isAppLinkOpen(app: AppRecord | undefined): app is AppRecord {
+  return isAppLinkShareable(app) && app.link_open;
+}
+
+/** The link-sharing row's verbs: start the reviewed opening of the app's link, or close it at once. */
+export interface LinkSharingActions {
+  /** Whether anyone with the app's link may use it now, so the row offers to stop that. */
+  readonly isOpen: boolean;
+  /** Start a chat that reviews the app and, on the owner's yes, opens its link. */
+  readonly share: () => void;
+  /** Close the app's link at once. */
+  readonly stop: () => void;
+}
+
+/** The label of the row that opens an app's link, which goes on in a chat (hence the ellipsis). */
+export function shareByLinkLabel(app: AppRecord): string {
+  return `Share ${app.display_name} by link...`;
+}
+
+/** The label of the row that closes an app's open link. */
+export function stopSharingByLinkLabel(app: AppRecord): string {
+  return `Stop sharing ${app.display_name} by link`;
+}
+
+function linkSharingRow(app: AppRecord, actions: LinkSharingActions): MenuRow {
+  return actions.isOpen
+    ? {
+        kind: "action",
+        key: "stop-link-sharing",
+        label: stopSharingByLinkLabel(app),
+        icon: "globe",
+        onSelect: actions.stop,
+      }
+    : { kind: "action", key: "share-by-link", label: shareByLinkLabel(app), icon: "globe", onSelect: actions.share };
+}
+
 /** Ask the Imbue Studio chrome to open its share settings for ``app``; the embed contract names the app by the
  *  key it gives it. */
 export function openShareSettings(app: AppRecord): void {
   sendToEmbedder(OPEN_SHARE_SETTINGS, { serviceName: app.name });
 }
 
-/** Share and Quit, each where it applies. */
+/** Share, sharing by link right beside it, and Quit, each where it applies. */
 function shareAndQuitRows(
   app: AppRecord | undefined,
   share: (() => void) | null,
+  linkSharing: LinkSharingActions | null,
   quit: (() => void) | null,
 ): MenuRow[] {
   if (app === undefined) return [];
@@ -158,6 +209,7 @@ function shareAndQuitRows(
       onSelect: share,
     });
   }
+  if (linkSharing !== null) rows.push(linkSharingRow(app, linkSharing));
   if (quit !== null) {
     rows.push({ kind: "action", key: "quit", label: `Quit ${app.display_name}`, icon: "power", onSelect: quit });
   }
@@ -203,7 +255,7 @@ export function windowMenuRows(app: AppRecord | undefined, actions: WindowMenuAc
       onSelect: actions.popOut,
     });
   }
-  rows.push(...shareAndQuitRows(app, actions.share, actions.quit));
+  rows.push(...shareAndQuitRows(app, actions.share, actions.linkSharing, actions.quit));
   // A rule, not a second one, and none at all above the first row: with neither Share nor Quit
   // between them, the divider under Move and resize is already the one Close needs.
   if (rows.length > 0 && rows[rows.length - 1]?.kind !== "divider") rows.push({ kind: "divider" });
@@ -217,6 +269,8 @@ export interface PhoneWindowMenuActions {
   readonly refresh: () => void;
   /** Null when there is no share surface: an internal app, or a page no chrome embeds. */
   readonly share: (() => void) | null;
+  /** Null unless the viewer owns the workspace and the app may be opened by link. */
+  readonly linkSharing: LinkSharingActions | null;
   /** Null when the workspace cannot stop the app. */
   readonly quit: (() => void) | null;
 }
@@ -225,7 +279,7 @@ export interface PhoneWindowMenuActions {
 export function phoneWindowMenuRows(app: AppRecord | undefined, actions: PhoneWindowMenuActions): MenuRow[] {
   return [
     { kind: "action", key: "refresh", label: "Refresh", icon: "refresh", onSelect: actions.refresh },
-    ...shareAndQuitRows(app, actions.share, actions.quit),
+    ...shareAndQuitRows(app, actions.share, actions.linkSharing, actions.quit),
   ];
 }
 

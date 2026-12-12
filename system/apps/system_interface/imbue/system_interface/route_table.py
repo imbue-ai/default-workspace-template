@@ -60,6 +60,7 @@ from imbue.system_interface.shell.api_models import DesktopDeletedResponse
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
 from imbue.system_interface.shell.api_models import LaunchResponse
 from imbue.system_interface.shell.api_models import LayoutOpRequest
+from imbue.system_interface.shell.api_models import LinkSharingState
 from imbue.system_interface.shell.api_models import OwnerLayoutView
 from imbue.system_interface.shell.api_models import PendingUpdateResponse
 from imbue.system_interface.shell.api_models import PlacementsSavedResponse
@@ -158,6 +159,7 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", "/api/apps/{name}/stop"): RouteModels(response_model=AppRunningState),
     ("POST", "/api/apps/{name}/start"): RouteModels(response_model=AppRunningState),
     ("POST", "/api/apps/{name}/quit"): RouteModels(response_model=AppRunningState),
+    ("POST", "/api/apps/{name}/link-sharing/stop"): RouteModels(response_model=LinkSharingState),
     # Section 5.2: desktops
     ("GET", DESKTOPS_ROUTE): RouteModels(response_model=DesktopsListing),
     ("POST", DESKTOPS_ROUTE): RouteModels(

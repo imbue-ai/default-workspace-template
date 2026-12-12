@@ -4481,6 +4481,48 @@ describe("the tray (the multiplayer spec, sections 6 and 7.5)", () => {
     expect(await store.openAppChat("win-gone")).toBe(false);
   });
 
+  it("starts the review of sharing a window's app by link in a new chat beside it, through the main text action without one", async () => {
+    const store = await startedStore();
+    offerApps(api, socket, [chatLikeAppRecord("chat"), appRecord("oracle", { display_name: "Oracle" })]);
+    api.desktops = [desktopRecord("home", { windows: [windowRecord("win-oracle", "oracle", "/")] })];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    api.writeLayout("home", CLIENT, { updated_at: null, placements: [placementRecord("win-oracle")] });
+    api.postLaunchAnswer = "/?chat=agent-share";
+
+    expect(await store.shareAppByLink("win-oracle")).toBe(true);
+    expect(api.calls).toContain('launch:home:chat:new:{"message":"/share-app-by-link oracle"}:show:beside:win-oracle');
+
+    // A machine whose chat starts no new chat by its presets still gets the request, through the main text action.
+    const chatWithoutNew = chatLikeAppRecord("chat", {
+      launch_paths: chatLikeAppRecord("chat").launch_paths.filter((launchPath) => launchPath.id !== "new"),
+    });
+    offerApps(api, socket, [chatWithoutNew, appRecord("oracle", { display_name: "Oracle" })]);
+    expect(await store.shareAppByLink("win-oracle")).toBe(true);
+    expect(
+      api.calls.some((call) => call.startsWith('launch:home:chat:send:{"message":"/share-app-by-link oracle"}')),
+    ).toBe(true);
+    expect(await store.shareAppByLink("win-gone")).toBe(false);
+  });
+
+  it("stops sharing an app by link at once, telling the user how it went", async () => {
+    const store = await startedStore();
+    const oracle = appRecord("oracle", { display_name: "Oracle", link_open: true });
+
+    expect(await store.stopLinkSharing(oracle)).toBe(true);
+    expect(api.calls).toContain("stopLinkSharing:oracle");
+    expect(notices()).toEqual(["Oracle is no longer shared by link."]);
+
+    api.linkOpenAfterStop = { oracle: true };
+    expect(await store.stopLinkSharing(oracle)).toBe(false);
+    expect(notices()).toContain("Oracle is still open by link: its sharing settings changed meanwhile.");
+
+    api.refusal = "only the workspace's owner can stop sharing an app by link";
+    expect(await store.stopLinkSharing(oracle)).toBe(false);
+    expect(notices()).toContain(
+      "Could not stop sharing Oracle by link: only the workspace's owner can stop sharing an app by link",
+    );
+  });
+
   it("tells the user when no app takes a mention or shows a chat, keeping the chat's bubbles, and offers the share button only under a chrome", async () => {
     const store = await startedStore();
     setOwnIdentityForTesting({

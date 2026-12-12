@@ -61,6 +61,7 @@ members = [
     "onboarding-activity",
     "onboarding-checklist",
     "oom-priority",
+    "person-sandbox",
     "publish-template-skill",
     "pytest-executable-tmp",
     "pytest-workspace-env",
@@ -3030,6 +3031,37 @@ wheels = [
 ]
 
 [[package]]
+name = "person-sandbox"
+version = "0.1.0"
+source = { editable = "system/libs/person_sandbox" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "imbue-common" },
+    { name = "pydantic" },
+    { name = "workspace-layout" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "imbue-common", extra = ["testing"] },
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cryptography", specifier = ">=44" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=56cce9b2a0d3c28bcdd5a4eec35005018b682992" },
+    { name = "pydantic", specifier = ">=2.0" },
+    { name = "workspace-layout", editable = "system/libs/workspace_layout" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "imbue-common", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=56cce9b2a0d3c28bcdd5a4eec35005018b682992" },
+    { name = "ty", specifier = "==0.0.87" },
+]
+
+[[package]]
 name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -4296,6 +4328,7 @@ dependencies = [
     { name = "httpx" },
     { name = "inotify-simple" },
     { name = "pyjwt" },
+    { name = "routines" },
     { name = "share-grants" },
     { name = "werkzeug" },
 ]
@@ -4313,6 +4346,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "inotify-simple", specifier = ">=2.0.0" },
     { name = "pyjwt", specifier = ">=2.8" },
+    { name = "routines", editable = "system/libs/routines" },
     { name = "share-grants", editable = "system/libs/share_grants" },
     { name = "werkzeug", specifier = ">=3.1" },
 ]

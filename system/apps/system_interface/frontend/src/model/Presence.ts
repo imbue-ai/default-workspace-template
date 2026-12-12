@@ -76,6 +76,12 @@ export function getOwnIdentity(): OwnIdentity | null {
   return ownIdentity;
 }
 
+/** Whether the viewer is the workspace's owner, as far as the page can tell: the heartbeat says so, or it has not
+ *  answered yet. What only the owner may do is offered by this and refused by the shell to anybody else. */
+export function isOwnIdentityOwner(): boolean {
+  return ownIdentity === null || ownIdentity.owner;
+}
+
 /** The page's own participant key, once a heartbeat has answered. */
 export function getOwnParticipant(): string | null {
   return ownIdentity?.participant ?? null;

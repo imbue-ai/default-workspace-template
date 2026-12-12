@@ -5,7 +5,9 @@ the backstop for a write no watch event reported (under gVisor and on lima, a ch
 raises no inotify event in it); liveness is re-derived on the sweep and after a stop or start. Each app's
 address on the domain the workspace was last shared under (``data/.state/share_domain``, which the share
 gateway keeps past an unshare) is read with every view, so a first share reaches the clients on the next
-sweep. Every change of the inventory is broadcast as one ``apps_updated`` message, diffed against the last one
+sweep, and so is which apps the people's grants open by link (``share_grants.DEFAULT_SHARE_GRANTS_PATH``, which the
+Imbue Studio desktop and the ``link-sharing`` control write outside the shell), so a link opened or closed there
+reaches them on the next sweep too. Every change of the inventory is broadcast as one ``apps_updated`` message, diffed against the last one
 sent (desktop contracts.md section 6), every read of the registry is handed to ``on_registry_read`` (the
 production shell's services event writer), and every read that changed the rows is announced to each registry
 change listener (the shell's desktop reconcile).
@@ -16,6 +18,7 @@ import re
 import threading
 from collections.abc import Callable
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import Final
 
@@ -66,12 +69,19 @@ def read_share_domain(path: Path | None) -> str | None:
 
 @pure
 def app_views(
-    entries: Sequence[AppInventoryEntry], share_domain: str | None, theming_off: frozenset[AppName]
+    entries: Sequence[AppInventoryEntry],
+    share_domain: str | None,
+    theming_off: frozenset[AppName],
+    link_open_names: AbstractSet[str] = frozenset(),
 ) -> list[InventoryApp]:
-    return [app_view(entry, share_domain, theming_off) for entry in entries]
+    return [app_view(entry, share_domain, theming_off, link_open_names) for entry in entries]
 
 
 def _no_theming_off() -> frozenset[AppName]:
+    return frozenset()
+
+
+def _no_link_open_apps() -> AbstractSet[str]:
     return frozenset()
 
 
@@ -97,6 +107,11 @@ class AppInventory(MutableModel):
         default=_no_theming_off,
         frozen=True,
         description="The themeable apps whose theming is off, read for every listing (app_theming.json)",
+    )
+    link_open_apps: Callable[[], AbstractSet[str]] = Field(
+        default=_no_link_open_apps,
+        frozen=True,
+        description="The apps the shared workspace's grants open by link, read for every listing",
     )
     on_registry_read: Callable[[Sequence[RegistryRow]], None] | None = Field(
         default=None,
@@ -155,7 +170,9 @@ class AppInventory(MutableModel):
             return self._entry_by_name.get(app_name)
 
     def views(self) -> list[InventoryApp]:
-        return app_views(self.entries(), read_share_domain(self.share_domain_path), self.theming_off())
+        return app_views(
+            self.entries(), read_share_domain(self.share_domain_path), self.theming_off(), self.link_open_apps()
+        )
 
     @property
     def is_registry_read(self) -> bool:

@@ -72,7 +72,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   windows (`/api/desktops/<id>/windows`, `.../windows/<window>/close|location`),
   placements (`/api/placements/<desktop>`), wallpapers (`/api/wallpapers`,
   `/wallpapers/<kind>/<name>`), the per-app Stop, Start, and Quit
-  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, the arrival
+  (`/api/apps/<name>/stop|start|quit`), the owner's "Stop sharing <App> by
+  link" (`/api/apps/<name>/link-sharing/stop`), clients (`/api/clients`, the arrival
   `/api/browsers/<browser>/arrive` a page posts first, and
   `/api/browsers/<browser>/client`, which a page whose arrival failed asks
   which client it is), client activity
@@ -506,6 +507,15 @@ app starts it again and is answered with a loading page that reloads into the
 app. "Quit <app>" on the window menu (`frontend/src/views/WindowMenu.ts`)
 closes every window of the app and stops it at once; critical apps offer
 nothing there and are never stopped or parked.
+Right beside Share, the window menu (and the phone's) offers the workspace's
+owner link sharing for an app that may be opened by link (`share_grants`'
+`is_link_shareable_app`, the rule the share gateway admits by: not internal,
+system or critical): "Share <App> by link..." starts a new chat with
+`/share-app-by-link <app>`, which reviews the app before anything opens, and,
+once the grants open the app by link (each app record's `link_open`, read with
+every inventory read), "Stop sharing <App> by link" closes it at once through
+the owner-only route above. A window of such an app wears a quiet "Open by
+link" marker in its title bar, for the owner.
 The stop and start routes remain for agents. A framed page reaches the shell only
 through the contract module (`shell:open`, `shell:focused`, `shell:location`,
 `shell:capabilities`, `shell:start-with-text`); a page that reports the path it is showing gets it

@@ -1,4 +1,5 @@
 import http.client
+import itertools
 import json
 import os
 import shutil
@@ -12,12 +13,15 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from share_grants.grants import LINK_SHARING_EXCLUDING_FLAGS
+from share_grants.grants import is_link_shareable_app
 
 from share_gateway.caddyfile import RegisteredApp
 from share_gateway.caddyfile import build_frame_ancestors_policy
 from share_gateway.caddyfile import build_grantable_service_names
 from share_gateway.caddyfile import build_internal_app_names
 from share_gateway.caddyfile import build_label_to_name
+from share_gateway.caddyfile import build_link_shareable_service_names
 from share_gateway.caddyfile import parse_registered_apps
 from share_gateway.caddyfile import render_caddyfile
 from share_gateway.caddyfile import render_compression
@@ -154,6 +158,65 @@ internal = "no"
 """
     )
     assert build_grantable_service_names(apps) == frozenset({"notes", "chat"})
+
+
+def _row(name: str, flags: str) -> str:
+    return f'[[apps]]\nname = "{name}"\nurl = "http://localhost:5000"\nlabel = "{name}-11111111"\n{flags}\n'
+
+
+def test_only_an_app_with_no_internal_system_or_critical_flag_is_link_shareable() -> None:
+    # The rows below mirror what forward_port.py writes into apps.toml: the
+    # owner's own app (``critical = false``, no ``system``), the shell
+    # (internal + critical), the terminal and chat (system + critical), files
+    # (system, ``critical = false``) and the internal pty. Only a literal
+    # ``false`` or a missing key counts as off; any other value fails closed.
+    apps = parse_registered_apps(
+        _row("notes", "critical = false")
+        + _row("todo", "")
+        + _row("explicit-off", "critical = false\nsystem = false\ninternal = false")
+        + _row("system_interface", "critical = true\ninternal = true")
+        + _row("terminal", "critical = true\nsystem = true")
+        + _row("chat", "critical = true\nsystem = true")
+        + _row("files", "critical = false\nsystem = true")
+        + _row("terminal-pty", "critical = true\ninternal = true")
+        + _row("owner-exec", "internal = true")
+        + _row("odd-system", 'system = "no"')
+        + _row("odd-critical", "critical = 0")
+        + _row("odd-internal", "internal = []")
+    )
+
+    shareable = build_link_shareable_service_names(apps)
+
+    assert shareable == frozenset({"notes", "todo", "explicit-off"})
+    # Link-shareable is strictly narrower than grantable: a named person can
+    # still be granted the terminal, chat or files; a link never opens them.
+    assert shareable < build_grantable_service_names(apps)
+    assert {"terminal", "chat", "files", "odd-system", "odd-critical"} <= build_grantable_service_names(apps)
+
+
+def test_the_gateway_admits_by_link_exactly_the_rows_the_shared_rule_allows() -> None:
+    """Every combination of set, unset and missing flags through the gateway's own parser gives the apps
+    ``is_link_shareable_app`` allows, the rule the shell's window menu reads too (``inventory_test`` holds the shell
+    to it over the same matrix), so the gate admits by link exactly where the shell offers link sharing."""
+    rows = ""
+    expected: set[str] = set()
+    for index, values in enumerate(
+        itertools.product(("true", "false", None), repeat=len(LINK_SHARING_EXCLUDING_FLAGS))
+    ):
+        flags = {flag: value for flag, value in zip(LINK_SHARING_EXCLUDING_FLAGS, values, strict=True) if value}
+        rows += _row(f"app-{index}", "\n".join(f"{flag} = {value}" for flag, value in flags.items()))
+        if is_link_shareable_app({flag: value == "true" for flag, value in flags.items()}):
+            expected.add(f"app-{index}")
+
+    assert build_link_shareable_service_names(parse_registered_apps(rows)) == frozenset(expected)
+    assert len(expected) == 8
+
+
+def test_a_registered_app_is_not_link_shareable_unless_constructed_so() -> None:
+    assert RegisteredApp("web", "web-1", "127.0.0.1", 1, is_grantable=True).is_link_shareable is False
+    # An internal app is never link-shareable, whatever its own flag says.
+    internal = RegisteredApp("pty", "pty-1", "127.0.0.1", 1, is_grantable=False, is_link_shareable=True)
+    assert build_link_shareable_service_names([internal]) == frozenset()
 
 
 def test_build_label_to_name_maps_labels_back_to_names() -> None:

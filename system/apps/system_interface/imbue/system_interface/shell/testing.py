@@ -10,6 +10,7 @@ from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from datetime import datetime
 from datetime import timezone
@@ -429,6 +430,7 @@ def build_inventory(
     prober: Callable[[Sequence[tuple[str, str, str]]], dict[str, bool]] | None = None,
     share_domain_path: Path | None = None,
     theming_off: Callable[[], frozenset[AppName]] | None = None,
+    link_open_apps: Callable[[], AbstractSet[str]] | None = None,
 ) -> AppInventory:
     """An inventory that has read the registry and probed liveness once, with no watcher or sweep running."""
     inventory = AppInventory(
@@ -437,6 +439,7 @@ def build_inventory(
         liveness_prober=prober if prober is not None else FakeLivenessProber(),
         share_domain_path=share_domain_path,
         theming_off=theming_off if theming_off is not None else frozenset,
+        link_open_apps=link_open_apps if link_open_apps is not None else frozenset,
     )
     inventory.reload_registry()
     inventory.refresh_liveness()

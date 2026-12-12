@@ -41,6 +41,7 @@ import {
   launchRowKindOf,
   mentionParams,
   mentionRowsOf,
+  newChatLaunchOf,
   textRowDisabledReason,
 } from "../model/launch";
 import { applyPresence, getOwnIdentity, getOwnParticipant } from "../model/Presence";
@@ -266,6 +267,8 @@ export interface DesktopApi {
   /** Record the backdrop size this client's desktop layout draws its frames in (section 8.3). */
   reportViewport(clientId: string, viewport: PixelSize): Promise<ClientRecord>;
   quitApp(appName: string): Promise<void>;
+  /** Stop letting anyone with the app's link use it; answers whether the link is still open. */
+  stopLinkSharing(appName: string): Promise<boolean>;
   setEntryPresentation(clientId: string, app: string, presentation: EntryPresentation): Promise<ClientRecord>;
   fetchAvatars(): Promise<AvatarCatalog>;
   selectAvatar(design: string): Promise<void>;
@@ -292,6 +295,12 @@ export const SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE =
 
 /** Why a click on a person's tray entry went nowhere: no app takes a mention of them. */
 export const NO_MENTION_APP_REASON = "No app in this workspace can open a chat with them";
+/** The message a window's "Share <App> by link..." starts a new chat with: the request that reviews the app and, on
+ *  the owner's yes, opens it to anyone with its link. */
+export function shareAppByLinkMessage(app: AppRecord): string {
+  return `/share-app-by-link ${app.name}`;
+}
+
 /** Why a window's "Chat about this app" went nowhere: no app declares a launch path about an app. */
 export const NO_APP_CHAT_REASON = "No app in this workspace can open a chat about an app";
 /** Why a chat could not be shown: no app takes the message that shows one. */
@@ -3379,6 +3388,43 @@ export class DesktopStore {
     } catch (error) {
       this.toast(`Failed to quit ${appName}: ${(error as Error).message}`);
     }
+  }
+
+  /** A window's "Share <App> by link...": a new chat starts with ``/share-app-by-link <app>``, which reviews the app,
+   *  warns the owner of what a stranger could see or do, and opens the link only on their yes; the chat is put on
+   *  screen beside the window, as "Chat about this app" puts its chat. With no launch path that starts a new chat
+   *  the primary text action takes the message. False when nothing was shown. */
+  async shareAppByLink(windowId: string): Promise<boolean> {
+    if (this.refuseWhileViewing("share an app by link")) return false;
+    const found = findWindow(this.state, windowId);
+    const app = found === null ? undefined : appByName(this.state, found.window.app);
+    if (found === null || app === undefined) return false;
+    const text = shareAppByLinkMessage(app);
+    const launch = newChatLaunchOf(openableApps(this.state));
+    if (launch === null) return this.startWithText(text);
+    const shown = await this.launchAt(launch.app.name, launch.launchPath.id, freeTextParams(launch.launchPath, text), {
+      kind: "show",
+      besideWindowId: windowId,
+    });
+    return shown !== null;
+  }
+
+  /** A window's "Stop sharing <App> by link": at once, with no review, since closing a link only takes access away.
+   *  The user is told when the shell refused or the link is somehow still open. */
+  async stopLinkSharing(app: AppRecord): Promise<boolean> {
+    let isStillOpen: boolean;
+    try {
+      isStillOpen = await this.deps.api.stopLinkSharing(app.name);
+    } catch (error) {
+      this.toast(`Could not stop sharing ${app.display_name} by link: ${(error as Error).message}`);
+      return false;
+    }
+    if (isStillOpen) {
+      this.toast(`${app.display_name} is still open by link: its sharing settings changed meanwhile.`);
+      return false;
+    }
+    this.toast(`${app.display_name} is no longer shared by link.`);
+    return true;
   }
 
   /** Open the launcher's menu; not while a text sent from its field is on its way, when no row can run. */

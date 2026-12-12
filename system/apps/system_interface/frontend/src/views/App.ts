@@ -49,7 +49,7 @@ import { WORKSPACE_AGENT_KEY } from "../model/Bubbles";
 import { needsYou, workingOn } from "../model/ChatsActivity";
 import { leftBehindDesktops, ownerEntryOf } from "../model/Ownership";
 import { firstRunProvidersUrl } from "../model/firstRunCover";
-import { getOwnIdentity, getOwnParticipant } from "../model/Presence";
+import { getOwnIdentity, getOwnParticipant, isOwnIdentityOwner } from "../model/Presence";
 import { isPreviewShell } from "../model/PreviewShell";
 import { getRoster, rosterEntry } from "../model/Roster";
 import type { PixelPoint } from "../geometry/frames";
@@ -115,6 +115,7 @@ import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
 import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
 import {
+  isAppLinkShareable,
   isAppShareable,
   MENU_MIN_WIDTH,
   openShareSettings,
@@ -761,6 +762,14 @@ export function App(): m.Component<AppAttrs> {
           }
         : null,
       share: isAppShareable(app) ? () => openShareSettings(app) : null,
+      linkSharing:
+        isViewerOwner() && isAppLinkShareable(app)
+          ? {
+              isOpen: app.link_open,
+              share: () => void current.shareAppByLink(windowId),
+              stop: () => void current.stopLinkSharing(app),
+            }
+          : null,
       quit: app !== undefined && current.canStopApp(app) ? () => void current.quitApp(app.name) : null,
       popOut: current.getCanPopOut() ? () => void current.detachWindow(windowId) : null,
       close: () => void current.closeOrMinimizeWindow(windowId),
@@ -1237,8 +1246,7 @@ export function App(): m.Component<AppAttrs> {
   }
 
   function isViewerOwner(): boolean {
-    const identity = getOwnIdentity();
-    return identity === null || identity.owner;
+    return isOwnIdentityOwner();
   }
 
   /** The row that opens the gauge's settings, for the owner once the gauge has arrived; no row otherwise. */
@@ -1640,6 +1648,7 @@ export function App(): m.Component<AppAttrs> {
                     onEntryContextMenu,
                     isOverlayOpen: isShieldingOverlayOpen(),
                     isAppShareOffered: current.getIsEmbedderPresent() && isViewerOwner(),
+                    isLinkMarkerOffered: isViewerOwner(),
                     onSelectShortcut: (key) => {
                       selectedShortcutKey = key;
                     },

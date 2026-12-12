@@ -42,6 +42,7 @@ function render(overrides: Partial<BackdropAttrs> = {}): HTMLElement {
     onEntryContextMenu: vi.fn(),
     isOverlayOpen: false,
     isAppShareOffered: false,
+    isLinkMarkerOffered: false,
     onSelectShortcut: vi.fn(),
     onRunShortcut: vi.fn(),
     onShortcutContextMenu: vi.fn(),

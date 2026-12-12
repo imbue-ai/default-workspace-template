@@ -128,23 +128,45 @@ ignored.
 The callback tells a visitor what actually happened instead of one generic
 refusal, and logs every denial (never the token) to the service's stderr:
 
+- Every login is bound, server-side, to where it was going. When the gateway
+  sends a visitor to the broker it validates the address they were reaching as
+  one of this workspace's origins and stores it, with the service that origin
+  serves, under the login's single-use nonce (in memory: a gateway restart
+  drops every pending login). The callback authorizes against that stored
+  service and lands on that stored address; it never reads its own `next`
+  while the nonce is known, so a forged or missing callback `next` cannot
+  change which app is authorized or where the visitor lands. A login that
+  began somewhere not ours is bound to no app: only an explicit grant somewhere
+  admits it (never a link-only `"*"`), and it lands on the shell.
 - A callback whose nonce is unknown, already used, or expired, or whose token
   does not verify (expired, replayed, minted for another nonce) is usually a
-  reopened link or a slow redirect, so it heals itself. A visitor who already
-  holds a valid session is sent straight on to their `next` (validated as one
-  of this workspace's origins; anything else lands on the shell). Anyone else
-  is sent through the broker exactly once more, on a nonce the gateway records
-  as the retry, with the "Continue as" step already confirmed. If that retry
-  fails too, the visitor sees **"Sign-in link expired"** (403: "This sign-in
-  link was already used or has expired. Open the workspace link again.") --
-  never a redirect loop. Nonces stay single-use throughout.
+  reopened link, a slow redirect, or a new account's sign-up that outlived the
+  10-minute nonce, so it heals itself. A visitor who already holds a valid
+  session is sent straight on to their `next` (validated as one of this
+  workspace's origins; anything else lands on the shell). Anyone else is sent
+  through the broker exactly once more, on a nonce the gateway records as the
+  retry, with the "Continue as" step already confirmed. That retry is bound
+  like any login: to the failed login's stored address when its nonce was
+  known, else to the broker-echoed `next`, validated exactly as a fresh visit
+  to that origin would be. (Trusting it grants nothing a visitor could not get
+  by opening that origin's link themselves.) If that retry fails too, the
+  visitor sees **"Sign-in link expired"** (403: "This sign-in link was already
+  used or has expired. Open the workspace link again.") -- never a redirect
+  loop. Nonces and handoff tokens stay single-use throughout.
 - A missing or malformed grants file is **"Sharing is misconfigured"** (503),
   telling the visitor the owner must fix the workspace's sharing settings.
   `/_auth/verify` answers the same way for a non-owner mid-session; the owner
   is never grant-checked, so they still get in.
 - A verified account with no grant is **"Not shared with you"** (403). So is
   one whose only grants are per-service grants on internal apps (see
-  "Grants") or on apps not registered, since those admit it nowhere.
+  "Grants") or on apps not registered, since those admit it nowhere, and one
+  arriving at an app whose only opening is a link-only `"*"` the app cannot
+  take (see "Link-only apps").
+- A visitor admitted by an app's link-only `"*"` alone (no grant names them)
+  is logged at the callback: `Admitted <user_id> <<email>> to <app> by its
+  link-only setting`, and recorded with its time as a `link_admitted` event
+  (`link_events.py`; see "link-sharing"). Later requests of that session are
+  not logged.
 
 ## When the stack cannot come up
 
@@ -201,6 +223,11 @@ email_domains = []
 users = []
 emails = ["pair@example.com"]
 email_domains = []
+
+[services.notes]
+users = []
+emails = []
+email_domains = ["*"]
 ```
 
 Workspace-level grants admit every service; per-service grants admit exactly
@@ -215,6 +242,46 @@ scope the visitor's `user_id` is matched against `users` first, then their verif
 email against `emails` (case-insensitive), then its domain against
 `email_domains`. A document written before `users` existed reads as having
 none.
+
+### Link-only apps
+
+The reserved per-service domain `"*"` (`[services.<name>] email_domains =
+["*"]`) turns on link-only access for that one app: anyone who holds the
+app's link and signs in to (or creates) an Imbue account can open it, without
+being named. It is switched on and off with `link-sharing` (see
+"link-sharing" below), never by hand.
+
+- **Which apps can take it.** Only an app the registry
+  (`data/.state/apps.toml`) marks none of `internal`, `system` and `critical`:
+  the owner's own apps (a notes app, a to-do app, ...). The shell, terminal,
+  chat, files, routines, the Screen, the system monitor and every internal
+  service never can, because a link to any of them would hand any Imbue
+  account a shell on the workspace or its owner's files. A flag with any value
+  but a literal `false` (or absent) counts as set, so an odd row fails closed.
+  A `"*"` on such an app is ignored and admits nobody; a named grant on it
+  still works as before.
+- **What it admits.** That one app's origin, for an account the broker
+  supplies with a non-empty email. Not the shell, not sibling apps, not the
+  workspace: the visitor is no workspace member. The app sees a normal
+  `X-Imbue-Identity` with the visitor's `user_id` and `email` and `owner:
+  false`, so an app that keeps data per person keeps theirs apart.
+- **Trust assumption.** The gateway takes the broker's email to be verified;
+  the handoff token carries no `email_verified` claim, so this rests on the
+  broker. The link is the key: anyone holding it can get in, so an app that
+  spends something per visitor needs its own limit.
+- **Each app is independent; revocation is immediate for new requests.** Removing an app's
+  `"*"` refuses its link visitors on their very next request (the file is
+  re-read on each), without touching named users, invitations, domains or
+  other apps. An already-open WebSocket or event stream may last until that
+  connection closes. A malformed file fails closed (503) for every non-owner,
+  link visitors included.
+- **Never workspace-wide.** A `"*"` under `[workspace]` is kept in the stored
+  document so an editor does not silently lose it, but it opens nothing and is
+  reported once per version of the file.
+- **Older gateways fail closed.** A gateway from before this setting compares
+  `"*"` against the visitor's email domain, which never matches, so it admits
+  nobody by it.
+- The invitation upgrade below leaves the `"*"` in place.
 
 A `users` entry is an account's user id, the durable identity. An `emails`
 entry is an invitation: once a visitor with that verified email is admitted
@@ -246,6 +313,77 @@ which the Imbue Studio Share tab lists under its System group) makes no
 difference here. Nothing here is configured per app: caddy re-renders its
 routes from the registry, so the chat origin (like every app's) is claimed and
 routed as soon as the app registers.
+
+## link-sharing
+
+`link-sharing` (`link_cli.py`) is the per-app control of the link-only `"*"`,
+beside `agent-access`. Run it from the repo root (`uv run --no-sync
+link-sharing ...`); it finds the grants file, the registry, the reviews and its
+state through the same constants the gateway uses, so no command names a
+secret path. `--json` answers one JSON document on stdout; a refusal or a
+misconfiguration is one JSON object on stderr, `{"error": ..., "kind":
+"refused" | "misconfigured" | "unsent"}`, exit code 2, 3 or 4.
+
+- `list [--json]`: every registered app: whether it can be shared by link (and
+  why not), whether its link is open (its `"*"` and link-shareable; a `"*"` on
+  any other app is shown as doing nothing), its review's risk, age and status
+  (`fresh`, `stale` when the code changed since, `missing`), and whether the
+  owner said yes to it. It also says whether the workspace is shared right now.
+- `scan <app> [--json]`: the safety scan's signals (`link_safety.scan`).
+- `enable <app> --confirm [--accept-high-risk] [--by <who>]`: opens the app.
+  Refused for an app that is not registered or not link-shareable, without
+  `--confirm`, and without a safety review that matches the app's current code;
+  that refusal tells the agent to run the `share-app-by-link` skill
+  (`.agents/skills/share-app-by-link/SKILL.md`), which reviews the app, shows
+  the owner the warning and asks for their yes. It prints the warning
+  (`link_safety.warning_text`); a high-risk review also needs
+  `--accept-high-risk`, for an owner who accepted that risk in words. It then
+  records the owner's yes in the review (`record_owner_confirmation`), adds the
+  `"*"` under the grants file's lock (`set_link_only_in_file`) and prints the
+  app's link: `https://<label>.<domain>/` on the domain the workspace was last
+  shared under (the shell's `share_url`), or where to find it once the
+  workspace is shared. Idempotent.
+- `disable <app> [--by <who>]`: removes the `"*"`; always allowed, immediate
+  (the gateway re-reads the file on each request, so link visitors are refused
+  on their next one), idempotent. Named people and invitations stay.
+- `monitor [--notify] [--json]`: the daily check, deterministic. For every
+  link-open app it loads the review and scans the code now, reads the
+  `link_admitted` events, and reports through `link_safety.monitor_findings`:
+  a review missing, stale or never confirmed, scan signals newly worse than at
+  review time, and the people who came in by a link since the last run. The
+  report says how to have an app checked again (ask to share it by link
+  again) and how to close it; it never closes anything. Its state (the newest
+  admission counted, the findings already reported) is
+  `data/.state/link_sharing/monitor.json`. With `--notify`, findings not
+  reported before go to the owner through the Imbue Studio feed with the
+  routines runner's own notifier (`routines.notifications.GatewayNotifier`),
+  landing on the routine's page; when that fails the run exits 4 and leaves
+  them unreported, so the next run tries again. Under a routine it also writes
+  the run's one-line summary to `$ROUTINES_RUN_DIR/result.json`.
+
+The routine `link-sharing-monitor` (`system/routines/link-sharing-monitor.toml`)
+runs `link-sharing monitor --notify` every morning; it reports nothing while no
+app is open by link.
+
+The CLI trusts whoever reached the workspace with exec, like `agent-access`:
+`--confirm`, `--accept-high-risk` and `--by` (default: the caller's
+`MNGR_AGENT_ID`) are what the caller asserts. Every change is a log line and a
+`link_enabled` or `link_disabled` event (who, the app, the review's risk and,
+for `enable`, its fingerprint and date).
+
+**Events.** `$MNGR_AGENT_STATE_DIR/events/link_sharing/events.jsonl`, under the
+standard envelope (`timestamp`, `type`, `event_id`, `source`):
+`link_admitted` (`app`, `user_id`, `email`), written by the gateway at the
+callback under the services agent's state dir, and `link_enabled` /
+`link_disabled`, written by the CLI under the caller's. The monitor reads the
+streams of every agent under `MNGR_HOST_DIR`, so it finds the gateway's from a
+chat as well as from the routine. Each stream and the monitor keep only the
+most recent 90 days, limiting how long visitor emails remain in this log.
+
+**Reviews** are `data/system/link_sharing/reviews/<app>.json` (mode 0600),
+written by the agent doing the review
+(`.agents/shared/references/link-sharing-safety.md`) and confirmed by
+`enable`.
 
 ## Request identity (what a service sees)
 

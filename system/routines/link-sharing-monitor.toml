@@ -1,0 +1,6 @@
+title = "Link sharing check"
+what = "Each morning, checks the apps anyone with the link can open and tells you if one changed since its safety check or new people came in by its link."
+every = "1d"
+at = "08:30"
+command = ["uv", "run", "--no-sync", "link-sharing", "monitor", "--notify"]
+timeout = "15m"

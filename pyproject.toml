@@ -156,6 +156,7 @@ members = [
     "system/libs/latchkey_access",
     "system/libs/mngr_cli_contract",
     "system/libs/onboarding_activity",
+    "system/libs/person_sandbox",
     "system/libs/pytest_executable_tmp",
     "system/libs/pytest_workspace_env",
     "system/libs/routines",

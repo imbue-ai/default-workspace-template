@@ -1,0 +1,51 @@
+[project]
+name = "person-sandbox"
+version = "0.1.0"
+description = "Per-person encrypted storage for shared apps: who is asking (X-Imbue-Identity), a folder per person keyed by a hash of their user id, data sealed at rest with an app-held key, and test helpers proving people stay apart"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "cryptography>=44",
+    "imbue-common",
+    "pydantic>=2.0",
+    # The identity header is parsed by the same code the shell and every built-in app use.
+    "workspace-layout",
+]
+
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    # pytest, inline-snapshot and the ratchet checks.
+    "imbue-common[testing]",
+    # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
+    "ty==0.0.87",
+]
+
+# Makes this directory the tests' own pytest root, so they run against this library's venv
+# rather than the workspace's root configuration.
+[tool.pytest.ini_options]
+testpaths = ["."]
+
+# Supply-chain cooldown, the workspace root's two-week window.
+[tool.uv]
+exclude-newer = "14 days"
+
+# The workspace's shared code, resolved from the same root workspace and lock.
+[tool.uv.sources]
+workspace-layout = { workspace = true }
+
+# Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
+[tool.ty]
+
+[tool.ruff]
+line-length = 119
+
+[tool.ruff.lint]
+select = ["F", "I", "UP006", "UP007"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+known-first-party = ["person_sandbox"]

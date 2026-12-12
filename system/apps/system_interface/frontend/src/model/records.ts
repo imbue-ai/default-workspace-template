@@ -256,6 +256,9 @@ export interface AppRecord {
   readonly is_running: boolean;
   /** The app's address on the domain the workspace was last shared under, or null when it never was. */
   readonly share_url: string | null;
+  /** Whether anyone with the app's link may sign in and use it: the shared workspace's grants open it by link and
+   *  the app may be link-shared at all (contracts.md section 5.5); false from an older shell. */
+  readonly link_open: boolean;
   /** Where the app's Theming submenu stands (docs/system/themeable-apps.md): on or off for a themeable app,
    *  unthemed for an app that can be made themeable, null for an app that wears the theme itself or is not themed. */
   readonly theming: AppTheming | null;
@@ -707,6 +710,7 @@ export function parseAppRecord(raw: unknown): AppRecord {
     message_handlers: asArray(record.message_handlers ?? [], "app.message_handlers").map(parseMessageHandler),
     is_running: record.is_running === true,
     share_url: typeof record.share_url === "string" && record.share_url !== "" ? record.share_url : null,
+    link_open: record.link_open === true,
     theming: parseAppTheming(record.theming),
   };
 }

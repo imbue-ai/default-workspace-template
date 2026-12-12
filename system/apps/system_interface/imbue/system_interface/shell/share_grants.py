@@ -131,6 +131,14 @@ class ShareGrantsReader(MutableModel):
         grants = self.read_grants()
         return grants.granted_app_names() if grants is not None else set()
 
+    def link_open_app_names(self) -> frozenset[str]:
+        """The apps whose own table carries the link-only wildcard (``email_domains = ["*"]``), whether or not they
+        may be link-shared at all (``app_view`` intersects them with the registry's rule); none while the workspace
+        is not shared or the document cannot be read, so a malformed file reads as every link closed, as the
+        gateway admits nobody by it."""
+        grants = self.read_grants()
+        return grants.link_open_app_names() if grants is not None else frozenset()
+
 
 class AgentGrantsReader(MutableModel):
     """Reads the visiting agents' grants the share gateway keeps, warning once per version of an unreadable file."""

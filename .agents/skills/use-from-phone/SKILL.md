@@ -30,6 +30,7 @@ It always goes to the email address of their Imbue account.
 
 Alternatively, the panel shows a link for the whole workspace and one for each app, each with a copy button; they can send that link to themselves however they like.
 To give them the link to a single app yourself, use the `link` that `uv run --no-sync workspace-layout list` prints for it, which is its shared address once sharing is on.
+That link opens only for the owner and the people they shared it with in the Share panel. To let anyone who has an app's link in (they sign in to a free Imbue account), use the `share-app-by-link` skill, which checks the app is safe for strangers first.
 
 On the phone, they sign in with the same Imbue account they use in Imbue Studio.
 

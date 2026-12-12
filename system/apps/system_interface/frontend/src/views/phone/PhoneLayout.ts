@@ -12,6 +12,7 @@ import m from "mithril";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { appLaunchesOf, launchRowKindOf } from "../../model/launch";
+import { isOwnIdentityOwner } from "../../model/Presence";
 import { appByName, findWindow, isAppShownStopped } from "../../reducers/desktopState";
 import { defaultHighlightIndex, isRowEnabled } from "../../reducers/launcherRows";
 import type { LauncherRow } from "../../reducers/launcherRows";
@@ -30,7 +31,13 @@ import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { UpdateNoticeBanner } from "../UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "../UpdateStalenessBanner";
 import { stoppedPlaceholder } from "../Window";
-import { isAppShareable, MENU_MIN_WIDTH, openShareSettings, phoneWindowMenuRows } from "../WindowMenu";
+import {
+  isAppLinkShareable,
+  isAppShareable,
+  MENU_MIN_WIDTH,
+  openShareSettings,
+  phoneWindowMenuRows,
+} from "../WindowMenu";
 import { HomeGrid } from "./HomeGrid";
 import { PhoneBar } from "./PhoneBar";
 import { isSoftKeyboardUp, readViewport } from "./softKeyboard";
@@ -105,6 +112,14 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     return phoneWindowMenuRows(app, {
       refresh: () => store.refreshWindow(windowId),
       share: isAppShareable(app) && isEmbedded() ? () => openShareSettings(app) : null,
+      linkSharing:
+        isOwnIdentityOwner() && isAppLinkShareable(app)
+          ? {
+              isOpen: app.link_open,
+              share: () => void store.shareAppByLink(windowId),
+              stop: () => void store.stopLinkSharing(app),
+            }
+          : null,
       quit: app !== undefined && store.canStopApp(app) ? () => void store.quitApp(app.name) : null,
     });
   }

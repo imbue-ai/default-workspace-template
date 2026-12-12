@@ -150,6 +150,11 @@ class InventoryApp(FrozenModel):
     share_url: str | None = Field(
         description="The app's address on the domain the workspace was last shared under; None when it never was"
     )
+    link_open: bool = Field(
+        default=False,
+        description="Whether anyone with the app's link may sign in and use it: the shared workspace's grants open it "
+        "by link and the app may be link-shared at all; false from an older shell, and while the grants cannot be read",
+    )
     theming: AppTheming | None = Field(
         default=None,
         description="Where the app's Theming submenu stands: on or off for a themeable app, unthemed for an app that "

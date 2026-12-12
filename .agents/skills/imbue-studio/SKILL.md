@@ -128,6 +128,7 @@ Before relying on a workspace, find out whether it is shared:
 - **Another workspace, from inside one.** The sharing routes are not reachable through the gateway, and the guard reads the command you hand `ssh` as well, so over the SSH session you hold into it run only the same `agent-access` listing, from that workspace's root; whether it is published, and who holds a grant on it, ask the user.
 
 A grant on a single app only (a `services` entry of the grants document, or a visiting agent whose scope names apps) admits its holder to that app and nothing else, and does not make the workspace shared.
+An app opened to anyone with its link (a `"*"` in that app's `email_domains`) is a single-app grant too; opening or closing one goes through the `share-app-by-link` skill, which audits the app first. Studio's own Share window cannot do it.
 A published workspace whose grant lists are all empty is not shared.
 When you cannot tell, treat the workspace as shared.
 

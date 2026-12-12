@@ -637,6 +637,15 @@ export class FakeDesktopApi implements DesktopApi {
     this.refuse();
   }
 
+  /** Whether each app's link reads as still open after a stop; absent reads as closed. */
+  linkOpenAfterStop: Record<string, boolean> = {};
+
+  async stopLinkSharing(appName: string): Promise<boolean> {
+    this.calls.push(`stopLinkSharing:${appName}`);
+    this.refuse();
+    return this.linkOpenAfterStop[appName] === true;
+  }
+
   async setEntryPresentation(clientId: string, app: string, presentation: EntryPresentation): Promise<ClientRecord> {
     const position = presentation.position === null ? "-" : `${presentation.position.x},${presentation.position.y}`;
     this.calls.push(`setEntryPresentation:${clientId}:${app}:${presentation.mode}:${presentation.style}:${position}`);

@@ -39,6 +39,7 @@ from share_grants.grants import (
     locked_grants_file,
     parse_grants,
     render_grants,
+    set_link_only,
     write_grants_atomic,
     write_text_atomic,
 )
@@ -342,16 +343,29 @@ def replace_grants(
     The identities land first: the shell re-reads the roster when the grants change, by which time the names it
     falls back to should be there. The gateway re-reads the grants on every request, so nothing follows the write.
 
-    Raises GrantsMovedError, having written nothing, when ``expected_revision`` is not the revision of the
-    grants the file holds: another writer changed them after the caller read them.
+    Link-only wildcards are not part of the client-owned document: inside the lock, their stored state is carried
+    into ``grants`` and any wildcard supplied by the client is ignored. Only ``set_link_only_in_file`` changes
+    whether an app is open by link.
+
+    Raises GrantsMovedError, having written nothing, when ``expected_revision`` is not the revision of the grants
+    the file holds: another writer changed them after the caller read them.
     """
     grants_path = workspace_root / SHARE_GRANTS_RELATIVE_PATH
-    text = render_grants(grants)
     with locked_grants_file(grants_path):
+        stored = read_sharing_state(workspace_root)
         if expected_revision is not None:
-            stored = read_sharing_state(workspace_root)
             if stored.grants_revision != expected_revision:
                 raise GrantsMovedError(stored)
+        stored_link_open = (
+            stored.grants.link_open_app_names()
+            if stored.grants is not None
+            else frozenset()
+        )
+        for service_name in set(grants.services) | stored_link_open:
+            set_link_only(
+                grants, service_name, enabled=service_name in stored_link_open
+            )
+        text = render_grants(grants)
         write_text_atomic(
             workspace_root / SHARE_IDENTITIES_RELATIVE_PATH,
             render_share_identities(identities),

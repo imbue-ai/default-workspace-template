@@ -26,10 +26,15 @@
  * (``can_maximize = false``) gets no maximize control under either bar, and a double click on its bar does nothing.
  * A window of such an app that is snapped, maximized, or fullscreen all the same (its placement was stored before
  * the app said so) gets Restore alone in the maximize slot.
+ *
+ * A standard window of an app anyone with its link may use wears a quiet "Open by link" marker (to the workspace's
+ * owner) just before the trailing controls, its word dropped on a bar too narrow to keep it clear of the title. The
+ * compact bar omits it because that bar has no nearby menu control for stopping link access.
  */
 
 import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
+import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon, shareIcon } from "@imbue/workspace-ui/src/components/icons";
@@ -56,6 +61,11 @@ export type WindowControl =
   "minimize" | "maximize" | "fullscreen" | "restore" | "close" | "menu" | "refresh" | "app-chat" | "share";
 
 const APP_CHAT_LABEL = "Chat about this app";
+/** The "Open by link" marker's word, and what resting on it says. */
+export const LINK_OPEN_LABEL = "Open by link";
+export const LINK_OPEN_TOOLTIP = "Anyone with this app's link can sign in and use it";
+/** The narrowest bar the marker keeps its word on; narrower, it is its glyph alone. */
+const LINK_OPEN_LABELLED_MIN_BAR_WIDTH = 520;
 const SHARE_LABEL = "Share";
 
 /** The most of the bar the centred icon and title take, the ``max-w-[60%]`` their element wears. */
@@ -123,12 +133,33 @@ export interface TitleBarAttrs {
    *  which is the window's, and whether the client is a touch one, which with the title decide how Share is drawn
    *  (``shareLookOf``); absent reads as not offered. */
   readonly share?: Pick<ShareFitting, "barWidth" | "isTouch">;
+  /** The "Open by link" marker, where the bar wears it: the app is open to anyone with its link, shown to the
+   *  workspace's owner. It carries the bar's width, which decides whether the marker keeps its word; absent reads as
+   *  not worn. */
+  readonly linkOpen?: { readonly barWidth: number };
   /** Spread onto the maximize control: resting on it opens the window's size menu. */
   readonly sizeMenuTrigger: m.Attributes;
   readonly onControl: (control: WindowControl, event: MouseEvent) => void;
   readonly onDoubleClick: () => void;
   /** The theme's arrangement of the bar. */
   readonly chrome: ThemeChrome;
+}
+
+/** The quiet marker a window of an app open to anyone with its link wears: the globe, and its word where the bar has
+ *  room. Not a control: closing the link is the window menu's "Stop sharing <App> by link". */
+function linkOpenMarker(isLabelled: boolean): m.Vnode {
+  return m(
+    "span",
+    {
+      ...partAttrs("badge"),
+      "data-link-open-marker": "",
+      "aria-label": LINK_OPEN_TOOLTIP,
+      role: "img",
+      ...hoverTooltipAttrs(LINK_OPEN_TOOLTIP),
+      class: badgeClass("neutral", { extra: "relative z-1 mr-1 shrink-0 cursor-default" }),
+    },
+    [m.trust(icon("globe", { size: TITLE_ACTION_GLYPH_SIZE })), isLabelled ? m("span", LINK_OPEN_LABEL) : null],
+  );
 }
 
 function control(
@@ -208,6 +239,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
         isMenuOpen,
         hasAppChat,
         share,
+        linkOpen,
         sizeMenuTrigger,
         onControl,
         onDoubleClick,
@@ -421,6 +453,9 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
         [
           ...slotRun(chrome.leading),
           m("span", { class: "flex-1" }),
+          isCompact || linkOpen === undefined
+            ? null
+            : linkOpenMarker(linkOpen.barWidth >= LINK_OPEN_LABELLED_MIN_BAR_WIDTH),
           ...slotRun(chrome.trailing),
           isTitleCentered ? centeredGroup() : null,
         ],

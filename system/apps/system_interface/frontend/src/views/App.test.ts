@@ -27,6 +27,7 @@ import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing
 import { FakeTourApi } from "../testing/fakeTour";
 import {
   appRecord,
+  chatLikeAppRecord,
   desktopRecord,
   launchPathRecord,
   placementRecord,
@@ -853,6 +854,133 @@ describe("sharing a window's app", () => {
     openPhoneWindowMenu();
     expect(document.querySelector('.phone-window-menu [data-menu-row="refresh"]')).not.toBeNull();
     expect(document.querySelector('.phone-window-menu [data-menu-row="share"]')).toBeNull();
+  });
+});
+
+describe("sharing a window's app by link", () => {
+  const GUEST = {
+    owner: false,
+    user_id: "user-alice-0001",
+    email: "alice@example.com",
+    participant: "user:user-alice-0001",
+  };
+  const LINK_ROWS = '[data-menu-row="share-by-link"], [data-menu-row="stop-link-sharing"]';
+
+  function linkMarker(): HTMLElement | null {
+    return document.querySelector('[data-window-id="win-1"] [data-link-open-marker]');
+  }
+
+  /** Open win-1's window menu and answer its link-sharing row (whichever of the two it wears). */
+  function windowMenuLinkRow(): HTMLElement | null {
+    (document.querySelector('[data-window-id="win-1"] [data-window-control="menu"]') as HTMLElement).click();
+    m.redraw.sync();
+    return document.querySelector(`[data-menu-part="menu"] :is(${LINK_ROWS})`);
+  }
+
+  function choose(row: HTMLElement): void {
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    row.click();
+  }
+
+  /** Put win-1 on the guest's own desktop and take on the guest's identity, so the window is theirs to drive. */
+  function viewAsGuest(): void {
+    api.desktops = [
+      desktopRecord("home", { owner: GUEST.participant, windows: [windowRecord("win-1", "docs", "/a")] }),
+    ];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    setOwnIdentityForTesting(GUEST);
+    m.redraw.sync();
+  }
+
+  beforeEach(() => {
+    store.setBackdropSize({ width: 1000, height: 800 });
+  });
+
+  it("offers the owner Share <App> by link... while the link is closed, with no marker, and starts the review", async () => {
+    offerApps(api, socket, [chatLikeAppRecord("chat"), appRecord("docs", { display_name: "Docs" })]);
+    m.redraw.sync();
+    expect(linkMarker()).toBeNull();
+
+    const row = windowMenuLinkRow() as HTMLElement;
+    expect(row.getAttribute("data-menu-row")).toBe("share-by-link");
+    expect(row.textContent).toContain("Share Docs by link...");
+    choose(row);
+    await settle();
+
+    // A new chat beside the window, carrying the review request; never a direct opening of the link.
+    expect(api.calls).toContain('launch:home:chat:new:{"message":"/share-app-by-link docs"}:show:beside:win-1');
+    expect(api.calls.some((call) => call.startsWith("stopLinkSharing:"))).toBe(false);
+  });
+
+  it("switches to Stop sharing <App> by link and wears the marker while the link is open, and stops it at once", async () => {
+    offerApps(api, socket, [appRecord("docs", { display_name: "Docs", link_open: true })]);
+    m.redraw.sync();
+    expect(linkMarker()).not.toBeNull();
+
+    const row = windowMenuLinkRow() as HTMLElement;
+    expect(row.getAttribute("data-menu-row")).toBe("stop-link-sharing");
+    expect(row.textContent).toContain("Stop sharing Docs by link");
+    choose(row);
+    await settle();
+    expect(api.calls).toContain("stopLinkSharing:docs");
+
+    // The push that follows closes the link everywhere: the marker comes off and the row reads Share again.
+    pressEscape();
+    offerApps(api, socket, [appRecord("docs", { display_name: "Docs", link_open: false })]);
+    m.redraw.sync();
+    expect(linkMarker()).toBeNull();
+    expect(windowMenuLinkRow()?.getAttribute("data-menu-row")).toBe("share-by-link");
+  });
+
+  it("offers a visitor neither row nor marker, even on an app open by link", () => {
+    offerApps(api, socket, [appRecord("docs", { display_name: "Docs", link_open: true })]);
+    viewAsGuest();
+    expect(document.querySelector('[data-window-id="win-1"] [data-window-control="refresh"]')).not.toBeNull();
+    expect(linkMarker()).toBeNull();
+    expect(windowMenuLinkRow()).toBeNull();
+    expect(document.querySelector('[data-menu-part="menu"] [data-menu-row="close"]')).not.toBeNull();
+  });
+
+  it.each([["internal"], ["system"], ["critical"]] as const)(
+    "offers the owner neither row nor marker for a %s app, whatever the grants say",
+    (flag) => {
+      offerApps(api, socket, [appRecord("docs", { display_name: "Docs", [flag]: true, link_open: true })]);
+      m.redraw.sync();
+      expect(linkMarker()).toBeNull();
+      expect(windowMenuLinkRow()).toBeNull();
+      expect(document.querySelector('[data-menu-part="menu"] [data-menu-row="close"]')).not.toBeNull();
+    },
+  );
+
+  it("offers the same row on the phone's window menu, to the owner alone", async () => {
+    const phoneLinkRow = (): HTMLElement | null => {
+      store.openPhoneSheet("windows");
+      m.redraw.sync();
+      (document.querySelector('[data-phone-window-menu="win-1"]') as HTMLElement).click();
+      m.redraw.sync();
+      return document.querySelector(`.phone-window-menu :is(${LINK_ROWS})`);
+    };
+    offerApps(api, socket, [appRecord("docs", { display_name: "Docs", link_open: true })]);
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+
+    const row = phoneLinkRow() as HTMLElement;
+    expect(row.getAttribute("data-menu-row")).toBe("stop-link-sharing");
+    expect(row.textContent).toContain("Stop sharing Docs by link");
+    choose(row);
+    await settle();
+    expect(api.calls).toContain("stopLinkSharing:docs");
+    pressEscape();
+
+    offerApps(api, socket, [appRecord("docs", { display_name: "Docs", link_open: false })]);
+    m.redraw.sync();
+    expect(phoneLinkRow()?.getAttribute("data-menu-row")).toBe("share-by-link");
+    pressEscape();
+
+    setOwnIdentityForTesting(GUEST);
+    m.redraw.sync();
+    expect(phoneLinkRow()).toBeNull();
+    expect(document.querySelector('.phone-window-menu [data-menu-row="refresh"]')).not.toBeNull();
   });
 });
 

@@ -8,6 +8,7 @@ display_name = "Datalib"
 description = "Datalib's own screens: the Manage screen and the source wizard over the store the datalib skill keeps."
 icon = "icon.svg"
 critical = false
+system = true
 # A sync started from the Manage screen runs inside datalib-http and has to
 # finish after the window closes, so the shell must not stop the program.
 stop_when_no_windows = false

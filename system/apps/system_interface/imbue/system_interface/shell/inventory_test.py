@@ -5,10 +5,15 @@ import threading
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
 from app_manifest.manifest import TitleBarStyle
 from app_manifest.manifest import WindowSettings
+from app_manifest.registry import read_registry
+from share_grants.grants import LINK_SHARING_EXCLUDING_FLAGS
+from share_grants.grants import is_link_shareable_app
 
 from imbue.mngr.utils.polling import wait_for
+from imbue.system_interface.shell.data_types import is_link_shareable_row
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.testing import FakeLivenessProber
 from imbue.system_interface.shell.testing import TEST_FILES_URL
@@ -82,6 +87,7 @@ def test_the_registry_read_lists_every_app_with_its_launch_paths(
         "message_handlers",
         "is_running",
         "share_url",
+        "link_open",
         "theming",
     }
     assert serialized[1]["pin"] is None
@@ -372,3 +378,79 @@ def test_a_share_domain_file_that_names_no_domain_gives_no_app_a_share_address(
         assert [view.share_url for view in inventory.views()] == [None], text
     share_domain_path.write_bytes(b"\xff\xfe.example")
     assert [view.share_url for view in inventory.views()] == [None]
+
+
+def test_an_app_is_open_by_link_only_while_the_grants_open_it_and_it_may_be_link_shared(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    registry_path = write_registry(
+        tmp_path / "apps.toml",
+        registry_row_toml("oracle", "http://127.0.0.1:8103", program="oracle"),
+        registry_row_toml("gtd", "http://127.0.0.1:8094", program="gtd"),
+        registry_row_toml("terminal", TEST_TERMINAL_URL, program="terminal", is_critical=True),
+        registry_row_toml("files", TEST_FILES_URL, program="files", is_system=True),
+        registry_row_toml("vault", "http://127.0.0.1:8200", program="vault", is_internal=True),
+    )
+    link_open: set[str] = set()
+    inventory = build_inventory(registry_path, broadcaster, link_open_apps=lambda: frozenset(link_open))
+    client_queue = broadcaster.register()
+    assert not any(view.link_open for view in inventory.views())
+
+    # The grants open every app by link; only the ones that may be link-shared at all count.
+    link_open.update({"oracle", "terminal", "files", "vault", "not-registered"})
+    inventory.sweep_once()
+
+    assert {str(view.name): view.link_open for view in inventory.views()} == {
+        "oracle": True,
+        "gtd": False,
+        "terminal": False,
+        "files": False,
+        "vault": False,
+    }
+    # A link opened outside the shell reaches the windows on the next sweep, and so does one closed.
+    link_open.discard("oracle")
+    inventory.sweep_once()
+    assert [
+        [app["link_open"] for app in message["apps"] if app["name"] == "oracle"]
+        for message in drain_messages(client_queue)
+    ] == [[True], [False]]
+
+
+def test_the_shells_link_sharing_rule_is_the_gateways_for_every_row_the_registry_can_hold(tmp_path: Path) -> None:
+    """The shell reads the flags off validated rows and the share gateway off the raw TOML; for every combination of
+    set, unset and missing flags the two must agree, so the window menu offers link sharing exactly where the gate
+    admits by it."""
+    values = ("true", "false", None)
+    rows: list[str] = []
+    expected: dict[str, bool] = {}
+    index = 0
+    for internal in values:
+        for system in values:
+            for critical in values:
+                name = f"app-{index}"
+                index += 1
+                flags = dict(zip(LINK_SHARING_EXCLUDING_FLAGS, (internal, system, critical), strict=True))
+                rows.append(
+                    f'[[apps]]\nname = "{name}"\nurl = "http://127.0.0.1:{9000 + index}"\n'
+                    + "".join(f"{flag} = {value}\n" for flag, value in flags.items() if value is not None)
+                    + "\n"
+                )
+                raw = {flag: value == "true" for flag, value in flags.items() if value is not None}
+                expected[name] = is_link_shareable_app(raw)
+    registry_path = write_registry(tmp_path / "apps.toml", *rows)
+
+    assert {str(row.name): is_link_shareable_row(row) for row in read_registry(registry_path)} == expected
+    # Each flag set to false or left out counts as off: 2 x 2 x 2 of the 27 rows may be link-shared.
+    assert sum(expected.values()) == 8
+
+
+@pytest.mark.parametrize("flag", LINK_SHARING_EXCLUDING_FLAGS)
+def test_an_app_marked_by_any_excluding_flag_is_never_open_by_link(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, flag: str
+) -> None:
+    registry_path = write_registry(
+        tmp_path / "apps.toml", f'[[apps]]\nname = "oracle"\nurl = "http://127.0.0.1:8103"\n{flag} = true\n'
+    )
+    inventory = build_inventory(registry_path, broadcaster, link_open_apps=lambda: frozenset({"oracle"}))
+
+    assert [view.link_open for view in inventory.views()] == [False]
