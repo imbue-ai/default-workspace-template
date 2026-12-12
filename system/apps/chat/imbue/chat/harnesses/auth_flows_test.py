@@ -816,13 +816,21 @@ _GEMINI_ENDPOINT = "http://127.0.0.1:4000"
 _GEMINI_KEY_BEHIND_A_PROXY = f"GEMINI_API_KEY={_GEMINI_KEY}\nGOOGLE_GEMINI_BASE_URL={_GEMINI_ENDPOINT}/\n"
 
 
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        pytest.param(_GEMINI_KEY_BEHIND_A_PROXY, id="lines"),
+        # The field is a single-line input: a browser turns the paste's line breaks into spaces.
+        pytest.param(" ".join(_GEMINI_KEY_BEHIND_A_PROXY.split()), id="joined-by-the-field"),
+    ],
+)
 def test_a_gemini_paste_naming_an_endpoint_writes_the_key_and_the_endpoint(
-    service: AuthFlowService, tmp_path: Path
+    service: AuthFlowService, tmp_path: Path, pasted: str
 ) -> None:
     """How a key behind a proxy arrives: env-file lines in the field a bare key goes in."""
     started = service.start("google", "api_key")
 
-    status = service.submit_key(started.flow_id, _GEMINI_KEY_BEHIND_A_PROXY)
+    status = service.submit_key(started.flow_id, pasted)
 
     assert status.state is FlowState.OK
     (account,) = read_index(tmp_path).accounts

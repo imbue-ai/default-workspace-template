@@ -1206,13 +1206,14 @@ def gemini_credential_from_paste(pasted: str) -> tuple[str, str | None]:
 
     A bare key is the common case. The same field takes env-file lines, which is how a key behind
     a proxy arrives: `GEMINI_API_KEY`, and `GOOGLE_GEMINI_BASE_URL` naming the host root the proxy
-    serves the Gemini API from. A paste agy could not send is refused: the key becomes the value of
-    an environment variable and of an HTTP header, and neither can carry whitespace or a character
-    outside printable ASCII.
+    serves the Gemini API from. The field is a single-line input, which turns a paste's line breaks
+    into spaces, so any whitespace separates the lines. A paste agy could not send is refused: the
+    key becomes the value of an environment variable and of an HTTP header, and neither can carry
+    whitespace or a character outside printable ASCII.
     """
     api_key, base_url = pasted, None
     if "=" in pasted:
-        lines = {name: value.strip() for name, value in parse_env_file(pasted).items()}
+        lines = {name: value.strip() for name, value in parse_env_file("\n".join(pasted.split())).items()}
         if not lines.get(GEMINI_API_KEY_ENV_VAR) or set(lines) - _GEMINI_PASTE_NAMES:
             raise FlowError(
                 f"Paste a Gemini API key, or the lines {GEMINI_API_KEY_ENV_VAR}=... and, "
