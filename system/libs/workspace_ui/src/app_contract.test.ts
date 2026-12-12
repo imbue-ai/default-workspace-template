@@ -109,6 +109,7 @@ describe("connectToShell", () => {
       showsCoachMarks: false,
       declinesProviderRelay: false,
       isViewing: false,
+      isChromeless: false,
     });
     expect(handlers.onShown).toHaveBeenCalledTimes(1);
     expect(handlers.onHidden).toHaveBeenCalledTimes(1);
@@ -151,6 +152,7 @@ describe("connectToShell", () => {
       showsCoachMarks: false,
       declinesProviderRelay: false,
       isViewing: false,
+      isChromeless: false,
     });
   });
 
@@ -199,6 +201,16 @@ describe("connectToShell", () => {
     deliver({ ...HANDSHAKE, isViewing: true }, parent);
     deliver(HANDSHAKE, parent);
     expect(onHandshake.mock.calls.map((call) => call[0].isViewing)).toEqual([true, false]);
+  });
+
+  it("reads whether the shell knows no chrome frames it, and anything but true as no", () => {
+    const parent = framed();
+    const onHandshake = vi.fn();
+    connection = connectToShell({ onHandshake });
+    deliver({ ...HANDSHAKE, isChromeless: true }, parent);
+    deliver({ ...HANDSHAKE, isChromeless: "true" }, parent);
+    deliver(HANDSHAKE, parent);
+    expect(onHandshake.mock.calls.map((call) => call[0].isChromeless)).toEqual([true, false, false]);
   });
 
   it("announces its capabilities to the parent once, before anything else", () => {

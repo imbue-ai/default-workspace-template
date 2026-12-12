@@ -915,6 +915,8 @@ describe("the contract", () => {
         showsCoachMarks: false,
         declinesProviderRelay: false,
         isViewing: false,
+        // Nothing frames the shell under test: it is the top of the page, as on a direct share visit.
+        isChromeless: true,
       },
       // The theme the page wears follows every handshake (workspace-themes plan section 5.3).
       { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
@@ -938,6 +940,8 @@ describe("the contract", () => {
         showsCoachMarks: false,
         declinesProviderRelay: false,
         isViewing: false,
+        // Nothing frames the shell under test: it is the top of the page, as on a direct share visit.
+        isChromeless: true,
       },
       { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_HIDDEN },

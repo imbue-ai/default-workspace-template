@@ -308,6 +308,10 @@ export interface ShellHandshake {
   /** Whether the window is being looked at on somebody else's desktop (the multiplayer spec, section 8.3): the page
    *  is inert there, and one that attaches to something shared (a terminal's tmux session) attaches as a viewer. */
   isViewing: boolean;
+  /** Whether the shell knows no Imbue Studio chrome frames it: the shell is the top of the page (a direct share
+   *  visit, as on a phone), so nothing above it takes a `minds:` message, and a control that only asks the chrome
+   *  (the review of a permission request) has nobody to ask. False under a chrome, and from a shell that never said. */
+  isChromeless: boolean;
 }
 
 /**
@@ -407,6 +411,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     showsCoachMarks,
     declinesProviderRelay,
     isViewing,
+    isChromeless,
   } = data;
   if (typeof clientId !== "string" || clientId === "") return null;
   return {
@@ -420,6 +425,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     showsCoachMarks: showsCoachMarks === true,
     declinesProviderRelay: declinesProviderRelay === true,
     isViewing: isViewing === true,
+    isChromeless: isChromeless === true,
   };
 }
 

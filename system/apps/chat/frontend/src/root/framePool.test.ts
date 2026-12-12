@@ -23,6 +23,7 @@ const HANDSHAKE: ShellHandshake = {
   showsCoachMarks: false,
   declinesProviderRelay: false,
   isViewing: false,
+  isChromeless: false,
 };
 
 let container: HTMLElement;
