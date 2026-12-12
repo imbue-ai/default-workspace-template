@@ -1906,9 +1906,10 @@ plain-language title and line chosen by the failure's kind, its ways forward as
 buttons, and the harness's own failure text folded under "Show the provider's
 message". A sign-in error offers "Sign in again" and "Switch to another
 provider"; a usage limit offers the switch, and a retry once it resets; any
-other failure offers the switch beside its advice to try again in a moment (a
-provider fault, overloaded or a server error, also says it is not an Imbue
-Studio problem), and its chooser names the chat's own account "Current". Every
+other failure offers the switch as a secondary way forward (a provider fault,
+overloaded or a server error, says to try again in a moment and that it is not
+an Imbue Studio problem, and a rate limit to try again in a moment), and its
+chooser names the chat's own account "Current". Every
 switch but a sign-in error's goes once the agent has replied since the failure,
 which says the provider answers again.
 

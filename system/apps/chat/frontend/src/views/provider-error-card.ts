@@ -212,7 +212,7 @@ function renderRetryButton(event: AssistantMessageEvent, chatId: string): m.Vnod
 
 /** The ways forward: a sign-in failure offers signing in again (an expired login is fixable) and the switch (a spent
  *  balance mostly is not); a spent plan offers the switch and a retry once it resets, since signing in would not
- *  lift it; any other failure offers the switch beside waiting it out, its account named current rather than
+ *  lift it; any other failure offers the switch as a secondary way forward, its account named current rather than
  *  failing. Every switch but the sign-in's lasts only until the agent replies again, which says the provider answers.
  *  All wait for the chat list, which can land after the transcript: the move needs the chat, and the retry is
  *  reported on it. */
