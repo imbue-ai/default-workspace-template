@@ -1,0 +1,1 @@
+New library that keeps each visitor's data in an app apart and sealed at rest: one folder per person keyed by a hash of their user id, AES-256-GCM with a key derived per person and app, and the person bound in as associated data so one person's records never open for another.
