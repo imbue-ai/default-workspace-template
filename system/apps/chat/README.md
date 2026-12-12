@@ -1213,7 +1213,9 @@ until the shell takes its character to fly or the welcome is over, the page hold
 avatar out of sight (`shell:avatar-hold`), and a flight keeps it out of sight until the character
 lands as it, so the avatar is never seen in its corner before the character flies into it. Every
 chat page tells the shell its first word on the hold, a no included, since a desktop loaded before
-the workspace's first run is over keeps the avatar out of sight until a page has said one. The
+the workspace's first run is over keeps the avatar out of sight until a page has said one; a framed
+page holds back a first no until the shell has said whether it is shown, since until then it cannot
+know whether its welcome is on screen. The
 character is the shared library's (`@imbue/workspace-ui/src/character/`), in the desktop character's
 colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the workspace
 colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn in the box the

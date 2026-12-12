@@ -109,6 +109,9 @@ let isAvatarHoldReported: boolean | null = null;
 /** Tell the shell whether this page holds the workspace's avatar out of sight, drawing the agent's character itself
  *  (the first-run welcome): the first time, whatever it says, and after that when it has changed. */
 export function reportAvatarHold(isHeld: boolean): void {
+  // A framed page counts as off screen until the shell says shown, so a first no before then could be wrong, and
+  // would show the avatar for a moment to a shell that keeps it unseen until a page's first word.
+  if (isAvatarHoldReported === null && !isHeld && !isShownKnown) return;
   if (isHeld === isAvatarHoldReported) return;
   isAvatarHoldReported = isHeld;
   connection?.avatarHold(isHeld);
@@ -140,6 +143,9 @@ export function askAvatarFlight(box: PageBox, onAnswer: (isTaken: boolean) => vo
 // Whether the shell says this page is on screen: true until told otherwise on a top-level
 // visit, and false from the moment a framed page connects, until the shell says shown.
 let isShown = true;
+// Whether the page knows if it is on screen: at once on a top-level visit, and once the shell has said shown or hidden
+// for a framed page.
+let isShownKnown = true;
 
 /** Whether this page is on screen, as the shell or the chat root framing it last said. */
 export function isPageShown(): boolean {
@@ -236,6 +242,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   };
   const onShown = (): void => {
     isShown = true;
+    isShownKnown = true;
     if (isPresenceReported) reportPresence("visible");
     // Whoever joined while the page was out of view is drawn right once it is back, and so is a reply that ended
     // meanwhile, with its suggestions.
@@ -245,6 +252,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   };
   const onHidden = (): void => {
     isShown = false;
+    isShownKnown = true;
     if (isPresenceReported) reportPresence("hidden");
     // A page out of view stops dictating and keeps its words (the workspace-voice-input spec, D5).
     stopDictationWhenHidden();
@@ -307,6 +315,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     });
   } else {
     isShown = false;
+    isShownKnown = false;
   }
   if (isPresenceReported) {
     window.addEventListener("pagehide", () => {

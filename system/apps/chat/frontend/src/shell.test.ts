@@ -528,6 +528,7 @@ describe("what the page tells and asks the shell of the welcome's character", ()
     it("says its first word on holding the avatar and then each change, and says its last again to a shell that greets it", async () => {
       const parent = framed();
       const shell = await loadConnectedShell();
+      deliver({ type: SHELL_SHOWN }, parent);
 
       shell.reportAvatarHold(false);
       shell.reportAvatarHold(true);
@@ -543,6 +544,29 @@ describe("what the page tells and asks the shell of the welcome's character", ()
         { type: "shell:avatar-hold", isHeld: false },
         { type: "shell:avatar-hold", isHeld: false },
       ]);
+    });
+
+    it("says no first word of holding nothing until the shell has said whether the page is shown", async () => {
+      const parent = framed();
+      const shell = await loadConnectedShell();
+      deliver(HANDSHAKE, parent);
+
+      shell.reportAvatarHold(false);
+      expect(holds(parent)).toEqual([]);
+
+      deliver({ type: SHELL_HIDDEN }, parent);
+      shell.reportAvatarHold(false);
+      expect(holds(parent)).toEqual([{ type: "shell:avatar-hold", isHeld: false }]);
+    });
+
+    it("says a first word of holding the avatar at once, shown or not", async () => {
+      const parent = framed();
+      const shell = await loadConnectedShell();
+      deliver(HANDSHAKE, parent);
+
+      shell.reportAvatarHold(true);
+
+      expect(holds(parent)).toEqual([{ type: "shell:avatar-hold", isHeld: true }]);
     });
   });
 

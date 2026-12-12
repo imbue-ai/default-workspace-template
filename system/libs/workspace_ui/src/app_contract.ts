@@ -129,7 +129,8 @@ export const SHELL_AGENT_WORKING = "shell:agent-working";
  *  page's last report and drops it when the page goes away or loads again, so a page that is greeted while it holds the
  *  avatar says so again; while any page holds it, the avatar floating over the desktop is laid out but unseen. A page
  *  that may draw the character tells its first word since its load even when it is no, since a shell that keeps the
- *  avatar out of sight until a page has spoken (a workspace whose first run is not over) waits to hear one. */
+ *  avatar out of sight until a page has spoken (a workspace whose first run is not over) waits to hear one; a framed
+ *  page says a first no only once the shell has told it shown or hidden. */
 export const SHELL_AVATAR_HOLD = "shell:avatar-hold";
 
 /** App to shell: ``{box, sentAt}``, fly the agent's character the page draws in ``box`` (a ``PageBox``: the resting
