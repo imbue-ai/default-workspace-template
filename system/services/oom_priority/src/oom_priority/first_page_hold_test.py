@@ -5,8 +5,11 @@ import socket
 from pathlib import Path
 
 import pytest
+from imbue.chat.config import Config as ChatConfig
+from imbue.system_interface.config import Config as ShellConfig
 
 from oom_priority.first_page_hold import (
+    FIRST_PAGE_ADDRESSES,
     FIRST_PAGE_LOAD_SECONDS,
     FIRST_PAGE_SERVICE_KEYS,
     HOLD_SECONDS,
@@ -58,7 +61,12 @@ def _boot_marked_now(
 
 def _wait(boot: _Boot, service_key: str, hold_path: Path) -> None:
     wait_out_hold(
-        service_key, hold_path, boot.is_first_page_served, boot.clock, boot.pause
+        service_key,
+        hold_path,
+        boot.is_first_page_served,
+        boot.clock,
+        boot.clock,
+        boot.pause,
     )
 
 
@@ -126,6 +134,25 @@ def test_the_time_given_to_the_first_page_ends_with_the_mark(tmp_path: Path) -> 
     assert boot.waited_seconds == pytest.approx(HOLD_SECONDS)
 
 
+def test_a_wall_clock_set_back_since_the_mark_was_written_holds_a_program_no_longer(
+    tmp_path: Path,
+) -> None:
+    hold_path = tmp_path / "hold"
+    boot = _boot_marked_now(hold_path, first_page_served_after_seconds=None)
+    an_hour_before_the_mark = boot.started_at - 3600.0
+
+    wait_out_hold(
+        _HELD_SERVICE_KEY,
+        hold_path,
+        boot.is_first_page_served,
+        lambda: an_hour_before_the_mark,
+        boot.clock,
+        boot.pause,
+    )
+
+    assert boot.waited_seconds == pytest.approx(HOLD_SECONDS)
+
+
 def test_a_mark_that_has_run_out_holds_nothing(tmp_path: Path) -> None:
     hold_path = tmp_path / "hold"
     begin_hold(hold_path)
@@ -165,6 +192,20 @@ def test_ending_a_hold_removes_the_mark_and_ending_none_is_harmless(
     end_hold(hold_path)
 
     assert read_hold_end(hold_path) is None
+
+
+def test_the_addresses_asked_are_where_the_shell_and_the_chat_app_listen() -> None:
+    # An address neither listens on is never accepted, so every held program would wait out the whole mark.
+    shell = ShellConfig.model_fields
+    chat = ChatConfig.model_fields
+
+    assert FIRST_PAGE_ADDRESSES == (
+        (
+            shell["system_interface_host"].default,
+            shell["system_interface_port"].default,
+        ),
+        (chat["chat_host"].default, chat["chat_port"].default),
+    )
 
 
 def test_an_address_accepts_connections_only_while_something_listens_on_it() -> None:

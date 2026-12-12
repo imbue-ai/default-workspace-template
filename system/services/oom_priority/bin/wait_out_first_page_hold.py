@@ -3,8 +3,8 @@
 wrapper.
 
 Used in front of a program's own command in its ``system/supervisord.conf.d/<name>.conf``, with the program's name
-as its one argument. It returns at once on any boot but a creation's (``oom_priority.first_page_hold``), and always
-exits 0, so the command after it runs whatever happened here.
+as its one argument, and joined to that command with ``;`` so that the command runs whatever happened here. It
+returns at once on any boot but a creation's (``oom_priority.first_page_hold``).
 """
 
 import sys
