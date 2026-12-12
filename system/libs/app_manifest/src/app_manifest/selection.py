@@ -105,6 +105,28 @@ ALWAYS_RUN_GUARDS: Final[tuple[str, ...]] = (
     "system/scripts/claude_memory_settings_test.py",
 )
 
+# The guard that checks the commands Imbue Studio runs here against the app's workspace command
+# contract, and the paths whose change can break one of those commands or a path the app checks
+# for. Unlike the rest of system/*.py it runs only when a change touches one of them or a package
+# one of them depends on; the guard itself checks that every path the contract names is covered here.
+STUDIO_COMMAND_CONTRACT_GUARD: Final[str] = "system/test_studio_command_contract.py"
+STUDIO_COMMAND_CONTRACT_PATHS: Final[tuple[str, ...]] = (
+    STUDIO_COMMAND_CONTRACT_GUARD,
+    "system/scripts",
+    ".agents/skills/update-self",
+    ".agents/skills/assist/SKILL.md",
+    "system/libs/workspace_layout",
+    "system/libs/app_install",
+    "system/libs/routines/with_agent_env.sh",
+    "system/services/share_gateway",
+    "system/services/host_backup",
+    # background_tasks.py puts it on sys.path rather than depending on it.
+    "system/libs/chat_background_tasks",
+    "system/entry_points_testing.py",
+    "pyproject.toml",
+    "uv.lock",
+)
+
 # The npm workspace root, and the files there that every package's build and checks read.
 _NPM_ROOT_CONFIG_FILES: Final[frozenset[str]] = frozenset(
     {
@@ -942,8 +964,28 @@ def _select_for_reach(context: _SelectionContext, reach: CreationReach) -> _Reac
     )
 
 
-def _always_run_files(layout: RepoLayout) -> tuple[str, ...]:
-    guards = [path for path in layout.test_files if PurePosixPath(path).parent.as_posix() == _GUARD_DIRECTORY]
+def _is_studio_command_contract_path(path: str) -> bool:
+    return any(is_path_covered_by(entry, path) for entry in STUDIO_COMMAND_CONTRACT_PATHS)
+
+
+def _reaches_studio_command_contract(path: str, consumers: Mapping[str, tuple[str, ...]]) -> bool:
+    """Whether ``path`` is one the contract's commands run, or sits in a package one of them depends on."""
+    if _is_studio_command_contract_path(path):
+        return True
+    unit = find_owning_unit(path)
+    return unit is not None and any(_is_studio_command_contract_path(consumer) for consumer in consumers.get(unit, ()))
+
+
+def _always_run_files(
+    layout: RepoLayout, changed_paths: Sequence[str], consumers: Mapping[str, tuple[str, ...]]
+) -> tuple[str, ...]:
+    is_contract_reached = any(_reaches_studio_command_contract(path, consumers) for path in changed_paths)
+    guards = [
+        path
+        for path in layout.test_files
+        if PurePosixPath(path).parent.as_posix() == _GUARD_DIRECTORY
+        and (path != STUDIO_COMMAND_CONTRACT_GUARD or is_contract_reached)
+    ]
     for guard in ALWAYS_RUN_GUARDS:
         if guard not in layout.tracked_files:
             raise SuiteSelectionError(f"the always-run guard {guard!r} is not tracked by git")
@@ -1215,7 +1257,7 @@ def select_tests(
 
     # Frontends first (the browser tests need their bundles), then the root-collected tests,
     # then the own-root suites
-    always_run = _always_run_files(layout)
+    always_run = _always_run_files(layout, changed_paths, context.python_consumers)
     commands = _frontend_commands(
         layout, frontend_requests, _browser_run_reasons(layout, pytest_requests, full_root_reasons)
     )

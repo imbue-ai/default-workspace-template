@@ -8,6 +8,7 @@ from app_manifest.primitives import RepoRelativePath
 from app_manifest.selection import ALWAYS_RUN_GUARDS
 from app_manifest.selection import ChangedPathClass
 from app_manifest.selection import CreationReach
+from app_manifest.selection import STUDIO_COMMAND_CONTRACT_GUARD
 from app_manifest.selection import SuiteSelection
 from app_manifest.selection import load_repo_layout
 from app_manifest.selection import read_projectless_user_apps
@@ -300,6 +301,57 @@ def test_every_non_documentation_change_runs_the_always_run_set(workspace: Path)
 
     assert _command_lines(selection) == [_ALWAYS_RUN]
     assert selection.paths[0].classes == (ChangedPathClass.GUARD,)
+
+
+@pytest.mark.parametrize(
+    ("changed_path", "is_guard_run"),
+    [
+        ("system/scripts/run_notes.sh", True),
+        (".agents/skills/update-self/SKILL.md", True),
+        ("system/libs/corelib/src/corelib/core.py", False),
+        ("system/test_layout.py", False),
+    ],
+    ids=[
+        "a-studio-run-script",
+        "the-update-self-skill",
+        "a-library-nothing-in-the-contract-uses",
+        "another-repo-wide-guard",
+    ],
+)
+def test_the_studio_command_contract_guard_runs_only_when_a_path_it_covers_changes(
+    workspace: Path, changed_path: str, is_guard_run: bool
+) -> None:
+    write_repo_file(workspace, STUDIO_COMMAND_CONTRACT_GUARD, "def test_contract() -> None:\n    pass\n")
+    commit_everything(workspace, "the contract guard")
+
+    selection = _select(workspace, [changed_path])
+
+    selected = {arg for command in selection.commands for arg in command.argv}
+    assert (selection.is_full_root or STUDIO_COMMAND_CONTRACT_GUARD in selected) is is_guard_run
+    assert selection.is_full_root or "system/test_layout.py" in selected
+
+
+@pytest.mark.parametrize(
+    "changed_path",
+    ["system/libs/midlib/src/midlib/core.py", "system/libs/corelib/src/corelib/core.py"],
+    ids=["a-direct-dependency", "a-transitive-dependency"],
+)
+def test_the_studio_command_contract_guard_runs_for_a_package_a_contract_command_depends_on(
+    workspace: Path, changed_path: str
+) -> None:
+    write_repo_file(workspace, STUDIO_COMMAND_CONTRACT_GUARD, "def test_contract() -> None:\n    pass\n")
+    write_repo_file(
+        workspace,
+        "system/libs/workspace_layout/pyproject.toml",
+        '[project]\nname = "workspace-layout"\nversion = "0.1.0"\ndependencies = ["midlib"]\n',
+    )
+    write_repo_file(workspace, "system/libs/workspace_layout/src/workspace_layout/__init__.py", "")
+    commit_everything(workspace, "a contract command's package depends on midlib")
+
+    selection = _select(workspace, [changed_path])
+
+    assert not selection.is_full_root
+    assert STUDIO_COMMAND_CONTRACT_GUARD in {arg for command in selection.commands for arg in command.argv}
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,9 @@
 """The ``app-install`` command.
 
+Imbue Studio runs ``app-install install``: its arguments and its last JSON line are the app's
+workspace command contract. ``system/test_studio_command_contract.py`` checks the arguments but not
+the output; change either upstream only.
+
 Usage, from the workspace repo's root::
 
     uv run --no-sync app-install add <package> [--port <n>]

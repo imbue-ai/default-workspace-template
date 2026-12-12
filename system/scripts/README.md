@@ -114,6 +114,14 @@ needs a directory put on `sys.path`, and each stub says which. See
 - The changelog gate: `workspace_scripts/check_changelog_entries.py`. A changelog
   consolidation branch owes no entry.
 
+Several of these are Imbue Studio's way into the workspace: the app runs them by path, with
+arguments it fixes, and reads their output and exit codes. Which ones, and how, is the app's
+workspace command contract (vendored by `fetch_mngr_assets.sh` from the pinned mngr commit).
+`system/test_studio_command_contract.py` checks this checkout's paths and arguments against it,
+though little of their output or exit codes, whenever a change touches what those commands
+depend on. Keep those scripts' interface as the contract declares it; a change to it is made in
+mngr.
+
 Cohesive machinery lives in packages instead: the routines runner and its
 cron env wrapper in `system/libs/routines/`, the Caretaker check in
 `system/services/caretaker/`, the OOM entry points in
