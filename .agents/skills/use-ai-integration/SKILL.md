@@ -98,8 +98,8 @@ read files (and, on a Google sign-in, fetch web pages), so untrusted text
 `complete()` has no tools: Anthropic or a `pi` provider (`provider=`), or an
 OpenAI or Gemini key (`account=`).
 
-Model ids, flags, billing caveats and what each CLI leaves in the account
-folder: [references/providers.md](references/providers.md).
+Model ids (a Gemini key has two), flags, billing caveats and what each CLI
+leaves in the account folder: [references/providers.md](references/providers.md).
 
 ## Adding the library
 
