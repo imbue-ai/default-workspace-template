@@ -34,7 +34,8 @@ and says it stopped once neither is. ``ready-to-switch`` keeps the sketch on scr
 "Ready when you are" and a "Use the real app" button, which sends that message to the
 sketch's chat, in place of its buttons: for a real app that is ready but must not
 replace the sketch without the user's word. ``up`` ends either, as it ends a rebuild.
-``down`` closes the mock window, removes the frame, and registers the
+``down`` closes the mock window, removes the frame and the sketch's copy of the
+user's own data (a fetched sample), and registers the
 app from its manifest again, so it is an ordinary app the user can open; for an app
 that has since been removed it takes the frame down and leaves the registry alone.
 
@@ -66,6 +67,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -78,6 +80,7 @@ from app_registration import forward_port
 from workspace_layout.agent_identity import chat_id_from_environment
 from workspace_layout.cli import context_from_environment, run_layout_cli
 
+from build_app_skill import scaffold_flask_lib
 from build_app_skill.build_record import worker_agent_id
 
 FRAME_SUFFIX = "-sketch"
@@ -336,9 +339,11 @@ def up(
         return code
     frames.clear_phase(app_name, repo_root)
     if surface is None:
-        sys.stderr.write(
-            f"mock frame up: open it with `uv run --no-sync workspace-layout open {frame_name(app_name)} --beside`.\n"
-        )
+        # A window already showing the frame loads the round in place, so there is nothing left to open.
+        if not layout.windows_of(frame_name(app_name)):
+            sys.stderr.write(
+                f"mock frame up: open it with `uv run --no-sync workspace-layout open {frame_name(app_name)} --beside`.\n"
+            )
         return 0
     if surface == "refresh":
         return _run_layout(layout, ["refresh", "--app", frame_name(app_name)])
@@ -458,8 +463,24 @@ def status(app_name: str, repo_root: Path, *, frames: Frames) -> int:
     return 0
 
 
+def remove_sketch_data(app_name: str, repo_root: Path) -> None:
+    """Delete the sketch's copy of the user's own data (a fetched sample), which no sketch is left to show;
+    says so when it cannot."""
+    sketch_data = repo_root / scaffold_flask_lib.sketch_data_path(app_name)
+    if not sketch_data.exists():
+        return
+    try:
+        shutil.rmtree(sketch_data)
+    except OSError as exc:
+        sys.stderr.write(
+            f"mock frame: could not delete the sketch's copy of the user's data ({exc}); "
+            f"delete {sketch_data} by hand.\n"
+        )
+
+
 def down(app_name: str, repo_root: Path, *, frames: Frames) -> int:
-    """Close the mock window, remove the frame, and make the app an ordinary app again.
+    """Close the mock window, remove the frame and the sketch's copy of the user's data, and make the app an
+    ordinary app again.
 
     The frame comes down even when the app itself is gone (removed while still a mock);
     its registration is then left alone, since registering it would add it back. A
@@ -467,6 +488,8 @@ def down(app_name: str, repo_root: Path, *, frames: Frames) -> int:
     still shows the app, which then stays hidden behind it.
     """
     code = frames.down(app_name, repo_root)
+    if code == 0:
+        remove_sketch_data(app_name, repo_root)
     if code != 0 and _registered_url(frame_name(app_name), repo_root) is not None:
         sys.stderr.write(
             f"mock frame: the {frame_name(app_name)} frame is still up (see above), so "

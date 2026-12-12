@@ -66,12 +66,17 @@ class _RecordingRunner(create_worker_mod.Runner):
 
     calls: list[_RecordedCall] = field(default_factory=list)
     _responses: dict[tuple[str, ...], Any] = field(default_factory=dict)
+    # What the chat app's own agent list holds; None for a chat app that cannot say.
+    chat_app_agents: tuple[Mapping[str, object], ...] | None = None
 
     def respond(self, prefix: tuple[str, ...], result: Any) -> None:
         self._responses[prefix] = result
 
     def send_message(self, chat_id: str, text: str) -> int:
         return int(self.run([_SEND, chat_id, text]).returncode)
+
+    def tracked_agents(self) -> tuple[Mapping[str, object], ...] | None:
+        return self.chat_app_agents
 
     def run(self, argv: Sequence[str], **kwargs):
         argv_list = list(argv)
@@ -1743,6 +1748,119 @@ def test_await_polls_until_report_appears(tmp_path: Path) -> None:
     assert "name: question" in out.getvalue()
 
 
+def test_await_looks_for_the_report_between_polls_without_checking_the_worker_more_often(
+    tmp_path: Path,
+) -> None:
+    """A report that lands just after a poll is handed over at the next look for it, not a whole poll later,
+    while the worker's own state (an ``mngr list`` each time) is still read once a poll."""
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
+    report.parent.mkdir(parents=True)
+    sleeps: list[float] = []
+    idle_checks: list[str] = []
+
+    def _sleeper_that_creates_report(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 7:
+            report.write_text("---\ntype: status\nname: done\n---\n\nbuilt\n")
+
+    def _never_idle(worker_name: str) -> bool:
+        idle_checks.append(worker_name)
+        return False
+
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        report_check_interval_seconds=1,
+        sleeper=_sleeper_that_creates_report,
+        clock=lambda: 0.0,
+        out=io.StringIO(),
+        worker_name="demo",
+        idle_check=_never_idle,
+    )
+
+    assert rc == 0
+    # Five looks fill the first poll's wait; the report is seen at the second look of the next.
+    assert sleeps == [1] * 7
+    assert idle_checks == ["demo", "demo"]
+
+
+def test_await_ends_quietly_once_its_caller_says_to_stop_and_leaves_a_report_on_hand_unread(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
+    report.parent.mkdir(parents=True)
+    asked: list[int] = []
+
+    def _stop_at_the_third_poll() -> bool:
+        asked.append(len(asked))
+        return len(asked) == 3
+
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=lambda seconds: None,
+        clock=lambda: 0.0,
+        out=io.StringIO(),
+        should_stop=_stop_at_the_third_poll,
+    )
+
+    assert rc == create_worker_mod.AWAIT_STOPPED_RC
+    assert len(asked) == 3
+    assert capsys.readouterr().err == ""
+
+    report.write_text("---\ntype: status\nname: done\n---\n\nbuilt\n")
+    out = io.StringIO()
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=lambda seconds: None,
+        clock=lambda: 0.0,
+        out=out,
+        should_stop=lambda: True,
+    )
+
+    assert rc == create_worker_mod.AWAIT_STOPPED_RC
+    assert out.getvalue() == ""
+    assert report.is_file()
+
+
+def test_a_report_an_await_handed_over_is_found_by_its_type_and_name(
+    tmp_path: Path,
+) -> None:
+    task_file = tmp_path / "task.md"
+    task_file.write_text(
+        "---\nfinish_report_path: reports/report.md\n---\n\nBuild it.\n"
+    )
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir()
+    report.write_text("---\ntype: status\nname: done\n---\n\nbuilt\n")
+
+    def handed_over(name: str) -> bool:
+        return create_worker_mod.consumed_report_exists(
+            task_file, "status", name, tmp_path
+        )
+
+    assert not handed_over("done")
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=5,
+        poll_interval_seconds=1,
+        out=io.StringIO(),
+    )
+    assert rc == 0
+    assert handed_over("done")
+    # A name that only ends or begins the same way is another report.
+    assert not handed_over("done-after-change-1")
+    assert not handed_over("one")
+
+
 def test_await_times_out_when_report_never_appears(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1762,7 +1880,7 @@ def test_await_times_out_when_report_never_appears(
         out=out,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
     assert "timed out" in capsys.readouterr().err
 
@@ -3719,7 +3837,7 @@ def test_launch_sync_timeout_keeps_worker_alive(tmp_path: Path) -> None:
         result_path=result_json,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert _destroy_argvs(runner) == []
     # The idle poll goes through the injected runner, not a real `mngr list`.
     assert any(c.argv[:2] == ["mngr", "list"] for c in runner.calls)
@@ -4336,7 +4454,7 @@ def test_await_archived_milestone_makes_its_redelivery_inert(tmp_path: Path) -> 
         out=out,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
     # The archive is untouched by the re-delivery.
     assert sorted(p.name for p in (report.parent / "consumed").iterdir()) == [
@@ -4395,7 +4513,7 @@ def test_await_skips_a_milestone_whose_basename_is_already_consumed(
         out=out,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
 
 
@@ -4449,7 +4567,7 @@ def test_await_ignores_milestones_when_the_watch_is_disabled(tmp_path: Path) -> 
         watch_milestones=False,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
     assert milestone.is_file()
 
@@ -4625,6 +4743,46 @@ def test_reply_writes_no_label_on_a_worker_that_was_never_archived(
 
     assert rc == 0
     assert _mngr_argvs(runner, "label") == []
+
+
+def test_reply_to_a_worker_the_chat_app_shows_running_lists_nothing(
+    tmp_path: Path,
+) -> None:
+    task = _stamped_task_file(tmp_path)
+    runner = _RecordingRunner(
+        chat_app_agents=({"id": _WORKER_ID, "state": "WAITING", "is_archived": False},)
+    )
+
+    rc = create_worker_mod.reply(
+        task_file=task, message="go", message_file=None, runner=runner
+    )
+
+    assert rc == 0
+    assert _mngr_argvs(runner, "list", "label") == []
+
+
+@pytest.mark.parametrize(
+    "tracked",
+    [
+        # The app hears of a stop before it hears of the label the stop set.
+        {"id": _WORKER_ID, "state": "STOPPED", "is_archived": False},
+        {"id": _WORKER_ID, "state": "WAITING", "is_archived": True},
+        {"id": "agent-another", "state": "WAITING", "is_archived": False},
+    ],
+)
+def test_reply_lists_unless_the_chat_app_shows_the_worker_running_and_unarchived(
+    tmp_path: Path, tracked: dict[str, object]
+) -> None:
+    task = _stamped_task_file(tmp_path)
+    runner = _RecordingRunner(chat_app_agents=(tracked,))
+    runner.respond(("mngr", "list"), _worker_listing("STOPPED", archived=True))
+
+    rc = create_worker_mod.reply(
+        task_file=task, message="go", message_file=None, runner=runner
+    )
+
+    assert rc == 0
+    assert _mngr_argvs(runner, "label") == [_UNARCHIVE_ARGV]
 
 
 def test_reply_blanks_the_label_when_the_listing_cannot_say(tmp_path: Path) -> None:

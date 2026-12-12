@@ -19,10 +19,18 @@ What a scaffolded app's starter sets up, and the rules the app's code keeps.
 
 `system/apps/<package>/src/<package>/runner.py` builds a `Flask` app and serves
 it with `werkzeug.serving.run_simple(..., threaded=True)`. A freshly scaffolded
-one has `GET /` (a placeholder page, which the app's own routes replace),
-`GET /health` (returns `{"status": "ok"}`), and the web app manifest
+one has `GET /` (the app's page), `GET /assets/<file>` (the files the page
+loads), `GET /health` (returns `{"status": "ok"}`), and the web app manifest
 (`GET /manifest.webmanifest`) with the PNG icons it names
 (`GET /icons/<name>`).
+
+- **The page is changed in its own files**, beside the code under `assets/`:
+  `page.html` is the markup of its body, `page.css` its stylesheet and
+  `page.js` its script, a module. `index()` puts them into the page with the
+  tags and the script below, so a change to the page never edits `runner.py`.
+  Anything else the page loads goes beside them, asked for at
+  `/assets/<file>`. A page served by a route of its own keeps the same tags
+  and script.
 
 - **Keep the starter's viewport tag** (`VIEWPORT_TAG`) in every page's
   `<head>`, and size a full-height layout with `100svh`: what a phone needs

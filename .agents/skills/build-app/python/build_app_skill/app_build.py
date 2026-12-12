@@ -5,56 +5,70 @@ chat that took the ask) draws the sketch and takes the user's reactions to it. T
 script is the lead's side of that build. Every command names the app; the worker's
 name, its task file and its reports follow from it.
 
-``start`` scaffolds the app (``scaffold_flask_lib.py``, unchanged, with ``--start``),
-writes the worker's task from the contract, commits what the scaffold wrote, and arms
-``wait`` in the background, which launches the worker and then waits for its first
-report. It returns as soon as that is armed, so the lead draws the sketch while the
-worker is being created. The worker is created from the committed scaffold alone, so
-sketch edits made meanwhile never reach its checkout.
+The sketch's page is the real page: it calls the routes the contract names, and while
+the app is a sketch the scaffold's ``assets/sketch.js`` answers them from made-up data
+in the page. So the worker's routes and the lead's page never touch the same file, and
+making the app real is merging the worker's branch and deleting the sketch's scripts.
+
+``launch`` starts the build before the app exists: it records the build, writes the
+worker's task, and arms ``wait`` in the background, which creates the worker. So the
+worker is created, and reads what it needs, while the lead draws the icon and writes the
+contract.
+
+``start`` scaffolds the app (``scaffold_flask_lib.py``, with ``--start``), commits what the
+scaffold wrote, and gives the build its contract: the worker is sent the commit to take
+and the contract to build, at once when it exists and otherwise as soon as it does. A
+build that was not launched first is launched by ``start``.
 
 ``wait`` is what the lead arms again after each report it handles, through
 ``run_in_background.py --waiter``: it launches the current worker when that has not
-happened yet, and then blocks on the worker's next report as ``create_worker.py await``
-does, printing it. A launch that fails ends it with the launch's exit code and output.
+happened yet, sends it the contract and every change it is owed, and then blocks on
+its next report as ``create_worker.py await`` does, printing it. A ``done`` that crossed
+with a change to the contract is printed and waited past, so the lead is woken by the
+report it can act on. A launch that fails ends it with the launch's exit code and output.
 
 ``amend`` is the one way a change to the contract reaches the build. It appends the
 change to the build's copy of the contract, records it as a requirement that changed
 after the build started (the record a later harden pass is given), and sends it to the
-worker. A change made while the worker is still being created is sent once it exists.
-With no build under way, or once the worker has reported ``done``, it only records.
+worker. Each change names the report the worker sends once it is built
+(``done-after-change-<n>``), so a ``done`` that crossed with the change is never taken
+for it; for a worker that had already reported, ``amend`` arms the wait for that
+report. With no build under way, or one the lead took over, it only records.
 
 ``relaunch`` replaces the worker: the current one is destroyed and its branch kept, and
 a new one is launched whose task names that branch as a reference. With ``--contract``
 the new worker builds to a new contract; without it, to the current one with its
 amendments (for a launch that failed).
 
-``side`` creates the app's side checkout, a git worktree in which the lead joins the
-worker's build to the page while the running app keeps serving the sketch, or brings it
-up to date with the live checkout. It merges the worker's branch once the worker has
-reported ``done`` (``--with-worker`` merges it as it stands, for a build the lead
-finishes itself), and prints the checkout's path. ``side --checked`` records that the
-lead checked the joined app as the side checkout now holds it.
+``take-over`` is for a worker that cannot finish: it destroys the worker and merges
+what the worker committed into the live checkout, where the lead finishes the build
+itself. The sketch stays on screen meanwhile, since its script still answers the page.
 
-``go-real`` swaps the real app in: it shows the sketch's window as finalizing, merges
-the side checkout into the live one, restarts the app and checks it answers, takes the
-sketch's frame down, opens the app's own window, and removes the worker, its branches
-and the side checkout. It refuses, changing nothing, unless ``side --checked`` recorded
-the commit the side checkout is at and that commit holds every change the live checkout
-made to the app.
+``go-real`` swaps the real app in, once the worker has reported everything it was sent
+as built or the lead has taken the build over: it shows the sketch's window as
+finalizing, merges the worker's branch into the live checkout, deletes the sketch's
+scripts, restarts the app and checks that its page loads cleanly on the real routes,
+takes the sketch's frame down, opens the app's own window, and removes the worker and
+its branches. When the check fails it puts the sketch's scripts back and restarts the
+app on them, so the user is never left on a page that does not work. With no build
+under way it does the same for an app the lead built itself behind its sketch, which
+has no worker's build to merge or remove.
 
 ``stop`` drops the build: the worker and every branch the build made are destroyed with
-their work, the side checkout is removed, and the record of changed requirements goes
-with them. The app itself and its sketch are left for the lead to remove.
+their work, and the record of changed requirements and the build's own directory (the
+task, the contract, the worker's reports) go with them. The app itself and its sketch
+are left for the lead to remove.
 
 Run from the repo root via ``uv run --no-sync``:
 
     APP_BUILD=.agents/skills/build-app/python/build_app_skill/app_build.py
-    uv run --no-sync $APP_BUILD start --name <name> --contract <file> \\
-        [--staged-scripts <dir>] [--reference-branch <branch>]... <the scaffold's other arguments>
+    uv run --no-sync $APP_BUILD launch --name <name> \\
+        [--staged-scripts <dir>] [--reference-branch <branch>]...
+    uv run --no-sync $APP_BUILD start --name <name> --contract <file> <the scaffold's other arguments>
     uv run --no-sync $APP_BUILD amend --app <name> -m "<the change>"
     uv run --no-sync $APP_BUILD relaunch --app <name> [--contract <file>]
-    uv run --no-sync $APP_BUILD side --app <name> [--with-worker | --checked]
-    uv run --no-sync $APP_BUILD go-real --app <name> [--marker "<text in the served page>"]
+    uv run --no-sync $APP_BUILD take-over --app <name>
+    uv run --no-sync $APP_BUILD go-real --app <name> [--marker "<text on the real app's page>"]
     uv run --no-sync $APP_BUILD stop --app <name>
     python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Build the real app" \\
         --waiter -- uv run --no-sync $APP_BUILD wait --app <name>
@@ -62,9 +76,10 @@ Run from the repo root via ``uv run --no-sync``:
 Exit codes:
     0  Success.
     2  Refused before anything changed: a missing contract or staged-scripts directory, a
-       build already or not yet recorded for the app, sketch edits not committed, a side
-       checkout that is not checked or lacks a later sketch commit (``go-real``) or not
-       clean or not joined (``side --checked``).
+       name no app can take, a build already launched or started, a page with
+       changes not committed or a control still marked as not built, a worker that has not
+       finished (``go-real``). ``wait`` also exits 2 when its worker is ready and no
+       contract came within ten minutes of it.
     Any other code is that of the command that failed (the scaffold, git, the worker
     launcher, the app's restart), whose own output says why.
 """
@@ -79,6 +94,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -94,8 +110,10 @@ from build_app_skill import mock_frame, scaffold_flask_lib
 from build_app_skill.build_record import (
     BuildRecord,
     build_directory,
+    build_locked,
     read_record,
     record_path,
+    update_record,
     worker_agent_id,
     write_record,
     write_whole,
@@ -109,6 +127,14 @@ _APP_BUILD: Final[str] = ".agents/skills/build-app/python/build_app_skill/app_bu
 _WORKER_GUIDE: Final[str] = ".agents/skills/build-app/references/build-worker.md"
 # What the chat shows the lead as waiting on while the worker builds.
 _WAIT_DESCRIPTION: Final[str] = "Build the real app"
+# What marks a control of the page as shown but not working, while the app is a sketch.
+_NOT_BUILT_MARKER: Final[str] = "data-not-built"
+# How long the background wait gives the lead to write the contract before it says none came, and how often it
+# looks for one. A contract takes the lead well under a minute.
+_CONTRACT_DEADLINE_SECONDS: Final[float] = 600.0
+_CONTRACT_POLL_SECONDS: Final[float] = 0.5
+# How soon after it lands the worker's report is handed over: the user is waiting on `done`.
+_REPORT_CHECK_SECONDS: Final[float] = 1.0
 
 _REFUSED: Final[int] = 2
 
@@ -160,6 +186,12 @@ class Runner:
     def scaffold(self, arguments: Sequence[str]) -> int:
         return _exit_code(lambda: scaffold_flask_lib.main(list(arguments)))
 
+    def check_name(self, app_name: str, repo_root: Path) -> int:
+        """Whether a new app can be scaffolded as ``app_name``; the scaffold says why when it cannot."""
+        return _exit_code(
+            lambda: scaffold_flask_lib.validate_new_app_name(app_name, repo_root)
+        )
+
     def arm_wait(self, app_name: str) -> int:
         """Start ``wait`` for the app detached, reporting to the caller's chat when it ends."""
         return run_in_background.main(
@@ -183,22 +215,17 @@ class Runner:
         """Create the worker, keeping what the launcher and its commands print in a file, in the order they
         printed it, and printing that file only when the launch failed."""
         log_path = launch_log_path(name, task_file)
+        state_dir = os.environ.get("MNGR_AGENT_STATE_DIR")
         launched = False
         try:
             with log_path.open("w") as log, contextlib.redirect_stderr(log):
-                code = create_worker.main(
-                    [
-                        "launch",
-                        "--name",
-                        name,
-                        "--template",
-                        "worker",
-                        "--runtime-dir",
-                        str(task_file.parent),
-                        "--task-file",
-                        str(task_file),
-                    ],
-                    LaunchLogged(log),
+                code = create_worker.launch(
+                    name=name,
+                    template="worker",
+                    runtime_dir=task_file.parent,
+                    task_file=task_file,
+                    state_dir=Path(state_dir) if state_dir else None,
+                    runner=LaunchLogged(log),
                 )
             launched = code == 0
         finally:
@@ -206,12 +233,20 @@ class Runner:
                 sys.stderr.write(log_path.read_text())
         return code
 
-    def await_worker(self, name: str, task_file: Path) -> int:
-        return create_worker.main(
-            ["await", "--name", name, "--task-file", str(task_file)]
+    def await_worker(
+        self, name: str, task_file: Path, is_still_wanted: Callable[[], bool]
+    ) -> int | None:
+        """Block on the worker's next report and print it, as ``create_worker.py await`` does; None once
+        ``is_still_wanted`` says nothing waits on this worker any more."""
+        code = create_worker.await_worker(
+            name,
+            task_file,
+            report_check_interval_seconds=_REPORT_CHECK_SECONDS,
+            should_stop=lambda: not is_still_wanted(),
         )
+        return None if code == create_worker.AWAIT_STOPPED_RC else code
 
-    def reply_to_worker(self, task_file: Path, message: str) -> int:
+    def send_to_worker(self, task_file: Path, message: str) -> int:
         return create_worker.reply(task_file, message, None)
 
     def destroy_worker(
@@ -238,14 +273,25 @@ class Runner:
             return 1
 
     def restart_and_check(self, app_name: str, marker: str | None) -> int:
-        """Restart the app's program and check it answers, with ``marker`` on its page when given."""
-        arguments = [app_name, "--restart"]
-        if marker is not None:
-            arguments += ["--marker", marker]
-        return _exit_code(lambda: verify_app.main(arguments))
+        """Restart the app's program and check its page loads cleanly, with ``marker`` on it when given."""
+        return _exit_code(
+            lambda: verify_app.check_app(
+                app_name, marker=marker, is_restarting=True, is_checking_load=True
+            )
+        )
+
+    def restart(self, app_name: str) -> int:
+        """Restart the app's program and wait for it to answer."""
+        return _exit_code(lambda: verify_app.check_app(app_name, is_restarting=True))
 
     def open_window(self, app_name: str, repo_root: Path) -> int:
         return mock_frame.Layout(repo_root).run(["open", app_name, "--beside"])
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+    def clock(self) -> float:
+        return time.monotonic()
 
 
 def package_of(app_name: str) -> str:
@@ -253,17 +299,9 @@ def package_of(app_name: str) -> str:
 
 
 def contract_path(app_name: str) -> Path:
-    """The build's copy of the contract, with every change made since appended: what the worker builds to and
-    the page is wired against."""
+    """The build's own copy of the contract, to which every change since the build started is appended: the
+    lead's file is only its starting text."""
     return build_directory(app_name) / "contract.md"
-
-
-def side_checkout_path(app_name: str) -> Path:
-    return build_directory(app_name) / "side"
-
-
-def side_branch(app_name: str) -> str:
-    return f"mngr/join-{app_name}"
 
 
 def worker_name(app_name: str, generation: int) -> str:
@@ -301,7 +339,7 @@ def _read_changed_requirement_entries(path: Path) -> list[dict[str, str]]:
 
 
 def read_changed_requirements(app_name: str, repo_root: Path) -> list[str]:
-    """Each requirement of ``app_name`` that changed after its build started, oldest first."""
+    """Each requirement of the app that changed after its build started, in the order they changed."""
     entries = _read_changed_requirement_entries(
         repo_root / changed_requirements_path(app_name)
     )
@@ -342,6 +380,20 @@ def _branch_exists(runner: Runner, branch: str, repo_root: Path) -> bool:
     return code == 0
 
 
+def _may_have_a_worker(
+    app_name: str, repo_root: Path, generation: int, runner: Runner
+) -> bool:
+    """Whether an agent of that generation's worker may exist with nothing recorded of it: its launch was
+    tried (one that fails partway leaves its agent behind, stopped), or its branch is there."""
+    name = worker_name(app_name, generation)
+    was_launched = (
+        repo_root / launch_log_path(name, _task_file(app_name, generation))
+    ).is_file()
+    return was_launched or _branch_exists(
+        runner, worker_branch(app_name, generation), repo_root
+    )
+
+
 def _app_paths(app_name: str) -> list[str]:
     """What the scaffold writes for an app: its directory, its record and its generated program."""
     return [
@@ -366,30 +418,32 @@ finish_report_path: {reports}/report.md
 
 # Task: build the real `{app}` app behind its sketch
 
-The app `{app}` is scaffolded at `system/apps/{package}/` and committed. The
-user is looking at a sketch of it, which your lead draws and changes in its own
-checkout while you work. Build what makes the app real, to the contract below.
+Your lead is making a new app, `{app}`, at `system/apps/{package}/`. The user
+will be looking at a sketch of it, whose page your lead draws in its own
+checkout while you work. You build what makes the app real, to a contract your
+lead is writing now. **The scaffolded app and the contract arrive as your next
+message.**
 
-Before you start, read `{worker_guide}` and follow it. It says what is yours to
-build and what is your lead's, how to check your work, and how to report.
-
-## The contract
-
-{contract}
+Until then, get ready, and change nothing: read `{worker_guide}` and what it
+has you read before the contract arrives. Then end your turn. The message
+starts your next one.
 {staged_section}{reference_section}
 ## Reporting back
 
-Follow `.agents/shared/references/worker-reporting.md` for the report
-procedure: parse this task's frontmatter for `TASK_FILE`, `LEAD_WORK_DIR` and
-`FINISH_REPORT_PATH`, then write your report body to a file and deliver it with
-the launcher's `report` subcommand:
+Write the report's body to a file, then deliver it from your checkout's root:
 
-`create_worker.py report --task-file "$TASK_FILE" --type <gate|status> --name <name> --body-file <body-file>`
+```bash
+eval "$(uv run --no-sync .agents/shared/scripts/agents_shared/parse_task_frontmatter.py {task_file})"
+uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py report \\
+    --task-file "$TASK_FILE" --type status --name done --body-file <body-file>
+```
 
-- Gate: `question`, only where `{worker_guide}` says to ask.
+- Terminal (`--type status`): `done`, or the name your lead's last change to the
+  contract gave for it, and `stuck`.
+- Gate (`--type gate`): `question`, only where `{worker_guide}` says to ask.
 - Milestones: `contract-change` and `spend-estimate`, which carry a note and
-  never stop your turn.
-- Terminal: `done`, `stuck`.
+  never stop your turn. Before you declare one, read
+  `.agents/shared/references/worker-reporting.md` ("Milestone reports").
 """
 
 _STAGED_SECTION: Final[str] = """
@@ -404,11 +458,40 @@ _REFERENCE_SECTION: Final[str] = """
 
 {branches} from an earlier worker on this app. It is a reference, not a base:
 read what helps (`git show <branch>:<path>`, `git diff HEAD...<branch>`) and
-build to the contract above, which may differ from what that worker was given.
+build to the contract you are sent, which may differ from what that worker was
+given.
 """
 
+_CONTRACT_MESSAGE: Final[
+    str
+] = """The app `{app}` is scaffolded at commit `{commit}`. Take it into your \
+checkout first (`git merge --ff-only {commit}`), then build to this contract exactly, as your guide says, and \
+report `done`.
 
-def _task_text(app_name: str, record: BuildRecord, contract: str) -> str:
+{contract}
+"""
+
+_CHANGE_MESSAGE: Final[
+    str
+] = """The contract changed. Build to it with this change in it, and commit. \
+When everything is built, this change included, report with `--name {report}` in place of `done`: that name \
+is how your lead knows the report covers this change. If you have already reported, build the change and \
+report again under that name. No reply is needed.
+
+{change}
+"""
+
+# The terminal report of a worker that was sent the contract and no change since.
+_DONE: Final[str] = "done"
+
+
+def _done_after_change(number: int) -> str:
+    """The terminal report a worker sends once it has built the contract's change ``number`` (counted from 1)
+    and every one before it."""
+    return f"{_DONE}-after-change-{number}"
+
+
+def _task_text(app_name: str, record: BuildRecord) -> str:
     reports = _worker_directory(app_name, record.generation) / "reports"
     staged_section = (
         _STAGED_SECTION.format(staged=record.staged_scripts)
@@ -429,22 +512,21 @@ def _task_text(app_name: str, record: BuildRecord, contract: str) -> str:
         app=app_name,
         package=package_of(app_name),
         reports=reports,
+        task_file=_task_file(app_name, record.generation),
         artifacts_field=f"source_artifacts_dir: {record.staged_scripts}\n"
         if record.staged_scripts is not None
         else "",
         worker_guide=_WORKER_GUIDE,
-        contract=contract.strip(),
         staged_section=staged_section,
         reference_section=reference_section,
     )
 
 
 def _write_task_and_record(app_name: str, repo_root: Path, record: BuildRecord) -> None:
-    """Write the current worker's task from the build's contract, and record the build."""
-    contract = (repo_root / contract_path(app_name)).read_text()
+    """Write the current worker's task, and record the build."""
     write_whole(
         repo_root / _task_file(app_name, record.generation),
-        _task_text(app_name, record, contract),
+        _task_text(app_name, record),
     )
     write_record(app_name, repo_root, record)
 
@@ -463,6 +545,76 @@ def _remove_earlier_worker_directories(app_name: str, repo_root: Path) -> None:
             shutil.rmtree(child)
 
 
+def _new_build(
+    staged_scripts: str | None, reference_branches: Sequence[str]
+) -> BuildRecord:
+    return BuildRecord(
+        generation=1,
+        reference_branches=tuple(reference_branches),
+        staged_scripts=staged_scripts,
+        worker_agent_id=None,
+        scaffold_commit=None,
+        is_contract_delivered=False,
+        changes_delivered=0,
+        awaited_report=_DONE,
+        is_taken_over=False,
+    )
+
+
+def _refusal_to_begin(
+    app_name: str, repo_root: Path, staged_scripts: str | None
+) -> str | None:
+    """Why no build of the app can begin, or None when one can."""
+    if staged_scripts is not None and not (repo_root / staged_scripts).is_dir():
+        return f"the staged scripts directory {staged_scripts} does not exist."
+    if read_record(app_name, repo_root) is not None:
+        return f"a build of {app_name!r} is already under way; `stop` it before starting another."
+    return None
+
+
+def _record_new_build(
+    app_name: str,
+    repo_root: Path,
+    staged_scripts: str | None,
+    reference_branches: Sequence[str],
+) -> None:
+    # The name is free, so anything left under it is an earlier app's: a new app has no contract yet and no changed
+    # requirements.
+    _remove_earlier_worker_directories(app_name, repo_root)
+    (repo_root / contract_path(app_name)).unlink(missing_ok=True)
+    (repo_root / changed_requirements_path(app_name)).unlink(missing_ok=True)
+    _write_task_and_record(
+        app_name, repo_root, _new_build(staged_scripts, reference_branches)
+    )
+
+
+def launch(
+    app_name: str,
+    repo_root: Path,
+    *,
+    staged_scripts: str | None = None,
+    reference_branches: Sequence[str] = (),
+    runner: Runner,
+) -> int:
+    """Start the app's build before the app exists: record it, and start its worker in the background, armed
+    to report to the caller."""
+    refusal = _refusal_to_begin(app_name, repo_root, staged_scripts)
+    if refusal is not None:
+        return _refuse(refusal)
+    code = runner.check_name(app_name, repo_root)
+    if code != 0:
+        return _REFUSED
+    _record_new_build(app_name, repo_root, staged_scripts, reference_branches)
+    code = runner.arm_wait(app_name)
+    if code == 0:
+        sys.stdout.write(
+            f"app build: the build of {app_name} is starting in the background; its "
+            "reports arrive in your chat. Draw the icon and write the contract, then "
+            "run `start`.\n"
+        )
+    return code
+
+
 def start(
     app_name: str,
     contract: Path,
@@ -473,37 +625,42 @@ def start(
     reference_branches: Sequence[str] = (),
     runner: Runner,
 ) -> int:
-    """Scaffold the app, commit it, and start its build worker in the background, armed to report to the caller."""
+    """Scaffold the app, commit it, and give the build its contract, launching the build first unless ``launch``
+    already did."""
     if not contract.is_file():
         return _refuse(f"the contract {contract} does not exist; write it first.")
-    if staged_scripts is not None and not (repo_root / staged_scripts).is_dir():
-        return _refuse(f"the staged scripts directory {staged_scripts} does not exist.")
-    if read_record(app_name, repo_root) is not None:
+    record = read_record(app_name, repo_root)
+    is_launched = record is not None
+    if record is None:
+        refusal = _refusal_to_begin(app_name, repo_root, staged_scripts)
+        if refusal is not None:
+            return _refuse(refusal)
+    elif record.scaffold_commit is not None:
         return _refuse(
-            f"a build of {app_name!r} is already under way; `stop` it before starting another."
+            f"the build of {app_name!r} is already started. A change to its contract "
+            "goes through `amend`, and a contract that replaces most of it through "
+            "`relaunch --contract`."
+        )
+    elif staged_scripts is not None or reference_branches:
+        return _refuse(
+            "the staged scripts and reference branches go to `launch`, which has "
+            "already given the worker its task."
         )
     contract_text = contract.read_text()
 
     code = runner.scaffold(["--name", app_name, *scaffold_arguments, "--start"])
     if code != 0:
+        if is_launched:
+            sys.stderr.write(
+                f"app build: {app_name} was not scaffolded (see above), and its "
+                "worker is waiting. Fix what the scaffold names and run `start` "
+                f"again, or drop the build with `stop --app {app_name}`.\n"
+            )
         return code
-    # The name was free, so anything left under it is an earlier app's: a new app has no changed requirements.
-    _remove_earlier_worker_directories(app_name, repo_root)
-    (repo_root / changed_requirements_path(app_name)).unlink(missing_ok=True)
+    if not is_launched:
+        # Recorded before the commit, so a build whose commit fails keeps all it was given for `relaunch`.
+        _record_new_build(app_name, repo_root, staged_scripts, reference_branches)
     write_whole(repo_root / contract_path(app_name), contract_text)
-    # Recorded before the commit, so a build whose commit fails keeps all it was given for `relaunch`.
-    _write_task_and_record(
-        app_name,
-        repo_root,
-        BuildRecord(
-            generation=1,
-            reference_branches=tuple(reference_branches),
-            staged_scripts=staged_scripts,
-            worker_agent_id=None,
-            changes_delivered=0,
-            checked_commit=None,
-        ),
-    )
     paths = _app_paths(app_name)
     for argv in (
         ["git", "add", "--", *paths],
@@ -521,37 +678,73 @@ def start(
         if code != 0:
             sys.stderr.write(
                 f"app build: could not commit the scaffolded app ({' '.join(argv[:2])} "
-                f"exited {code}), so no worker was started. Commit it, then run "
+                f"exited {code}), so the worker was not given it. Commit it, then run "
                 f"`relaunch --app {app_name}`.\n"
             )
             return code
+    _, scaffold_commit = _git_output(runner, ["rev-parse", "HEAD"], repo_root)
+    update_record(
+        app_name,
+        repo_root,
+        lambda current: current._replace(scaffold_commit=scaffold_commit),
+    )
 
-    code = runner.arm_wait(app_name)
+    if is_launched:
+        code, _ = _deliver_owed(app_name, repo_root, runner)
+    else:
+        code = runner.arm_wait(app_name)
     if code == 0:
         sys.stdout.write(
-            f"app build: {app_name} is scaffolded and committed, and its real build is "
-            "starting in the background; its reports arrive in your chat. Draw the "
-            "sketch now.\n"
+            f"app build: {app_name} is scaffolded and committed, and its worker is "
+            "given the contract as soon as it exists; its reports arrive in your "
+            "chat. Draw the sketch now.\n"
         )
     return code
 
 
-def _deliver_changes(
-    app_name: str, repo_root: Path, record: BuildRecord, runner: Runner
-) -> int:
-    """Send the worker every recorded contract change it has not been sent yet."""
-    changes = read_changed_requirements(app_name, repo_root)
-    for index in range(record.changes_delivered, len(changes)):
-        code = runner.reply_to_worker(
-            _task_file(app_name, record.generation),
-            "The contract changed. Build to it with this change in it, and carry "
-            f"on; no reply is needed.\n\n{changes[index]}",
-        )
-        if code != 0:
-            return code
-        record = record._replace(changes_delivered=index + 1)
-        write_record(app_name, repo_root, record)
-    return 0
+def _deliver_owed(
+    app_name: str, repo_root: Path, runner: Runner
+) -> tuple[int, BuildRecord | None]:
+    """Send the current worker the scaffolded app with its contract, and every recorded change it has not been
+    sent, as far as each exists; the exit code of a send that failed, and the record as it then stands (None
+    with no build)."""
+    with build_locked(app_name, repo_root):
+        record = read_record(app_name, repo_root)
+        if record is None or record.worker_agent_id is None or record.is_taken_over:
+            return 0, record
+        task_file = _task_file(app_name, record.generation)
+        changes = read_changed_requirements(app_name, repo_root)
+        if not record.is_contract_delivered:
+            if record.scaffold_commit is None:
+                return 0, record
+            contract = (repo_root / contract_path(app_name)).read_text()
+            code = runner.send_to_worker(
+                task_file,
+                _CONTRACT_MESSAGE.format(
+                    app=app_name,
+                    commit=record.scaffold_commit,
+                    contract=contract.strip(),
+                ),
+            )
+            if code != 0:
+                return code, record
+            # The contract as sent holds every change so far, so none of them is owed.
+            record = record._replace(
+                is_contract_delivered=True,
+                changes_delivered=len(changes),
+                awaited_report=_DONE,
+            )
+            write_record(app_name, repo_root, record)
+        for index in range(record.changes_delivered, len(changes)):
+            report = _done_after_change(index + 1)
+            code = runner.send_to_worker(
+                task_file, _CHANGE_MESSAGE.format(report=report, change=changes[index])
+            )
+            if code != 0:
+                return code, record
+            record = record._replace(changes_delivered=index + 1, awaited_report=report)
+            write_record(app_name, repo_root, record)
+        return 0, record
 
 
 def amend(app_name: str, change: str, repo_root: Path, *, runner: Runner) -> int:
@@ -560,40 +753,96 @@ def amend(app_name: str, change: str, repo_root: Path, *, runner: Runner) -> int
     if not change:
         return _refuse("a contract change needs its text.")
     contract = repo_root / contract_path(app_name)
-    if contract.is_file():
-        text = contract.read_text().rstrip("\n")
-        if "\n## Changes since the build started\n" not in f"\n{text}\n":
-            text += "\n\n## Changes since the build started\n"
-        write_whole(contract, f"{text}\n\n- {change}\n")
-    _record_changed_requirement(app_name, repo_root, change)
     record = read_record(app_name, repo_root)
+    if record is not None and record.scaffold_commit is None:
+        return _refuse(
+            f"{app_name} has no contract yet to change; write it with this change in "
+            "it and run `start`."
+        )
     if record is None:
+        _record_changed_requirement(app_name, repo_root, change)
         sys.stdout.write(
             f"app build: recorded for {app_name}'s harden pass; no worker is building it.\n"
         )
         return 0
-    if record.worker_agent_id is None:
+    # Held, so the wait never sends a contract without this change while counting it as sent.
+    with build_locked(app_name, repo_root):
+        text = contract.read_text().rstrip("\n")
+        if "\n## Changes since the build started\n" not in f"\n{text}\n":
+            text += "\n\n## Changes since the build started"
+        write_whole(contract, f"{text}\n\n- {change}\n")
+        _record_changed_requirement(app_name, repo_root, change)
+    if record.is_taken_over:
         sys.stdout.write(
-            "app build: recorded; the worker is still being created and is sent the "
-            "change once it exists.\n"
+            "app build: recorded; you took this build over, so build the change yourself.\n"
         )
         return 0
-    if _has_reported_done(app_name, repo_root, record):
+    was_finished = _is_worker_finished(app_name, repo_root, record)
+    code, record = _deliver_owed(app_name, repo_root, runner)
+    if code != 0 or record is None:
+        return code
+    if record.worker_agent_id is None or not record.is_contract_delivered:
         sys.stdout.write(
-            "app build: recorded; the worker has finished, so build the change "
-            "yourself in the side checkout.\n"
+            "app build: recorded; the worker has not been sent the contract yet, and "
+            "gets it with the change in it.\n"
         )
         return 0
-    return _deliver_changes(app_name, repo_root, record, runner)
+    if not was_finished:
+        sys.stdout.write("app build: recorded, and the worker has the change.\n")
+        return 0
+    code = runner.arm_wait(app_name)
+    if code == 0:
+        sys.stdout.write(
+            "app build: recorded. The worker had finished, so it is building the "
+            "change and will report again; go real on that report.\n"
+        )
+    return code
+
+
+def _is_worker_finished(app_name: str, repo_root: Path, record: BuildRecord) -> bool:
+    """Whether the current worker has reported everything it was sent as built, by whichever await handed
+    the report over."""
+    return create_worker.consumed_report_exists(
+        repo_root / _task_file(app_name, record.generation),
+        "status",
+        record.awaited_report,
+        repo_root,
+    )
+
+
+def _dones_handed_over(app_name: str, repo_root: Path, record: BuildRecord) -> set[str]:
+    """The names of the ``done`` reports the current worker has sent that an await has handed over."""
+    task_file = repo_root / _task_file(app_name, record.generation)
+    names = [_DONE] + [
+        _done_after_change(number) for number in range(1, record.changes_delivered + 1)
+    ]
+    return {
+        name
+        for name in names
+        if create_worker.consumed_report_exists(task_file, "status", name, repo_root)
+    }
+
+
+def _say_nothing_to_act_on(name: str) -> None:
+    """What a wait whose worker no longer builds the app says as it ends, so its exit 0 is not read as a report."""
+    sys.stdout.write(
+        f"app build: the worker this waited on ({name}) was replaced, or its build "
+        "stopped or taken over. There is nothing to act on.\n"
+    )
 
 
 def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
-    """Launch the app's current worker unless it is launched, then block on its next report and print it."""
+    """Launch the app's current worker unless it is launched, send it what it is owed, then block on its next
+    report and print it. A ``done`` that does not cover the last change it was sent is printed and waited
+    past."""
     record = read_record(app_name, repo_root)
     if record is None:
         return _refuse(f"no build of {app_name!r} is under way.")
-    name = worker_name(app_name, record.generation)
-    task_file = _task_file(app_name, record.generation)
+    if record.is_taken_over:
+        return _refuse(f"you took the build of {app_name!r} over; no worker reports.")
+    generation = record.generation
+    name = worker_name(app_name, generation)
+    task_file = _task_file(app_name, generation)
     if record.worker_agent_id is None:
         code = runner.launch_worker(name, task_file)
         if code != 0:
@@ -602,20 +851,73 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
                 f"Fix what it names, then run `relaunch --app {app_name}`.\n"
             )
             return code
-        current = read_record(app_name, repo_root)
-        if current is None or current.generation != record.generation:
+        launched_id = parse(repo_root / task_file)["worker_agent_id"]
+        launched = update_record(
+            app_name,
+            repo_root,
+            lambda current: (
+                current._replace(worker_agent_id=launched_id)
+                if current.generation == generation
+                else current
+            ),
+        )
+        if launched is None or launched.generation != generation:
             # The build was stopped, or its worker replaced, while this one was being created.
-            return runner.destroy_worker(
+            _say_nothing_to_act_on(name)
+            code = runner.destroy_worker(
                 name, delete_branches=True, discard_unmerged=True
             )
-        record = current._replace(
-            worker_agent_id=parse(repo_root / task_file)["worker_agent_id"]
-        )
-        write_record(app_name, repo_root, record)
-        code = _deliver_changes(app_name, repo_root, record, runner)
+            if launched is None and code == 0:
+                # What `stop` left for this launch to finish with.
+                shutil.rmtree(repo_root / build_directory(app_name))
+            return code
+
+    deadline = runner.clock() + _CONTRACT_DEADLINE_SECONDS
+    while True:
+        code, record = _deliver_owed(app_name, repo_root, runner)
         if code != 0:
             return code
-    return runner.await_worker(name, task_file)
+        if record is None or record.generation != generation or record.is_taken_over:
+            _say_nothing_to_act_on(name)
+            return 0
+        if record.is_contract_delivered:
+            break
+        if runner.clock() >= deadline:
+            sys.stderr.write(
+                f"app build: the worker for {app_name} is ready, and the app is not "
+                "scaffolded with its contract yet. Run `start`, and arm this wait "
+                "again.\n"
+            )
+            return _REFUSED
+        runner.sleep(_CONTRACT_POLL_SECONDS)
+
+    def is_still_wanted() -> bool:
+        current = read_record(app_name, repo_root)
+        return (
+            current is not None
+            and current.generation == generation
+            and not current.is_taken_over
+        )
+
+    dones_seen = _dones_handed_over(app_name, repo_root, record)
+    while True:
+        code = runner.await_worker(name, task_file, is_still_wanted)
+        if code is None:
+            _say_nothing_to_act_on(name)
+            return 0
+        current = read_record(app_name, repo_root)
+        if code != 0 or current is None or current.generation != generation:
+            return code
+        new_dones = _dones_handed_over(app_name, repo_root, current) - dones_seen
+        if not new_dones or current.awaited_report in new_dones:
+            return code
+        # The lead can do nothing with this one, so it is not woken for it.
+        dones_seen |= new_dones
+        sys.stdout.write(
+            "\napp build: the report above crossed with a change to the contract and "
+            f"does not cover it. Still waiting for `{current.awaited_report}`.\n\n"
+        )
+        sys.stdout.flush()
 
 
 def relaunch(
@@ -624,6 +926,12 @@ def relaunch(
     """Replace the app's worker with a new one, which is given the old one's branch as a reference."""
     if contract is not None and not contract.is_file():
         return _refuse(f"the contract {contract} does not exist; write it first.")
+    is_scaffolded = (repo_root / _app_paths(app_name)[0]).is_dir()
+    if contract is not None and not is_scaffolded:
+        return _refuse(
+            f"{app_name} is not scaffolded yet, so there is no app for a new worker "
+            "to build: its contract goes to `start`."
+        )
     record = read_record(app_name, repo_root)
     if record is None:
         if contract is None:
@@ -632,29 +940,21 @@ def relaunch(
                 "for an app that is already scaffolded and committed."
             )
         _remove_earlier_worker_directories(app_name, repo_root)
-        write_whole(repo_root / contract_path(app_name), contract.read_text())
-        record = BuildRecord(
-            generation=1,
-            reference_branches=(),
-            staged_scripts=None,
-            worker_agent_id=None,
-            changes_delivered=0,
-            checked_commit=None,
-        )
+        record = _new_build(None, ())
     else:
         old_branch = worker_branch(app_name, record.generation)
         has_branch = _branch_exists(runner, old_branch, repo_root)
-        if record.worker_agent_id is not None or has_branch:
+        if record.worker_agent_id is not None or _may_have_a_worker(
+            app_name, repo_root, record.generation, runner
+        ):
             code = runner.destroy_worker(
                 worker_name(app_name, record.generation),
                 delete_branches=False,
                 discard_unmerged=False,
             )
-            # A launch that failed may have left no agent behind, only its branch.
+            # A launch that failed may have left no agent behind.
             if code != 0 and record.worker_agent_id is not None:
                 return code
-        if contract is not None:
-            write_whole(repo_root / contract_path(app_name), contract.read_text())
         record = record._replace(
             generation=record.generation + 1,
             reference_branches=(
@@ -662,21 +962,19 @@ def relaunch(
                 *((old_branch,) if has_branch else ()),
             ),
             worker_agent_id=None,
-            checked_commit=None,
+            is_contract_delivered=False,
+            awaited_report=_DONE,
+            is_taken_over=False,
         )
-    # The new task holds the contract with every change so far, so none of them is owed.
-    record = record._replace(
-        changes_delivered=len(read_changed_requirements(app_name, repo_root))
-    )
-    _write_task_and_record(app_name, repo_root, record)
+    if contract is not None:
+        write_whole(repo_root / contract_path(app_name), contract.read_text())
+    if is_scaffolded and (repo_root / contract_path(app_name)).is_file():
+        # The new worker is created from this checkout as it stands, which holds the scaffolded app.
+        _, head = _git_output(runner, ["rev-parse", "HEAD"], repo_root)
+        record = record._replace(scaffold_commit=head)
+    with build_locked(app_name, repo_root):
+        _write_task_and_record(app_name, repo_root, record)
     return runner.arm_wait(app_name)
-
-
-def _has_reported_done(app_name: str, repo_root: Path, record: BuildRecord) -> bool:
-    """Whether the current worker's ``done`` report has been handed to the lead (``await`` archives it by its
-    type and name)."""
-    consumed = repo_root / _consumed_reports(app_name, record.generation)
-    return any(consumed.glob("*-status-done*"))
 
 
 def _is_merged(runner: Runner, branch: str, checkout: Path) -> bool:
@@ -686,233 +984,268 @@ def _is_merged(runner: Runner, branch: str, checkout: Path) -> bool:
     return code == 0
 
 
-def side(
-    app_name: str,
-    repo_root: Path,
-    *,
-    with_worker: bool = False,
-    runner: Runner,
+def _join_worker_build(
+    app_name: str, repo_root: Path, record: BuildRecord, runner: Runner
 ) -> int:
-    """Create the app's side checkout or bring it up to date, joining the worker's branch once it is finished (or
-    as it stands, ``with_worker``), and print its path."""
+    """Merge the current worker's branch into the live checkout, unless it is there already or was never made."""
+    branch = worker_branch(app_name, record.generation)
+    if not _branch_exists(runner, branch, repo_root) or _is_merged(
+        runner, branch, repo_root
+    ):
+        return 0
+    code = _run(runner, ["git", "merge", "--no-ff", "--no-edit", branch], repo_root)
+    if code != 0:
+        _run(runner, ["git", "merge", "--abort"], repo_root)
+        sys.stderr.write(
+            "app build: the worker's build does not merge into the live checkout "
+            f"cleanly (see above); nothing was applied. Merge `{branch}` yourself, "
+            "keeping your page and its routes, commit, and run this again.\n"
+        )
+    return code
+
+
+def take_over(app_name: str, repo_root: Path, *, runner: Runner) -> int:
+    """Destroy the worker and merge what it committed into the live checkout, for the lead to finish there."""
     record = read_record(app_name, repo_root)
     if record is None:
         return _refuse(f"no build of {app_name!r} is under way.")
     if _uncommitted_app_changes(runner, app_name, repo_root):
         return _refuse(
-            f"the sketch of {app_name} has changes that are not committed, which the "
-            "side checkout would lack; commit them first."
+            f"{app_name} has changes that are not committed; commit them first."
         )
-    checkout = repo_root / side_checkout_path(app_name)
-    if not checkout.is_dir():
-        code = _run(
-            runner,
-            [
-                "git",
-                "worktree",
-                "add",
-                "--quiet",
-                "-b",
-                side_branch(app_name),
-                str(side_checkout_path(app_name)),
-                "HEAD",
-            ],
-            repo_root,
-        )
-        if code != 0:
-            return code
-    _, live_head = _git_output(runner, ["rev-parse", "HEAD"], repo_root)
-    merges = [(live_head, "the live checkout")]
-    branch = worker_branch(app_name, record.generation)
-    if with_worker or _has_reported_done(app_name, repo_root, record):
-        if _branch_exists(runner, branch, repo_root):
-            merges.append((branch, "the worker's build"))
-        else:
-            # A worker whose launch failed left no branch.
-            sys.stderr.write(
-                f"app build: {branch} does not exist, so there is no worker's build to join.\n"
-            )
-    for commit, what in merges:
-        code = int(
-            runner.run(
-                ["git", "merge", "--no-ff", "--no-edit", commit],
-                cwd=str(checkout),
-                check=False,
-            ).returncode
-        )
-        if code != 0:
-            sys.stderr.write(
-                f"app build: merging {what} into the side checkout stopped (see above). "
-                f"Settle it in {side_checkout_path(app_name)} (your page, the worker's "
-                "routes), commit there, and run `side` again.\n"
-            )
-            return code
-    sys.stdout.write(f"{side_checkout_path(app_name)}\n")
-    return 0
-
-
-def mark_side_checked(app_name: str, repo_root: Path, *, runner: Runner) -> int:
-    """Record the side checkout's commit as the joined app the lead checked."""
-    record = read_record(app_name, repo_root)
-    checkout = repo_root / side_checkout_path(app_name)
-    if record is None or not checkout.is_dir():
-        return _refuse(f"{app_name!r} has no side checkout; run `side` first.")
-    _, changes = _git_output(runner, ["status", "--porcelain"], checkout)
-    if changes:
-        return _refuse(
-            f"{side_checkout_path(app_name)} has changes that are not committed; "
-            "commit them, check the app again, then record the check."
-        )
-    branch = worker_branch(app_name, record.generation)
-    if _branch_exists(runner, branch, repo_root) and not _is_merged(
-        runner, branch, checkout
+    if record.worker_agent_id is not None or _may_have_a_worker(
+        app_name, repo_root, record.generation, runner
     ):
-        return _refuse(
-            "the worker's build is not in the side checkout yet; run `side` once the "
-            "worker reports done (or `side --with-worker` to finish its build yourself)."
+        code = runner.destroy_worker(
+            worker_name(app_name, record.generation),
+            delete_branches=False,
+            discard_unmerged=False,
         )
-    _, head = _git_output(runner, ["rev-parse", "HEAD"], checkout)
-    write_record(app_name, repo_root, record._replace(checked_commit=head))
-    return 0
+        # A launch that failed may have left no agent behind.
+        if code != 0 and record.worker_agent_id is not None:
+            return code
+    update_record(
+        app_name,
+        repo_root,
+        lambda current: current._replace(worker_agent_id=None, is_taken_over=True),
+    )
+    code = _join_worker_build(app_name, repo_root, record, runner)
+    if code == 0:
+        sys.stdout.write(
+            f"app build: the build of {app_name} is yours, with what the worker "
+            "committed in this checkout. The sketch is still what the user sees. "
+            "Finish the routes here, commit, and run `go-real`.\n"
+        )
+    return code
 
 
-def _remove_build(
+def _remove_worker_and_branches(
     app_name: str,
     repo_root: Path,
-    record: BuildRecord,
+    generation: int,
+    has_worker: bool,
     runner: Runner,
     *,
     discard: bool,
 ) -> int:
-    """Remove the build's worker, every branch the build made, its side checkout and its record; the first
-    failure's exit code, after everything was attempted. ``discard`` drops work nothing else holds."""
+    """Remove the build's worker and every branch the build made; the first failure's exit code, after
+    everything was attempted. ``discard`` drops work nothing else holds."""
     worst = 0
-
-    def attempt(argv: Sequence[str]) -> None:
-        nonlocal worst
-        code = _run(runner, argv, repo_root)
-        worst = worst or code
-
-    current_branch = worker_branch(app_name, record.generation)
-    if record.worker_agent_id is not None or _branch_exists(
-        runner, current_branch, repo_root
-    ):
-        worst = runner.destroy_worker(
-            worker_name(app_name, record.generation),
+    if has_worker or _may_have_a_worker(app_name, repo_root, generation, runner):
+        code = runner.destroy_worker(
+            worker_name(app_name, generation),
             delete_branches=True,
             discard_unmerged=discard,
         )
-    if (repo_root / side_checkout_path(app_name)).is_dir():
-        attempt(
-            [
-                "git",
-                "worktree",
-                "remove",
-                *(["--force"] if discard else []),
-                str(side_checkout_path(app_name)),
-            ]
-        )
+        # A launch that failed may have left no agent behind.
+        worst = code if has_worker else 0
     # Earlier workers were destroyed with their branches kept, as references.
-    leftover = [
-        worker_branch(app_name, generation)
-        for generation in range(1, record.generation + 1)
-    ]
-    for branch in (*leftover, side_branch(app_name)):
+    for earlier in range(1, generation + 1):
+        branch = worker_branch(app_name, earlier)
         if _branch_exists(runner, branch, repo_root):
-            attempt(["git", "branch", "-D", "--quiet", branch])
-    (repo_root / record_path(app_name)).unlink(missing_ok=True)
+            code = _run(runner, ["git", "branch", "-D", "--quiet", branch], repo_root)
+            worst = worst or code
     return worst
+
+
+def _files_marking_a_control_not_built(
+    app_name: str, repo_root: Path, runner: Runner
+) -> list[str]:
+    """The page's files that still mark a control as shown but not working."""
+    sketch_paths = scaffold_flask_lib.sketch_script_paths(app_name)
+    assets = sketch_paths[0].parent
+    _, found = _git_output(
+        runner, ["grep", "-l", "-e", _NOT_BUILT_MARKER, "--", str(assets)], repo_root
+    )
+    sketch_only = {str(path) for path in sketch_paths}
+    return [path for path in found.splitlines() if path not in sketch_only]
+
+
+def _report_failed_swap(
+    app_name: str, repo_root: Path, removal: str | None, runner: Runner
+) -> None:
+    """After the real app failed its check: put back the sketch's scripts that ``removal`` deleted, restart the
+    app on them, and tell the lead where that leaves the app."""
+    if removal is None:
+        restored = "there were no sketch's scripts to put back"
+    elif (
+        _run(runner, ["git", "revert", "--no-edit", removal], repo_root) == 0
+        and runner.restart(app_name) == 0
+    ):
+        restored = "the sketch's scripts are back and the app runs on them again"
+    else:
+        sys.stderr.write(
+            f"app build: the real {app_name} did not come up cleanly, and putting the "
+            f"sketch's scripts back (reverting {removal}) or restarting the app on them "
+            "failed too (see above), so the user's sketch may not work. Restore them "
+            "first: finish that revert, commit, and run `verify_app.py "
+            f"{app_name} --restart`. Then fix what the check named, commit, and run "
+            "`go-real` again.\n"
+        )
+        return
+    sys.stderr.write(
+        f"app build: the real {app_name} did not come up cleanly (see above), and "
+        f"{restored}; the sketch's window still says it is being finalized. The "
+        "real routes are in this checkout: fix what the check names here (the "
+        "page's files, or a route), commit, and run `go-real` again.\n"
+    )
 
 
 def go_real(
     app_name: str, repo_root: Path, *, marker: str | None = None, runner: Runner
 ) -> int:
-    """Swap the checked real app in for the sketch: merge the side checkout, restart the app, take the sketch's
-    frame down, open the app's window, and remove the worker and the side checkout."""
+    """Swap the real app in for the sketch: merge the worker's build, delete the sketch's scripts, restart the
+    app and check its page, take the sketch's frame down, open the app's window and remove the worker. A page
+    that does not load cleanly on the real routes gets the sketch's scripts back. With no build under way the
+    app is one the lead built itself behind its sketch, and there is no worker's build to merge or remove."""
     record = read_record(app_name, repo_root)
-    checkout = repo_root / side_checkout_path(app_name)
-    if record is None or not checkout.is_dir():
+    sketch_scripts = [
+        str(path)
+        for path in scaffold_flask_lib.sketch_script_paths(app_name)
+        if (repo_root / path).is_file()
+    ]
+    if record is None and not sketch_scripts:
         return _refuse(
-            f"{app_name!r} has no side checkout holding the real app; run `side`, wire "
-            "the page and check it there first."
+            f"no build of {app_name!r} is under way, and it is not a sketch: there is "
+            "nothing to swap in."
         )
-    _, side_head = _git_output(runner, ["rev-parse", "HEAD"], checkout)
-    _, side_changes = _git_output(runner, ["status", "--porcelain"], checkout)
-    if (
-        record.checked_commit is None
-        or record.checked_commit != side_head
-        or side_changes
+    if record is not None and not (
+        record.is_taken_over or _is_worker_finished(app_name, repo_root, record)
     ):
         return _refuse(
-            f"the side checkout of {app_name} is not checked as it stands; check the "
-            "app there on a private copy, then run `side --checked`."
+            f"the worker building {app_name} has not reported `{record.awaited_report}`, "
+            "the report that covers everything it was sent. Arm the wait again and go "
+            "real on that report (or `take-over` a worker that cannot finish)."
         )
     if _uncommitted_app_changes(runner, app_name, repo_root):
         return _refuse(
-            f"the sketch of {app_name} has changes that are not committed; commit "
-            "them, run `side` to bring them into the side checkout, and check it again."
+            f"{app_name} has changes that are not committed; commit them first."
         )
-    unjoined = runner.run(
-        [
-            "git",
-            "diff",
-            "--quiet",
-            f"{record.checked_commit}...HEAD",
-            "--",
-            *_app_paths(app_name),
-        ],
-        cwd=str(repo_root),
-        check=False,
-    )
-    if unjoined.returncode != 0:
+    not_built = _files_marking_a_control_not_built(app_name, repo_root, runner)
+    if not_built:
         return _refuse(
-            f"the live checkout changed {app_name} after the side checkout took it in; "
-            "run `side` to bring the change in, check the app there again, and run "
-            "`side --checked`."
+            f"the page still marks a control `{_NOT_BUILT_MARKER}` in "
+            f"{', '.join(not_built)}. In the real app every control does what it says: "
+            "wire each to its route or take it off the page, commit, and run this again."
         )
 
     # Best-effort: the user may have closed the sketch's window, or the frame may be down already.
     runner.show_finalizing(app_name, repo_root)
-    code = _run(
-        runner,
-        ["git", "merge", "--no-ff", "--no-edit", side_branch(app_name)],
-        repo_root,
-    )
-    if code != 0:
-        _run(runner, ["git", "merge", "--abort"], repo_root)
-        sys.stderr.write(
-            "app build: the live checkout no longer takes the side checkout cleanly "
-            "(see above); nothing was applied. Run `side` to bring it up to date, "
-            "check the app there again, and go real again.\n"
+    if record is not None:
+        code = _join_worker_build(app_name, repo_root, record, runner)
+        if code != 0:
+            return code
+    removal = None
+    if sketch_scripts:
+        code = _run(runner, ["git", "rm", "--quiet", "--", *sketch_scripts], repo_root)
+        if code != 0:
+            return code
+        code = _run(
+            runner,
+            [
+                "git",
+                "commit",
+                "--quiet",
+                "-m",
+                f"{app_name}: the real routes take the sketch's place",
+                "--",
+                *sketch_scripts,
+            ],
+            repo_root,
         )
-        return code
+        if code != 0:
+            # The running app loads the sketch's script only while the file is there, so it goes back at once.
+            _run(runner, ["git", "checkout", "HEAD", "--", *sketch_scripts], repo_root)
+            return code
+        _, removal = _git_output(runner, ["rev-parse", "HEAD"], repo_root)
     code = runner.restart_and_check(app_name, marker)
     if code != 0:
-        sys.stderr.write(
-            f"app build: the real {app_name} is merged but did not come up (see above); "
-            "the sketch's window still says it is being finalized. If only the marker "
-            "was not found, and it is text a script draws after the page loads, run "
-            "`go-real` again with text the served page holds. Otherwise fix it in "
-            f"{side_checkout_path(app_name)} and commit there, check it again, run "
-            "`side --checked`, then run `go-real` again.\n"
-        )
+        _report_failed_swap(app_name, repo_root, removal, runner)
         return code
+    mock_frame.remove_sketch_data(app_name, repo_root)
     for show in (runner.take_frame_down, runner.open_window):
         code = show(app_name, repo_root)
         if code != 0:
             return code
-    code = _remove_build(app_name, repo_root, record, runner, discard=False)
-    sys.stdout.write(f"app build: the real {app_name} is on the user's screen.\n")
+    sys.stdout.write(
+        f"app build: the real {app_name} is on the user's screen, and its page loaded "
+        "on the real routes with no error. Do not try it out by adding, changing or "
+        "deleting records: what it holds now is the user's data.\n"
+    )
+    # Ahead of what removing the worker prints, which a lead reading the top of this output would stop at.
+    sys.stdout.flush()
+    if record is None:
+        return 0
+    # The app is on screen, so the build is over whatever removing its worker comes to.
+    with build_locked(app_name, repo_root):
+        (repo_root / record_path(app_name)).unlink(missing_ok=True)
+    code = _remove_worker_and_branches(
+        app_name,
+        repo_root,
+        record.generation,
+        record.worker_agent_id is not None,
+        runner,
+        discard=False,
+    )
+    if code != 0:
+        branches = ", ".join(
+            f"`{worker_branch(app_name, generation)}`"
+            for generation in range(1, record.generation + 1)
+        )
+        sys.stderr.write(
+            "app build: the swap is done, and only removing the build's worker or its "
+            "branches failed (see above). Do not run `go-real` again: remove what is "
+            "left with `uv run --no-sync .agents/skills/launch-task/scripts/"
+            f"create_worker.py destroy --name {worker_name(app_name, record.generation)} "
+            f"--delete-branches`, then `git branch -D` whichever of {branches} is left.\n"
+        )
     return code
 
 
 def stop(app_name: str, repo_root: Path, *, runner: Runner) -> int:
-    """Drop the app's build: its worker, its branches, its side checkout and its changed requirements."""
-    record = read_record(app_name, repo_root)
+    """Drop the app's build: its worker, its branches, its changed requirements, and what the build kept of
+    its own (the task, the contract, the worker's reports)."""
+    if read_record(app_name, repo_root) is None:
+        return _refuse(f"no build of {app_name!r} is under way.")
+    # Read again in the hold that drops it, so a worker the wait records meanwhile is not missed.
+    with build_locked(app_name, repo_root):
+        record = read_record(app_name, repo_root)
+        (repo_root / record_path(app_name)).unlink(missing_ok=True)
     if record is None:
         return _refuse(f"no build of {app_name!r} is under way.")
-    code = _remove_build(app_name, repo_root, record, runner, discard=True)
+    code = _remove_worker_and_branches(
+        app_name,
+        repo_root,
+        record.generation,
+        record.worker_agent_id is not None,
+        runner,
+        discard=True,
+    )
     (repo_root / changed_requirements_path(app_name)).unlink(missing_ok=True)
+    if code == 0 and record.worker_agent_id is not None:
+        # Last, since the worker may write a report there until it is gone. With no worker recorded, the
+        # wait may be creating one from the task in there, and removes the directory once it has destroyed it.
+        shutil.rmtree(repo_root / build_directory(app_name))
     return code
 
 
@@ -922,32 +1255,39 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    launch_parser = subparsers.add_parser(
+        "launch",
+        help="Before the app exists: start its build worker in the background, so it is "
+        "ready by the time the app is scaffolded and its contract written.",
+    )
     start_parser = subparsers.add_parser(
         "start",
         # An abbreviation would take one of the scaffold's own arguments for one of these.
         allow_abbrev=False,
-        help="Scaffold the app, commit it, and start its build worker in the background. "
-        "Every argument not listed here goes to the scaffold command as given.",
+        help="Scaffold the app, commit it, and give the build its contract (launching "
+        "the build first unless `launch` did). Every argument not listed here goes to "
+        "the scaffold command as given.",
     )
-    start_parser.add_argument("--name", required=True, help="The app's name.")
     start_parser.add_argument(
         "--contract",
         required=True,
         type=Path,
-        help="The contract the worker builds to: the routes, each record's shape, where state is stored.",
+        help="The contract the worker builds to: the routes, what each answers, where state is stored.",
     )
-    start_parser.add_argument(
-        "--staged-scripts",
-        default=None,
-        help="For an app over fetched data: the directory under data/ holding the fetch "
-        "scripts and sample.json, which the worker is given a copy of.",
-    )
-    start_parser.add_argument(
-        "--reference-branch",
-        action="append",
-        default=[],
-        help="A branch holding earlier work on the same data for the worker to draw on (repeatable).",
-    )
+    for subparser in (launch_parser, start_parser):
+        subparser.add_argument("--name", required=True, help="The app's name.")
+        subparser.add_argument(
+            "--staged-scripts",
+            default=None,
+            help="For an app over fetched data: the directory under data/ holding the fetch "
+            "scripts and sample.json, which the worker is given a copy of.",
+        )
+        subparser.add_argument(
+            "--reference-branch",
+            action="append",
+            default=[],
+            help="A branch holding earlier work on the same data for the worker to draw on (repeatable).",
+        )
 
     amend_parser = subparsers.add_parser(
         "amend",
@@ -972,54 +1312,42 @@ def build_parser() -> argparse.ArgumentParser:
         "current contract with its changes).",
     )
 
-    side_parser = subparsers.add_parser(
-        "side",
-        help="Create the app's side checkout or bring it up to date, joining the worker's "
-        "finished build, and print its path.",
-    )
-    side_mode = side_parser.add_mutually_exclusive_group()
-    side_mode.add_argument(
-        "--with-worker",
-        action="store_true",
-        help="Join the worker's branch as it stands, for a build you finish yourself.",
-    )
-    side_mode.add_argument(
-        "--checked",
-        action="store_true",
-        help="Record that you checked the joined app as the side checkout now holds it.",
+    take_over_parser = subparsers.add_parser(
+        "take-over",
+        help="For a worker that cannot finish: destroy it and merge what it committed "
+        "into this checkout, where you finish the build yourself.",
     )
 
     go_real_parser = subparsers.add_parser(
         "go-real",
-        help="Swap the checked real app in for the sketch, and remove the worker and the side checkout.",
+        help="Swap the real app in for the sketch, and remove the worker.",
     )
     go_real_parser.add_argument(
         "--marker",
         default=None,
-        help="Text in the real app's page as it is served (not drawn later by a script), checked once it has restarted.",
+        help="Text on the real app's page once it has loaded, checked after the restart.",
     )
 
     stop_parser = subparsers.add_parser(
         "stop",
-        help="Drop the build: destroy the worker and its work, and remove the side checkout.",
+        help="Drop the build: destroy the worker and its work.",
     )
     wait_parser = subparsers.add_parser(
         "wait",
         help="Launch the app's worker unless it is launched, then wait for its next report "
         "and print it. Run it through run_in_background.py --waiter.",
     )
-
     app_parsers = (
         amend_parser,
         relaunch_parser,
-        side_parser,
+        take_over_parser,
         go_real_parser,
         stop_parser,
         wait_parser,
     )
     for subparser in app_parsers:
         subparser.add_argument("--app", required=True, help="The app's name.")
-    for subparser in (start_parser, *app_parsers):
+    for subparser in (launch_parser, start_parser, *app_parsers):
         subparser.add_argument(
             "--repo-root",
             default=".",
@@ -1039,6 +1367,14 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
     repo_root = Path(args.repo_root).resolve()
     # The workspace's code this calls resolves its paths from the repo root.
     os.chdir(repo_root)
+    if args.command == "launch":
+        return launch(
+            args.name,
+            repo_root,
+            staged_scripts=args.staged_scripts,
+            reference_branches=args.reference_branch,
+            runner=runner,
+        )
     if args.command == "start":
         return start(
             args.name,
@@ -1053,10 +1389,8 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
         return amend(args.app, args.message, repo_root, runner=runner)
     if args.command == "relaunch":
         return relaunch(args.app, repo_root, contract=args.contract, runner=runner)
-    if args.command == "side":
-        if args.checked:
-            return mark_side_checked(args.app, repo_root, runner=runner)
-        return side(args.app, repo_root, with_worker=args.with_worker, runner=runner)
+    if args.command == "take-over":
+        return take_over(args.app, repo_root, runner=runner)
     if args.command == "go-real":
         return go_real(args.app, repo_root, marker=args.marker, runner=runner)
     if args.command == "stop":

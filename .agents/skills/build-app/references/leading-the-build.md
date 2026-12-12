@@ -1,6 +1,6 @@
 # Leading the build
 
-Your side of the real build, from the moment `app_build.py start` returns to
+Your side of the real build, from the moment `app_build.py launch` returns to
 the moment the real app is on the user's screen. The worker's side is
 `build-worker.md`, which its task has it read; assume it follows it.
 
@@ -15,8 +15,7 @@ and `MOCK_FRAME` for
 - A change to the contract
 - A redirect of the basic idea
 - The worker's reports
-- Preparing the page early
-- Joining the build
+- Going real
 - Held or not
 - After the swap
 - A worker that is stuck or dead
@@ -25,7 +24,7 @@ and `MOCK_FRAME` for
 
 ## The wait and the worker's names
 
-`start` armed your wait for the worker's reports. Each report arrives in your
+`launch` armed your wait for the worker's reports. Each report arrives in your
 chat as a message that starts your next turn. Before you act on the first,
 read `.agents/shared/references/lead-proxy.md`: it has how a report is read,
 how a gate is answered, and what each exit code of the wait means. After every
@@ -48,7 +47,7 @@ The names `lead-proxy.md` asks for:
 | Reports dir | `reports/` beside the task file |
 | Gate names | `question` |
 | Milestone names | `contract-change`, `spend-estimate`: notes, with nothing to merge |
-| Terminal statuses | `done`, `stuck` |
+| Terminal statuses | `done` (after a contract change, `done-after-change-<n>`), `stuck` |
 
 Nothing here reaches the user as machinery: to them the real version is being
 built.
@@ -68,7 +67,13 @@ It appends the change to the written contract, records it as a requirement
 that changed after the build started, and sends it to the worker, which keeps
 working. Word it as the contract is worded ("Each item also has `due`, an
 optional date; `GET /api/items` answers it"), not as the user said it. Change
-the sketch in the same turn.
+the page and the sketch's script to it in the same turn.
+
+Each change names the report the worker sends once it is built,
+`done-after-change-<n>`, and that report is a `done` like the first. So a
+`done` that crossed with your change does not count: your wait prints it and
+goes on waiting for the named one, and `go-real` refuses until that has
+arrived. For a worker that had already reported, `amend` arms the wait itself.
 
 ## A redirect of the basic idea
 
@@ -82,20 +87,21 @@ APP_BUILD relaunch --app <name> --contract <new-contract-file>
 
 The old worker is destroyed and its branch kept: the new worker's task names
 it as work to draw on. Draw the new sketch meanwhile. Anything smaller is an
-`amend`. The old worker's armed wait ends later with no report, which is not a
-failure to act on.
+`amend`. The old worker's armed wait ends within a minute, saying there is
+nothing to act on.
 
 When the user wants another app altogether, one the name no longer fits, it
 is "A dropped idea", below, followed by a new build from the skill's step 1.
 
 ## The worker's reports
 
-- **`contract-change`** (a milestone): the worker departed from the contract
-  and says how. Merge nothing. Adjust the sketch to it when it shows there
-  (after the user's yes, only your prepared page, leaving the window
-  finalizing), and arm the wait again. If the departure is wrong for the
-  user, say so with `amend`. It is not news for the user: write them nothing
-  for it unless what they see changed.
+- **`contract-change`** (a milestone): the worker could not build something
+  as the contract has it, and says what it built in its place. Merge nothing.
+  Change the page's call and the sketch's script to it, show the round as any
+  change to the sketch (after the user's yes, leaving the window finalizing),
+  and arm the wait again. If what it built is wrong for the user, say so with
+  `amend`. It is not news for the user: write them nothing for it unless what
+  they see changed.
 - **`spend-estimate`** (a milestone): the real processing is metered, and the
   worker measured it on the sample. Merge nothing. Ask the user at once, as
   one question with the estimate for the use they asked for, even while they
@@ -109,52 +115,31 @@ is "A dropped idea", below, followed by a new build from the skill's step 1.
   chose.
 - **`question`** (a gate): the worker cannot go on. Answer it from the chat,
   the contract or the repo, and ask the user only when they do not settle it.
-- **`done`**: "Joining the build", below.
+- **`done`**: "Going real", below.
 - **`stuck`**, or a wait that ends without a report: "A worker that is stuck
   or dead", below.
 
-## Preparing the page early
+## Going real
 
-Once the user has accepted the sketch and nothing else needs you, start on
-the real page before the worker finishes:
+1. Read the `done` body: every departure from the contract, the choices under
+   `Decisions made:`, and a metered step's estimate. A note the worker wrote
+   just before `done` may never have reached you, and `done` repeats each one.
+   Change the page for a departure you have not taken in yet, and commit. An
+   estimate you have not asked the user about is a `spend-estimate` arriving
+   now: ask at once, and the app is held.
+2. Every control the page shows does what it says: wire each one still marked
+   `data-not-built` to its route, or take it off the page, and commit.
+3. Swap the app in, or hold it, as "Held or not" below says.
 
-1. Read the worker's `contract-change` notes so far (`reports/consumed/`).
-2. Run `APP_BUILD side --app <name>`. It creates the app's side checkout, a
-   copy of the live one on a branch of its own, and prints its path.
-3. In the side checkout, wire the page to the routes as the written contract
-   (`data/.tasks/build-app/<name>/contract.md`) names them, and commit there.
+`go-real` is the whole join: it merges the worker's build into this checkout,
+deletes the sketch's two scripts, restarts the app, and checks that the page
+loads on the real routes with no script error and no failed request. Do not
+check the app yourself first.
 
-The running app keeps serving the sketch from the live checkout the whole
-time: never wire the page there.
-
-## Joining the build
-
-1. Read the `done` body: its routes, every departure from the contract, the
-   choices under `Decisions made:`, and a metered step's estimate. A note the
-   worker wrote just before `done` may never have reached you, and `done`
-   repeats each one. An estimate you have not asked the user about is a
-   `spend-estimate` arriving now: ask at once, and the app is held.
-2. Run `APP_BUILD side --app <name>` (again, if the checkout exists): it
-   brings the side checkout up to date with the live one and merges the
-   worker's build into it. If a merge stops, settle it in the side checkout,
-   keeping your page and the worker's routes, commit, and run it again.
-3. In the side checkout, wire the page to the real routes if you have not,
-   and remove every `data-not-built` marker: a control the real app shows
-   does what it says. Before you add or change a route yourself, read
-   `.agents/shared/references/apps/api-schema.md`. Commit.
-4. Check the joined app on a private copy, as
-   `.agents/shared/references/apps/verify.md` ("From a worktree: a private
-   instance") gives, with `--worktree data/.tasks/build-app/<name>/side`.
-   Unlike a worker's worktree, the side checkout has no environment of its
-   own: run those commands, and any check script of yours, from the
-   workspace's root, never from inside it. Load the page and use what the
-   user asked for: it reads its real data and every control does what it
-   says. The copy is of the live app's data, so an app that fetches its data
-   has none of it there yet: check it on what the copy holds, and check its
-   real data after the swap. To give the copy records, add them through the
-   private instance's own routes, never by writing into the live app's data.
-5. Record the check: `APP_BUILD side --app <name> --checked`. A change to the
-   side checkout after it needs the check and this call again.
+When the check fails, `go-real` says what failed, the sketch is back on its
+own scripts, and the window still says the app is being finalized. The
+worker's routes are now in this checkout. Fix what the check named here (the
+page's call, or the route), commit, and run `go-real` again.
 
 ## Held or not
 
@@ -165,16 +150,14 @@ delete), or when its spend question is unanswered. Every other app is not.
   whether or not they asked for changes first:
 
   ```bash
-  APP_BUILD go-real --app <name> --marker "<text in the served page>"
+  APP_BUILD go-real --app <name> --marker "<text on the real app's page>"
   ```
 
-  The marker is text in the page as the server sends it, such as its title
-  or a heading in its HTML. Text a script draws after the page loads is not
-  in it. The sketch's window shows the app being finalized for the few
-  seconds this takes, then closes, and the real app opens as its own window
-  beside the chat. The worker and the side checkout are removed.
-- **Held.** Leave the real app prepared in the side checkout and tell the
-  window:
+  The marker is text the page shows once it has loaded, such as a heading.
+  The sketch's window shows the app being finalized for the few seconds this
+  takes, then closes, and the real app opens as its own window beside the
+  chat. The worker is removed.
+- **Held.** Leave the worker's build where it is and tell the window:
 
   ```bash
   MOCK_FRAME ready-to-switch --app <name>
@@ -184,15 +167,15 @@ delete), or when its spend question is unanswered. Every other app is not.
   app" button. Tell the user it is ready and what switching means ("The real
   one is ready. It will send real email, so say when you want to switch").
   Go real when they press the button or say so in the chat. A change asked for
-  meanwhile goes into the sketch and into the side checkout, where you build
-  it yourself, the worker having finished (`amend` then only records it):
-  show the round (`MOCK_FRAME rebuilding`, then `up`), run `APP_BUILD side`
-  to take the sketch's commit in (keeping your wired page where they meet),
-  check the side checkout again, record the check, and run `ready-to-switch`
-  again. `go-real` refuses a sketch commit the side checkout lacks.
+  meanwhile is a change to the sketch like any other: show the round
+  (`MOCK_FRAME rebuilding`, then `up`), `amend` when it changes the contract,
+  and run `ready-to-switch` again once the worker has reported `done` again.
 
-The swap happens between turns. When the worker's `done` arrives while you
-are answering the user, finish that answer first.
+When the worker's `done` arrives while you are answering the user, finish
+that answer first. When it arrives before you have ended the turn that first
+shows the sketch, finish framing and committing the sketch, go real in that
+same turn, and end it with the message "After the swap" gives in place of the
+sketch's.
 
 ## After the swap
 
@@ -202,6 +185,10 @@ the command on the `done` report's `Fetch:` line, refresh the app's window
 (`uv run --no-sync workspace-layout refresh --app <name>`), and check that the
 page shows what it fetched. A metered fetch runs on the full set only once the
 user has agreed.
+
+Do not try the real app out by adding, changing or deleting records: the
+worker called every route on a copy of its own, `go-real` checked the page on
+them, and what the app holds now is the user's data.
 
 Then one message: what the app now does for real, in the user's terms; each
 choice the worker listed under `Decisions made:`, with the alternative on
@@ -216,14 +203,15 @@ session died, `.agents/shared/references/lead-proxy/dead-worker-recovery.md`,
 and bring the worker back once as they say. If that fails, finish the build
 yourself and do not ask the user:
 
-1. Stop the worker: `uv run --no-sync
-   .agents/skills/launch-task/scripts/create_worker.py stop --name <worker
-   name>`.
-2. `APP_BUILD side --app <name> --with-worker` joins whatever the worker
-   committed to the side checkout.
-3. Finish the routes, the storage and the fetch there to the contract, as
-   `build-it-yourself.md` (beside this file, "Build it") says, then go on from
-   step 3 of "Joining the build".
+```bash
+APP_BUILD take-over --app <name>
+```
+
+It destroys the worker and merges whatever it committed into this checkout.
+The user still sees the sketch, since its script goes on answering the page.
+Finish the routes, the storage and the fetch here to the contract, as
+`build-it-yourself.md` (beside this file, "Build it") says, commit, and go on
+from "Going real".
 
 ## When the launch fails
 
@@ -231,12 +219,14 @@ The wait's first message is then the launcher's refusal, not a report, and
 says why. Fix what it names (an uncommitted change in the checkout is
 committed, never stashed), then run `APP_BUILD relaunch --app <name>`, which
 launches a worker for the same contract and arms the wait. If that launch
-fails too, finish the build yourself as "A worker that is stuck or dead" says,
-from its step 2.
+fails too, finish the build yourself as "A worker that is stuck or dead" says.
 
 ## A dropped idea
 
-When the user drops the idea, stop the build and discard its work:
+When the user drops the idea, stop the build and discard its work, with its
+task, its contract and the worker's reports. Do so even when the worker has
+already reported `done`: until `go-real`, its agent and its branch are still
+there.
 
 ```bash
 APP_BUILD stop --app <name>
@@ -246,4 +236,4 @@ Then offer to remove the sketch app, and remove it without asking when it is
 clear they do not want it: `MOCK_FRAME down --app <name>`, then remove the
 app as the `update-app` skill says.
 
-Your armed wait ends later with no report, which is not a failure to act on.
+A wait still armed ends within a minute, saying there is nothing to act on.

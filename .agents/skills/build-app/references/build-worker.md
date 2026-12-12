@@ -1,20 +1,42 @@
 # Building the real app behind its sketch
 
-You are the worker that makes a new app real. The app is scaffolded and
-committed; your task holds the contract it must meet. While you work, your
-lead draws a sketch of the app's page and takes the user's reactions to it,
-in its own checkout. When you finish, your lead joins your build to its page
-and puts the real app in front of the user.
+You are the worker that makes a new app real. Your lead scaffolds the app,
+writes the contract it must meet and draws its page, in its own checkout, and
+the user looks at that page as a sketch while you work. When you finish, your
+routes take the place of the sketch's made-up answers, and the same page
+becomes the real app.
 
 ## Contents
 
+- Before the contract arrives
 - What is yours and what is not
+- The contract is exact
 - The quick build
-- A departure from the contract
 - An app that fetches its data
 - A metered step
 - Check once
 - Report
+
+## Before the contract arrives
+
+You are launched before the app exists. Your task says the scaffolded app and
+the contract come as your next message. Use the wait to get ready, and change
+nothing:
+
+- Read `.agents/shared/references/apps/api-schema.md`: each route owes the
+  app's API document a docstring and a route-table entry, and the scaffolded
+  test fails without them.
+- Read `.agents/shared/references/apps/code.md` ("Where files go"): state is
+  kept under `DATA_DIR`, never at a hardcoded path.
+- Read `.agents/shared/references/apps/verify/private-instance.md`: your one
+  check runs on the instance it boots.
+
+Then end your turn. When the message arrives:
+
+1. Take the commit it names into your checkout: `git merge --ff-only <commit>`.
+2. Fill the app's venv: `uv sync --locked` in `system/apps/<package>/`. The
+   app is a standalone project, and a dependency is added there with `uv add`.
+3. Read `system/apps/<package>/src/<package>/runner.py`, where your routes go.
 
 ## What is yours and what is not
 
@@ -23,41 +45,44 @@ storage behind them, and for fetched data the fetch entry point. Keep them in
 modules of your own beside `runner.py`, and add to `runner.py` only your
 routes and their entries in its route table.
 
-Not yours: the page. Never edit `index()`, the markup, scripts and styles it
-serves, or any asset the browser loads, and add no page of your own. Your
-lead draws the page from the same contract and wires it to your routes.
+Not yours: the page. Never edit a file under the app's `assets/`, never edit
+`index()` or `page_asset()`, and add no page of your own. Your lead writes
+the page against the same contract.
 
-A change to the contract arrives as a message from your lead while you work.
-Build to the contract with the change in it, and carry on.
+## The contract is exact
+
+The page already calls each route as the contract writes it, so build each
+one to the letter: the path, what it takes, the status, and the name and type
+of every field it answers. Where you would have chosen otherwise, build what
+is written. A contract that leaves the routes oddly organised is the later
+harden pass's to revise, not yours.
+
+Only what cannot be built as written is a departure: the app SDK will not
+answer that shape, a rule contradicts another, the source does not hold the
+field. Build the nearest thing that works, commit, and say so at once without
+stopping: declare a milestone named `contract-change` as
+`.agents/shared/references/worker-reporting.md` ("Milestone reports") gives.
+Its body is what the contract said, what you built in its place and why,
+exact enough to change a page's call to. It carries no `## Tested` section,
+and your lead merges nothing for it.
+
+A change to the contract arrives as a message from your lead, while you work
+or after you have reported. Build to the contract with the change in it. The
+message names the report that says the change is built: send that one in place
+of `done`, again if you had already reported, so your lead never takes an
+earlier report for it.
 
 ## The quick build
 
 This is the build the user waits for, not the harden pass that follows it.
 
 - Write no new test file, run no full suite, and run no review gate.
-- Before you add a route, read `.agents/shared/references/apps/api-schema.md`:
-  each route owes the app's API document a docstring and a route-table entry,
-  and the scaffolded test fails without them.
-- Follow `.agents/shared/references/apps/code.md` for where state is kept
-  (`DATA_DIR`, never a hardcoded path), and
-  `.agents/shared/references/apps/manifest.md` when the app works between
-  requests.
-- The app is a standalone project: fill its venv once with `uv sync --locked`
-  in `system/apps/<package>/`, and add a dependency with `uv add` there.
+- Read `.agents/shared/references/apps/manifest.md` when the app works
+  between requests.
 - Decide and carry on. Stop with a `question` only when choosing wrong cannot
   be put back later (data lost, something sent, money spent) or you cannot
   name an option you would recommend.
 - Commit as you go, and only files that are yours.
-
-## A departure from the contract
-
-When what you build differs from the contract (a route answers another shape,
-a field is named otherwise, a rule could not be met as written), your lead's
-page would break on it. Say so as you make it, without stopping: commit, and
-declare a milestone named `contract-change` as
-`.agents/shared/references/worker-reporting.md` ("Milestone reports") gives.
-Its body is the departure and why, exact enough to wire a page to. It carries
-no `## Tested` section, and your lead merges nothing for it.
 
 ## An app that fetches its data
 
@@ -100,23 +125,30 @@ the real app is live.
 
 ## Check once
 
-Check your work once, on a private copy of the app booted from your own
-checkout, as `.agents/shared/references/apps/verify.md` ("From a worktree: a
-private instance") gives: call each route the contract names and read what it
-answers. The copy is of the live app's data, which holds nothing fetched yet:
-check a fetch by running it from your checkout's root (a metered step on the
-sample's records only) and reading what it writes. Then run the app's existing
-tests (`uv run --no-sync pytest` in `system/apps/<package>/`). Fix what any of
-these shows and commit.
+Check your work once. Write the check as one script and run it from your
+checkout's root. It boots a private instance of the app from your checkout,
+as `.agents/shared/references/apps/verify/private-instance.md` gives, calls
+each route the contract names with its status shown, refusals included, takes
+the instance down, and runs the app's existing tests
+(`uv run --no-sync pytest -q > <a file>` in `system/apps/<package>/`, then
+read the file's last lines).
+
+Read what each call answered against the contract: the status, and the name
+of every field. The instance's data is a copy of the live app's, which holds
+nothing fetched yet: check a fetch by running it from your checkout's root (a
+metered step on the sample's records only) and reading what it writes, and a
+route over fetched records as the last item of
+`.agents/shared/references/apps/verify/private-instance.md` gives. Fix what
+any of these shows and commit.
 
 ## Report
 
-Finish with a `done` report (`.agents/shared/references/worker-reporting.md`).
-Its body is for your lead:
+Finish with a `done` report (or the one your lead's last change named),
+delivered as your task gives. Its body is for your lead, and is short: the
+contract already says what the routes are.
 
 ```
 Committed on branch `<branch-name>`. Ready to join.
-- Routes: <each route, with what it takes and answers>
 - Departures from the contract: <none, or every one, including those already reported>
 - Fetch: <the command that runs it again, or "none">
 - Metered step: <none, or "ran on the sample only" with the full set's estimate, as your `spend-estimate` gave it>
