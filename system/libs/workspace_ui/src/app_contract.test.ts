@@ -127,6 +127,7 @@ describe("connectToShell", () => {
       opensWorkspaceSettings: false,
       showsCoachMarks: false,
       declinesProviderRelay: false,
+      grantsMicrophoneOnRequest: false,
       isViewing: false,
       shellId: "shell-1",
     });
@@ -171,6 +172,7 @@ describe("connectToShell", () => {
       opensWorkspaceSettings: false,
       showsCoachMarks: false,
       declinesProviderRelay: false,
+      grantsMicrophoneOnRequest: false,
       isViewing: false,
       shellId: "",
     });
@@ -212,6 +214,16 @@ describe("connectToShell", () => {
     deliver({ ...HANDSHAKE, declinesProviderRelay: "true" }, parent);
     deliver(HANDSHAKE, parent);
     expect(onHandshake.mock.calls.map((call) => call[0].declinesProviderRelay)).toEqual([true, false, false]);
+  });
+
+  it("reads whether the embedder said it grants the microphone on request, and anything but true as no", () => {
+    const parent = framed();
+    const onHandshake = vi.fn();
+    connection = connectToShell({ onHandshake });
+    deliver({ ...HANDSHAKE, grantsMicrophoneOnRequest: true }, parent);
+    deliver({ ...HANDSHAKE, grantsMicrophoneOnRequest: "true" }, parent);
+    deliver(HANDSHAKE, parent);
+    expect(onHandshake.mock.calls.map((call) => call[0].grantsMicrophoneOnRequest)).toEqual([true, false, false]);
   });
 
   it("reads whether the window is being viewed on somebody else's desktop, and anything but true as no", () => {

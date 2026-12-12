@@ -101,11 +101,14 @@ export const DETACHED_WINDOWS: "minds:detached-windows" =
   "DETACHED_WINDOWS" in embedContract ? embedContract.DETACHED_WINDOWS : "minds:detached-windows";
 // Embedder -> workspace: what the chrome can do, right after WORKSPACE_READY. Payload: { canPopOut,
 // opensExternalLinks?, opensCustomSchemeLinks?, opensLocalFiles?, immersive?, opensWorkspaceSettings?,
-// showsCoachMarks?, declinesProviderRelay?, locatesChromeAnchors?, opensHelp? }: whether it takes OPEN_EXTERNAL,
-// custom-scheme links there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach
-// mark an OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20), so that none is asked of
-// it, whether it answers LOCATE_CHROME_ANCHOR (contract v21), and (opensHelp, from contract v22) whether it takes
-// OPEN_HELP with its bug report, so a failure's "Report a bug" can work; absent, the workspace offers no such button.
+// showsCoachMarks?, declinesProviderRelay?, locatesChromeAnchors?, opensHelp?, grantsMicrophoneOnRequest? }: whether
+// it takes OPEN_EXTERNAL, custom-scheme links there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS,
+// whether it draws a coach mark an OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20),
+// so that none is asked of it, whether it answers LOCATE_CHROME_ANCHOR (contract v21), (opensHelp, from contract v22)
+// whether it takes OPEN_HELP with its bug report, so a failure's "Report a bug" can work (absent, the workspace offers
+// no such button), and whether it held the microphone back from this frame and takes REQUEST_MICROPHONE (contract
+// v24), which a page's shell connection sends when the frame refuses its request for the microphone
+// (``app_contract.ts``).
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
@@ -162,6 +165,12 @@ export const IS_CHROME_ANCHOR_BOX_DELIVERED: boolean = "CHROME_ANCHOR_BOX" in em
 // EMBEDDER_CAPABILITIES.
 export const OPEN_LOCAL_FILES: "minds:open-local-files" =
   "OPEN_LOCAL_FILES" in embedContract ? embedContract.OPEN_LOCAL_FILES : "minds:open-local-files";
+// Workspace -> embedder (contract v22): a page wants the microphone, and its frame was not given it. Payload: {}.
+// Sent only to an embedder that said ``grantsMicrophoneOnRequest`` with EMBEDDER_CAPABILITIES: it asks the user, and
+// on Allow loads the workspace again with the microphone. Fire-and-forget; a refusal changes nothing.
+export const REQUEST_MICROPHONE: "minds:request-microphone" =
+  "REQUEST_MICROPHONE" in embedContract ? embedContract.REQUEST_MICROPHONE : "minds:request-microphone";
+
 // Workspace -> embedder (contract v18): open the chrome's workspace settings at one of their groups. Payload:
 // { group? }, a group's name ("suggestions"); absent, or one the chrome does not know, opens General. Sent only to
 // an embedder that said ``opensWorkspaceSettings`` with EMBEDDER_CAPABILITIES.
