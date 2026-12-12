@@ -480,8 +480,8 @@ What a first round of these runs showed, and what was changed for the second
   the lead was never woken. The shared guide for a private instance now says
   it is stopped with `preview_app.py down` and never by name, and gives a way
   to call a route over fetched records with no server. No by-name kill and no
-  hand-started copy appeared in the second round, the dashboard build
-  included.
+  hand-started copy appeared in the second round, a dashboard build outside
+  the timed runs included.
 - `create_worker.py reply` ran `mngr list` after every send (about 6 seconds
   of `start`). It no longer does for a worker the chat app shows running.
 
