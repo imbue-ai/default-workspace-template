@@ -1707,14 +1707,17 @@ describe("the agent's character flown from a page into the floating avatar", () 
     );
   }
 
-  /** Ask from win-1's page to fly the character it draws in ``box``; answers what the page was told. */
-  function askToFly(box: { left: number; top: number; width: number; height: number }): unknown[] {
+  /** Ask from win-1's page, at ``sentAt``, to fly the character it draws in ``box``; answers what the page was told. */
+  function askToFly(
+    box: { left: number; top: number; width: number; height: number },
+    sentAt: number = Date.now(),
+  ): unknown[] {
     const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
     const answers: unknown[] = [];
     (frame.contentWindow as Window).postMessage = ((message: { type?: string; isTaken?: unknown }) => {
       if (message.type === SHELL_AVATAR_FLIGHT_TAKEN) answers.push(message.isTaken);
     }) as Window["postMessage"];
-    fromPage({ type: SHELL_AVATAR_FLIGHT, box, sentAt: Date.now() });
+    fromPage({ type: SHELL_AVATAR_FLIGHT, box, sentAt });
     return answers;
   }
 
@@ -1808,19 +1811,10 @@ describe("the agent's character flown from a page into the floating avatar", () 
 
   it("refuses a flight it hears too long after the page asked, as the page may have given up on the answer", () => {
     const entry = floatTheCharacter();
-    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
-    const answers: unknown[] = [];
-    (frame.contentWindow as Window).postMessage = ((message: { type?: string; isTaken?: unknown }) => {
-      if (message.type === SHELL_AVATAR_FLIGHT_TAKEN) answers.push(message.isTaken);
-    }) as Window["postMessage"];
 
-    fromPage({
-      type: SHELL_AVATAR_FLIGHT,
-      box: { left: 300, top: 400, width: 96, height: 96 },
-      sentAt: Date.now() - AVATAR_FLIGHT_FRESH_MS - 1,
-    });
-
-    expect(answers).toEqual([false]);
+    expect(askToFly({ left: 300, top: 400, width: 96, height: 96 }, Date.now() - AVATAR_FLIGHT_FRESH_MS - 1)).toEqual([
+      false,
+    ]);
     expect(flier()).toBeNull();
     expect(entry.classList).not.toContain("invisible");
   });
