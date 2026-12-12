@@ -88,7 +88,7 @@ uv run --no-sync python -c "from ai_integration.ai import list_providers; [print
 | OpenAI: ChatGPT plan | `codex exec`, an agent | `codex exec` | -- | the plan's usage limits |
 | OpenAI: API key | litellm, no tools | `codex exec` on the key | `complete()` only | per token |
 | Gemini: Google sign-in | `agy`, an agent | `agy` | -- | the plan's usage limits |
-| Gemini: API key (also through a proxy) | litellm, no tools | `agy` on the key | `complete()` only | per token |
+| Gemini: API key | litellm, no tools | `agy` on the key | `complete()` only | per token |
 | Opencode Go | `pi`, no tools | `pi` | -- | the subscription |
 | OpenRouter, or a key added through the API key option | `pi`, no tools | `pi` | yes | per token |
 
@@ -184,7 +184,7 @@ tightly and never give it untrusted input. `instructions` layer on the CLI's
 default agent rather than replace it. On an Anthropic account the agent can
 search the web; on any other account, fetch the pages in code and pass their
 text to `complete()`. Per-call overhead dominates, so **batch** items into
-fewer, larger calls.
+fewer, larger calls rather than one call per item.
 
 ## Scenario 3: full agent
 
