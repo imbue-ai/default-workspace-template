@@ -1932,8 +1932,9 @@ retry", and the reset line says the message is on its way. A minute after the
 reset it sends the refused messages through the sign-in resend's path, unless
 the chat has moved on: a later message of the user's, a reply, or a switch to
 another agent. A retry that lands before the provider lifts the limit is
-refused again as a new failure, whose card offers its own retry. Only Claude
-records when its limit resets, so the other harnesses offer no retry yet. Each
+refused again as a new failure, whose card offers its own retry. Only Claude's
+record carries the reset time as a field (codex says it only in its message
+text), so the other harnesses offer no retry yet. Each
 harness says it hit a usage limit its own way: Claude Code stamps the record
 `apiError: "usage_limit_reached"` (its `error` and status are a rate limit's),
 codex tags the turn `usage_limit_exceeded`, and grok, pi and agy say it in their
