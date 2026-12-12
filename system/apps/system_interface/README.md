@@ -676,7 +676,7 @@ draws the agent's character itself (`shell:avatar-hold {isHeld}`, kept and
 dropped per page like `shell:agent-working`), the floating avatar keeps its
 place unseen. In a workspace whose first run is not over (the page's
 `system-interface-first-run-unfinished`, which the server writes from the tour
-record until the checklist has come up by itself), the avatar also starts
+record until the checklist has come up), the avatar also starts
 unseen at the shell's load, until a page first says whether it holds it or for
 3 seconds when none does, so a welcome about to play never finds it already
 shown (`frontend/src/model/firstRunUnfinished.ts`). A page's `shell:avatar-flight {box, sentAt}` (the chat's
