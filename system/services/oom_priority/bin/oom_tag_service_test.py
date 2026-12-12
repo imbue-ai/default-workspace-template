@@ -4,7 +4,8 @@ The wrapper sets its own memory-shedding band from a named service key, then
 execs the service command with its args untouched. We verify the exec + arg
 forwarding end to end via a subprocess with a fake command that records what it
 was run with, and -- on a host with a writable ``/proc/self/oom_score_adj`` --
-that the band is actually applied and survives the exec.
+that the band is actually applied and survives the exec. That a program waits
+out the first-page hold between its tag and its exec is checked in process.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import oom_tag_service
+import pytest
 from oom_priority import bands, first_page_hold
 from oom_priority.supervisord_testing import supervisord_commands
 
@@ -95,6 +98,33 @@ def test_missing_command_exits_nonzero_with_usage(tmp_path: Path) -> None:
     result = _run(["system_interface"], bindir)
     assert result.returncode == 2
     assert "usage:" in result.stderr
+
+
+def test_a_program_waits_out_the_first_page_hold_once_tagged_and_before_its_exec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The wrapper cannot be pointed at a mark other than the machine's own, and its
+    # exec would replace this process, so what it does to the machine is recorded
+    # in place of being done.
+    steps: list[tuple[str, object]] = []
+    monkeypatch.setattr(sys, "argv", [str(_SCRIPT), "files", "fake-service", "--flag"])
+    monkeypatch.setattr(
+        bands, "set_oom_score_adj", lambda pid, adj: steps.append(("tag", adj))
+    )
+    monkeypatch.setattr(
+        first_page_hold,
+        "wait_out_first_page_hold",
+        lambda service_key: steps.append(("wait", service_key)),
+    )
+    monkeypatch.setattr(os, "execvp", lambda file, args: steps.append(("exec", args)))
+
+    oom_tag_service.main()
+
+    assert steps == [
+        ("tag", bands.SERVICE_BANDS["files"]),
+        ("wait", "files"),
+        ("exec", ["fake-service", "--flag"]),
+    ]
 
 
 def test_every_service_key_in_supervisord_conf_has_a_band() -> None:
