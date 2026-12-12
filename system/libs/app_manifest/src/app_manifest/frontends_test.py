@@ -203,6 +203,25 @@ def test_an_uncommitted_frontend_change_rebuilds_a_bundle_whose_stamp_still_matc
     assert npm.commands == [_PREBUILD, _PREBUILD, _BUILD]
 
 
+def test_an_edit_reverted_after_the_build_rebuilds_the_bundle_that_holds_it(tmp_path: Path) -> None:
+    # The build over the uncommitted edit stamps the committed trees, so once the edit is reverted the stamp and a
+    # clean status both say current while the bundle still holds the edit.
+    repo_root = _built_checkout(tmp_path)
+    source = repo_root / "system/apps/notes/frontend/src/main.ts"
+    committed = source.read_text()
+    npm = _RecordingNpm(repo_root)
+    write_repo_file(repo_root, "system/apps/notes/frontend/src/main.ts", "export const experiment = 1;\n")
+    assert ensure_frontends(repo_root, npm).rebuilt_packages == ("system/apps/notes/frontend",)
+
+    source.write_text(committed)
+    stamped_at = (repo_root / "system" / _STAMP).stat().st_mtime
+    os.utime(source, (stamped_at + 60, stamped_at + 60))
+    preparation = ensure_frontends(repo_root, npm)
+
+    assert preparation.rebuilt_packages == ("system/apps/notes/frontend",)
+    assert npm.commands == [_PREBUILD, _BUILD, _PREBUILD, _BUILD]
+
+
 def test_mngr_assets_fetched_after_the_build_rebuild_a_bundle_whose_stamp_still_matches(tmp_path: Path) -> None:
     # The bundles embed the mngr assets (the embed contract) and the stamp names only the frontend's own trees, so
     # a merge that moved only the mngr pin, which the next fetch follows, would otherwise leave a stale bundle.

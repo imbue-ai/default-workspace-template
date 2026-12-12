@@ -146,8 +146,10 @@ def _is_bundle_current(
 ) -> bool:
     """Whether the bundle a stamping ``postbuild`` names was built from the trees the checkout holds now: its
     stamp matches them, none of them has uncommitted changes the stamp cannot see, it was stamped after the
-    mngr assets it embeds were last fetched, and no workspace package it builds from that the stamp leaves
-    out (the chat's dictation library) changed since."""
+    mngr assets it embeds were last fetched, and no tracked file of those trees or of a workspace package it
+    builds from that the stamp leaves out (the chat's dictation library) was written since. The stamp names
+    the committed trees even when the build ran over uncommitted edits, so an edit reverted after the build
+    shows only in the reverted file's newer write."""
     match = _STAMPING_POSTBUILD_PATTERN.search(postbuild)
     if match is None:
         return False
@@ -173,7 +175,7 @@ def _is_bundle_current(
     changes = _git(package_directory, ["status", "--porcelain", "--", *paths, *unstamped_paths])
     if changes.returncode != 0 or changes.stdout.strip():
         return False
-    return not _is_any_tracked_file_written_after(package_directory, unstamped_paths, stamped_at)
+    return not _is_any_tracked_file_written_after(package_directory, [*paths, *unstamped_paths], stamped_at)
 
 
 def find_stale_bundles(repo_root: Path) -> tuple[str, ...]:

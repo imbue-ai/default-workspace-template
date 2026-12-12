@@ -674,8 +674,9 @@ can print it without repeating an install or a build:
   the mngr pin moved since the last fetch.
 - `npm run build` runs when any package's bundle is missing, was stamped by
   its `postbuild` from other git trees than the checkout holds, was stamped
-  before the mngr assets were last fetched, or has uncommitted changes in
-  those trees, which the stamp cannot see. A workspace
+  before the mngr assets were last fetched, or has uncommitted changes or a
+  tracked file written after the stamp in those trees. The stamp names the
+  committed trees even when the build ran over uncommitted edits, so an edit
+  reverted after the build shows only in the file's newer write. A workspace
   package the bundle builds from that its stamp leaves out (the chat's
-  `workspace_voice`) counts too: the bundle is stale when that package has
-  uncommitted changes or a tracked file written after the stamp.
+  `workspace_voice`) counts the same way.
