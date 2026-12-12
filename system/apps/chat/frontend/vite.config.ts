@@ -6,6 +6,7 @@ import { themeBoot } from "@imbue/workspace-ui/src/themes/themeBoot";
 // By path rather than by package name: vite loads a config's bare imports through Node as they are, which
 // cannot follow the plugin's extensionless imports, while a relative import is bundled with the config.
 import { voiceRuntimeAssets } from "../../../libs/workspace_voice/src/runtimeAssets";
+import { VITEST_NODE_FLAGS } from "@imbue/workspace-ui/src/testing/nodeFlags";
 
 export default defineConfig({
   // `dist/` is not part of this project's output -- the bundle goes to
@@ -21,6 +22,7 @@ export default defineConfig({
   // decision it has no opinion about. `dist/**` is the only local one.
   test: {
     exclude: [...configDefaults.exclude, "dist/**"],
+    execArgv: VITEST_NODE_FLAGS,
   },
   // themeBoot wears the theme this origin last wore before the first paint (workspace-themes plan section 5.3);
   // voiceRuntimeAssets ships the dictation's WebAssembly, worklet, and detector model under assets/voice/.

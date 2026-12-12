@@ -131,7 +131,7 @@ and rendered-page rules. App specifics:
   path relative to the repo root, finds them only when its suite runs from the
   repo root, as a built-in app's does. That directory is gitignored and a fresh
   worktree lacks it, so a built-in app needs them built once before its
-  browser tests: `(cd system && npm ci && npm run build)`. A user-built
+  browser tests: `uv run --no-sync app-manifest ensure-frontends`. A user-built
   app's suite runs from its own directory, where that path never resolves, so
   a build does nothing for it.
 
@@ -336,9 +336,9 @@ terminal (`system/apps/terminal`), and any app whose `app.toml` says
 worktree, previewed it to the user, and handed you the branch at approval.
 What differs for you:
 
-- **Build every bundle at the npm workspace root** (`cd system && npm ci && npm
-  run build`), never one frontend alone: the shell's, the chat's, and the
-  Getting Started app's bundles are built from the shared
+- **Build every bundle at the npm workspace root** (`uv run --no-sync
+  app-manifest ensure-frontends`), never one frontend alone: the shell's, the
+  chat's, and the Getting Started app's bundles are built from the shared
   `system/libs/workspace_ui/` library, and the apply installs the bundles you
   built only when it is given all three. Report each `static/` path in your
   `done` body, so the lead can pass them to the apply.

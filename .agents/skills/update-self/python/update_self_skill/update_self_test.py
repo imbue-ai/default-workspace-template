@@ -38,6 +38,7 @@ from update_self_skill import (
     update_ledger,
     update_machine,
     update_probes,
+    update_program_restore,
     update_runtime,
     update_self,
     update_target,
@@ -4073,6 +4074,31 @@ def test_apply_installs_the_workers_bundles_instead_of_building(
             apply_repo / bundle.static_dir / "assets" / _ASSET_NAME
         ).read_text()
         assert installed == "console.log('worker');"
+
+
+def test_an_installed_worker_bundle_is_stamped_no_earlier_than_the_apply(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # ensure-frontends reads a stamp older than the apply's mngr-assets fetch or its
+    # merge as stale, so a stamp keeping the worker's build time would have the live
+    # workspace's next gate rebuild every bundle the worker already built.
+    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    for path in worker_bundles.values():
+        os.utime(Path(path) / update_layout.BUNDLE_STAMP_FILENAME, (1_000, 1_000))
+    applied_from = time.time() - 1
+
+    code = _apply(
+        _verifiable_runner(_FRONTEND_DIFF, apply_repo),
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_bundles=worker_bundles,
+    )
+
+    assert code == 0
+    for bundle in update_layout.FRONTEND_BUNDLES:
+        stamp = apply_repo / bundle.static_dir / update_layout.BUNDLE_STAMP_FILENAME
+        assert stamp.stat().st_mtime >= applied_from
 
 
 def test_apply_falls_back_to_a_live_build_when_a_bundle_path_is_empty(
@@ -8579,6 +8605,277 @@ def test_recover_restores_snapshots_and_restarts_when_the_apply_had(
     assert not runner.ran("npm")
     assert runner.ran(*_RESTART)  # the apply had restarted, so recovery must
     assert not _marker_exists(apply_repo)
+
+
+def _write_program(repo_root: Path, name: str, *, autostart: bool) -> None:
+    dropins = repo_root / update_layout.SUPERVISORD_DROPIN_DIR
+    dropins.mkdir(parents=True, exist_ok=True)
+    (dropins / f"{name}.conf").write_text(
+        f"[program:{name}]\ncommand=sleep 70913\n"
+        f"autostart={'true' if autostart else 'false'}  ; started by hand\n"
+    )
+
+
+@dataclass
+class _RestartStopsRunner(_RecordingRunner):
+    """``supervisorctl status`` (all programs) answers ``before`` until the services
+    restart has run and ``after`` from then on, as supervisord does once a restart
+    has replaced it; the settled verdict's per-program status keeps its canned answer."""
+
+    before: str = ""
+    after: str = ""
+
+    def _canned_result(self, argv_list: list[str]) -> _Result:
+        if argv_list == ["supervisorctl", "status"]:
+            return _Result(
+                returncode=3, stdout=self.after if self.ran(*_RESTART) else self.before
+            )
+        return super()._canned_result(argv_list)
+
+
+def _restart_stops_runner(
+    repo_root: Path, before: str, after: str
+) -> _RestartStopsRunner:
+    runner = _RestartStopsRunner(repo_root=repo_root, before=before, after=after)
+    for prefix, result in _apply_runner(_SETTINGS_DIFF, repo_root)._responses.items():
+        runner.respond(prefix, result)
+    return runner
+
+
+# supervisorctl names a program in a [group:...] by ``<group>:<program>``.
+_STATUS_BEFORE_RESTART = (
+    "vote                             RUNNING   pid 811, uptime 3 days, 2:01:13\n"
+    "jobs:poller                      RUNNING   pid 814, uptime 3 days, 2:01:13\n"
+    "screen-stack:screen-xorg         RUNNING   pid 812, uptime 0:10:00\n"
+    "nightly                          RUNNING   pid 813, uptime 3 days, 2:01:13\n"
+    "idle                             STOPPED   Dec 10 09:00 AM\n"
+)
+_STATUS_AFTER_RESTART = (
+    "vote                             STOPPED   Not started\n"
+    "jobs:poller                      STOPPED   Not started\n"
+    "screen-stack:screen-xorg         STOPPED   Not started\n"
+    "nightly                          RUNNING   pid 905, uptime 0:00:40\n"
+    "idle                             STOPPED   Not started\n"
+)
+
+
+def _write_programs_a_restart_leaves_stopped(repo_root: Path) -> None:
+    """Two hand-started programs (one in a group), one the Screen starts on demand, one
+    supervisord starts at boot, and one that was never running."""
+    _write_program(repo_root, "vote", autostart=False)
+    _write_program(repo_root, "poller", autostart=False)
+    _write_program(repo_root, "screen-xorg", autostart=False)
+    _write_program(repo_root, "nightly", autostart=True)
+    _write_program(repo_root, "idle", autostart=False)
+    # The Screen's real manifest, so the test reads its stack where the manifest declares it.
+    screen_manifest = (
+        Path(update_layout.APPS_DIR) / "screen" / update_layout.MANIFEST_FILENAME
+    )
+    (repo_root / screen_manifest).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(_WORKSPACE_ROOT / screen_manifest, repo_root / screen_manifest)
+
+
+def test_an_apply_starts_again_a_program_the_restart_left_stopped(
+    apply_repo: Path, capsys
+) -> None:
+    # The restart replaces supervisord, which starts only autostart=true programs: a
+    # program someone started by hand would stay off with nothing saying so.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    # A start can take minutes, so it comes last: the marker is already down (a kill then
+    # cannot roll back an update that settled healthy) and the view already refreshed.
+    refresh = (
+        "uv",
+        "run",
+        "--no-sync",
+        str(apply_repo / update_probes._REFRESH_SCRIPT),
+    )
+    state_at_start: list[tuple[bool, bool]] = []
+    runner.on_command = lambda argv: (
+        state_at_start.append((_marker_exists(apply_repo), runner.ran(*refresh)))
+        if argv[:2] == ["supervisorctl", "start"]
+        else None
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+    assert state_at_start == [(False, True), (False, True)]
+    assert "started jobs:poller, vote again" in capsys.readouterr().err
+
+
+def test_an_apply_names_a_program_it_could_not_start_again_and_still_lands(
+    apply_repo: Path, capsys
+) -> None:
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    runner.respond(
+        ("supervisorctl", "start", "vote"),
+        _Result(returncode=7, stdout="vote: ERROR (spawn error)"),
+    )
+    runner.respond(
+        ("supervisorctl", "status", "vote"),
+        _Result(returncode=3, stdout="vote   FATAL   Exited too quickly\n"),
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert (
+        "could not start vote: vote: ERROR (spawn error) (supervisord reports it FATAL)"
+        in capsys.readouterr().err
+    )
+    assert not _marker_exists(apply_repo)
+
+
+def test_an_apply_counts_a_program_supervisords_retry_brings_up_as_started(
+    apply_repo: Path, capsys
+) -> None:
+    # supervisorctl answers a start whose first spawn exits early with a spawn error, while
+    # supervisord spawns it again; warning about it would send someone after a program
+    # that is already running.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    runner.respond(
+        ("supervisorctl", "start", "vote"),
+        _Result(returncode=7, stdout="vote: ERROR (spawn error)"),
+    )
+    runner.respond(
+        ("supervisorctl", "status", "vote"),
+        [
+            _Result(returncode=3, stdout="vote   BACKOFF   Exited too quickly\n"),
+            _Result(stdout="vote   RUNNING   pid 977, uptime 0:00:02\n"),
+        ],
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    err = capsys.readouterr().err
+    assert "started jobs:poller, vote again" in err
+    assert "could not start" not in err
+
+
+def test_an_apply_names_a_program_file_it_cannot_read_and_still_starts_the_rest(
+    apply_repo: Path, capsys
+) -> None:
+    # The update has already settled healthy by then: a file that is not UTF-8 must not
+    # roll it back, and the programs it declares are not started, so the output says so.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    unreadable = apply_repo / update_layout.SUPERVISORD_DROPIN_DIR / "vote.conf"
+    unreadable.write_bytes(b"[program:vote]\ncommand=caf\xe9\nautostart=false\n")
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+    ]
+    assert f"could not read {unreadable}" in capsys.readouterr().err
+
+
+def test_an_apply_that_cannot_read_what_was_running_says_so_and_still_lands(
+    apply_repo: Path, capsys
+) -> None:
+    # supervisord gave no status before the restart: what it stops cannot be started
+    # again, so the output has to say what may be left stopped.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(apply_repo, "", _STATUS_AFTER_RESTART)
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert not runner.ran("supervisorctl", "start")
+    assert "supervisorctl gave no status before the restart" in capsys.readouterr().err
+
+
+def test_recover_starts_again_what_the_interrupted_apply_found_running(
+    apply_repo: Path,
+) -> None:
+    # The list is taken before the restart and kept on the marker, so the rollback of
+    # an apply killed after its restart still knows what was running before it.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
+    marker = update_apply_contract.read_marker(apply_repo)
+    assert marker is not None
+    marker.programs_started_before_restart = [
+        "jobs:poller",
+        "nightly",
+        "screen-stack:screen-xorg",
+        "vote",
+    ]
+    update_apply_contract.write_marker(marker, apply_repo, now=lambda: 1000.0)
+    runner = _restart_stops_runner(apply_repo, "", _STATUS_AFTER_RESTART)
+
+    assert _recover(runner, _FakeHttp(_all_healthy), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+
+
+def test_a_boot_time_rollback_leaves_what_was_running_for_the_recovery_guard(
+    apply_repo: Path, capsys
+) -> None:
+    # The boot path rolls back before supervisord runs, so it cannot start anything: the
+    # guard's later pass starts what was running before the restart, once supervisord answers.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
+    marker = update_apply_contract.read_marker(apply_repo)
+    assert marker is not None
+    marker.programs_started_before_restart = [
+        "jobs:poller",
+        "nightly",
+        "screen-stack:screen-xorg",
+        "vote",
+    ]
+    update_apply_contract.write_marker(marker, apply_repo, now=lambda: 1000.0)
+
+    booting = _restart_stops_runner(apply_repo, "", "")
+    assert _recover(booting, _FakeHttp(_all_healthy), apply_repo, no_restart=True) == 0
+    assert not booting.ran("supervisorctl", "start")
+
+    not_yet_up = _restart_stops_runner(apply_repo, "", "")
+    assert _recover(not_yet_up, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert not not_yet_up.ran("supervisorctl", "start")
+
+    up = _restart_stops_runner(apply_repo, _STATUS_AFTER_RESTART, "")
+    assert _recover(up, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert up.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+    assert "started jobs:poller, vote again" in capsys.readouterr().err
+
+    again = _restart_stops_runner(apply_repo, _STATUS_AFTER_RESTART, "")
+    assert _recover(again, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert not again.ran("supervisorctl", "start")
+
+
+def test_an_apply_drops_a_list_an_earlier_boot_time_rollback_left(
+    apply_repo: Path,
+) -> None:
+    # A tree whose recovery guard predates the list never reads or removes it, so the next
+    # apply's own list, taken from what is running now, replaces it.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    update_program_restore.record_programs_to_start_again(apply_repo, ["idle"])
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert update_program_restore.read_programs_to_start_again(apply_repo) is None
+    assert ["supervisorctl", "start", "idle"] not in runner.calls
 
 
 def test_recover_no_restart_restores_disk_state_only(apply_repo: Path) -> None:

@@ -17,6 +17,7 @@
     "@tanstack/query-core": "^5.107.1"
   },
   "devDependencies": {
+    "@imbue/workspace-ui": "0.1.0",
     "@types/node": "^25.4.0",
     "jsdom": "^30.0.1",
     "typescript": "^5.7.0",
