@@ -1126,8 +1126,9 @@ def _emit_bootstrap_event(
     """Append one step event. Best effort: the boot must never fail over its own progress log.
 
     The envelope is spelled out by hand rather than through ``imbue_common``'s
-    ``EventEnvelope``: this package deliberately depends on nothing beyond loguru
-    (see its pyproject), so the first boot has nothing to import.
+    ``EventEnvelope``: beyond loguru this package deliberately depends only on
+    workspace packages that have no dependencies of their own (see its pyproject),
+    so the first boot has nothing more to import.
     """
     events_path = _bootstrap_events_path()
     if events_path is None:
