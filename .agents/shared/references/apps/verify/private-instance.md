@@ -33,7 +33,7 @@ uv run --no-sync $PREVIEW down --app <name>         # when you are finished
   app's own process, from the checkout's root, with nothing to start or stop:
 
   ```bash
-  <PACKAGE>_DATA_DIR=<that directory> uv run --no-sync --project system/apps/<package> python -c "
+  <PACKAGE_UPPER>_DATA_DIR=<that directory> uv run --no-sync --project system/apps/<package> python -c "
   from <package>.runner import app
   print(app.test_client().get('/api/...').get_json())"
   ```
