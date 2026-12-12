@@ -1,0 +1,1 @@
+The Getting Started page tells the shell (`shell:onboarding-activity`) which tile was pressed, which template or app was opened, and which of its two actions was taken, by the tile's key or the catalog's own id of the listing. The search text and the message an action starts are never reported.

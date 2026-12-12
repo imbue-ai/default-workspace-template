@@ -35,12 +35,30 @@ Two of the feeds the script reads are written by this template's own
 services, whatever the plan: the share gateway's per-minute request counts
 (`events/gateway_requests/events.jsonl` under the services agent: which app,
 who asked, read or write, allowed or why not, never a path or an address;
-`system/services/share_gateway/README.md`) and the shell's `window_opened` and
-`window_input` client-activity events (which app a window was opened on,
-and which app you or a visitor interacted with in a given minute: the app and
-the window, never the path, the title, or what was typed or clicked). The
-gateway's per-request access log in `data/.state/share_gateway/access.log` is
-yours alone and is never collected.
+`system/services/share_gateway/README.md`) and the shell's `window_opened`,
+`window_closed` and `window_input` client-activity events (which app a window
+was opened or closed on, and which app you or a visitor interacted with in a
+given minute: the app and the window, never the path, the title, or what was
+typed or clicked). The gateway's per-request access log in
+`data/.state/share_gateway/access.log` is yours alone and is never collected.
+
+The script also reads the shell's onboarding events from the same
+client-activity log: how the show-around tour ran (`tour_started`,
+`tour_card_shown`, `tour_paused`, `tour_ended`: which card, what started the
+tour, and whether it was finished or left), which entry of the onboarding
+checklist was clicked and whether it was already done
+(`checklist_item_clicked`), which tile, template or app of Getting Started was
+used (`getting_started_action`: the tile's key or the catalog's own id of the
+template or app, never what you searched for or the message it starts), when
+the first run's "connect an AI" page was shown and whether it was left with a
+provider connected (`provider_step_shown`, `provider_step_done`), and when an
+AI provider was connected or removed (`provider_connected`,
+`provider_disconnected`: which kind of provider and how many are connected,
+never the account, its name, or its credential). It also takes a reading of
+the workspace's onboarding state on each run: the tour's record, the times the
+onboarding markers were set, whether the first run's provider page was
+finished, and which kinds of AI provider are connected and when each was last
+signed in, never an account's name.
 
 The script also reads how hard the machine is working, from what this
 template's System Monitor sampler and memory guard already record

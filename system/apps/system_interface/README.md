@@ -76,7 +76,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `/api/browsers/<browser>/arrive` a page posts first, and
   `/api/browsers/<browser>/client`, which a page whose arrival failed asks
   which client it is), client activity
-  (`/api/client-activity`), the inventory (`/api/inventory`), each client's
+  (`/api/client-activity`, and the chat app's provider reports and the page's
+  own onboarding reports, `/api/provider-activity` and
+  `/api/onboarding-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
   (`/api/clients/<client>/shown`, which only the phone layout posts, so the
@@ -296,7 +298,15 @@ offered), `placements/<desktop>/<client>.json`,
 `visitor_desktops_adopted` (the mark that the visitors' desktops from before desktop owners were given their visitors),
 `avatar_selection.json`, and the client-activity
 event log (`events/client_activity/events.jsonl`, what `workspace-layout context`
-reads). Wallpapers are listed from `static/wallpapers/` (bundled) and
+reads). Beside messages and desktop switches the log records every window
+opened and closed, input in a window once a minute, and what was done with the
+onboarding surfaces: how the show-around tour ran, which entry of the
+onboarding checklist was clicked, which tile or catalog entry of Getting
+Started was used, the first run's provider page shown and left, and an AI
+provider connected or removed. Those events hold members of fixed sets and
+short identifiers only (an app, a card's id, a kind of provider, a count),
+never a path, a title, text a person typed, or an account's name
+(`docs/system/blueprint/desktop-interface/contracts.md` section 6). Wallpapers are listed from `static/wallpapers/` (bundled) and
 `data/.apps/system_interface/wallpapers/` (files the user adds); avatar designs
 an agent registers live in `data/.apps/system_interface/avatars/catalog.json`
 beside the seven bundled ones (`docs/system/avatar-designs.md`). Presence lives
