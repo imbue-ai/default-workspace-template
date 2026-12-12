@@ -1609,6 +1609,9 @@ def apply_update(
             marker.programs_started_before_restart = (
                 [] if started_before is None else list(started_before)
             )
+            # A list an earlier boot-time rollback left is superseded by this one; a
+            # rolled-back tree whose guard predates the list never reads or removes it.
+            clear_programs_to_start_again(repo_root)
         marker.live_service_restarted = True
         write_marker(marker, repo_root, now)
         run_checked(

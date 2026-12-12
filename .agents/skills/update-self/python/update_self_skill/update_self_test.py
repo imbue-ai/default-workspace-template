@@ -38,6 +38,7 @@ from update_self_skill import (
     update_ledger,
     update_machine,
     update_probes,
+    update_program_restore,
     update_runtime,
     update_self,
     update_target,
@@ -8862,6 +8863,23 @@ def test_a_boot_time_rollback_leaves_what_was_running_for_the_recovery_guard(
     again = _restart_stops_runner(apply_repo, _STATUS_AFTER_RESTART, "")
     assert _recover(again, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
     assert not again.ran("supervisorctl", "start")
+
+
+def test_an_apply_drops_a_list_an_earlier_boot_time_rollback_left(
+    apply_repo: Path,
+) -> None:
+    # A tree whose recovery guard predates the list never reads or removes it, so the next
+    # apply's own list, taken from what is running now, replaces it.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    update_program_restore.record_programs_to_start_again(apply_repo, ["idle"])
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert update_program_restore.read_programs_to_start_again(apply_repo) is None
+    assert ["supervisorctl", "start", "idle"] not in runner.calls
 
 
 def test_recover_no_restart_restores_disk_state_only(apply_repo: Path) -> None:
