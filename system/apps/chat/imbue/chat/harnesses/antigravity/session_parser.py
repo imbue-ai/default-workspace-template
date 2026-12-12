@@ -45,10 +45,11 @@ _UNKNOWN_MODEL: Final[str] = "unknown"
 # framework-injected context (history, checkpoints), not a turn.
 _HUMAN_SOURCE: Final[str] = "USER_EXPLICIT"
 
-# agy wraps the human prompt as ``<USER_REQUEST>\n...\n</USER_REQUEST>`` followed by
-# ``<ADDITIONAL_METADATA>`` / ``<USER_SETTINGS_CHANGE>`` trailers we strip.
 # agy's wording for a model whose quota ran out, from the strings in its binary.
 _USAGE_LIMIT_ERROR_RE: Final[re.Pattern[str]] = re.compile(r"exhausted your quota|usage limit reached", re.IGNORECASE)
+
+# agy wraps the human prompt as ``<USER_REQUEST>\n...\n</USER_REQUEST>`` followed by
+# ``<ADDITIONAL_METADATA>`` / ``<USER_SETTINGS_CHANGE>`` trailers we strip.
 _USER_REQUEST_RE: Final[re.Pattern[str]] = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
 
 
