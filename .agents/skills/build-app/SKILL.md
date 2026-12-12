@@ -226,7 +226,7 @@ the basic idea or a dropped idea, read `references/leading-the-build.md`.
 The `done` report lists what the worker could not build as the contract has
 it, and a metered step's estimate. Change the page for a departure you have
 not taken in, wire or remove every control still marked `data-not-built`, and
-commit. Then, never while you are answering the user:
+commit. Then, after any answer to the user you are part-way through:
 
 - **Not held**: swap the real app in, whether or not the user said yes.
 

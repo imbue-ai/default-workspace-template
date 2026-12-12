@@ -24,10 +24,10 @@ uv run --no-sync $PREVIEW down --app <name>         # when you are finished
   change and remove records freely. Calls the app makes to anything outside
   the workspace are real.
 - `down` is how an instance is stopped. Never start the app's program yourself
-  on a spare port, and never stop a process by name (`pkill -f`, `killall`,
-  `fuser -k`): the live app, and a command that is waiting on your work, carry
-  the app's name on their command lines, so a pattern that matches your copy
-  matches them too.
+  on a spare port, and never stop a process by name (`pkill -f`, `killall`):
+  the live app, and a command that is waiting on your work, carry the app's
+  name on their command lines, so a pattern that matches your copy matches
+  them too.
 - The copy holds what the live app holds. To see a route answer records kept
   somewhere else (what a fetch wrote in your checkout), call the route in the
   app's own process, from the checkout's root, with nothing to start or stop:
