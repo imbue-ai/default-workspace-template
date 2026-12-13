@@ -24,6 +24,7 @@ from agents_shared.testing import add_linked_worktree
 
 from update_app_skill import preview_app as mod
 from update_app_skill import preview_boot as boot
+from update_app_skill import route_check
 
 _ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>'
 
@@ -750,6 +751,62 @@ def test_a_failed_boot_keeps_the_record_of_the_siblings_it_booted(
 
     assert mod.down("system_interface", tmp_path, instances=instances) == 0
     assert instances.downs == ["system_interface-preview", "chat-preview"]
+
+
+def test_check_boots_a_private_instance_makes_the_calls_and_takes_it_down(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    worktree = _worktree_of_a_live_checkout(tmp_path)
+    instances = _RecordingInstances(worktree)
+    urls: list[str] = []
+
+    def answer(method: str, url: str, body: bytes | None) -> tuple[int, str]:
+        urls.append(url)
+        return 200, '{"notes": []}'
+
+    code = route_check.check(
+        "notes",
+        worktree,
+        worktree,
+        ["GET /api/notes"],
+        instances=instances,
+        sender=answer,
+    )
+
+    assert code == 0
+    assert instances.up_spec("notes-preview").window is None
+    assert urls == ["http://127.0.0.1:40001/api/notes"]
+    assert instances.downs == ["notes-preview"]
+    assert '1. GET /api/notes -> 200 {"notes": []}' in capsys.readouterr().out
+
+
+def test_check_takes_the_instance_down_when_a_call_fails_and_boots_nothing_for_a_malformed_one(
+    tmp_path: Path,
+) -> None:
+    worktree = _worktree_of_a_live_checkout(tmp_path)
+    instances = _RecordingInstances(worktree)
+
+    def refuse(method: str, url: str, body: bytes | None) -> tuple[int, str]:
+        raise ConnectionRefusedError("connection refused")
+
+    assert (
+        route_check.check(
+            "notes",
+            worktree,
+            worktree,
+            ["GET /api/notes"],
+            instances=instances,
+            sender=refuse,
+        )
+        == 1
+    )
+    assert instances.downs == ["notes-preview"]
+
+    with pytest.raises(mod.PreviewError):
+        route_check.check(
+            "notes", worktree, worktree, ["notes"], instances=instances, sender=refuse
+        )
+    assert instances.ups() == ["notes-preview"]
 
 
 def test_main_routes_the_verbs(tmp_path: Path) -> None:

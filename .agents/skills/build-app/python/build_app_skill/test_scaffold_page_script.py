@@ -8,6 +8,7 @@ the real UI sketch frame, which answers what the script reports.
 
 import ast
 import contextlib
+import json
 from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Final
@@ -164,3 +165,97 @@ def test_in_its_frame_a_control_not_built_pressed_from_the_keyboard_is_answered_
         callout = settled_box(page.locator("#not-built-callout"))
         assert abs(callout["x"] - (control["x"] + 12)) <= 1
         assert abs(callout["y"] - (control["y"] + control["height"] + 12)) <= 1
+
+
+_SKETCH_ROUTES_MODULE: Final[str] = scaffold_flask_lib._SKETCH_ROUTES_SOURCE.read_text()
+
+# A sketch's own script: its made-up data, and three of the app's routes answered from it.
+_SKETCH_SCRIPT: Final[str] = """
+import { answerRoutes, respond } from "./sketch_routes.js";
+const books = [{ id: "1", title: "Dune" }];
+answerRoutes({
+  "GET /api/books": ({ query }) => ({ books: books.filter((book) => book.title.includes(query.get("q") ?? "")) }),
+  "POST /api/books": ({ body }) => {
+    const book = { id: String(books.length + 1), ...body };
+    books.push(book);
+    return respond(201, book);
+  },
+  "DELETE /api/books/{id}": ({ params }) => {
+    const index = books.findIndex((book) => book.id === params.id);
+    if (index < 0) return respond(404, { detail: "no such book" });
+    books.splice(index, 1);
+    return respond(204);
+  },
+});
+"""
+
+# The page's script, written as the real page's is: it only ever asks the app's routes.
+_ROUTE_CALLING_PAGE: Final[str] = """<!doctype html>
+<html><body><output id="answers"></output>
+<script type="module" src="/assets/sketch.js"></script>
+<script type="module">
+const answers = [];
+const ask = async (method, path, body) => {
+  const response = await fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  answers.push([response.status, response.status === 204 ? null : await response.json()]);
+};
+await ask("POST", "/api/books", { title: "Emma" });
+await ask("GET", "/api/books?q=Em");
+await ask("DELETE", "/api/books/1");
+await ask("DELETE", "/api/books/9");
+await ask("GET", "/api/books");
+await ask("GET", "/api/shelves");
+const passedOn = await fetch(new Request("/api/shelves", { method: "POST", body: '{"name": "Hall"}' }));
+answers.push([passedOn.status, await passedOn.json()]);
+document.getElementById("answers").textContent = JSON.stringify(answers);
+</script>
+</body></html>"""
+
+
+def test_a_sketchs_script_answers_the_routes_it_names_and_leaves_every_other_request_to_the_app(
+    module_browser: Browser,
+) -> None:
+    def serve(route: Route) -> None:
+        path = urlsplit(route.request.url).path
+        if path == "/assets/sketch_routes.js":
+            route.fulfill(
+                status=200, content_type="text/javascript", body=_SKETCH_ROUTES_MODULE
+            )
+        elif path == "/assets/sketch.js":
+            route.fulfill(
+                status=200, content_type="text/javascript", body=_SKETCH_SCRIPT
+            )
+        elif path == "/api/shelves":
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(
+                    {"served_by": "the app"}
+                    if route.request.method == "GET"
+                    else {"received": route.request.post_data}
+                ),
+            )
+        else:
+            route.fulfill(
+                status=200, content_type="text/html", body=_ROUTE_CALLING_PAGE
+            )
+
+    context = module_browser.new_context()
+    try:
+        page = context.new_page()
+        page.route(lambda url: url.startswith(_ORIGIN), serve)
+        page.goto(f"{_ORIGIN}/")
+
+        expect(page.locator("#answers")).not_to_be_empty()
+        assert json.loads(page.locator("#answers").inner_text()) == [
+            [201, {"id": "2", "title": "Emma"}],
+            [200, {"books": [{"id": "2", "title": "Emma"}]}],
+            [204, None],
+            [404, {"detail": "no such book"}],
+            [200, {"books": [{"id": "2", "title": "Emma"}]}],
+            [200, {"served_by": "the app"}],
+            # A request made with a Request object reaches the app with its body.
+            [200, {"received": '{"name": "Hall"}'}],
+        ]
+    finally:
+        context.close()
