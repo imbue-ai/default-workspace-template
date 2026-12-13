@@ -29,6 +29,8 @@ from pathlib import Path
 
 from share_grants.json_values import is_json_object
 
+from share_gateway.log import log as _log
+
 # Seconds between consecutive failed attempts; the last value repeats. A
 # connector ``Retry-After`` longer than the scheduled delay wins.
 RETRY_DELAYS_SECONDS = (15, 30, 60, 120, 480, 900)
@@ -147,11 +149,21 @@ def write_start_attempts(path: Path, attempts: StartAttempts) -> None:
 
 
 def read_start_attempts(path: Path) -> StartAttempts | None:
-    """The recorded attempts; None when there is no record or it cannot be read as one."""
+    """The recorded attempts; None when there is no record, or (logged) when what is there cannot be read as one."""
     try:
         raw = json.loads(path.read_text())
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError) as exc:
+        _log(f"Could not read the start attempts record at {path}: {exc}")
+        return None
+    attempts = _parse_start_attempts(raw)
+    if attempts is None:
+        _log(f"The start attempts record at {path} does not have a record's shape; ignoring it")
+    return attempts
+
+
+def _parse_start_attempts(raw: object) -> StartAttempts | None:
     if not is_json_object(raw):
         return None
     materials_digest = raw.get("materials_digest")

@@ -118,7 +118,9 @@ def test_a_last_attempt_stamped_in_the_future_waits_no_longer_than_the_schedules
     assert state.resume(failed_attempt_count=6, seconds_since_last_attempt=-86400.0, now=1000.0) == 900
 
 
-def test_recorded_start_attempts_round_trip_and_are_gone_once_removed(tmp_path: Path) -> None:
+def test_recorded_start_attempts_round_trip_and_are_gone_once_removed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     attempts_path = tmp_path / "state" / "start_attempts.json"
     attempts = StartAttempts(
         materials_digest="d" * 64,
@@ -127,6 +129,7 @@ def test_recorded_start_attempts_round_trip_and_are_gone_once_removed(tmp_path: 
     )
 
     assert read_start_attempts(attempts_path) is None
+    assert capsys.readouterr().err == ""
     write_start_attempts(attempts_path, attempts)
     assert read_start_attempts(attempts_path) == attempts
     assert not attempts_path.with_name("start_attempts.json.tmp").exists()
@@ -148,8 +151,11 @@ def test_recorded_start_attempts_round_trip_and_are_gone_once_removed(tmp_path: 
         json.dumps({"attempt_count": 2, "attempted_at": "2026-12-12T09:30:00+00:00"}),
     ],
 )
-def test_a_start_attempts_record_that_is_not_one_reads_as_none(tmp_path: Path, stored_text: str) -> None:
+def test_a_start_attempts_record_that_is_not_one_reads_as_none_and_is_logged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], stored_text: str
+) -> None:
     attempts_path = tmp_path / "start_attempts.json"
     attempts_path.write_text(stored_text)
 
     assert read_start_attempts(attempts_path) is None
+    assert f"start attempts record at {attempts_path}" in capsys.readouterr().err
