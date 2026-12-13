@@ -46,6 +46,7 @@ from share_gateway.runner import _try_setup_inotify
 from share_gateway.runner import _try_start_stack
 from share_gateway.runner import _verify_relays_if_due
 from share_gateway.runner import _wait_for_change_inotify
+from share_gateway.testing import CERTIFICATE_PATH
 from share_gateway.testing import FakeConnector
 from share_gateway.testing import TURN_MINT_PATH
 from share_gateway.testing import TURN_RATE_LIMITED_ANSWER
@@ -100,6 +101,14 @@ def _write_fake_child(tmp_path: Path, name: str, script: str) -> None:
     fake_child = fake_bin_dir / name
     fake_child.write_text(script)
     fake_child.chmod(0o755)
+
+
+def _write_share_certificate(days_valid: int) -> None:
+    """The share's certificate on disk, valid for ``days_valid`` more days."""
+    TLS_CERT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TLS_CERT_FILE.write_text(
+        self_signed_dns_certificate([_WORKSPACE_DOMAIN, f"*.{_WORKSPACE_DOMAIN}"], days_valid=days_valid)
+    )
 
 
 def _materials(connector_url: str, relay_token: str = "tok") -> ShareMaterials:
@@ -225,8 +234,7 @@ def test_a_stack_does_not_start_from_a_cached_pin_the_connector_has_withdrawn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    TLS_CERT_FILE.parent.mkdir(parents=True)
-    TLS_CERT_FILE.write_text(self_signed_dns_certificate([_WORKSPACE_DOMAIN, f"*.{_WORKSPACE_DOMAIN}"], days_valid=60))
+    _write_share_certificate(days_valid=60)
     relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
     write_cached_assignment(ASSIGNMENT_CACHE_PATH, _assignment_tunneling_to(7000, relay_cert))
 
@@ -265,8 +273,7 @@ def _make_shareable_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     _write_fake_child(tmp_path, "caddy", caddy_script)
     _write_fake_child(tmp_path, "frpc", _FRPC_THAT_RUNS)
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
-    TLS_CERT_FILE.parent.mkdir(parents=True)
-    TLS_CERT_FILE.write_text(self_signed_dns_certificate([_WORKSPACE_DOMAIN, f"*.{_WORKSPACE_DOMAIN}"], days_valid=60))
+    _write_share_certificate(days_valid=60)
 
 
 def _connector_assigning_one_relay(
@@ -278,6 +285,10 @@ def _connector_assigning_one_relay(
         "poll_seconds": 60,
     }
     return FakeConnector({_ASSIGNMENT_PATH: [(200, assignment_body)], TURN_MINT_PATH: mint_answers}, held_path)
+
+
+def _connector_refusing_the_assignment() -> FakeConnector:
+    return FakeConnector({_ASSIGNMENT_PATH: [(503, {"detail": "the connector is restarting"})]})
 
 
 def _minted() -> tuple[int, object]:
@@ -636,7 +647,7 @@ def test_a_restarted_runner_takes_up_the_retry_schedule_the_last_one_left_for_th
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
-    connector = FakeConnector({_ASSIGNMENT_PATH: [(503, {"detail": "the connector is restarting"})]})
+    connector = _connector_refusing_the_assignment()
 
     with serve_connector(connector) as connector_url:
         materials = _materials(connector_url)
@@ -684,7 +695,7 @@ def test_unsharing_removes_the_status_the_recorded_attempts_and_the_relay_creden
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
-    connector = FakeConnector({_ASSIGNMENT_PATH: [(503, {"detail": "the connector is restarting"})]})
+    connector = _connector_refusing_the_assignment()
 
     with serve_connector(connector) as connector_url, _runner_state() as state:
         _run_one_pass(state, _materials(connector_url))
@@ -757,9 +768,9 @@ def test_a_renewal_the_certificate_directory_cannot_keep_leaves_the_stack_up_and
     _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
     STATE_DIR.mkdir(parents=True)
     # The certificate is inside the renewal threshold, and a directory where the write probe belongs refuses it.
-    TLS_CERT_FILE.write_text(self_signed_dns_certificate([_WORKSPACE_DOMAIN, f"*.{_WORKSPACE_DOMAIN}"], days_valid=10))
+    _write_share_certificate(days_valid=10)
     (TLS_CERT_FILE.parent / ".write-probe").mkdir()
-    connector = FakeConnector({"/shares/cert": [(200, {"cert_chain_pem": "never stored"})]})
+    connector = FakeConnector({CERTIFICATE_PATH: [(200, {"cert_chain_pem": "never stored"})]})
     relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
 
     with serve_connector(connector) as connector_url:

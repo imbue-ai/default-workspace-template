@@ -101,6 +101,8 @@ def serve_json(body: object) -> Generator[str, None, None]:
         yield f"{base_url}/share/jwks.json"
 
 
+# The connector's route that signs a share's certificate request.
+CERTIFICATE_PATH = "/shares/cert"
 # The connector's route that mints a relay (TURN) credential, and its answer to a share that asks too often.
 TURN_MINT_PATH = "/turn/ice-servers"
 TURN_RATE_LIMITED_ANSWER: tuple[int, object] = (429, {"detail": {"code": "turn_rate_limited", "message": "slow down"}})

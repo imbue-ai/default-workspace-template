@@ -14,6 +14,7 @@ from share_gateway.certs import classify_connector_refusal
 from share_gateway.certs import ensure_share_certificate
 from share_gateway.certs import load_or_create_workspace_key
 from share_gateway.certs import request_certificate
+from share_gateway.testing import CERTIFICATE_PATH
 from share_gateway.testing import FakeConnector
 from share_gateway.testing import self_signed_dns_certificate
 from share_gateway.testing import serve_connector
@@ -105,7 +106,7 @@ def test_a_csr_key_mismatch_refusal_needs_support_and_is_permanent(tmp_path: Pat
 
 
 def test_a_certificate_is_not_asked_for_when_its_directory_cannot_keep_it(tmp_path: Path) -> None:
-    connector = FakeConnector({"/shares/cert": [(200, {"cert_chain_pem": "never stored"})]})
+    connector = FakeConnector({CERTIFICATE_PATH: [(200, {"cert_chain_pem": "never stored"})]})
     key_path = tmp_path / "share_tls" / "key.pem"
     load_or_create_workspace_key(key_path)
     # A directory where the probe file belongs refuses the write, for any user.
@@ -128,7 +129,7 @@ def test_a_certificate_the_directory_can_keep_is_asked_for_and_stored_and_the_pr
     tmp_path: Path,
 ) -> None:
     chain_pem = self_signed_dns_certificate([_DOMAIN, f"*.{_DOMAIN}"], days_valid=90)
-    connector = FakeConnector({"/shares/cert": [(200, {"cert_chain_pem": chain_pem})]})
+    connector = FakeConnector({CERTIFICATE_PATH: [(200, {"cert_chain_pem": chain_pem})]})
     cert_path = tmp_path / "share_tls" / "cert.pem"
 
     with serve_connector(connector) as connector_url:
@@ -142,4 +143,4 @@ def test_a_certificate_the_directory_can_keep_is_asked_for_and_stored_and_the_pr
 
     assert cert_path.read_text() == chain_pem
     assert sorted(path.name for path in cert_path.parent.iterdir()) == ["cert.pem", "key.pem"]
-    assert connector.requests == [("/shares/cert", "Bearer tok")]
+    assert connector.requests == [(CERTIFICATE_PATH, "Bearer tok")]
