@@ -342,8 +342,7 @@ def open_window(desktop_id: str) -> ResponseReturnValue:
 
 def _parse_window_close() -> WindowCloseRequest:
     """The close's body, read here rather than by ``parse_request_body`` because a caller that names no client (a
-    script, a page from before the body named one) posts none at all; anything else is refused as the helper refuses
-    it."""
+    script) may post none at all; anything else is refused as the helper refuses it."""
     if not request.get_data():
         return WindowCloseRequest()
     body = request.get_json(force=True, silent=True)

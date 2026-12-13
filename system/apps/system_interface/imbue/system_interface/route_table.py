@@ -194,7 +194,7 @@ SHELL_ROUTE_TABLE: RouteTable = {
         response_model=LaunchResponse,
         alternate_responses=(AlternateResponse(status=HTTP_CREATED, model=LaunchResponse),),
     ),
-    # The view reads the body itself: a page from before the body named the client posts an empty one, or none.
+    # The view reads the body itself: a caller that names no client posts an empty one, or none.
     ("POST", "/api/desktops/{desktop_id}/windows/{window_id}/close"): RouteModels(
         request_model=WindowCloseRequest, success_status=HTTP_NO_CONTENT, is_body_parsed_by_view=True
     ),
