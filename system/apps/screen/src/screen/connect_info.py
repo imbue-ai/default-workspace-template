@@ -27,8 +27,9 @@ from screen.interfaces import ConnectivityBrokerInterface
 from screen.primitives import ICE_MUX_PORT
 
 BROKER_DEADLINE_SECONDS: Final[float] = 2.0
-# Relay servers are asked for only after the direct path has already failed, so the viewer is waiting anyway; the
-# desktop's first answer mints a credential through the connector and Cloudflare, which has taken more than two seconds.
+# Relay servers are asked for only after the direct path has already failed, so the viewer is waiting anyway; a
+# broker that holds no credential (the desktop, the share gateway) mints one through the connector and Cloudflare
+# before it answers, which has taken more than two seconds.
 ICE_SERVERS_DEADLINE_SECONDS: Final[float] = 8.0
 
 T = TypeVar("T")

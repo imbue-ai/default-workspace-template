@@ -12,6 +12,7 @@ from share_gateway.materials import load_or_create_signing_secret
 from share_gateway.materials import parse_share_materials
 from share_gateway.materials import read_share_materials
 from share_gateway.materials import record_share_domain
+from share_gateway.materials import share_materials_digest
 
 _TOK_123_DIGEST = hashlib.sha256(b"tok-123").hexdigest()
 
@@ -200,3 +201,14 @@ def test_the_share_domain_is_recorded_once_and_replaced_only_by_another_share(tm
     path.write_bytes(b"\xff\xfe.example")
     record_share_domain(path, "bbbb.us1.example.com")
     assert path.read_text() == "bbbb.us1.example.com\n"
+
+
+def test_the_materials_digest_names_a_share_without_holding_its_relay_token() -> None:
+    materials = parse_share_materials(_VALID)
+    same_materials = parse_share_materials(_VALID)
+    next_share = parse_share_materials(_VALID.replace("tok-123", "tok-456"))
+    assert materials is not None and same_materials is not None and next_share is not None
+
+    assert share_materials_digest(materials) == share_materials_digest(same_materials)
+    assert share_materials_digest(materials) != share_materials_digest(next_share)
+    assert "tok-123" not in share_materials_digest(materials)

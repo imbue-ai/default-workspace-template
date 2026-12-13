@@ -16,7 +16,8 @@ the "Sign-in link expired" page.
 
 ``GET /connect-info`` is the one route for the Screen service alone: it lives on the
 loopback port caddy never routes a visitor to (caddy reaches this app only for
-``/_auth/*``, ``/_agent/*`` and ``/_health``), and answers the relay credential and the media candidates.
+``/_auth/*``, ``/_agent/*`` and ``/_health``), and answers the media candidates and, with ``?relay=1``,
+the relay credential.
 """
 
 import base64
@@ -44,6 +45,7 @@ from share_gateway.caddyfile import RegisteredApp
 from share_gateway.caddyfile import build_grantable_service_names
 from share_gateway.caddyfile import build_internal_app_names
 from share_gateway.caddyfile import build_label_to_name
+from share_gateway.connect_info import RELAY_QUERY_PARAMETER
 from share_gateway.handoff import HandoffVerificationError
 from share_gateway.handoff import JwksCache
 from share_gateway.handoff import SingleUseJtiRegistry
@@ -224,9 +226,9 @@ def build_gateway_app(
     # service registered while shared is recognized without rebuilding the app.
     # Grants are keyed by service name, not label.
     get_registered_apps: Callable[[], Sequence[RegisteredApp]],
-    # The current relay credential and media candidates for the Screen service (share_gateway.connect_info),
-    # read fresh on each call so an assignment re-poll or a credential refresh shows at once.
-    get_connect_info: Callable[[], dict[str, object]],
+    # The media candidates for the Screen service (share_gateway.connect_info), read fresh on each call so an
+    # assignment re-poll shows at once, and the relay credential too when the argument (a relay request) is true.
+    get_connect_info: Callable[[bool], dict[str, object]],
     # Resolves a bearer admission token to the visiting agent's identity when
     # its scope admits the named service; None answers 403. Absent (older
     # callers, tests of the human path), every bearer request is refused.
@@ -315,9 +317,10 @@ def build_gateway_app(
 
     @app.get("/connect-info")
     def connect_info() -> Response:
+        is_relay = request.args.get(RELAY_QUERY_PARAMETER, "") == "1"
         # A relay credential is a bearer token: nothing may cache it on the way to the Screen service.
         return Response(
-            _json_body(get_connect_info()), mimetype="application/json", headers={"Cache-Control": "no-store"}
+            _json_body(get_connect_info(is_relay)), mimetype="application/json", headers={"Cache-Control": "no-store"}
         )
 
     @app.get("/_auth/loading")

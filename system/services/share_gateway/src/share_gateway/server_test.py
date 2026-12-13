@@ -134,7 +134,7 @@ def _make_harness(
         pending_logins=pending_logins,
         auth_label=_AUTH_LABEL,
         get_registered_apps=lambda: _APPS,
-        get_connect_info=lambda: {"ice_servers": [], "candidates": []},
+        get_connect_info=lambda is_relay: {"ice_servers": [], "candidates": []},
         admit_agent=admit_agent,
         request_counter=request_counter,
     )
@@ -987,7 +987,7 @@ def test_foreign_preflight_still_requires_a_session(tmp_path: Path) -> None:
     assert resp.status_code == 401
 
 
-def test_connect_info_answers_what_the_stack_holds_without_caching(
+def test_connect_info_asks_the_stack_for_relay_servers_only_with_the_relay_query_and_forbids_caching(
     tmp_path: Path,
 ) -> None:
     grants_path = tmp_path / "share_grants.toml"
@@ -1000,26 +1000,31 @@ def test_connect_info_answers_what_the_stack_holds_without_caching(
         chrome_origin=_CHROME_ORIGIN,
         is_chrome_origin_refused=False,
     )
-    answers: list[dict[str, object]] = [
-        {"ice_servers": [], "candidates": []},
+    candidates = [
         {
-            "ice_servers": [
-                {
-                    "urls": ["turn:t:3478?transport=udp"],
-                    "username": "u",
-                    "credential": "c",
-                }
-            ],
-            "candidates": [
-                {
-                    "host": "relay-us1.example",
-                    "port": 40123,
-                    "protocol": "tcp",
-                    "guest_port": 59000,
-                }
-            ],
-        },
+            "host": "relay-us1.example",
+            "port": 40123,
+            "protocol": "tcp",
+            "guest_port": 59000,
+        }
     ]
+    direct_answer: dict[str, object] = {"ice_servers": [], "candidates": candidates}
+    relay_answer: dict[str, object] = {
+        "ice_servers": [
+            {
+                "urls": ["turn:t:3478?transport=udp"],
+                "username": "u",
+                "credential": "c",
+            }
+        ],
+        "candidates": candidates,
+    }
+    relay_flags_asked: list[bool] = []
+
+    def get_connect_info(is_relay: bool) -> dict[str, object]:
+        relay_flags_asked.append(is_relay)
+        return relay_answer if is_relay else direct_answer
+
     app = build_gateway_app(
         materials=materials,
         grants_path=grants_path,
@@ -1029,15 +1034,20 @@ def test_connect_info_answers_what_the_stack_holds_without_caching(
         pending_logins=PendingLoginRegistry(),
         auth_label=_AUTH_LABEL,
         get_registered_apps=lambda: _APPS,
-        get_connect_info=lambda: answers[0],
+        get_connect_info=get_connect_info,
     )
     client = app.test_client()
-    first = client.get("/connect-info")
-    assert first.status_code == 200
-    assert first.get_json() == {"ice_servers": [], "candidates": []}
-    assert first.headers["Cache-Control"] == "no-store"
-    answers.pop(0)
-    assert client.get("/connect-info").get_json() == answers[0]
+    direct = client.get("/connect-info")
+    assert direct.status_code == 200
+    assert direct.get_json() == direct_answer
+    assert direct.headers["Cache-Control"] == "no-store"
+    # Only the exact flag the Screen service sends asks for relay servers.
+    assert client.get("/connect-info?relay=0").get_json() == direct_answer
+    assert client.get("/connect-info?relay=true").get_json() == direct_answer
+    relay = client.get("/connect-info?relay=1")
+    assert relay.get_json() == relay_answer
+    assert relay.headers["Cache-Control"] == "no-store"
+    assert relay_flags_asked == [False, False, False, True]
 
 
 def _counted_keys(counter: RequestCounter) -> list[tuple[str, str, str, str, str, int]]:
