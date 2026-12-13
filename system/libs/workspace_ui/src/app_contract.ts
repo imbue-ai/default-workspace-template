@@ -58,6 +58,12 @@ export const SHELL_THEME = "shell:theme";
 export const SHELL_KEYBINDINGS_CHANGED = "shell:keybindings-changed";
 /** Shell to app: the window's path changed elsewhere; the page should show that path in place. */
 export const SHELL_NAVIGATE = "shell:navigate";
+/** Shell to app: files for the page to take as attachments of what it is composing (a picture picked in the shell for
+ *  a request the shell drafted into the page). `id` names the hand-over: a page that takes the files answers
+ *  `shell:files-attached` with it, and the shell sends the hand-over again until it hears that. */
+export const SHELL_ATTACH_FILES = "shell:attach-files";
+/** App to shell: the page took the files of the hand-over `id`. */
+export const SHELL_FILES_ATTACHED = "shell:files-attached";
 /** Shell to app: the shell raised this page's window and asks it to take the keyboard (posted by `terminalFocus.ts`). */
 export const FRAME_FOCUS_REQUEST = "ttyd-focus";
 /** App to shell: what this page can do, sent once on connect. */
@@ -337,6 +343,9 @@ export interface ShellConnectionHandlers {
   onTheme?: (theme: string, revision: string, isPreview: boolean, workspaceColor: string | null) => void;
   /** Somebody changed a keybinding; re-fetch the resolved chords from this app's own backend. */
   onKeybindingsChanged?: () => void;
+  /** The shell hands over files to attach to what the page is composing. Answer whether they were taken: the shell
+   *  is told so, and sends a hand-over that was not taken again (the page may not be ready for it yet). */
+  onAttachFiles?: (files: readonly File[]) => boolean;
   /** The shell raised this page's window and asks it to take the keyboard (``terminalFocus.ts``'s request, posted
    *  again a beat later in case the page was still loading); put it where typing belongs. */
   onFocusRequest?: () => void;
@@ -592,6 +601,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
   const boundWindow = window;
   const isFramed = boundWindow.parent !== boundWindow;
   let hasShell = false;
+  const takenHandOvers = new Set<string>();
 
   function onMessage(event: MessageEvent): void {
     if (!isFramed || event.source !== boundWindow.parent) return;
@@ -630,6 +640,18 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
       case SHELL_NAVIGATE: {
         const path = message.path;
         if (typeof path === "string") handlers.onNavigate?.(path);
+        return;
+      }
+      case SHELL_ATTACH_FILES: {
+        const { id, files } = message;
+        if (typeof id !== "string" || !Array.isArray(files) || handlers.onAttachFiles === undefined) return;
+        // A hand-over sent again because its answer was slow is taken once.
+        if (!takenHandOvers.has(id)) {
+          const taken = files.filter((file): file is File => file instanceof File);
+          if (taken.length === 0 || !handlers.onAttachFiles(taken)) return;
+          takenHandOvers.add(id);
+        }
+        send(SHELL_FILES_ATTACHED, { id });
         return;
       }
       case SHELL_LOCATE_TOUR_TARGET: {

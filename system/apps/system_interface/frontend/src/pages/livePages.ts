@@ -41,6 +41,8 @@ import {
   INPUT_REPORT_INTERVAL_MS,
   MAX_COACH_CARD_TEXT_LENGTH,
   SHELL_AGENT_WORKING,
+  SHELL_ATTACH_FILES,
+  SHELL_FILES_ATTACHED,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_CAPABILITIES,
   SHELL_CLOSE_REQUEST,
@@ -150,6 +152,10 @@ export const WATCHER_RAISE_HOLD_TICKS = 3;
 // invisible, which keeps it out of clicks, focus, find-in-page and the accessibility tree. Unlike ``display: none``,
 // it keeps the page's size, layout and scroll.
 const PARKED_TRANSFORM = "translateX(-100000px)";
+/** How often a hand-over of files is sent again while its page has not answered, and how many times in all: ten
+ *  seconds, which covers a page that is loading. */
+const ATTACH_FILES_INTERVAL_MS = 500;
+const ATTACH_FILES_SENDS = 20;
 
 function isPositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -287,6 +293,8 @@ interface HostRect {
 
 export class LivePagesLayer implements PageDriver {
   private readonly pages = new Map<string, LivePage>();
+  /** The hand-overs of files still waiting for their page's answer, by id. */
+  private readonly fileHandOvers = new Map<string, { readonly windowId: string; readonly taken: () => void }>();
   private isGestureActive = false;
   /** The window a tear-out drag has pulled past the viewport: its page is hidden until the drag comes back
    *  inside or ends (the pull-out-window spec). */
@@ -338,6 +346,7 @@ export class LivePagesLayer implements PageDriver {
     setChildFrameMessageHandler(SHELL_FIRST_CONVERSATION_STEP, (frame, payload) =>
       this.takeFirstConversationStep(frame, payload),
     );
+    setChildFrameMessageHandler(SHELL_FILES_ATTACHED, (frame, payload) => this.takeFilesAttached(frame, payload));
     setChildFrameMessageHandler(SHELL_START_TOUR, (frame) => this.takeStartTour(frame));
     setChildFrameMessageHandler(SHELL_CONTENT_HEIGHT, (frame, payload) => this.takeContentHeight(frame, payload));
     setChildFrameMessageHandler(SHELL_TOUR_TARGET, (frame, payload) => this.takeTourTarget(frame, payload));
@@ -537,6 +546,54 @@ export class LivePagesLayer implements PageDriver {
   private pointPageAt(page: LivePage, app: AppRecord, path: string): void {
     page.lastReportedPath = path;
     page.frame.setAttribute("src", windowPageUrl(app, path, this.options.host, this.options.protocol));
+  }
+
+  /**
+   * Ask the page of ``windowId`` to take the keyboard, whether or not its window was just raised: for something the
+   * shell put into the page (a draft) that the person will go on typing into. A page with nowhere to put the
+   * keyboard ignores it, as does a window with no page.
+   */
+  focusPage(windowId: string): void {
+    const page = this.pages.get(windowId);
+    if (page === undefined) return;
+    this.cancelFrameFocus();
+    this.cancelFrameFocus = requestFrameFocus(page.wrapper, {
+      onPosted: () => {
+        page.lastFocusPromptTick = this.watchedTicks;
+      },
+    });
+  }
+
+  /**
+   * Hand ``files`` to the page of ``windowId`` to attach to what it is composing (``shell:attach-files``). The page
+   * may not be ready for them yet (it is still loading, or still moving to the chat a draft went to), so the
+   * hand-over is sent again until the page says it took them; false when it never does, or the window has no page.
+   */
+  attachFiles(windowId: string, files: readonly File[]): Promise<boolean> {
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      let sendsLeft = ATTACH_FILES_SENDS;
+      const settle = (isTaken: boolean): void => {
+        window.clearInterval(timer);
+        this.fileHandOvers.delete(id);
+        resolve(isTaken);
+      };
+      const send = (): void => {
+        const page = this.pages.get(windowId);
+        if (page === undefined || sendsLeft === 0) return settle(false);
+        sendsLeft -= 1;
+        sendToChildFrame(page.frame, SHELL_ATTACH_FILES, { id, files: [...files] });
+      };
+      const timer = window.setInterval(send, ATTACH_FILES_INTERVAL_MS);
+      this.fileHandOvers.set(id, { windowId, taken: () => settle(true) });
+      send();
+    });
+  }
+
+  /** A page's ``shell:files-attached``: the hand-over it names is done, when it came from the page it went to. */
+  private takeFilesAttached(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const handOver = typeof payload.id === "string" ? this.fileHandOvers.get(payload.id) : undefined;
+    if (handOver !== undefined && this.pageOfFrame(frame)?.windowId === handOver.windowId) handOver.taken();
   }
 
   requestClose(windowId: string): void {
