@@ -301,19 +301,28 @@ def _make_shareable_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     _write_share_certificate(days_valid=60)
 
 
-def _connector_assigning_one_relay(
-    mint_answers: list[tuple[int, object]], held_path: str | None = None
-) -> FakeConnector:
+def _one_relay_assignment_answer() -> tuple[int, object]:
     relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
     assignment_body = {
         "relay_endpoints": [{"relay_id": "relay-1", "endpoint": "127.0.0.1:9", "tls_cert_pem": relay_cert}],
         "poll_seconds": 60,
     }
-    return FakeConnector({_ASSIGNMENT_PATH: [(200, assignment_body)], TURN_MINT_PATH: mint_answers}, held_path)
+    return (200, assignment_body)
+
+
+def _connector_assigning_one_relay(
+    mint_answers: list[tuple[int, object]], held_path: str | None = None
+) -> FakeConnector:
+    return FakeConnector({_ASSIGNMENT_PATH: [_one_relay_assignment_answer()], TURN_MINT_PATH: mint_answers}, held_path)
 
 
 def _connector_refusing_the_assignment() -> FakeConnector:
     return FakeConnector({_ASSIGNMENT_PATH: [(503, {"detail": "the connector is restarting"})]})
+
+
+# The connector's answer to a relay token that names no active share of its, and what the status says of it.
+_RELAY_TOKEN_REFUSAL: tuple[int, object] = (401, {"detail": "Unknown or inactive relay token"})
+_UNRECOGNIZED_RELAY_TOKEN_ERROR = "the connector no longer recognizes this share's relay token"
 
 
 def _minted() -> tuple[int, object]:
@@ -754,6 +763,231 @@ def test_unsharing_stops_a_running_stack_and_discards_the_session_signing_secret
         assert caddy_process.poll() is not None and frpc_process.poll() is not None
         assert not SIGNING_SECRET_FILE.exists()
         assert not GATEWAY_STATUS_FILE.exists()
+
+
+def test_a_start_the_connector_refuses_the_relay_token_for_ignores_the_cached_assignment_and_is_retried_on_the_schedule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+    write_cached_assignment(ASSIGNMENT_CACHE_PATH, _assignment_tunneling_to(9, relay_cert))
+    connector = FakeConnector({_ASSIGNMENT_PATH: [_RELAY_TOKEN_REFUSAL]})
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        _run_one_pass(state, materials)
+
+        assert state.stack is None
+        assert state.retry_state.failed_attempt_count == 1
+        assert state.retry_state.is_halted is False
+    # One attempt asked once; the pass after it waited.
+    assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+    status = _status()
+    assert status["state"] == "retrying"
+    assert _UNRECOGNIZED_RELAY_TOKEN_ERROR in str(status["last_error"])
+    assert status["is_support_needed"] is False
+    assert _seconds_until_next_retry(status) == RETRY_DELAYS_SECONDS[0]
+    assert read_start_attempts(START_ATTEMPTS_FILE) is not None
+
+
+def test_a_start_falls_back_to_the_cached_assignment_when_the_connector_fails_to_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+    write_cached_assignment(ASSIGNMENT_CACHE_PATH, _assignment_tunneling_to(9, relay_cert))
+    connector = _connector_refusing_the_assignment()
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        _run_one_pass(state, _materials(connector_url))
+
+        assert sorted(_running_stack(state).frpc_process_by_relay_id) == ["relay-1"]
+        assert _status()["state"] == "up"
+    assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+
+
+def test_an_unrecognized_relay_token_is_asked_about_on_the_existing_schedule_and_never_halts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = FakeConnector({_ASSIGNMENT_PATH: [_RELAY_TOKEN_REFUSAL]})
+    attempt_count = len(RETRY_DELAYS_SECONDS) + 3
+    delays: list[float] = []
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        for _ in range(attempt_count):
+            _run_one_pass(state, materials)
+            # The pass after an attempt waits.
+            _run_one_pass(state, materials)
+            status = _status()
+            assert status["state"] == "retrying"
+            delays.append(_seconds_until_next_retry(status))
+            _make_next_attempt_due(state)
+
+        assert state.stack is None
+        assert state.retry_state.is_halted is False
+    assert delays == [*RETRY_DELAYS_SECONDS, *[RETRY_DELAYS_SECONDS[-1]] * 3]
+    assert connector.requested_paths() == [_ASSIGNMENT_PATH] * attempt_count
+
+
+def test_a_refused_relay_token_heals_once_the_connector_recognizes_it_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = FakeConnector({_ASSIGNMENT_PATH: [_RELAY_TOKEN_REFUSAL, _one_relay_assignment_answer()]})
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        assert state.stack is None
+
+        _make_next_attempt_due(state)
+        _run_one_pass(state, materials)
+
+        assert sorted(_running_stack(state).frpc_process_by_relay_id) == ["relay-1"]
+        status = _status()
+        assert (status["state"], status["last_error"]) == ("up", "")
+
+
+def test_a_re_share_after_a_refused_relay_token_is_tried_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = FakeConnector({_ASSIGNMENT_PATH: [_RELAY_TOKEN_REFUSAL, _one_relay_assignment_answer()]})
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        _run_one_pass(state, _materials(connector_url))
+        _run_one_pass(state, _materials(connector_url))
+        assert state.retry_state.is_attempt_due(time.monotonic()) is False
+        assert connector.requests == [(_ASSIGNMENT_PATH, "Bearer tok")]
+
+        # A re-share writes a new relay token into share.env: no wait is owed for the old one.
+        re_shared = _materials(connector_url, relay_token="tok-of-the-re-share")
+        _run_one_pass(state, re_shared)
+
+        assert _running_stack(state).materials == re_shared
+        assert state.retry_state.failed_attempt_count == 0
+        assert _status()["state"] == "up"
+    assert connector.requests == [(_ASSIGNMENT_PATH, "Bearer tok"), (_ASSIGNMENT_PATH, "Bearer tok-of-the-re-share")]
+
+
+def test_a_running_stack_is_taken_down_and_its_tunnels_stopped_when_a_repoll_finds_the_relay_token_unrecognized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = FakeConnector({_ASSIGNMENT_PATH: [_one_relay_assignment_answer(), _RELAY_TOKEN_REFUSAL]})
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        stack = _running_stack(state)
+        caddy_process = stack.caddy_process
+        frpc_process = stack.frpc_process_by_relay_id["relay-1"]
+        assert caddy_process is not None and caddy_process.poll() is None and frpc_process.poll() is None
+
+        stack.last_assignment_fetch = time.monotonic() - stack.assignment.poll_seconds
+        _run_one_pass(state, materials)
+
+        # frpc logs in to its relay again every 10 seconds for as long as it runs: stopping it is what ends that.
+        assert state.stack is None
+        assert caddy_process.poll() is not None and frpc_process.poll() is not None
+        status = _status()
+        assert status["state"] == "retrying"
+        assert _UNRECOGNIZED_RELAY_TOKEN_ERROR in str(status["last_error"])
+        assert "after the stack came up" in str(status["last_error"])
+        assert status["is_support_needed"] is False
+        assert _seconds_until_next_retry(status) == RETRY_DELAYS_SECONDS[0]
+
+        # The passes that follow wait, and the next attempt, refused as well, is the second failure on the schedule.
+        _run_one_pass(state, materials)
+        assert connector.requested_paths() == [_ASSIGNMENT_PATH] * 2
+        _make_next_attempt_due(state)
+        _run_one_pass(state, materials)
+        assert state.stack is None
+        assert state.retry_state.failed_attempt_count == 2
+        assert state.retry_state.is_halted is False
+        assert _seconds_until_next_retry(_status()) == RETRY_DELAYS_SECONDS[1]
+    assert connector.requested_paths() == [_ASSIGNMENT_PATH] * 3
+
+
+@pytest.mark.parametrize(
+    "repoll_answer",
+    [
+        (500, {"detail": "internal error"}),
+        (503, {"detail": "the connector is restarting"}),
+        (429, {"detail": "slow down"}),
+        (408, {"detail": "request timeout"}),
+        (200, {"detail": "not an assignment"}),
+    ],
+)
+def test_a_running_stack_stays_up_when_a_repoll_brings_no_assignment_and_no_refusal_of_the_relay_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repoll_answer: tuple[int, object]
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = FakeConnector({_ASSIGNMENT_PATH: [_one_relay_assignment_answer(), repoll_answer]})
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        stack = _running_stack(state)
+        frpc_process = stack.frpc_process_by_relay_id["relay-1"]
+
+        stack.last_assignment_fetch = time.monotonic() - stack.assignment.poll_seconds
+        _run_one_pass(state, materials)
+
+        assert state.stack is stack
+        assert stack.frpc_process_by_relay_id == {"relay-1": frpc_process}
+        assert frpc_process.poll() is None
+        assert state.retry_state.failed_attempt_count == 0
+        assert _status()["state"] == "up"
+    assert connector.requested_paths() == [_ASSIGNMENT_PATH] * 2
+
+
+def test_a_running_stack_stays_up_when_the_connector_cannot_be_reached_for_a_repoll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    STATE_DIR.mkdir(parents=True)
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+    # Nothing listens on the connector's port, so the repoll is refused at once.
+    stack = _stack_tunneling_to(9, relay_cert, connector_url="http://127.0.0.1:9")
+    stack.last_caddyfile_text = stack.render_current_caddyfile()
+
+    try:
+        _start_frpc_for_relay(stack, "relay-1")
+        frpc_process = stack.frpc_process_by_relay_id["relay-1"]
+        stack.last_assignment_fetch = time.monotonic() - stack.assignment.poll_seconds
+
+        assert _tick_running_stack(stack) is None
+        assert stack.frpc_process_by_relay_id == {"relay-1": frpc_process}
+        assert frpc_process.poll() is None
+    finally:
+        _stop_stack(stack)
+
+
+def test_a_certificate_request_refused_for_an_unrecognized_relay_token_is_retried_on_the_schedule_and_never_halts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    # Inside the renewal threshold, so the start asks for a certificate before it asks for the assignment.
+    _write_share_certificate(days_valid=10)
+    connector = FakeConnector({CERTIFICATE_PATH: [_RELAY_TOKEN_REFUSAL]})
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        _run_one_pass(state, materials)
+
+        assert state.stack is None
+        assert state.retry_state.failed_attempt_count == 1
+        assert state.retry_state.is_halted is False
+    assert connector.requested_paths() == [CERTIFICATE_PATH]
+    status = _status()
+    assert status["state"] == "retrying"
+    assert "Unknown or inactive relay token" in str(status["last_error"])
+    assert _seconds_until_next_retry(status) == RETRY_DELAYS_SECONDS[0]
 
 
 @_needs_dev_full

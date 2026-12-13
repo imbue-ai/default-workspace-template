@@ -1,16 +1,22 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from share_gateway.assignment import DEFAULT_POLL_SECONDS
 from share_gateway.assignment import PublishedEndpoint
 from share_gateway.assignment import RelayAssignment
+from share_gateway.assignment import RelayTokenUnrecognizedError
 from share_gateway.assignment import changed_relay_ids
 from share_gateway.assignment import load_assignment
 from share_gateway.assignment import parse_assignment
 from share_gateway.assignment import read_cached_assignment
 from share_gateway.assignment import write_cached_assignment
+from share_gateway.testing import FakeConnector
+from share_gateway.testing import serve_connector
 from share_gateway.testing import serve_json
 
+_ASSIGNMENT_PATH = "/shares/assignment"
 _RELAY_A = "relay-" + "a" * 16
 _RELAY_B = "relay-" + "b" * 16
 _CERT_A = "-----BEGIN CERTIFICATE-----\nrelay-a\n-----END CERTIFICATE-----\n"
@@ -260,6 +266,49 @@ def test_load_assignment_falls_back_to_the_cache_when_the_connector_cannot_be_re
     loaded = load_assignment("http://127.0.0.1:1", "token", cache_path)
 
     assert loaded == _pinned_assignment()
+
+
+def test_load_assignment_raises_and_leaves_the_cache_unread_when_the_connector_does_not_recognize_the_relay_token(
+    tmp_path: Path,
+) -> None:
+    cache_path = tmp_path / "assignment.json"
+    write_cached_assignment(cache_path, _pinned_assignment())
+    connector = FakeConnector({_ASSIGNMENT_PATH: [(401, {"detail": "Unknown or inactive relay token"})]})
+
+    with serve_connector(connector) as connector_url:
+        with pytest.raises(RelayTokenUnrecognizedError, match="no longer recognizes this share's relay token"):
+            load_assignment(connector_url, "token", cache_path)
+
+    assert connector.requests == [(_ASSIGNMENT_PATH, "Bearer token")]
+    # The cache is what a later start falls back to if the connector cannot be reached then.
+    assert read_cached_assignment(cache_path) == _pinned_assignment()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (500, {"detail": "internal error"}),
+        (503, {"detail": "the connector is restarting"}),
+        (429, {"detail": "slow down"}),
+        (408, {"detail": "request timeout"}),
+        (403, {"detail": "forbidden"}),
+        (404, {"detail": "no such route"}),
+        (200, {"detail": "not an assignment"}),
+        (200, ["not", "an", "assignment"]),
+    ],
+)
+def test_load_assignment_falls_back_to_the_cache_for_every_answer_that_is_neither_an_assignment_nor_a_401(
+    tmp_path: Path, answer: tuple[int, object]
+) -> None:
+    cache_path = tmp_path / "assignment.json"
+    write_cached_assignment(cache_path, _pinned_assignment())
+    connector = FakeConnector({_ASSIGNMENT_PATH: [answer]})
+
+    with serve_connector(connector) as connector_url:
+        loaded = load_assignment(connector_url, "token", cache_path)
+
+    assert loaded == _pinned_assignment()
+    assert connector.requested_paths() == [_ASSIGNMENT_PATH]
 
 
 def test_load_assignment_answers_what_the_connector_said_when_the_cache_cannot_be_written(tmp_path: Path) -> None:

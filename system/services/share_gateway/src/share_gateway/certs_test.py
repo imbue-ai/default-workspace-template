@@ -75,13 +75,15 @@ def test_cert_needs_renewal_by_threshold() -> None:
     assert cert_needs_renewal("garbage") is True
 
 
-def test_connector_refusals_are_retryable_only_for_throttling_and_server_errors() -> None:
+def test_connector_refusals_are_retryable_only_for_throttling_server_errors_and_an_unrecognized_relay_token() -> None:
     assert classify_connector_refusal(429, "900") == (True, 900)
     assert classify_connector_refusal(503, " 120 ") == (True, 120)
     assert classify_connector_refusal(502, None) == (True, None)
     assert classify_connector_refusal(408, None) == (True, None)
+    # A relay token the connector does not recognize: an answer given in error must not end the share for good.
+    assert classify_connector_refusal(401, None) == (True, None)
     assert classify_connector_refusal(400, None) == (False, None)
-    assert classify_connector_refusal(401, "60") == (False, 60)
+    assert classify_connector_refusal(403, "60") == (False, 60)
 
 
 def test_http_date_retry_after_is_ignored() -> None:

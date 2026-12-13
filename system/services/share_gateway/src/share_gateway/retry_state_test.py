@@ -50,6 +50,31 @@ def test_failures_space_attempts_out_and_success_resets() -> None:
     assert state.is_attempt_due(now=145.0) is True
 
 
+def test_a_retryable_failure_that_never_clears_is_retried_at_the_cap_and_never_halts() -> None:
+    state = ProvisioningRetryState()
+    unrecognized = ShareStackStartError(
+        "the connector no longer recognizes this share's relay token", is_retryable=True, retry_after_seconds=None
+    )
+    now = 0.0
+    delays: list[int] = []
+
+    # A share that is gone for good: far more attempts than the table has delays.
+    for _ in range(500):
+        assert state.is_attempt_due(now) is True
+        delay = state.record_failure(unrecognized, now)
+        assert delay is not None
+        delays.append(delay)
+        now += delay
+
+    assert state.is_halted is False
+    assert delays[: len(RETRY_DELAYS_SECONDS)] == list(RETRY_DELAYS_SECONDS)
+    assert set(delays[len(RETRY_DELAYS_SECONDS) :]) == {RETRY_DELAYS_SECONDS[-1]}
+    # One request every fifteen minutes, and the share comes back at once when its materials change.
+    assert RETRY_DELAYS_SECONDS[-1] == 15 * 60
+    state.reset()
+    assert state.is_attempt_due(now) is True
+
+
 def test_permanent_refusal_halts_retries_until_reset() -> None:
     state = ProvisioningRetryState()
     refusal = ShareStackStartError("connector refused the CSR (400)", is_retryable=False, retry_after_seconds=None)
