@@ -1,0 +1,1 @@
+`select-tests` no longer carries an `# own-process: printed` marker on the `app-manifest ensure-frontends` line it prints. The launch rule stopped counting that line as a launch (a command line with no literal program ahead of it counts only in a module that starts processes), so the marker kept nothing and `test_every_marker_keeps_a_site_for_a_named_reason` failed on `main`.
