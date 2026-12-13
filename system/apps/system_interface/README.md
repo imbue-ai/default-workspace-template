@@ -1132,7 +1132,8 @@ gateway's session, which lasts 30 days and ends at once when the workspace is
 unshared (`system/services/share_gateway/README.md`, "The session"). A session
 that ends while the shell's page is open leaves the gateway answering the
 page's requests with 401 and refusing its socket, so the page says so
-(`frontend/src/model/sessionExpiry.ts`, `views/SessionExpiredNotice.ts`): one
+(`frontend/src/model/sessionExpiry.ts`,
+`frontend/src/views/SessionExpiredNotice.ts`): one
 line at the top of the desktop and of the phone layout, above the windows,
 "Your session expired. Sign in again to keep working.", with a "Sign in again"
 button. The button reloads the page, which the gateway sends through sign-in
