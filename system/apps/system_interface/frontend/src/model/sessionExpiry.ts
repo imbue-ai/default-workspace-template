@@ -20,6 +20,8 @@
  * sign-in page that refuses to be framed; and the Imbue Studio app's local forward has no gateway session to lose.
  */
 
+import { LOCAL_HOSTNAMES } from "@imbue/workspace-ui/src/app_contract";
+
 /** What the gateway says of the session of the browser that asked. */
 export type GatewaySessionState = "signed-in" | "signed-out" | "unknown";
 
@@ -62,13 +64,7 @@ export function isGatewayVisitPage(
   if (isFramed || isSoloWindow) return false;
   // The gateway serves TLS on the share's domain; the local forward serves plain http on a loopback host.
   if (location.protocol !== "https:") return false;
-  const hostname = location.hostname;
-  return !(
-    hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    hostname === "127.0.0.1" ||
-    hostname === "[::1]"
-  );
+  return !(LOCAL_HOSTNAMES.has(location.hostname) || location.hostname.endsWith(".localhost"));
 }
 
 /** Ask the gateway at this page's origin whether the browser holds a session. Never rejects. */
