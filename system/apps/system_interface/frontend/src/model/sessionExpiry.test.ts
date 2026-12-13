@@ -12,39 +12,12 @@ import {
   noteShellSocketOpened,
   probeGatewaySession,
   resetSessionWatchForTesting,
-  startSessionWatch,
 } from "./sessionExpiry";
 import type { GatewaySessionState } from "./sessionExpiry";
+import { settle } from "../testing/fakeShell";
+import { watchSession } from "../testing/sessionWatch";
 
 const SHARE_LOCATION = { protocol: "https:", hostname: "calm-otter.example.com" };
-
-interface Watch {
-  readonly probe: ReturnType<typeof vi.fn<() => Promise<GatewaySessionState>>>;
-  readonly onChange: ReturnType<typeof vi.fn<() => void>>;
-  /** Move the watch's clock on. */
-  advance(ms: number): void;
-}
-
-/** Watch the session with a probe that answers `state` (changed with `probe.mockResolvedValue`). */
-function watchSession(state: GatewaySessionState): Watch {
-  let now = 0;
-  const probe = vi.fn<() => Promise<GatewaySessionState>>().mockResolvedValue(state);
-  const onChange = vi.fn<() => void>();
-  startSessionWatch({ probe, now: () => now, onChange });
-  return {
-    probe,
-    onChange,
-    advance: (ms) => {
-      now += ms;
-    },
-  };
-}
-
-/** Let the probe's answer land. */
-async function settle(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
-}
 
 function failSocket(times: number): void {
   for (let attempt = 0; attempt < times; attempt += 1) noteShellSocketClosed();

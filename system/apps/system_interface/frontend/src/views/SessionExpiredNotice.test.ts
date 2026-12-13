@@ -3,12 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import m from "mithril";
 
-import {
-  noteShellResponse,
-  noteShellSocketOpened,
-  resetSessionWatchForTesting,
-  startSessionWatch,
-} from "../model/sessionExpiry";
+import { noteShellResponse, noteShellSocketOpened, resetSessionWatchForTesting } from "../model/sessionExpiry";
+import { settle } from "../testing/fakeShell";
+import { watchSession } from "../testing/sessionWatch";
 import {
   SESSION_EXPIRED_ACTION,
   SESSION_EXPIRED_TEXT,
@@ -69,10 +66,9 @@ describe("SessionExpiredNotice", () => {
   it("follows the session watch as the layouts draw it: up once expired, gone once the session is back", async () => {
     const { root, redraw } = mount(sessionExpiredNotice);
     expect(noticeIn(root)).toBeNull();
-    startSessionWatch({ probe: async () => "signed-out", now: () => 0, onChange: redraw });
+    watchSession("signed-out", redraw);
     noteShellResponse(401);
-    await Promise.resolve();
-    await Promise.resolve();
+    await settle();
     expect(noticeIn(root)).not.toBeNull();
     noteShellSocketOpened();
     expect(noticeIn(root)).toBeNull();

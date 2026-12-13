@@ -23,8 +23,9 @@ import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
-import { noteShellResponse, resetSessionWatchForTesting, startSessionWatch } from "../model/sessionExpiry";
+import { noteShellResponse, resetSessionWatchForTesting } from "../model/sessionExpiry";
 import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
+import { watchSession } from "../testing/sessionWatch";
 import { FakeTourApi } from "../testing/fakeTour";
 import {
   appRecord,
@@ -1443,7 +1444,7 @@ describe("the desktop's wallpaper", () => {
 describe("an expired session", () => {
   /** Have the gateway say this page's session is gone, as it does after a refused request. */
   async function expireSession(): Promise<void> {
-    startSessionWatch({ probe: async () => "signed-out", now: () => 0, onChange: () => m.redraw() });
+    watchSession("signed-out", () => m.redraw());
     noteShellResponse(401);
     await settle();
     m.redraw.sync();

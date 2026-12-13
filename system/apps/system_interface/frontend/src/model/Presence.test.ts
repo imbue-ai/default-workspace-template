@@ -15,7 +15,8 @@ import {
   startPresenceHeartbeat,
 } from "./Presence";
 import { presentUserRecord } from "../testing/records";
-import { isSessionExpired, resetSessionWatchForTesting, startSessionWatch } from "./sessionExpiry";
+import { watchSession } from "../testing/sessionWatch";
+import { isSessionExpired, resetSessionWatchForTesting } from "./sessionExpiry";
 
 interface RecordedRequest {
   url: string;
@@ -245,8 +246,7 @@ describe("startPresenceHeartbeat", () => {
   it("tells the session watch what each heartbeat was answered with: a 401 asks the gateway, an answer takes it back", async () => {
     let status = 401;
     stubFetch(() => (status === 401 ? new Response("authentication required", { status }) : jsonResponse(status)));
-    const probe = vi.fn(async () => "signed-out" as const);
-    startSessionWatch({ probe, now: () => 0, onChange: () => undefined });
+    const { probe } = watchSession("signed-out");
     startPresenceHeartbeat("client-1");
     await vi.advanceTimersByTimeAsync(0);
     expect(probe).toHaveBeenCalledTimes(1);
@@ -261,8 +261,7 @@ describe("startPresenceHeartbeat", () => {
     stubFetch(() => {
       throw new Error("offline");
     });
-    const probe = vi.fn(async () => "signed-out" as const);
-    startSessionWatch({ probe, now: () => 0, onChange: () => undefined });
+    const { probe } = watchSession("signed-out");
     startPresenceHeartbeat("client-1");
     await vi.advanceTimersByTimeAsync(0);
     expect(probe).not.toHaveBeenCalled();
