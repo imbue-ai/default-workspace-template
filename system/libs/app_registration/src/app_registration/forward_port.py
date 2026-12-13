@@ -984,6 +984,7 @@ def _upsert(
     display_name: str | None = None,
     manifest_fields: dict[str, object] | None = None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> None:
     """Register ``name`` at ``url``, optionally setting its icon markup.
 
@@ -1006,7 +1007,8 @@ def _upsert(
     ``display_name`` is what users read instead of the raw service name, for a
     row with no manifest to carry one, and is authoritative the same way.
     ``theming_mode`` is the ``[theming]`` mode of the app such a row serves (a
-    preview of it), authoritative the same way.
+    preview of it), and ``title_bar`` the title bar its windows wear (a
+    preview frame's), are authoritative the same way.
 
     ``manifest_fields`` (a ``--manifest`` registration) is authoritative for
     every manifest-owned key the same way: each is set to the manifest's value
@@ -1019,6 +1021,7 @@ def _upsert(
         program=program,
         display_name=display_name,
         theming_mode=theming_mode,
+        title_bar=title_bar,
     )
 
     # Update an existing entry's URL in place, minting a label only if one was
@@ -1063,6 +1066,7 @@ def _manifest_owned_values(
     program: str | None,
     display_name: str | None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> dict[str, object]:
     """The manifest-owned keys a registration sets, from the manifest or from the plain flags."""
     if manifest_fields is not None:
@@ -1084,6 +1088,8 @@ def _manifest_owned_values(
         values["display_name"] = display_name
     if theming_mode is not None:
         values["theming_mode"] = theming_mode
+    if title_bar is not None:
+        values["window"] = {"title_bar": title_bar}
     return values
 
 
@@ -1125,6 +1131,7 @@ def register(
     display_name: str | None = None,
     manifest_fields: dict[str, object] | None = None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> None:
     """Register ``name`` at ``url`` in the registry at ``path``; raises RegistrationError when refused.
 
@@ -1178,6 +1185,7 @@ def register(
             display_name=display_name,
             manifest_fields=manifest_fields,
             theming_mode=theming_mode,
+            title_bar=title_bar,
         )
 
 

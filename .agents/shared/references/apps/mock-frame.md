@@ -1,8 +1,10 @@
 # The mock frame
 
 While a new app is a UI sketch, the user sees it only inside the mock frame:
-the `<name>-sketch` app, a window titled "UI Preview · <app>" that holds the
-app's pages in a pale frame, with the user's two answers as buttons under them.
+the `<name>-sketch` app, a window titled "Sketch: <app>" that holds the
+app's pages in a pale yellow frame that runs on into its title bar, with a
+dashed outline where the app's icon will be, and the user's two answers as
+buttons under the pages.
 The frame carries no other text: what is made up or not built yet is said in
 the chat. "Looks good" sends that message to the chat that put the sketch up;
 "Request changes" brings that chat forward. A control marked

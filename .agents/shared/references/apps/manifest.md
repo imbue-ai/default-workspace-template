@@ -193,6 +193,8 @@ do with them. Each key is optional and stands on its own:
   and, under the standard theme, no rule under it; the window may be smaller
   than a standard one. Paint the page's body in the surface colour
   (`bg-surface`, or `var(--color-surface)`) so the bar runs on into it.
+  `"preview"` is a preview frame's bar, which the frame's registration gives
+  it; an app does not declare it.
 - `can_maximize = false` (default `true`): no maximize control, and no way to
   maximize, snap, or go fullscreen, for the user or for you: `workspace-layout
   maximize` and `place --state` are refused for such a window (`place --frame`

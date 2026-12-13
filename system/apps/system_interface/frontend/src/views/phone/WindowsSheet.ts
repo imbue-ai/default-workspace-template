@@ -16,6 +16,7 @@ import { matchesQuery } from "@imbue/workspace-ui/src/search";
 import type { AvatarState } from "../../reducers/desktopState";
 import type { PhoneWindowRow } from "../../reducers/phone";
 import { glyph } from "../glyphs";
+import { windowName } from "../windowName";
 import { Sheet } from "./Sheet";
 import { windowIcon } from "./windowIcon";
 
@@ -107,7 +108,7 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
               },
               [
                 windowIcon(row.window, row.app, avatar, "size-(--desk-phone-row-icon)", ROW_GLYPH_SIZE),
-                m("span", { class: "min-w-0 flex-1 truncate type-body text-content" }, row.title),
+                m("span", { class: "min-w-0 flex-1 truncate type-body text-content" }, windowName(row.app, row.title)),
                 m(
                   Button,
                   {

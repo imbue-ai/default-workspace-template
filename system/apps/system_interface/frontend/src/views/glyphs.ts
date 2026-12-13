@@ -70,6 +70,41 @@ export function zoneGlyph(frame: Frame, size: number): string {
   );
 }
 
+// The outline a preview frame's window wears for its icon: the app tile's own square, 216 with a 32 per cent corner
+// (`docs/system/app-icons.md`), drawn as a dashed line inside it, so it takes exactly the room an icon would.
+const TILE_SIZE = 216;
+const TILE_RADIUS = 69.12;
+// A tenth of the tile: 2 pixels in the title bar's 20.
+const OUTLINE_WIDTH = 21.6;
+// Dashes counted round the whole outline rather than measured, so they close evenly at every size; each one, its
+// rounded ends included, takes this much of its share of the outline.
+const OUTLINE_DASH_COUNT = 12;
+const OUTLINE_DASH_FRACTION = 0.6;
+
+/** A dashed outline where the app's icon will be, in the colour around it: the icon of a preview frame's window, a
+ *  sketch of an app that has no icon yet or a change that is not the app yet. */
+export function previewOutlineGlyph(size: number): string {
+  const inset = OUTLINE_WIDTH / 2;
+  const side = TILE_SIZE - OUTLINE_WIDTH;
+  const radius = TILE_RADIUS - inset;
+  // A round cap reaches half the line's width past each end of its dash, and the dash pattern does not count it.
+  const share = (4 * (side - 2 * radius) + 2 * Math.PI * radius) / OUTLINE_DASH_COUNT;
+  const dash = OUTLINE_DASH_FRACTION - OUTLINE_WIDTH / share;
+  return (
+    `<svg xmlns="${XMLNS}" data-preview-outline="" width="${size}" height="${size}" ` +
+    `viewBox="0 0 ${TILE_SIZE} ${TILE_SIZE}" fill="none" aria-hidden="true" style="opacity: var(--opacity-dimmed)">` +
+    `<rect x="${inset}" y="${inset}" width="${side}" height="${side}" rx="${radius}" ` +
+    `stroke="currentColor" stroke-width="${OUTLINE_WIDTH}" stroke-linecap="round" ` +
+    `pathLength="${OUTLINE_DASH_COUNT}" stroke-dasharray="${dash.toFixed(3)} ${(1 - dash).toFixed(3)}"/></svg>`
+  );
+}
+
+/** The icon a window of ``app`` wears wherever a window is drawn (its title bar, its taskbar entry, the overview, the
+ *  phone, a person's card): a preview frame's outline, or the app's own glyph. */
+export function windowGlyph(app: AppRecord | undefined, size: number): string {
+  return app?.window.title_bar === "preview" ? previewOutlineGlyph(size) : appGlyph(app, size);
+}
+
 /** The glyph an app wears everywhere: its own icon (or its monogram, or the generic app glyph), or under a theme
  *  the icon the theme draws for it (`themeIcons.ts`). Either way it is the contract's `app-icon` part, saying which
  *  kind of icon it is. */

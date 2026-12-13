@@ -43,12 +43,16 @@ FRAME_COPY_BY_KIND: Final[dict[FrameKind, FrameCopy]] = {
         confirmed_status="Sent to the chat. Applying the change now.",
     ),
     FrameKind.MOCK: FrameCopy(
-        title_prefix="UI Preview",
+        title_prefix="Sketch",
         confirm_label="Looks good",
         confirm_message="Looks good.",
         confirmed_status="Sent to the chat. Finalizing your app now.",
     ),
 }
+
+# The title bar every frame's window wears (the registry row's ``window.title_bar``): the shell draws it in the
+# frame's pale warning colour, with a dashed outline where the app's icon would be.
+FRAME_TITLE_BAR: Final[str] = "preview"
 
 # The answer a sketch's frame carries once the real app is ready behind it and waits for the user's word.
 SWITCH_LABEL: Final[str] = "Use the real app"
@@ -61,11 +65,11 @@ SWITCHED_STATUS: Final[str] = "Sent to the chat. Switching to the real app now."
 NOT_BUILT_MESSAGE_TYPE: Final[str] = "sketch:not-built"
 NOT_BUILT_HOVER_MESSAGE_TYPE: Final[str] = "sketch:not-built-hover"
 
-_TITLE_SEPARATOR: Final[str] = " · "
+_TITLE_SEPARATOR: Final[str] = ": "
 
 
 def frame_window_title(kind: FrameKind, subject: str) -> str:
-    """The frame's window title, such as "UI Preview · Book Tracker": ``kind``'s prefix and what the frame shows,
+    """The frame's window title, such as "Sketch: Book Tracker": ``kind``'s prefix and what the frame shows,
     within the registry's cap on a display name."""
     prefix = f"{FRAME_COPY_BY_KIND[kind].title_prefix}{_TITLE_SEPARATOR}"
     room = forward_port.MAX_DISPLAY_NAME_LENGTH - len(prefix)

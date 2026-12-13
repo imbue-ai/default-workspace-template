@@ -291,6 +291,7 @@ describe("parseAppRecord", () => {
     const standard = STANDARD_WINDOW_SETTINGS;
     for (const window of [
       { ...standard, title_bar: "compact" },
+      { ...standard, title_bar: "preview" },
       { ...standard, can_maximize: false },
       { ...standard, fits_content_height: true },
       { ...standard, opens_at: "bottom_left" },

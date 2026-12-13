@@ -12,6 +12,7 @@ import type { AvatarState } from "../../reducers/desktopState";
 import type { PhonePill } from "../../reducers/phone";
 import { glyph } from "../glyphs";
 import { longPressAttrs } from "./longPress";
+import { windowName } from "../windowName";
 import { windowIcon } from "./windowIcon";
 
 const CONTROL_GLYPH_SIZE = 20;
@@ -89,7 +90,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
                   "phone-pill-title min-w-0 flex-1 truncate type-title " +
                   (pill.kind === "opening" ? "animate-pulse text-content-subtle" : ""),
               },
-              pill.title,
+              pill.kind === "window" ? windowName(pill.app, pill.title) : pill.title,
             ),
             count === 0
               ? null

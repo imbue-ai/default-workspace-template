@@ -44,8 +44,8 @@ and `MOCK_FRAME` for
   It hands over the fetched `sample.json`, which the sketch renders, and the
   directory of staged fetch scripts, which the worker turns into the app's
   own fetch.
-- **A sketch is shown only inside the mock frame**, a window titled "UI
-  Preview · <app>", and that window is never closed between rounds or while
+- **A sketch is shown only inside the mock frame**, a window titled
+  "Sketch: <app>", and that window is never closed between rounds or while
   the app is finalized: `.agents/shared/references/apps/mock-frame.md` has its
   states and commands. The app itself is opened only once it is real. To the
   user it is a UI sketch: never call it a mock in chat.
