@@ -25,12 +25,11 @@ from share_grants.json_values import is_json_object
 
 from share_gateway.log import log as _log
 
-# One mint is one round trip to the connector, which asks Cloudflare: about a second, 1.4 at the 95th percentile.
-# A relay request waits for the mint, and the Screen service waits eight seconds for the gateway's answer to one
-# (``ICE_SERVERS_TIMEOUT_SECONDS`` in its ``brokers.py``), so the two waits together stay under that. They are
-# httpx's limits on connecting and on each wait for the answer, not a deadline on the whole mint: a connector slow
-# in every phase can outlast the Screen service, which then answers that viewer without relay servers while the
-# mint ends on its own and serves the next request.
+# One mint is one round trip to the connector, which asks Cloudflare, usually in about a second. A relay request
+# waits for the mint, and the Screen service waits for the gateway's answer to one (``ICE_SERVERS_TIMEOUT_SECONDS``
+# in its ``brokers.py``), so the two limits together stay under that wait. They bound connecting and each wait for
+# the answer, not the whole mint: one that outlasts the Screen service still ends on its own and serves the next
+# request.
 MINT_CONNECT_TIMEOUT_SECONDS = 2.0
 MINT_ANSWER_TIMEOUT_SECONDS = 5.0
 MINT_TIMEOUT_SECONDS = MINT_CONNECT_TIMEOUT_SECONDS + MINT_ANSWER_TIMEOUT_SECONDS
