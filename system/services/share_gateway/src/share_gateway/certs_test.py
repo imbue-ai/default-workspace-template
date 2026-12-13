@@ -91,7 +91,7 @@ def test_a_certificate_is_not_asked_for_when_its_directory_cannot_keep_it(tmp_pa
     connector = FakeConnector({"/shares/cert": [(200, {"cert_chain_pem": "never stored"})]})
     key_path = tmp_path / "share_tls" / "key.pem"
     load_or_create_workspace_key(key_path)
-    # A file where the probe is written refuses it, for any user.
+    # A directory where the probe file belongs refuses the write, for any user.
     (tmp_path / "share_tls" / ".write-probe").mkdir()
 
     with serve_connector(connector) as connector_url:
