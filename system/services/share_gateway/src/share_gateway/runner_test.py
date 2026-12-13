@@ -21,6 +21,7 @@ from share_gateway.caddyfile import APPS_TOML_PATH
 from share_gateway.materials import ASSIGNMENT_CACHE_PATH
 from share_gateway.materials import CADDYFILE_PATH
 from share_gateway.materials import GATEWAY_STATUS_FILE
+from share_gateway.materials import SIGNING_SECRET_FILE
 from share_gateway.materials import START_ATTEMPTS_FILE
 from share_gateway.materials import STATE_DIR
 from share_gateway.materials import ShareMaterials
@@ -731,6 +732,28 @@ def test_unsharing_removes_the_status_the_recorded_attempts_and_the_relay_creden
         assert not GATEWAY_STATUS_FILE.exists() and not START_ATTEMPTS_FILE.exists()
         assert state.turn is None
         assert state.retried_materials is None
+
+
+def test_unsharing_stops_a_running_stack_and_discards_the_session_signing_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        _run_one_pass(state, _materials(connector_url))
+        stack = _running_stack(state)
+        caddy_process = stack.caddy_process
+        frpc_process = stack.frpc_process_by_relay_id["relay-1"]
+        assert caddy_process is not None and caddy_process.poll() is None and frpc_process.poll() is None
+        assert SIGNING_SECRET_FILE.exists()
+
+        _run_one_pass(state, None)
+
+        assert state.stack is None
+        assert caddy_process.poll() is not None and frpc_process.poll() is not None
+        assert not SIGNING_SECRET_FILE.exists()
+        assert not GATEWAY_STATUS_FILE.exists()
 
 
 @_needs_dev_full
