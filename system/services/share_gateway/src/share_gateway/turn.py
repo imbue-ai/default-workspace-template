@@ -54,8 +54,8 @@ class TurnCredential:
 
     @property
     def reuse_until(self) -> datetime:
-        """Half life: a relay request after this mints a fresh credential, so the one a viewer is handed always
-        has at least half its life left."""
+        """Half life: a relay request after this mints a fresh credential, so the one a viewer is handed has at
+        least half its life left unless that mint is refused."""
         return self.fetched_at + (self.expires_at - self.fetched_at) / 2
 
 

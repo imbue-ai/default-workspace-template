@@ -130,7 +130,8 @@ While the stack is up the gateway also brokers the Screen's stream for visitors
 - There is no background refresh. A viewer hands ICE servers to its browser only when it
   builds a peer or restarts ICE, and asks the Screen service for them again each time, so
   a credential replaced while a stream runs would reach nobody; reuse stops at half life
-  so that the one a viewer is handed always has at least half an hour left.
+  so that the one a viewer is handed has at least half an hour left, unless the mint that
+  would replace it is refused.
 
 ## The session
 
