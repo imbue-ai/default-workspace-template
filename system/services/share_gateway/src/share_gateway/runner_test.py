@@ -295,6 +295,12 @@ def _runner_state(gateway_port: int = 0) -> Generator[RunnerState, None, None]:
         _stop_stack(state.stack)
 
 
+def _free_loopback_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
 def _running_stack(state: RunnerState) -> ShareStack:
     assert state.stack is not None, "the stack did not come up"
     return state.stack
@@ -522,6 +528,44 @@ def test_a_gateway_port_that_is_still_taken_is_a_failed_start_and_the_stack_come
             _run_one_pass(state, materials)
             assert _get_connect_info(state, "", _SCREEN_CANDIDATES_TIMEOUT_SECONDS)["ice_servers"] == []
             assert _status()["state"] == "up"
+
+
+@pytest.mark.parametrize("missing_child", ["caddy", "frpc"])
+def test_a_start_that_finds_no_caddy_or_frpc_stops_what_it_started_and_leaves_its_port_to_the_next_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_child: str
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    path_with_the_stand_ins = os.environ["PATH"]
+    child_path = tmp_path / "bin" / missing_child
+    set_aside_path = child_path.with_name(f"{missing_child}.set-aside")
+    child_path.rename(set_aside_path)
+    # Only the stand-ins' directory, so that a caddy or frpc installed on this machine is not found either.
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with (
+        serve_connector(connector) as connector_url,
+        _runner_state(gateway_port=_free_loopback_port()) as state,
+    ):
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        _run_one_pass(state, materials)
+
+        assert state.stack is None
+        assert state.retry_state.failed_attempt_count == 1
+        status = _status()
+        assert status["state"] == "retrying"
+        assert f"No such file or directory: '{missing_child}'" in str(status["last_error"])
+        assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+
+        # The gateway's HTTP service was listening when the child could not be started: the next attempt can only
+        # take the same port when the failed one closed it.
+        set_aside_path.rename(child_path)
+        monkeypatch.setenv("PATH", path_with_the_stand_ins)
+        _make_next_attempt_due(state)
+        _run_one_pass(state, materials)
+        assert _get_connect_info(state, "", _SCREEN_CANDIDATES_TIMEOUT_SECONDS)["ice_servers"] == []
+        assert _status()["state"] == "up"
 
 
 def test_a_stack_whose_caddy_keeps_exiting_is_rebuilt_on_the_retry_schedule_and_not_on_every_pass(
