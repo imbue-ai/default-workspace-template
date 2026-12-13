@@ -27,6 +27,7 @@ import {
 import type { ShownMountPolicy } from "../../pages/livePages";
 import type { DesktopStore } from "../../store/DesktopStore";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
+import { sessionExpiredNotice } from "../SessionExpiredNotice";
 import { UpdateNoticeBanner } from "../UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "../UpdateStalenessBanner";
 import { stoppedPlaceholder } from "../Window";
@@ -236,6 +237,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
             "pt-[env(safe-area-inset-top)]",
         },
         [
+          sessionExpiredNotice(),
           m(UpdateStalenessBanner),
           m(UpdateNoticeBanner, { store }),
           m(

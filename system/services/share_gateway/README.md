@@ -123,6 +123,18 @@ navigation is silently bounced through the broker again, and a fetch answers
 401 until the tab next navigates. Profile claims a cookie from an older gateway carries are
 ignored.
 
+Nothing renews a session, so one can end under an open page: at its 30 days,
+or at an unshare. From then on a page load is sent through the broker and back
+to the address it asked for, while the page's own requests answer 401 and its
+WebSocket upgrades are refused. `GET /_health` is how a page tells this from a
+workspace it cannot reach: at any workspace origin, with no session, it
+answers a bare 204, and with one, 200 and the detail. The shell's page asks it
+when its requests start failing and, where it is the browser's own page, tells
+the visitor to sign in again (`system/apps/system_interface/README.md`, "When
+a visitor's session ends"). A shell framed by the hosted web client says
+nothing: the web client's page asks `/_health` itself and runs the sign-in
+again for the browser.
+
 ## Login outcomes
 
 The callback tells a visitor what actually happened instead of one generic

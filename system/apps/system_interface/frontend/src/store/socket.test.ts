@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { presentUserRecord } from "../testing/records";
 import { WireShapeError } from "../model/records";
+import { isSessionExpired, resetSessionWatchForTesting, startSessionWatch } from "../model/sessionExpiry";
 import { LIVENESS_DEADLINE_MS, ShellSocket } from "./socket";
 import type { SocketHandlers } from "./socket";
 
@@ -85,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetSessionWatchForTesting();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -345,5 +347,31 @@ describe("ShellSocket", () => {
     expect(handlers.onLiveConfirmed).not.toHaveBeenCalled();
     current().open();
     expect(handlers.onConnected).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the session watch of attempts that fail in a row, and of the one that opens", async () => {
+    const probe = vi.fn(async () => "signed-out" as const);
+    startSessionWatch({ probe, now: () => 0, onChange: () => undefined });
+    // The gateway refusing the upgrade reaches the page as an error and a close, with nothing ever open.
+    current().onerror?.();
+    expect(probe).not.toHaveBeenCalled();
+    vi.runOnlyPendingTimers();
+    current().onerror?.();
+    expect(probe).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(isSessionExpired()).toBe(true);
+    vi.runOnlyPendingTimers();
+    current().open();
+    expect(isSessionExpired()).toBe(false);
+  });
+
+  it("does not count a socket it replaced itself as a failed attempt", () => {
+    const probe = vi.fn(async () => "signed-out" as const);
+    startSessionWatch({ probe, now: () => 0, onChange: () => undefined });
+    socket.reviveNow();
+    socket.reviveNow();
+    socket.reviveNow();
+    expect(probe).not.toHaveBeenCalled();
   });
 });

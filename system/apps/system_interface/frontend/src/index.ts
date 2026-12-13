@@ -38,6 +38,7 @@ import type { OutsideLinkOpener, PopOutBridge } from "./store/DesktopStore";
 import { PointerGestureSource } from "./gestures/pointerGestures";
 import { makeAgentWorkingSignal } from "./model/agentWorking";
 import { getOwnIdentity, onOwnIdentityChanged, startPresenceHeartbeat } from "./model/Presence";
+import { isGatewayVisitPage, probeGatewaySession, startSessionWatch } from "./model/sessionExpiry";
 import { TOUR_API, TourController, tourStartDelayFromSearch } from "./model/tour";
 import { initEmbedderRelay, setChildFrameMessageHandler, setEmbedderAppMessageHandler } from "./relay";
 import { reloadInterface } from "./reload";
@@ -108,6 +109,9 @@ function bootstrap(own: OwnClient): void {
   const clientId = own.clientId;
   // Read and left in the URL, unlike the deep link: a reload of a pulled-out window's page must come back as it.
   const solo = parseSoloMode(window.location.search);
+  if (isGatewayVisitPage(window.location, window.parent !== window, solo !== null)) {
+    startSessionWatch({ probe: probeGatewaySession, now: () => performance.now(), onChange: () => m.redraw() });
+  }
   const root = document.documentElement;
   const readStyle = (element: HTMLElement): CSSStyleDeclaration => getComputedStyle(element);
   let store: DesktopStore | null = null;

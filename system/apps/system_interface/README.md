@@ -1125,6 +1125,40 @@ changed path is backend code this process imports, a manifest its environment
 was resolved from, or mngr. The banner
 informs only; acting on it stays with the agent.
 
+## When a visitor's session ends
+
+Someone who opens a share link in their own browser is admitted by the share
+gateway's session, which lasts 30 days and ends at once when the workspace is
+unshared (`system/services/share_gateway/README.md`, "The session"). A session
+that ends while the shell's page is open leaves the gateway answering the
+page's requests with 401 and refusing its socket, so the page says so
+(`frontend/src/model/sessionExpiry.ts`, `views/SessionExpiredNotice.ts`): one
+line at the top of the desktop and of the phone layout, above the windows,
+"Your session expired. Sign in again to keep working.", with a "Sign in again"
+button. The button reloads the page, which the gateway sends through sign-in
+and back to the same address. Nothing reloads by itself.
+
+- **What starts a check.** Two socket attempts failing in a row, or a 401 to
+  the presence heartbeat (an open socket outlives its session, so the heartbeat
+  is what finds an expiry on a page left open).
+- **What settles it.** `GET /_health` at the page's own origin, which the
+  gateway answers with 204 for a browser with no session and with 200 and its
+  detail for one with a session. Only the 204 raises the line. No answer, a
+  502 or 503, or anything that is not the gateway's (the local forward answers
+  the path with the shell's own page) is a network that is down, a workspace
+  that is stopped or a gateway that is restarting, and raises nothing.
+- **How often.** One check at a time, and no sooner after the last one than a
+  gap that starts at 5 seconds and doubles to a minute while the trouble goes
+  on. Once the line is up nothing more is asked.
+- **What takes it down.** The socket opening or a heartbeat being answered,
+  as after signing in again in another tab.
+- **Who never sees it.** A page framed by the Imbue Studio chrome (the hosted
+  web client and the desktop app's frames, where the chrome signs the frame in
+  again itself and a reload inside the frame would land on a sign-in page that
+  refuses to be framed), a pulled-out window's page, and any page on plain
+  http or a loopback host, which is the Imbue Studio app's local forward and
+  has no gateway session. Those pages keep retrying quietly, as before.
+
 ## The update notice
 
 The careful flow's apply (`update_self.py apply --keep-rollback-point`, see

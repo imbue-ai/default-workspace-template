@@ -20,11 +20,15 @@
  * no contract, and the shell writes one `window_input` per client, window and minute. The set is
  * cleared once a heartbeat is answered and kept across a failed send, so nothing is lost to an
  * outage; input outranks focus for a window reported with both.
+ *
+ * Each answer's status is told to the session watch (`sessionExpiry.ts`): the heartbeat is the request the page
+ * makes whatever the person is doing, so it is the one that finds the share gateway refusing them.
  */
 
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import type { PresentUser } from "./records";
+import { noteShellResponse } from "./sessionExpiry";
 
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 
@@ -154,6 +158,7 @@ async function sendHeartbeat(): Promise<void> {
     keepReports(reported);
     return;
   }
+  noteShellResponse(response.status);
   if (response.status === 204) {
     ownIdentity = null;
     return;

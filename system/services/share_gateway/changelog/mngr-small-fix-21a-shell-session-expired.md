@@ -1,0 +1,1 @@
+The README now says what a session that ends under an open page looks like from the page, and that `GET /_health` answering a bare 204 is how a page tells a session that is gone from a workspace it cannot reach. The workspace's own page now uses it to tell a visitor to sign in again. No behavior of the gateway changed.

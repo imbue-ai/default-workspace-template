@@ -12,6 +12,9 @@
  * who may be, ``clients_updated`` that a client left (its socket closed or its record was pruned), ``chats_activity``
  * what every chat is doing, and ``bubble`` what somebody just said (the multiplayer spec, sections 4.2, 6.4, 6.5,
  * and 8.3).
+ *
+ * Every attempt's end is told to the session watch (``model/sessionExpiry.ts``): the share gateway refusing the
+ * upgrade of a visitor whose session is gone reaches a page only as a socket that failed.
  */
 
 import { wsUrl } from "@imbue/workspace-ui/src/base-path";
@@ -40,6 +43,7 @@ import type {
   RosterParticipant,
   UpdateNoticeWire,
 } from "../model/records";
+import { noteShellSocketClosed, noteShellSocketOpened } from "../model/sessionExpiry";
 import { parseThemeCatalog, type ThemeCatalog } from "../model/themes";
 
 /** The ops that reach the browser as messages: the transient ones, and those that put a window on this client's
@@ -257,6 +261,7 @@ export class ShellSocket implements DesktopSocket {
     ws.onopen = () => {
       console.info("[si-ws] connected");
       this.reconnectBackoff.reset();
+      noteShellSocketOpened();
       this.handlers?.onConnected();
     };
     ws.onmessage = (event: MessageEvent) => {
@@ -274,6 +279,7 @@ export class ShellSocket implements DesktopSocket {
       );
       this.ws = null;
       this.endLivenessCheck();
+      noteShellSocketClosed();
       this.scheduleReconnect();
     };
     ws.onerror = () => {

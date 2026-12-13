@@ -23,6 +23,7 @@ import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
+import { noteShellResponse, resetSessionWatchForTesting, startSessionWatch } from "../model/sessionExpiry";
 import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
 import {
@@ -147,6 +148,7 @@ beforeEach(async () => {
 afterEach(() => {
   unmountViews();
   resetPresenceForTesting();
+  resetSessionWatchForTesting();
   gestureListener = null;
 });
 
@@ -1435,6 +1437,45 @@ describe("the desktop's wallpaper", () => {
     chooseWallpaper("harbour");
     expect(backdropAreaStyle()).toContain('url("/wallpapers/bundled/harbour")');
     expect(backdropAreaStyle()).toContain("var(--desk-default-wallpaper)");
+  });
+});
+
+describe("an expired session", () => {
+  /** Have the gateway say this page's session is gone, as it does after a refused request. */
+  async function expireSession(): Promise<void> {
+    startSessionWatch({ probe: async () => "signed-out", now: () => 0, onChange: () => m.redraw() });
+    noteShellResponse(401);
+    await settle();
+    m.redraw.sync();
+  }
+
+  function noticeText(): string | null {
+    return document.querySelector(".session-expired-notice .session-expired-notice-text")?.textContent ?? null;
+  }
+
+  it("is said first thing in the desktop layout, above the area the windows are in", async () => {
+    expect(noticeText()).toBeNull();
+    await expireSession();
+    expect(noticeText()).toBe("Your session expired. Sign in again to keep working.");
+    const layout = document.querySelector(".app-layout") as HTMLElement;
+    const region = layout.firstElementChild as HTMLElement;
+    expect(region.querySelector(".session-expired-notice")).not.toBeNull();
+    expect(document.querySelector("[data-backdrop-area] .session-expired-notice")).toBeNull();
+  });
+
+  it("is said first thing in the phone layout too, above the page it shows", async () => {
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    await expireSession();
+    const layout = document.querySelector("[data-phone-layout]") as HTMLElement;
+    expect(layout.firstElementChild?.querySelector(".session-expired-notice")).not.toBeNull();
+    expect(document.querySelector("[data-phone-page-host] .session-expired-notice")).toBeNull();
+  });
+
+  it("is never said in a pulled-out window, which only the Imbue Studio app shows", async () => {
+    unmountViews();
+    await mountApp({ isDetached: true, soloWindowId: "win-1" });
+    await expireSession();
+    expect(document.querySelector(".session-expired-region")).toBeNull();
   });
 });
 

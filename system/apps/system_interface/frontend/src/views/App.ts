@@ -102,6 +102,7 @@ import { LauncherMenu } from "./LauncherMenu";
 import { GRID_SHARE, gridFor, overviewPresentationOf } from "./Overview";
 import type { OverviewAttrs, OverviewGrid, OverviewTile } from "./Overview";
 import { ReplacedDesktopNotice } from "./ReplacedDesktopNotice";
+import { sessionExpiredNotice } from "./SessionExpiredNotice";
 import { applyDropStyle, applyLiftStyle } from "./ShortcutIcon";
 import { applyRectStyle } from "./pixelStyle";
 import { SNAP_PREVIEW_ATTRIBUTE, applySnapPreviewStyle } from "./SnapPreview";
@@ -1598,6 +1599,7 @@ export function App(): m.Component<AppAttrs> {
           "data-viewing": viewed === null ? undefined : viewed.id,
         },
         [
+          sessionExpiredNotice(),
           m(UpdateStalenessBanner),
           m(UpdateNoticeBanner, { store: current }),
           m(

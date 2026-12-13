@@ -1,0 +1,3 @@
+Someone who opened a share link directly in their browser is now told when their session ends while the page is open: a line at the top of the desktop and of the phone layout, "Your session expired. Sign in again to keep working.", whose "Sign in again" button reloads the page and brings them back to where they were. Before, the page froze with no message.
+
+The line shows only when the share gateway itself says the session is gone, never for a network that is down or a stopped workspace, and goes away if the session comes back. A workspace opened in the Imbue Studio app, or framed by Imbue Studio on the web, never shows it.
