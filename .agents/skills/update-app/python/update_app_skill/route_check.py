@@ -12,7 +12,8 @@ A call is a method, a path and, for a call that sends one, a JSON body:
 
 ``{2.id}`` stands for the ``id`` field of what the second call answered, and a longer
 path reaches further in (``{1.items.0.id}``), so a later call can act on what an earlier
-one made.
+one made. In a path the value is one percent-encoded segment; in a body a string is
+escaped to sit inside a JSON string, and any other value is written as JSON.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import json
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -67,7 +69,7 @@ def parse_call(text: str) -> RouteCall:
     return RouteCall(method=method, path=path, body=body)
 
 
-def _referenced(answers: Sequence[object], match: re.Match[str]) -> str:
+def _referenced(answers: Sequence[object], match: re.Match[str]) -> object:
     number = int(match.group(1))
     if not 1 <= number <= len(answers):
         raise PreviewError(
@@ -83,12 +85,25 @@ def _referenced(answers: Sequence[object], match: re.Match[str]) -> str:
             raise PreviewError(
                 f"{match.group(0)}: what call {number} answered has no {key!r} there"
             )
-    return value if isinstance(value, str) else json.dumps(value)
+    return value
 
 
-def fill_references(text: str, answers: Sequence[object]) -> str:
-    """``text`` with each ``{<call>.<field>}`` replaced by that field of what the call answered."""
-    return _REFERENCE.sub(lambda match: _referenced(answers, match), text)
+def path_segment(value: object) -> str:
+    """``value`` as one path segment: a string as itself, anything else as JSON, percent-encoded."""
+    text = value if isinstance(value, str) else json.dumps(value)
+    return urllib.parse.quote(text, safe="")
+
+
+def body_text(value: object) -> str:
+    """``value`` in a JSON body: a string escaped to sit inside a JSON string, anything else as JSON."""
+    return json.dumps(value)[1:-1] if isinstance(value, str) else json.dumps(value)
+
+
+def fill_references(
+    text: str, answers: Sequence[object], encode: Callable[[object], str]
+) -> str:
+    """``text`` with each ``{<call>.<field>}`` replaced by that field of what the call answered, as ``encode`` writes it."""
+    return _REFERENCE.sub(lambda match: encode(_referenced(answers, match)), text)
 
 
 def send(method: str, url: str, body: bytes | None) -> tuple[int, str]:
@@ -109,9 +124,11 @@ def run_calls(
     answers: list[object] = []
     for number, call in enumerate(calls, start=1):
         try:
-            path = fill_references(call.path, answers)
+            path = fill_references(call.path, answers, path_segment)
             body = (
-                fill_references(call.body, answers) if call.body is not None else None
+                fill_references(call.body, answers, body_text)
+                if call.body is not None
+                else None
             )
         except PreviewError as exc:
             out.write(f"{number}. {call.method} {call.path} -> not made: {exc}\n")

@@ -80,9 +80,27 @@ def test_a_later_call_acts_on_what_an_earlier_one_answered() -> None:
 def test_a_reference_to_a_value_that_is_not_text_is_filled_as_json() -> None:
     answers: list[object] = [{"count": 3, "tags": ["a"]}]
 
-    assert mod.fill_references('{"n": {1.count}, "t": {1.tags}}', answers) == (
-        '{"n": 3, "t": ["a"]}'
+    assert mod.fill_references(
+        '{"n": {1.count}, "t": {1.tags}}', answers, mod.body_text
+    ) == ('{"n": 3, "t": ["a"]}')
+
+
+def test_a_reference_is_filled_as_one_path_segment_and_as_valid_json_in_a_body() -> (
+    None
+):
+    app = _App()
+    app.items["a/b c"] = {"id": "a/b c", "title": 'say "hi"'}
+
+    code, _ = _run(
+        app,
+        "GET /api/items",
+        "DELETE /api/items/{1.items.0.id}",
+        'POST /api/items {"title": "copy of {1.items.0.title}"}',
     )
+
+    assert code == 0
+    assert app.requests[1][1] == "http://app/api/items/a%2Fb%20c"
+    assert json.loads(app.requests[2][2] or b"") == {"title": 'copy of say "hi"'}
 
 
 def test_a_call_naming_a_field_no_earlier_call_answered_ends_the_run_there() -> None:
