@@ -88,6 +88,16 @@ def test_the_up_status_is_restamped_once_a_minute_and_well_inside_the_desktops_s
 
 
 _WORKSPACE_DOMAIN = "abc.def.us1.example.com"
+# A stand-in for frpc, which runs until it is stopped.
+_FRPC_THAT_RUNS = "#!/bin/sh\nexec sleep 48213\n"
+
+
+def _write_fake_child(tmp_path: Path, name: str, script: str) -> None:
+    fake_bin_dir = tmp_path / "bin"
+    fake_bin_dir.mkdir(exist_ok=True)
+    fake_child = fake_bin_dir / name
+    fake_child.write_text(script)
+    fake_child.chmod(0o755)
 
 
 def _materials(connector_url: str, relay_token: str = "tok") -> ShareMaterials:
@@ -155,12 +165,8 @@ def test_a_relay_re_pinned_by_the_connector_is_verified_again_on_the_tick_that_a
 ) -> None:
     monkeypatch.chdir(tmp_path)
     # Stands in for frpc, which the adopted pin restarts.
-    fake_bin_dir = tmp_path / "bin"
-    fake_bin_dir.mkdir()
-    fake_frpc = fake_bin_dir / "frpc"
-    fake_frpc.write_text("#!/bin/sh\nexec sleep 60\n")
-    fake_frpc.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{fake_bin_dir}{os.pathsep}{os.environ['PATH']}")
+    _write_fake_child(tmp_path, "frpc", _FRPC_THAT_RUNS)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     STATE_DIR.mkdir(parents=True)
     stale_pin, _ = self_signed_ip_certificate("127.0.0.1")
     presented_cert, presented_key = self_signed_ip_certificate("127.0.0.1")
@@ -247,14 +253,6 @@ _NO_SPACE = "No space left on device"
 needs_dev_full = pytest.mark.skipif(not Path("/dev/full").exists(), reason="/dev/full is how the disk is filled")
 
 
-def _write_fake_child(tmp_path: Path, name: str, script: str) -> None:
-    fake_bin_dir = tmp_path / "bin"
-    fake_bin_dir.mkdir(exist_ok=True)
-    fake_child = fake_bin_dir / name
-    fake_child.write_text(script)
-    fake_child.chmod(0o755)
-
-
 def _make_shareable_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caddy_script: str) -> None:
     """A workspace directory a stack can be brought up in: the share's certificate on disk, and stand-ins for
     caddy and frpc on PATH."""
@@ -263,7 +261,7 @@ def _make_shareable_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     monkeypatch.delenv("MNGR_AGENT_STATE_DIR", raising=False)
     monkeypatch.delenv("MNGR_HOST_DIR", raising=False)
     _write_fake_child(tmp_path, "caddy", caddy_script)
-    _write_fake_child(tmp_path, "frpc", "#!/bin/sh\nexec sleep 48213\n")
+    _write_fake_child(tmp_path, "frpc", _FRPC_THAT_RUNS)
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     TLS_CERT_FILE.parent.mkdir(parents=True)
     TLS_CERT_FILE.write_text(self_signed_dns_certificate([_WORKSPACE_DOMAIN, f"*.{_WORKSPACE_DOMAIN}"], days_valid=60))
