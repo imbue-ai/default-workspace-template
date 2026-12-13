@@ -157,6 +157,12 @@ manually install the app afterwards: https://github.com/apps/imbue-studio.
 - The user can also connect GitHub with an arbitrary manually obtained token instead: in the
 Permissions tab's "Add connection", the small arrow beside GitHub's Connect or Add account button opens the "Advanced:" section.
 
+If you don't see the expected data, check the credentials and
+tell the user to install and configure the GitHub App if
+necessary. You can invoke `latchkey services info github --offline`
+to verify the credential type; a GitHub App would be shown as
+type "oauth".
+
 ### Using multiple accounts
 
 Credentials can be associated with a specific account, and a service can hold
