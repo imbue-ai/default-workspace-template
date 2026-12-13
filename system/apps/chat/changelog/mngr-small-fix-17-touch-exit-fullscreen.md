@@ -1,0 +1,1 @@
+The onboarding tour's browser tests press a card's Next once the card stands at the control it is about. A card about a control of the chat's slides to it when the chat's page says where it is, and a press sent as the card left landed in the page under it, so the tour stayed on that card and the test failed now and then.
