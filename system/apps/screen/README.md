@@ -561,8 +561,8 @@ has taken longer than two seconds), and answers the union:
   shared: the box's own published endpoints and one tcp candidate per relay at the share's
   media port. Its relay credential is asked for as `GET .../connect-info?relay=1`, and only
   with `?relay=1` here: the gateway mints the credential for such a request when it holds
-  none, so the candidates request never costs a mint, and a mint (seven seconds at most) ends
-  inside the eight this service waits.
+  none, so the candidates request never costs a mint, and a mint (two seconds to connect,
+  five for the connector's answer) fits inside the eight this service waits.
 - When `SCREEN_CONNECT_INFO_PATH` names a file (an auth sandbox's
   `/run/auth-sandbox-connect-info.json`, which the connector writes with the sandbox's raw TCP
   tunnel to port 59000), that file, read on every request: a connect-info document

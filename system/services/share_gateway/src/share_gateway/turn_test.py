@@ -103,6 +103,23 @@ def test_a_refusal_leaves_an_empty_list_and_is_not_asked_about_again_until_the_w
         assert len(connector.requests) == 2
 
 
+def test_a_credential_that_arrives_already_expired_is_waited_out_like_a_refusal() -> None:
+    connector = FakeConnector({TURN_MINT_PATH: [turn_minted_answer(_SERVERS, "2026-10-17T13:00:00Z")]})
+    # A workspace whose clock runs two hours ahead of the connector's.
+    clock = _Clock(_T0 + timedelta(hours=2))
+    with serve_connector(connector) as url:
+        cache = TurnCredentialCache(url, "tok", now=clock)
+        assert cache.ice_servers_for_relay() == []
+        assert cache.credential is None
+        clock.now += REFUSAL_RETRY_INTERVAL - timedelta(seconds=1)
+        assert cache.ice_servers_for_relay() == []
+        assert len(connector.requests) == 1
+
+        clock.now += timedelta(seconds=1)
+        assert cache.ice_servers_for_relay() == []
+        assert len(connector.requests) == 2
+
+
 def test_a_refused_mint_keeps_the_held_credential_until_it_expires() -> None:
     connector = FakeConnector({TURN_MINT_PATH: [turn_minted_answer(_SERVERS, "2026-10-17T13:00:00Z"), _UNAVAILABLE]})
     clock = _Clock(_T0)

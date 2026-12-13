@@ -115,10 +115,14 @@ While the stack is up the gateway also brokers the Screen's stream for visitors
   token before it answers, and keeps the answer in memory only for the relay requests that
   follow. Nothing is minted when the stack starts or on a timer, so a share nobody views
   through a relay never asks the connector for a credential. Relay requests that arrive
-  while a mint is in flight wait for it and share its one answer. A mint is bounded at
-  seven seconds (two to connect, five for the answer; the connector usually takes about
-  one), inside the eight the Screen service waits for the gateway.
-- A refusal (plan, quota, rate limit) or an unreachable connector leaves an empty list and
+  while a mint is in flight wait for it and share its one answer. A mint gives the
+  connector two seconds to connect and five to answer (it usually takes about one), which
+  together stay inside the eight the Screen service waits for the gateway. Those are limits
+  on each phase, not one deadline: a connector slow in every phase can outlast the Screen
+  service, which then answers that viewer without relay servers, and the credential, once
+  it arrives, serves the next request.
+- A refusal (plan, quota, rate limit), an unreachable connector or a credential that
+  arrives already expired (the workspace's clock is far ahead) leaves an empty list and
   the next attempt five minutes away, however many viewers ask meanwhile; a credential
   already held keeps being served until it expires. The share never fails over it. The
   credential and that wait belong to the share, not to its stack: a stack that is rebuilt

@@ -41,8 +41,8 @@ SHARE_GATEWAY_RELAY_QUERY: Final[str] = "relay=1"
 ENV_CONNECT_INFO_PATH: Final[str] = "SCREEN_CONNECT_INFO_PATH"
 
 # A request is bounded as the aggregator bounds the answer: two seconds for candidates, longer for relay servers,
-# whose answer may wait on a mint. The share gateway bounds its own mint at seven seconds (``MINT_TIMEOUT_SECONDS``
-# in its ``turn.py``), inside this.
+# whose answer may wait on a mint. The share gateway gives its own mint two seconds to connect and five for the
+# answer (``MINT_TIMEOUT_SECONDS`` in its ``turn.py``), inside this.
 BROKER_TIMEOUT_SECONDS: Final[float] = 2.0
 ICE_SERVERS_TIMEOUT_SECONDS: Final[float] = 8.0
 

@@ -8,10 +8,10 @@ until half its life has passed. A viewer reads ICE servers only when it builds a
 ICE, and asks for them again each time, so a credential that is replaced while a stream runs would
 reach nobody: there is no background refresh.
 
-A refusal (plan, quota, rate limit) or an unreachable connector leaves the share up: relay is an
-enhancement of the stream, never a precondition of sharing. After one, the connector is not asked
-again for five minutes however many viewers ask; a credential already held keeps being served until
-it expires.
+A refusal (plan, quota, rate limit), an unreachable connector or a credential that arrives already
+expired leaves the share up: relay is an enhancement of the stream, never a precondition of sharing.
+After one, the connector is not asked again for five minutes however many viewers ask; a credential
+already held keeps being served until it expires.
 """
 
 import threading
@@ -27,7 +27,10 @@ from share_gateway.log import log as _log
 
 # One mint is one round trip to the connector, which asks Cloudflare: about a second, 1.4 at the 95th percentile.
 # A relay request waits for the mint, and the Screen service waits eight seconds for the gateway's answer to one
-# (``ICE_SERVERS_TIMEOUT_SECONDS`` in its ``brokers.py``), so the two bounds together stay under that.
+# (``ICE_SERVERS_TIMEOUT_SECONDS`` in its ``brokers.py``), so the two waits together stay under that. They are
+# httpx's limits on connecting and on each wait for the answer, not a deadline on the whole mint: a connector slow
+# in every phase can outlast the Screen service, which then answers that viewer without relay servers while the
+# mint ends on its own and serves the next request.
 MINT_CONNECT_TIMEOUT_SECONDS = 2.0
 MINT_ANSWER_TIMEOUT_SECONDS = 5.0
 MINT_TIMEOUT_SECONDS = MINT_CONNECT_TIMEOUT_SECONDS + MINT_ANSWER_TIMEOUT_SECONDS
@@ -154,6 +157,11 @@ class TurnCredentialCache:
 
     def _mint(self, now: datetime) -> None:
         fetched = self._fetch(self._connector_url, self._relay_token, now)
+        if fetched is not None and now >= fetched.expires_at:
+            # This workspace's clock is ahead of the connector's by the credential's whole life: it could be
+            # handed to no viewer, and another mint would arrive just as expired.
+            _log(f"TURN credential arrived already expired (at {fetched.expires_at.isoformat()}); not using it")
+            fetched = None
         if fetched is not None:
             self.credential = fetched
             self.next_attempt_at = None
