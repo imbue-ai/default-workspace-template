@@ -223,7 +223,7 @@ describe("Window", () => {
     expect(onControl).toHaveBeenCalledWith("fullscreen", expect.anything());
   });
 
-  it("keeps that button from a client that can hover, a viewed desktop, and every window that is not fullscreen", () => {
+  it("keeps the touch client's Exit fullscreen button from a client that can hover, a viewed desktop, and every window that is not fullscreen", () => {
     const hovering = render({ state: "FULLSCREEN", isTouch: false });
     const exit = hovering.querySelector("[data-fullscreen-touch-exit]") as HTMLElement;
     // Not displayed, but for a device that is not a touch client and still cannot hover.
