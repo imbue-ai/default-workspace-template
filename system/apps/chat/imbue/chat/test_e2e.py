@@ -5456,6 +5456,20 @@ def _start_the_tour(page: Page) -> Locator:
     return card
 
 
+# For each tour card about a control of the chat's, the control it points at.
+_TOUR_CARD_CHAT_CONTROLS = {"providers": "model-picker", "connect": "composer-plus"}
+
+
+def _wait_for_the_tour_card_at_what_it_is_about(page: Page, card_id: str) -> None:
+    """A card about a control of the chat's stands by the chat's window until the chat's page says where the control
+    is, and slides to it then. Its Next is pressed once it is there, as a person would: a press sent as the card
+    leaves lands in the page that was under it, and no card follows."""
+    control = _TOUR_CARD_CHAT_CONTROLS.get(card_id)
+    if control is not None:
+        expect(page.locator(f'[data-tour-ring="{control}"]')).to_be_visible(timeout=10000)
+    _wait_for_the_tour_box_in_place(page)
+
+
 def _press_next_through_the_tour(page: Page, card: Locator, until_card_id: str) -> None:
     """Press Next on each card in turn, from the one shown, until the card with ``until_card_id`` is the one shown."""
     card_ids = [*_TOUR_CARD_IDS_BEFORE_THE_LAST, "done"]
@@ -5465,6 +5479,7 @@ def _press_next_through_the_tour(page: Page, card: Locator, until_card_id: str) 
         expect(card).to_have_attribute("data-tour-card", card_id)
         if card_id == until_card_id:
             return
+        _wait_for_the_tour_card_at_what_it_is_about(page, card_id)
         card.locator("[data-tour-next]").click()
     raise AssertionError(f"the tour has no card {until_card_id}")
 

@@ -231,6 +231,7 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           isFocused: window.id === focusedWindowId,
                           isMoving: window.id === movingWindowId,
                           isTouch: state.modes.isTouch,
+                          isOnViewedDesktop: isViewing,
                           isMenuOpen: attrs.openMenuWindowId === window.id,
                           hasAppChat: isAppChatOffered && app !== undefined && !app.internal,
                           hasShare: attrs.isAppShareOffered && isAppSharedFromTitleBar(app),

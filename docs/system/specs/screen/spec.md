@@ -109,6 +109,7 @@ The desktop shows no icons (`xfdesktop`'s icon style is set to none before each 
 ### 4.4 Window states
 
 Besides the four placement states, the window menu and the title bar offer "Fullscreen", which fills the shell's viewport, hides the taskbar and the title bar, and shows a strip on hover at the top edge with "Exit fullscreen" and "Immersive".
+A client that cannot hover (a touch client, or a device that reports no hover) cannot bring the strip up, so there the window also shows the words "Exit fullscreen" at its top right the whole time, as a small control.
 "Immersive" (also in the window menu) asks the Studio chrome to take the whole app window with the keyboard locked (section 12); it is hidden when the chrome cannot do it.
 
 ### 4.5 Mobile
@@ -372,7 +373,7 @@ The video decodes natively over WebRTC, so the viewer needs no WebCodecs and not
 | Layer | What it is | Enter | Leave |
 |---|---|---|---|
 | L1, immersive | the Studio window or browser tab in Fullscreen-API fullscreen with Keyboard Lock (the integration spec, section 5) | "Immersive" in the hover strip or the window menu (a user gesture) | hold Escape (Chrome's exit), or the strip's control |
-| L2, `FULLSCREEN` | a placement state: the window fills the shell viewport over the taskbar, no title bar, hover strip at the top edge | title-bar control, window menu, `workspace-layout place --state FULLSCREEN` | the strip's "Exit fullscreen", the window menu, a layout op |
+| L2, `FULLSCREEN` | a placement state: the window fills the shell viewport over the taskbar, no title bar, hover strip at the top edge | title-bar control, window menu, `workspace-layout place --state FULLSCREEN` | the strip's "Exit fullscreen", the words "Exit fullscreen" at the window's top right on a client that cannot hover, the window menu, a layout op |
 | L3 | fullscreen inside the X session (an app's F11, xfwm4's own key) | the app or the window manager | the app or the window manager |
 
 They are orthogonal (D13): each enter and leave changes only its own layer.
@@ -383,7 +384,7 @@ Without L1 the browser's and Electron's reserved chords never reach the page, wh
 The viewer forwards every key it receives to the remote while the human holds control, Ctrl+W included.
 On macOS the remote window manager's Alt+Tab works without L1 (Option+Tab is not reserved); on Windows it needs L1; on a Linux host the host's window manager keeps Alt+Tab, and the Screen's windows are switched with the mouse or its taskbar.
 
-Shell changes for L2: `WindowState.FULLSCREEN` in `workspace_layout.primitives` and `records.ts`; `PLACEABLE_STATES` and the `place` verb's `--state fullscreen`; `frame_for_state` and `frameForState` answer the backdrop plus the taskbar's band (`{0, 0, 1, 1}` over a backdrop that excludes the taskbar is not enough, so the fullscreen frame is expressed as "the viewport" in both editors and the geometry vectors gain the case); the title bar's state control cycles to it from `MAXIMIZED`'s "restore"; `WindowMenu` gains the row; `Window.ts` draws no title bar and the hover strip in this state; `toggleMaximized` is unchanged; un-snap by drag does not apply (there is no title bar to drag); the window keeps its frame for restore like every state.
+Shell changes for L2: `WindowState.FULLSCREEN` in `workspace_layout.primitives` and `records.ts`; `PLACEABLE_STATES` and the `place` verb's `--state fullscreen`; `frame_for_state` and `frameForState` answer the backdrop plus the taskbar's band (`{0, 0, 1, 1}` over a backdrop that excludes the taskbar is not enough, so the fullscreen frame is expressed as "the viewport" in both editors and the geometry vectors gain the case); the title bar's state control cycles to it from `MAXIMIZED`'s "restore"; `WindowMenu` gains the row; `Window.ts` draws no title bar and the hover strip in this state, with an always-shown Exit fullscreen control, its words on a small chip, for a client that cannot hover; `toggleMaximized` is unchanged; un-snap by drag does not apply (there is no title bar to drag); the window keeps its frame for restore like every state.
 `livePages.ts` adds `fullscreen` to the iframes' `allow` list and `allow-pointer-lock` to their sandbox list.
 
 The pointer: no cursor is in the video (`show_pointer` is off, section 8.1).
@@ -510,7 +511,7 @@ path = "/api/open-url"
 - `screen` package: the lease state machine (ported browser tests plus the human-takes-from-human and nobody-to-implicit-host cases), connect-info aggregation over fake brokers (both, one, none, slow), size quantization and the mode name, profile choice from aggregate state, the xorg.conf and neko.yaml renderers, the identity-to-session mapping, the CDP proxy (ported), the fleet routes (ported), the window-title poller over fake `wmctrl` output.
 - Integration, inside the workspace image: the group starts on first demand, neko answers health, a session token is minted, a screenshot is taken, `screen run xeyes` appears in `windows`, a member's death stops the group and records the event, Quit stops everything, a second open restarts it.
   These need Xorg dummy and neko in the image, which the env.d unit installs; the CI snapshot producer runs it.
-- Shell: the `FULLSCREEN` state in `desktop_document_test.py` and the frontend geometry tests through the shared vectors, the placement round trip, the title-bar and window-menu rows, the hover strip (`Window.test.ts`), the iframe attributes (`livePages.test.ts`), `workspace-layout place --state fullscreen` (`cli_test.py`).
+- Shell: the `FULLSCREEN` state in `desktop_document_test.py` and the frontend geometry tests through the shared vectors, the placement round trip, the title-bar and window-menu rows, the hover strip and the touch client's Exit fullscreen control (`Window.test.ts`), the iframe attributes (`livePages.test.ts`), `workspace-layout place --state fullscreen` (`cli_test.py`).
 - Share gateway: the rendered `tcp` proxy, the loopback `connect-info` route, the credential fetch and refresh over a fake connector.
 - Manifests: `system/test_app_manifests.py` for the table and the band.
 - Acceptance, through the real desktop on local Docker (Playwright with the Chrome channel): open the Screen, see a frame, take control, type into a terminal on the Screen and see the text, open the browser launch path with a URL and see the tab, close the window and see the stack still running, quit and see it gone.
