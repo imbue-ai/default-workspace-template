@@ -33,6 +33,7 @@ import type { AppRecord, Desktop, Layout, WindowRecord } from "../model/records"
 import type { OverviewPresentation } from "../pages/livePages";
 import type { ThemeMetrics } from "../theme/metrics";
 import { windowGlyph } from "./glyphs";
+import { windowName } from "./windowName";
 
 /** The fraction of the overview's height the window grid gets; the desktops row takes the rest. */
 export const GRID_SHARE = 0.68;
@@ -246,7 +247,7 @@ export function Overview(): m.Component<OverviewAttrs> {
                   { class: "flex shrink-0 items-center [&>svg]:size-5" },
                   m.trust(windowGlyph(tile.app, TILE_GLYPH_SIZE)),
                 ),
-                m("span", { class: "truncate" }, tile.title),
+                m("span", { class: "truncate" }, windowName(tile.app, tile.title)),
               ],
             ),
             m("div", { "data-window-content": "", class: "relative", style: { height: `${height}px` } }),
@@ -264,7 +265,7 @@ export function Overview(): m.Component<OverviewAttrs> {
               { class: "flex shrink-0 items-center [&>svg]:size-3.5" },
               m.trust(windowGlyph(tile.app, CAPTION_GLYPH_SIZE)),
             ),
-            m("span", { class: "truncate" }, tile.title),
+            m("span", { class: "truncate" }, windowName(tile.app, tile.title)),
             tile.isMinimized ? m("span", { class: "text-content-inverse-subtle" }, "· minimized") : null,
           ],
         ),

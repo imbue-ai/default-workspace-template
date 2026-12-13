@@ -674,7 +674,10 @@ opens for a client that has not placed it (`open_frame` in
 A preview frame's registration gives its row `title_bar = "preview"`: the
 standard bar in the frame's pale warning colour with no rule under it, and a
 dashed outline the size of an app tile where the icon would be, in the bar
-("Sketch: [outline] Book Tracker") and on the window's taskbar entry.
+("Sketch: [outline] Book Tracker") and wherever else the window is drawn by its
+icon. Beside the outline everywhere but the bar the title's kind is left out
+("[outline] Book Tracker"), since the outline says it; a screen reader still
+reads it (`views/windowName.ts`).
 The taskbar shows the launcher field, the overview button, one entry per window
 of the active desktop, and the tray. A pinned window's entry is a plain entry
 like any other window's, except that its Close closes the window for this client

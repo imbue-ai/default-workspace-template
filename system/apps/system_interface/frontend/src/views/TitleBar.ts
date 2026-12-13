@@ -40,6 +40,7 @@ import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { AppRecord, WindowState } from "../model/records";
 import type { ChromeSlot, ThemeChrome } from "../model/themes";
 import { glyph, windowGlyph } from "./glyphs";
+import { previewTitleParts } from "./windowName";
 
 const CONTROL_GLYPH_SIZE = 16;
 /** The bar's own actions (the window menu, Refresh, the balloon, Share): the window controls' glyph size, in a box
@@ -110,13 +111,6 @@ export function shareLookOf(fitting: ShareFitting): ShareLook {
   const runs = fitting.isTouch ? SHARE_TOUCH_RUN_WIDTHS : SHARE_RUN_WIDTHS;
   if (room >= runs.labelled) return "labelled";
   return room >= runs.glyph ? "glyph" : "hidden";
-}
-
-/** A preview frame's title as its bar draws it: "Sketch: Book Tracker" is the kind ("Sketch:"), which stands before
- *  the outline, and the name after it; a title without the kind is all name. */
-export function previewTitleParts(title: string): { readonly kind: string | null; readonly name: string } {
-  const at = title.indexOf(": ");
-  return at < 0 ? { kind: null, name: title } : { kind: title.slice(0, at + 1), name: title.slice(at + 2) };
 }
 
 export interface TitleBarAttrs {

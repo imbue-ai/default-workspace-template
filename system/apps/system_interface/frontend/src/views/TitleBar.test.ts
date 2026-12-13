@@ -5,7 +5,7 @@ import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { appRecord } from "../testing/records";
-import { previewTitleParts, shareLookOf, TitleBar, type ShareFitting, type TitleBarAttrs } from "./TitleBar";
+import { shareLookOf, TitleBar, type ShareFitting, type TitleBarAttrs } from "./TitleBar";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 
 afterEach(unmountViews);
@@ -471,13 +471,6 @@ describe("TitleBar for an app that cannot maximize", () => {
       render({ app, onDoubleClick }).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       expect(onDoubleClick, app.window.title_bar).toHaveBeenCalledTimes(calls);
     }
-  });
-});
-
-describe("previewTitleParts", () => {
-  it("splits the kind from the name at the first colon, and reads a title without one as all name", () => {
-    expect(previewTitleParts("Preview: Notes: draft")).toEqual({ kind: "Preview:", name: "Notes: draft" });
-    expect(previewTitleParts("Book Tracker")).toEqual({ kind: null, name: "Book Tracker" });
   });
 });
 

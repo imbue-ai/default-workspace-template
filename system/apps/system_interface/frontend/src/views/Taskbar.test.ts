@@ -15,6 +15,7 @@ import {
 import type { SystemTrayAttrs } from "./SystemTray";
 import { Taskbar } from "./Taskbar";
 import type { TaskbarAttrs } from "./Taskbar";
+import { shownText } from "../testing/shownText";
 
 afterEach(() => {
   unmountViews();
@@ -196,6 +197,10 @@ describe("Taskbar", () => {
     });
     const entries = [...taskbar.querySelectorAll("[data-taskbar-entry]")];
     expect(entries.map((entry) => entry.querySelector("[data-preview-outline]") !== null)).toEqual([true, false]);
+    // Beside the outline the entry shows the name alone; the whole title is read out and fills the bubble.
+    expect(shownText(entries[0].querySelector(".taskbar-entry-title"))).toBe("Inbox");
+    expect(entries[0].getAttribute("aria-label")).toBe("Sketch: Inbox");
+    expect(entries[0].getAttribute("data-hover-tooltip")).toBe("Sketch: Inbox");
   });
 
   it("writes each window's title on its entry, with the whole of it in a bubble above", () => {

@@ -9,6 +9,7 @@ import { STANDARD_WINDOW_SETTINGS } from "../../model/records";
 import { appRecord, clientRecord, desktopRecord, rosterParticipantRecord, windowRecord } from "../../testing/records";
 import { desktopOfPerson, lookingAtOf, personCardRows } from "./PersonCard";
 import type { PersonCardAttrs } from "./PersonCard";
+import { shownText } from "../../testing/shownText";
 
 const NOW = new Date("2026-10-25T12:00:00Z");
 const bob = rosterParticipantRecord("user:user-bob-4471", {
@@ -128,8 +129,16 @@ describe("personCardRows", () => {
   it("draws a preview frame's outline for the window they are looking at when it is one", () => {
     const sketch = appRecord("files", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "preview" } });
     expect(render().querySelector("[data-tray-card-looking='win-1'] [data-preview-outline]")).toBeNull();
-    const root = render({ apps: [sketch] });
-    expect(root.querySelector("[data-tray-card-looking='win-1'] [data-preview-outline]")).not.toBeNull();
+    const work = desktopRecord("work", {
+      name: "Work",
+      windows: [windowRecord("win-1", "files", "/reports", { title: "Sketch: Reports" })],
+    });
+    const root = render({ apps: [sketch], desktops: [home, work] });
+    const looking = root.querySelector("[data-tray-card-looking='win-1']");
+    expect(looking?.querySelector("[data-preview-outline]")).not.toBeNull();
+    // Beside the outline the line shows the name alone; the kind is still read out.
+    expect(shownText(looking)).toBe("Looking atReports");
+    expect(looking?.textContent).toContain("Sketch: Reports");
   });
 
   it("says a person a domain grant admitted is here through their domain", () => {

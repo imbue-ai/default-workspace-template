@@ -17,6 +17,7 @@ import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverToolt
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { TaskbarEntry as TaskbarEntryRecord } from "../reducers/desktopState";
 import { windowGlyph } from "./glyphs";
+import { windowName } from "./windowName";
 
 /** The intrinsic size the glyph markup carries; the drawing fills the tile (``[&>svg]:size-full``). */
 const ENTRY_GLYPH_MARKUP_SIZE = 48;
@@ -96,7 +97,7 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
           },
           m.trust(windowGlyph(entry.app, ENTRY_GLYPH_MARKUP_SIZE)),
         ),
-        m("span", { class: "taskbar-entry-title min-w-0 truncate" }, entry.title),
+        m("span", { class: "taskbar-entry-title min-w-0 truncate" }, windowName(entry.app, entry.title)),
         // The mark of a window shown in its own desktop window, so the dimmed entry is not read as
         // minimized.
         entry.isDetached
