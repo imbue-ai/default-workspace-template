@@ -218,10 +218,12 @@ requests:
   the runner writes a probe file beside where it will be stored, and asks only
   if that worked.
 
-While a stack runs, a step its disk refuses (a config to re-render, the
-assignment cache, the status stamp, a renewed certificate, one relay's frpc
-files) is logged and tried again on a later tick: a full disk never takes a
-serving stack down.
+While a stack runs, a step its disk refuses (a relay's frpc config to
+re-render, the assignment cache, the status stamp, a renewed certificate, one
+relay's frpc files) is logged and tried again on a later tick: a full disk
+never takes a serving stack down. A Caddyfile the disk refuses is logged, and
+caddy takes the new routes over its admin API all the same: the file is only
+what caddy starts from, and every stack start writes it.
 
 Each outcome is written to `data/.state/share_gateway/status.json`:
 
