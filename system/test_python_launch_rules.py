@@ -1742,25 +1742,81 @@ def _names_own_program(
         or (isinstance(element, ast.Name) and element.id in callables)
         for element in node.elts
     ):
-        words: list[object] = [
-            element.value if isinstance(element, ast.Constant) else None
-            for element in node.elts
-        ]
+        words = _words(node)
         # Behind a word that is not a literal (``[*LAUNCHER, "tool-cmd"]``,
         # ``[UV, "run", "tool-cmd"]``, ``["uv", "run", *FLAGS, "tool-cmd"]``) the program the
         # argv runs cannot be read, so any console-script name in it may be that program.
         command = _command_word(words)
         return (
-            any(
-                word == "-m"
-                and isinstance(after, str)
-                and after.split(".")[0] in programs.packages
-                for word, after in zip(words, words[1:])
-            )
+            _runs_own_module(words, programs)
             or command in programs.commands
             or (command is None and any(word in programs.commands for word in words))
         )
     return False
+
+
+def _words(node: ast.List | ast.Tuple) -> list[object]:
+    """The literal words of a list or tuple, with None where an element is not a literal."""
+    return [
+        element.value if isinstance(element, ast.Constant) else None
+        for element in node.elts
+    ]
+
+
+def _runs_own_module(words: list[object], programs: _OwnPrograms) -> bool:
+    return any(
+        word == "-m"
+        and isinstance(after, str)
+        and after.split(".")[0] in programs.packages
+        for word, after in zip(words, words[1:])
+    )
+
+
+def _is_written_as_a_launch(words: list[object], programs: _OwnPrograms) -> bool:
+    """Whether a command line's own words say it runs something: ``-m`` and one of the
+    workspace's packages, or a program ahead of the command (``uv run``, ``timeout``).
+
+    Without either, a command's name is all that marks it, and a sequence of values holds
+    one as easily: an app's ``("browser", "standalone")`` display modes, a CLI's choices.
+    """
+    return _runs_own_module(words, programs) or (
+        isinstance(words[0], str) and words[0] not in programs.commands
+    )
+
+
+# What a module names when it starts a process: the standard library's ways to, and the
+# imbue packages' wrappers of them (``subprocess_utils``, ``ConcurrencyGroup``).
+_STARTS_PROCESSES_RE = re.compile(
+    r"subprocess|\bos\.(?:system|popen)\b|\b(?:exec|spawn)[lv]p?e?\b|\bposix_spawnp?\b"
+    r"|\bPopen\b|\bpty\.spawn\b|\bConcurrencyGroup\b"
+)
+
+
+def _names_where_processes_start(repo_root: Path) -> Callable[[str], bool]:
+    """A function saying whether a module that starts processes spells a name.
+
+    The name is matched as a word of the module's text, so an import that renames it
+    counts. The tree is read at the first name asked about.
+    """
+    sources: list[str] = []
+    answers: dict[str, bool] = {}
+
+    def is_named_where_processes_start(name: str) -> bool:
+        if name not in answers:
+            if not sources:
+                sources.extend(
+                    source
+                    for relative in _tracked_python_files(repo_root)
+                    if not _is_test_support(relative)
+                    and _STARTS_PROCESSES_RE.search(
+                        source := (repo_root / relative).read_text()
+                    )
+                )
+            spelled = re.compile(rf"\b{re.escape(name)}\b")
+            answers[name] = any(spelled.search(source) for source in sources)
+        return answers[name]
+
+    return is_named_where_processes_start
 
 
 # Methods that only write, read or check a file: a path they are called on names that
@@ -1780,7 +1836,42 @@ _FILE_ONLY_METHODS = frozenset(
 )
 
 
-def _program_launch_lines(tree: ast.AST, programs: _OwnPrograms) -> list[int]:
+def _bound_name(tree: ast.AST, node: ast.expr) -> str | None:
+    """The one plain name ``node`` is assigned to, if it is assigned to one."""
+    for statement in ast.walk(tree):
+        if (
+            isinstance(statement, (ast.Assign, ast.AnnAssign))
+            and statement.value is node
+        ):
+            targets = (
+                statement.targets
+                if isinstance(statement, ast.Assign)
+                else [statement.target]
+            )
+            if len(targets) == 1 and isinstance(targets[0], ast.Name):
+                return targets[0].id
+    return None
+
+
+def _program_launch_lines(
+    tree: ast.AST,
+    programs: _OwnPrograms,
+    starts_processes: bool,
+    is_named_where_processes_start: Callable[[str], bool],
+) -> list[int]:
+    def can_be_run(node: ast.expr) -> bool:
+        """Whether a module that starts processes can reach ``node``: this one, or one that
+        spells the name it is bound to. A list or tuple that none reaches and that is not
+        written as a launch holds values, not a command line."""
+        if (
+            starts_processes
+            or not isinstance(node, (ast.List, ast.Tuple))
+            or _is_written_as_a_launch(_words(node), programs)
+        ):
+            return True
+        name = _bound_name(tree, node)
+        return name is not None and is_named_where_processes_start(name)
+
     callables = frozenset(
         node.name
         for node in ast.walk(tree)
@@ -1801,6 +1892,7 @@ def _program_launch_lines(tree: ast.AST, programs: _OwnPrograms) -> list[int]:
             if isinstance(node, ast.expr)
             and id(node) not in file_only
             and _names_own_program(node, programs, callables)
+            and can_be_run(node)
         }
     )
 
@@ -1812,7 +1904,10 @@ def _is_test_support(relative: str) -> bool:
 
 
 def _launch_sites_in(
-    repo_root: Path, relative: str, programs: _OwnPrograms
+    repo_root: Path,
+    relative: str,
+    programs: _OwnPrograms,
+    is_named_where_processes_start: Callable[[str], bool],
 ) -> list[_Site]:
     """The launch sites in ``relative``, marked or not. The file's own path is not one of the
     scripts matched: a file naming itself (a usage hint it prints) is not calling other
@@ -1822,7 +1917,12 @@ def _launch_sites_in(
         return []
     tree = ast.parse(source)
     others = programs._replace(scripts=programs.scripts - {relative})
-    flagged = _program_launch_lines(tree, others)
+    flagged = _program_launch_lines(
+        tree,
+        others,
+        _STARTS_PROCESSES_RE.search(source) is not None,
+        is_named_where_processes_start,
+    )
     return _sites(
         relative,
         source.splitlines(),
@@ -1834,11 +1934,14 @@ def _launch_sites_in(
 
 def _launch_sites(repo_root: Path) -> list[_Site]:
     programs = _own_programs(repo_root)
+    is_named_where_processes_start = _names_where_processes_start(repo_root)
     return [
         site
         for relative in _tracked_python_files(repo_root)
         if not _is_test_support(relative)
-        for site in _launch_sites_in(repo_root, relative, programs)
+        for site in _launch_sites_in(
+            repo_root, relative, programs, is_named_where_processes_start
+        )
     ]
 
 
@@ -1878,6 +1981,7 @@ def _marker_problems(repo_root: Path) -> list[str]:
     Only a file holding a marker has its sites read, so a tree with few markers costs a text scan.
     """
     programs: _OwnPrograms | None = None
+    is_named_where_processes_start = _names_where_processes_start(repo_root)
     problems: list[str] = []
     for relative in _import_path_files(repo_root):
         markers = _markers(
@@ -1889,7 +1993,9 @@ def _marker_problems(repo_root: Path) -> list[str]:
         if relative.endswith(".py") and not _is_test_support(relative):
             if programs is None:
                 programs = _own_programs(repo_root)
-            sites += _launch_sites_in(repo_root, relative, programs)
+            sites += _launch_sites_in(
+                repo_root, relative, programs, is_named_where_processes_start
+            )
         attached = {marker.line for site in sites for marker in site.markers}
         for marker in markers:
             where = f"{relative}:{marker.line}: {marker.kind}"
@@ -2005,6 +2111,55 @@ def _git_tree(root: Path, files: dict[str, str]) -> None:
         (root / relative).write_text(text)
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+
+
+def test_a_command_name_among_values_counts_only_where_processes_start(
+    tmp_path: Path,
+) -> None:
+    _git_tree(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "tool"\n\n[project.scripts]\ntool-cmd = "pkg.tool:main"\n',
+            "pkg/__init__.py": "",
+            "pkg/tool.py": 'if __name__ == "__main__":\n    pass\n',
+            "pkg/modes.py": "\n".join(
+                [
+                    "import sys",
+                    "from typing import Final",
+                    'MODES: Final[tuple[str, ...]] = ("tool-cmd", "standalone")',
+                    'RUN = ("tool-cmd", "--today")',
+                    'UNDER_UV = ("uv", "run", "--no-sync", "tool-cmd")',
+                    'AS_A_MODULE = (sys.executable, "-m", "pkg.tool")',
+                    'BEHIND_A_PREFIX = (*PREFIX, "tool-cmd")',
+                ]
+            ),
+            "pkg/views.py": "\n".join(
+                [
+                    "from pkg.modes import MODES",
+                    "def render(mode, parser):",
+                    '    parser.add_argument("--mode", choices=["tool-cmd", "standalone"])',
+                    "    if mode not in MODES:",
+                    '        raise ValueError(", ".join(MODES))',
+                    "    return [one for one in MODES]",
+                ]
+            ),
+            "pkg/runner.py": "\n".join(
+                [
+                    "import subprocess",
+                    "from pkg.modes import RUN as COMMAND",
+                    'KINDS = ("tool-cmd", "standalone")',
+                    "subprocess.run(COMMAND)",
+                ]
+            ),
+        },
+    )
+
+    assert [site.split(": ", 1)[0] for site in _program_launch_sites(tmp_path)] == [
+        "pkg/modes.py:4",
+        "pkg/modes.py:5",
+        "pkg/modes.py:6",
+        "pkg/runner.py:3",
+    ]
 
 
 def test_a_marker_keeps_the_statement_below_it_for_a_named_reason(

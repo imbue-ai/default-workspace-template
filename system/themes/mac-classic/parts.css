@@ -315,6 +315,12 @@ select {
   font-weight: 400;
 }
 
+/* A selected icon's label inverts, as the Finder's does. */
+[data-part="shortcut"][aria-pressed="true"] [data-part="shortcut-label"] > * {
+  color: #ffffff;
+  background: #000000;
+}
+
 /* Lists: the current row inverted, as the Finder selects a file. */
 [data-part="list-row"][aria-current="true"] {
   background: #000000;

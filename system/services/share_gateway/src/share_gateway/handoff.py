@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from jwt import algorithms as jwt_algorithms
 
 from share_gateway.identity import RequesterIdentity
+from share_gateway.log import log
 
 _HANDOFF_ALGORITHM = "RS256"
 _JWKS_FETCH_TIMEOUT_SECONDS = 10.0
@@ -51,6 +52,17 @@ class JwksCache:
                 if isinstance(key, RSAPublicKey):
                     fresh_keys[str(kid)] = key
         self._keys_by_kid = fresh_keys
+
+    def warm(self) -> None:
+        """Fetch the broker's keys ahead of the first login, which then does not wait on the fetch.
+
+        A fetch that fails is left to the login that needs the keys, which fetches them itself.
+        """
+        with self._lock:
+            try:
+                self._refresh()
+            except (httpx.HTTPError, ValueError) as exc:
+                log(f"Could not fetch the broker's JWKS ahead of the first login: {exc}")
 
     def key_for_kid(self, kid: str) -> RSAPublicKey:
         """The public key for ``kid``; raises HandoffVerificationError when unknown even after refresh."""

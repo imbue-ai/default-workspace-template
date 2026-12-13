@@ -36,6 +36,8 @@ function render(overrides: Partial<BackdropAttrs> = {}): HTMLElement {
     selectedShortcutKey: null,
     openMenuWindowId: null,
     floatingEntries: [],
+    isAvatarHeld: false,
+    avatarLandingCount: 0,
     openEntryMenuWindowId: null,
     sizeMenuTrigger: () => ({}),
     onEntryClick: vi.fn(),
