@@ -19,8 +19,9 @@ becomes the real app.
 
 ## Before the contract arrives
 
-You are launched before the app exists, and your lead is writing its contract
-while you get ready. Change nothing yet:
+You are launched before the app exists. Your task says the scaffolded app and
+the contract come as your next message. Use the wait to get ready, and change
+nothing:
 
 - Read `.agents/shared/references/apps/api-schema.md`: each route owes the
   app's API document a docstring and a route-table entry, and the scaffolded
@@ -29,22 +30,17 @@ while you get ready. Change nothing yet:
   kept under `DATA_DIR`, never at a hardcoded path.
 - Read `.agents/shared/references/apps/verify/private-instance.md`: your one
   check is its `check` command.
-- Declare one progress step for the whole build, named for what the app does.
-  It is the only one: a step each for building, checking and reporting costs
-  the user a wait for every one.
+- Declare one progress step for the whole build, named for what the app does,
+  and do not start it yet. It is the only one: a step each for building,
+  checking and reporting costs the user a wait for every one.
 
-Then, in one message, start that step and run the `take-contract` command
-your task gives, from your checkout's root. It waits until your lead has
-scaffolded the app, takes that commit into your checkout, fills the app's
-venv, and prints the contract with the scaffolded `runner.py`, where your
-routes go. Do not end your turn to wait for the contract: a turn that ends
-costs the user several seconds before the next can start.
+Then end your turn. When the message arrives, start that step in the same
+message as the first of these:
 
-When it says the app is not scaffolded yet, run it again. Running it again
-after it has given you the contract prints the same again.
-
-A dependency is added in `system/apps/<package>/` with `uv add`: the app is a
-standalone project.
+1. Take the commit it names into your checkout: `git merge --ff-only <commit>`.
+2. Fill the app's venv: `uv sync --locked` in `system/apps/<package>/`. The
+   app is a standalone project, and a dependency is added there with `uv add`.
+3. Read `system/apps/<package>/src/<package>/runner.py`, where your routes go.
 
 ## What is yours and what is not
 

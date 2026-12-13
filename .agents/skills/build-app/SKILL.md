@@ -149,7 +149,7 @@ APP_BUILD start \
 ```
 
 One call scaffolds the app and waits until it answers healthy, commits it,
-and leaves it and the contract for the worker to take.
+and gives the worker the app and its contract.
 
 `--description` is one line of at most 200 characters saying what the app is
 for, in the user's terms: it is what an agent reads to decide whether the app
