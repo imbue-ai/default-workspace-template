@@ -844,7 +844,7 @@ _OWN_PROCESS_MARKER = "own-process"
 _IMPORT_PATH_MARKER = "import-path"
 _REASONS_BY_MARKER: dict[str, frozenset[str]] = {
     _OWN_PROCESS_MARKER: frozenset(
-        {"other-tier", "outlives-caller", "deadline", "other-tree", "wrapper", "server"}
+        {"other-tier", "outlives-caller", "deadline", "other-tree", "wrapper", "server", "printed"}
     ),
     _IMPORT_PATH_MARKER: frozenset({"no-venv", "other-tree"}),
 }

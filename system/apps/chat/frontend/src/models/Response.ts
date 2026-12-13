@@ -143,6 +143,10 @@ export interface UserMessageEvent extends BaseTranscriptEvent {
 /** Who started a compaction (the backend's ``CompactionCause``). */
 export type CompactionCause = "idle" | "manual" | "native";
 
+/** The API-error kind of a plan whose usage ran out (a 5-hour, weekly or monthly limit): unlike a
+ *  rate limit it does not pass in a moment, so its card leads with the move to another provider. */
+export const USAGE_LIMIT_KIND = "usage_limit";
+
 /**
  * A model turn: prose text and/or tool calls. Every field below is always
  * present in the backend's emit (`session_parser._parse_assistant_message`);
@@ -168,13 +172,16 @@ export interface AssistantMessageEvent extends BaseTranscriptEvent {
   // style it as an error. Harness-agnostic: any harness that surfaces a provider error
   // stamps these same fields.
   is_api_error: boolean;
-  // The normalized error kind ("overloaded", "rate_limit", "api_error", ...). Null when
+  // The normalized error kind ("overloaded", "rate_limit", "usage_limit", ...). Null when
   // this is not an API error, and also when it is one whose kind we do not name -- so it
-  // is carried for wording only, and never gates whether the error renders.
+  // decides what the failed turn's card says, and never whether the card renders.
   api_error_kind: string | null;
   // True when the API error is the model provider's fault (a 5xx / overloaded)
-  // rather than our request -- these get the "not Imbue Studio's fault" note.
+  // rather than our request -- these say it isn't an Imbue Studio problem.
   is_provider_fault: boolean;
+  // When a usage-limit error's limit lifts (ISO 8601), on a harness that states it (claude);
+  // absent otherwise.
+  limit_resets_at?: string;
   // True when the harness recorded READABLE reasoning for this turn (codex summaries,
   // pi thinking blocks, agy step reasoning; never claude, whose thinking is encrypted).
   // The text itself loads on demand through the detail endpoint.

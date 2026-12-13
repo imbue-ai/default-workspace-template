@@ -1,0 +1,1 @@
+The desktop interface and workspace app model contracts list `"preview"` among the `[window] title_bar` values: a preview frame's bar, which the frame's registration writes on its row. The desktop contract also says how that bar is drawn. The critical-app-editing test plan names a change preview's window "Preview: <app>".

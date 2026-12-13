@@ -1,0 +1,1 @@
+- The update-staleness test's list of what scaffolding an app writes names the page files a new app now starts with. Nothing changes for users.

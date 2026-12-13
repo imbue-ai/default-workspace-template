@@ -2147,6 +2147,56 @@ def test_on_a_touch_client_a_tap_on_the_maximize_or_restore_control_opens_no_siz
         expect(size_menu).to_have_count(0)
 
 
+@pytest.mark.timeout(120, func_only=False)
+def test_a_touch_client_leaves_fullscreen_by_the_button_over_the_page_and_a_mouse_client_has_none(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A client with a mouse leaves fullscreen by the strip it hovers into view, and sees no other control. A finger
+    cannot hover, so a touch client's fullscreen window shows the words Exit fullscreen over its page, small but with
+    a finger's target around them, and a tap there brings the window and its title bar back."""
+    _land(page, e2e_server)
+    window_id = _open_via_shortcut(page, e2e_server)
+    window = _window(page, window_id)
+    window.locator("[data-drag-handle]").dblclick()
+    expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+    window.locator('[data-window-control="fullscreen"]').click()
+    expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+    expect(window.locator("[data-fullscreen-touch-exit]")).to_be_hidden()
+    window.locator("[data-fullscreen-strip]").hover()
+    window.locator('[data-fullscreen-control="exit-fullscreen"]').click()
+    expect(window).to_have_attribute("data-window-state", "NORMAL")
+
+    with _second_client(page, e2e_server, viewport={"width": 980, "height": 816}, has_touch=True) as tablet:
+        expect(tablet.locator("html")).to_have_attribute("data-touch", "")
+        # The stub is a one-window app: the tap lands on the window the desktop already holds.
+        tablet.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]').tap()
+        window = _window(tablet, window_id)
+        expect(window).to_be_visible(timeout=15000)
+        exit_button = window.locator("[data-fullscreen-touch-exit]")
+        window.locator('[data-window-control="maximize"]').tap()
+        expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+        expect(exit_button).to_have_count(0)
+
+        window.locator('[data-window-control="fullscreen"]').tap()
+        expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+        expect(window.locator("[data-drag-handle]")).to_have_count(0)
+        expect(window.locator("[data-fullscreen-strip-controls]")).to_be_hidden()
+        # The one control a screen reader finds: the strip's own is not displayed.
+        expect(window.get_by_role("button", name="Exit fullscreen")).to_have_count(1)
+        expect(exit_button).to_be_visible()
+        expect(exit_button).to_have_text("Exit fullscreen")
+        button, filled = _box(exit_button), _box(window)
+        _assert_close(filled["height"], 816, "the fullscreen window's height against the viewport's")
+        assert button["y"] < filled["height"] / 4, f"the button is not at the top: {button}"
+        assert button["x"] + button["width"] > filled["width"] * 3 / 4, f"the button is not at the right: {button}"
+
+        # Just under the words' own box, which is smaller than a finger: the target around it still takes the tap.
+        tablet.touchscreen.tap(button["x"] + button["width"] / 2, button["y"] + button["height"] + 5)
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        expect(window.locator("[data-drag-handle]")).to_be_visible()
+        expect(exit_button).to_have_count(0)
+
+
 @pytest.mark.timeout(60, func_only=False)
 def test_the_wheel_over_an_unfocused_window_scrolls_its_page_without_raising_it(
     e2e_server: E2EServer, page: Page

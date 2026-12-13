@@ -4,6 +4,157 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-12
+
+### .agents
+
+`resolve_template_base.py` counts a revert that was made on a branch and merged in, so an update undone that way no longer names the template base, and `migrate-workspace`'s `baseline-diff`, `publish-template` and `update-published-template`, which resolve the base through it, no longer list that update's changes as the user's own edits. Reverting the merge of such a branch puts the update back. `find_template_base` takes a function that runs `git` in the repo, since it reads the merged-in history as well as the first-parent line.
+
+`migrate-workspace`'s `baseline-diff` and `classify-branches` exit 1 with `source_command_failed` when `git` fails in the source's checkout. Its empty output is no longer read as no history, no changes or no branches.
+
+`update-self`'s copy of `run_in_background.py` gets the same fix as the workspace's: a background command's report still reaches its chat after an update apply replaces the venv the runner was started from.
+
+- `publish-template`: the HTTP 413 entry of its push failures names both causes, the body limit of the machine a workspace in the cloud runs on, and an Imbue Studio app older than the raised limit.
+
+- `connect-external-service`: the latchkey reference says that a request body over the gateway's limit is answered an HTTP 413, that the limit of a workspace on a machine in the cloud is tens of megabytes, and to send a larger upload in parts.
+
+### system
+
+The launch-rule test reads a list or tuple that only a command's name marks as a command line (no `-m`, no `uv run` or other program ahead of it) only where a module that starts processes can reach it: the module it is in, or one that spells the name it is bound to. An app's `MODES = ("browser", "standalone", ...)` display modes and a CLI's `choices=[...]` pass `test_prevent_running_the_workspaces_own_code_as_a_process` even though `browser` is a workspace command. A sequence written as a launch counts wherever it is.
+
+A command started with `run_in_background.py` now reports to its chat even when an update apply lands while it runs. The apply deletes the workspace venv it replaces, and the runner used to start the messenger with its own Python from that venv, so every send failed with "No such file or directory" and the chat kept waiting for up to four hours. Each send now uses the runner's own Python while it still exists, and otherwise the `python3` on PATH.
+
+The app contract (`app_contract.js`) gains `avatarHold(isHeld)` and `avatarFlight(box)`, which post `shell:avatar-hold` and `shell:avatar-flight`, and an `onAvatarFlightTaken(isTaken)` handler for the shell's answer, `shell:avatar-flight-taken`. `AVATAR_FLIGHT_MS` is the flight's length (950ms), the flight carries its box as a `PageBox` (`{left, top, width, height}`), as `shell:tour-target` does, and `boxInFramingViewport(box, frame)` puts a box from a framed page's viewport in the framing page's, past the frame's border and scaled as the frame is drawn. The chat root relays the flight with it, and the tour's `tourTargetBox` and the shell's `pageBoxOnScreen` now use it too, so a tour target in a scaled frame is scaled and one behind a frame border is offset past it. The desktop-interface contract documents the three messages (section 7) and the markers tests find the flight and the held avatar by (section 12).
+
+The shared workspace UI library's `ImbueCharacter` can be told to jump (`jumpCount`) or to come to rest with a small squash and no hop (`landingCount`) after it has mounted, which the chat's first-run welcome uses as it carries the character between messages. `src/character/appearance.ts` also gives how much of a still picture's width the resting body spans (`STILL_BODY_SPAN`), so a page can draw the live character lined up with the picture the shell serves.
+
+The desktop interface contracts and the apps index describe the onboarding checklist's desktop shortcut and its launcher rank, 12, right after the chat's, and the workspace app model's contracts list that rank among the built-ins'; the built-in manifest test holds every built-in to seeding its shortcuts.
+
+The Datalib app can be shown inside a shared workspace whose share address is under `imbue.space`, production's new sharing domain. Its launcher lists the domain among the pages allowed to frame it, beside `personal-imbue.com`, which existing shares keep.
+
+Changes outside any one project, for a faster first page in a new workspace.
+
+- `env-converge` waits out the first-page hold of a creation's boot in its own program line, as it starts through no service launch wrapper.
+
+- The desktop interface's contracts describe the new manifest key `first_run_provider_step_path` (section 2) and list it among a registry row's keys, and the workspace app model's contracts list it in the chat app's built-in manifest. Those contracts no longer say the frame of the first run's provider page is created after the chrome has said what it can do: its page may load before or after.
+
+- The Screen spec's share gateway section says the gateway fetches the relay (TURN) credential on a running stack's first tick, which the stack's start does not wait for.
+
+The app contract gains a hand-over of files from the shell to a page: `shell:attach-files` with an id and the files, which a page takes through `onAttachFiles` and answers with `shell:files-attached`.
+The shared Modal takes `scrim: "clear"`, which leaves the page behind it undimmed; a dialog that changes it while up has the dimming fade.
+The Classic Mac and Windows 2000 themes invert or tint the name of a selected desktop icon, as the Finder and Explorer do.
+The shared stylesheet declares ABC Diatype at 500, so the label role draws in Medium rather than falling back to Regular.
+The Windows 2000 theme sets the names under desktop icons at regular weight, as Explorer does.
+The shared Modal's card is padded 20px at the top, down from 24px, so a title's capitals sit as far from the card's top edge as from its sides.
+The sunken surface (code, an unfocused title bar, the other speaker's bubble) is the third neutral step, one step deeper than it was.
+
+### system/apps/chat
+
+- The first run's "Add another AI" dialog shows its lanes as the provider page's compact tiles, two to a row, so every lane, API key included, is in view as it opens on a laptop's window; the long rows it showed before put the last lanes below the fold at every window size.
+
+- The end-to-end test of the tour's last card opening the onboarding checklist is marked flaky: in CI the tour's ring around the model picker once did not appear within ten seconds, on a branch that touches nothing of the chat app.
+
+At the end of a new workspace's first-chat welcome, the agent's character now flies out of the chat into the agent's avatar floating over the desktop, as in the onboarding prototype. The chat asks the desktop to fly it and stops drawing its own the moment the desktop takes it; the chat's own picture of the agent fades in beside the first message as the character lands, and the start suggestions rise 0.7 seconds later. Where the desktop cannot fly it (the avatar docked in the taskbar or drawn as another design, the chat on a phone or in a pulled-out window, or no answer within a second), the character slides back beside the first message instead.
+
+- From the moment the chat is on screen with its welcome still to come, and while the welcome plays, the chat asks the desktop to keep its floating avatar out of sight, so the avatar is never seen in its corner before the character flies into it. The chat's page marks the welcome chat only until its welcome is answered, so a browser that never saw the welcome does not hide the avatar on opening the chat afterwards. The chat root passes each chat page's request on as one of its own, as it does for whether a reply is under way.
+
+A new workspace's first chat now brings its welcome in on the agent's character, once, drawn in the workspace's colour as on the desktop. The character appears large in the middle of the chat, jumps, and lands beside "Hi, I'm your Studio agent.", which fades in; it glides down beside each of the next two messages as they fade in, then slides back up beside the first, where the chat's own picture of the agent takes over. The start suggestions rise once it has gone, about eight seconds in, and the composer can be typed in throughout.
+
+- It starts once the provider page is off the chat, which in Imbue Studio is when that page's exit has finished, and only while the chat can be seen: a chat the workspace is not showing, or one opened at its own address in a background tab, waits until it is.
+
+- It plays only in that first chat, before anything has been sent there. Reloading during it, or coming back later, shows the welcome as it ends without playing it again, and so does a second page of the same browser that was still waiting to play it.
+
+- With reduced motion it does not play: the three messages and the suggestions are there at once. Sending a message while it plays, or turning on reduced motion, ends it at once.
+
+- Nothing of the welcome shows ahead of the character, whichever of the chat's transcript and the chat list reaches the page first: the chat's document now says whether it is the welcome chat, the one a new workspace opened on (a `system-interface-chat-welcome` meta tag), as it says the chat's kind. A viewer the provider page does not cover, such as the chat opened at its own address, sees the welcome whole while it waits on that page; it is hidden when it starts to play.
+
+- Suggestions rising in over the end of any chat no longer make the transcript bob. The pills start their rise 6px low, which lengthened the transcript's scroll for the 200ms of the rise, so a chat kept at its end went up by that much and back down; their layer now clips the rise.
+
+The onboarding checklist's browser test opens the checklist from its desktop shortcut, which it now has, rather than from the launcher.
+
+The chat app says whether the first run's provider page is still owed at a route of its own (`GET /api/first-run/provider-step`, which answers `{"is_pending"}`), and names it in its manifest (`first_run_provider_step_path`). The shell asks there as it serves its own page, so a new workspace shows the provider page as soon as the shell's page is drawn. It used to appear only after the chat window had opened, loaded and said the page was owed, three to seven seconds later.
+
+The chat attaches files the desktop hands it (a picture picked for the desktop's "Add wallpaper...") to the draft of the chat on screen.
+The chat's icon is a filled speech bubble with a rounded tail, in place of the figure.
+Files the shell hands over for a drafted request are refused while that request is still on its way to its chat, so they cannot land in the chat that happened to be on screen; the shell offers them again.
+
+### system/apps/onboarding_checklist
+
+The onboarding checklist has a desktop shortcut, right after the chat's, and the launcher and a phone's home grid list it right after the chat too, ahead of Getting Started (`launcher_rank = 12`). Its manifest no longer sets `seeds_shortcuts = false`, so a new desktop is seeded with the shortcut. An existing workspace's desktops gain it on the update that brings this: one whose shortcuts are still as they were seeded is laid out again with it second, and any other gets it at its first free cell, with nothing the user placed moved.
+
+### system/apps/system_interface
+
+The desktop can fly the agent's character from a page into the avatar floating over its windows. A page's `shell:avatar-flight`, with the box it draws the character in, has the desktop draw the character over the windows in that spot and fly it along a curve into the avatar over 0.95 seconds, its shadow coming in near the ground, the avatar landing with a small squash. The desktop answers `shell:avatar-flight-taken`, saying no when the page is hidden or covered, the avatar is not floating as the agent's character, the spot is off screen, or another flight is under way. A page's `shell:avatar-hold` keeps the floating avatar out of sight in its place while the page draws the character itself; the desktop drops a page's hold when its frame loads again or its window goes.
+
+The generator of the imbue character's still picture reads the room it leaves around the body from the shared library's `STILL_BODY_SPAN`, which the chat's first-run welcome also uses to hand its live character over to that picture, and the avatar chooser to size its live character beside the other designs' stills. The picture itself is unchanged.
+
+A new workspace's owner sees the first run's provider page as soon as the shell's page is drawn. The shell asks the app that serves that page whether it is still owed (the manifest's `first_run_provider_step_path`) as it serves its own page to the owner, and names the app in a meta tag (`system-interface-first-run-provider-app`), from which the page puts the cover up in its first drawing. The ask is given half a second; an app that does not answer in time says so later from a window of its own, as before. Once the owner has left the provider page, it stays down on that page of the shell: a window of the app that was still loading under it, and read the step as owed, does not bring it back.
+
+The names under desktop icons follow the wallpaper: the wallpaper is read once, when it changes, and every name wears one ink (dark or light) with one of five shadows, all one kind, a drop that deepens: none on a near-flat wallpaper, a soft drop on most, a deeper drop where part of the wallpaper is hard to read the names on (a broad bright area, or a busy one), the deepest drop on a busy one that is harder, and the deepest drop under a thin rim on the hardest whose detail is also fine (frost on branches); bold shapes, stark stripes included, stop at the deepest drop. A theme that sets the label's colour or shadow keeps its own.
+The names under desktop icons are set in the same face as a window's title, at bold; window titles and taskbar entries stay at medium.
+Desktop icons cast no shadow of their own by default; a theme can still give them one.
+The wallpaper chooser has nothing to save: the wallpaper pressed is the desktop's from that press on, and the dialog only closes (Done, Escape, or a press outside it). Its tiles are 4:3 images with no caption, the name on hover, four across with four and a half rows on show before the list scrolls.
+The wallpaper chooser ends in an "Add" tile, which closes it, drafts a request into the chat, and opens a file picker; the picture picked is attached to that draft. It is left out on a desktop with no window that takes a draft.
+After it comes a "Generate" tile with a spark, which closes the chooser and drafts "Generate a wallpaper and add it to my wallpapers. Make it a picture of " into the chat, unsent, for the user to finish. It is left out where "Add" is.
+A tile in the wallpaper, avatar and theme choosers grows by 4% under the pointer, down from 8%, the dashed tile that adds another included, and the wallpaper list leaves room for the chosen tile's ring when it grows.
+The avatar chooser matches the wallpaper chooser: its cells are spaced the same, "Design your own..." is the grid's last cell (a dashed tile, as in the theme and wallpaper choosers) in place of a button and a note under the grid.
+The theme chooser no longer carries a "Theme of <desktop>" heading over its tiles; the tiles are still named that for a screen reader.
+The wallpaper, avatar and theme choosers dim the desktop behind them as other dialogs do, until the first choice is pressed: the dimming then fades away and stays away, so each pick shows on the desktop.
+The dashed tile that adds another in the wallpaper, avatar and theme choosers wears the standard plus icon at 20px, in place of a typed plus sign, with its label in the icon's colour.
+A selected desktop icon wears a see-through band around its tile, in place of its shadow, and its name sits on a patch of the same veil with no shadow, and a name that wraps has its box narrowed to its widest line, selected or not, so a patch behind it (a theme's own included) fits the words. The veil follows the wallpaper: the name's own ink at 20% (dark on a light wallpaper, light on a dark one), and on a wallpaper where the name needs a deeper shadow to read, the ink's opposite at 55%, which backs the letters instead; the tinted box around the icon and name together is gone.
+In the theme chooser, a theme that draws no icons of its own is no longer pictured by the Files icon: a built-in one shows the workspace's own mark (the figure that was the chat's icon), and one added to the workspace shows a painter's palette, the shape of the Style Guide's picture with no tile, sand, each dab of paint its own colour.
+The wallpaper, avatar and theme choosers leave 24px between their tiles and their buttons; it was 12px in the wallpaper chooser, none in the avatar chooser, and 8 or 12px in the theme chooser.
+A request a chooser drafts into the chat (Add and Generate in the wallpaper chooser, "Make your own...", "Design your own...") leaves the keyboard in the chat's message box, so it can be finished by typing; Add does so once its file picker has closed.
+The wallpaper is read again on each load (the reading kept from last time is only what the names wear until then), so a picture replaced under the same name is read anew; a gradient wallpaper, which cannot be read, gets the soft drop instead of being read as a flat colour; a picture that fails to load leaves no reading behind; and the reading stops when the desktop gives way to the phone layout.
+Two wallpapers pressed in quick succession end on the second one, also when it is the one the desktop had before; "Add" attaches the picture only when its request was drafted.
+
+### system/libs/ai_integration
+
+Test-only: the library's import checks read only the declared dependencies' RECORD files, instead of listing every installed distribution's files, which stats each one. `test_the_librarys_code_imports_only_its_direct_dependencies` drops from about 2.7 s to 0.1 s in an idle workspace, so a busy workspace no longer pushes it toward its ten-second timeout.
+
+### system/libs/app_manifest
+
+New optional manifest key and registry field `first_run_provider_step_path`: the path under an app's origin that answers (`GET`) whether the workspace still owes its owner the first run's provider page, for the app that serves that page. It follows the launch path rule.
+
+### system/libs/app_registration
+
+`forward_port.py` copies a manifest's `first_run_provider_step_path` onto the app's registry row, and clears it off the row of a manifest that no longer has it.
+
+### system/libs/bootstrap
+
+The boot that finds the initial data a workspace was created with now marks it as one a first page is waited on, so the programs that page does not need start after it has been served.
+
+Changed: The boot runs `caretaker reset-old-switch` after `routines migrate-cron` and before the routines tick is laid down, so a "Nightly check-up" turned off back when it was the old weekly check-up is on again before the routine can next run. Both one-time migrations share one best-effort runner, which logs a failure as a warning and boots on.
+
+### system/libs/github_sync
+
+- The hint for a push the gateway refuses as too large (HTTP 413) no longer says the user's Imbue Studio app is too old in every case: a workspace that runs on a machine in the cloud has that machine's own limit, which updating the app does not raise.
+
+### system/libs/workspace_themes
+
+Themes can set `--desk-shortcut-label-color`, the colour of the names under desktop icons.
+The shell fetches ABC Diatype Medium and Medium Italic as well, from imbue.com's fixed `/fonts/` addresses, which every face now comes from in place of the site's content-hashed build names.
+
+### system/services/caretaker
+
+Fixed: A workspace whose user had turned off the old beta "Weekly check-up" kept the "Nightly check-up" off after updating, because the old switch outranked the routine's new on-by-default. The new `caretaker reset-old-switch`, run once per workspace at boot, puts such a switch back to the default when the nightly Caretaker has never run there (it has no `data/.state/caretaker/state.json`). An off chosen once the nightly Caretaker has run, a "no" to its question included, is kept.
+
+### system/services/oom_priority
+
+On the boot of a workspace's creation, the service launch wrapper now keeps every program but the share gateway, the shell and the chat app back until the shell and the chat app accept connections and ten more seconds have passed, so the first page is served sooner. supervisord reports a waiting program as running for those seconds. No other boot waits, and neither does a program started once the shell and the chat app are up.
+
+### system/services/share_gateway
+
+Four changes that make a new workspace reachable sooner, and keep its share on one TLS key.
+
+- The gateway no longer asks for the relay (TURN) credential before it starts caddy and its tunnels: a running stack's first tick asks for it, within ten seconds of the start. Until the credential arrives `GET /connect-info` answers the Screen no relay servers.
+
+- caddy keeps trying a registered service's backend that refuses the connection for three seconds (`lb_try_duration`) before it answers the loading page, which reloads itself only after three. A request that arrives while an app is still binding its port now waits for the app.
+
+- The gateway fetches the accounts broker's signing keys as the share stack starts, so the first login no longer waits on that fetch. A fetch that fails is left to the first login.
+
+- The gateway never replaces a TLS key that is in place: it writes a new key beside its place and links it in, and always makes its certificate request from the key on disk. A web create's connector makes the key at the same path while the workspace boots, and two keys for one share would leave its certificates bound to a key the workspace does not hold.
+
 ## 2026-12-11
 
 ### .agents

@@ -17,12 +17,14 @@ from pathlib import Path
 
 import pytest
 from app_manifest.errors import InvalidManifestValueError
+from app_manifest.manifest import TitleBarStyle, WindowSettings
 from app_manifest.primitives import (
     RESERVED_APP_NAME_PREFIXES,
     RESERVED_APP_NAMES,
     DisplayName,
     describe_app_name_problem,
 )
+from app_manifest.registry import read_registry
 from build_app_skill import scaffold_flask_lib
 
 from app_registration import forward_port
@@ -414,6 +416,28 @@ def test_reregistering_without_internal_clears_a_previously_internal_entry(
     rows = _read_apps(apps_file)
     assert len(rows) == 1
     assert "internal" not in rows[0]
+
+
+def test_register_with_a_title_bar_sets_the_rows_window_and_a_later_call_without_one_clears_it(
+    tmp_path: Path,
+) -> None:
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file,
+        "inbox-sketch",
+        "http://localhost:8200",
+        is_icon_declined=True,
+        title_bar="preview",
+    )
+    assert _read_apps(apps_file)[0]["window"] == {"title_bar": "preview"}
+    # The shell reads the row as a preview frame's window, every other window setting at its default.
+    (row,) = read_registry(apps_file)
+    assert row.window == WindowSettings(title_bar=TitleBarStyle.PREVIEW)
+
+    forward_port.register(
+        apps_file, "inbox-sketch", "http://localhost:8201", is_icon_declined=True
+    )
+    assert "window" not in _read_apps(apps_file)[0]
 
 
 def test_register_without_program_omits_the_key(tmp_path: Path) -> None:
