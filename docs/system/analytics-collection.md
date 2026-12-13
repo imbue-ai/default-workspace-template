@@ -57,8 +57,11 @@ AI provider was connected or removed (`provider_connected`,
 never the account, its name, or its credential). It also takes a reading of
 the workspace's onboarding state on each run: the tour's record, the times the
 onboarding markers were set, whether the first run's provider page was
-finished, and which kinds of AI provider are connected and when each was last
-signed in, never an account's name.
+finished, how far the first conversation's opening script got and whether it
+asked for the tour, which kinds of AI provider are connected and when each was
+first and last signed in (never an account's name), and when you first opened
+the workspace and last typed or clicked in it (never your email or account
+id).
 
 The script also reads how hard the machine is working, from what this
 template's System Monitor sampler and memory guard already record
