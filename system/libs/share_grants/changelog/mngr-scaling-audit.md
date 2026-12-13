@@ -1,0 +1,1 @@
+Visiting agents' grants merge on join and can be edited in place. This entry belongs to the combined test branch of the scaling fixes, which is not meant to merge; the change ships from its own PR with its own entry.
