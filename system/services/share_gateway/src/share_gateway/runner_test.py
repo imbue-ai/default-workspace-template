@@ -1,5 +1,7 @@
+import errno
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -283,9 +285,10 @@ def _minted() -> tuple[int, object]:
 
 
 @contextmanager
-def _runner_state() -> Generator[RunnerState, None, None]:
-    """A runner's state whose gateway listens on a port the system picks; its stack is stopped at the end."""
-    state = RunnerState(gateway_port=0)
+def _runner_state(gateway_port: int = 0) -> Generator[RunnerState, None, None]:
+    """A runner's state whose gateway listens on ``gateway_port``, by default one the system picks; its stack is
+    stopped at the end."""
+    state = RunnerState(gateway_port=gateway_port)
     try:
         yield state
     finally:
@@ -300,7 +303,7 @@ def _running_stack(state: RunnerState) -> ShareStack:
 def _get_connect_info(state: RunnerState, query: str, timeout_seconds: float) -> dict[str, object]:
     gateway_server = _running_stack(state).gateway_server
     assert gateway_server is not None
-    response = httpx.get(f"http://127.0.0.1:{gateway_server.server_port}/connect-info{query}", timeout=timeout_seconds)
+    response = httpx.get(f"http://127.0.0.1:{gateway_server.port}/connect-info{query}", timeout=timeout_seconds)
     assert response.status_code == 200
     return response.json()
 
@@ -490,6 +493,35 @@ def test_a_state_directory_that_cannot_be_written_asks_the_connector_for_nothing
         assert state.retry_state.failed_attempt_count == 1
         assert state.retry_state.is_attempt_due(time.monotonic()) is False
     assert connector.requests == []
+
+
+def test_a_gateway_port_that_is_still_taken_is_a_failed_start_and_the_stack_comes_up_once_the_port_is_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as port_holder:
+        port_holder.bind(("127.0.0.1", 0))
+        port_holder.listen()
+        taken_port = port_holder.getsockname()[1]
+        with serve_connector(connector) as connector_url, _runner_state(gateway_port=taken_port) as state:
+            materials = _materials(connector_url)
+            _run_one_pass(state, materials)
+            _run_one_pass(state, materials)
+
+            assert state.stack is None
+            assert state.retry_state.failed_attempt_count == 1
+            status = _status()
+            assert status["state"] == "retrying"
+            assert os.strerror(errno.EADDRINUSE) in str(status["last_error"])
+            assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+
+            port_holder.close()
+            _make_next_attempt_due(state)
+            _run_one_pass(state, materials)
+            assert _get_connect_info(state, "", _SCREEN_CANDIDATES_TIMEOUT_SECONDS)["ice_servers"] == []
+            assert _status()["state"] == "up"
 
 
 def test_a_stack_whose_caddy_keeps_exiting_is_rebuilt_on_the_retry_schedule_and_not_on_every_pass(

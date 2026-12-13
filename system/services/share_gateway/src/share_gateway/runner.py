@@ -35,6 +35,7 @@ Same watch idiom as the other material-gated services: inotify when available,
 
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -53,6 +54,7 @@ from share_grants.agent_grants import AGENT_LAST_SEEN_FILE
 from share_grants.agent_grants import AgentGrantsError
 from share_grants.agent_grants import utc_now as agent_access_now
 from werkzeug.serving import BaseWSGIServer
+from werkzeug.serving import LISTEN_QUEUE
 from werkzeug.serving import make_server
 
 from share_gateway import materials as materials_module
@@ -455,15 +457,36 @@ def _provision_and_launch_stack(
     return stack
 
 
+def _bind_gateway_listener(port: int) -> socket.socket:
+    """A loopback socket listening on ``port`` for the gateway's HTTP service; raises OSError when it is taken."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
+        listener.listen(LISTEN_QUEUE)
+    except OSError:
+        listener.close()
+        raise
+    return listener
+
+
 def _launch_stack(stack: ShareStack, app: Flask, request_counter: RequestCounter) -> None:
     """Start the gateway thread, caddy and one frpc per relay. Each piece is recorded on the stack only once it
     runs, so a stack this raises OSError out of can be stopped as it stands."""
     request_count_flusher = RequestCountFlusher(request_counter)
     request_count_flusher.start()
     stack.request_count_flusher = request_count_flusher
-    gateway_server = make_server(
-        "127.0.0.1", stack.gateway_port, app, threaded=True, request_handler=SilentRequestHandler
-    )
+    # Bound here rather than by make_server, which answers a bind failure with sys.exit(1), not an exception. Given
+    # a descriptor it duplicates it and skips its own bind, so this handle closes once the server has its own.
+    with _bind_gateway_listener(stack.gateway_port) as listener:
+        gateway_server = make_server(
+            "127.0.0.1",
+            stack.gateway_port,
+            app,
+            threaded=True,
+            request_handler=SilentRequestHandler,
+            fd=listener.fileno(),
+        )
     threading.Thread(target=gateway_server.serve_forever, name="share-gateway-http", daemon=True).start()
     stack.gateway_server = gateway_server
     stack.caddy_process = _start_child(
