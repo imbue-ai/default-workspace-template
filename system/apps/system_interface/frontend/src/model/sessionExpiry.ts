@@ -74,7 +74,8 @@ export async function probeGatewaySession(): Promise<GatewaySessionState> {
   let response: Response;
   try {
     response = await fetch(GATEWAY_HEALTH_PATH, { cache: "no-store", credentials: "same-origin" });
-  } catch {
+  } catch (e) {
+    console.warn("[si-session] could not ask the gateway", e);
     return "unknown";
   }
   if (response.status === HTTP_NO_CONTENT) return "signed-out";
@@ -128,7 +129,10 @@ async function checkSession(): Promise<void> {
   probeGapMs = Math.min(probeGapMs * 2, PROBE_MAX_GAP_MS);
   const signsBefore = workingSigns;
   isProbing = true;
-  const state = await watch.probe().catch((): GatewaySessionState => "unknown");
+  const state = await watch.probe().catch((e: unknown): GatewaySessionState => {
+    console.warn("[si-session] the probe failed", e);
+    return "unknown";
+  });
   isProbing = false;
   if (state !== "signed-out" || signsBefore !== workingSigns || deps !== watch) return;
   isExpired = true;

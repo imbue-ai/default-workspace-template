@@ -25,10 +25,12 @@ function failSocket(times: number): void {
 
 beforeEach(() => {
   resetSessionWatchForTesting();
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("isGatewayVisitPage", () => {
@@ -76,8 +78,14 @@ describe("probeGatewaySession", () => {
     expect(await probeGatewaySession()).toBe("signed-in");
   });
 
+  it("says nothing of the session for a request that got no answer, and logs why", async () => {
+    const failure = new TypeError("Failed to fetch");
+    stubHealth(async () => Promise.reject(failure));
+    expect(await probeGatewaySession()).toBe("unknown");
+    expect(console.warn).toHaveBeenCalledWith("[si-session] could not ask the gateway", failure);
+  });
+
   it.each([
-    ["a request that got no answer", async (): Promise<Response> => Promise.reject(new TypeError("Failed to fetch"))],
     ["a tunnel with no workspace behind it", async (): Promise<Response> => new Response("", { status: 502 })],
     ["a workspace that is starting", async (): Promise<Response> => new Response("", { status: 503 })],
     ["a refusal", async (): Promise<Response> => new Response("authentication required", { status: 401 })],
@@ -125,12 +133,14 @@ describe("the session watch", () => {
     expect(watch.onChange).not.toHaveBeenCalled();
   });
 
-  it("says nothing when the probe itself fails", async () => {
+  it("says nothing when the probe itself fails, and logs why", async () => {
     const watch = watchSession("unknown");
-    watch.probe.mockRejectedValue(new Error("no probe"));
+    const failure = new Error("no probe");
+    watch.probe.mockRejectedValue(failure);
     failSocket(SOCKET_FAILURES_BEFORE_PROBE);
     await settle();
     expect(isSessionExpired()).toBe(false);
+    expect(console.warn).toHaveBeenCalledWith("[si-session] the probe failed", failure);
     // And the next ask is not held up by the failed one.
     watch.advance(PROBE_BASE_GAP_MS);
     watch.probe.mockResolvedValue("signed-out");
