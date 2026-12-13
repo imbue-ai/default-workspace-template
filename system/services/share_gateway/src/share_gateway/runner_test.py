@@ -17,6 +17,7 @@ import pytest
 
 from share_gateway.assignment import RelayAssignment
 from share_gateway.assignment import write_cached_assignment
+from share_gateway.caddyfile import APPS_TOML_PATH
 from share_gateway.materials import ASSIGNMENT_CACHE_PATH
 from share_gateway.materials import CADDYFILE_PATH
 from share_gateway.materials import GATEWAY_STATUS_FILE
@@ -24,6 +25,7 @@ from share_gateway.materials import START_ATTEMPTS_FILE
 from share_gateway.materials import STATE_DIR
 from share_gateway.materials import ShareMaterials
 from share_gateway.materials import TLS_CERT_FILE
+from share_gateway.materials import frpc_config_path
 from share_gateway.materials import relay_tls_cert_path
 from share_gateway.retry_state import RETRY_DELAYS_SECONDS
 from share_gateway.retry_state import StartAttempts
@@ -88,8 +90,8 @@ def test_the_up_status_is_restamped_once_a_minute_and_well_inside_the_desktops_s
 
 
 _WORKSPACE_DOMAIN = "abc.def.us1.example.com"
-# A stand-in for frpc, which runs until it is stopped.
-_FRPC_THAT_RUNS = "#!/bin/sh\nexec sleep 48213\n"
+# A stand-in for frpc: ``frpc reload`` succeeds at once, and anything else runs until it is stopped.
+_FRPC_THAT_RUNS = '#!/bin/sh\n[ "$1" = reload ] && exit 0\nexec sleep 48213\n'
 
 
 def _write_fake_child(tmp_path: Path, name: str, script: str) -> None:
@@ -705,15 +707,68 @@ def test_a_tunnel_the_full_disk_refuses_during_upkeep_leaves_the_stack_up_and_is
     relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
     stack = _stack_tunneling_to(9, relay_cert)
     stack.last_caddyfile_text = stack.render_current_caddyfile()
-    frpc_config_path = STATE_DIR / "frpc-relay-1.toml"
-    frpc_config_path.symlink_to("/dev/full")
+    config_path = frpc_config_path("relay-1")
+    config_path.symlink_to("/dev/full")
 
     try:
         assert _tick_running_stack(stack) is None
         assert stack.frpc_process_by_relay_id == {}
 
-        frpc_config_path.unlink()
+        config_path.unlink()
         assert _tick_running_stack(stack) is None
         assert stack.frpc_process_by_relay_id["relay-1"].poll() is None
     finally:
         _stop_stack(stack)
+
+
+@needs_dev_full
+def test_a_tunnel_config_the_full_disk_refuses_during_upkeep_leaves_the_stack_up_and_is_reloaded_on_a_later_tick(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    STATE_DIR.mkdir(parents=True)
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+    stack = _stack_tunneling_to(9, relay_cert)
+    config_path = frpc_config_path("relay-1")
+
+    try:
+        _start_frpc_for_relay(stack, "relay-1")
+        config_before = config_path.read_text()
+        # A service registers, which gives the tunnel one more label to claim, and the disk refuses the new config.
+        APPS_TOML_PATH.write_text('[[apps]]\nname = "notes"\nurl = "http://127.0.0.1:8123"\nlabel = "notes-4f7c"\n')
+        stack.last_caddyfile_text = stack.render_current_caddyfile()
+        config_path.unlink()
+        config_path.symlink_to("/dev/full")
+        assert _tick_running_stack(stack) is None
+        assert stack.frpc_config_text_by_relay_id["relay-1"] == config_before
+        assert stack.frpc_process_by_relay_id["relay-1"].poll() is None
+
+        config_path.unlink()
+        assert _tick_running_stack(stack) is None
+        assert "notes-4f7c" in config_path.read_text()
+        assert stack.frpc_config_text_by_relay_id["relay-1"] == config_path.read_text()
+    finally:
+        _stop_stack(stack)
+
+
+def test_a_renewal_the_certificate_directory_cannot_keep_leaves_the_stack_up_and_asks_the_connector_for_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    STATE_DIR.mkdir(parents=True)
+    # The certificate is inside the renewal threshold, and a directory where the write probe belongs refuses it.
+    TLS_CERT_FILE.write_text(self_signed_dns_certificate([_WORKSPACE_DOMAIN, f"*.{_WORKSPACE_DOMAIN}"], days_valid=10))
+    (TLS_CERT_FILE.parent / ".write-probe").mkdir()
+    connector = FakeConnector({"/shares/cert": [(200, {"cert_chain_pem": "never stored"})]})
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+
+    with serve_connector(connector) as connector_url:
+        stack = _stack_tunneling_to(9, relay_cert, connector_url=connector_url)
+        stack.last_caddyfile_text = stack.render_current_caddyfile()
+        stack.last_renewal_check = datetime.now(timezone.utc) - timedelta(days=1)
+        try:
+            assert _tick_running_stack(stack) is None
+        finally:
+            _stop_stack(stack)
+
+    assert connector.requests == []
