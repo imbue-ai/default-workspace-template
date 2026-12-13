@@ -19,6 +19,7 @@ from workspace_layout.testing import FakeShell
 from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.chat.accounts import commit_account
+from imbue.chat.accounts import index_path
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import read_index
 from imbue.chat.agent_manager import AgentManager
@@ -319,7 +320,7 @@ def _reporting_service(tmp_path: Path, shell: FakeShell) -> AuthFlowService:
         work_dir=tmp_path / "work",
         probe=lambda *_a: SignedIn.YES,
         on_account_committed=lambda account, is_new_account: report_provider_connected(
-            shell, account.lane, is_new_account, len(read_index().accounts)
+            shell, account.lane, is_new_account
         ),
     )
 
@@ -401,6 +402,23 @@ def test_the_provider_page_left_with_no_client_named_is_reported_with_none_and_a
         assert client.post("/api/first-run/provider-step/done?client_id=not%20an%20id").status_code == 200
 
     assert _provider_reports(shell, 1) == [{"kind": "provider_step_done", "account_count": 0}]
+
+
+def test_the_provider_page_shown_is_answered_though_the_account_index_cannot_be_read_for_the_report(
+    tmp_path: Path,
+) -> None:
+    shell = FakeShell()
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
+    with _client_for(state) as client:
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        index_path().parent.mkdir(parents=True, exist_ok=True)
+        index_path().write_text("not an index", encoding="utf-8")
+
+        assert client.post("/api/first-run/provider-step/shown?client_id=client-1").status_code == 200
+
+    assert shell.provider_activities == []
 
 
 def test_aborting_a_flow_leaves_no_account_behind(tmp_path: Path) -> None:

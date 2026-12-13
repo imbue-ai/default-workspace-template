@@ -258,13 +258,8 @@ FIRST_RUN_CLIENT_PARAM: Final = "client_id"
 
 
 def _report_first_run_provider_step(is_done: bool) -> None:
-    """Tell the shell the provider page was shown or left, with how many accounts are connected right now."""
-    report_provider_step(
-        get_state().shell,
-        is_done,
-        request.args.get(FIRST_RUN_CLIENT_PARAM, ""),
-        len(accounts.read_index().accounts),
-    )
+    """Tell the shell the provider page was shown or left, on the client the page named."""
+    report_provider_step(get_state().shell, is_done, request.args.get(FIRST_RUN_CLIENT_PARAM, ""))
 
 
 def note_first_run_provider_step_shown() -> Response:
@@ -441,7 +436,7 @@ def delete_account(account_id: str) -> Response:
         removed = accounts.delete_account(account_id)
     except accounts.AccountError as e:
         return _error_response(str(e), status_code=404)
-    report_provider_disconnected(get_state().shell, removed.lane, len(accounts.read_index().accounts))
+    report_provider_disconnected(get_state().shell, removed.lane)
     return model_response(OkResponse())
 
 

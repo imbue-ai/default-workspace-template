@@ -19,7 +19,6 @@ from loguru import logger as _loguru_logger
 from workspace_layout.client import DisconnectedShell
 
 from imbue.chat.accounts import AccountError
-from imbue.chat.accounts import read_index
 from imbue.chat.accounts import reconcile
 from imbue.chat.accounts import regenerate_create_defaults
 from imbue.chat.agent_manager import AgentManager
@@ -221,7 +220,7 @@ def build_production_state(
             restart_bound_agents=agent_manager.restart_agents_on_account_in_background,
             on_signed_in=record_connected_in_background,
             on_account_committed=lambda account, is_new_account: report_provider_connected(
-                shell, account.lane, is_new_account, len(read_index().accounts)
+                shell, account.lane, is_new_account
             ),
             is_first_run_provider_step_pending=agent_manager.is_first_run_provider_step_pending,
         ),

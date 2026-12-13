@@ -24,6 +24,8 @@ from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import ProviderActivityKind
 from workspace_layout.primitives import ProviderLane
 
+from imbue.chat.accounts import AccountError
+from imbue.chat.accounts import read_index
 from imbue.chat.models import SendMessageRequest
 from imbue.chat.primitives import CHAT_APP_NAME
 from imbue.chat.primitives import ChatId
@@ -87,6 +89,16 @@ def reported_client_id(client_id: str) -> ClientId | None:
         return None
 
 
+def _connected_account_count() -> int | None:
+    """How many accounts are connected right now, or None, logged, when the index cannot be read: the report is
+    skipped then, and what it reports on carries on."""
+    try:
+        return len(read_index().accounts)
+    except AccountError as e:
+        logger.warning("Skipped a provider report to the shell: {}", e)
+        return None
+
+
 def _report_provider_activity(shell: ShellLayoutInterface, report: ProviderActivityReport) -> None:
     """Reported on its own thread: the shell is a separate app, and nothing here waits on it."""
     threading.Thread(
@@ -94,14 +106,15 @@ def _report_provider_activity(shell: ShellLayoutInterface, report: ProviderActiv
     ).start()
 
 
-def report_provider_connected(
-    shell: ShellLayoutInterface, lane: str, is_new_account: bool, account_count: int
-) -> None:
-    """Tell the shell a provider sign-in was committed on ``lane``, leaving ``account_count`` accounts connected.
-    A lane the shell's log has no word for is not reported."""
+def report_provider_connected(shell: ShellLayoutInterface, lane: str, is_new_account: bool) -> None:
+    """Tell the shell a provider sign-in was committed on ``lane``, with how many accounts are connected now. A lane
+    the shell's log has no word for is not reported."""
     reported_lane = provider_lane(lane)
     if reported_lane is None:
         logger.warning("Skipped reporting a sign-in on lane {!r}: the shell's log does not list it", lane)
+        return
+    account_count = _connected_account_count()
+    if account_count is None:
         return
     _report_provider_activity(
         shell,
@@ -114,12 +127,15 @@ def report_provider_connected(
     )
 
 
-def report_provider_disconnected(shell: ShellLayoutInterface, lane: str, account_count: int) -> None:
-    """Tell the shell an account on ``lane`` was removed, leaving ``account_count`` accounts connected. A lane the
-    shell's log has no word for is not reported."""
+def report_provider_disconnected(shell: ShellLayoutInterface, lane: str) -> None:
+    """Tell the shell an account on ``lane`` was removed, with how many accounts are left. A lane the shell's log
+    has no word for is not reported."""
     reported_lane = provider_lane(lane)
     if reported_lane is None:
         logger.warning("Skipped reporting a removed account on lane {!r}: the shell's log does not list it", lane)
+        return
+    account_count = _connected_account_count()
+    if account_count is None:
         return
     _report_provider_activity(
         shell,
@@ -129,9 +145,12 @@ def report_provider_disconnected(shell: ShellLayoutInterface, lane: str, account
     )
 
 
-def report_provider_step(shell: ShellLayoutInterface, is_done: bool, client_id: str, account_count: int) -> None:
+def report_provider_step(shell: ShellLayoutInterface, is_done: bool, client_id: str) -> None:
     """Tell the shell the first run's provider page was shown, or (``is_done``) left, on the client the page named,
-    with ``account_count`` accounts connected at that moment."""
+    with how many accounts are connected at that moment."""
+    account_count = _connected_account_count()
+    if account_count is None:
+        return
     _report_provider_activity(
         shell,
         ProviderActivityReport(
