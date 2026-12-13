@@ -1,13 +1,15 @@
 """The library imports only the standard library and its declared dependencies; importing ``ai_integration.ai`` or ``ai_integration.account_index`` loads neither litellm nor openai, and ``account_index`` loads no mngr or chat code."""
 
 import ast
+import csv
 import functools
 import importlib.metadata
+import inspect
 import json
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping
-from pathlib import Path
+from collections.abc import Iterable
+from pathlib import Path, PurePosixPath
 from typing import Final
 
 from packaging.requirements import Requirement
@@ -84,27 +86,30 @@ def _import_root(module: str) -> str:
 
 
 @functools.cache
-def _owners_by_top_level() -> Mapping[str, list[str]]:
-    """The distributions that install each top-level package, read once: it parses every installed distribution's metadata."""
-    return importlib.metadata.packages_distributions()
+def _import_roots(distribution: str) -> frozenset[str]:
+    """The import roots ``distribution`` installs, read from its RECORD's file list.
+
+    Not ``Distribution.files`` or ``packages_distributions()``: they stat every listed file, which takes seconds under gVisor.
+    """
+    record = importlib.metadata.distribution(distribution).read_text("RECORD")
+    assert record is not None, f"{distribution} has no RECORD"
+    roots: set[str] = set()
+    for row in csv.reader(record.splitlines()):
+        parts = PurePosixPath(row[0]).parts
+        top_level = parts[0] if len(parts) > 1 else inspect.getmodulename(parts[0])
+        # A dotted name is no package: the .dist-info directory, or a script installed under ../../bin
+        if top_level is None or "." in top_level:
+            continue
+        roots.add(top_level)
+        if top_level in _NAMESPACE_PACKAGES and len(parts) > 2:
+            roots.add(f"{top_level}.{PurePosixPath(parts[1]).stem}")
+    return frozenset(roots)
 
 
 def _provided_import_roots(distributions: frozenset[str]) -> set[str]:
-    owners_by_top_level = _owners_by_top_level()
-    provided = {
-        top_level
-        for top_level, owners in owners_by_top_level.items()
-        if any(canonicalize_name(owner) in distributions for owner in owners)
+    return {
+        root for distribution in distributions for root in _import_roots(distribution)
     }
-    for namespace in _NAMESPACE_PACKAGES:
-        for owner in owners_by_top_level.get(namespace, []):
-            if canonicalize_name(owner) in distributions:
-                provided.update(
-                    f"{namespace}.{Path(file.parts[1]).stem}"
-                    for file in importlib.metadata.files(owner) or ()
-                    if len(file.parts) > 2 and file.parts[0] == namespace
-                )
-    return provided
 
 
 def _undeclared(modules: Iterable[str], distributions: frozenset[str]) -> list[str]:
