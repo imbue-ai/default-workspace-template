@@ -256,11 +256,15 @@ describe("the session watch", () => {
     expect(watch.onChange).toHaveBeenCalledTimes(2);
   });
 
-  it("takes it back when one of the shell's own requests is answered again", async () => {
+  it("takes it back when one of the shell's own requests succeeds again, and for no other answer", async () => {
     const watch = watchSession("signed-out");
     noteShellResponse(401);
     await settle();
     expect(isSessionExpired()).toBe(true);
+    // Another refusal, or an error, is not the session working.
+    for (const status of [403, 404, 500, 502, 503]) noteShellResponse(status);
+    expect(isSessionExpired()).toBe(true);
+    expect(watch.onChange).toHaveBeenCalledTimes(1);
     noteShellResponse(204);
     expect(isSessionExpired()).toBe(false);
     expect(watch.onChange).toHaveBeenCalledTimes(2);
