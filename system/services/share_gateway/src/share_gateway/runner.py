@@ -870,7 +870,8 @@ def _adopt_materials(state: RunnerState, materials: ShareMaterials) -> None:
 
 
 def _settle_unshared(state: RunnerState) -> None:
-    """No share materials: take a running stack down and keep nothing of the share but its key and certificate.
+    """No share materials: take a running stack down, forget the share's relay credential, and remove its status,
+    its recorded attempts and its session signing secret.
 
     Run on every unshared pass, so an unshare that happened while the stack was still failing to come up leaves
     no stale status behind, and a secret the last unshare left behind (the runner was not up to see the
