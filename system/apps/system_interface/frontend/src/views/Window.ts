@@ -19,7 +19,8 @@
  * one part of it that takes the pointer at rest, as thin as a resize edge; the controls hang below
  * it while it or they are hovered. A client that cannot hover (a touch client, or a device with no
  * hover at all) never sees those controls, so it gets an Exit fullscreen button of its own at the
- * window's top right (``data-fullscreen-touch-exit``), always shown.
+ * window's top right (``data-fullscreen-touch-exit``), always shown, except on a viewed desktop,
+ * whose windows take no press.
  */
 
 import m from "mithril";
@@ -83,6 +84,9 @@ export interface WindowAttrs {
    *  that run the renderer out of GPU tile memory. */
   readonly isMoving: boolean;
   readonly isTouch: boolean;
+  /** Whether the window is on somebody else's desktop, which this client views and cannot arrange (the multiplayer
+   *  spec, section 8.3). */
+  readonly isOnViewedDesktop: boolean;
   readonly isMenuOpen: boolean;
   /** Whether the title bar offers "Chat about this app" (the multiplayer spec, section 9.1). */
   readonly hasAppChat: boolean;
@@ -297,7 +301,7 @@ export function Window(): m.Component<WindowAttrs> {
                 ],
               ),
               // After the content, so it lies over the shield and the stopped placeholder as well as the page.
-              isFullscreen ? fullscreenTouchExit(attrs) : null,
+              isFullscreen && !attrs.isOnViewedDesktop ? fullscreenTouchExit(attrs) : null,
             ],
           ),
           ...(isResizable

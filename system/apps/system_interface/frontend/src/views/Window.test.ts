@@ -22,6 +22,7 @@ function render(overrides: Partial<WindowAttrs> = {}): HTMLElement {
     isFocused: true,
     isMoving: false,
     isTouch: false,
+    isOnViewedDesktop: false,
     isMenuOpen: false,
     hasAppChat: true,
     hasShare: false,
@@ -222,12 +223,17 @@ describe("Window", () => {
     expect(onControl).toHaveBeenCalledWith("fullscreen", expect.anything());
   });
 
-  it("keeps that button from a client that can hover, and from every window that is not fullscreen", () => {
+  it("keeps that button from a client that can hover, a viewed desktop, and every window that is not fullscreen", () => {
     const hovering = render({ state: "FULLSCREEN", isTouch: false });
     const exit = hovering.querySelector("[data-fullscreen-touch-exit]") as HTMLElement;
     // Not displayed, but for a device that is not a touch client and still cannot hover.
     expect(exit.parentElement?.classList.contains("hidden")).toBe(true);
     expect(exit.parentElement?.classList.contains("[@media(hover:none)]:block")).toBe(true);
+    unmountViews();
+    // The viewed desktop's stage is inert: the button would be shown and do nothing.
+    const viewed = render({ state: "FULLSCREEN", isTouch: true, isOnViewedDesktop: true });
+    expect(viewed.querySelector("[data-fullscreen-touch-exit]")).toBeNull();
+    expect(viewed.querySelector("[data-fullscreen-strip]")).not.toBeNull();
     for (const state of ["NORMAL", "MAXIMIZED", "SNAPPED_LEFT"] as const) {
       unmountViews();
       expect(render({ state, isTouch: true }).querySelector("[data-fullscreen-touch-exit]")).toBeNull();
