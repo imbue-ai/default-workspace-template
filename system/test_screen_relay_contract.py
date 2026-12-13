@@ -40,7 +40,7 @@ def test_the_query_the_screen_service_sends_is_the_one_the_gateway_mints_for() -
     assert SHARE_GATEWAY_RELAY_QUERY == f"{RELAY_QUERY_PARAMETER}=1"
 
 
-def test_a_mint_ends_inside_the_time_the_screen_service_waits_for_relay_servers() -> (
+def test_the_limits_of_a_mint_together_stay_under_the_time_the_screen_service_waits_for_relay_servers() -> (
     None
 ):
     assert (
