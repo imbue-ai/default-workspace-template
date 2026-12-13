@@ -180,6 +180,8 @@ requests:
   (the disk is full or read-only, a directory cannot be written, a port is
   still taken, caddy or frpc is missing) is a failed attempt like any other,
   never the end of the runner. Whatever the attempt had started is stopped.
+  The share's TLS key reaches its file only whole, so a write the disk
+  refused leaves no partial key for the next attempt to fail on.
 - **A stack that does not stay up.** A stack that goes down again (caddy
   exits, the connector withdraws every relay's certificate) is one more failed
   attempt, and the schedule starts over only once a stack has stayed up for

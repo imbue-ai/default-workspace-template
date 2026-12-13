@@ -71,21 +71,27 @@ def classify_connector_refusal(status_code: int, retry_after_header: str | None)
 
 
 def load_or_create_workspace_key(key_path: Path) -> rsa.RSAPrivateKey:
-    """The workspace's TLS private key, generated once and persisted with 0600."""
+    """The workspace's TLS private key, generated once and persisted with 0600.
+
+    A new key reaches ``key_path`` only whole: a write the disk refuses raises OSError and leaves no key, where a
+    partial one would fail to load at every later call.
+    """
     if key_path.exists():
         loaded = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
         assert isinstance(loaded, rsa.RSAPrivateKey)
         return loaded
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=_WORKSPACE_KEY_BITS)
     key_path.parent.mkdir(parents=True, exist_ok=True)
-    key_path.write_bytes(
+    temporary_path = key_path.with_name(f"{key_path.name}.tmp")
+    temporary_path.write_bytes(
         private_key.private_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
         )
     )
-    key_path.chmod(0o600)
+    temporary_path.chmod(0o600)
+    temporary_path.replace(key_path)
     return private_key
 
 

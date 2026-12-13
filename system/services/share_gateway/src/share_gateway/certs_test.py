@@ -30,6 +30,23 @@ def test_workspace_key_is_created_once_with_0600(tmp_path: Path) -> None:
     assert (key_path.stat().st_mode & 0o777) == 0o600
 
 
+def test_a_key_the_disk_refuses_leaves_no_key_file_and_the_next_call_creates_one(tmp_path: Path) -> None:
+    key_path = tmp_path / "share_tls" / "key.pem"
+    key_path.parent.mkdir()
+    # A directory where the key is first written refuses the write, for any user.
+    refusing_path = key_path.with_name("key.pem.tmp")
+    refusing_path.mkdir()
+
+    with pytest.raises(OSError):
+        load_or_create_workspace_key(key_path)
+    assert not key_path.exists()
+
+    refusing_path.rmdir()
+    created = load_or_create_workspace_key(key_path)
+    assert load_or_create_workspace_key(key_path).private_numbers() == created.private_numbers()
+    assert [path.name for path in key_path.parent.iterdir()] == ["key.pem"]
+
+
 def test_build_share_csr_claims_domain_and_wildcard_only(tmp_path: Path) -> None:
     key = load_or_create_workspace_key(tmp_path / "key.pem")
 
