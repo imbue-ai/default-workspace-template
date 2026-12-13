@@ -2,6 +2,6 @@
 
 - A full or read-only disk no longer ends the gateway: a step the workspace's own disk or ports refuse is a failed attempt on the 15s-to-15m schedule, reported in `status.json`. Before, a Caddyfile that could not be written killed the process, and every supervisord restart asked the connector for the assignment and a credential.
 
-- A stack that goes down within five minutes of coming up (caddy exiting at once) is rebuilt on that schedule, not on every tick.
+- A stack that goes down (caddy exiting) is rebuilt on that schedule, which starts over only once a stack has stayed up five minutes. A stack whose caddy exits at once is no longer rebuilt on every tick.
 
 - The schedule survives a restart of the gateway: each attempt is recorded in `data/.state/share_gateway/start_attempts.json` before the connector is asked for anything, and an attempt that cannot be recorded is not made.
