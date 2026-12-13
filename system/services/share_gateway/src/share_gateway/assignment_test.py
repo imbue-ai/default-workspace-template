@@ -260,3 +260,14 @@ def test_load_assignment_falls_back_to_the_cache_when_the_connector_cannot_be_re
     loaded = load_assignment("http://127.0.0.1:1", "token", cache_path)
 
     assert loaded == _pinned_assignment()
+
+
+def test_load_assignment_answers_what_the_connector_said_when_the_cache_cannot_be_written(tmp_path: Path) -> None:
+    # A file where the cache's directory belongs refuses the write, for any user.
+    (tmp_path / "state").write_text("")
+    cache_path = tmp_path / "state" / "assignment.json"
+
+    with serve_json(_body([{"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A}])) as url:
+        loaded = load_assignment(url, "token", cache_path)
+
+    assert loaded == _pinned_assignment()

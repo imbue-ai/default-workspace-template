@@ -4,10 +4,14 @@
 published endpoints the connector reported with the assignment (a cloud workspace), plus
 one TCP candidate per relay of the region at the share's ``media_port``, which every
 relay's frpc claims as the ``screen-media`` tcp proxy to the mux's local port.
-``ice_servers`` is the relay credential the gateway holds, possibly none.
+``ice_servers`` is the relay credential, which only a relay request (``?relay=1``) is answered, and which
+is minted for that request when the gateway holds none (``turn.py``); every other answer carries none.
 """
 
 from share_gateway.assignment import RelayAssignment
+
+# The query parameter of ``GET /connect-info`` whose value ``1`` asks for the relay credential too.
+RELAY_QUERY_PARAMETER = "relay"
 
 
 def build_candidates(assignment: RelayAssignment, local_media_port: int) -> list[dict[str, object]]:

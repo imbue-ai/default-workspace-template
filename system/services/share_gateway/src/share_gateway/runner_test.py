@@ -1,28 +1,40 @@
 import json
 import os
 import sys
+import threading
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 
+import httpx
 import pytest
 
 from share_gateway.assignment import RelayAssignment
 from share_gateway.assignment import write_cached_assignment
 from share_gateway.materials import ASSIGNMENT_CACHE_PATH
+from share_gateway.materials import CADDYFILE_PATH
 from share_gateway.materials import GATEWAY_STATUS_FILE
+from share_gateway.materials import START_ATTEMPTS_FILE
 from share_gateway.materials import STATE_DIR
 from share_gateway.materials import ShareMaterials
 from share_gateway.materials import TLS_CERT_FILE
 from share_gateway.materials import relay_tls_cert_path
-from share_gateway.retry_state import ProvisioningRetryState
+from share_gateway.retry_state import RETRY_DELAYS_SECONDS
+from share_gateway.retry_state import StartAttempts
+from share_gateway.retry_state import read_start_attempts
+from share_gateway.retry_state import write_start_attempts
+from share_gateway.runner import HEALTHY_UPTIME_SECONDS
 from share_gateway.runner import POLL_INTERVAL_SECONDS
+from share_gateway.runner import RunnerState
 from share_gateway.runner import STATUS_HEARTBEAT_INTERVAL
 from share_gateway.runner import ShareStack
 from share_gateway.runner import _heartbeat_gateway_status
 from share_gateway.runner import _is_status_heartbeat_due
+from share_gateway.runner import _run_one_pass
 from share_gateway.runner import _start_frpc_for_relay
 from share_gateway.runner import _stop_stack
 from share_gateway.runner import _tick_running_stack
@@ -30,10 +42,13 @@ from share_gateway.runner import _try_setup_inotify
 from share_gateway.runner import _try_start_stack
 from share_gateway.runner import _verify_relays_if_due
 from share_gateway.runner import _wait_for_change_inotify
+from share_gateway.testing import FakeConnector
 from share_gateway.testing import self_signed_dns_certificate
 from share_gateway.testing import self_signed_ip_certificate
+from share_gateway.testing import serve_connector
 from share_gateway.testing import serve_json
 from share_gateway.testing import serve_tls
+from share_gateway.turn import TurnCredentialCache
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="inotify is a Linux facility")
@@ -70,10 +85,10 @@ def test_the_up_status_is_restamped_once_a_minute_and_well_inside_the_desktops_s
 _WORKSPACE_DOMAIN = "abc.def.us1.example.com"
 
 
-def _materials(connector_url: str) -> ShareMaterials:
+def _materials(connector_url: str, relay_token: str = "tok") -> ShareMaterials:
     return ShareMaterials(
         workspace_domain=_WORKSPACE_DOMAIN,
-        relay_token="tok",
+        relay_token=relay_token,
         connector_url=connector_url,
         broker_url=f"https://accounts.{_WORKSPACE_DOMAIN}",
         chrome_origin="",
@@ -93,7 +108,12 @@ def _assignment_tunneling_to(relay_port: int, pinned_cert_pem: str) -> RelayAssi
 
 def _stack_tunneling_to(relay_port: int, pinned_cert_pem: str, connector_url: str | None = None) -> ShareStack:
     materials = _materials(connector_url or f"https://connector.{_WORKSPACE_DOMAIN}")
-    return ShareStack(materials, "auth-label", _assignment_tunneling_to(relay_port, pinned_cert_pem))
+    return ShareStack(
+        materials,
+        "auth-label",
+        _assignment_tunneling_to(relay_port, pinned_cert_pem),
+        TurnCredentialCache(materials.connector_url, materials.relay_token),
+    )
 
 
 def test_a_relay_presenting_another_certificate_is_reported_until_it_presents_the_pinned_one(
@@ -156,7 +176,7 @@ def test_a_relay_re_pinned_by_the_connector_is_verified_again_on_the_tick_that_a
             try:
                 _start_frpc_for_relay(stack, "relay-1")
                 stale_frpc = stack.frpc_process_by_relay_id["relay-1"]
-                assert _tick_running_stack(stack) is stack
+                assert _tick_running_stack(stack) is None
                 re_pinned_frpc = stack.frpc_process_by_relay_id["relay-1"]
                 assert stale_frpc.poll() is not None
                 assert re_pinned_frpc is not stale_frpc and re_pinned_frpc.poll() is None
@@ -185,7 +205,7 @@ def test_a_running_stack_is_taken_down_when_no_relay_has_a_certificate_to_pin_an
     with serve_json(_assignment_body_with_no_certificate_for("relay-1")) as connector_url:
         stack = _stack_tunneling_to(7000, relay_cert, connector_url=connector_url)
         stack.last_assignment_fetch = time.monotonic() - stack.assignment.poll_seconds
-        assert _tick_running_stack(stack) is None
+        assert _tick_running_stack(stack) == "no relay has a certificate to pin any more"
 
 
 def test_a_stack_does_not_start_from_a_cached_pin_the_connector_has_withdrawn(
@@ -197,9 +217,428 @@ def test_a_stack_does_not_start_from_a_cached_pin_the_connector_has_withdrawn(
     relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
     write_cached_assignment(ASSIGNMENT_CACHE_PATH, _assignment_tunneling_to(7000, relay_cert))
 
+    state = RunnerState()
     with serve_json(_assignment_body_with_no_certificate_for("relay-1")) as connector_url:
-        assert _try_start_stack(_materials(connector_url), ProvisioningRetryState()) is None
+        _try_start_stack(state, _materials(connector_url))
+    assert state.stack is None
 
     status = json.loads(GATEWAY_STATUS_FILE.read_text())
     assert status["state"] == "retrying"
     assert "no relay has a certificate to pin" in status["last_error"]
+
+
+_ASSIGNMENT_PATH = "/shares/assignment"
+_MINT_PATH = "/turn/ice-servers"
+_ICE_SERVERS: list[object] = [
+    {"urls": ["turn:turn.cloudflare.com:3478?transport=udp"], "username": "u", "credential": "c"}
+]
+_RATE_LIMITED: tuple[int, object] = (429, {"detail": {"code": "turn_rate_limited", "message": "slow down"}})
+# Stand-ins for caddy: one that runs until it is stopped, and one that exits as soon as it is started.
+_CADDY_THAT_RUNS = "#!/bin/sh\nexec sleep 48217\n"
+_CADDY_THAT_EXITS = "#!/bin/sh\nexit 7\n"
+# How long the Screen service waits for the gateway's candidates (``BROKER_TIMEOUT_SECONDS`` in its ``brokers.py``).
+_SCREEN_CANDIDATES_TIMEOUT_SECONDS = 2.0
+_HTTP_TIMEOUT_SECONDS = 10.0
+_NO_SPACE = "No space left on device"
+
+needs_dev_full = pytest.mark.skipif(not Path("/dev/full").exists(), reason="/dev/full is how the disk is filled")
+
+
+def _write_fake_child(tmp_path: Path, name: str, script: str) -> None:
+    fake_bin_dir = tmp_path / "bin"
+    fake_bin_dir.mkdir(exist_ok=True)
+    fake_child = fake_bin_dir / name
+    fake_child.write_text(script)
+    fake_child.chmod(0o755)
+
+
+def _make_shareable_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caddy_script: str) -> None:
+    """A workspace directory a stack can be brought up in: the share's certificate on disk, and stand-ins for
+    caddy and frpc on PATH."""
+    monkeypatch.chdir(tmp_path)
+    # The runner's own environment, when the tests run inside a workspace, names that workspace's records.
+    monkeypatch.delenv("MNGR_AGENT_STATE_DIR", raising=False)
+    monkeypatch.delenv("MNGR_HOST_DIR", raising=False)
+    _write_fake_child(tmp_path, "caddy", caddy_script)
+    _write_fake_child(tmp_path, "frpc", "#!/bin/sh\nexec sleep 48213\n")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    TLS_CERT_FILE.parent.mkdir(parents=True)
+    TLS_CERT_FILE.write_text(self_signed_dns_certificate([_WORKSPACE_DOMAIN, f"*.{_WORKSPACE_DOMAIN}"], days_valid=60))
+
+
+def _connector_assigning_one_relay(
+    mint_answers: list[tuple[int, object]], held_path: str | None = None
+) -> FakeConnector:
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+    assignment_body = {
+        "relay_endpoints": [{"relay_id": "relay-1", "endpoint": "127.0.0.1:9", "tls_cert_pem": relay_cert}],
+        "poll_seconds": 60,
+    }
+    return FakeConnector({_ASSIGNMENT_PATH: [(200, assignment_body)], _MINT_PATH: mint_answers}, held_path)
+
+
+def _minted() -> tuple[int, object]:
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+    return (200, {"ice_servers": _ICE_SERVERS, "expires_at": expires_at.isoformat()})
+
+
+@contextmanager
+def _runner_state() -> Generator[RunnerState, None, None]:
+    """A runner's state whose gateway listens on a port the system picks; its stack is stopped at the end."""
+    state = RunnerState(gateway_port=0)
+    try:
+        yield state
+    finally:
+        _stop_stack(state.stack)
+
+
+def _running_stack(state: RunnerState) -> ShareStack:
+    assert state.stack is not None, "the stack did not come up"
+    return state.stack
+
+
+def _get_connect_info(state: RunnerState, query: str, timeout_seconds: float) -> dict[str, object]:
+    gateway_server = _running_stack(state).gateway_server
+    assert gateway_server is not None
+    response = httpx.get(f"http://127.0.0.1:{gateway_server.server_port}/connect-info{query}", timeout=timeout_seconds)
+    assert response.status_code == 200
+    return response.json()
+
+
+def _status() -> dict[str, object]:
+    return json.loads(GATEWAY_STATUS_FILE.read_text())
+
+
+def _seconds_until_next_retry(status: dict[str, object]) -> float:
+    next_retry_at = datetime.fromisoformat(str(status["next_retry_at"]))
+    return (next_retry_at - datetime.fromisoformat(str(status["updated_at"]))).total_seconds()
+
+
+def _make_next_attempt_due(state: RunnerState) -> None:
+    state.retry_state.next_attempt_at = time.monotonic()
+
+
+def _wait_for_caddy_to_exit(state: RunnerState) -> None:
+    caddy_process = _running_stack(state).caddy_process
+    assert caddy_process is not None
+    caddy_process.wait(timeout=_HTTP_TIMEOUT_SECONDS)
+
+
+def test_a_stack_is_brought_up_and_kept_up_without_a_relay_credential_which_a_relay_request_mints_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        stack = _running_stack(state)
+        stack.last_assignment_fetch = time.monotonic() - stack.assignment.poll_seconds
+        _run_one_pass(state, materials)
+        assert _status()["state"] == "up"
+
+        direct = _get_connect_info(state, "", _SCREEN_CANDIDATES_TIMEOUT_SECONDS)
+        assert direct["ice_servers"] == []
+        assert connector.requested_paths() == [_ASSIGNMENT_PATH, _ASSIGNMENT_PATH]
+
+        assert _get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS)["ice_servers"] == _ICE_SERVERS
+        assert _get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS)["ice_servers"] == _ICE_SERVERS
+        assert connector.requested_paths().count(_MINT_PATH) == 1
+
+
+def test_a_candidates_request_is_answered_at_once_while_a_relay_request_waits_on_its_mint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = _connector_assigning_one_relay([_minted()], held_path=_MINT_PATH)
+    relay_answers: list[dict[str, object]] = []
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        _run_one_pass(state, _materials(connector_url))
+        relay_request = threading.Thread(
+            target=lambda: relay_answers.append(_get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS))
+        )
+        relay_request.start()
+        try:
+            assert connector.is_held_request_received.wait(timeout=_HTTP_TIMEOUT_SECONDS)
+            direct = _get_connect_info(state, "", _SCREEN_CANDIDATES_TIMEOUT_SECONDS)
+        finally:
+            connector.release.set()
+            relay_request.join(timeout=_HTTP_TIMEOUT_SECONDS)
+
+    assert direct["ice_servers"] == []
+    assert relay_answers[0]["ice_servers"] == _ICE_SERVERS
+    assert connector.requested_paths().count(_MINT_PATH) == 1
+
+
+def test_a_refusal_is_waited_out_by_the_rebuilt_stack_and_forgotten_for_the_next_share(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = _connector_assigning_one_relay([_RATE_LIMITED])
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        first_stack = _running_stack(state)
+        assert _get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS)["ice_servers"] == []
+
+        # caddy dies, the stack is taken down and, once the retry is due, built again.
+        assert first_stack.caddy_process is not None
+        first_stack.caddy_process.kill()
+        _wait_for_caddy_to_exit(state)
+        _run_one_pass(state, materials)
+        assert state.stack is None
+        _make_next_attempt_due(state)
+        _run_one_pass(state, materials)
+        assert _running_stack(state) is not first_stack
+        assert _get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS)["ice_servers"] == []
+        assert connector.requested_paths().count(_MINT_PATH) == 1
+
+        # Another share (every share carries a new relay token) owes the refusal nothing.
+        _run_one_pass(state, _materials(connector_url, relay_token="tok-of-the-next-share"))
+        assert _get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS)["ice_servers"] == []
+        assert [authorization for path, authorization in connector.requests if path == _MINT_PATH] == [
+            "Bearer tok",
+            "Bearer tok-of-the-next-share",
+        ]
+
+
+@needs_dev_full
+def test_an_attempt_the_full_disk_cannot_record_asks_the_connector_for_nothing_and_is_retried_on_the_schedule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    STATE_DIR.mkdir(parents=True)
+    START_ATTEMPTS_FILE.with_name(START_ATTEMPTS_FILE.name + ".tmp").symlink_to("/dev/full")
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        _run_one_pass(state, materials)
+
+        assert state.stack is None
+        assert state.retry_state.failed_attempt_count == 1
+        assert state.retry_state.is_attempt_due(time.monotonic()) is False
+    assert connector.requests == []
+    status = _status()
+    assert status["state"] == "retrying"
+    assert _NO_SPACE in str(status["last_error"])
+    assert _seconds_until_next_retry(status) == RETRY_DELAYS_SECONDS[0]
+
+
+@needs_dev_full
+def test_a_full_disk_while_writing_the_caddyfile_is_a_failed_start_that_starts_nothing_and_mints_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    STATE_DIR.mkdir(parents=True)
+    CADDYFILE_PATH.symlink_to("/dev/full")
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        _run_one_pass(state, materials)
+
+        assert state.stack is None
+        assert state.retry_state.failed_attempt_count == 1
+    # One attempt asked for the assignment once; the pass after it waited.
+    assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+    status = _status()
+    assert status["state"] == "retrying"
+    assert _NO_SPACE in str(status["last_error"])
+    assert read_start_attempts(START_ATTEMPTS_FILE) is not None
+
+
+@needs_dev_full
+def test_a_status_the_full_disk_refuses_is_removed_rather_than_left_saying_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    STATE_DIR.mkdir(parents=True)
+    CADDYFILE_PATH.symlink_to("/dev/full")
+    GATEWAY_STATUS_FILE.write_text(json.dumps({"state": "up", "updated_at": "2026-12-12T00:00:00+00:00"}))
+    GATEWAY_STATUS_FILE.with_name(GATEWAY_STATUS_FILE.name + ".tmp").symlink_to("/dev/full")
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        _run_one_pass(state, _materials(connector_url))
+
+        assert state.stack is None
+        assert state.retry_state.failed_attempt_count == 1
+    assert not GATEWAY_STATUS_FILE.exists()
+
+
+def test_a_state_directory_that_cannot_be_written_asks_the_connector_for_nothing_and_stops_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    # A file where the directory belongs refuses every write under it, for any user.
+    STATE_DIR.parent.mkdir(parents=True)
+    STATE_DIR.write_text("")
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        _run_one_pass(state, materials)
+
+        assert state.stack is None
+        assert state.retry_state.failed_attempt_count == 1
+        assert state.retry_state.is_attempt_due(time.monotonic()) is False
+    assert connector.requests == []
+
+
+def test_a_stack_whose_caddy_keeps_exiting_is_rebuilt_on_the_retry_schedule_and_not_on_every_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_EXITS)
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        _wait_for_caddy_to_exit(state)
+        _run_one_pass(state, materials)
+
+        assert state.stack is None
+        first_status = _status()
+        assert first_status["state"] == "retrying"
+        assert "caddy exited with 7" in str(first_status["last_error"])
+        assert _seconds_until_next_retry(first_status) == RETRY_DELAYS_SECONDS[0]
+        # The passes that follow wait: nothing is built and the connector is not asked.
+        _run_one_pass(state, materials)
+        _run_one_pass(state, materials)
+        assert state.stack is None
+        assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+
+        _make_next_attempt_due(state)
+        _run_one_pass(state, materials)
+        _wait_for_caddy_to_exit(state)
+        _run_one_pass(state, materials)
+
+        assert state.stack is None
+        assert state.retry_state.failed_attempt_count == 2
+        assert _seconds_until_next_retry(_status()) == RETRY_DELAYS_SECONDS[1]
+        assert connector.requested_paths() == [_ASSIGNMENT_PATH, _ASSIGNMENT_PATH]
+
+
+def test_the_retry_schedule_starts_over_only_once_a_stack_has_stayed_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_EXITS)
+    connector = _connector_assigning_one_relay([_minted()])
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        materials = _materials(connector_url)
+        _run_one_pass(state, materials)
+        _wait_for_caddy_to_exit(state)
+        _run_one_pass(state, materials)
+        assert state.retry_state.failed_attempt_count == 1
+
+        # caddy is repaired, and the next attempt's stack comes up and stays.
+        _write_fake_child(tmp_path, "caddy", _CADDY_THAT_RUNS)
+        _make_next_attempt_due(state)
+        _run_one_pass(state, materials)
+        _run_one_pass(state, materials)
+        stack = _running_stack(state)
+        assert state.retry_state.failed_attempt_count == 1
+        assert read_start_attempts(START_ATTEMPTS_FILE) is not None
+
+        stack.started_at = time.monotonic() - HEALTHY_UPTIME_SECONDS
+        _run_one_pass(state, materials)
+        assert state.stack is stack
+        assert state.retry_state.failed_attempt_count == 0
+        assert read_start_attempts(START_ATTEMPTS_FILE) is None
+
+
+def test_a_restarted_runner_takes_up_the_retry_schedule_the_last_one_left_for_the_same_share(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = FakeConnector({_ASSIGNMENT_PATH: [(503, {"detail": "the connector is restarting"})]})
+
+    with serve_connector(connector) as connector_url:
+        materials = _materials(connector_url)
+        with _runner_state() as first_runner:
+            _run_one_pass(first_runner, materials)
+            assert first_runner.retry_state.failed_attempt_count == 1
+        assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+
+        # The runner dies and supervisord starts another: it waits as the first would have.
+        with _runner_state() as restarted_runner:
+            _run_one_pass(restarted_runner, materials)
+            _run_one_pass(restarted_runner, materials)
+            assert restarted_runner.retry_state.failed_attempt_count == 1
+            assert restarted_runner.retry_state.is_attempt_due(time.monotonic()) is False
+        assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+        status = _status()
+        assert status["state"] == "retrying"
+        assert "restarted" in str(status["last_error"])
+        assert 0 < _seconds_until_next_retry(status) <= RETRY_DELAYS_SECONDS[0]
+
+        # Once the recorded attempt is as old as the schedule's delay, a restarted runner makes the next one.
+        recorded = read_start_attempts(START_ATTEMPTS_FILE)
+        assert recorded is not None
+        write_start_attempts(
+            START_ATTEMPTS_FILE,
+            StartAttempts(
+                materials_digest=recorded.materials_digest,
+                attempt_count=recorded.attempt_count,
+                attempted_at=recorded.attempted_at - timedelta(seconds=RETRY_DELAYS_SECONDS[0]),
+            ),
+        )
+        with _runner_state() as later_runner:
+            _run_one_pass(later_runner, materials)
+            assert later_runner.retry_state.failed_attempt_count == 2
+        assert connector.requested_paths() == [_ASSIGNMENT_PATH, _ASSIGNMENT_PATH]
+
+        # Another share owes the recorded schedule nothing.
+        with _runner_state() as runner_of_the_next_share:
+            _run_one_pass(runner_of_the_next_share, _materials(connector_url, relay_token="tok-of-the-next-share"))
+            assert runner_of_the_next_share.retry_state.failed_attempt_count == 1
+        assert len(connector.requests) == 3
+
+
+def test_unsharing_removes_the_status_the_recorded_attempts_and_the_relay_credential_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    connector = FakeConnector({_ASSIGNMENT_PATH: [(503, {"detail": "the connector is restarting"})]})
+
+    with serve_connector(connector) as connector_url, _runner_state() as state:
+        _run_one_pass(state, _materials(connector_url))
+        assert GATEWAY_STATUS_FILE.exists() and START_ATTEMPTS_FILE.exists()
+        assert state.turn is not None
+
+        _run_one_pass(state, None)
+
+        assert not GATEWAY_STATUS_FILE.exists() and not START_ATTEMPTS_FILE.exists()
+        assert state.turn is None
+        assert state.retried_materials is None
+
+
+@needs_dev_full
+def test_a_tunnel_the_full_disk_refuses_during_upkeep_leaves_the_stack_up_and_is_started_on_a_later_tick(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    STATE_DIR.mkdir(parents=True)
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+    stack = _stack_tunneling_to(9, relay_cert)
+    stack.last_caddyfile_text = stack.render_current_caddyfile()
+    frpc_config_path = STATE_DIR / "frpc-relay-1.toml"
+    frpc_config_path.symlink_to("/dev/full")
+
+    try:
+        assert _tick_running_stack(stack) is None
+        assert stack.frpc_process_by_relay_id == {}
+
+        frpc_config_path.unlink()
+        assert _tick_running_stack(stack) is None
+        assert stack.frpc_process_by_relay_id["relay-1"].poll() is None
+    finally:
+        _stop_stack(stack)

@@ -1,13 +1,20 @@
 """The relay (TURN) credential the gateway brokers for the Screen (specs/turn-relay/spec.md section 7).
 
-Fetched from the connector's ``GET /turn/ice-servers`` with the share's relay token at
-stack start and again at half life (the credential lives one hour), held in memory only
-and served to the Screen service over the loopback ``GET /connect-info``. A refusal
-(plan, quota, rate limit) or an unreachable connector leaves an empty list and the share
-up: relay is an enhancement of the stream, never a precondition of sharing. A credential
-already held keeps being served until it expires when a refresh is refused.
+Minted from the connector's ``GET /turn/ice-servers`` with the share's relay token only when the
+Screen service asks for relay servers (the loopback ``GET /connect-info?relay=1``) and no credential
+with enough life left is held: never at stack start and never on a timer, so a share nobody views
+through a relay asks the connector for nothing. The credential is held in memory only and reused
+until half its life has passed. A viewer reads ICE servers only when it builds a peer or restarts
+ICE, and asks for them again each time, so a credential that is replaced while a stream runs would
+reach nobody: there is no background refresh.
+
+A refusal (plan, quota, rate limit) or an unreachable connector leaves the share up: relay is an
+enhancement of the stream, never a precondition of sharing. After one, the connector is not asked
+again for five minutes however many viewers ask; a credential already held keeps being served until
+it expires.
 """
 
+import threading
 from collections.abc import Callable
 from datetime import datetime
 from datetime import timedelta
@@ -18,10 +25,15 @@ from share_grants.json_values import is_json_object
 
 from share_gateway.log import log as _log
 
-_FETCH_TIMEOUT_SECONDS = 15.0
+# One mint is one round trip to the connector, which asks Cloudflare: about a second, 1.4 at the 95th percentile.
+# A relay request waits for the mint, and the Screen service waits eight seconds for the gateway's answer to one
+# (``ICE_SERVERS_TIMEOUT_SECONDS`` in its ``brokers.py``), so the two bounds together stay under that.
+MINT_CONNECT_TIMEOUT_SECONDS = 2.0
+MINT_ANSWER_TIMEOUT_SECONDS = 5.0
+MINT_TIMEOUT_SECONDS = MINT_CONNECT_TIMEOUT_SECONDS + MINT_ANSWER_TIMEOUT_SECONDS
 # How long a refusal or an unreachable connector is believed before the next attempt.
 REFUSAL_RETRY_INTERVAL = timedelta(minutes=5)
-# The TTL the connector mints with; the refresh point when an answer carries no usable expiry.
+# The TTL the connector mints with; the lifetime assumed when an answer carries no usable expiry.
 DEFAULT_CREDENTIAL_LIFETIME = timedelta(hours=1)
 
 
@@ -39,7 +51,9 @@ class TurnCredential:
         return vars(self) == vars(other)
 
     @property
-    def refresh_at(self) -> datetime:
+    def reuse_until(self) -> datetime:
+        """Half life: a relay request after this mints a fresh credential, so the one a viewer is handed always
+        has at least half its life left."""
         return self.fetched_at + (self.expires_at - self.fetched_at) / 2
 
 
@@ -69,12 +83,12 @@ def parse_ice_servers_answer(body: object, fetched_at: datetime) -> TurnCredenti
 
 
 def fetch_turn_credential(connector_url: str, relay_token: str, now: datetime) -> TurnCredential | None:
-    """One fetch from the connector; None (logged) on a refusal, a transport failure or an unreadable answer."""
+    """One mint through the connector; None (logged) on a refusal, a transport failure or an unreadable answer."""
     try:
         response = httpx.get(
             f"{connector_url}/turn/ice-servers",
             headers={"Authorization": f"Bearer {relay_token}"},
-            timeout=_FETCH_TIMEOUT_SECONDS,
+            timeout=httpx.Timeout(MINT_ANSWER_TIMEOUT_SECONDS, connect=MINT_CONNECT_TIMEOUT_SECONDS),
         )
     except httpx.HTTPError as exc:
         _log(f"TURN credential fetch failed: {exc}")
@@ -94,7 +108,12 @@ def fetch_turn_credential(connector_url: str, relay_token: str, now: datetime) -
 
 
 class TurnCredentialCache:
-    """The one credential the gateway holds for a share, refreshed at half life and never written to disk."""
+    """The one credential the gateway holds for a share: minted when a relay request finds none with enough life
+    left, reused until half its life has passed, and never written to disk.
+
+    It outlives the share's stack, so neither the credential nor the wait after a refusal is lost when the stack
+    is rebuilt.
+    """
 
     def __init__(
         self,
@@ -107,35 +126,39 @@ class TurnCredentialCache:
         self._relay_token = relay_token
         self._fetch = fetch
         self._now = now
+        # Held across a mint, so relay requests that arrive during one wait for its answer rather than ask again.
+        self._lock = threading.Lock()
         self.credential: TurnCredential | None = None
         self.next_attempt_at: datetime | None = None
 
-    def refresh_if_due(self) -> bool:
-        """Fetch when there is no credential (and the last refusal has aged) or the held one reached half life;
-        True when a fetch was attempted."""
-        now = self._now()
-        is_past_retry_wait = self.next_attempt_at is None or now >= self.next_attempt_at
-        if self.credential is None:
-            is_due = is_past_retry_wait
-        else:
-            is_due = now >= self.credential.refresh_at and is_past_retry_wait
-        if not is_due:
+    def is_for(self, connector_url: str, relay_token: str) -> bool:
+        """Whether this cache mints for the share these name."""
+        return (self._connector_url, self._relay_token) == (connector_url, relay_token)
+
+    def ice_servers_for_relay(self) -> list[object]:
+        """What a relay request of the Screen service is told: the held credential's servers while it is valid,
+        minted first when none with enough life left is held and no refusal is being waited out; else none."""
+        with self._lock:
+            now = self._now()
+            if self._is_mint_due(now):
+                self._mint(now)
+            credential = self.credential
+        if credential is None or self._now() >= credential.expires_at:
+            return []
+        return list(credential.ice_servers)
+
+    def _is_mint_due(self, now: datetime) -> bool:
+        if self.next_attempt_at is not None and now < self.next_attempt_at:
             return False
+        return self.credential is None or now >= self.credential.reuse_until
+
+    def _mint(self, now: datetime) -> None:
         fetched = self._fetch(self._connector_url, self._relay_token, now)
         if fetched is not None:
             self.credential = fetched
             self.next_attempt_at = None
-            _log(f"TURN credential fetched; it expires at {fetched.expires_at.isoformat()}")
-        else:
-            self.next_attempt_at = now + REFUSAL_RETRY_INTERVAL
-            if self.credential is not None and now >= self.credential.expires_at:
-                self.credential = None
-        return True
-
-    def ice_servers(self) -> list[object]:
-        """What the Screen service is told: the held credential's servers while it is valid, else none."""
-        # One read: the runner's tick thread may drop the credential between two.
-        credential = self.credential
-        if credential is None or self._now() >= credential.expires_at:
-            return []
-        return list(credential.ice_servers)
+            _log(f"TURN credential minted for a relay request; it expires at {fetched.expires_at.isoformat()}")
+            return
+        self.next_attempt_at = now + REFUSAL_RETRY_INTERVAL
+        if self.credential is not None and now >= self.credential.expires_at:
+            self.credential = None
