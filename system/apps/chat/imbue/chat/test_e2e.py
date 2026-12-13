@@ -5403,7 +5403,7 @@ def _start_the_tour(page: Page) -> Locator:
     return card
 
 
-# The control of the chat's each card about one points at.
+# For each tour card about a control of the chat's, the control it points at.
 _TOUR_CARD_CHAT_CONTROLS = {"providers": "model-picker", "connect": "composer-plus"}
 
 
