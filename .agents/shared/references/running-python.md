@@ -1,11 +1,16 @@
 # Running Python in this workspace
 
 How to start any Python program here -- a one-off command, a script, or a
-long-running service -- and why. The short version:
+long-running service -- how code calls other workspace code, and why. The
+short version:
 
 - **Run scripts and other one-offs with `uv run --no-sync`**, unless the
   instruction you are following says `python3`.
 - **Never run a long-running process under `uv run`.**
+- **Code that needs other workspace code imports it.** The two rules above are
+  for commands you run. Code does not start one of the workspace's own
+  scripts, modules or commands as a process, except for the reasons in
+  "Calling workspace code from Python", each kept with a marker.
 
 ## Contents
 

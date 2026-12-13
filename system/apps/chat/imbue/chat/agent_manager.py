@@ -7395,6 +7395,16 @@ class AgentManager:
             is_tour_asked=any(tree.is_tour_asked for tree in listed_trees),
         )
 
+    def is_welcome_unanswered(self, chat_id: ChatId) -> bool:
+        """Whether the chat is the welcome chat, the seeded chat a first-run workspace opened on
+        (``first_boot_welcome.py``), with nothing yet answered to its welcome: its tree still at the start."""
+        with self._lock:
+            record = self._chat_record_by_id.get(chat_id)
+            if record is None or not record.is_seeded:
+                return False
+            tree = self._first_run_tree_locked(chat_id)
+            return tree is not None and tree.step is FirstRunTreeStep.START
+
     def _first_run_tree_locked(self, chat_id: ChatId) -> FirstRunTree | None:
         chat_dir = self._chat_files_root / chat_id
         if not is_first_run_seed(chat_dir):

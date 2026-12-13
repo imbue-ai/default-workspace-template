@@ -1,6 +1,7 @@
 """Tests for the /proc process-tree walk and identity readers, against a fake ``/proc`` layout."""
 
 import os
+import select
 import subprocess
 import sys
 import threading
@@ -98,13 +99,19 @@ def test_a_real_process_has_a_start_time_and_its_thread_is_not_a_process() -> No
     not Path("/proc/self/environ").exists(), reason="needs a real /proc"
 )
 def test_a_real_processs_environment_is_read_as_it_was_started() -> None:
-    child = subprocess.Popen(
-        [sys.executable, "-c", "import sys; sys.stdin.read()"],
+    with subprocess.Popen(
+        [sys.executable, "-c", "import os; os.write(1, b'R'); os.read(0, 1)"],
         stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
         env={"OTHER": "MNGR_AGENT_ID=agent-def", "MNGR_AGENT_ID": "agent-abc"},
-    )
-    try:
-        assert read_environ_value(child.pid, "MNGR_AGENT_ID") == "agent-abc"
-        assert read_environ_value(child.pid, "MISSING") is None
-    finally:
-        child.communicate()
+    ) as child:
+        try:
+            assert child.stdout is not None
+            # Wait for the child to run with its supplied environment before reading /proc.
+            readable, _, _ = select.select([child.stdout], [], [], 5)
+            assert readable, "child did not signal readiness"
+            assert child.stdout.read(1) == b"R"
+            assert read_environ_value(child.pid, "MNGR_AGENT_ID") == "agent-abc"
+            assert read_environ_value(child.pid, "MISSING") is None
+        finally:
+            child.kill()

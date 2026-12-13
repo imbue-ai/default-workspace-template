@@ -29,7 +29,9 @@ three things running:
    without a session are redirected to the accounts broker and come back to
    `/_auth/callback`, which verifies the broker's 60-second RS256 handoff
    token (JWKS, audience, nonce, single-use jti) and sets the
-   workspace-domain session cookie (30 days). What a failed callback shows is
+   workspace-domain session cookie (30 days). The broker's keys are fetched
+   as the stack starts, so the first login does not wait on that fetch; one
+   that fails is left to the first login. What a failed callback shows is
    described under "Login outcomes".
 2. **caddy** (`127.0.0.1:8443`): terminates the share's real TLS with the
    cert/key under `data/.secrets/share_tls/` and routes by Host -- the bare
@@ -37,6 +39,10 @@ three things running:
    registered service's local backend (from `data/.state/apps.toml`; the
    Caddyfile re-renders and hot-reloads when the registry changes), and
    unknown-but-plausible service origins to an auto-retrying loading page.
+   A registered service whose backend refuses the connection is tried again
+   for three seconds before the request is answered that page, which reloads
+   itself only after three: a request that arrives while an app is still
+   binding its port waits for it.
    Every response it sends, a service's or its own, carries the browser
    hardening headers (`Strict-Transport-Security`, `X-Content-Type-Options:
    nosniff`, `Referrer-Policy: same-origin`, and a `frame-ancestors` policy
@@ -71,8 +77,12 @@ three things running:
 
 The TLS private key is generated in the workspace and never leaves it: the
 runner sends a CSR to the connector, which completes ACME DNS-01 and returns
-the chain. Key and cert persist across unshare for a fast re-share; a daily
-check renews the cert when it is within 30 days of expiry. The cookie signing
+the chain. A web create's connector has the container make the key at the
+same path while the workspace boots, so the runner writes a new key beside
+its place and links it in, never over a key that is there, and makes its CSR
+from the key on disk: the share's certificates are bound to one key. Key and
+cert persist across unshare for a fast re-share; a daily check renews the
+cert when it is within 30 days of expiry. The cookie signing
 secret does not persist: unsharing deletes `data/.secrets/share_gateway_signing_key`,
 so every session -- the owner's included -- stops verifying the moment the
 share ends, and the next share mints a fresh secret. The secret file also
@@ -99,11 +109,14 @@ While the stack is up the gateway also brokers the Screen's stream for visitors
   `media_port` and the workspace has a routable address; a connector or a share without
   one renders none (an older connector's answer still parses, with `media_port` null and
   no `published_endpoints`).
-- At stack start, and again at half life (the credential lives one hour), the gateway
-  fetches `GET /turn/ice-servers` from the connector with the relay token and keeps the
-  answer in memory only. A refusal (plan, quota, rate limit) or an unreachable connector
-  leaves an empty list and the next attempt five minutes away; a credential already held
-  keeps being served until it expires. The share never fails over it.
+- On a running stack's first tick, and again at half life (the credential lives one hour),
+  the gateway fetches `GET /turn/ice-servers` from the connector with the relay token and
+  keeps the answer in memory only. The stack's start does not wait for it, so the tunnel
+  comes up first and the first tick, at most the ten seconds between two ticks later, asks
+  for the credential; until it arrives `GET /connect-info` answers no ICE servers. A refusal
+  (plan, quota, rate limit) or an unreachable connector leaves an empty list and the next
+  attempt five minutes away; a credential already held keeps being served until it expires.
+  The share never fails over it.
 - `GET /connect-info` on the loopback port (`127.0.0.1:8791`, beside `/_auth/*`) answers
   `{"ice_servers": [...], "candidates": [...]}` to the Screen service: the ICE servers as
   fetched, and as candidates the assignment's `published_endpoints` (the box's own ports,

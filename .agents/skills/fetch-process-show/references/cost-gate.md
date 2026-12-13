@@ -5,8 +5,8 @@ automated call (an LLM completion, a paid API), as opposed to you doing it
 in-context.
 
 Measure its cost and runtime on the small sample and report an extrapolation to
-the full set before scaling ("classifying 5 items took 12s and cost $0.013 --
-extrapolated to 150 items, ~$0.40 and ~6 min"). Only scale after a thumbs-up.
+the full set before scaling. Only scale after a thumbs-up. Word a model call's
+cost as the `use-ai-integration` skill's "Cost and usage limits" says.
 
 Apply this by default to any metered batch step, whether it comes up on the
 first fetch or later in a surface -- don't pre-judge whether it's "long enough"

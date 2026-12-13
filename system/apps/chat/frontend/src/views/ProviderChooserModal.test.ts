@@ -71,7 +71,13 @@ import {
   openSignInTab,
   prepareReauthTab,
 } from "./ProviderChooserModal";
-import { ACCOUNT_FAILING_NOTE, ACCOUNT_NEUTRAL_NOTE, FIRST_RUN_DIALOG } from "./providerSignInStyles";
+import {
+  ACCOUNT_FAILING_NOTE,
+  ACCOUNT_NEUTRAL_NOTE,
+  FIRST_RUN_DIALOG,
+  LANE_TILE_GRID,
+  ROW_STACK,
+} from "./providerSignInStyles";
 
 /** Render into a real element, not just call `view()`.
  *
@@ -188,14 +194,18 @@ describe("the provider chooser", () => {
     expect(fromElsewhere.firstElementChild?.classList.contains("modal-overlay")).toBe(true);
   });
 
-  it("is the first run's Add another AI once an account is connected there: the lanes alone, under a word on using several", () => {
+  it("is the first run's Add another AI once an account is connected there: the lanes alone, as the page's tiles, under a word on using several", () => {
+    state.lanes = [lane({ subtitle: "Use your Claude Pro or Max subscription, or pay per token." })];
     state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
     const root = document.createElement("div");
     m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
 
     expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe(ADD_ANOTHER_AI_TITLE);
     expect(root.textContent).toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
-    expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+    // The tile's short line, not the row's long one, so every lane fits the dialog without a scroll.
+    const tile = root.querySelector('[data-e2e="lane-anthropic"]');
+    expect(tile?.textContent).toBe("AnthropicPro, Max or Ultra");
+    expect(tile?.parentElement?.className).toBe(LANE_TILE_GRID);
     // The page lists the accounts, so the dialog does not list them again.
     expect(root.textContent).not.toContain("Signed in");
     expect(root.textContent).not.toContain("Anthropic (Claude Code)");
@@ -211,7 +221,7 @@ describe("the provider chooser", () => {
     for (const root of [firstRunEmpty, elsewhere]) {
       expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe("Pick your AI provider");
       expect(root.textContent).not.toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
-      expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+      expect(root.querySelector('[data-e2e="lane-anthropic"]')?.parentElement?.className).toBe(ROW_STACK);
     }
     expect(elsewhere.textContent).toContain("Signed in");
   });

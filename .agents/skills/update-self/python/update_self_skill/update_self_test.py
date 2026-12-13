@@ -7986,14 +7986,10 @@ def test_the_starter_this_recreates_is_the_one_the_template_ships(
     # so a preamble edited on one side alone would hand a recreated ledger a
     # different header.
     ledger = _WORKSPACE_ROOT / update_ledger._VERSION_HISTORY_REL
-    # This file ships into every workspace made from the template, and there
-    # the same path is that workspace's own ledger: entries are appended to it
-    # (and a published template drops it entirely). The starter block is what
-    # is left once the entry lines are taken back out, so the comparison
-    # holds in a live workspace too rather than skipping for good after its
-    # first update.
+    # In a live workspace the ledger holds entries appended since creation.
+    # Removing those entries leaves the starter prose and headings.
     if not ledger.exists():
-        pytest.skip("no ledger here: a published template drops it")
+        pytest.skip("no ledger here: older published templates omitted it")
     shipped = ledger.read_text() + appended
 
     assert _without_ledger_entries(shipped) == _without_ledger_entries(

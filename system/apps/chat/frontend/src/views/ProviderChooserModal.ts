@@ -9,7 +9,7 @@
  *
  * What each mode renders:
  *
- *   chooser    the lane rows
+ *   chooser    the lane rows, or as the first run's "Add another AI" the lanes as tiles (`laneTile.ts`)
  *   relay      "Finish in your browser": the desktop app opened the page and relays its callback
  *   menu       a lane's method, plus "Other ways to sign in" under it
  *   steps      one browser method, as the numbered 1-2 sequence
@@ -50,6 +50,7 @@ import { renderMarkdown } from "../markdown";
 import { providerMark } from "./providerMarks";
 import { removeAccountDialog } from "./removeAccountDialog";
 import * as css from "./providerSignInStyles";
+import { laneTile } from "./laneTile";
 import type { Lane, LaneMethod, UnpickableReason } from "../models/Providers";
 import {
   abortFlow,
@@ -507,6 +508,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     ]);
   }
 
+  function pickLane(candidate: Lane): void {
+    begin(candidate, candidate.methods[0], { fromChooser: true, isFromClick: true });
+  }
+
   /** IntroChooserModal's ChooserRow. */
   function laneRow(candidate: Lane): m.Vnode {
     return m(
@@ -519,7 +524,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         // Attributes rather than copy or tailwind classes: it drives this dialog from another
         // repo, so anything it keys on must survive a wording change or a re-port.
         "data-e2e": `lane-${candidate.id}`,
-        onclick: () => begin(candidate, candidate.methods[0], { fromChooser: true, isFromClick: true }),
+        onclick: () => pickLane(candidate),
       },
       [
         m("span", { class: css.CHOOSER_ROW_MARK }, m.trust(providerMark(candidate.id, 30))),
@@ -568,7 +573,14 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     if (isAddingAnother) {
       return [
         m("p", { class: css.LEAD }, MULTIPLE_SUBSCRIPTIONS_LINE),
-        m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
+        // Tiles, not rows, so on a laptop's window every lane fits the dialog without a scroll.
+        m(
+          "div",
+          { class: css.LANE_TILE_GRID },
+          getLanes().map((candidate) =>
+            laneTile(candidate, { "data-e2e": `lane-${candidate.id}`, onclick: () => pickLane(candidate) }),
+          ),
+        ),
       ];
     }
     // Signed-in accounts lead: what you already have is the answer to "can I chat?", so it
@@ -1186,7 +1198,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         body = method === null ? null : stepsBody(current, method);
       }
 
-      // Which of the four heights this screen gets -- the width is one value for all of them.
+      // Which height this screen gets -- the width is one value for all of them.
       // A verdict is a sentence and gets the shallow ceiling; the lane list is the tallest
       // thing the flow shows. The body then sizes to its content within that, so a two-line
       // confirmation is a two-line panel rather than the tallest screen's height filled out
@@ -1196,15 +1208,16 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       // credential can take well under a second, and collapsing to the short status panel and
       // straight back up reads as a flinch. A settled verdict -- signed in, or failed -- is a
       // screen the user will sit on, so that one takes the height it deserves.
-      const settledScreen: "status" | "menu" | "form" | "chooser" =
-        current === null ? "chooser" : mode === "menu" ? "menu" : "form";
-      const screen: "status" | "menu" | "form" | "chooser" = isPending
+      const settledScreen: css.PanelScreen =
+        current === null ? (isAddingAnother ? "laneTiles" : "chooser") : mode === "menu" ? "menu" : "form";
+      const screen: css.PanelScreen = isPending
         ? settledScreen
         : isSuccess || error !== null
           ? "status"
           : settledScreen;
-      // The entry screen keeps a floor: the flow always returns there, and a panel that shrinks
-      // under the pointer on the way back reads as something having gone wrong.
+      // The lane rows keep a floor: the flow always returns there, and a panel that shrinks
+      // under the pointer on the way back reads as something having gone wrong. Add another
+      // AI's tiles have none, which would only pad them with white space.
       const bodyClass = css.panelBody(screen);
 
       return m(

@@ -98,9 +98,14 @@ function measureRailNodes(host: HTMLElement): RailNode[] {
   return nodes;
 }
 
+export interface AgentRailAttrs {
+  /** Classes the line adds. */
+  readonly extra?: string;
+}
+
 /** The line over its parent (the stretch's column), redrawn whenever the column redraws or changes size. It writes
  *  its own segments rather than rendering them, so measuring never triggers another redraw. */
-export function AgentRail(): m.Component {
+export function AgentRail(): m.Component<AgentRailAttrs> {
   let observer: ResizeObserver | null = null;
   let drawnSignature = "";
 
@@ -139,8 +144,13 @@ export function AgentRail(): m.Component {
       observer?.disconnect();
       observer = null;
     },
-    view() {
-      return m("div", { class: "agent-rail pointer-events-none absolute inset-0", "aria-hidden": "true" });
+    view(vnode) {
+      return m("div", {
+        class: ["agent-rail pointer-events-none absolute inset-0", vnode.attrs.extra ?? ""]
+          .filter((part) => part !== "")
+          .join(" "),
+        "aria-hidden": "true",
+      });
     },
   };
 }

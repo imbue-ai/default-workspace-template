@@ -148,9 +148,9 @@ describe("StyleGuidePage", () => {
     expect(TYPE_ROLES.map((role) => [role.utility, role.spec])).toEqual([
       ["type-display", "24/29 bold"],
       ["type-heading", "20/24 bold"],
-      ["type-title", "15/18 bold"],
-      ["type-label", "15/18 medium"],
-      ["type-body", "15/21 regular"],
+      ["type-title", "14.5/17 bold"],
+      ["type-label", "14.5/17 medium"],
+      ["type-body", "14.5/20 regular"],
       ["type-control", "mono 14/17 medium"],
       ["type-caption", "13/18 regular"],
       ["type-caption-tight", "13/16 regular"],

@@ -6,7 +6,7 @@
  * `components/Button`, text fields from `components/Input`, the panel frame from
  * `components/Modal`, the key picker from `components/menu`, colour from the
  * semantic utility layer and size from the `type-*` roles. What remains below is
- * the residue: the four panel sizes, the row shapes the flow lists things in, and
+ * the residue: the panel sizes, the row shapes the flow lists things in, and
  * the verdict screen.
  *
  * A note for anyone extending this: nothing here is exempt from the design
@@ -45,21 +45,25 @@ export const PANEL = "flex w-[460px] max-w-[90vw] flex-col";
  *  deserves is a fact about that screen. */
 const BODY = "overflow-y-auto overscroll-contain px-4 pb-3 pt-1";
 
+export type PanelScreen = "status" | "menu" | "form" | "chooser" | "laneTiles";
+
 /** Each screen's body ceiling. Height is the axis that still varies: a confirmation is a
  *  sentence, a method list is a column of rows, and the lane list is the tallest thing the
  *  flow ever shows -- a method list has no business being as tall as the catalog.
  *
- *  Each is `min(px, vh)` so the tallest screen still fits a laptop; the entry screen's FLOOR is
+ *  Each is `min(px, vh)` so the tallest screen still fits a laptop; the lane rows' FLOOR is
  *  clamped the same way, or on a short viewport a floor above the ceiling would push the panel
  *  off the bottom of the screen. */
-export function panelBody(screen: "status" | "menu" | "form" | "chooser"): string {
+export function panelBody(screen: PanelScreen): string {
   return {
     status: `${BODY} max-h-[min(320px,60vh)]`,
     menu: `${BODY} max-h-[min(420px,62vh)]`,
     form: `${BODY} max-h-[min(480px,62vh)]`,
-    // The one screen the flow always returns to, so it also keeps a floor: a panel that shrinks
-    // under the pointer on the way back reads as something having gone wrong.
+    // The lane rows, where the flow returns outside Add another AI, so they also keep a floor: a
+    // panel that shrinks under the pointer on the way back reads as something having gone wrong.
     chooser: `${BODY} max-h-[min(560px,62vh)] min-h-[min(380px,45vh)]`,
+    // The first run's Add another AI: no floor, which would only pad its tiles with white space.
+    laneTiles: `${BODY} max-h-[min(560px,62vh)]`,
   }[screen];
 }
 
@@ -67,6 +71,8 @@ export const HEADER = "flex items-center gap-1.5 px-4 pb-3 pt-3";
 export const TITLE = MODAL_TITLE_CLASS;
 
 export const ROW_STACK = "flex flex-col gap-2";
+/** The first run's "Add another AI": its lanes as the provider page's tiles, two to a row past a phone's width. */
+export const LANE_TILE_GRID = "grid grid-cols-1 gap-2 sm:grid-cols-2";
 
 /** A lane row: the whole provider, as something to walk into. A card you press, because the row IS the
  *  affordance -- there is no other control on it. */

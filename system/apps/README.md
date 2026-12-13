@@ -31,7 +31,7 @@ Built-in apps:
   crossed off (read from the `onboarding_activity` library,
   `system/libs/onboarding_activity/`), each showing where it is when clicked,
   or for connecting data asking the agent for help, or starting the desktop's
-  tour. In the launcher, with no desktop shortcut (`seeds_shortcuts = false`);
+  tour. Its desktop shortcut and launcher row come right after the chat's;
   the shell opens it on the agent's first work and as the tour ends, by the
   message type its manifest registers, and its window first shows at the
   bottom-left of the desktop, where its manifest's `[window]` table says.

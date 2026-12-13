@@ -61,7 +61,13 @@ running one of this package's entry points from the workspace venv
   `terminal:theme` palette on xterm once `window.term` exists (null puts xterm's own colors back), applies an armed
   Ctrl to the next typed key by wrapping xterm's internal `triggerDataEvent`, and
   focuses xterm when the terminal is tapped (iOS raises the soft keyboard only for a
-  focus made in a tap on the focused frame itself).
+  focus made in a tap on the focused frame itself). It also sets `autocomplete="off"`
+  on the textarea xterm types into (`window.term.textarea`), on every device, as soon
+  as xterm makes one: a phone's keyboard otherwise holds each word back to offer
+  suggestions, and on Android that attribute is the one Chromium turns into the
+  keyboard's no-suggestions flag (the `autocorrect`, `autocapitalize` and `spellcheck`
+  xterm sets itself are not). The chat's terminal back face frames this same page,
+  so it gets the same.
 
 ## Terminals
 
@@ -164,5 +170,6 @@ the real source and tmux client over a fake `tmux` on `PATH`
 (`testing.py`); `test_terminal_app.py` runs `terminal-app` and `terminal-pty`
 as processes, the latter around a fake `ttyd`; `test_phone_keys.py` (marked
 `browser`) drives the wrapper page's key strip in Chromium against a recording
-frame, a stub `window.term`, and the real patched ttyd client with the script added;
+frame, a stub `window.term`, and the real patched ttyd client with the script added,
+where it also checks the `autocomplete="off"` on xterm's textarea;
 `test_terminal_theme.py` (also `browser`) checks that a theme the shell sends reaches xterm as its palette.

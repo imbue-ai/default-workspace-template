@@ -155,7 +155,13 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   names a `cloud_connections_path` (`shell/cloud_connections.py`). A message for a chat is
   passed the same way to whichever registered app names a `chat_message_path`
   (`shell/chat_messages.py`), with the identity the request arrived under, and
-  what that app answers is passed back under its status. A preview shell names
+  what that app answers is passed back under its status. Whether the first
+  run's provider page is still owed is asked the same way, of whichever
+  registered app names a `first_run_provider_step_path`
+  (`shell/first_run_provider_step.py`), as the shell serves its own page to
+  the owner: the page then names that app in a meta tag and covers the
+  desktop with its provider page from the first drawing, where it would
+  otherwise learn that the page is owed only from a window of that app. A preview shell names
   no operation and refuses every route that changes the workspace.
   `workspace_routes_api.json` beside this file is the description of these
   routes a client is checked against: a test regenerates it from the route
@@ -675,8 +681,17 @@ like any other window's, except that its Close closes the window for this client
 alone (minimized, and the entry out of this client's bar until something shows
 the window again); the entry's context menu moves the app's creature -- the
 workspace's avatar, docked in the tray by default -- between the tray and a spot
-floating above the windows, and opens the avatar chooser. Shortcuts are added,
-moved, and removed on the backdrop.
+floating above the windows, and opens the avatar chooser. While a page says it
+draws the agent's character itself (`shell:avatar-hold {isHeld}`, kept and
+dropped per page like `shell:agent-working`), the floating avatar keeps its
+place unseen. A page's `shell:avatar-flight {box}` (the chat's
+first-run welcome ending) has the shell draw the character over the desktop
+where the page drew it and fly it into the floating avatar, which lands with a
+small squash (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`). The
+shell answers `shell:avatar-flight-taken {isTaken}`, and the page finishes on
+its own when the answer is no: the page hidden or covered, the avatar docked in
+the tray or drawn as an image design, the box off screen, or a flight already
+under way. Shortcuts are added, moved, and removed on the backdrop.
 
 **Desktops** (the multiplayer spec, section 8; `frontend/src/views/Overview.ts`,
 `model/Ownership.ts`). The overview button (four squares, "Manage Desktops")

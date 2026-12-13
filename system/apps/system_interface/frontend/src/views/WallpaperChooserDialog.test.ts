@@ -16,8 +16,10 @@ function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): Wallpaper
   const attrs: WallpaperChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
     wallpapers: [HARBOUR, DAWN],
-    onSave: vi.fn(async () => undefined),
-    onCancel: vi.fn(),
+    onPick: vi.fn(async () => undefined),
+    onAddWallpaper: vi.fn(),
+    onGenerateWallpaper: vi.fn(),
+    onClose: vi.fn(),
     ...overrides,
   };
   mountView(() => m(WallpaperChooserDialog, attrs));
@@ -28,8 +30,9 @@ function card(): HTMLElement {
   return document.querySelector("[data-wallpaper-chooser]") as HTMLElement;
 }
 
-function save(): void {
-  (card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement).click();
+function press(wallpaper: string): void {
+  (card().querySelector(`[data-wallpaper="${wallpaper}"]`) as HTMLButtonElement).click();
+  m.redraw.sync();
 }
 
 function pressed(): string[] {
@@ -38,64 +41,107 @@ function pressed(): string[] {
     .map((swatch) => swatch.getAttribute("data-wallpaper") as string);
 }
 
-/** Let the save promise settle and the view take its outcome. */
+/** Let the pick's promise settle and the view take its outcome. */
 async function settled(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
   m.redraw.sync();
 }
 
 describe("WallpaperChooserDialog", () => {
-  it("names the desktop, offers the default and every wallpaper, and saves the picked one", async () => {
+  it("offers the default and every wallpaper as bare tiles, and makes the one pressed the desktop's at once", async () => {
     const attrs = render();
-    expect(card().textContent).toContain("Wallpaper of Home");
+    expect(card().querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("Wallpaper of Home");
     expect(
       [...card().querySelectorAll("[data-wallpaper]")].map((swatch) => swatch.getAttribute("data-wallpaper")),
     ).toEqual(["default", "bundled:harbour", "bundled:dawn"]);
+    expect(card().querySelector('[data-wallpaper="bundled:dawn"]')?.getAttribute("aria-label")).toBe("dawn");
     expect(pressed()).toEqual(["default"]);
-    (card().querySelector('[data-wallpaper="bundled:dawn"]') as HTMLButtonElement).click();
-    m.redraw.sync();
+    press("bundled:dawn");
+    expect(attrs.onPick).toHaveBeenLastCalledWith({ kind: "bundled", name: "dawn" });
+    // Lit while the shell takes it, before the desktop's record says so.
     expect(pressed()).toEqual(["bundled:dawn"]);
-    save();
+    press("default");
+    expect(attrs.onPick).toHaveBeenLastCalledWith(null);
     await settled();
-    expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "dawn" });
   });
 
-  it("shows the shell's refusal of a save and lets the user try again", async () => {
-    const attrs = render({ onSave: vi.fn(async () => Promise.reject(new Error("no such wallpaper"))) });
-    save();
+  it("has nothing to save: one button, which closes, as Escape and a press outside the card do", () => {
+    const attrs = render();
+    const actions = card().querySelectorAll('button:not([role="group"] > button)');
+    expect([...actions].map((button) => button.textContent)).toEqual(["Done"]);
+    (card().querySelector(".wallpaper-chooser-done") as HTMLButtonElement).click();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    (card().parentElement as HTMLElement).dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+    expect(attrs.onClose).toHaveBeenCalledTimes(3);
+    expect(attrs.onPick).not.toHaveBeenCalled();
+  });
+
+  it("shows the shell's refusal of a pick and goes back to the desktop's own wallpaper", async () => {
+    render({ onPick: vi.fn(async () => Promise.reject(new Error("no such wallpaper"))) });
+    press("bundled:dawn");
     await settled();
     expect(card().textContent).toContain("no such wallpaper");
-    expect((card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement).disabled).toBe(false);
-    expect(attrs.onSave).toHaveBeenCalledTimes(1);
+    expect(pressed()).toEqual(["default"]);
   });
 
-  it("Escape cancels", () => {
-    const attrs = render();
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    m.redraw.sync();
-    expect(attrs.onCancel).toHaveBeenCalledTimes(1);
-  });
-
-  it("reads a wallpaper the workspace no longer offers as Default and saves it as such, clearing the dead reference", async () => {
-    const attrs = render({
+  it("reads a wallpaper the workspace no longer offers as Default", () => {
+    render({
       desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "retired" } }),
       wallpapers: [HARBOUR],
     });
     expect(pressed()).toEqual(["default"]);
-    save();
-    await settled();
-    expect(attrs.onSave).toHaveBeenCalledWith(null);
   });
 
-  it("leaves a wallpaper that is still on offer selected and saved as itself", async () => {
-    const attrs = render({
+  it("lights the desktop's own wallpaper when it is still on offer", () => {
+    render({
       desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "harbour" } }),
       wallpapers: [HARBOUR],
     });
     expect(pressed()).toEqual(["bundled:harbour"]);
-    save();
-    await settled();
-    expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "harbour" });
+  });
+});
+
+describe("the Add wallpaper tile", () => {
+  it("comes after the wallpapers, is no choice of its own, and asks for a wallpaper to be added", () => {
+    const attrs = render();
+    const tiles = [...card().querySelectorAll('[role="group"] > button')];
+    const add = tiles[tiles.length - 2] as HTMLElement;
+    expect(tiles[tiles.length - 3]?.getAttribute("data-wallpaper")).toBe("bundled:dawn");
+    expect(add.hasAttribute("data-add-wallpaper")).toBe(true);
+    expect(add.textContent).toBe("Add");
+    expect(add.getAttribute("aria-label")).toBe("Add wallpaper");
+    expect(add.querySelector("svg")).not.toBeNull();
+    expect(add.hasAttribute("aria-pressed")).toBe(false);
+    add.click();
+    expect(attrs.onAddWallpaper).toHaveBeenCalledTimes(1);
+    expect(attrs.onPick).not.toHaveBeenCalled();
+  });
+
+  it("is left out when no window on the desktop takes a draft", () => {
+    render({ onAddWallpaper: null });
+    expect(card().querySelector("[data-add-wallpaper]")).toBeNull();
+  });
+});
+
+describe("the Generate wallpaper tile", () => {
+  it("comes last, is no choice of its own, and asks for a wallpaper to be generated", () => {
+    const attrs = render();
+    const tiles = [...card().querySelectorAll('[role="group"] > button')];
+    const generate = tiles[tiles.length - 1] as HTMLElement;
+    expect(generate.hasAttribute("data-generate-wallpaper")).toBe(true);
+    expect(generate.textContent).toBe("Generate");
+    expect(generate.getAttribute("aria-label")).toBe("Generate wallpaper");
+    expect(generate.querySelector("svg")).not.toBeNull();
+    expect(generate.hasAttribute("aria-pressed")).toBe(false);
+    generate.click();
+    expect(attrs.onGenerateWallpaper).toHaveBeenCalledTimes(1);
+    expect(attrs.onAddWallpaper).not.toHaveBeenCalled();
+    expect(attrs.onPick).not.toHaveBeenCalled();
+  });
+
+  it("is left out when no window on the desktop takes a draft", () => {
+    render({ onGenerateWallpaper: null });
+    expect(card().querySelector("[data-generate-wallpaper]")).toBeNull();
   });
 });
 

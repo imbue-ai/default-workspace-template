@@ -1,1 +1,0 @@
-A build worker's spend estimate, and the chat's question about it, are worded as the `use-ai-integration` skill's "Cost and usage limits" says: in dollars on an API key, and on a plan in calls and tokens with no dollar figure, as usage of the same limits as the user's own chats (`build-worker.md`, `leading-the-build.md`).
