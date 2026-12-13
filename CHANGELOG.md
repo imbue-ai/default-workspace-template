@@ -9,6 +9,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 ### Added
 
 - Added: Codex, Pi, OpenCode, Antigravity and Grok chats read the workspace's shared memory (`data/memories/`, which Claude writes) before their first reply and before saying they don't know something about the user.
+- Added: A new workspace's first chat plays its welcome on the agent's animated character, which then flies into the desktop's floating avatar. The app contract gains `avatarHold`, `avatarFlight` and `onAvatarFlightTaken` (`shell:avatar-*` messages) and `boxInFramingViewport`.
+- Added: The wallpaper chooser's "Add" and "Generate" tiles draft a request into the chat; Add attaches the picked picture via the new `shell:attach-files` / `onAttachFiles` contract.
+- Added: The onboarding checklist has a desktop shortcut and launcher rank 12, right after the chat; existing desktops gain the shortcut on update.
+- Added: Datalib can be framed by shares on `imbue.space`, production's new sharing domain.
 
 ### Changed
 
@@ -16,12 +20,22 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: `AGENTS.md` and `running-python.md` tell agents that code needing other workspace code imports it instead of starting it as a process, and that `uv run --no-sync` is only for commands an agent runs.
 - Changed: Spend wording follows `use-ai-integration`'s "Cost and usage limits" everywhere (build worker estimates, `fetch-process-show`'s cost gate, `stopping-for-the-user.md`): dollars on an API key, and on a plan, calls and tokens that use the same limits as the user's own chats.
 - Changed: Latchkey moves to 3.33.1 (was 3.32.0) and the Antigravity CLI (`agy`) to 1.5.29 (was 1.5.8), adding Gemini 4 Neon (Medium).
+- Changed: A new workspace's first page arrives sooner: the creation boot holds back programs other than the share gateway, shell and chat until the shell and chat accept connections (plus ten seconds), the share gateway starts without waiting for its relay credential, and the provider page shows with the shell's first drawing (new manifest key `first_run_provider_step_path`).
+- Changed: The names under desktop icons pick their ink and shadow from the wallpaper, and a selected icon wears a see-through band instead of a shadow.
+- Changed: The wallpaper, avatar and theme choosers share one layout; a wallpaper applies on press, with no Save.
+- Changed: The chat's icon is a filled speech bubble, and the first run's "Add another AI" dialog shows its lanes as compact tiles so all fit on a laptop screen.
 
 ### Fixed
 
 - Fixed: Published templates include an empty version history, so their built-in skills pass validation; updating from an older template keeps the adopting workspace's own history.
 - Fixed: Claude's `autoMemoryDirectory` is the absolute `/home/user/workspace/data/memories`, so its notes land in the shared folder on Lima and Modal workspaces whose chats run with `HOME=/root`.
 - Fixed: The Files list view's Size column no longer spaces out sizes such as "2.7 KB" or shows a folder's dash as "- -".
+- Fixed: A `run_in_background.py` command reports to its chat even when an update replaces its venv mid-run, instead of leaving the chat waiting up to four hours.
+- Fixed: The "Nightly check-up" is turned back on where the user had turned off the old weekly check-up (one-time boot migration `caretaker reset-old-switch`).
+- Fixed: `resolve_template_base.py` also skips an update reverted on a merged-in branch, and `migrate-workspace`'s `baseline-diff` and `classify-branches` fail with `source_command_failed` when `git` fails in the source instead of reporting nothing.
+- Fixed: The hint for a push refused as too large (HTTP 413) no longer always blames an old Imbue Studio app; cloud machines have their own limit.
+- Fixed: Suggestions rising in at the end of a chat no longer make the transcript bob.
+- Fixed: The launch-rule test no longer flags lists such as `MODES = ("browser", ...)` that merely contain a workspace command's name.
 
 ## [minds-v0.11.5] - 2026-12-11
 
