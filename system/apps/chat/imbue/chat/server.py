@@ -3527,7 +3527,7 @@ def _chat_document(key: str) -> Response:
     snapshot = agent_manager.get_chat_snapshot(chat_id)
     kind = snapshot.kind if snapshot is not None else ChatKind.AGENT
     with_kind = inject_chat_kind_meta_tag(with_identity, kind.value)
-    html_content = inject_chat_welcome_meta_tag(with_kind, agent_manager.is_welcome_chat(ChatId(chat_id)))
+    html_content = inject_chat_welcome_meta_tag(with_kind, agent_manager.is_welcome_unanswered(ChatId(chat_id)))
     if config.javascript_plugin_basenames:
         html_content = inject_plugin_script_tags(html_content, config.javascript_plugin_basenames, root_path)
     return document_response(html_content, is_frontend_built=True)

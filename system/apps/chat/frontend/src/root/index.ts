@@ -543,15 +543,15 @@ const ChatRoot: m.Component = {
             class: "chat-root-frames absolute inset-0",
             // The frames are the pool's DOM, not mithril's: never reconciled.
             oncreate: ({ dom }: m.VnodeDOM) => {
-              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetAgentWorking(inner));
+              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetPage(inner));
               pool.setCompact(isCompact);
               if (handshake !== null) pool.setHandshake(handshake);
               pool.setRootShown(isRootShown);
               pool.show(selectedChatId);
             },
             onremove: () => {
-              // The frames go with their container, and what their pages said of an agent working with them.
-              for (const inner of pool?.innerWindows() ?? []) relay?.forgetAgentWorking(inner);
+              // The frames go with their container, and what their pages said that the shell keeps.
+              for (const inner of pool?.innerWindows() ?? []) relay?.forgetPage(inner);
               pool = null;
             },
             onbeforeupdate: () => false,
@@ -634,7 +634,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       reportLocation();
       reportedFirstRunProviderStep = null;
       firstConversationReport.forgetTold();
-      relay?.repeatAgentWorking();
+      relay?.repeatToShell();
       m.redraw();
     },
     onShown: () => {

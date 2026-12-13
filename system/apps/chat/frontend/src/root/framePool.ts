@@ -136,7 +136,8 @@ export class InnerFramePool {
     const held: HeldFrame = { frame, lastShownAt: Date.now(), isLoaded: false };
     frame.addEventListener("load", () => {
       held.isLoaded = true;
-      // Before the handshake, which a page that has an agent working answers by saying so again.
+      // Before the handshake, which a page that has an agent working, or holds the avatar out of sight,
+      // answers by saying so again.
       if (frame.contentWindow !== null) this.onPageGone(frame.contentWindow);
       this.api(chatId)?.setCompact(this.isCompact);
       this.introduce(chatId);

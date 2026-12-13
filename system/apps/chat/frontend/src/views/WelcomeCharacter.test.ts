@@ -2,6 +2,8 @@
 import "@imbue/workspace-ui/src/testing/dom";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
 import { openingStage, stageAfter } from "../models/FirstRunWelcome";
 import type { WelcomeMove, WelcomeStage } from "../models/FirstRunWelcome";
 import { WelcomeCharacter } from "./WelcomeCharacter";
@@ -22,6 +24,7 @@ let fade: { cancel: ReturnType<typeof vi.fn> };
 let scroller: HTMLElement;
 let box: HTMLElement;
 let stage: WelcomeStage;
+let onLeave: Mock<(box: PageBox | null) => void>;
 
 function rect(top: number, width = 0): DOMRect {
   return { top, left: 0, width, height: 0, bottom: top, right: width, x: 0, y: top } as DOMRect;
@@ -48,7 +51,7 @@ function mountWelcome(): void {
           },
         }),
       ),
-      m(WelcomeCharacter, { stage }),
+      m(WelcomeCharacter, { stage, onLeave }),
     ],
   });
 }
@@ -83,6 +86,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true });
   Object.defineProperty(HTMLElement.prototype, "getAnimations", { value: () => [fade], configurable: true });
   stage = openingStage(WELCOME);
+  onLeave = vi.fn();
 });
 
 afterEach(() => {
@@ -247,5 +251,38 @@ describe("the welcome's character", () => {
     stage = stageAfter(stage, { kind: "hand-over" });
     m.redraw.sync();
     expect(character().classList.contains("opacity-0")).toBe(true);
+  });
+
+  it("says once, as it is told to leave, the box its body is drawn in", () => {
+    mountWelcome();
+    send({ spot: { kind: "seat", index: 2 }, motion: "place", durationMs: 0 });
+    character().getBoundingClientRect = () => DOMRect.fromRect({ x: 2.4, y: 222.4, width: 19.2, height: 19.2 });
+    m.redraw.sync();
+    expect(onLeave).not.toHaveBeenCalled();
+
+    stage = stageAfter(stage, { kind: "leave" });
+    m.redraw.sync();
+    m.redraw.sync();
+
+    expect(onLeave.mock.calls).toEqual([[{ left: 2.4, top: 222.4, width: 19.2, height: 19.2 }]]);
+  });
+
+  it("says it is drawn nowhere when it leaves from a frame that is not laid out", () => {
+    mountWelcome();
+    send({ spot: { kind: "seat", index: 2 }, motion: "place", durationMs: 0 });
+
+    stage = stageAfter(stage, { kind: "leave" });
+    m.redraw.sync();
+
+    expect(onLeave.mock.calls).toEqual([[null]]);
+  });
+
+  it("is not drawn once the shell has taken it to fly", () => {
+    mountWelcome();
+    send({ spot: { kind: "seat", index: 2 }, motion: "place", durationMs: 0 });
+    stage = stageAfter(stageAfter(stage, { kind: "leave" }), { kind: "fly" });
+    m.redraw.sync();
+
+    expect(character().style.visibility).toBe("hidden");
   });
 });

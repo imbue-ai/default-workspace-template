@@ -1280,11 +1280,12 @@ def test_a_first_run_seed_offers_the_start_suggestions_under_the_welcomes_last_t
         manager.stop()
 
 
-def test_the_welcome_chat_is_the_first_run_seed_alone_from_its_seeding_to_its_listing_on_an_agent(
+def test_the_welcome_is_unanswered_in_the_first_run_seed_alone_until_its_user_answers_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The chat's document says whether it is the welcome chat, which the manager answers: the chat a first-run
-    workspace opened on, from its seeding to its listing on its first agent, and no other chat."""
+    """The chat's document says whether it is the welcome chat with its welcome unanswered, which the manager
+    answers: the chat a first-run workspace opened on, from its seeding to its listing on its first agent, until its
+    user answers the welcome, and no other chat."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, go_path, _argv_log = _write_gated_mngr_binary(tmp_path)
@@ -1292,7 +1293,7 @@ def test_the_welcome_chat_is_the_first_run_seed_alone_from_its_seeding_to_its_li
     try:
         welcome = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
         ordinary = ChatId(manager.seed_chat("Getting started", _seed_turns()).chat_id)
-        seeded = [manager.is_welcome_chat(chat_id) for chat_id in (welcome, ordinary, ChatId("agent-unknown"))]
+        seeded = [manager.is_welcome_unanswered(chat_id) for chat_id in (welcome, ordinary, ChatId("agent-unknown"))]
 
         manager.create_chat("", chat_id=welcome)
         record = store.read(welcome)
@@ -1305,9 +1306,16 @@ def test_the_welcome_chat_is_the_first_run_seed_alone_from_its_seeding_to_its_li
         )
         manager._handle_observe_event(make_agent_state_event(listed))
 
+        is_unanswered_when_listed = manager.is_welcome_unanswered(welcome)
+        manager.advance_first_run_tree(welcome, "/model")
+        is_unanswered_after_a_command = manager.is_welcome_unanswered(welcome)
+        manager.advance_first_run_tree(welcome, START_DESCRIBE_LABEL)
+
         assert seeded == [True, False, False]
         assert manager.get_chat_snapshot(welcome) is not None
-        assert manager.is_welcome_chat(welcome) is True
+        assert is_unanswered_when_listed is True
+        assert is_unanswered_after_a_command is True
+        assert manager.is_welcome_unanswered(welcome) is False
     finally:
         go_path.touch()
         manager.stop()

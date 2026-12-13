@@ -1,8 +1,8 @@
 /**
  * What the chat app injects into its document's head (``documents.py``): the chat's own
  * identity (and, on a subagent page, the agent and session it shows), its kind and whether it is
- * the welcome chat, and the terminal app's origin label, so the page reads them off itself
- * rather than guessing them from the URL.
+ * the welcome chat with its welcome unanswered, and the terminal app's origin label, so the page
+ * reads them off itself rather than guessing them from the URL.
  */
 
 /** The content of the document's ``name`` meta tag, or null for none. For what a model reads as well as views do, so
@@ -22,8 +22,9 @@ export function getChatKind(): "agent" | "room" {
   return metaContentForModels("system-interface-chat-kind") === "room" ? "room" : "agent";
 }
 
-/** Whether the chat the document shows is the welcome chat: the one a first-run workspace opened on. */
-export function isWelcomeChat(): boolean {
+/** Whether the chat the document shows is the welcome chat, the one a first-run workspace opened on, with nothing
+ *  yet answered to its welcome. */
+export function isWelcomeUnanswered(): boolean {
   return metaContentForModels("system-interface-chat-welcome") === "true";
 }
 
