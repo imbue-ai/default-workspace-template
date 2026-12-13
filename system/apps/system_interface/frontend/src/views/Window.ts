@@ -18,9 +18,9 @@
  * hover with Exit fullscreen and, where the chrome can do it, Immersive. The strip's hot zone is the
  * one part of it that takes the pointer at rest, as thin as a resize edge; the controls hang below
  * it while it or they are hovered. A client that cannot hover (a touch client, or a device with no
- * hover at all) never sees those controls, so it gets an Exit fullscreen button of its own at the
- * window's top right (``data-fullscreen-touch-exit``), always shown, except on a viewed desktop,
- * whose windows take no press.
+ * hover at all) never sees those controls, so it gets an Exit fullscreen control of its own at the
+ * window's top right (``data-fullscreen-touch-exit``), the words on a small chip, always shown,
+ * except on a viewed desktop, whose windows take no press.
  */
 
 import m from "mithril";
@@ -127,13 +127,20 @@ export function stoppedPlaceholder(app: AppRecord | undefined): m.Vnode {
   );
 }
 
-function stripControl(name: string, label: string, markup: string, onClick: () => void): m.Vnode {
+function stripControl(
+  name: string,
+  label: string,
+  markup: string,
+  onClick: () => void,
+  isPlaceholder = false,
+): m.Vnode {
   return m(
     Button,
     {
       variant: "ghost",
       sm: true,
-      extra: "fullscreen-control gap-1",
+      // A placeholder keeps its place in the strip and is neither seen nor reached.
+      extra: isPlaceholder ? "fullscreen-control invisible gap-1" : "fullscreen-control gap-1",
       "data-fullscreen-control": name,
       "aria-label": label,
       onclick: (event: MouseEvent) => {
@@ -178,8 +185,14 @@ function fullscreenStrip(attrs: WindowAttrs): m.Vnode {
                 immersive.onLeave(),
               )
             : stripControl("immersive", "Immersive", glyph("fullscreen", STRIP_GLYPH_SIZE), () => immersive.onEnter()),
-        stripControl("exit-fullscreen", "Exit fullscreen", glyph("exit-fullscreen", STRIP_GLYPH_SIZE), () =>
-          attrs.onControl("fullscreen", new MouseEvent("click")),
+        // A touch client's always-shown control stands where this one would: where such a client can hover the strip
+        // up as well, this one only keeps that place clear of the strip's other controls.
+        stripControl(
+          "exit-fullscreen",
+          "Exit fullscreen",
+          glyph("exit-fullscreen", STRIP_GLYPH_SIZE),
+          () => attrs.onControl("fullscreen", new MouseEvent("click")),
+          attrs.isTouch,
         ),
       ],
     ),
@@ -194,26 +207,29 @@ function fullscreenTouchExit(attrs: WindowAttrs): m.Vnode {
   return m(
     "div",
     {
+      // As tall as the strip's controls and centred like them, at the same distance from the edge: the control stands
+      // in the place of the strip's own Exit fullscreen.
       class:
-        "fullscreen-touch-exit pointer-events-auto absolute top-2 right-2 " +
-        (attrs.isTouch ? "" : "hidden [@media(hover:none)]:block"),
+        "fullscreen-touch-exit absolute top-0 right-2 h-(--desk-title-bar-height) items-center " +
+        (attrs.isTouch ? "flex" : "hidden [@media(hover:none)]:flex"),
     },
     m(
       Button,
       {
         variant: "secondary",
-        touch: true,
-        icon: true,
-        round: true,
-        extra: "opacity-dimmed shadow-overlay focus-visible:opacity-100",
+        sm: true,
+        // A small chip to look at; the pseudo-element under it is the touch target a finger gets.
+        extra:
+          "pointer-events-auto relative opacity-dimmed shadow-overlay focus-visible:opacity-100 " +
+          "before:absolute before:inset-x-0 before:top-1/2 before:h-control-touch before:-translate-y-1/2 " +
+          "before:content-['']",
         "data-fullscreen-touch-exit": "",
-        "aria-label": "Exit fullscreen",
         onclick: (event: MouseEvent) => {
           event.stopPropagation();
           attrs.onControl("fullscreen", event);
         },
       },
-      m.trust(glyph("exit-fullscreen", STRIP_GLYPH_SIZE)),
+      "Exit fullscreen",
     ),
   );
 }

@@ -1,1 +1,1 @@
-The desktop interface's concepts and contracts and the Screen spec describe the Exit fullscreen button a fullscreen window shows on a client that cannot hover (`data-fullscreen-touch-exit`), beside the hover strip a mouse client leaves fullscreen by.
+The desktop interface's concepts and contracts and the Screen spec describe the "Exit fullscreen" text control a fullscreen window shows on a client that cannot hover (`data-fullscreen-touch-exit`), beside the hover strip a mouse client leaves fullscreen by.

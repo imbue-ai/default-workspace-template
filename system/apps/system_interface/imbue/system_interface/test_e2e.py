@@ -2150,8 +2150,8 @@ def test_a_touch_client_leaves_fullscreen_by_the_button_over_the_page_and_a_mous
     e2e_server: E2EServer, page: Page
 ) -> None:
     """A client with a mouse leaves fullscreen by the strip it hovers into view, and sees no other control. A finger
-    cannot hover, so a touch client's fullscreen window shows an Exit fullscreen button over its page, and a tap on
-    it brings the window and its title bar back."""
+    cannot hover, so a touch client's fullscreen window shows the words Exit fullscreen over its page, small but with
+    a finger's target around them, and a tap there brings the window and its title bar back."""
     _land(page, e2e_server)
     window_id = _open_via_shortcut(page, e2e_server)
     window = _window(page, window_id)
@@ -2182,12 +2182,14 @@ def test_a_touch_client_leaves_fullscreen_by_the_button_over_the_page_and_a_mous
         # The one control a screen reader finds: the strip's own is not displayed.
         expect(window.get_by_role("button", name="Exit fullscreen")).to_have_count(1)
         expect(exit_button).to_be_visible()
+        expect(exit_button).to_have_text("Exit fullscreen")
         button, filled = _box(exit_button), _box(window)
         _assert_close(filled["height"], 816, "the fullscreen window's height against the viewport's")
         assert button["y"] < filled["height"] / 4, f"the button is not at the top: {button}"
         assert button["x"] + button["width"] > filled["width"] * 3 / 4, f"the button is not at the right: {button}"
 
-        exit_button.tap()
+        # Just under the words' own box, which is smaller than a finger: the target around it still takes the tap.
+        tablet.touchscreen.tap(button["x"] + button["width"] / 2, button["y"] + button["height"] + 5)
         expect(window).to_have_attribute("data-window-state", "NORMAL")
         expect(window.locator("[data-drag-handle]")).to_be_visible()
         expect(exit_button).to_have_count(0)
