@@ -809,6 +809,46 @@ def test_a_tunnel_config_the_full_disk_refuses_during_upkeep_leaves_the_stack_up
         _stop_stack(stack)
 
 
+@_needs_dev_full
+def test_a_tunnel_of_a_changed_assignment_the_full_disk_refuses_leaves_the_stack_up_and_is_started_on_a_later_tick(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
+    STATE_DIR.mkdir(parents=True)
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+    # The connector assigns a second relay, and the disk refuses that relay's config.
+    assignment_with_a_second_relay = {
+        "relay_endpoints": [
+            {"relay_id": relay_id, "endpoint": "127.0.0.1:9", "tls_cert_pem": relay_cert}
+            for relay_id in ("relay-1", "relay-2")
+        ],
+        "poll_seconds": 60,
+    }
+    connector = FakeConnector({_ASSIGNMENT_PATH: [(200, assignment_with_a_second_relay)]})
+    added_config_path = frpc_config_path("relay-2")
+    added_config_path.symlink_to("/dev/full")
+
+    with serve_connector(connector) as connector_url:
+        stack = _stack_tunneling_to(9, relay_cert, connector_url=connector_url)
+        stack.last_caddyfile_text = stack.render_current_caddyfile()
+        try:
+            _start_frpc_for_relay(stack, "relay-1")
+            first_frpc = stack.frpc_process_by_relay_id["relay-1"]
+            stack.last_assignment_fetch = time.monotonic() - stack.assignment.poll_seconds
+            assert _tick_running_stack(stack) is None
+            assert sorted(stack.assignment.endpoint_by_relay_id) == ["relay-1", "relay-2"]
+            assert stack.frpc_process_by_relay_id == {"relay-1": first_frpc}
+            assert first_frpc.poll() is None
+
+            added_config_path.unlink()
+            assert _tick_running_stack(stack) is None
+            assert stack.frpc_process_by_relay_id["relay-2"].poll() is None
+            assert stack.frpc_process_by_relay_id["relay-1"] is first_frpc
+        finally:
+            _stop_stack(stack)
+    assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+
+
 def test_a_renewal_the_certificate_directory_cannot_keep_leaves_the_stack_up_and_asks_the_connector_for_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
