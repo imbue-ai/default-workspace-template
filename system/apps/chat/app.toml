@@ -29,6 +29,11 @@ cloud_connections_path = "/api/cloud-connections"
 # cannot call this app itself.
 chat_message_path = "/api/chats/{chat_id}/message"
 
+# The first run's provider page is this app's (``/?view=first-run``), and so is whether the workspace still owes it
+# to its owner. The shell asks here as it serves its own page, so that it covers the desktop with that page from
+# the start, and not only once a window of this app has loaded and said so.
+first_run_provider_step_path = "/api/first-run/provider-step"
+
 # A desktop shortcut opens the chat list; a chat is created only from inside it, or through the
 # intake route below.
 [default_shortcut]
