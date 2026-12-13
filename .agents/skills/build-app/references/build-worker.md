@@ -29,9 +29,13 @@ nothing:
 - Read `.agents/shared/references/apps/code.md` ("Where files go"): state is
   kept under `DATA_DIR`, never at a hardcoded path.
 - Read `.agents/shared/references/apps/verify/private-instance.md`: your one
-  check runs on the instance it boots.
+  check is its `check` command.
+- Declare one progress step for the whole build, named for what the app does,
+  and do not start it yet. It is the only one: a step each for building,
+  checking and reporting costs the user a wait for every one.
 
-Then end your turn. When the message arrives:
+Then end your turn. When the message arrives, start that step in the same
+message as the first of these:
 
 1. Take the commit it names into your checkout: `git merge --ff-only <commit>`.
 2. Fill the app's venv: `uv sync --locked` in `system/apps/<package>/`. The
@@ -125,13 +129,11 @@ the real app is live.
 
 ## Check once
 
-Check your work once. Write the check as one script and run it from your
-checkout's root. It boots a private instance of the app from your checkout,
-as `.agents/shared/references/apps/verify/private-instance.md` gives, calls
-each route the contract names with its status shown, refusals included, takes
-the instance down, and runs the app's existing tests
-(`uv run --no-sync pytest -q > <a file>` in `system/apps/<package>/`, then
-read the file's last lines).
+Check your work once, in one call from your checkout's root: a `check` as
+`.agents/shared/references/apps/verify/private-instance.md` gives, with a
+`--call` for each route the contract names, refusals included, followed by
+the app's existing tests (`uv run --no-sync pytest -q > <a file>` in
+`system/apps/<package>/`, then the file's last line).
 
 Read what each call answered against the contract: the status, and the name
 of every field. The instance's data is a copy of the live app's, which holds
@@ -157,3 +159,6 @@ Committed on branch `<branch-name>`. Ready to join.
 
 Report `stuck` only for what you cannot resolve: a source that refuses you, a
 contract that contradicts itself.
+
+Close your progress step once the report is delivered, not before: your lead
+is waiting on the report.
