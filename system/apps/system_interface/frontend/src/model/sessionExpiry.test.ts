@@ -14,7 +14,6 @@ import {
   probeGatewaySession,
   resetSessionWatchForTesting,
 } from "./sessionExpiry";
-import type { GatewaySessionState } from "./sessionExpiry";
 import { settle } from "../testing/fakeShell";
 import { watchSession } from "../testing/sessionWatch";
 
@@ -225,12 +224,7 @@ describe("the session watch", () => {
 
   it("asks one probe at a time", async () => {
     const watch = watchSession("unknown");
-    let answer: (state: GatewaySessionState) => void = () => undefined;
-    watch.probe.mockReturnValue(
-      new Promise<GatewaySessionState>((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = watch.holdProbe();
     failSocket(SOCKET_FAILURES_BEFORE_PROBE);
     watch.advance(PROBE_MAX_GAP_MS);
     noteShellResponse(401);
@@ -288,12 +282,7 @@ describe("the session watch", () => {
 
   it("does not believe an answer the session overtook", async () => {
     const watch = watchSession("unknown");
-    let answer: (state: GatewaySessionState) => void = () => undefined;
-    watch.probe.mockReturnValue(
-      new Promise<GatewaySessionState>((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = watch.holdProbe();
     failSocket(SOCKET_FAILURES_BEFORE_PROBE);
     noteShellSocketOpened();
     answer("signed-out");

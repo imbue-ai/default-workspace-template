@@ -12,6 +12,8 @@ export interface FakeSessionWatch {
   readonly onChange: ReturnType<typeof vi.fn<() => void>>;
   /** Move the watch's clock on. */
   advance(ms: number): void;
+  /** Keep the probe's asks waiting until the returned function answers them. */
+  holdProbe(): (state: GatewaySessionState) => void;
 }
 
 /** Watch the session with a probe that answers ``state`` (changed with ``probe.mockResolvedValue``), running
@@ -26,6 +28,15 @@ export function watchSession(state: GatewaySessionState, redraw: () => void = ()
     onChange,
     advance: (ms) => {
       now += ms;
+    },
+    holdProbe: () => {
+      let answer: (state: GatewaySessionState) => void = () => undefined;
+      probe.mockReturnValue(
+        new Promise<GatewaySessionState>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      return answer;
     },
   };
 }
