@@ -260,7 +260,7 @@ _SCREEN_CANDIDATES_TIMEOUT_SECONDS = 2.0
 _HTTP_TIMEOUT_SECONDS = 10.0
 _NO_SPACE = "No space left on device"
 
-needs_dev_full = pytest.mark.skipif(not Path("/dev/full").exists(), reason="/dev/full is how the disk is filled")
+_needs_dev_full = pytest.mark.skipif(not Path("/dev/full").exists(), reason="/dev/full is how the disk is filled")
 
 
 def _make_shareable_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caddy_script: str) -> None:
@@ -426,7 +426,7 @@ def test_a_refusal_is_waited_out_by_the_rebuilt_stack_and_forgotten_for_the_next
         ]
 
 
-@needs_dev_full
+@_needs_dev_full
 def test_an_attempt_the_full_disk_cannot_record_asks_the_connector_for_nothing_and_is_retried_on_the_schedule(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -450,7 +450,7 @@ def test_an_attempt_the_full_disk_cannot_record_asks_the_connector_for_nothing_a
     assert _seconds_until_next_retry(status) == RETRY_DELAYS_SECONDS[0]
 
 
-@needs_dev_full
+@_needs_dev_full
 def test_a_full_disk_while_writing_the_caddyfile_is_a_failed_start_that_starts_nothing_and_mints_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -474,7 +474,7 @@ def test_a_full_disk_while_writing_the_caddyfile_is_a_failed_start_that_starts_n
     assert read_start_attempts(START_ATTEMPTS_FILE) is not None
 
 
-@needs_dev_full
+@_needs_dev_full
 def test_a_status_the_full_disk_refuses_is_removed_rather_than_left_saying_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -709,7 +709,7 @@ def test_unsharing_removes_the_status_the_recorded_attempts_and_the_relay_creden
         assert state.retried_materials is None
 
 
-@needs_dev_full
+@_needs_dev_full
 def test_a_tunnel_the_full_disk_refuses_during_upkeep_leaves_the_stack_up_and_is_started_on_a_later_tick(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -732,7 +732,7 @@ def test_a_tunnel_the_full_disk_refuses_during_upkeep_leaves_the_stack_up_and_is
         _stop_stack(stack)
 
 
-@needs_dev_full
+@_needs_dev_full
 def test_a_tunnel_config_the_full_disk_refuses_during_upkeep_leaves_the_stack_up_and_is_reloaded_on_a_later_tick(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
