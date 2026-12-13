@@ -19,12 +19,12 @@ start rather than reused (every share carries a new relay token).
 A failed bring-up (the connector unreachable, certificate issuance refused, the
 workspace's own disk full or read-only) is retried on a fixed backoff schedule
 rather than every tick, and a refusal the connector marks as permanent halts
-retries until the materials change. A stack that goes down again before it has
-stayed up for a while is one more failure on that schedule, and the schedule
-is recorded on disk before each attempt, so neither a child that keeps exiting
-nor a runner that keeps dying asks the connector more often than the schedule
-allows. Each outcome is reported in ``data/.state/share_gateway/status.json``
-(see ``retry_state``).
+retries until the materials change. A stack that goes down again is one more
+failure on that schedule, which starts over only once a stack has stayed up for
+a while, and the schedule is recorded on disk before each attempt, so neither a
+child that keeps exiting nor a runner that keeps dying asks the connector more
+often than the schedule allows. Each outcome is reported in
+``data/.state/share_gateway/status.json`` (see ``retry_state``).
 
 The relay credential for the Screen is not part of bringing the stack up: it is
 minted when the Screen service asks for relay servers (see ``turn``).
@@ -122,9 +122,9 @@ _RENEWAL_CHECK_INTERVAL = timedelta(hours=24)
 # "up" from one a runner wrote before it died with its container (the Imbue Studio
 # desktop disbelieves an "up" stamped more than five minutes ago).
 STATUS_HEARTBEAT_INTERVAL = timedelta(minutes=1)
-# How long a stack must stay up for its start to count as having worked. One that goes down sooner (caddy exiting
-# seconds after it started) is one more failed attempt on the retry schedule, so a stack that cannot stay up is
-# rebuilt on that schedule rather than on every tick, each rebuild asking the connector for the assignment again.
+# How long a stack must stay up for the retry schedule to start over. Any stack that goes down is one more failed
+# attempt on that schedule, so one that cannot stay up (caddy exiting seconds after it started) is rebuilt after the
+# schedule's growing waits rather than on every tick, each rebuild asking the connector for the assignment again.
 HEALTHY_UPTIME_SECONDS = 300.0
 
 

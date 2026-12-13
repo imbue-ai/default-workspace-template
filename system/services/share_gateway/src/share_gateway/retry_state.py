@@ -8,12 +8,13 @@ failures are spaced out on a fixed schedule -- tight at first for the
 transient cases, capped at 15 minutes -- and a refusal the connector marks as
 permanent halts retries until the share materials change (a re-share).
 
-A stack that comes up and goes down again before it has stayed up for a while
-is one more failure on the same schedule, and the schedule outlives the runner:
-each attempt is recorded in ``data/.state/share_gateway/start_attempts.json``
-before the connector is asked for anything, so a runner that dies and is
-restarted takes the schedule up where the last one left it rather than asking
-the connector again on every restart.
+A stack that comes up and goes down again is one more failure on the same
+schedule, which starts over only once a stack has stayed up for a while, and
+the schedule outlives the runner: each attempt is recorded in
+``data/.state/share_gateway/start_attempts.json`` before the connector is asked
+for anything, so a runner that dies and is restarted takes the schedule up
+where the last one left it rather than asking the connector again on every
+restart.
 
 Every outcome is written to ``data/.state/share_gateway/status.json`` so the
 Imbue Studio desktop client can tell the owner why a share is not live yet instead
