@@ -44,11 +44,6 @@ host_env__extend = [
     "DISABLE_AUTOUPDATER=1",
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1",
-    # Leave shedding under memory pressure to the workspace's own earlyoom
-    # (system/services/oom_priority), which takes the most expendable process
-    # first. Claude Code would otherwise terminate an idle session's background
-    # shell commands itself when the OS reports critical memory pressure.
-    "CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1",
     # Disable claude.ai account MCP connector sync -- it's an OAuth side
     # channel to third-party services that bypasses the latchkey gateway for
     # the services latchkey DOES support. MCP itself is not disallowed: for a
