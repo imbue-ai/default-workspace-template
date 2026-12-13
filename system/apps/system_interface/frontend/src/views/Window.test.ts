@@ -207,6 +207,33 @@ describe("Window", () => {
     expect(onControl).toHaveBeenCalledWith("fullscreen", expect.anything());
   });
 
+  it("a fullscreen window on a touch client shows an Exit fullscreen button of its own, which exits", () => {
+    const onControl = vi.fn();
+    const element = render({ state: "FULLSCREEN", isTouch: true, onControl });
+    const exit = element.querySelector("[data-fullscreen-touch-exit]") as HTMLElement;
+    expect(exit.tagName).toBe("BUTTON");
+    expect(exit.getAttribute("aria-label")).toBe("Exit fullscreen");
+    expect(exit.parentElement?.classList.contains("hidden")).toBe(false);
+    // Over the shield and the placeholder, which lie in the content box before it.
+    const content = element.querySelector("[data-window-content]") as HTMLElement;
+    expect(content.compareDocumentPosition(exit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    exit.click();
+    expect(onControl).toHaveBeenCalledTimes(1);
+    expect(onControl).toHaveBeenCalledWith("fullscreen", expect.anything());
+  });
+
+  it("keeps that button from a client that can hover, and from every window that is not fullscreen", () => {
+    const hovering = render({ state: "FULLSCREEN", isTouch: false });
+    const exit = hovering.querySelector("[data-fullscreen-touch-exit]") as HTMLElement;
+    // Not displayed, but for a device that is not a touch client and still cannot hover.
+    expect(exit.parentElement?.classList.contains("hidden")).toBe(true);
+    expect(exit.parentElement?.classList.contains("[@media(hover:none)]:block")).toBe(true);
+    for (const state of ["NORMAL", "MAXIMIZED", "SNAPPED_LEFT"] as const) {
+      unmountViews();
+      expect(render({ state, isTouch: true }).querySelector("[data-fullscreen-touch-exit]")).toBeNull();
+    }
+  });
+
   it("the strip offers Immersive where the chrome can, and Leave immersive with the lock's word while it is on", () => {
     const onEnter = vi.fn();
     const onLeave = vi.fn();

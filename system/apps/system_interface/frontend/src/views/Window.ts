@@ -17,7 +17,9 @@
  * or shadow: it fills the viewport, and a strip at its top edge (``data-fullscreen-strip``) shows on
  * hover with Exit fullscreen and, where the chrome can do it, Immersive. The strip's hot zone is the
  * one part of it that takes the pointer at rest, as thin as a resize edge; the controls hang below
- * it while it or they are hovered.
+ * it while it or they are hovered. A client that cannot hover (a touch client, or a device with no
+ * hover at all) never sees those controls, so it gets an Exit fullscreen button of its own at the
+ * window's top right (``data-fullscreen-touch-exit``), always shown.
  */
 
 import m from "mithril";
@@ -180,6 +182,38 @@ function fullscreenStrip(attrs: WindowAttrs): m.Vnode {
   );
 }
 
+/**
+ * The way out of fullscreen where the strip's controls cannot be hovered into view: on a touch client, and on any
+ * other device that reports no hover. It never hides: bringing it back would take a tap from the page under it.
+ */
+function fullscreenTouchExit(attrs: WindowAttrs): m.Vnode {
+  return m(
+    "div",
+    {
+      class:
+        "fullscreen-touch-exit pointer-events-auto absolute top-2 right-2 " +
+        (attrs.isTouch ? "" : "hidden [@media(hover:none)]:block"),
+    },
+    m(
+      Button,
+      {
+        variant: "secondary",
+        touch: true,
+        icon: true,
+        round: true,
+        extra: "opacity-dimmed shadow-overlay focus-visible:opacity-100",
+        "data-fullscreen-touch-exit": "",
+        "aria-label": "Exit fullscreen",
+        onclick: (event: MouseEvent) => {
+          event.stopPropagation();
+          attrs.onControl("fullscreen", event);
+        },
+      },
+      m.trust(glyph("exit-fullscreen", STRIP_GLYPH_SIZE)),
+    ),
+  );
+}
+
 export function Window(): m.Component<WindowAttrs> {
   return {
     view(vnode) {
@@ -262,6 +296,8 @@ export function Window(): m.Component<WindowAttrs> {
                     : null,
                 ],
               ),
+              // After the content, so it lies over the shield and the stopped placeholder as well as the page.
+              isFullscreen ? fullscreenTouchExit(attrs) : null,
             ],
           ),
           ...(isResizable
