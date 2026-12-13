@@ -2279,6 +2279,27 @@ describe("raising the window the document's focus lands in", () => {
     expect(document.activeElement).toBe(host);
   });
 
+  it("raises nothing for a page's report of the focus it took in answer to a ttyd-focus posted before the user chose another window", () => {
+    const grants = spyOnFrame("win-2");
+    // A later grant to win-2 goes out just before the user chooses win-1, and win-2's page answers it after.
+    const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
+    for (let count = 0; grantsSeen(grants) < 2 && count < scheduleTicks; count += 1) tick();
+    expect(grantsSeen(grants)).toBe(2);
+    store.raiseWindow("win-1");
+    layer.reconcile();
+    frameOf("win-2").focus();
+    messageFromPage("win-2", { type: SHELL_FOCUSED });
+    expect(topWindowId()).toBe("win-1");
+    tick();
+    expect(topWindowId()).toBe("win-1");
+    expect(document.activeElement).toBe(host);
+    // Past the settle, the same report is a press into the page.
+    pastThePromptSettle();
+    frameOf("win-2").focus();
+    messageFromPage("win-2", { type: SHELL_FOCUSED });
+    expect(topWindowId()).toBe("win-2");
+  });
+
   it("takes a landing that answers a ttyd-focus posted while the page held the focus from an earlier one for no press", () => {
     const grants = spyOnFrame("win-2");
     vi.advanceTimersByTime(0);
