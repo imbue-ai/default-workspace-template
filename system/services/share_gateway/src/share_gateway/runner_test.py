@@ -111,12 +111,16 @@ def _write_share_certificate(days_valid: int) -> None:
     )
 
 
+# A start fetches the broker's keys ahead of the first login; a port nothing listens on refuses it at once.
+_UNREACHABLE_BROKER_URL = "http://127.0.0.1:9"
+
+
 def _materials(connector_url: str, relay_token: str = "tok") -> ShareMaterials:
     return ShareMaterials(
         workspace_domain=_WORKSPACE_DOMAIN,
         relay_token=relay_token,
         connector_url=connector_url,
-        broker_url=f"https://accounts.{_WORKSPACE_DOMAIN}",
+        broker_url=_UNREACHABLE_BROKER_URL,
         chrome_origin="",
         is_chrome_origin_refused=False,
     )
@@ -209,6 +213,26 @@ def test_a_relay_re_pinned_by_the_connector_is_verified_again_on_the_tick_that_a
     status = json.loads(GATEWAY_STATUS_FILE.read_text())
     assert status["is_support_needed"] is False
     assert status["last_error"] == ""
+
+
+def test_a_running_stacks_ticks_fetch_no_relay_credential_which_waits_for_a_relay_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    relay_cert, relay_key = self_signed_ip_certificate("127.0.0.1")
+    connector = FakeConnector({TURN_MINT_PATH: [_minted()]})
+
+    with serve_tls(relay_cert, relay_key) as relay_port, serve_connector(connector) as connector_url:
+        stack = _stack_tunneling_to(relay_port, relay_cert, connector_url=connector_url)
+        stack.last_caddyfile_text = stack.render_current_caddyfile()
+
+        assert _tick_running_stack(stack) is None
+        assert _tick_running_stack(stack) is None
+        assert stack.connect_info(is_relay=False)["ice_servers"] == []
+        assert connector.requests == []
+
+        assert stack.connect_info(is_relay=True)["ice_servers"] == _ICE_SERVERS
+    assert connector.requested_paths() == [TURN_MINT_PATH]
 
 
 def _assignment_body_with_no_certificate_for(relay_id: str) -> dict[str, object]:

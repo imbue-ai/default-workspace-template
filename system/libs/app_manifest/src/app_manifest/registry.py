@@ -202,6 +202,11 @@ class RegistryRow(FrozenModel):
         description="Where the app takes a message for one of the workspace's chats, with {chat_id} for the chat; "
         "absent on every app but the one that holds the chats",
     )
+    first_run_provider_step_path: LaunchPathValue | None = Field(
+        default=None,
+        description="Where the app answers whether the first run's provider page is still owed; absent on every "
+        "app but the one that serves that page",
+    )
     message_handlers: tuple[MessageHandler, ...] = Field(
         default=(),
         description="The messages the app takes and where the shell posts each; absent means none",

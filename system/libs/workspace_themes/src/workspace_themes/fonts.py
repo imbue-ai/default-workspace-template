@@ -1,9 +1,9 @@
 """The workspace's type, ABC Diatype, served by every app from its own origin (docs/system/design-system.md).
 
-The files are Imbue's, hosted on imbue.com. A page cannot load them from there itself: imbue.com sends no
-``Access-Control-Allow-Origin``, which a font from another origin needs. So the shell fetches them into
-``data/.state/fonts/`` (machine state, fetched again if lost) from the moment it starts, and each app answers
-``/_static/fonts/<name>`` from that directory. The shell alone fetches: its program runs whether or not anyone has
+The files are Imbue's, published at fixed addresses on imbue.com under ``/fonts/``. A page does not load them from
+there itself, so that the type still draws when the workspace is offline and no page asks another origin for
+anything. The shell fetches them into ``data/.state/fonts/`` (machine state, fetched again if lost) from the moment
+it starts, and each app answers ``/_static/fonts/<name>`` from that directory. The shell alone fetches: its program runs whether or not anyone has
 its page open, so an app opened by itself through its sharing URL finds the files kept. A file not kept yet (the
 workspace is offline, imbue.com renamed it) answers 404, and the page falls back to the system's faces, which every
 font stack in ``tokens.css`` ends with. No font file is in the template.
@@ -30,27 +30,30 @@ FONT_ROUTE_TABLE: Final[RouteTable] = {
     ),
 }
 
-_IMBUE_FONTS: Final[str] = "https://imbue.com/_astro/fonts/"
+# imbue.com's fixed addresses for its font files, the ones it keeps for other sites to load: unlike the content-hashed
+# names its own pages use, they do not move when a file is updated.
+_IMBUE_FONTS: Final[str] = "https://imbue.com/fonts/"
 # Each face the type roles use, by the name the stylesheet asks for, and where imbue.com keeps it. ABC Diatype is
-# the reading face (imbue.com has it at 400 and 700, with italics), Diatype Semi-Mono the words on controls, and
-# Diatype Mono literal text.
+# the reading face, Diatype Semi-Mono the words on controls, and Diatype Mono literal text.
 DIATYPE_FILES: Final[Mapping[str, str]] = {
-    "diatype-400.woff2": f"{_IMBUE_FONTS}b5dfc622d55ea58a.woff2",
-    "diatype-400-italic.woff2": f"{_IMBUE_FONTS}4190efadec8d0692.woff2",
-    "diatype-700.woff2": f"{_IMBUE_FONTS}da1e780756448653.woff2",
-    "diatype-700-italic.woff2": f"{_IMBUE_FONTS}7709c5074b6db0c9.woff2",
-    "diatype-mono-400.woff2": f"{_IMBUE_FONTS}f3feb217ebdd7333.woff2",
-    "diatype-mono-500.woff2": f"{_IMBUE_FONTS}a15e0b7817111bff.woff2",
-    "diatype-semi-mono-400.woff2": f"{_IMBUE_FONTS}3cf5ee4503a54e6c.woff2",
-    "diatype-semi-mono-500.woff2": f"{_IMBUE_FONTS}0c0ef9552f438986.woff2",
-    "diatype-semi-mono-700.woff2": f"{_IMBUE_FONTS}a009603ac1991489.woff2",
+    "diatype-400.woff2": f"{_IMBUE_FONTS}ABCDiatype/ABCDiatype-Regular.woff2",
+    "diatype-400-italic.woff2": f"{_IMBUE_FONTS}ABCDiatype/ABCDiatype-RegularItalic.woff2",
+    "diatype-500.woff2": f"{_IMBUE_FONTS}ABCDiatype/ABCDiatype-Medium.woff2",
+    "diatype-500-italic.woff2": f"{_IMBUE_FONTS}ABCDiatype/ABCDiatype-MediumItalic.woff2",
+    "diatype-700.woff2": f"{_IMBUE_FONTS}ABCDiatype/ABCDiatype-Bold.woff2",
+    "diatype-700-italic.woff2": f"{_IMBUE_FONTS}ABCDiatype/ABCDiatype-BoldItalic.woff2",
+    "diatype-mono-400.woff2": f"{_IMBUE_FONTS}ABCDiatypeMono/ABCDiatypeMono-Regular.woff2",
+    "diatype-mono-500.woff2": f"{_IMBUE_FONTS}ABCDiatypeMono/ABCDiatypeMono-Medium.woff2",
+    "diatype-semi-mono-400.woff2": f"{_IMBUE_FONTS}ABCDiatypeSemi-Mono/ABCDiatypeSemi-Mono-Regular.woff2",
+    "diatype-semi-mono-500.woff2": f"{_IMBUE_FONTS}ABCDiatypeSemi-Mono/ABCDiatypeSemi-Mono-Medium.woff2",
+    "diatype-semi-mono-700.woff2": f"{_IMBUE_FONTS}ABCDiatypeSemi-Mono/ABCDiatypeSemi-Mono-Bold.woff2",
 }
 
 _WOFF2_SIGNATURE: Final[bytes] = b"wOF2"
 _FETCH_TIMEOUT_SECONDS: Final[float] = 10.0
 # How long the fetcher waits before asking again for the files it could not fetch.
 _RETRY_AFTER_SECONDS: Final[float] = 300.0
-# A week: the files are named by content on imbue.com, and a page that has one never needs to ask again soon.
+# A week: a font file changes rarely, and a page that has one never needs to ask again soon.
 _CACHE_CONTROL: Final[str] = "public, max-age=604800"
 
 

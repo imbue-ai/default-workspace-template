@@ -37,6 +37,11 @@ service.
    nothing. A document a part of which cannot be applied is left for the next
    boot, which tries that part again and writes no part a second time, and the
    boot goes on; `GET /api/workspace/status` says how it stands.
+   The boot that finds the document is the one whoever created the workspace
+   is waiting on, so before it applies the document it marks a hold
+   (`/run/first-page-hold`, `oom_priority.first_page_hold`): the programs
+   the first page does not need then start once that page has been served (see
+   "Services" below). A boot that finds no document removes the mark.
 4. **Retired registrations** - removes the app registry's `owner-exec` and
    `vm-exec` rows and `data/.state/owner_exec_inner.toml`. No program of this
    release registers them, so a workspace updated from a release that ran those
@@ -88,6 +93,15 @@ Services are defined as `[program:*]` sections, one program per file under
 root, not managed by this package. supervisord starts them, restarts the
 long-lived ones when they exit (`autorestart=true`), and runs one-shot programs
 (like `deferred-install`) exactly once per boot (`autorestart=false`).
+
+On the boot of a workspace's creation only the share gateway, the shell and the
+chat app start at once, with the few programs that start through no wrapper
+(cron, the memory guard and its helpers). Every other program waits in the
+service launch wrapper, and `env-converge` in its own line, until the shell and
+the chat app accept connections and ten more seconds have passed, or until the
+hold is a minute old. supervisord reports a waiting program as running. No other
+boot waits, and neither does a program started or restarted once the shell and
+the chat app are up. See `system/services/oom_priority/README.md`.
 
 Services inherit the agent environment from the bootstrap shell that exec'd
 supervisord (there is no per-service `environment=` enumeration). Each program

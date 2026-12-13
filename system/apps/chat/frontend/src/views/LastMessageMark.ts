@@ -6,11 +6,13 @@
  * only by the agent that started it reads as right as one the user talks to. A command the person runs in bash
  * mode counts as theirs. A compaction, a system chip or another injection the transcript records as a user message
  * does not count, nor does a provider failure's notice. It hides while the agent works on a turn (the status row
- * says so) and while a message is on its way to it, from this page or another.
+ * says so), while a message is on its way to it, from this page or another, and while the first-run welcome comes in
+ * (``models/FirstRunWelcome.ts``), whose messages it would date before they show.
  */
 
 import m from "mithril";
 import { getChatById } from "../models/Chats";
+import { isWelcomeComingIn } from "../models/FirstRunWelcome";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
 import type { TranscriptEvent } from "../models/Response";
 import { isPersonsChipMessage, isTurnUserMessage } from "./message-classification";
@@ -27,6 +29,7 @@ export function lastMessageAtMs(chatId: string, events: readonly TranscriptEvent
   const chat = getChatById(chatId);
   if (chat === undefined || chat.status === "working" || chat.handoff !== null) return null;
   if (chat.active_agent.queued_messages.length > 0 || getOutgoingMessages(chatId).length > 0) return null;
+  if (isWelcomeComingIn(chatId)) return null;
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (!isMessage(event)) continue;

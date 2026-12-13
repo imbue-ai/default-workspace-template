@@ -35,6 +35,7 @@ from caretaker.errors import UnknownRecordError
 from caretaker.findings import GatheredFindings
 from caretaker.findings import find_agent_listing_findings
 from caretaker.findings import gather_findings
+from caretaker.old_switch import reset_old_weekly_switch
 from caretaker.quiet_hours import QuietHours
 from caretaker.quiet_hours import close_of_current
 from caretaker.quiet_hours import is_inside
@@ -371,6 +372,18 @@ def consent_command(answer: str) -> None:
         if is_given
         else "Recorded no, and turned the routine off. It can be turned back on in the Routines app."
     )
+
+
+@caretaker.command("reset-old-switch")
+def reset_old_switch_command() -> None:
+    """Turn the routine back on where it was switched off while it was the old weekly check-up; what the boot
+    runs, and a no-op after the first time in each workspace."""
+    try:
+        is_reset = reset_old_weekly_switch(_store(), _service().states, CARETAKER_ROUTINE_ID)
+    except (RoutinesError, OSError) as e:
+        _fail(str(e))
+    if is_reset:
+        click.echo("turned the caretaker back on: it was switched off while it was the old weekly check-up")
 
 
 @caretaker.group("quiet-hours")

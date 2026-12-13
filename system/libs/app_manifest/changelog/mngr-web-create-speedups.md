@@ -1,0 +1,1 @@
+New optional manifest key and registry field `first_run_provider_step_path`: the path under an app's origin that answers (`GET`) whether the workspace still owes its owner the first run's provider page, for the app that serves that page. It follows the launch path rule.

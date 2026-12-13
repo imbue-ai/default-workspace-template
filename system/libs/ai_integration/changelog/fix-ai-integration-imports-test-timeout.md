@@ -1,0 +1,1 @@
+Test-only: the library's import checks read only the declared dependencies' RECORD files, instead of listing every installed distribution's files, which stats each one. `test_the_librarys_code_imports_only_its_direct_dependencies` drops from about 2.7 s to 0.1 s in an idle workspace, so a busy workspace no longer pushes it toward its ten-second timeout.

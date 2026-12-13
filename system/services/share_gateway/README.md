@@ -29,7 +29,9 @@ three things running:
    without a session are redirected to the accounts broker and come back to
    `/_auth/callback`, which verifies the broker's 60-second RS256 handoff
    token (JWKS, audience, nonce, single-use jti) and sets the
-   workspace-domain session cookie (30 days). What a failed callback shows is
+   workspace-domain session cookie (30 days). The broker's keys are fetched
+   as the stack starts, so the first login does not wait on that fetch; one
+   that fails is left to the first login. What a failed callback shows is
    described under "Login outcomes".
 2. **caddy** (`127.0.0.1:8443`): terminates the share's real TLS with the
    cert/key under `data/.secrets/share_tls/` and routes by Host -- the bare
@@ -37,6 +39,10 @@ three things running:
    registered service's local backend (from `data/.state/apps.toml`; the
    Caddyfile re-renders and hot-reloads when the registry changes), and
    unknown-but-plausible service origins to an auto-retrying loading page.
+   A registered service whose backend refuses the connection is tried again
+   for three seconds before the request is answered that page, which reloads
+   itself only after three: a request that arrives while an app is still
+   binding its port waits for it.
    Every response it sends, a service's or its own, carries the browser
    hardening headers (`Strict-Transport-Security`, `X-Content-Type-Options:
    nosniff`, `Referrer-Policy: same-origin`, and a `frame-ancestors` policy
@@ -71,8 +77,12 @@ three things running:
 
 The TLS private key is generated in the workspace and never leaves it: the
 runner sends a CSR to the connector, which completes ACME DNS-01 and returns
-the chain. Key and cert persist across unshare for a fast re-share; a daily
-check renews the cert when it is within 30 days of expiry. The cookie signing
+the chain. A web create's connector has the container make the key at the
+same path while the workspace boots, so the runner writes a new key beside
+its place and links it in, never over a key that is there, and makes its CSR
+from the key on disk: the share's certificates are bound to one key. Key and
+cert persist across unshare for a fast re-share; a daily check renews the
+cert when it is within 30 days of expiry. The cookie signing
 secret does not persist: unsharing deletes `data/.secrets/share_gateway_signing_key`,
 so every session -- the owner's included -- stops verifying the moment the
 share ends, and the next share mints a fresh secret. The secret file also
@@ -113,8 +123,9 @@ While the stack is up the gateway also brokers the Screen's stream for visitors
   then, and only then: when it holds none, or the one it holds is past half its life (it
   lives one hour), it fetches `GET /turn/ice-servers` from the connector with the relay
   token before it answers, and keeps the answer in memory only for the relay requests that
-  follow. Nothing is minted when the stack starts or on a timer, so a share nobody views
-  through a relay never asks the connector for a credential. Relay requests that arrive
+  follow. Nothing is minted when the stack starts or on a timer, so the tunnel never waits
+  on a credential and a share nobody views through a relay never asks the connector for
+  one. Relay requests that arrive
   while a mint is in flight wait for it and share its one answer. A mint gives the
   connector two seconds to connect and five to answer (it usually takes about one), which
   together stay inside the eight the Screen service waits for the gateway. Those are limits
@@ -185,8 +196,6 @@ requests:
   (the disk is full or read-only, a directory cannot be written, a port is
   still taken, caddy or frpc is missing) is a failed attempt like any other,
   never the end of the runner. Whatever the attempt had started is stopped.
-  The share's TLS key reaches its file only whole, so a write the disk
-  refused leaves no partial key for the next attempt to fail on.
 - **A stack that does not stay up.** A stack that goes down again (caddy
   exits, the connector withdraws every relay's certificate) is one more failed
   attempt, and the schedule starts over only once a stack has stayed up for

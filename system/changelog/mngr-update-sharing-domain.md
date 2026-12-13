@@ -1,0 +1,1 @@
+The Datalib app can be shown inside a shared workspace whose share address is under `imbue.space`, production's new sharing domain. Its launcher lists the domain among the pages allowed to frame it, beside `personal-imbue.com`, which existing shares keep.

@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -51,6 +52,27 @@ def _token(
     if avatar_url is not None:
         payload["avatar_url"] = avatar_url
     return jwt.encode(payload, _KEY, algorithm="RS256", headers={"kid": kid})
+
+
+def test_a_warmed_cache_holds_the_brokers_keys_without_a_fetch_at_the_first_login() -> None:
+    jwks = {"keys": [{**json.loads(RSAAlgorithm.to_jwk(_KEY.public_key())), "kid": _KID}]}
+    with serve_json(jwks) as jwks_url:
+        cache = JwksCache(jwks_url)
+        cache.warm()
+
+    # The broker is gone by now: a key that is answered was fetched by the warm-up.
+    assert cache.key_for_kid(_KID).public_numbers() == _KEY.public_key().public_numbers()
+
+
+def test_a_warm_up_that_cannot_reach_the_broker_leaves_the_fetch_to_the_first_login() -> None:
+    with serve_json({"keys": []}) as jwks_url:
+        unreachable_url = jwks_url
+    cache = JwksCache(unreachable_url)
+
+    cache.warm()
+
+    with pytest.raises(HandoffVerificationError, match="could not fetch broker JWKS"):
+        cache.key_for_kid(_KID)
 
 
 def test_valid_token_returns_the_identity_record_and_not_owner_by_default() -> None:

@@ -75,10 +75,12 @@ _DESKTOP_FRAME_ANCESTORS: Final[tuple[str, ...]] = (
 )
 
 # Share: the workspace shell on the share domain, under one of Imbue's content domains, inside
-# the hosted chrome. Every tier's are listed (mngr's apps/minds config envs). These also admit
-# other users' shares; the share gateway's Caddy appends frame-ancestors for this workspace's
-# share domain alone, and the browser enforces both.
+# the hosted chrome. Every tier's are listed (mngr's apps/minds config envs), with the legacy
+# content domains whose shares keep their addresses. These also admit other users' shares; the
+# share gateway's Caddy appends frame-ancestors for this workspace's share domain alone, and the
+# browser enforces both.
 _SHARE_CONTENT_DOMAINS: Final[tuple[str, ...]] = (
+    "imbue.space",
     "personal-imbue.com",
     "personal-imbue-staging.com",
     "personal-imbue-dev.com",
