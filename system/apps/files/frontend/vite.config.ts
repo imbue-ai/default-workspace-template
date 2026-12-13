@@ -4,6 +4,7 @@ import { configDefaults } from "vitest/config";
 import path from "path";
 import { themeBoot } from "@imbue/workspace-ui/src/themes/themeBoot";
 import { pdfRuntimeAssets } from "./src/pdf/runtimeAssets";
+import { VITEST_NODE_FLAGS } from "@imbue/workspace-ui/src/testing/nodeFlags";
 
 // A minified bundle drops a package's own licence header unless it is a `/*!` comment, as DOMPurify's is, so a
 // frame's bundle holding PDF.js or marked carries that package's notice here.
@@ -27,6 +28,7 @@ function frameBundleBanner(chunk: { moduleIds: readonly string[] }): string {
 export default defineConfig({
   test: {
     exclude: [...configDefaults.exclude, "dist/**"],
+    execArgv: VITEST_NODE_FLAGS,
   },
   // themeBoot wears the theme this origin last wore before the first paint (workspace-themes plan section 5.3).
   plugins: [tailwindcss(), themeBoot(), pdfRuntimeAssets()],

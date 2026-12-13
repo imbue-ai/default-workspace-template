@@ -27,9 +27,12 @@ and `MOCK_FRAME` for
   the review gates are a later harden pass's.
 - **You build nothing real behind the sketch yourself.** The worker does, in
   its own checkout, to the contract you wrote, following
-  `references/build-worker.md`. You own the page (`index()` and everything
-  the browser loads); the worker owns the routes, the storage and the fetch.
-  Neither edits the other's.
+  `references/build-worker.md`. You own the page, which is the files under
+  the app's `assets/`; the worker owns the routes, the storage and the fetch,
+  in `runner.py` and modules beside it. Neither edits the other's.
+- **The sketch's page is the real page.** It calls the routes the contract
+  names, and a sketch-only script answers them until the real routes do. You
+  write the page once.
 - **A design-first ask starts no worker.** When the user explicitly asks to
   see a design before anything is built, follow "A design-first ask" below.
 - **The worker is never the user's news.** To them the real version is being
@@ -69,22 +72,23 @@ and `MOCK_FRAME` for
 
 ## A design-first ask
 
-Steps 1 and 2 hold, without the contract. Then scaffold with the scaffold
-command alone (`references/scaffold-output.md`) and commit, show the sketch as
-step 4 does, without its line about the real version, and end the turn. Before
-you act on a reaction, read `.agents/shared/references/after-a-sketch.md`
-("Nothing behind it"). On the yes, run `MOCK_FRAME finalizing --app <name>`,
-build the real app yourself as `references/build-it-yourself.md` says, and
-rejoin at step 7.
+Steps 1 to 3 hold, with no launch and no contract, and the scaffold command
+alone in place of `APP_BUILD start` (`references/scaffold-output.md`),
+committed by you. Show the sketch as
+step 4 does, its page calling the routes you would build, without its line
+about the real version, and end the turn. Before you act on a reaction, read
+`.agents/shared/references/after-a-sketch/nothing-behind-it.md`. On the yes,
+run `MOCK_FRAME finalizing --app <name>`, build the real app yourself as
+`references/build-it-yourself.md` says, and rejoin at step 7.
 
 ## Steps
 
 1. Decide what blocks. *Ends the turn* only when a question blocks.
-2. Choose the path, the name and the icon, and write the contract.
-3. Start the build: scaffold, commit, launch the worker.
+2. Choose the path and the name, and launch the build.
+3. Draw the icon, write the contract, and start the app.
 4. Show a sketch. *Ends the turn.*
 5. Take reactions while the worker builds. *Each round ends the turn.*
-6. Join the build and go real.
+6. Go real on the worker's `done`.
 7. Ask whether the working app is right. *Ends the turn.*
 8. Hand off to the harden pass, on the user's yes.
 
@@ -100,27 +104,40 @@ Ask a blocking question and end the turn. With none, say your assumptions in
 one line, before that first step starts, and go on to step 2 in the same turn.
 When `fetch-process-show` sent you here, it has said them already.
 
-## Step 2: Choose the path, the name and the icon, and write the contract
+## Step 2: Choose the path and the name, and launch the build
 
 - **Path.** Writing the routes is the default. For a pre-existing third-party
   server with its own start command (Jupyter, Grafana, an `npx`-installed
-  dashboard), follow `references/wrap-existing-server.md` in place of the
-  contract and steps 3 to 6: it starts no worker and shows no sketch. Never
-  scaffold a Flask app whose only job is to shell out to such a tool.
+  dashboard), follow `references/wrap-existing-server.md` in place of steps 2
+  to 6: it starts no worker and shows no sketch. Never scaffold a Flask app
+  whose only job is to shell out to such a tool.
 - **Name.** Kebab-case: lowercase letters and digits with single hyphens,
-  starting with a letter, at most 32 characters. The scaffolder refuses a name
-  the workspace reserves or another app holds
-  (`references/scaffold-output.md`, "The scaffolder's flags").
+  starting with a letter, at most 32 characters. A name the workspace reserves
+  or another app holds is refused.
+
+Launch the build as soon as you have the name, before you draw or write
+anything:
+
+```bash
+APP_BUILD launch --name <name> \
+    [--staged-scripts <the directory fetch-process-show handed over>] \
+    [--reference-branch <a branch of earlier work it handed over>]
+```
+
+It starts the worker in the background with your wait for its reports armed.
+The worker is created, and reads what it needs, while you do step 3.
+
+## Step 3: Draw the icon, write the contract, and start the app
+
 - **Icon.** Draw one specific to what this app does, to the rules in
   `docs/system/app-icons.md`: a 216 by 216 two-layer SVG tile with one
   fill-only glyph, coloured from that doc's palette. A brand-new registration
   is refused without one.
 - **Contract.** Before you write it, read `references/the-contract.md`. It is
-  the routes the real app will serve and the shape of each record, with the
-  defaults you chose in step 1: the worker's whole brief, and what you later
-  wire the page to. Write it before anything is scaffolded.
-
-## Step 3: Start the build
+  the routes the real app will serve and exactly what each answers, with the
+  defaults you chose in step 1. The worker builds to it to the letter and
+  your page calls it as written, so the two meet without either reading the
+  other's code. Write it to a file of your own.
 
 ```bash
 APP_BUILD start \
@@ -128,14 +145,11 @@ APP_BUILD start \
     --contract <contract-file> \
     --description "<one-liner>" \
     --icon-file <path-to-svg> \
-    [--display-name "<what users see>"] \
-    [--staged-scripts <the directory fetch-process-show handed over>] \
-    [--reference-branch <a branch of earlier work it handed over>]
+    [--display-name "<what users see>"]
 ```
 
-One call scaffolds the app and waits until it answers healthy, commits it, and
-starts the worker in the background with your wait for its reports armed. Go
-straight on to step 4: the worker is created while you draw.
+One call scaffolds the app and waits until it answers healthy, commits it,
+and gives the worker the app and its contract.
 
 `--description` is one line of at most 200 characters saying what the app is
 for, in the user's terms: it is what an agent reads to decide whether the app
@@ -146,23 +160,28 @@ program file: the scaffold registers the app through `app-install`.
 With GitHub sync on, follow `references/link-new-app.md`. Read
 `references/scaffold-output.md` for the scaffold's other flags (`start` takes
 them as they are), when you change something the scaffold wrote other than the
-page, or when the scaffold or a start fails.
+page, or when the scaffold, a launch or a start fails.
 
 ## Step 4: Show a sketch
 
-Serve a throwaway mock of the proposed UI as the scaffolded app's page, so the
-user reacts to the real look and feel in a real window. Before you first edit
-the app's code, read `references/sketch-content.md` (what a sketch holds,
-what works in it, and what to tell the user),
+Draw the app's page in its own files, under
+`system/apps/<package>/src/<package>/assets/`, as the real page: it gets and
+changes its data only through the routes the contract names. While the app is
+a sketch, `assets/sketch.js` answers those routes from made-up data, so the
+user sees a page that works in a real window. Before you first edit the page,
+read `references/sketch-content.md` (the page's files, what the sketch's
+script answers, and what to tell the user),
 `.agents/shared/references/apps/code.md` (what every page keeps) and
-`references/frontend-choices.md` (the design defaults).
+`references/frontend-choices.md` (the design defaults). Leave `runner.py`
+alone: the worker is adding its routes there.
 
 Check the page, then frame it and open the frame beside the chat, in one call:
 
 ```bash
-uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<expected-heading-or-text>" --screenshot /tmp/<name>-mock.png && MOCK_FRAME up --app <name> --open
+uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker "<text on the page>" --loads-cleanly --screenshot /tmp/<name>-mock.png && MOCK_FRAME up --app <name> --open
 ```
 
+The call's other forms are in `.agents/shared/references/apps/verify.md`.
 **Do not test the mock yourself.** Your check ends at that call. Commit the
 sketch, then end the turn with the message `references/sketch-content.md`
 ("What to tell the user") gives: what is made up, your assumptions, that the
@@ -174,10 +193,10 @@ is the only place the user learns what is not real.
 
 The user's feedback arrives as a chat message ("Request changes" only brings
 the chat forward), and so does each report from the worker. Before you act on
-a reaction, read `.agents/shared/references/after-a-sketch.md` ("Being built
-behind it"). Before you act on a change to the contract, a report from the
-worker, a redirect of the basic idea or a dropped idea, read
-`references/leading-the-build.md`.
+a reaction, read
+`.agents/shared/references/after-a-sketch/being-built-behind-it.md`. Before
+you act on a change to the contract, a report from the worker, a redirect of
+the basic idea or a dropped idea, read `references/leading-the-build.md`.
 
 - **A change.** Show the rebuild first, so the user never sees the sketch
   half-way through it:
@@ -186,41 +205,48 @@ worker, a redirect of the basic idea or a dropped idea, read
   MOCK_FRAME rebuilding --app <name>
   ```
 
-  Change the sketch so the change is *visible*, show it again in the same turn
-  with step 4's check-and-frame call, without `--screenshot`, and commit. When
-  it changes the contract, send it to the worker in the same turn:
+  Change the page, and the sketch's script where the change needs data or a
+  route, so the change is *visible*. Show it again in the same turn with step
+  4's check-and-frame call, without `--screenshot`, and commit. When it
+  changes the contract, send it to the worker in the same turn:
 
   ```bash
   APP_BUILD amend --app <name> -m "<the change, exact enough to build from>"
   ```
 
 - **A yes** before the real app is ready: run `MOCK_FRAME finalizing --app
-  <name>`, then prepare the real page as `leading-the-build.md` says.
+  <name>`. Nothing else changes.
 - **A report from the worker.** Before you act on the first one, read
   `.agents/shared/references/lead-proxy.md`. Handle each as
   `leading-the-build.md` says, and arm the wait again unless it was `done` or
   `stuck`.
 
-## Step 6: Join the build and go real
+## Step 6: Go real on the worker's `done`
 
-On the worker's `done`, follow `references/leading-the-build.md` ("Joining
-the build"): join its build to your page in the side checkout, wire the page
-to the real routes, and check the app there on a private copy
-(`.agents/shared/references/apps/verify.md`, "From a worktree: a private
-instance"). **Real means its real data**: a page still showing `sample.json`
-or made-up records is not joined. Then, between turns and never while you are
-answering the user:
+The `done` report lists what the worker could not build as the contract has
+it, and a metered step's estimate. Change the page for a departure you have
+not taken in, wire or remove every control still marked `data-not-built`, and
+commit. Then, after any answer to the user you are part-way through:
 
 - **Not held**: swap the real app in, whether or not the user said yes.
 
   ```bash
-  APP_BUILD go-real --app <name> --marker "<text in the served page>"
+  APP_BUILD go-real --app <name> --marker "<text on the real app's page>"
   ```
+
+  One call merges the worker's build, removes the sketch's scripts, restarts
+  the app, checks that its page loads cleanly on the real routes, and puts
+  the real app in the sketch's place. Do not check the app yourself first.
+  When the call fails, or the report names an estimate you have not asked the
+  user about, read `references/leading-the-build.md` ("Going real").
 
 - **Held**: an app that would act on the user's real accounts (send, post,
   delete), or whose spend question is unanswered, replaces its sketch only on
   the user's word. Run `MOCK_FRAME ready-to-switch --app <name>`, say it is
   ready, and go real when they press "Use the real app" or say so.
+
+After the swap, an app that fetches its data runs its fetch first:
+`references/leading-the-build.md` ("After the swap").
 
 ## Step 7: Ask whether the working app is right
 

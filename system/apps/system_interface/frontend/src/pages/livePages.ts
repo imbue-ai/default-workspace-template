@@ -1333,10 +1333,14 @@ export class LivePagesLayer implements PageDriver {
    *  chrome's own window, or being pulled out) cannot have been chosen by the user, and a raise would bring its
    *  window back onto the desktop. A viewed page's focus raises nothing either (the multiplayer spec, section
    *  8.3): the stage is inert, so the focus is the page's own doing (a composer focused on load), nobody's
-   *  gesture, and nothing to tell the user about. */
+   *  gesture, and nothing to tell the user about. Nor does the report of a focus the page took in answer to a
+   *  message the shell posted it while another window has become the focused one: the message was on its way as
+   *  the user chose that window, and the watcher hands the keyboard back. */
   private takeFocused(frame: HTMLIFrameElement): void {
     const page = this.pageOfFrame(frame);
     if (page === undefined || !this.isShown(page) || this.store.viewedDesktop() !== null) return;
+    const isFocusedWindow = activeFocusedWindowId(this.store.getState()) === page.windowId;
+    if (!isFocusedWindow && this.isAnswerToPrompt(page)) return;
     this.store.raiseWindow(page.windowId);
   }
 
