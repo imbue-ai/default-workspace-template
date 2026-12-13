@@ -54,6 +54,17 @@ def _isolate_shed_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
     )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_recurrence_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the recurrence of the agent running the suite out of every run record a test writes.
+
+    An agent of a recurring chat carries its recurrence's id in its environment, and every write
+    of the run record stamps it, so a test run from the Updates chat would otherwise decide whose
+    record is whose by an id the test never set.
+    """
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
+
+
 @pytest.fixture
 def recording_messengers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

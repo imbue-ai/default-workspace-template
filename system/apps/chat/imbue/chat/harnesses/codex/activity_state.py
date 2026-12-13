@@ -26,9 +26,10 @@ def derive(
     tail_event_at: float | None = None,
     process_started_at: float | None = None,
 ) -> ActivityState:
-    """Derive an ``ActivityState`` for a codex agent from the transcript turn latch.
+    """Derive an ``ActivityState`` for a codex agent from whether a turn is open.
 
-    ``turn_open`` is the tracker's folded turn latch (the latest turn marker opened a turn). ``tail_event_at`` / ``process_started_at`` feed
+    ``turn_open`` is the tracker's folded turn latch (the latest turn marker opened a turn), or mngr's ``active``
+    marker naming a turn the transcript has not shown. ``tail_event_at`` / ``process_started_at`` feed
     :func:`activity_state.is_transcript_tail_stale` (using the ``codex_process_started`` marker) so a
     turn abandoned by a prior process (a mid-turn restart that left an unclosed ``task_started``) reads
     IDLE rather than pinned "Thinking...".

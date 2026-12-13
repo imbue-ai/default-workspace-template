@@ -5,4 +5,4 @@
 # machine for exactly that version before it changes anything in the workspace (the
 # update-self skill's `update-machine` step). A release that names no version asks
 # nothing of its machine.
-version = "0.1.1"
+version = "0.1.2"

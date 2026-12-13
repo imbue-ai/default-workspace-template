@@ -1,9 +1,9 @@
 /**
  * What a click on a checklist entry does: it shows the item's pointer, which whichever layer owns the thing
- * pointed at draws, or for connecting data sends the agent a request for help. The chat app draws the pointer at
- * its New chat button, asked through the shell by a message whose type the chat app registers; the Imbue Studio
- * chrome draws the one in its share panel; the shell draws the card popping out of the agent's avatar, and takes the
- * request to the main chat. The page names no app.
+ * pointed at draws, or for connecting data sends the agent a request for help, or for the tour's item starts the
+ * shell's show-around tour. The chat app draws the pointer at its New chat button, asked through the shell by a
+ * message whose type the chat app registers; the Imbue Studio chrome draws the one in its share panel; the shell
+ * draws the card popping out of the agent's avatar, and takes the request to the main chat. The page names no app.
  */
 
 import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
@@ -24,12 +24,15 @@ export interface PointerChannels {
   /** A text the shell runs its launcher's first free-text row with, which sends it to the main chat and shows that
    *  chat (``shell:start-with-text``). */
   readonly startWithText: (text: string) => void;
+  /** The shell's show-around tour, from its first card (``shell:start-tour``). */
+  readonly startTour: () => void;
 }
 
 /** Whether a click on the item's entry can do its thing here: one of them needs a chrome that draws coach marks,
  *  and an item this page does not know has nothing to do. */
 export function isPointerAvailable(itemId: string, showsCoachMarks: boolean): boolean {
   switch (itemId) {
+    case "tour":
     case "new_chat":
     case "build_app":
     case "connect_data":
@@ -41,9 +44,13 @@ export function isPointerAvailable(itemId: string, showsCoachMarks: boolean): bo
   }
 }
 
-/** Show the item's pointer, or for connecting data send the agent the request. */
+/** Show the item's pointer, or for connecting data send the agent the request, or for the tour's item start the
+ *  tour, done or not (a finished tour runs again). */
 export function showPointer(itemId: string, channels: PointerChannels): void {
   switch (itemId) {
+    case "tour":
+      channels.startTour();
+      return;
     case "new_chat":
       channels.sendMessage(SHOW_NEW_CHAT_POINTER_MESSAGE, {});
       return;

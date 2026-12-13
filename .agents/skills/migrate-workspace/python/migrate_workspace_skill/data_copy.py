@@ -55,7 +55,8 @@ _SECRETS_DIR = ".secrets"
 # (an update's, this migration's own), the task files and reports of its background workers
 # and harden passes (each naming an agent and a branch of the old workspace), the worktrees
 # of its careful app edits (a git worktree is bound to the repository it was made in), the
-# background commands its chats started, and every
+# background commands its chats started and the chat app's markers of the tasks each chat
+# waits on (keyed by chat id, and naming processes of the old machine), and every
 # step record -- the progress markers private to the chat turn that made them, which a
 # recreated chat would be reminded of as its own open work. The owner's regular tickets come
 # over.
@@ -66,14 +67,29 @@ _RUN_STATE_EXCLUDED = (
     ".tasks/harden/",
     ".tasks/critical-live/",
     ".tasks/run-in-background/",
+    ".apps/chat/background_tasks/",
     ".tickets/*-step-*",
+)
+
+# The chat app's files that point at chats or their agents by id, relative to the
+# data root: the main chat, the chats it opened on the user's screen, when each
+# was last messaged and replied to, each person's unseen mentions in rooms, and the
+# chat each recurring chat's key points at. Every recreated agent gets a fresh id, so
+# the source's copies name nothing here.
+CHAT_FILES_NAMING_IDS = (
+    ".apps/chat/main_chat.json",
+    ".apps/chat/auto_opened_chats.json",
+    ".apps/chat/last_messaged.json",
+    ".apps/chat/last_replied.json",
+    ".apps/chat/mentions",
+    ".apps/chat/recurring_chats.json",
 )
 
 
 def data_rsync_filter_args() -> list[str]:
     """The filter flags an rsync of the source's data root takes: one per excluded secret, one
-    per piece of its agents' run state, and the ones that bring only ``STATE_CARRIED`` of its
-    machine state.
+    per piece of its agents' run state, one per chat-app file that points at its chats by id,
+    and the ones that bring only ``STATE_CARRIED`` of its machine state.
 
     Anchored at the data root (the leading ``/``), so a user file that happens
     to share a name elsewhere in the tree still comes over.
@@ -84,6 +100,7 @@ def data_rsync_filter_args() -> list[str]:
             for name in DATA_SECRETS_EXCLUDED_FROM_COPY
         ),
         *(f"--exclude=/{path}" for path in _RUN_STATE_EXCLUDED),
+        *(f"--exclude=/{path}" for path in CHAT_FILES_NAMING_IDS),
         *state_rsync_filter_args(STATE_DIR),
     ]
 

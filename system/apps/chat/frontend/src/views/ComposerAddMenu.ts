@@ -7,9 +7,12 @@
  * <body> and so is out of the tab order: Enter or Space on the "+" opens it with focus on its first row, the arrow
  * keys (and Home and End) move between the rows, Tab leaves it from the "+", and closing it hands focus back to the
  * "+".
+ *
+ * The "+" is marked as the control the show-around tour's connect card points at (``composer-plus``).
  */
 
 import m from "mithril";
+import { tourTargetAttrs } from "@imbue/workspace-ui/src/app_contract";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
@@ -161,6 +164,7 @@ export function ComposerAddMenu(): m.Component<ComposerAddMenuAttrs> {
             },
             ...hoverTooltipAttrs("Add", "above"),
             "aria-label": "Add",
+            ...tourTargetAttrs("composer-plus"),
             disabled: isDisabled,
             // Enter and Space go on to click the "+", which opens the menu; an arrow opens it here.
             onkeydown: (event: KeyboardEvent) => {

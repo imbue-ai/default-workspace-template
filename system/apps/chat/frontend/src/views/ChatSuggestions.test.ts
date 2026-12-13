@@ -66,7 +66,7 @@ import { SUGGESTIONS_OFF_NOTICE_MS } from "./suggestion-placement";
 
 const CHAT = "agent-chat";
 
-const FIRST_THREE_LABELS = [NEW_CHAT.label, PHONE.label, BUILD_APP.label];
+const FIRST_THREE_LABELS = [BUILD_APP.label, CONNECT_DATA.label, PHONE.label];
 
 function reply(eventId: string): TranscriptEvent {
   return assistantMessageFixture(eventId, "Here is the plan.");
@@ -352,19 +352,17 @@ describe("the new-chat strip", () => {
   });
 
   it("skips what this page cannot act on before taking the first three", async () => {
-    // No chat list frames the page, and no chrome draws coach marks: only the page's own composer and agent are
-    // within reach.
-    Object.defineProperty(window, "parent", { value: window, configurable: true });
+    // No chrome draws coach marks, so the third is out of reach: the fourth moves up.
     mocks.showsCoachMarks = false;
     newAndEmpty();
     await drawAndSettle();
 
-    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label, CONNECT_DATA.label]);
+    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label, CONNECT_DATA.label, NEW_CHAT.label]);
 
-    // A chrome that draws coach marks, still with no chat list: phone access comes in too.
-    mocks.showsCoachMarks = true;
+    // No chat list frames the page either: only the page's own composer and agent are within reach.
+    Object.defineProperty(window, "parent", { value: window, configurable: true });
     draw();
-    expect(pillLabels("new_chat")).toEqual([PHONE.label, BUILD_APP.label, CONNECT_DATA.label]);
+    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label, CONNECT_DATA.label]);
   });
 
   it("is never drawn in a room", async () => {
@@ -431,7 +429,8 @@ describe("the new-chat strip", () => {
 
 describe("a click on a new-chat suggestion", () => {
   beforeEach(async () => {
-    stored.offered = { suggestions: [NEW_CHAT, PHONE, CONNECT_DATA, BUILD_APP] };
+    // What the chat app answers an owner who has built an app.
+    stored.offered = { suggestions: [CONNECT_DATA, PHONE, NEW_CHAT] };
     newAndEmpty();
     await drawAndSettle();
     requests = [];
@@ -445,7 +444,7 @@ describe("a click on a new-chat suggestion", () => {
     expect(mocks.submitSuggestion).not.toHaveBeenCalled();
     // The click is the page's own business: the chat app is told nothing and asked nothing.
     expect(requests).toEqual([]);
-    expect(pillLabels("new_chat")).toEqual([NEW_CHAT.label, PHONE.label, CONNECT_DATA.label]);
+    expect(pillLabels("new_chat")).toEqual([CONNECT_DATA.label, PHONE.label, NEW_CHAT.label]);
   });
 
   it("asks the chrome for its share panel with a coach mark at phone access", () => {

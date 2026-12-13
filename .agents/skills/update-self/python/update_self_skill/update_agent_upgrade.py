@@ -23,7 +23,10 @@ from update_self_skill.update_runtime import Runner
 UPDATES_CONFIG_PATH = Path("system/config/updates.toml")
 UPGRADE_AGENTS_KEY = "upgrade_agents"
 
+# A run's deadline grows with the agents it covers, so a workspace with many stopped agents on
+# a loaded host is not cut off partway through them.
 MNGR_UPGRADE_TIMEOUT_SECONDS = 60.0
+MNGR_UPGRADE_TIMEOUT_SECONDS_PER_AGENT = 15.0
 # `mngr upgrade` skipped an agent and none failed.
 _MNGR_UPGRADE_EXIT_SKIPPED = 9
 _LEAVE_STOPPED_PLAN = "LEAVE_STOPPED"
@@ -59,13 +62,18 @@ def is_agent_upgrade_on(repo_root: Path) -> bool:
 
 
 def upgrade_stopped_agents(runner: Runner, repo_root: Path) -> None:
-    """Run ``mngr upgrade`` on each local agent ``mngr list`` shows stopped, relaying one line per outcome on stderr. Never raises."""
+    """Run ``mngr upgrade`` on each local agent ``mngr list`` shows stopped, but a recurrence's archived agent,
+    relaying one line per outcome on stderr. Never raises."""
     try:
         agents = list_agents(_command_runner(runner, repo_root))
     except AgentListingError as exc:
         _say(f"warning: {_LINE_PREFIX} could not list the agents: {exc}")
         return
-    stopped_ids = [agent.id for agent in agents if agent.state == STATE_STOPPED]
+    stopped_ids = [
+        agent.id
+        for agent in agents
+        if agent.state == STATE_STOPPED and not agent.is_archived_recurrence_agent
+    ]
     if not stopped_ids:
         _say(f"{_LINE_PREFIX} no stopped agents")
         return
@@ -78,7 +86,7 @@ def upgrade_stopped_agents(runner: Runner, repo_root: Path) -> None:
         "--format",
         "jsonl",
     ]
-    _run_upgrade(runner, repo_root, argv, None, _relay_outcomes)
+    _run_upgrade(runner, repo_root, argv, len(stopped_ids), None, _relay_outcomes)
 
 
 def out_of_date_agent_ids(
@@ -104,7 +112,12 @@ def out_of_date_agent_ids(
     env = {key: value for key, value in environ.items() if key != _CALLER_AGENT_ID_ENV}
     out_of_date: set[str] = set()
     _run_upgrade(
-        runner, repo_root, argv, env, lambda stdout: _read_dry_run(stdout, out_of_date)
+        runner,
+        repo_root,
+        argv,
+        len(agent_ids),
+        env,
+        lambda stdout: _read_dry_run(stdout, out_of_date),
     )
     return out_of_date
 
@@ -113,17 +126,19 @@ def _run_upgrade(
     runner: Runner,
     repo_root: Path,
     argv: Sequence[str],
+    agent_count: int,
     env: Mapping[str, str] | None,
     relay: Callable[[str], bool],
 ) -> None:
     """Run ``argv`` (a ``mngr upgrade --format jsonl``) and ``relay`` its output, which says whether it warned;
     a run that failed with no warning of its own, or did not finish, gets one."""
+    timeout = upgrade_timeout_seconds(agent_count)
     try:
-        completed = _run(runner, repo_root, argv, MNGR_UPGRADE_TIMEOUT_SECONDS, env)
+        completed = _run(runner, repo_root, argv, timeout, env)
     except subprocess.TimeoutExpired as exc:
         relay(_decoded(exc.stdout))
         _say(
-            f"warning: {_LINE_PREFIX} mngr upgrade did not finish within {MNGR_UPGRADE_TIMEOUT_SECONDS:g} s"
+            f"warning: {_LINE_PREFIX} mngr upgrade did not finish within {timeout:g} s"
         )
         return
     except OSError as exc:
@@ -136,6 +151,14 @@ def _run_upgrade(
             f"warning: {_LINE_PREFIX} mngr upgrade exited {completed.returncode}"
             + (f": {stderr_tail}" if stderr_tail else "")
         )
+
+
+def upgrade_timeout_seconds(agent_count: int) -> float:
+    """How long one ``mngr upgrade`` covering ``agent_count`` agents may run."""
+    return (
+        MNGR_UPGRADE_TIMEOUT_SECONDS
+        + MNGR_UPGRADE_TIMEOUT_SECONDS_PER_AGENT * agent_count
+    )
 
 
 def _relay_outcomes(stdout: str) -> bool:

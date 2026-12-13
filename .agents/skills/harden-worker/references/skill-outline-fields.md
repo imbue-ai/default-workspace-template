@@ -37,9 +37,9 @@ The outline contains:
   guess: run one real unit, measure its actual cost and wall-clock, and
   extrapolate to a full run (`N x per-unit`, plus expected retries and any
   per-call fees). The lead always takes an estimate to the user, so that they
-  approve the run cost before the creation is built. For a step that calls
-  Claude, the AI-specific measurement technique is in the
-  `use-ai-integration` skill.
+  approve the run cost before the creation is built. For a step that calls a
+  model, how to measure it and how to word its cost are in the
+  `use-ai-integration` skill's "Cost and usage limits".
 - Your open questions, each with the answer you would pick.
 
 When the outline is for a change to an existing skill, it also states the

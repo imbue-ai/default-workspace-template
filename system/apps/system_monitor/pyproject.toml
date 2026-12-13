@@ -14,6 +14,8 @@ dependencies = [
     "imbue-common",
     "oom-priority",
     "pydantic>=2.0",
+    # The running programs' pids, and quitting one of the user's apps, over supervisord's control socket.
+    "supervisord-client",
     # How the backup runs stand, read from the backup service's event log.
     "workspace-backups",
     "werkzeug>=3.0",
@@ -33,16 +35,8 @@ dev = [
 system-monitor = "system_monitor.runner:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build]
-artifacts = [
-    "src/system_monitor/static/**",
-]
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/system_monitor"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
 [tool.ty]

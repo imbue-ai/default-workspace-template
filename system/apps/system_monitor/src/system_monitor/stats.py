@@ -17,7 +17,7 @@ from oom_priority.meminfo import is_tmpfs, read_meminfo
 from oom_priority.paths import shed_ledger_path
 from oom_priority.processes import has_breakdown, read_processes
 from oom_priority.registry import agent_ids_by_pid
-from oom_priority.supervisor_rpc import supervised_pids
+from supervisord_client.rpc import supervised_pids
 
 from system_monitor import cpu, memory, programs, stops, usage
 

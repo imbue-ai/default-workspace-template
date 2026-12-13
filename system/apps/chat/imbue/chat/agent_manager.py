@@ -6,6 +6,9 @@ from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
+from concurrent.futures import FIRST_COMPLETED
+from concurrent.futures import Future
+from concurrent.futures import wait
 from contextlib import contextmanager
 from datetime import datetime
 from datetime import timedelta
@@ -80,6 +83,7 @@ from imbue.chat.chat_autocompact import write_autocompact_state
 from imbue.chat.chat_fast_mode import ChatFastModeState
 from imbue.chat.chat_fast_mode import read_fast_mode_state
 from imbue.chat.chat_fast_mode import write_fast_mode_state
+from imbue.chat.chat_handoffs import ARCHIVED_AT_LABEL_KEY
 from imbue.chat.chat_handoffs import CreationOutputTail
 from imbue.chat.chat_handoffs import DEFAULT_PROMPT_TEMPLATE_PATH
 from imbue.chat.chat_handoffs import HandoffCancelledError
@@ -87,6 +91,7 @@ from imbue.chat.chat_handoffs import HandoffDeps
 from imbue.chat.chat_handoffs import HandoffRunner
 from imbue.chat.chat_handoffs import HeldSendDelivery
 from imbue.chat.chat_handoffs import SuccessorCreateSpec
+from imbue.chat.chat_handoffs import archival_name_of
 from imbue.chat.chat_handoffs import cancel_refused_detail
 from imbue.chat.chat_handoffs import converging_detail
 from imbue.chat.chat_handoffs import create_command_env
@@ -110,6 +115,53 @@ from imbue.chat.chat_records import ChatRecordStore
 from imbue.chat.chat_records import DEFAULT_CHAT_RECORDS_ROOT
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_records import is_seed_entry
+from imbue.chat.chat_recurrences import ActiveAgentSight
+from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
+from imbue.chat.chat_recurrences import LeftInFlightFindings
+from imbue.chat.chat_recurrences import LeftInFlightSettlement
+from imbue.chat.chat_recurrences import NextAgentFinding
+from imbue.chat.chat_recurrences import OPENING_ACCEPTANCE_SECONDS
+from imbue.chat.chat_recurrences import RecurrenceAnswer
+from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceDeps
+from imbue.chat.chat_recurrences import RecurrenceFailed
+from imbue.chat.chat_recurrences import RecurrenceInterruptedError
+from imbue.chat.chat_recurrences import RecurrenceNotReadyError
+from imbue.chat.chat_recurrences import RecurrenceRefusalReason
+from imbue.chat.chat_recurrences import RecurrenceRefused
+from imbue.chat.chat_recurrences import RecurrenceReplacement
+from imbue.chat.chat_recurrences import RecurrenceRunner
+from imbue.chat.chat_recurrences import RecurrenceStarted
+from imbue.chat.chat_recurrences import RecurrenceUndo
+from imbue.chat.chat_recurrences import ReplacementCheck
+from imbue.chat.chat_recurrences import TakeUpCheck
+from imbue.chat.chat_recurrences import UndoneReplacementClose
+from imbue.chat.chat_recurrences import UnstartedRecurrenceEnding
+from imbue.chat.chat_recurrences import chat_deleted_while_starting
+from imbue.chat.chat_recurrences import current_recurrence_id
+from imbue.chat.chat_recurrences import entry_of_chat_taken_up
+from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
+from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
+from imbue.chat.chat_recurrences import entry_of_recurrence_started
+from imbue.chat.chat_recurrences import entry_of_replacement_undone
+from imbue.chat.chat_recurrences import entry_with_call_in_flight
+from imbue.chat.chat_recurrences import entry_with_requests_abandoned
+from imbue.chat.chat_recurrences import entry_without_abandoned_request
+from imbue.chat.chat_recurrences import first_recurrence_answer
+from imbue.chat.chat_recurrences import is_busy_status
+from imbue.chat.chat_recurrences import next_agent_names
+from imbue.chat.chat_recurrences import opening_taken_at
+from imbue.chat.chat_recurrences import record_of_replacement_undone
+from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
+from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
+from imbue.chat.chat_recurrences import replacement_handoff_record
+from imbue.chat.chat_recurrences import replacement_of_committed_call
+from imbue.chat.chat_recurrences import replacement_refusal
+from imbue.chat.chat_recurrences import replacement_started_answer
+from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
+from imbue.chat.chat_recurrences import sight_of_untracked_active_agent
+from imbue.chat.chat_recurrences import swap_name
+from imbue.chat.chat_recurrences import take_up_refusal
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
@@ -125,6 +177,7 @@ from imbue.chat.chat_seed import seed_events
 from imbue.chat.chat_seed import write_seed_file
 from imbue.chat.chat_seed import write_seed_first_message
 from imbue.chat.chat_settings import ChatSettingsStore
+from imbue.chat.chat_transcript import switch_event_id
 from imbue.chat.compaction_status import COMPACTION_CAUSE_FIELD
 from imbue.chat.compaction_status import COMPACTION_REQUEST_FILENAME
 from imbue.chat.compaction_status import CompactionSignal
@@ -138,10 +191,12 @@ from imbue.chat.compaction_status import write_compaction_request
 from imbue.chat.first_run import finish_provider_step
 from imbue.chat.first_run import is_provider_step_pending
 from imbue.chat.first_run import mark_provider_step_pending
+from imbue.chat.first_run_tree import FirstConversationState
+from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
-from imbue.chat.first_run_tree import next_first_run_tree_step
-from imbue.chat.first_run_tree import read_first_run_tree_step
-from imbue.chat.first_run_tree import write_first_run_tree_step
+from imbue.chat.first_run_tree import next_first_run_tree
+from imbue.chat.first_run_tree import read_first_run_tree
+from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.agent_file_poll import AgentFilePoller
@@ -157,6 +212,7 @@ from imbue.chat.harnesses.harness_type import chat_kind_of
 from imbue.chat.harnesses.harness_type import parse_harness
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import MessageDisplay
+from imbue.chat.harnesses.message_display import answered_request_id
 from imbue.chat.harnesses.message_display import classify_delivered_message
 from imbue.chat.harnesses.message_display import classify_user_message
 from imbue.chat.harnesses.message_display import is_spoken_turn
@@ -205,6 +261,7 @@ from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import ChatSegmentInfo
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.models import CreatedChat
+from imbue.chat.models import CurrentRecurrence
 from imbue.chat.models import DisplayDecisionFields
 from imbue.chat.models import HandoffError
 from imbue.chat.models import HandoffPhase
@@ -221,12 +278,14 @@ from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatAsShown
 from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import QueuedMessageState
+from imbue.chat.models import RecurrenceMembership
 from imbue.chat.models import ResentSendSnapshot
 from imbue.chat.models import SignedOutAccountError
 from imbue.chat.models import TransitionKind
 from imbue.chat.naming import AUTO_NAME_WORD
 from imbue.chat.naming import canonical_agent_name
 from imbue.chat.naming import first_free_numbered_name
+from imbue.chat.naming import first_free_title
 from imbue.chat.naming import is_minted_chat_name
 from imbue.chat.naming import is_name_conflict
 from imbue.chat.onboarding_markers import set_onboarding_marker
@@ -237,7 +296,27 @@ from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
+from imbue.chat.primitives import CreateTemplate
+from imbue.chat.primitives import RECURRENCE_ID_ENV_VAR
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.primitives import parse_chat_ref
+from imbue.chat.primitives import recurrence_id_of_first_agent
+from imbue.chat.recurrence_cleanup import KEPT_RECURRENCES
+from imbue.chat.recurrence_cleanup import prunable_agent_ids
+from imbue.chat.recurrence_cleanup import recurrences_of_agents
+from imbue.chat.recurrence_cleanup import workers_to_stop
+from imbue.chat.recurring_chats import FailedRecurrenceAnswer
+from imbue.chat.recurring_chats import FinishedRecurrenceRequest
+from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
+from imbue.chat.recurring_chats import RecurrenceCallInFlight
+from imbue.chat.recurring_chats import RecurringChatEntry
+from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.recurring_chats import RecurringChatsError
+from imbue.chat.recurring_chats import RecurringChatsFile
+from imbue.chat.recurring_chats import RecurringChatsStore
+from imbue.chat.recurring_chats import StartedRecurrenceAnswer
+from imbue.chat.recurring_chats import UnreadableRecurringChatsError
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_TITLE
 from imbue.chat.sign_in_notices import SignInFailureNotices
@@ -251,6 +330,7 @@ from imbue.concurrency_group.subprocess_utils import FinishedProcess
 from imbue.concurrency_group.subprocess_utils import run_local_command_modern_version
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
+from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 from imbue.mngr.agents.tui_utils import RELAXED_CONFIRMATION_TIMEOUT_SECONDS
 from imbue.mngr.api.find import AgentMatch
@@ -269,7 +349,7 @@ from imbue.mngr.primitives import HostName
 # The role template every UI-created agent gets. The harness is chosen separately via
 # `--type` (see `_build_chat_create_command`); only the role varies in the template list,
 # and it travels as `harness`, not folded into the role name.
-CHAT_ROLE_TEMPLATE: Final[str] = "chat"
+CHAT_ROLE_TEMPLATE: Final[CreateTemplate] = CreateTemplate.CHAT
 
 # The ``-S`` that waves the claude version check for one create: the in-container mngr
 # refuses every claude create on a pin mismatch, including the update run that would fix
@@ -286,7 +366,17 @@ ROOM_CREATE_SETTINGS: Final[tuple[str, ...]] = ("-S", "commands.create.label=", 
 # The labels a chat create sets from what it knows (``_build_chat_create_command`` and the
 # handoff's successor labels); a caller's extra labels may not restate them.
 APP_OWNED_LABEL_KEYS: Final[frozenset[str]] = frozenset(
-    {"user_created", "display_name", ACCOUNT_LABEL_KEY, "project", "chat_id", "chat_seq", "autocompact"}
+    {
+        "user_created",
+        "display_name",
+        ACCOUNT_LABEL_KEY,
+        "project",
+        "chat_id",
+        "chat_seq",
+        "autocompact",
+        RECURRENCE_ID_LABEL_KEY,
+        RECURRENCE_SEQ_LABEL_KEY,
+    }
 )
 
 # How long a create the caller waits on may run before the wait answers on its own. A
@@ -334,6 +424,24 @@ _RESENT_SENDS_KEPT_PER_CHAT: Final[int] = 20
 # starts none (a task the user stopped from the harness's own task list) goes after this many
 # background-task poller passes instead.
 _FINISHED_TASK_TURN_GRACE_PASSES: Final[int] = 3
+
+# How long a recurrence waits for a send already on its way to the chat's previous agent before it stops that agent:
+# longer than a send's own wait for a stopped agent to start, with mngr's delivery on top.
+_RECURRENCE_SEND_LANDING_WAIT_SECONDS: Final[float] = 60.0
+_RECURRENCE_SEND_LANDING_POLL_SECONDS: Final[float] = 0.1
+
+# What a switch refused while a recurrence is starting on the chat tells the user (the 409's ``detail``, shown as is).
+_RECURRENCE_STARTING_DETAIL: Final[str] = (
+    "This chat is starting a new recurrence; wait for it to start, then try again."
+)
+
+# What a recurrence call refused while an interrupt restarts the chat's agent is told.
+_INTERRUPT_RESTARTING_DETAIL: Final[str] = (
+    "An interrupt is restarting the chat's agent; try again once it has restarted."
+)
+
+# What a waited create says of a chat that was deleted while its create ran.
+_CHAT_DELETED_WHILE_CREATED_DETAIL: Final[str] = "The chat was deleted while it was being created."
 
 # Cap on the ``uv sync --all-packages --frozen`` a failed chat create runs before it retries; a sync
 # with nothing to do takes well under a second.
@@ -468,16 +576,22 @@ def _build_chat_create_command(
     account_args: Sequence[str] = (),
     initial_message: str = "",
     extra_labels: Sequence[str] = (),
+    create_template: CreateTemplate = CHAT_ROLE_TEMPLATE,
+    recurrence: RecurrenceMembership | None = None,
 ) -> list[str]:
     """Build the ``mngr create`` argv for a chat's agent on a given harness.
 
     The harness is selected with ``--type <harness>`` (which resolves
-    ``[agent_types.<harness>]`` directly), and the `chat` role template supplies
-    everything else -- the shared work directory and the output style. Every harness
+    ``[agent_types.<harness>]`` directly), and the role template ``create_template``
+    supplies everything else -- the shared work directory and, for `chat`, the output
+    style; a routine's agent is built from `automation` instead. A room takes no role
+    template, so it ignores ``create_template`` as it does ``extra_role_templates``. Every harness
     shares this one builder: adding a harness means passing a different name here, not
     writing another near-identical builder, and not adding a per-harness create template.
     ``MINDS_CHAT_ID`` names the chat the agent belongs to in its env file, so the agent and
-    every skill it runs can address the chat rather than themselves.
+    every skill it runs can address the chat rather than themselves. An agent of a recurrence carries
+    ``recurrence_id`` beside it, as a label and a variable, and the recurrence's number as the label
+    ``recurrence_seq``.
 
     Pure: argv assembly only, so the repo<->mngr CLI contract is testable against the
     live CLI without constructing an ``AgentManager`` or running a subprocess (see
@@ -503,7 +617,7 @@ def _build_chat_create_command(
             if harness is HarnessType.ROOM
             else (
                 "--template",
-                CHAT_ROLE_TEMPLATE,
+                create_template,
                 *[arg for role in extra_role_templates for arg in ("--template", role)],
             )
         ),
@@ -518,6 +632,18 @@ def _build_chat_create_command(
         f"display_name={name}",
         "--env",
         f"MINDS_CHAT_ID={chat_id}",
+        *(
+            ()
+            if recurrence is None
+            else (
+                "--label",
+                f"{RECURRENCE_ID_LABEL_KEY}={recurrence.recurrence_id}",
+                "--label",
+                f"{RECURRENCE_SEQ_LABEL_KEY}={recurrence.recurrence_seq}",
+                "--env",
+                f"{RECURRENCE_ID_ENV_VAR}={recurrence.recurrence_id}",
+            )
+        ),
         "--no-connect",
     ]
     # The project the chat starts out filed in: the one it was created inside
@@ -628,7 +754,7 @@ def _build_chat_stop_command(mngr_binary: str, agent_name: str) -> list[str]:
 
 
 def _build_chat_destroy_command(mngr_binary: str, agent_ids: Sequence[str]) -> list[str]:
-    """Build the one ``mngr destroy --force`` argv that names every agent of a chat, archived ones included.
+    """Build the one ``mngr destroy --force`` argv that names a chat's agents, archived ones included.
 
     The agents are addressed by id, which a rename never changes, so an archived member's
     archival name need not be known here. Pure: argv assembly only, so the repo<->mngr CLI
@@ -1260,6 +1386,37 @@ def _converging_status(phase: HandoffPhase) -> ChatStatus:
 
 
 @pure
+def _status_as_listed(chat: _ResolvedChat, status_of_active_agent: ChatStatus) -> ChatStatus:
+    """A chat's status as the chat list reports it: a converging chat's until its switch has landed, else its active
+    agent's."""
+    transition = chat.transition
+    if transition is not None and not _has_landed(chat.record):
+        return _converging_status(transition.phase)
+    return status_of_active_agent
+
+
+@pure
+def _is_active_agent_busy(agent: AgentStateItem, has_background_task: bool) -> bool:
+    return resolve_is_busy(
+        activity_state=agent.activity_state,
+        is_turn_closing=agent.is_turn_closing,
+        lifecycle_state=agent.state,
+        has_background_task=has_background_task,
+    )
+
+
+@pure
+def _status_of_active_agent(
+    agent: AgentStateItem, is_permission_pending: bool, is_busy: bool, is_interrupted: bool
+) -> ChatStatus:
+    """A chat's status from its active agent alone, before a switch in flight is taken into account
+    (``_status_as_listed``): the one derivation, for the chat list and for whatever acts on a chat's status."""
+    return chat_status_for_agent(
+        agent.state, agent.activity_state, is_permission_pending, is_busy, agent.is_turn_closing, is_interrupted
+    )
+
+
+@pure
 def chat_snapshot_for_active_agent(
     agent: AgentStateItem,
     chat: _ResolvedChat,
@@ -1284,24 +1441,14 @@ def chat_snapshot_for_active_agent(
     in may already carry its archival name.
     """
     handoff = chat.handoff
-    transition = chat.transition
-    is_busy = resolve_is_busy(
-        activity_state=agent.activity_state,
-        is_turn_closing=agent.is_turn_closing,
-        lifecycle_state=agent.state,
-        has_background_task=bool(background_tasks),
-    )
+    is_busy = _is_active_agent_busy(agent, bool(background_tasks))
     return ChatSnapshot(
         chat_id=chat.chat_id,
         kind=chat_kind_of(agent.harness),
         title=handoff.chat_title if handoff is not None else (agent.labels.get("display_name") or agent.name),
         name=handoff.chat_name if handoff is not None else agent.name,
         project=agent.labels.get("project"),
-        status=_converging_status(transition.phase)
-        if transition is not None and not _has_landed(chat.record)
-        else chat_status_for_agent(
-            agent.state, agent.activity_state, is_permission_pending, is_busy, agent.is_turn_closing, is_interrupted
-        ),
+        status=_status_as_listed(chat, _status_of_active_agent(agent, is_permission_pending, is_busy, is_interrupted)),
         labels=agent.labels,
         agent_ids=chat.member_agent_ids,
         handoff=_transition_state_of(chat.record),
@@ -1365,6 +1512,143 @@ class _CreatedAgentAwaitingObserve(FrozenModel):
     @pure
     def after_a_snapshot_without_it(self) -> "_CreatedAgentAwaitingObserve":
         return self.model_copy_update(to_update(self.field_ref().snapshots_without_it, self.snapshots_without_it + 1))
+
+
+class _CreationSettlement(MutableModel):
+    """How a chat's ``mngr create`` ended, left by its creation thread for whoever waits on the create."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    settled: threading.Event = Field(
+        default_factory=threading.Event, description="Set once the creation thread has settled the chat"
+    )
+    error: str | None = Field(default=None, description="Why the create made no chat; None when it made one")
+    is_first_message_delivered: bool = Field(
+        default=False, description="Whether the first message of a chat that was created reached its agent"
+    )
+
+
+class _RunningRecurrenceCall(FrozenModel):
+    """A call of ``new_recurrence`` that this process runs, from its admission until it has ended: one that started a
+    recurrence holds the key until its work after the commit has returned, although it answers at the commit. What
+    a call leaves unfinished is not kept here: it is in the pointer file, the record and mngr, for the settle."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    request_id: str | None = Field(
+        description="The caller's id for the call, by which a repeat of it is known; None for the start's archival of "
+        "what a key's chat owes, which holds the key for no caller"
+    )
+    answer: Future[RecurrenceAnswer] = Field(description="Where the call's answer lands, for every caller of it")
+
+
+class _RecurrenceSettle(FrozenModel):
+    """A settle of a call in flight on a key that no call of this process runs: an earlier process's, one whose
+    thread died, or one this process answered and could not finish. It holds the key from its claim until it
+    lets go."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    key: RecurringChatKey = Field(description="The key whose call it settles")
+    in_flight: RecurrenceCallInFlight = Field(description="The call it settles, as the key's entry named it")
+    running: _RunningRecurrenceCall = Field(
+        description="The settle's registration as the key's running call, through which the closes a commit reaches "
+        "find the key"
+    )
+    done: Future[RecurrenceRefused | None] = Field(
+        description="Resolved once the settle has let go of the key: with the refusal the key's calls get while it "
+        "cannot read what the call left, else with None"
+    )
+
+
+class _CallLeftInFlightRead(FrozenModel):
+    """What a settle read of its call: what decides how the settle ends the call, and what that ending acts on."""
+
+    findings: LeftInFlightFindings = Field(description="What decides the row")
+    chat_id: ChatId = Field(description="The key's chat")
+    recurrence: int = Field(description="The recurrence the key's entry is on")
+    handoff: ChatHandoffRecord | None = Field(
+        description="The call's replacement: the record's, or, when the record lists the next agent and was cleared "
+        "of it, one rebuilt from the record; None when neither is there"
+    )
+    previous: ChatAgentEntry | None = Field(
+        description="The previous agent's entry on the record, with the replacement"
+    )
+    previous_name: str | None = Field(description="The previous agent's name, when mngr lists it")
+    opening_taken_at: datetime | None = Field(
+        description="When the next agent took the opening message, by ``opening_taken_at``; None when it has not"
+    )
+
+
+class _RecurrenceAdmission(FrozenModel):
+    """What one call of ``new_recurrence`` is to do once the lock is released."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    answer: Future[RecurrenceAnswer] = Field(
+        description="Where the call's answer lands; resolved already when the call was answered at once"
+    )
+    chat_id_to_create: ChatId | None = Field(
+        description="The id minted for the chat a new call creates, whose steps have still to be started; else None"
+    )
+    replacement: RecurrenceReplacement | None = Field(
+        default=None,
+        description="A new call that replaces its chat's agent, whose steps have still to be started; else None",
+    )
+
+
+@pure
+def _ended_agents_left_unarchived(
+    record: ChatRecord, agents: Mapping[str, AgentStateItem]
+) -> tuple[tuple[ChatAgentEntry, str, str], ...]:
+    """Each agent the record lists as ended that mngr still lists without its archival name and labels, with that
+    name and the title its archival display name is made from, which the agent still carries. The last agent
+    of a record that carries a switch is left out: the switch has not appended its next agent, and either finishes
+    the archival itself or undoes the agent's ending."""
+    unarchived: list[tuple[ChatAgentEntry, str, str]] = []
+    for ended in record.agents:
+        state = agents.get(ended.agent_id)
+        if ended.ended_at is None or is_seed_entry(ended) or state is None:
+            continue
+        if record.converging is not None and ended is record.agents[-1]:
+            continue
+        archival_name = archival_name_of(ended, state.name)
+        if state.name != archival_name or ARCHIVED_AT_LABEL_KEY not in state.labels:
+            unarchived.append((ended, archival_name, state.labels.get("display_name") or state.name))
+    return tuple(unarchived)
+
+
+def _end_unstarted_recurrence_call(running: _RunningRecurrenceCall, ending: UnstartedRecurrenceEnding) -> None:
+    """Tell every caller of a call that started no recurrence how it ended."""
+    match ending:
+        case RecurrenceFailed():
+            running.answer.set_result(ending)
+        case RecurrenceInterruptedError():
+            running.answer.set_exception(ending)
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def _account_refusal_of(
+    replacement_account: Account | RecurrenceRefused | None, harness: HarnessType | None
+) -> RecurrenceRefused | None:
+    """Why the account the next agent would run on cannot run it, or None when it can: refused as it resolved, or on
+    a lane this build does not have."""
+    if isinstance(replacement_account, RecurrenceRefused):
+        return replacement_account
+    if replacement_account is not None and harness is None:
+        return RecurrenceRefused(
+            reason=RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE,
+            detail=f"Account {replacement_account.id} is on a lane this chat app does not have",
+        )
+    return None
+
+
+def _answered_at_once(answer: RecurrenceAnswer) -> _RecurrenceAdmission:
+    """The admission of a call that starts nothing: refused, or answered before."""
+    resolved: Future[RecurrenceAnswer] = Future()
+    resolved.set_result(answer)
+    return _RecurrenceAdmission(answer=resolved, chat_id_to_create=None)
 
 
 class _RecentRename(FrozenModel):
@@ -1556,6 +1840,22 @@ class AgentManager:
     # build (and on ``refresh_chat_records``); a chat with no record is its one agent.
     _chat_record_store: ChatRecordStore
     _chat_record_by_id: dict[ChatId, ChatRecord]
+    # The recurring chats' pointer file (``recurring_chats.py``), read from the store once, at build; or the error
+    # of that read, which leaves the file unwritten for good and every call of ``new_recurrence`` refused.
+    _recurring_chats_store: RecurringChatsStore
+    _recurring_chats: RecurringChatsFile | RecurringChatsError
+    # Lists mngr's agents afresh, outside the lock: the first read of the agent list, and what confirms that a key's
+    # chat is gone.
+    _agent_lister: Callable[[], Sequence[AgentInfo]]
+    # How many ended recurrences pruning keeps of each recurring chat; None keeps every one.
+    _kept_recurrences: int | None
+    # How long a call of ``new_recurrence`` waits for its agent's transcript to show the opening message taken.
+    _opening_acceptance_seconds: float
+    # The calls of ``new_recurrence`` this process runs, by key: one at a time for each key.
+    _recurrence_calls_by_key: dict[RecurringChatKey, _RunningRecurrenceCall]
+    # The settles of calls left in flight now running, by key: a settle holds its key, so a repeat of the call it
+    # settles waits for it and any other call is refused.
+    _recurrence_settles_by_key: dict[RecurringChatKey, _RecurrenceSettle]
     # The workspace-wide chat settings (the fast mode a new chat starts in), read on every create.
     _chat_settings: ChatSettingsStore
     # Where a chat's handoff files live (its summaries and prompts), beside its record.
@@ -1566,6 +1866,9 @@ class AgentManager:
     # The handoff runner's tie to the app state, set at composition (``set_handoff_capabilities``);
     # None (tests that never hand off) refuses every handoff.
     _handoff_capabilities: HandoffCapabilities | None
+    # The ids of a chat's pending secret requests, which the app state's store holds; set at composition
+    # (``set_pending_secret_request_ids_reader``). None (tests) = no chat has any.
+    _pending_secret_request_ids_reader: Callable[[ChatId], tuple[str, ...]] | None
     _own_agent_id: str
     _own_work_dir: str
     _shutdown_event: ShutdownEvent
@@ -1579,11 +1882,11 @@ class AgentManager:
     # on the workspace's agents on its own initiative to the live chat.
     _is_secondary: bool
     _creation_cg: ConcurrencyGroup
-    # Set once a chat's creation thread has settled its record, whichever way; what
+    # Settled once a chat's creation thread has settled its record, whichever way; what
     # ``wait_for_chat_creation`` waits on. Dropped once waited on, with the record, or with
     # the chat, so what is held is bounded by the chats the workspace has rather than by
     # every chat it has ever created (nothing waits on most of them).
-    _creation_settled_by_chat: dict[ChatId, threading.Event]
+    _creation_settled_by_chat: dict[ChatId, _CreationSettlement]
     # The chats deleted while their create ran. They are listed nowhere, and the agent the create
     # makes is destroyed as it lands.
     _abandoned_creates: set[ChatId]
@@ -1627,6 +1930,10 @@ class AgentManager:
     # The same poller over every tracked agent's ``compacting`` marker (for the harnesses whose
     # tracker declares one): re-derives the agent's activity when the marker appears or goes.
     _compacting_marker_poller: AgentFilePoller
+    # The same poller over the ``active`` marker of every tracked agent whose tracker asks for it
+    # (``is_active_marker_polled``): re-derives the agent's activity when a turn starts or ends
+    # with nothing else to say so.
+    _active_marker_poller: AgentFilePoller
     # Per agent, the compaction this chat asked for and has not seen finish: when it asked
     # (monotonic) and why. Counts as COMPACTING for at most ``PENDING_COMPACTION_TIMEOUT_SECONDS``.
     _compaction_pending_by_agent: dict[str, tuple[float, CompactionCause]]
@@ -1750,13 +2057,20 @@ class AgentManager:
     _interrupted_agent_ids: set[str]
     # Retired chat members found running whose stop is under way, so a burst of observe events starts one stop each.
     _retired_stops_in_flight: set[str]
+    # How many interrupt restarts of each chat are under way (``restarting_for_interrupt``); never written to disk.
+    _interrupt_restarts_by_chat: dict[ChatId, int]
     _resent_sends_by_chat: dict[ChatId, tuple[ResentSendSnapshot, ...]]
     # Broadcasts committed codex user-turns emitted by a ledger to the agent's transcript stream
     # (the same SSE fan-out the session watcher's events use). The ledger owns live user-turns and
-    # the file reader suppresses them (Fix 1), so this is how a ledger-owned user-turn reaches the
-    # UI. Set once at composition (``set_transcript_broadcaster``) because the manager is built
-    # before the event-queue fan-out exists; ``None`` (tests) makes ledger user-turns a no-op.
+    # the file reader suppresses them, so this is how a ledger-owned user-turn reaches the
+    # UI. Keyed by agent id: the app state streams to the chat whose transcript holds the agent. Set
+    # once at composition (``set_transcript_broadcaster``) because the manager is built before the
+    # event-queue fan-out exists; ``None`` (tests) makes ledger user-turns a no-op.
     _transcript_broadcaster: Callable[[str, list[dict[str, Any]]], None] | None
+    # Runs a switch's append of its successor to the record and streams the chat's transcript from the switch on (the
+    # app state holds the streams and the read). Set once at composition (``set_switch_publisher``); ``None`` (tests)
+    # = the append alone.
+    _switch_publisher: Callable[[ChatId, int, Callable[[], object]], None] | None
     # Hears every chat-list push beside the pages: the tray's feed to the shell. Set once at composition
     # (``set_chats_updated_listener``); ``None`` (tests, a secondary) = nobody beside the pages.
     _chats_updated_listener: Callable[[list[ChatSnapshot]], object] | None
@@ -1803,6 +2117,10 @@ class AgentManager:
         is_secondary: bool = False,
         imbue_studio_gateway: GatewayAccess | None = None,
         background_tasks: BackgroundTaskReader | None = None,
+        recurring_chats_store: RecurringChatsStore | None = None,
+        agent_lister: Callable[[], Sequence[AgentInfo]] = discover_agents,
+        kept_recurrences: int | None = KEPT_RECURRENCES,
+        opening_acceptance_seconds: float = OPENING_ACCEPTANCE_SECONDS,
     ) -> Self:
         """Build an AgentManager with the given broadcaster.
 
@@ -1832,6 +2150,14 @@ class AgentManager:
         ``imbue_studio_gateway`` is how the Imbue Studio app is reached to mark a chat read when the user
         starts watching it; the default reaches nobody. ``background_tasks`` reads each chat's
         background-task markers; the default reads none, so no chat is ever busy on a task.
+        ``recurring_chats_store`` holds the recurring chats' pointer file; the default holds it in memory only,
+        so a real server passes one backed by the chat app's data directory. A file this build cannot read
+        refuses every call of ``new_recurrence`` and is never written; ordinary chats are unaffected.
+        ``agent_lister`` lists mngr's agents afresh, to confirm that a recurring chat the manager no longer tracks is
+        gone; a test passes one that lists what it says.
+        ``kept_recurrences`` is how many ended recurrences pruning keeps of each recurring chat; the default keeps
+        every one, and a test gives a finite one. ``opening_acceptance_seconds`` is how long a call of
+        ``new_recurrence`` waits for its agent to take the opening message; a test gives a short one.
         """
         manager = cls.__new__(cls)
         manager._broadcaster = broadcaster
@@ -1849,6 +2175,19 @@ class AgentManager:
         manager._chat_record_store = chat_record_store if chat_record_store is not None else InMemoryChatRecordStore()
         manager._chat_record_by_id = manager._chat_record_store.read_all()
         manager._provisional_chats = seeded_provisional_chats(manager._chat_record_by_id)
+        manager._recurring_chats_store = (
+            recurring_chats_store if recurring_chats_store is not None else InMemoryRecurringChatsStore()
+        )
+        try:
+            manager._recurring_chats = manager._recurring_chats_store.read()
+        except RecurringChatsError as e:
+            _loguru_logger.error("Recurring chats are unavailable until the chat app restarts: {}", e)
+            manager._recurring_chats = e
+        manager._kept_recurrences = kept_recurrences
+        manager._opening_acceptance_seconds = opening_acceptance_seconds
+        manager._recurrence_calls_by_key = {}
+        manager._recurrence_settles_by_key = {}
+        manager._agent_lister = agent_lister
         manager._seed_carries_in_flight = set()
         manager._title_override_by_chat = {}
         manager._recent_rename_by_agent_id = {}
@@ -1860,6 +2199,7 @@ class AgentManager:
         manager._suggestions = ChatSuggestionStore(chat_files_root=chat_files_root)
         manager._prompt_template_path = prompt_template_path
         manager._handoff_capabilities = None
+        manager._pending_secret_request_ids_reader = None
         manager._own_agent_id = os.environ.get("MNGR_AGENT_ID", "")
         manager._own_work_dir = os.environ.get("MNGR_AGENT_WORK_DIR", "")
         manager._shutdown_event = ShutdownEvent.build_root()
@@ -1903,8 +2243,13 @@ class AgentManager:
         )
         manager._compacting_marker_poller = AgentFilePoller.build(
             list_paths=manager._list_compacting_marker_paths,
-            on_file_changed=manager._on_compacting_marker_changed,
+            on_file_changed=manager._on_activity_marker_changed,
             thread_name="compacting-marker-poll",
+        )
+        manager._active_marker_poller = AgentFilePoller.build(
+            list_paths=manager._list_polled_active_marker_paths,
+            on_file_changed=manager._on_activity_marker_changed,
+            thread_name="active-marker-poll",
         )
         manager._compaction_pending_by_agent = {}
         manager._compaction_cause_by_agent = {}
@@ -1918,6 +2263,7 @@ class AgentManager:
         manager._keeps_main_chat_awake = keeps_main_chat_awake
         manager._main_chat_wake_started_at = {}
         manager._transcript_broadcaster = None
+        manager._switch_publisher = None
         manager._chats_updated_listener = None
         manager._turn_end_listener = None
         manager._author_annotations_reader = None
@@ -1947,6 +2293,7 @@ class AgentManager:
         manager._unrecorded_sends_by_agent = {}
         manager._lost_sends_being_resent = set()
         manager._letting_go_counts_by_agent = {}
+        manager._interrupt_restarts_by_chat = {}
         manager._stops_begun_by_agent = {}
         manager._interrupted_agent_ids = set()
         manager._retired_stops_in_flight = set()
@@ -1966,6 +2313,7 @@ class AgentManager:
             set_adj=None if is_secondary else set_oom_score_adj,
             resolve_process_started_at=manager._read_active_process_started_at,
             presence=manager._presence,
+            list_idle_recurring_chat_ids=manager.list_idle_recurring_chat_ids,
         )
         manager._autocompactor = (
             autocompactor
@@ -2032,6 +2380,7 @@ class AgentManager:
         self._accounts_index_poller.start()
         self._model_state_poller.start()
         self._compacting_marker_poller.start()
+        self._active_marker_poller.start()
         if not self._is_secondary:
             self._autocompactor.start()
         self._start_session_sweep()
@@ -2054,6 +2403,7 @@ class AgentManager:
         self._accounts_index_poller.stop()
         self._model_state_poller.stop()
         self._compacting_marker_poller.stop()
+        self._active_marker_poller.stop()
 
         self._session_sweep_stop.set()
         if self._session_sweep_thread is not None:
@@ -2112,12 +2462,12 @@ class AgentManager:
             self._is_agent_list_known = True
 
     def _broadcast_chats_updated(self) -> None:
-        """Push every chat's snapshot, which is the main chat, and whether a first conversation is still following
-        its tree, to every WebSocket client (and the snapshots to the listener the composition root installed, which
-        tells the shell's tray); and wake the main chat if the list now shows it stopped."""
+        """Push the chat list (``chats_updated_message``) to every WebSocket client (and the snapshots to the listener
+        the composition root installed, which tells the shell's tray); and wake the main chat if the list now shows it
+        stopped."""
         snapshots = self.get_chat_snapshots()
         self._broadcaster.broadcast_chats_updated(
-            snapshots, self.get_main_chat_id(), self.is_first_conversation_pending()
+            snapshots, self.get_main_chat_id(), self.get_first_conversation_state()
         )
         if self._chats_updated_listener is not None:
             self._chats_updated_listener(snapshots)
@@ -2254,11 +2604,20 @@ class AgentManager:
 
     def _main_chat_candidates_locked(self) -> list[MainChatCandidate]:
         """The chats that can be the main chat: every listed chat a user started that is not a room (make-main
-        never picks a room, though the main chat may be switched into one), and every chat still provisional.
-        Lock held."""
+        never picks a room, though the main chat may be switched into one), and every chat still provisional; none
+        that a key points at, a key's first chat while it is created included. Lock held."""
         last_messaged = self._message_stamps.read()
-        candidate_ids = [chat.chat_id for agent, chat in self._listed_chats_locked() if _is_person_agent_chat(agent)]
-        candidate_ids.extend(chat_id for chat_id in self._provisional_chats if chat_id not in candidate_ids)
+        recurring_chat_ids = frozenset(entry.chat_id for entry in self._keyed_chats_locked().chats.values())
+        candidate_ids = [
+            chat.chat_id
+            for agent, chat in self._listed_chats_locked()
+            if _is_person_agent_chat(agent) and chat.chat_id not in recurring_chat_ids
+        ]
+        candidate_ids.extend(
+            chat_id
+            for chat_id in self._provisional_chats
+            if chat_id not in candidate_ids and chat_id not in recurring_chat_ids
+        )
         return [
             MainChatCandidate(
                 chat_id=chat_id,
@@ -2456,6 +2815,16 @@ class AgentManager:
         with self._lock:
             return self._chat_id_of_agent_locked(agent_id)
 
+    def transcript_chat_of_agent(self, agent_id: str) -> ChatId | None:
+        """The chat whose transcript holds the agent's events: the record whose agents list it, else itself (the
+        own-chat rule); None for the successor a switch is still making, which a read of its chat does not hold until
+        the record appends it (``get_chat_segments``)."""
+        with self._lock:
+            record = self._record_naming_locked(agent_id)
+        if record is None:
+            return ChatId(agent_id)
+        return record.chat_id if record.entry_for(agent_id) is not None else None
+
     def _resolve_chat_locked(self, chat_id: ChatId) -> _ResolvedChat | None:
         """A chat id's members and active agent, or None for an id that names no chat.
 
@@ -2588,18 +2957,37 @@ class AgentManager:
             return None
         return self.get_agent_info_by_id(chat.active_agent_id)
 
+    def opening_event_id_of_switch(self, chat_id: ChatId, retiring_seq: int) -> str | None:
+        """The id of the switch event the chat's transcript holds, or will hold once the record has moved, for the
+        switch that retired ``retiring_seq``, which a recurrence's ``started`` answer opens on; None when no agent mngr
+        lists precedes the successor, whose segment then begins the read. Decided as the live stream decides it
+        (``switch_event_id``)."""
+        with self._lock:
+            record = self._chat_record_by_id.get(chat_id)
+        if record is None:
+            segment_seqs = (1,) if self.get_agent_info_by_id(chat_id) is not None else ()
+        else:
+            segment_seqs = tuple(
+                entry.seq
+                for entry in record.agents
+                if is_seed_entry(entry) or self.get_agent_info_by_id(entry.agent_id) is not None
+            )
+        return switch_event_id(chat_id, segment_seqs, retiring_seq)
+
     def get_chat_segments(self, chat_id: ChatId) -> list[ChatSegmentInfo] | None:
         """The chat's agents as its transcript reads them, in order, or None for an id that names no chat.
 
         A chat with no record is one segment, its agent's. A record's member that mngr no
         longer knows contributes no segment (the transcript has a gap there, and says so in
-        the log); a record whose active agent is unknown is no chat at all. A seeded chat's
+        the log, unless a key points at the chat, whose oldest recurrences pruning destroys);
+        a record whose active agent is unknown is no chat at all. A seeded chat's
         seed (``chat_seed.py``) is its first segment, read from the chat's own folder, and its
         only one while the chat waits for the first message that launches an agent, and while
         that agent, on the record from before its create (``create_chat``), is not listed yet.
         """
         with self._lock:
             chat = self._resolve_chat_locked(chat_id)
+            is_recurring = self._recurring_chat_key_locked(chat_id) is not None
         if chat is None:
             return None
         if chat.active_agent_id is None:
@@ -2627,12 +3015,13 @@ class AgentManager:
             if agent_info is None:
                 if entry.agent_id == chat.active_agent_id:
                     return None
-                _loguru_logger.warning(
-                    "Chat {} names agent {} (seq {}) that mngr no longer lists; its segment is skipped",
-                    chat_id,
-                    entry.agent_id,
-                    entry.seq,
-                )
+                if not is_recurring:
+                    _loguru_logger.warning(
+                        "Chat {} names agent {} (seq {}) that mngr no longer lists; its segment is skipped",
+                        chat_id,
+                        entry.agent_id,
+                        entry.seq,
+                    )
                 continue
             is_active = entry.agent_id == chat.active_agent_id
             segments.append(
@@ -2645,6 +3034,7 @@ class AgentManager:
                     opening_message_id=entry.opening_message_id,
                     opening_message=entry.opening_message,
                     is_fresh_start=entry.is_fresh_start,
+                    started_at=entry.started_at,
                 )
             )
         return segments
@@ -2659,6 +3049,21 @@ class AgentManager:
             recorded_event_count=seed.final_event_count,
             ended_at=seed.ended_at,
         )
+
+    def list_idle_recurring_chat_ids(self) -> list[ChatId]:
+        """The chats a key points at, with no call of the key in flight, whose status, as the chat list reports it, is
+        ``idle``: the OOM prioritizer places them first in the kill order. The status is trusted as it is answered
+        for every chat. A call in flight is starting a recurrence, which a kill of its agent would fail."""
+        with self._lock:
+            keyed_chat_ids = {
+                entry.chat_id for entry in self._keyed_chats_locked().chats.values() if entry.in_flight is None
+            }
+            return [
+                chat.chat_id
+                for agent, chat in self._listed_chats_locked()
+                if chat.chat_id in keyed_chat_ids
+                and _status_as_listed(chat, self._chat_status_locked(chat.chat_id, agent)) is ChatStatus.IDLE
+            ]
 
     def get_chat_ids(self) -> list[ChatId]:
         """Ids of the chats the OOM prioritizer manages: user-facing chats only.
@@ -3197,6 +3602,21 @@ class AgentManager:
         """
         self._handoff_capabilities = capabilities
 
+    def set_pending_secret_request_ids_reader(self, reader: Callable[[ChatId], tuple[str, ...]]) -> None:
+        """Install the reader of a chat's pending secret requests, which a recurrence's commit notes as abandoned."""
+        self._pending_secret_request_ids_reader = reader
+
+    def _pending_secret_request_ids(self, chat_id: ChatId) -> tuple[str, ...]:
+        """The ids of the chat's pending secret requests; none when they cannot be read, which is logged."""
+        reader = self._pending_secret_request_ids_reader
+        if reader is None:
+            return ()
+        try:
+            return reader(chat_id)
+        except OSError as e:
+            _loguru_logger.warning("Chat {}: its pending secret requests could not be read: {}", chat_id, e)
+            return ()
+
     def get_handoff_state(self, chat_id: ChatId) -> HandoffState | None:
         """The chat's in-progress switch (a handoff or a rebind) as the wire carries it, or None while it is not converging."""
         with self._lock:
@@ -3214,6 +3634,24 @@ class AgentManager:
             )
             return _transition_state_of(self._chat_record_by_id.get(chat_id)) is None
 
+    @contextmanager
+    def restarting_for_interrupt(self, chat_id: ChatId) -> Generator[HandoffState | None, None, None]:
+        """Scope an interrupt's restart of the chat's agent. Yields the switch in flight on the chat, which refuses the
+        interrupt; else None, and until the scope ends the restart is in flight, which refuses a recurrence call on
+        the chat. The check and the registration are one hold of the lock, so no call is admitted between them."""
+        with self._lock:
+            switch = _transition_state_of(self._chat_record_by_id.get(chat_id))
+            if switch is None:
+                self._interrupt_restarts_by_chat[chat_id] = self._interrupt_restarts_by_chat.get(chat_id, 0) + 1
+        try:
+            yield switch
+        finally:
+            if switch is None:
+                with self._lock:
+                    remaining = self._interrupt_restarts_by_chat.pop(chat_id) - 1
+                    if remaining > 0:
+                        self._interrupt_restarts_by_chat[chat_id] = remaining
+
     def begin_switch(
         self,
         chat_id: ChatId,
@@ -3226,16 +3664,16 @@ class AgentManager:
         on_begun: Callable[[], None] | None = None,
     ) -> tuple[TransitionKind, HandoffPhase, str]:
         """Continue a chat on ``account_id``, or as a room when ``kind`` says so: a rebind when the account is on
-        the chat's own harness and lane and that harness can be rebound, else a handoff (spec 5.2).
+        the chat's own harness and lane and that harness can be rebound, else a handoff.
 
         Returns which it was, the phase the chat is in once draining is done, and the queued
         text draining returned for the composer. ``model_pick`` is the model the chat runs on
         once the switch lands, applied before ``message``: a handoff's successor, which starts on
         its harness's default without one, or a rebind's restarted agent, which keeps its own
         model without one. ``on_begun`` runs once the switch is written, before any page is told
-        of it. Raises ``ChatConvergingError`` for a chat already converging and
-        ``HandoffError`` for a chat with no active agent, an unknown account, or the chat's own
-        account.
+        of it. Raises ``ChatConvergingError`` for a chat already converging, or one a recurrence is
+        starting on, and ``HandoffError`` for a chat with no active agent, an unknown account, or the
+        chat's own account.
         """
         target = _resolve_switch_target(account_id, kind)
         with self._lock:
@@ -3388,6 +3826,8 @@ class AgentManager:
             raise HandoffError(f"Chat '{chat_id}' has no active agent to move")
         if chat.transition is not None:
             raise ChatConvergingError(_converging_detail_of(chat.transition))
+        if self._is_recurrence_call_in_flight_locked(chat_id):
+            raise ChatConvergingError(_RECURRENCE_STARTING_DETAIL)
         if is_primary_agent(agent_state):
             raise HandoffError("The workspace's services agent is not a chat")
         if target.account is None and agent_state.harness is HarnessType.ROOM:
@@ -3476,9 +3916,13 @@ class AgentManager:
         return rebind
 
     def _first_record_locked(self, chat_id: ChatId, agent_state: AgentStateItem, now: datetime) -> ChatRecord:
-        """The record a chat gets at its first switch: its one agent so far, as seq 1. Lock held."""
+        """The record a chat gets at its first switch: its one agent so far, as seq 1, begun when mngr created it,
+        or, for a key's chat still on recurrence 1, when that recurrence began, which the key's entry holds: when the
+        agent took the opening message. Lock held."""
         account_label = account_id_of(agent_state.harness, agent_state.labels) or ""
         details = self._agent_details_by_id.get(agent_state.id)
+        created_at = details.create_time if details is not None else now
+        first_recurrence_start = self._first_recurrence_start_locked(chat_id)
         return ChatRecord(
             chat_id=chat_id,
             agents=(
@@ -3488,10 +3932,18 @@ class AgentManager:
                     lane=_lane_of_account_label(account_label),
                     account_id=account_label,
                     harness=agent_state.harness,
-                    started_at=details.create_time if details is not None else now,
+                    started_at=first_recurrence_start if first_recurrence_start is not None else created_at,
                 ),
             ),
         )
+
+    def _first_recurrence_start_locked(self, chat_id: ChatId) -> datetime | None:
+        """When a key's chat that is still on recurrence 1 began it, as the key's entry holds it; None for a chat no
+        key points at, and for one on a later recurrence. Lock held."""
+        recurring_chats = self._keyed_chats_locked()
+        key = recurring_chats.key_for_chat(chat_id)
+        entry = recurring_chats.chats.get(key) if key is not None else None
+        return entry.started_at if entry is not None and entry.recurrence == 1 else None
 
     def cancel_handoff(self, chat_id: ChatId) -> str:
         """Call a handoff off while that is still possible (draining or summarizing; spec 5.6).
@@ -3538,7 +3990,7 @@ class AgentManager:
             _loguru_logger.warning("Could not deliver {} held send(s) to agent {}", len(held_sends), agent_id)
             return
         for held in held_sends:
-            deliver_held_send(self._held_send_delivery(capabilities), agent_info, held, chat_id)
+            deliver_held_send(self._held_send_delivery(), agent_info, held, chat_id)
 
     def retry_handoff(self, chat_id: ChatId, account_id: str, kind: ChatKind = ChatKind.AGENT) -> HandoffPhase:
         """Run a failed switch's last step again on ``account_id``, or as a room (spec 5.10, and spec 6 for a rebind).
@@ -3791,7 +4243,7 @@ class AgentManager:
             get_agent_state=self.get_agent_by_id,
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
-            deliver=capabilities.deliver,
+            deliver=self._deliver_unless_late_answer,
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
             apply_launch_fast_mode=self.apply_launch_fast_mode,
@@ -3804,7 +4256,7 @@ class AgentManager:
             note_agent_created=self._note_agent_created,
             build_create_command=self._build_successor_create_command,
             get_autocompact_state=self.get_autocompact_state,
-            broadcast_transcript_events=self._broadcast_chat_events,
+            publish_switch=self._publish_switch,
             now=lambda: datetime.now(timezone.utc),
             monotonic=time.monotonic,
             sleep=self._pause,
@@ -3823,7 +4275,7 @@ class AgentManager:
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
             account_dir=account_dir,
-            deliver=capabilities.deliver,
+            deliver=self._deliver_unless_late_answer,
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
             drain_to_composer=capabilities.drain_to_composer,
@@ -3848,9 +4300,9 @@ class AgentManager:
             raise HandoffError("This chat app cannot move a chat between agents or accounts: switches are not wired")
         return capabilities
 
-    def _held_send_delivery(self, capabilities: HandoffCapabilities) -> HeldSendDelivery:
+    def _held_send_delivery(self) -> HeldSendDelivery:
         return HeldSendDelivery(
-            deliver=capabilities.deliver,
+            deliver=self._deliver_unless_late_answer,
             sleep=self._pause,
             is_stopping=self._shutdown_event.is_set,
             report_undelivered=self._report_undelivered_held_send,
@@ -3859,8 +4311,9 @@ class AgentManager:
     def _kept_send_delivery(self, capabilities: HandoffCapabilities, chat_id: ChatId) -> HeldSendDelivery:
         """How a send kept for a chat being created reaches the agent it landed as: the first one a seeded chat's
         agent takes carries the conversation the chat opened on when its launch brought none, as that send does
-        through the message route (``carry_pending_seed``)."""
-        delivery = self._held_send_delivery(capabilities)
+        through the message route (``carry_pending_seed``). A late answer is dropped first, as every held send's is
+        (``_deliver_unless_late_answer``), so the conversation goes with the next send instead."""
+        delivery = self._held_send_delivery()
         return delivery.model_copy_update(
             to_update(
                 delivery.field_ref().deliver,
@@ -3873,6 +4326,8 @@ class AgentManager:
     def _deliver_carrying_pending_seed(
         self, capabilities: HandoffCapabilities, chat_id: ChatId, agent_info: AgentInfo, text: str, message_id: str
     ) -> SendOutcome:
+        if self.drop_late_answer(chat_id, text):
+            return SendOutcome.OK
         return self.carry_pending_seed(
             chat_id, agent_info.harness, text, lambda carried: capabilities.deliver(agent_info, carried, message_id)
         )
@@ -3905,15 +4360,1631 @@ class AgentManager:
             is_checked=False,
         )
 
+    def _recurrence_runner(self) -> RecurrenceRunner:
+        deps = RecurrenceDeps(
+            mngr_binary=self._mngr_binary,
+            work_dir=Path(self._own_work_dir) if self._own_work_dir else Path.cwd(),
+            shutdown_event=self._shutdown_event,
+            update_record=self._update_record_for_handoff,
+            take_next_held_send=self._take_next_held_send,
+            get_agent_state=self.get_agent_by_id,
+            get_agent_info=self.get_agent_info_by_id,
+            resolve_account=resolve_account,
+            deliver=self._deliver_unless_late_answer,
+            report_undelivered=self._report_undelivered_held_send,
+            apply_model=self.apply_model_pick,
+            apply_launch_fast_mode=self.apply_launch_fast_mode,
+            ensure_watcher=self._watch_through_switch_capabilities,
+            stop_agent=self.stop_agent_process,
+            destroy_agent=self.destroy_agent_process,
+            note_agent_renamed=self._note_agent_renamed,
+            note_agent_created=self._note_agent_created,
+            build_create_command=self._build_successor_create_command,
+            get_autocompact_state=self.get_autocompact_state,
+            publish_switch=self._publish_switch,
+            now=lambda: datetime.now(timezone.utc),
+            sleep=self._pause,
+            read_record=self._read_chat_record,
+            opening_event_id_of_switch=self.opening_event_id_of_switch,
+            read_model_pick=self._recorded_model_pick,
+            wait_for_sends_to_land=self._wait_for_sends_to_land,
+            monotonic=time.monotonic,
+            opening_acceptance_seconds=self._opening_acceptance_seconds,
+            end_runners=self._end_runners_of_chat,
+            remove_agent=self.remove_agent,
+            deliver_to_agent=self._deliver_held_sends,
+            close_replacement_started=self._close_replacement_started,
+            leave_commit_unfinished=self._leave_recurrence_commit_unfinished,
+            request_window=self._request_recurrence_window,
+            stop_workers=self._stop_workers_of_archived_agents,
+            prune=self._prune_recurrences,
+            pending_permission_requests_before=self._pending_permission_requests_before,
+            pending_secret_requests=self._pending_secret_request_ids,
+            note_abandoned_requests=self._note_abandoned_requests,
+            close_undone_replacement=self._close_undone_replacement,
+            end_call=self._end_recurrence_call,
+            leave_undo_stuck=self._leave_recurrence_undo_stuck,
+            close_call_of_deleted_chat=self._close_recurrence_call_of_deleted_chat,
+            create_chat=self._create_recurring_chat,
+            wait_for_chat_creation=lambda chat_id: self.wait_for_chat_creation(chat_id, timeout=None),
+            record_message_sent=self.record_message_sent,
+            close_started=self._close_started_recurrence,
+            discard_created_chat=self._discard_recurring_chat_create,
+            remove_first_call_entry=self._remove_first_call_entry,
+            close_undone_first_call=self._close_undone_first_recurrence_call,
+        )
+        return RecurrenceRunner.build(deps)
+
+    def _create_recurring_chat(self, call: RecurrenceCall, chat_id: ChatId) -> None:
+        self.create_chat(
+            call.recipe.title,
+            account_id=call.account or "",
+            message=call.opening_message,
+            labels=call.recipe.labels,
+            create_template=call.recipe.template,
+            recurring_chat_id=chat_id,
+        )
+
+    def _recurring_chats_locked(self) -> RecurringChatsFile:
+        """The pointer file as this process last read or wrote it, for whatever answers a recurring chats' route or
+        changes an entry. Lock held.
+
+        Raises ``UnreadableRecurringChatsError`` when the read at build failed.
+        """
+        recurring_chats = self._recurring_chats
+        if isinstance(recurring_chats, RecurringChatsError):
+            raise UnreadableRecurringChatsError(str(recurring_chats))
+        return recurring_chats
+
+    def _keyed_chats_locked(self) -> RecurringChatsFile:
+        """The pointer file for whatever only asks which chats a key points at, and what their entries hold: a file
+        with no keys when the read at build failed, so that no chat is recurring then and no entry is there to
+        write. Lock held."""
+        recurring_chats = self._recurring_chats
+        return RecurringChatsFile() if isinstance(recurring_chats, RecurringChatsError) else recurring_chats
+
+    def drop_late_answer(self, chat_id: ChatId, text: str) -> bool:
+        """Whether ``text``, as the chat's agent would be handed it, announces the answer to a request a previous
+        recurrence of the chat left pending; such a message is dropped, and the request leaves the key's list. A
+        write of the list that fails is logged, and the message is still dropped."""
+        request_id = answered_request_id(text)
+        if request_id is None:
+            return False
+        with self._lock:
+            recurring_chats = self._keyed_chats_locked()
+            key = recurring_chats.key_for_chat(chat_id)
+            entry = recurring_chats.chats[key] if key is not None else None
+            if key is None or entry is None or request_id not in entry.abandoned_requests:
+                return False
+            try:
+                self._write_recurring_chats_locked(
+                    recurring_chats.with_entry(key, entry_without_abandoned_request(entry, request_id))
+                )
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: request {} stays listed as abandoned, the file could not be written: {}",
+                    key,
+                    request_id,
+                    e,
+                )
+        _loguru_logger.info(
+            "Chat {}: dropped the answer to request {}, which a previous recurrence left pending", chat_id, request_id
+        )
+        return True
+
+    def _recurring_chat_key_locked(self, chat_id: ChatId) -> RecurringChatKey | None:
+        """The key that points at the chat, or None for a chat that is not recurring. Lock held."""
+        return self._keyed_chats_locked().key_for_chat(chat_id)
+
+    def _is_recurrence_call_in_flight_locked(self, chat_id: ChatId) -> bool:
+        """Whether a call of ``new_recurrence`` is in flight on the chat, by the pointer file. Lock held."""
+        recurring_chats = self._keyed_chats_locked()
+        key = recurring_chats.key_for_chat(chat_id)
+        return key is not None and recurring_chats.chats[key].in_flight is not None
+
+    def _write_recurring_chats_locked(self, recurring_chats: RecurringChatsFile) -> None:
+        """Persist the pointer file and make it the one the manager reads. Lock held."""
+        self._recurring_chats_store.write(recurring_chats)
+        self._recurring_chats = recurring_chats
+
+    def _close_started_recurrence(
+        self, key: RecurringChatKey, request_id: str, chat_id: ChatId, started_at: datetime
+    ) -> None:
+        """Close a call that started the chat's recurrence 1 at ``started_at``, and answer it under the names the chat
+        has now.
+
+        The answer is ``started`` even when the file cannot be written: the agent exists and has taken its opening
+        message. The entry then stays in flight, for the settle to finish. A chat deleted after its agent took the
+        opening message has no agent left to name, and the call is closed as one whose chat was deleted.
+        """
+        with self._lock:
+            started = self._started_recurrence_locked(chat_id, first_recurrence_answer(chat_id))
+            if started is not None:
+                entry = entry_of_first_recurrence_started(request_id, started, started_at)
+                self._write_started_entry_locked(key, entry, started)
+                running = self._recurrence_calls_by_key.pop(key)
+        if started is None:
+            self._close_recurrence_call_of_deleted_chat(key, chat_deleted_while_starting())
+            return
+        self._request_recurrence_window(chat_id)
+        running.answer.set_result(started)
+
+    def _request_recurrence_window(self, chat_id: ChatId) -> None:
+        """Ask for the chat's window again, a step of every recurrence's commit. Lock not held."""
+        self._auto_open.request_open_again(chat_id)
+
+    def _pending_permission_requests_before(self, chat_id: ChatId, next_agent_id: str) -> tuple[str, ...]:
+        """The permission requests every agent of the recurrence before ``next_agent_id`` on the chat's record left
+        pending.
+
+        The pending requests are known only for an agent whose transcript was read since the chat app started, so
+        each agent's is read first, through its watcher; a watcher built for that alone is let go again. Lock not
+        held.
+        """
+        with self._lock:
+            recurrences = self._recurrences_of_chat_locked(chat_id, excluded_agent_id=next_agent_id)
+        last_recurrence = recurrences[-1] if recurrences else ()
+        return tuple(
+            request_id for agent_id in last_recurrence for request_id in self._read_pending_permissions(agent_id)
+        )
+
+    def _recurrences_of_chat_locked(
+        self, chat_id: ChatId, excluded_agent_id: str | None = None
+    ) -> tuple[tuple[str, ...], ...]:
+        """The agents of the chat's record that mngr lists, but ``excluded_agent_id``, grouped into recurrences,
+        oldest first. Lock held."""
+        record = self._chat_record_by_id.get(chat_id)
+        member_ids = (
+            tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != excluded_agent_id)
+            if record is not None
+            else ()
+        )
+        labels_by_listed_agent_id = {
+            agent_id: dict(self._agents[agent_id].labels) for agent_id in member_ids if agent_id in self._agents
+        }
+        return recurrences_of_agents(member_ids, labels_by_listed_agent_id)
+
+    def _prune_recurrences(self, chat_id: ChatId) -> None:
+        """Destroy, in one ``mngr destroy --force``, the agents mngr still lists of every recurrence of the chat older
+        than the ended ones it keeps. The record keeps their entries. A failure, a destroy mngr could not even be
+        started included, is logged and fails nothing. Lock not held."""
+        with self._lock:
+            pruned_ids = prunable_agent_ids(self._recurrences_of_chat_locked(chat_id), self._kept_recurrences)
+        if not pruned_ids:
+            return
+        try:
+            result = self._run_mngr_destroy(pruned_ids)
+        except ConcurrencyGroupError as e:
+            _loguru_logger.warning("Chat {}: its pruned recurrences' agents were not destroyed: {}", chat_id, e)
+            return
+        if result.returncode != 0:
+            _loguru_logger.warning(
+                "Chat {}: its pruned recurrences' agents were not destroyed (exit {}): {}",
+                chat_id,
+                result.returncode,
+                result.stderr.strip(),
+            )
+            return
+        _loguru_logger.info("Chat {}: pruned {} agent(s) of its oldest recurrences", chat_id, len(pruned_ids))
+        for agent_id in pruned_ids:
+            self.remove_agent(agent_id)
+
+    def _read_pending_permissions(self, agent_id: str) -> tuple[str, ...]:
+        """The agent's pending permission requests, its transcript read first; a watcher built for this is let go."""
+        agent_info = self.get_agent_info_by_id(agent_id)
+        if agent_info is None:
+            return ()
+        had_watcher = self._has_session_watcher(agent_id)
+        try:
+            self._watch_through_switch_capabilities(agent_info)
+        except (HandoffError, OSError) as e:
+            _loguru_logger.warning("Agent {}'s transcript could not be read for its pending requests: {}", agent_id, e)
+        with self._lock:
+            pending = tuple(sorted(self._pending_permission_ids_by_agent.get(agent_id, ())))
+        if not had_watcher:
+            self._evict_watcher(agent_id)
+        return pending
+
+    def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
+        """Stop every worker whose ``lead_agent`` chain reaches an agent of the chat's record other than its active
+        one, each after the workers it launched. Run after a commit, so that no worker of the chat's ended recurrences
+        runs on. A stop that fails is logged, a stop mngr could not even be started included, and the next is still
+        tried. Lock not held."""
+        with self._lock:
+            record = self._chat_record_by_id.get(chat_id)
+            agents = list(self._agents.values())
+        if record is None:
+            return
+        active_id = record.agents[-1].agent_id
+        lead_ids = tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != active_id)
+        names_by_id = {agent.id: agent.name for agent in agents}
+        for worker_id in workers_to_stop(agents, lead_ids):
+            try:
+                self._run_mngr_stop(names_by_id[worker_id])
+            except (AgentStopError, ConcurrencyGroupError) as e:
+                _loguru_logger.warning(
+                    "Chat {}: worker {} of its previous recurrence was not stopped: {}", chat_id, worker_id, e
+                )
+
+    def _note_abandoned_requests(
+        self, key: RecurringChatKey, handoff_id: str, abandoned_requests: tuple[str, ...]
+    ) -> None:
+        """Write the requests the previous recurrence left pending into the key's call in flight, the one of
+        ``handoff_id``, for its commit to note wherever it runs. Raises ``RecurringChatsError`` when the file cannot be
+        written, and ``HandoffCancelledError`` when the key's entry no longer names the call. Lock not held."""
+        with self._lock:
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(key)
+            if entry is None or entry.in_flight is None or entry.in_flight.handoff_id != handoff_id:
+                raise HandoffCancelledError(f"the recurring chat {key} no longer names the call")
+            in_flight = entry.in_flight.model_copy_update(
+                to_update(entry.in_flight.field_ref().abandoned_requests, abandoned_requests)
+            )
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_with_call_in_flight(entry, in_flight))
+            )
+
+    def _close_replacement_started(
+        self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted, started_at: datetime
+    ) -> None:
+        """Close a call that replaced its chat's agent as started, the recurrence begun at ``started_at``, noting the
+        requests its call in flight holds as abandoned, which it wrote down when it stopped the previous agent, and
+        answer its callers.
+
+        The answer is ``started`` even when the file cannot be written: the next agent has taken its opening message
+        and the record lists it. The entry then stays in flight, for the settle to finish.
+        """
+        with self._lock:
+            entry = self._recurring_chats_locked().chats[key]
+            closed = entry_of_recurrence_started(
+                entry,
+                request_id,
+                started.answer,
+                started_at,
+                entry.in_flight.abandoned_requests if entry.in_flight is not None else (),
+            )
+            self._write_started_entry_locked(key, closed, started)
+            running = self._recurrence_calls_by_key[key]
+        if not running.answer.done():
+            running.answer.set_result(started)
+
+    def _leave_recurrence_commit_unfinished(self, key: RecurringChatKey, started: RecurrenceStarted) -> None:
+        """Answer a started call whose commit could not move the record, and let go of it. The key's entry stays in
+        flight, so the settle finishes the commit, and a repeat of the request is answered by that settle.
+
+        The requests the call wrote down as abandoned are noted in the key's list now: the recurrence has started,
+        and a late answer to one of them must not reach its agent while the commit waits. A write that fails is
+        logged; the settle's close notes them again."""
+        with self._lock:
+            running = self._recurrence_calls_by_key.pop(key)
+            recurring_chats = self._keyed_chats_locked()
+            entry = recurring_chats.chats.get(key)
+            if entry is not None and entry.in_flight is not None and entry.in_flight.abandoned_requests:
+                try:
+                    self._write_recurring_chats_locked(
+                        recurring_chats.with_entry(
+                            key, entry_with_requests_abandoned(entry, entry.in_flight.abandoned_requests)
+                        )
+                    )
+                except RecurringChatsError as e:
+                    _loguru_logger.error(
+                        "Recurring chat {}: the requests its unfinished commit abandons were not noted: {}", key, e
+                    )
+        if not running.answer.done():
+            running.answer.set_result(started)
+
+    def _write_started_entry_locked(
+        self, key: RecurringChatKey, entry: RecurringChatEntry, started: RecurrenceStarted
+    ) -> None:
+        """Write the key's entry for a call that started a recurrence. When the file cannot be written the entry stays
+        in flight, for the settle to close. Lock held."""
+        try:
+            self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
+        except RecurringChatsError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: recurrence {} of chat {} started, but the file could not be closed: {}",
+                key,
+                started.answer.recurrence,
+                started.chat_id,
+                e,
+            )
+
+    def _close_undone_replacement(self, key: RecurringChatKey, undo: RecurrenceUndo) -> UndoneReplacementClose:
+        """Clear an undone call off the chat's record, then off the key's entry, keeping the undo's failure for a
+        repeat. Each is written only while it still names the call, so a close tried again after a failed write
+        finishes what is left.
+
+        The record keeps its agents: a chat of one agent keeps a record of one, since dropping the record would
+        remove the chat's folder, and the settings kept there.
+        """
+        with self._lock:
+            closed = self._close_undone_replacement_locked(key, undo)
+        self._broadcast_chats_updated()
+        return closed
+
+    def _close_undone_replacement_locked(self, key: RecurringChatKey, undo: RecurrenceUndo) -> UndoneReplacementClose:
+        record = self._chat_record_by_id.get(undo.chat_id)
+        held: tuple[HeldSend, ...] = ()
+        if record is not None and record.handoff is not None and record.handoff.handoff_id == undo.handoff_id:
+            try:
+                self._write_record_locked(record_of_replacement_undone(record))
+            except (ChatRecordError, OSError) as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: the undone call could not be cleared off the record: {}", key, e
+                )
+                return UndoneReplacementClose(held_sends=(), is_closed=False)
+            held = record.handoff.held_sends
+        recurring_chats = self._recurring_chats_locked()
+        entry = recurring_chats.chats.get(key)
+        if entry is None or entry.in_flight is None or entry.in_flight.handoff_id != undo.handoff_id:
+            return UndoneReplacementClose(held_sends=held, is_closed=True)
+        if undo.is_chat_deleted:
+            try:
+                self._write_recurring_chats_locked(recurring_chats.without_key(key))
+            except RecurringChatsError as e:
+                _loguru_logger.error("Recurring chat {}: the entry of a deleted chat could not be removed: {}", key, e)
+                return UndoneReplacementClose(held_sends=held, is_closed=False)
+            return UndoneReplacementClose(held_sends=held, is_closed=True)
+        finished = (
+            FinishedRecurrenceRequest(request_id=undo.request_id, answer=undo.failure)
+            if undo.failure is not None
+            else None
+        )
+        try:
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_of_replacement_undone(entry, finished))
+            )
+        except RecurringChatsError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: the call was undone, but the file could not be cleared: {}", key, e
+            )
+            return UndoneReplacementClose(held_sends=held, is_closed=False)
+        return UndoneReplacementClose(held_sends=held, is_closed=True)
+
+    def _end_recurrence_call(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
+        with self._lock:
+            running = self._recurrence_calls_by_key.pop(key)
+        _end_unstarted_recurrence_call(running, ending)
+
+    def _leave_recurrence_undo_stuck(
+        self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
+    ) -> None:
+        """End a call whose undo failed for its callers, and let go of it. The key's entry and the record stay as
+        the call wrote them, so the chat stays converging, and the settle finishes the undo; the call in flight
+        takes the failure the call is answered with, so that the settle keeps that failure for a repeat."""
+        with self._lock:
+            running = self._recurrence_calls_by_key.pop(key)
+            if undo.failure is not None:
+                self._write_failure_into_call_locked(key, undo.handoff_id, undo.failure)
+        _end_unstarted_recurrence_call(running, ending)
+
+    def _write_failure_into_call_locked(
+        self, key: RecurringChatKey, handoff_id: str, failure: FailedRecurrenceAnswer
+    ) -> None:
+        """Write the failure of a call whose undo is stuck into the key's call in flight, the one of ``handoff_id``.
+        A write that fails is logged, and the failure is then not remembered: a repeat of the request is settled as
+        a call cut short is. Lock held."""
+        recurring_chats = self._recurring_chats_locked()
+        entry = recurring_chats.chats.get(key)
+        if entry is None or entry.in_flight is None or entry.in_flight.handoff_id != handoff_id:
+            return
+        in_flight = entry.in_flight.model_copy_update(to_update(entry.in_flight.field_ref().failure, failure))
+        try:
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_with_call_in_flight(entry, in_flight))
+            )
+        except RecurringChatsError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: the failure of its call, whose undo is stuck, was not written into the file, so "
+                "no answer is kept for it: {}",
+                key,
+                e,
+            )
+
+    def _close_recurrence_call_of_deleted_chat(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
+        """End a call whose chat was deleted under it: the key has no entry, so that its next call creates a chat,
+        and no answer is kept."""
+        with self._lock:
+            try:
+                self._write_recurring_chats_locked(self._recurring_chats_locked().without_key(key))
+            except RecurringChatsError as e:
+                _loguru_logger.error("Recurring chat {}: the entry of a deleted chat could not be removed: {}", key, e)
+            running = self._recurrence_calls_by_key.pop(key)
+        if not running.answer.done():
+            _end_unstarted_recurrence_call(running, ending)
+
+    def _recorded_model_pick(self, agent_id: str) -> ModelPick | None:
+        """The agent's model on all three axes, as its harness last recorded it, or None when it recorded none.
+
+        The harness records the model as it reports it, which is not always an option's id: the pick names the option
+        that id matches, as the model bar shows it, and the id as recorded when it matches none."""
+        agent_state = self.get_agent_by_id(agent_id)
+        if agent_state is None:
+            return None
+        identity = read_model_identity(get_model_state_path(agent_state.harness, self._get_agent_state_dir(agent_id)))
+        if identity is None:
+            return None
+        choice = resolve_model_choice(identity, self._model_options_for(agent_state))
+        model_id = choice.matched.id if choice.matched is not None else identity.model_id
+        return ModelPick(model_id=model_id, effort=choice.identity.effort, fast=choice.identity.fast)
+
+    def _wait_for_sends_to_land(self, agent_id: str) -> None:
+        """Wait, bounded, while a send is on its way to the agent, which a stop would cut off."""
+        deadline = time.monotonic() + _RECURRENCE_SEND_LANDING_WAIT_SECONDS
+        while time.monotonic() < deadline and not self._shutdown_event.is_set():
+            with self._lock:
+                if not self._is_connecting_locked(agent_id):
+                    return
+            self._pause(_RECURRENCE_SEND_LANDING_POLL_SECONDS)
+        _loguru_logger.warning("A send to agent {} had not landed when its recurrence went on", agent_id)
+
+    def _end_runners_of_chat(self, chat_id: ChatId) -> None:
+        """End the chat's ``run_in_background.py`` runners and remove their markers; a manager that reads no
+        background tasks has none to end. Raises ``OSError`` when the runners may still run."""
+        reader = self._background_tasks
+        if reader is None:
+            return
+        ended = reader.end_runners(chat_id)
+        if ended:
+            _loguru_logger.info(
+                "Chat {}: ended {} background command(s) before its next recurrence", chat_id, len(ended)
+            )
+
+    def _deliver_unless_late_answer(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        """The switch capabilities' send, through which every held send is handed over, except that the late answer
+        to a request a previous recurrence of the agent's chat left pending is dropped, and counts as delivered."""
+        if self.drop_late_answer(self.chat_id_of_agent(agent_info.id), text):
+            return SendOutcome.OK
+        return self._require_switch_capabilities().deliver(agent_info, text, message_id)
+
+    def _watch_through_switch_capabilities(self, agent_info: AgentInfo) -> TranscriptReader:
+        return self._require_switch_capabilities().ensure_watcher(agent_info)
+
+    def _discard_recurring_chat_create(self, chat_id: ChatId) -> bool:
+        """Remove what the create of a key's first chat left: its agent, tracked or half made, its provisional chat
+        if one is left, and the folder the create wrote the chat's settings into.
+
+        False when mngr refused to destroy an agent it lists: the agent lives on, and nothing of the chat is
+        removed. A refusal for an agent mngr never listed is how it answers when the create left nothing.
+        """
+        agent_id = str(chat_id)
+        with self._lock:
+            is_tracked = agent_id in self._agents
+        if is_tracked:
+            try:
+                self.destroy_agent_process(agent_id)
+            except AgentDestroyError as e:
+                _loguru_logger.error(
+                    "Chat {}: the agent of a recurring chat that did not start could not be destroyed: {}", chat_id, e
+                )
+                return False
+            self.remove_agent(agent_id)
+        else:
+            self._destroy_half_made_agent(chat_id, agent_id)
+        self.discard_provisional_chat(chat_id)
+        with self._lock:
+            # A chat discarded while it was still listed as being created waits here for its create to land, and
+            # no create runs for this one any more.
+            self._abandoned_creates.discard(chat_id)
+            try:
+                self._delete_record_locked(chat_id)
+            except ChatRecordError as e:
+                _loguru_logger.warning(
+                    "Chat {}: could not remove the folder of the chat that was not made: {}", chat_id, e
+                )
+        return True
+
+    def _close_undone_first_recurrence_call(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
+        _end_unstarted_recurrence_call(self._drop_first_recurrence_call(key), ending)
+
+    def _drop_first_recurrence_call(self, key: RecurringChatKey) -> _RunningRecurrenceCall:
+        """Remove the entry of a key whose first call made no chat, and let go of the call, which is returned for
+        its callers to be told.
+
+        An entry that cannot be removed stays in flight, for the key's next call or the next start to settle; the
+        call's own callers are told all the same.
+        """
+        with self._lock:
+            self._remove_first_call_entry_locked(key)
+            return self._recurrence_calls_by_key.pop(key)
+
+    def _remove_first_call_entry(self, key: RecurringChatKey) -> None:
+        with self._lock:
+            self._remove_first_call_entry_locked(key)
+
+    def _remove_first_call_entry_locked(self, key: RecurringChatKey) -> None:
+        """Remove the entry of a key whose first call made no chat; one that cannot be removed stays in flight, for
+        the key's next call or the next start to settle. Lock held."""
+        try:
+            self._write_recurring_chats_locked(self._recurring_chats_locked().without_key(key))
+        except RecurringChatsError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: the entry of a call that made no chat could not be removed: {}", key, e
+            )
+
+    def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceAnswer:
+        """Start the next recurrence of the key's chat; a key with no chat takes up the chat the call names, or
+        else gets a new one, on its recurrence 1.
+
+        The key's entry is written with the call in flight before anything is created, so that a restart in the
+        middle of the call finds what to finish or undo. A refusal comes before that write, and touches nothing.
+
+        Raises ``InvalidRecurrenceRequestError`` for a recipe that restates a label the chat app sets itself, or
+        whose title no agent can be named after; ``RecurrenceInterruptedError`` when the chat app's stop cut the call
+        short, or came before it; and ``RecurrenceNotReadyError``, before anything is touched, when this process does
+        not track the agent the key's chat runs on, which mngr lists.
+        """
+        owned_keys = sorted(APP_OWNED_LABEL_KEYS.intersection(call.recipe.labels))
+        if owned_keys:
+            raise InvalidRecurrenceRequestError(
+                f"The chat app sets {', '.join(owned_keys)} itself; a recipe cannot restate them"
+            )
+        if not canonical_agent_name(call.recipe.title):
+            raise InvalidRecurrenceRequestError(
+                f"The recipe's title {call.recipe.title!r} contains no usable characters to name a chat by"
+            )
+        if self._shutdown_event.is_set():
+            raise RecurrenceInterruptedError("The chat app is stopping and takes no recurrence call")
+        answer_of_settle = self._settle_what_the_keys_last_call_left(key, call)
+        if answer_of_settle is not None:
+            return answer_of_settle
+        looked = self._look_at_untracked_chat(key)
+        if isinstance(looked, RecurrenceRefused):
+            return looked
+        answer_to_repeat = (
+            repeat_of_a_gone_chats_last_request(key, looked, call.request_id)
+            if isinstance(looked, RecurringChatEntry)
+            else None
+        )
+        if answer_to_repeat is not None:
+            return answer_to_repeat
+        sight = looked if isinstance(looked, ActiveAgentSight) else None
+        with self._lock:
+            active_agent = self._agent_the_call_replaces_locked(key, call)
+        # Resolved before the lock is taken, as every create and every switch resolves its account.
+        replacement_account = self._replacement_account(call, active_agent) if active_agent is not None else None
+        account_refusal = self._first_recurrence_account_refusal(call) if active_agent is None else None
+        with self._lock:
+            # A settle claimed since the call's check for one answers no caller, so a repeat must not join it: the
+            # call starts over, and that check decides whether it waits for the settle or is refused.
+            admission = (
+                None
+                if key in self._recurrence_settles_by_key
+                else self._admit_recurrence_call_locked(
+                    key, call, account_refusal, active_agent, replacement_account, sight
+                )
+            )
+        if admission is None:
+            return self.new_recurrence(key, call)
+        if admission.replacement is not None:
+            self._broadcast_chats_updated()
+            self._start_replacement(admission.replacement, admission.answer)
+        if admission.chat_id_to_create is not None:
+            try:
+                self._creation_cg.start_new_thread(
+                    target=self._recurrence_runner().create_recurring_chat,
+                    args=(key, call, admission.chat_id_to_create),
+                    name=f"recurrence-{str(admission.chat_id_to_create)[:14]}",
+                    is_checked=False,
+                    on_failure=lambda error: self._abandon_recurrence_call(key, admission.answer, error),
+                )
+            except ConcurrencyGroupError as e:
+                # Nothing ran for the call, so nothing is left to undo but its entry.
+                _loguru_logger.warning("Recurring chat {}: the call's thread could not be started: {}", key, e)
+                self._close_undone_first_recurrence_call(
+                    key, RecurrenceInterruptedError("The chat app is stopping and could not start the recurrence")
+                )
+        return admission.answer.result()
+
+    def _start_replacement(self, replacement: RecurrenceReplacement, answer: Future[RecurrenceAnswer]) -> None:
+        """Run a call that replaces its chat's agent on a thread of the creation group, as a handoff runs."""
+        key = replacement.key
+        try:
+            self._creation_cg.start_new_thread(
+                target=self._run_replacement,
+                args=(replacement, answer),
+                name=f"recurrence-{str(replacement.chat_id)[:14]}",
+                is_checked=False,
+                on_failure=lambda error: self._abandon_recurrence_call(key, answer, error),
+            )
+        except ConcurrencyGroupError as e:
+            # Nothing ran for the call, so nothing is left to undo but what it wrote.
+            _loguru_logger.warning("Recurring chat {}: the call's thread could not be started: {}", key, e)
+            undo = RecurrenceUndo(
+                chat_id=replacement.chat_id,
+                handoff_id=replacement.handoff.handoff_id,
+                request_id=replacement.request_id,
+                previous_agent_id=replacement.retiring.agent_id,
+                chat_name=replacement.handoff.chat_name,
+                failure=None,
+                next_agent_id=None,
+                is_renamed_aside=False,
+            )
+            ending = RecurrenceInterruptedError("The chat app is stopping and could not start the recurrence")
+            self._close_undone_replacement(key, undo)
+            self._end_recurrence_call(key, ending)
+
+    def _run_replacement(self, replacement: RecurrenceReplacement, answer: Future[RecurrenceAnswer]) -> None:
+        """Run a call that replaces its chat's agent, then let go of its key: the call holds the key until its work
+        after the commit has returned, although it answers at the commit. As the key's owner, it then archives the
+        agents its chat ended that a commit could not archive, so that no other call renames them beside it, and no
+        answer waits on their archival. A call that ended without a commit let go of the key at its ending, and
+        archives nothing."""
+        self._recurrence_runner().replace_chat_agent(replacement)
+        with self._lock:
+            running = self._recurrence_calls_by_key.get(replacement.key)
+            is_key_held = running is not None and running.answer is answer
+        if is_key_held:
+            self._archive_ended_agents_of_key(replacement.key)
+        self._let_go_of_recurrence_call(replacement.key, answer)
+
+    def _let_go_of_recurrence_call(self, key: RecurringChatKey, answer: Future[RecurrenceAnswer]) -> None:
+        """Let go of the key when the call registered under it is the one that answers through ``answer``, and of
+        nothing else: a call whose ending let go of it already may since have been followed by another."""
+        with self._lock:
+            running = self._recurrence_calls_by_key.get(key)
+            if running is not None and running.answer is answer:
+                del self._recurrence_calls_by_key[key]
+
+    def _settle_what_the_keys_last_call_left(
+        self, key: RecurringChatKey, call: RecurrenceCall
+    ) -> RecurrenceRefused | RecurrenceStarted | None:
+        """Before a call is taken in, settle the call the key's entry has in flight that no call of this process
+        runs: an earlier process's, or one this process could not finish, whose undo, commit or archival was left for
+        the settle. The pointer file, the record and mngr are all a settle reads, so it ends the call the same way
+        whichever process runs it.
+
+        A settle holds its key, and runs on a thread of its own, whoever claimed it. While one runs, a repeat of the
+        call it settles waits for it, and is answered at the settle's commit, or gets what the settle stored; any
+        other call is refused ``converging``, unless it claimed the settle itself, when it waits for the settle to
+        let go of the key. The commit's ``started`` for a repeat, the refusal of the call too when the settle could
+        not finish (``unavailable`` while the chat's record cannot be read, else ``converging``), else None."""
+        running, claimed = self._running_settle_or_claim(key)
+        while running is not None:
+            if running.in_flight.request_id != call.request_id:
+                return RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"The call left in flight for the recurring chat {key} is being settled",
+                )
+            started = self._commit_answer_of_settle(running)
+            if started is not None:
+                return started
+            running, claimed = self._running_settle_or_claim(key)
+        if claimed is None:
+            return None
+        self._start_settles((claimed,))
+        if claimed.in_flight.request_id == call.request_id:
+            started = self._commit_answer_of_settle(claimed)
+            if started is not None:
+                return started
+        refusal = claimed.done.result()
+        if not self._is_still_in_flight(claimed):
+            return None
+        if refusal is not None:
+            return refusal
+        return RecurrenceRefused(
+            reason=RecurrenceRefusalReason.CONVERGING,
+            detail=f"The call left in flight for the recurring chat {key} could not be settled yet",
+        )
+
+    def _commit_answer_of_settle(self, settle: _RecurrenceSettle) -> RecurrenceStarted | None:
+        """Wait until the settle answers its call at a commit that closed the key's entry, or lets go of the key: that
+        commit's ``started``, or None once the settle has let go without one. A commit whose close could not be
+        written leaves the call in flight, so a repeat gets no answer from it."""
+        wait((settle.running.answer, settle.done), return_when=FIRST_COMPLETED)
+        answer = settle.running.answer
+        if answer.done() and answer.exception() is None:
+            started = answer.result()
+            if isinstance(started, RecurrenceStarted) and not self._is_still_in_flight(settle):
+                return started
+        settle.done.result()
+        return None
+
+    def _is_still_in_flight(self, settle: _RecurrenceSettle) -> bool:
+        """Whether the key's entry still has in flight the call the settle settles, by the pointer file."""
+        with self._lock:
+            entry = self._keyed_chats_locked().chats.get(settle.key)
+            return entry is not None and entry.in_flight == settle.in_flight
+
+    def _archive_ended_agents_of_key(self, key: RecurringChatKey) -> None:
+        """Archive every agent of the key's chat that its record lists as ended and that mngr still lists without its
+        archival name and labels: what a commit that could not archive its previous agent left, read here and never
+        kept. Only what holds the key calls it. A failure is logged, and stops nothing. A secondary chat app archives
+        nothing. Lock not held."""
+        with self._lock:
+            entry = self._keyed_chats_locked().chats.get(key)
+            record = self._chat_record_by_id.get(entry.chat_id) if entry is not None else None
+            if self._is_secondary or record is None:
+                return
+            unarchived = _ended_agents_left_unarchived(record, self._agents)
+        for ended, archival_name, chat_title in unarchived:
+            self._recurrence_runner().archive_ended_agent(record.chat_id, ended, archival_name, chat_title)
+
+    def _claim_keys_owing_archivals_locked(self) -> tuple[tuple[RecurringChatKey, _RunningRecurrenceCall], ...]:
+        """Claim, for the start's archival, every key with no call in flight whose chat owes archivals, once mngr's
+        agents have been read; a key with a call in flight is its settle's. A secondary chat app claims nothing. Lock
+        held."""
+        if self._is_secondary or not self._is_agent_list_known:
+            return ()
+        claimed: list[tuple[RecurringChatKey, _RunningRecurrenceCall]] = []
+        for key, entry in self._keyed_chats_locked().chats.items():
+            record = self._chat_record_by_id.get(entry.chat_id)
+            if (
+                entry.in_flight is not None
+                or key in self._recurrence_calls_by_key
+                or record is None
+                or not _ended_agents_left_unarchived(record, self._agents)
+            ):
+                continue
+            running = _RunningRecurrenceCall(request_id=None, answer=Future())
+            self._recurrence_calls_by_key[key] = running
+            claimed.append((key, running))
+        return tuple(claimed)
+
+    def _start_archivals(self, claims: Sequence[tuple[RecurringChatKey, _RunningRecurrenceCall]]) -> None:
+        """Archive what each claimed key's chat owes on a thread of its own, then let go of the key."""
+        for key, running in claims:
+            try:
+                self._creation_cg.start_new_thread(
+                    target=self._archive_ended_agents_of_claimed_key,
+                    args=(key, running.answer),
+                    name=f"recurrence-archival-{key[:20]}",
+                    is_checked=False,
+                )
+            except ConcurrencyGroupError as e:
+                _loguru_logger.warning("Recurring chat {}: its ended agents were not archived at start: {}", key, e)
+                self._let_go_of_recurrence_call(key, running.answer)
+
+    def _archive_ended_agents_of_claimed_key(self, key: RecurringChatKey, answer: Future[RecurrenceAnswer]) -> None:
+        try:
+            self._archive_ended_agents_of_key(key)
+        finally:
+            self._let_go_of_recurrence_call(key, answer)
+
+    def _running_settle_or_claim(
+        self, key: RecurringChatKey
+    ) -> tuple[_RecurrenceSettle | None, _RecurrenceSettle | None]:
+        """The key's settle already running, or else the settle this claims for the key's call left in flight, if
+        any, in one hold of the lock."""
+        with self._lock:
+            running = self._recurrence_settles_by_key.get(key)
+            return running, self._claim_call_left_in_flight_locked(key) if running is None else None
+
+    def _claim_calls_left_in_flight_locked(self) -> tuple[_RecurrenceSettle, ...]:
+        """Claim every key's call in flight that no call of this process runs, for a settle each. Lock held."""
+        claimed = (self._claim_call_left_in_flight_locked(key) for key in self._keyed_chats_locked().chats)
+        return tuple(settle for settle in claimed if settle is not None)
+
+    def _claim_call_left_in_flight_locked(self, key: RecurringChatKey) -> _RecurrenceSettle | None:
+        """Claim the key's call in flight for a settle, when no call of this process runs it, and only once mngr's
+        agents have been read: an empty listing would read every next agent as absent. A secondary chat app settles
+        nothing. Lock held."""
+        if self._is_secondary or self._handoff_capabilities is None or not self._is_agent_list_known:
+            return None
+        entry = self._keyed_chats_locked().chats.get(key)
+        if (
+            entry is None
+            or entry.in_flight is None
+            or key in self._recurrence_calls_by_key
+            or key in self._recurrence_settles_by_key
+        ):
+            return None
+        running = _RunningRecurrenceCall(request_id=entry.in_flight.request_id, answer=Future())
+        settle = _RecurrenceSettle(key=key, in_flight=entry.in_flight, running=running, done=Future())
+        self._recurrence_settles_by_key[key] = settle
+        self._recurrence_calls_by_key[key] = running
+        return settle
+
+    def _start_settles(self, settles: Sequence[_RecurrenceSettle]) -> None:
+        """Settle each claimed call on a thread of its own, as a handoff resumes."""
+        for settle in settles:
+            try:
+                self._creation_cg.start_new_thread(
+                    target=self._settle_call_left_in_flight,
+                    args=(settle,),
+                    name=f"recurrence-settle-{settle.key[:20]}",
+                    is_checked=False,
+                )
+            except ConcurrencyGroupError as e:
+                _loguru_logger.warning("Recurring chat {}: its call left in flight was not settled: {}", settle.key, e)
+                self._let_go_of_settle(settle, None)
+
+    def _settle_call_left_in_flight(self, settle: _RecurrenceSettle) -> None:
+        """Settle a call in flight that no call of this process runs, archive what the key's chat owes, as the key's
+        owner, then let go of its key."""
+        refusal: RecurrenceRefused | None = None
+        try:
+            refusal = self._settle_claimed_call(settle)
+            self._archive_ended_agents_of_key(settle.key)
+        finally:
+            self._let_go_of_settle(settle, refusal)
+
+    def _let_go_of_settle(self, settle: _RecurrenceSettle, refusal: RecurrenceRefused | None) -> None:
+        with self._lock:
+            self._recurrence_settles_by_key.pop(settle.key, None)
+            if self._recurrence_calls_by_key.get(settle.key) is settle.running:
+                del self._recurrence_calls_by_key[settle.key]
+        settle.done.set_result(refusal)
+
+    def _settle_claimed_call(self, settle: _RecurrenceSettle) -> RecurrenceRefused | None:
+        """Settle the claimed call as ``settlement_of_call_left_in_flight`` decides from what is found; the refusal
+        ``unavailable`` when the chat's record cannot be read, which leaves the call in flight, since a record that
+        cannot be read is not a deleted chat."""
+        try:
+            read = self._read_call_left_in_flight(settle)
+        except ChatRecordError as e:
+            _loguru_logger.warning(
+                "Recurring chat {}: its call left in flight waits for its chat's record: {}", settle.key, e
+            )
+            return RecurrenceRefused(
+                reason=RecurrenceRefusalReason.UNAVAILABLE,
+                detail=f"The record of the recurring chat {settle.key}'s chat cannot be read: {e}",
+            )
+        except (HandoffError, OSError) as e:
+            _loguru_logger.warning("Recurring chat {}: its call left in flight cannot be read yet: {}", settle.key, e)
+            return None
+        if read is None:
+            return None
+        match settlement_of_call_left_in_flight(read.findings):
+            case LeftInFlightSettlement.CLEAR_CALL:
+                self._clear_call_left_in_flight(settle)
+            case LeftInFlightSettlement.UNDO:
+                self._undo_call_left_in_flight(settle, read)
+            case LeftInFlightSettlement.COMMIT:
+                self._commit_call_left_in_flight(settle, read)
+            case LeftInFlightSettlement.DISCARD_CHAT:
+                self._discard_first_call_left_in_flight(settle, read)
+            case LeftInFlightSettlement.START_FIRST_RECURRENCE:
+                self._start_first_recurrence_left_in_flight(settle, read)
+            case LeftInFlightSettlement.DROP_KEY:
+                self._drop_key_of_call_left_in_flight(settle)
+            case _ as unreachable:
+                assert_never(unreachable)
+        return None
+
+    def _read_call_left_in_flight(self, settle: _RecurrenceSettle) -> _CallLeftInFlightRead | None:
+        """What the record and mngr show of the call; None when the key's entry no longer names it. A record of the
+        chat that this process could not read before is read again, and taken in when it now reads. Raises
+        ``ChatRecordError`` when the chat's record cannot be read, and ``HandoffError`` or ``OSError`` when the next
+        agent's transcript cannot be read."""
+        in_flight = settle.in_flight
+        with self._lock:
+            entry = self._recurring_chats_locked().chats.get(settle.key)
+            if entry is None or entry.in_flight != in_flight:
+                return None
+            record = self._chat_record_by_id.get(entry.chat_id)
+            recorded_handoff = (
+                record.handoff
+                if record is not None
+                and record.handoff is not None
+                and record.handoff.handoff_id == in_flight.handoff_id
+                else None
+            )
+            is_next_agent_on_record = record is not None and record.agents[-1].agent_id == in_flight.next_agent_id
+            is_chat_deleted = (
+                in_flight.handoff_id is not None and record is None and str(entry.chat_id) not in self._agents
+            )
+            handoff = (
+                self._replacement_of_committed_call_locked(in_flight, record)
+                if recorded_handoff is None and record is not None and is_next_agent_on_record
+                else recorded_handoff
+            )
+            previous = (
+                next((agent for agent in record.agents if agent.seq == handoff.retiring_seq), None)
+                if record is not None and handoff is not None
+                else None
+            )
+            previous_state = self._agents.get(previous.agent_id) if previous is not None else None
+        if record is None and in_flight.handoff_id is not None and self._take_in_record_on_disk(entry.chat_id):
+            return self._read_call_left_in_flight(settle)
+        next_agent, opening_taken_at = self._read_next_agent(in_flight.next_agent_id, in_flight.opening_message)
+        is_previous_agent_archived = (
+            previous is not None
+            and handoff is not None
+            and previous_state is not None
+            and previous_state.name == archival_name_of(previous, handoff.chat_name)
+        )
+        return _CallLeftInFlightRead(
+            findings=LeftInFlightFindings(
+                is_chat_being_created=in_flight.handoff_id is None,
+                is_call_on_record=recorded_handoff is not None,
+                is_next_agent_on_record=is_next_agent_on_record,
+                next_agent=next_agent,
+                is_previous_agent_archived=is_previous_agent_archived,
+                is_answered_failed=in_flight.failure is not None,
+                is_chat_deleted=is_chat_deleted,
+            ),
+            chat_id=entry.chat_id,
+            recurrence=entry.recurrence,
+            handoff=handoff,
+            previous=previous,
+            previous_name=previous_state.name if previous_state is not None else None,
+            opening_taken_at=opening_taken_at,
+        )
+
+    def _take_in_record_on_disk(self, chat_id: ChatId) -> bool:
+        """Take in the chat's record from the store, which this process could not read before: False when the chat
+        has no record at all. Raises ``ChatRecordError`` while the record still cannot be read."""
+        record = self._chat_record_store.read(chat_id)
+        if record is None:
+            return False
+        with self._lock:
+            self._chat_record_by_id.setdefault(chat_id, record)
+            self._records_changed.notify_all()
+        self._broadcast_chats_updated()
+        return True
+
+    def _replacement_of_committed_call_locked(
+        self, in_flight: RecurrenceCallInFlight, record: ChatRecord
+    ) -> ChatHandoffRecord | None:
+        """The replacement of a call whose record lists its next agent and carries the replacement no more, rebuilt;
+        None when mngr no longer lists the next agent, whose names it needs. Lock held."""
+        successor = record.agents[-1]
+        retiring = next((agent for agent in record.agents if agent.seq == successor.seq - 1), None)
+        successor_state = self._agents.get(successor.agent_id)
+        if in_flight.handoff_id is None or retiring is None or successor_state is None:
+            return None
+        return replacement_of_committed_call(
+            handoff_id=in_flight.handoff_id,
+            request_id=in_flight.request_id,
+            retiring=retiring,
+            successor=successor,
+            chat_name=successor_state.name,
+            chat_title=successor_state.labels.get("display_name") or successor_state.name,
+            project_label=successor_state.labels.get("project", ""),
+        )
+
+    def _read_next_agent(self, agent_id: str, opening_message: str) -> tuple[NextAgentFinding, datetime | None]:
+        """Whether mngr lists the agent, and whether its transcript shows it took the opening message; with that, when
+        it took it."""
+        agent_info = self.get_agent_info_by_id(agent_id)
+        if agent_info is None:
+            return NextAgentFinding.ABSENT, None
+        events = self._watch_through_switch_capabilities(agent_info).get_all_events()
+        taken_at = opening_taken_at(events, opening_message, datetime.now(timezone.utc))
+        if taken_at is None:
+            return NextAgentFinding.WITHOUT_TURN, None
+        return NextAgentFinding.WITH_TURN, taken_at
+
+    def _start_first_recurrence_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
+        """Close a key's first call whose agent took its opening message as recurrence 1, stamping the chat as
+        messaged, keeping ``started`` for a repeat and asking for the chat's window, as the call's own close does."""
+        self.record_message_sent(read.chat_id)
+        self._close_started_recurrence(
+            settle.key,
+            settle.in_flight.request_id,
+            read.chat_id,
+            read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc),
+        )
+        with self._lock:
+            entry = self._recurring_chats_locked().chats.get(settle.key)
+            return entry is None or entry.in_flight is None
+
+    def _discard_first_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
+        """Remove what a key's first call that made no chat left: its agent, which may be half made, the chat's
+        folder, and the key's entry, keeping no answer."""
+        if not self._discard_recurring_chat_create(read.chat_id):
+            return False
+        self._drop_first_recurrence_call(settle.key)
+        with self._lock:
+            return settle.key not in self._recurring_chats_locked().chats
+
+    def _commit_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
+        """Commit a call whose recurrence started before the restart. A record that lists a next agent mngr no longer
+        lists gives no replacement to commit through, whose steps need that agent's names: the commit then stands as
+        the record has it."""
+        handoff = read.handoff
+        previous = read.previous
+        if handoff is None or previous is None:
+            return self._finish_file_of_commit_on_record(settle)
+        in_flight = settle.in_flight
+        replacement = RecurrenceReplacement(
+            key=settle.key,
+            request_id=in_flight.request_id,
+            opening_message=in_flight.opening_message,
+            recipe=in_flight.recipe,
+            chat_id=read.chat_id,
+            handoff=handoff,
+            retiring=previous,
+            recurrence=read.recurrence + 1,
+            is_busy_replaced=in_flight.is_busy_replaced,
+            is_previous_agent_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
+        )
+        self._recurrence_runner().commit(
+            replacement, read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc)
+        )
+        with self._lock:
+            entry = self._keyed_chats_locked().chats.get(settle.key)
+            return entry is None or entry.in_flight is None
+
+    def _finish_file_of_commit_on_record(self, settle: _RecurrenceSettle) -> bool:
+        """Finish the pointer file's part of a commit whose record lists its next agent: the key's entry moves on to
+        the recurrence the record began, keeping ``started`` for a repeat, and the commit asks for the chat's window.
+        No agent is touched. False when the record does not list the next agent, or the file cannot be written."""
+        in_flight = settle.in_flight
+        with self._lock:
+            entry = self._recurring_chats_locked().chats.get(settle.key)
+            record = self._chat_record_by_id.get(entry.chat_id) if entry is not None else None
+        if entry is None or entry.in_flight != in_flight:
+            return True
+        next_entry = record.agents[-1] if record is not None else None
+        if next_entry is None or next_entry.agent_id != in_flight.next_agent_id:
+            _loguru_logger.error(
+                "Recurring chat {}: its record carries no replacement to commit and does not list the next agent",
+                settle.key,
+            )
+            return False
+        answer = replacement_started_answer(
+            next_entry.agent_id,
+            entry.recurrence + 1,
+            self.opening_event_id_of_switch(entry.chat_id, next_entry.seq - 1),
+            in_flight.is_busy_replaced,
+        )
+        with self._lock:
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(settle.key)
+            if entry is None or entry.in_flight != in_flight:
+                return True
+            closed = entry_of_recurrence_started(
+                entry, in_flight.request_id, answer, next_entry.started_at, in_flight.abandoned_requests
+            )
+            try:
+                self._write_recurring_chats_locked(recurring_chats.with_entry(settle.key, closed))
+            except RecurringChatsError as e:
+                _loguru_logger.error("Recurring chat {}: the commit's file could not be closed: {}", settle.key, e)
+                return False
+        _loguru_logger.info(
+            "Recurring chat {}: recurrence {}, on agent {}, stands as its record has it",
+            settle.key,
+            answer.recurrence,
+            next_entry.agent_id,
+        )
+        self._request_recurrence_window(entry.chat_id)
+        return True
+
+    def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
+        """Undo a call the restart cut short, keeping no answer for it unless it was answered ``failed`` before the
+        restart, with its undo stuck, which keeps that failure.
+
+        The next agent is destroyed by its id whether or not the chat app's view holds it: a create that failed may
+        have made it all the same, and mngr destroys nothing, and says so, under an id it does not know."""
+        handoff = read.handoff
+        previous = read.previous
+        assert handoff is not None and previous is not None, "an undo is chosen only for a call on the record"
+        undo = RecurrenceUndo(
+            chat_id=read.chat_id,
+            handoff_id=handoff.handoff_id,
+            request_id=settle.in_flight.request_id,
+            previous_agent_id=previous.agent_id,
+            chat_name=handoff.chat_name,
+            failure=settle.in_flight.failure,
+            next_agent_id=settle.in_flight.next_agent_id,
+            is_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
+        )
+        return self._recurrence_runner().retry_undo(settle.key, undo)
+
+    def _drop_key_of_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
+        """End a call whose chat was deleted under it: destroy its next agent by its id, whether or not the chat app's
+        view holds it, as the settle's undo does, and remove the key's entry, keeping no answer, so that the key's
+        next call creates a chat. False when the agent cannot be destroyed or the file cannot be written, which leaves
+        the call in flight."""
+        next_agent_id = settle.in_flight.next_agent_id
+        try:
+            self.destroy_agent_process(next_agent_id)
+        except AgentDestroyError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: the next agent {} of its deleted chat could not be destroyed: {}",
+                settle.key,
+                next_agent_id,
+                e,
+            )
+            return False
+        self.remove_agent(next_agent_id)
+        with self._lock:
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(settle.key)
+            if entry is None or entry.in_flight != settle.in_flight:
+                return True
+            try:
+                self._write_recurring_chats_locked(recurring_chats.without_key(settle.key))
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: the entry of its deleted chat could not be removed: {}", settle.key, e
+                )
+                return False
+        return True
+
+    def _clear_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
+        """Clear a call that only the key's entry names, keeping no answer for it, since the restart undid it, unless
+        it was answered ``failed`` before the restart, with its undo stuck, which keeps that failure."""
+        failure = settle.in_flight.failure
+        finished = (
+            FinishedRecurrenceRequest(request_id=settle.in_flight.request_id, answer=failure)
+            if failure is not None
+            else None
+        )
+        with self._lock:
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(settle.key)
+            if entry is None or entry.in_flight != settle.in_flight:
+                return True
+            try:
+                self._write_recurring_chats_locked(
+                    recurring_chats.with_entry(settle.key, entry_of_replacement_undone(entry, finished))
+                )
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: its call left in flight could not be cleared: {}", settle.key, e
+                )
+                return False
+        return True
+
+    def _agent_the_call_replaces_locked(self, key: RecurringChatKey, call: RecurrenceCall) -> AgentStateItem | None:
+        """The tracked agent the key's chat runs on, or for a key with no chat the one the chat the call names to take
+        up runs on; None when there is none this process can read. Lock held."""
+        entry = self._keyed_chats_locked().chats.get(key)
+        chat_id = entry.chat_id if entry is not None else call.adopt_chat_id
+        chat = self._resolve_chat_locked(chat_id) if chat_id is not None else None
+        return self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
+
+    def _replacement_account(self, call: RecurrenceCall, active_agent: AgentStateItem) -> Account | RecurrenceRefused:
+        """The account a call's next agent runs on: the one the call names, which must be signed in on a lane this
+        build has; else the chat's own, which must still be signed in; else, for an agent that names none, the account
+        a new chat would take."""
+        own_account_id = account_id_of(active_agent.harness, active_agent.labels)
+        try:
+            account = resolve_binding(call.account or own_account_id or "")
+        except NoAccountsError as e:
+            reason = (
+                RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
+                if call.account
+                else RecurrenceRefusalReason.SIGNED_OUT
+                if own_account_id
+                else RecurrenceRefusalReason.NO_ACCOUNT
+            )
+            return RecurrenceRefused(reason=reason, detail=str(e))
+        except (AccountError, BindingError) as e:
+            reason = (
+                RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
+                if call.account or not own_account_id
+                else RecurrenceRefusalReason.SIGNED_OUT
+            )
+            return RecurrenceRefused(reason=reason, detail=str(e))
+        return account
+
+    def _abandon_recurrence_call(
+        self, key: RecurringChatKey, answer: Future[RecurrenceAnswer], error: BaseException
+    ) -> None:
+        """Let go of the key for a call whose thread ended on an error, and give its callers that error unless they
+        were answered already, rather than leave them waiting. Only the call's own hold on the key is let go, so a
+        call or a settle registered under the key since is left alone.
+
+        What the call left behind is not known, so the key's entry stays as the call left it, for the key's next call
+        or the next start to settle.
+        """
+        self._let_go_of_recurrence_call(key, answer)
+        if not answer.done():
+            answer.set_exception(error)
+
+    def _admit_recurrence_call_locked(
+        self,
+        key: RecurringChatKey,
+        call: RecurrenceCall,
+        account_refusal: RecurrenceRefused | None,
+        resolved_for: AgentStateItem | None,
+        replacement_account: Account | RecurrenceRefused | None,
+        sight: ActiveAgentSight | None,
+    ) -> _RecurrenceAdmission:
+        """Take one call of ``new_recurrence`` in, in one hold of the lock: answer it at once, join it to the call
+        of the same request already running, or write its entry and register it as the key's running call.
+        ``sight`` is what a fresh listing showed of the agent the key's chat runs on, when this process tracks none
+        and the chat is not gone: listed, so that a repeat of a ``started`` call gets the names it was kept with."""
+        if self._is_secondary:
+            return _answered_at_once(
+                RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.UNAVAILABLE,
+                    detail="A preview of the chat app starts no recurrence; call the live chat app",
+                )
+            )
+        try:
+            recurring_chats = self._recurring_chats_locked()
+        except RecurringChatsError as e:
+            return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
+        running = self._recurrence_calls_by_key.get(key)
+        if running is not None and running.request_id == call.request_id:
+            return _RecurrenceAdmission(answer=running.answer, chat_id_to_create=None)
+        entry = recurring_chats.chats.get(key)
+        # A call in flight that no call of this process runs is an earlier process's: until it is settled, whether
+        # its chat was made is not known, so not even a repeat of it may go ahead.
+        if running is not None or (entry is not None and entry.in_flight is not None):
+            return _answered_at_once(
+                RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"Another call is in flight for the recurring chat {key}",
+                )
+            )
+        if entry is not None and entry.last_request is not None and entry.last_request.request_id == call.request_id:
+            return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request, sight))
+        if entry is not None:
+            return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
+        if call.adopt_chat_id is not None and not self._names_no_chat_locked(call.adopt_chat_id):
+            return self._admit_take_up_locked(
+                key, call, recurring_chats, call.adopt_chat_id, resolved_for, replacement_account
+            )
+        # An agent resolved outside the lock for a key that has no chat now is one gone since, the chat named to take
+        # up's or the key's own: the account was resolved for that agent and never checked for a new chat.
+        if resolved_for is not None:
+            return _answered_at_once(
+                RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"The chat of agent {resolved_for.id} went away while the call was taken in",
+                )
+            )
+        if account_refusal is not None:
+            return _answered_at_once(account_refusal)
+        chat_id = ChatId(str(AgentId()))
+        try:
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_of_first_call_in_flight(call, chat_id))
+            )
+        except RecurringChatsError as e:
+            return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
+        admitted = _RunningRecurrenceCall(request_id=call.request_id, answer=Future())
+        self._recurrence_calls_by_key[key] = admitted
+        return _RecurrenceAdmission(answer=admitted.answer, chat_id_to_create=chat_id)
+
+    def _admit_take_up_locked(
+        self,
+        key: RecurringChatKey,
+        call: RecurrenceCall,
+        recurring_chats: RecurringChatsFile,
+        chat_id: ChatId,
+        resolved_for: AgentStateItem | None,
+        replacement_account: Account | RecurrenceRefused | None,
+    ) -> _RecurrenceAdmission:
+        """Take in a call that names a chat to take up for a key that has none: refuse a chat that may not be taken
+        up, else enter it under the key, on the recurrence its agents carry, and take the call in as one that
+        replaces its agent. Lock held."""
+        agent = next((agent for agent, chat in self._listed_chats_locked() if chat.chat_id == chat_id), None)
+        refusal = take_up_refusal(
+            chat_id,
+            TakeUpCheck(
+                is_listed=agent is not None,
+                is_room=agent is not None and agent.harness is HarnessType.ROOM,
+                is_main_chat=self._main_chat.read() == chat_id,
+                other_key=recurring_chats.key_for_chat(chat_id),
+            ),
+        )
+        if refusal is not None:
+            return _answered_at_once(refusal)
+        entry = entry_of_chat_taken_up(
+            chat_id, self._recurrence_of_chat_taken_up_locked(chat_id), datetime.now(timezone.utc)
+        )
+        return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
+
+    def _admit_replacement_locked(
+        self,
+        key: RecurringChatKey,
+        call: RecurrenceCall,
+        recurring_chats: RecurringChatsFile,
+        entry: RecurringChatEntry,
+        resolved_for: AgentStateItem | None,
+        replacement_account: Account | RecurrenceRefused | None,
+    ) -> _RecurrenceAdmission:
+        """Take in a call that replaces its chat's agent: refuse it as ``replacement_refusal`` decides, or write it
+        down as in flight, in the pointer file and then in the chat's record, and register it. Raises
+        ``RecurrenceNotReadyError`` when this process does not track the chat's active agent. Lock held."""
+        chat = self._resolve_chat_locked(entry.chat_id)
+        agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
+        if chat is None or agent is None:
+            raise RecurrenceNotReadyError(entry.chat_id)
+        transition = chat.transition
+        if transition is not None:
+            converging_detail: str | None = _converging_detail_of(transition)
+        elif chat.chat_id in self._interrupt_restarts_by_chat:
+            converging_detail = _INTERRUPT_RESTARTING_DETAIL
+        else:
+            converging_detail = None
+        status = self._chat_status_locked(chat.chat_id, agent)
+        harness = harness_for(replacement_account) if isinstance(replacement_account, Account) else None
+        # The account was resolved outside the lock; a switch or a rebind that landed since has moved the chat.
+        is_resolution_stale = (
+            resolved_for is None
+            or resolved_for.id != agent.id
+            or account_id_of(resolved_for.harness, resolved_for.labels) != account_id_of(agent.harness, agent.labels)
+        )
+        refusal = replacement_refusal(
+            ReplacementCheck(
+                is_room=agent.harness is HarnessType.ROOM,
+                converging_detail=converging_detail,
+                status=status,
+                interrupt=call.interrupt,
+                account_refusal=None if is_resolution_stale else _account_refusal_of(replacement_account, harness),
+            )
+        )
+        if refusal is not None:
+            return _answered_at_once(refusal)
+        if is_resolution_stale or not isinstance(replacement_account, Account) or harness is None:
+            return _answered_at_once(
+                RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"The chat of the recurring chat {key} moved to another agent or account while the call "
+                    "was taken in",
+                )
+            )
+        account = replacement_account
+        now = datetime.now(timezone.utc)
+        record = self._chat_record_by_id.get(chat.chat_id)
+        record = record if record is not None else self._first_record_locked(chat.chat_id, agent, now)
+        names = next_agent_names(
+            agent.name, agent.labels.get("display_name") or agent.name, self._taken_names_locked(agent.id)
+        )
+        handoff = replacement_handoff_record(
+            handoff_id=uuid4().hex,
+            request_id=call.request_id,
+            started_at=now,
+            account=account,
+            harness=harness,
+            retiring=record.agents[-1],
+            next_agent_id=str(AgentId()),
+            chat_name=names.chat_name,
+            chat_title=names.chat_title,
+            project_label=agent.labels.get("project", ""),
+        )
+        is_busy_replaced = is_busy_status(status)
+        in_flight = RecurrenceCallInFlight(
+            request_id=call.request_id,
+            handoff_id=handoff.handoff_id,
+            next_agent_id=handoff.next_agent_id,
+            recipe=call.recipe,
+            opening_message=call.opening_message,
+            is_busy_replaced=is_busy_replaced,
+        )
+        try:
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_with_call_in_flight(entry, in_flight))
+            )
+        except RecurringChatsError as e:
+            return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
+        try:
+            self._write_record_locked(record.with_converging(handoff))
+        except (ChatRecordError, OSError) as e:
+            try:
+                self._write_recurring_chats_locked(recurring_chats)
+            except RecurringChatsError as restore_error:
+                _loguru_logger.error(
+                    "Recurring chat {}: the call is written down only in the file, for the settle to clear: {}",
+                    key,
+                    restore_error,
+                )
+            return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
+        admitted = _RunningRecurrenceCall(request_id=call.request_id, answer=Future())
+        self._recurrence_calls_by_key[key] = admitted
+        return _RecurrenceAdmission(
+            answer=admitted.answer,
+            chat_id_to_create=None,
+            replacement=RecurrenceReplacement(
+                key=key,
+                request_id=call.request_id,
+                opening_message=call.opening_message,
+                recipe=call.recipe,
+                chat_id=chat.chat_id,
+                handoff=handoff,
+                retiring=record.agents[-1],
+                recurrence=entry.recurrence + 1,
+                is_busy_replaced=is_busy_replaced,
+                is_previous_agent_renamed_aside=names.is_previous_agent_renamed_aside,
+            ),
+        )
+
+    def current_recurrence(self, key: RecurringChatKey) -> CurrentRecurrence | RecurrenceRefused | None:
+        """The key's chat and its current recurrence; None until the key's first recurrence has started, and for a
+        key whose chat is gone, whose entry is dropped then; refused ``unavailable`` in a secondary chat app, and
+        where the pointer file cannot be read or written."""
+        looked = self._look_at_untracked_chat(key)
+        if isinstance(looked, RecurrenceRefused):
+            return looked
+        with self._lock:
+            refusal = self._recurring_chats_unavailable_locked()
+            if refusal is not None:
+                return refusal
+            entry = self._recurring_chats_locked().chats.get(key)
+            if entry is None or entry.recurrence == 0:
+                return None
+            return CurrentRecurrence(
+                chat_id=entry.chat_id,
+                recurrence=entry.recurrence,
+                recurrence_id=current_recurrence_id(entry.chat_id, self._listed_members_locked(entry.chat_id)),
+            )
+
+    def remove_recurring_chat_key(self, key: RecurringChatKey) -> RecurrenceRefused | None:
+        """Remove the key, whose chat stays as an ordinary chat; None once the key points at nothing, whether or
+        not it pointed at a chat before; refused ``converging`` while a call holds the key, and ``unavailable`` in
+        a secondary chat app and where the pointer file cannot be read or written."""
+        with self._lock:
+            refusal = self._recurring_chats_unavailable_locked()
+            if refusal is not None:
+                return refusal
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(key)
+            if self._is_call_on_key_locked(key, entry):
+                return RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"A call is in flight for the recurring chat {key}",
+                )
+            if entry is None:
+                return None
+            try:
+                self._write_recurring_chats_locked(recurring_chats.without_key(key))
+            except RecurringChatsError as e:
+                return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e))
+        return None
+
+    def _recurring_chats_unavailable_locked(self) -> RecurrenceRefused | None:
+        """The refusal of every recurring chats' route in a chat app that may not act on them, or that cannot read
+        the pointer file, else None. Lock held."""
+        if self._is_secondary:
+            return RecurrenceRefused(
+                reason=RecurrenceRefusalReason.UNAVAILABLE,
+                detail="A preview of the chat app acts on no recurring chat; call the live chat app",
+            )
+        if isinstance(self._recurring_chats, RecurringChatsError):
+            return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(self._recurring_chats))
+        return None
+
+    def _is_call_on_key_locked(self, key: RecurringChatKey, entry: RecurringChatEntry | None) -> bool:
+        """Whether a call holds the key: one this process runs or settles, or a call the key's entry has in flight,
+        which a settle has yet to finish. Lock held."""
+        return key in self._recurrence_calls_by_key or (entry is not None and entry.in_flight is not None)
+
+    def _look_at_untracked_chat(
+        self, key: RecurringChatKey
+    ) -> RecurringChatEntry | ActiveAgentSight | RecurrenceRefused | None:
+        """Look at the key's chat in a fresh listing of mngr's agents when this process does not track the agent it
+        runs on, and drop the key's entry when the chat is gone. Returns the entry dropped; else what the listing
+        shows of the chat's active agent; None when no listing was made, or the entry changed under it; and the
+        refusal ``unavailable`` when the pointer file cannot be written to drop the entry.
+
+        A chat whose active agent the manager does not track may only be one the observe stream has not reported
+        yet, and a wrong "gone" cannot be taken back: the next call would create a second chat. So the chat is gone
+        only when a fresh listing of mngr's agents does not show its active agent, and never before mngr's agents
+        have been read. Other agents of the chat that mngr lists do not keep it: a recurring chat keeps no settings
+        of its own, and they live on its active agent. An entry with a call in flight, or one a call of this process
+        still holds, is left to that call.
+        """
+        with self._lock:
+            entry = self._entry_of_untracked_chat_locked(key)
+            chat = self._resolve_chat_locked(entry.chat_id) if entry is not None else None
+            active_agent_id = chat.active_agent_id if chat is not None else None
+        if entry is None:
+            return None
+        try:
+            listing = self._agent_lister()
+        except (OSError, ValueError, RuntimeError, MngrError) as e:
+            _loguru_logger.warning(
+                "Recurring chat {}: mngr's agents could not be listed to see if its chat is gone: {}", key, e
+            )
+            return None
+        sight = sight_of_untracked_active_agent(active_agent_id, listing)
+        if sight is not ActiveAgentSight.CHAT_GONE:
+            return sight
+        with self._lock:
+            if self._entry_of_untracked_chat_locked(key) != entry:
+                return None
+            try:
+                self._write_recurring_chats_locked(self._recurring_chats_locked().without_key(key))
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: the entry of its chat, which is gone, could not be dropped: {}", key, e
+                )
+                return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e))
+        _loguru_logger.info(
+            "Recurring chat {}: mngr does not list the agent its chat {} runs on, so the key points at nothing now",
+            key,
+            entry.chat_id,
+        )
+        return entry
+
+    def _entry_of_untracked_chat_locked(self, key: RecurringChatKey) -> RecurringChatEntry | None:
+        """The key's entry when its chat's active agent is not one the manager tracks, with no call on the key, in a
+        live chat app that has read mngr's agents; else None. Lock held."""
+        if self._is_secondary or not self._is_agent_list_known:
+            return None
+        entry = self._keyed_chats_locked().chats.get(key)
+        if entry is None or self._is_call_on_key_locked(key, entry):
+            return None
+        chat = self._resolve_chat_locked(entry.chat_id)
+        if chat is not None and chat.active_agent_id in self._agents:
+            return None
+        return entry
+
+    def _listed_members_locked(self, chat_id: ChatId) -> list[AgentStateItem]:
+        """The chat's agents that mngr lists, in order. Lock held."""
+        chat = self._resolve_chat_locked(chat_id)
+        member_ids = chat.member_agent_ids if chat is not None else ()
+        return [agent for agent in (self._agents.get(member_id) for member_id in member_ids) if agent is not None]
+
+    def _recurrence_of_chat_taken_up_locked(self, chat_id: ChatId) -> int:
+        """The recurrence a chat taken up is entered as, read off the labels of its agents mngr lists. Lock held."""
+        return recurrence_of_chat_taken_up(self._listed_members_locked(chat_id))
+
+    def _names_no_chat_locked(self, chat_id: ChatId) -> bool:
+        """Whether an id names nothing this process knows: no chat being created, no agent mngr lists, and no
+        record's member. A chat named to take up that is gone so is no chat at all, decided on this process's own view
+        of mngr's agents rather than on a fresh listing. Lock held."""
+        return (
+            chat_id not in self._provisional_chats
+            and str(chat_id) not in self._agents
+            and self._record_naming_locked(str(chat_id)) is None
+        )
+
+    def _chat_status_locked(self, chat_id: ChatId, agent: AgentStateItem) -> ChatStatus:
+        """The status of a chat that is not converging, from its active agent, as its snapshot reports it. Lock held."""
+        return _status_of_active_agent(
+            agent,
+            bool(self._pending_permission_ids_by_agent.get(agent.id)),
+            _is_active_agent_busy(agent, bool(self._background_tasks_by_chat.get(chat_id, ()))),
+            self._is_interrupted_locked(agent.id, self._is_connecting_locked(agent.id)),
+        )
+
+    def _stored_recurrence_answer_locked(
+        self, chat_id: ChatId, finished: FinishedRecurrenceRequest, sight: ActiveAgentSight | None
+    ) -> RecurrenceAnswer:
+        """The answer the key's last finished call got, for a repeat of that call: a ``started`` one under the names
+        the chat has now, or, while only this process's view lags mngr, which lists the chat's agent, under the names
+        it was given under. Lock held."""
+        match finished.answer:
+            case FailedRecurrenceAnswer() as failed:
+                return RecurrenceFailed(answer=failed)
+            case StartedRecurrenceAnswer() as started:
+                named = self._started_recurrence_locked(chat_id, started)
+                if named is not None:
+                    return named
+                if sight is ActiveAgentSight.LISTED and started.name is not None and started.display_name is not None:
+                    return RecurrenceStarted(chat_id=chat_id, answer=started)
+                raise RecurrenceNotReadyError(chat_id)
+            case _ as unreachable:
+                assert_never(unreachable)
+
+    def _started_recurrence_locked(self, chat_id: ChatId, answer: StartedRecurrenceAnswer) -> RecurrenceStarted | None:
+        """A ``started`` answer under the names the chat has now, which a caller records and cannot compute: a
+        rename taken since the chat was minted shows in them; None when the chat runs on no agent this chat app
+        tracks, whose names there are none to give. Lock held."""
+        chat = self._resolve_chat_locked(chat_id)
+        agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
+        if agent is None:
+            return None
+        return RecurrenceStarted(
+            chat_id=chat_id,
+            answer=answer.model_copy_update(
+                to_update(answer.field_ref().name, agent.name),
+                to_update(answer.field_ref().display_name, agent.labels.get("display_name") or agent.name),
+            ),
+        )
+
+    def _first_recurrence_account_refusal(self, call: RecurrenceCall) -> RecurrenceRefused | None:
+        """The refusal of a call that would create its key's chat on an account that cannot run it, or None when
+        the account can."""
+        try:
+            self._creation_target(ChatKind.AGENT, call.account or "", None)
+        except NoProviderAccountError as e:
+            return RecurrenceRefused(reason=RecurrenceRefusalReason.NO_ACCOUNT, detail=str(e))
+        except AgentCreationError as e:
+            return RecurrenceRefused(reason=RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE, detail=str(e))
+        return None
+
     def _resume_handoffs(self) -> None:
-        """Pick every unfinished switch up where the last process left it (spec 5.11, spec 6)."""
+        """Pick every unfinished switch up where the last process left it."""
         if self._handoff_capabilities is None:
             return
         with self._lock:
+            calls_handoff_ids = self._recurrence_calls_handoff_ids_locked()
             unfinished = [
                 (chat_id, record.converging)
                 for chat_id, record in self._chat_record_by_id.items()
-                if record.converging is not None and record.converging.phase is not HandoffPhase.FAILED
+                if record.converging is not None
+                and record.converging.phase is not HandoffPhase.FAILED
+                and record.converging.transition_id not in calls_handoff_ids
             ]
         for chat_id, transition in unfinished:
             if transition is None:
@@ -3923,6 +5994,15 @@ class AgentManager:
                 self._spawn_rebind(chat_id, transition.rebind_id)
             else:
                 self._spawn_handoff(chat_id, transition.handoff_id)
+
+    def _recurrence_calls_handoff_ids_locked(self) -> frozenset[str]:
+        """The replacements the pointer file names as calls in flight, and those of the calls being settled, which
+        stay on the record after the file is closed until their held sends are delivered: only a recurrence may
+        finish them. Lock held."""
+        entries = self._keyed_chats_locked().chats.values()
+        in_flight = [entry.in_flight for entry in entries if entry.in_flight is not None]
+        settled = [settle.in_flight for settle in self._recurrence_settles_by_key.values()]
+        return frozenset(call.handoff_id for call in (*in_flight, *settled) if call.handoff_id is not None)
 
     def _read_chat_record(self, chat_id: ChatId) -> ChatRecord | None:
         with self._lock:
@@ -4183,19 +6263,25 @@ class AgentManager:
             spec.project_id,
             _account_binding_args(spec.harness, spec.account_id, self._get_agent_state_dir(spec.agent_id)),
             extra_labels=spec.extra_labels,
+            create_template=spec.create_template,
+            recurrence=spec.recurrence,
         )
 
-    def _broadcast_chat_events(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
-        """Push chat-level events (the switch chip) onto the chat's transcript stream."""
-        if self._transcript_broadcaster is not None:
-            self._transcript_broadcaster(str(chat_id), events)
+    def _publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        if self._switch_publisher is None:
+            append_successor()
+            return
+        self._switch_publisher(chat_id, retiring_seq, append_successor)
 
     # Chat-level: the verbs (destroy, stop, rename, create).
 
     def destroy_chat(self, chat_id: ChatId) -> None:
-        """Run one ``mngr destroy --force`` naming every agent of a chat, archived ones included, then drop them at once.
+        """Run one ``mngr destroy --force`` naming every agent of a chat that mngr still lists, archived ones
+        included, then drop them all at once.
 
-        The chat's folder (its record, if it has one, and its fast mode) goes with its agents.
+        mngr destroys nothing, and exits 0, when one name it is given matches no agent, so a member
+        destroyed by hand is left out of the command. The chat's folder (its record, if it has one,
+        and its fast mode) goes with its agents.
         Raises ``AgentDestroyError`` when the chat is unknown, mngr refuses or fails, or the
         folder cannot be removed once the agents are gone (a record left behind would resurrect
         the chat at the next build; the observe stream drops the destroyed agents from the
@@ -4206,9 +6292,10 @@ class AgentManager:
             chat = self._resolve_chat_locked(chat_id)
             is_active_tracked = chat is not None and chat.active_agent_id in self._agents
             agent_ids = self._destroyed_with_chat_locked(chat) if chat is not None else ()
+            listed_agent_ids = tuple(agent_id for agent_id in agent_ids if agent_id in self._agents)
         if chat is None or not is_active_tracked:
             raise AgentDestroyError(f"Chat '{chat_id}' not found")
-        result = self._run_mngr_destroy(agent_ids)
+        result = self._run_mngr_destroy(listed_agent_ids)
         if result.returncode != 0:
             raise AgentDestroyError(f"Failed to destroy chat '{chat_id}': {result.stderr.strip()}")
         try:
@@ -4219,11 +6306,32 @@ class AgentManager:
             ) from e
         with self._lock:
             self._chat_record_by_id.pop(chat_id, None)
+            self._drop_key_of_deleted_chat_locked(chat_id)
         # Reflect the destruction immediately rather than waiting for mngr observe. With the
         # record gone, the first member is its own chat again, so removing it forgets the
-        # chat's per-chat records.
+        # chat's per-chat records, which is why the members mngr no longer lists are removed too.
         for agent_id in agent_ids:
             self.remove_agent(agent_id)
+
+    def _drop_key_of_deleted_chat_locked(self, chat_id: ChatId) -> None:
+        """Drop the key that points at a chat just deleted, so that the key's next call creates a new chat. A call
+        or a settle this process is running on the chat is left to close the entry itself, as it does for any chat
+        deleted under it. Lock held.
+
+        An entry that cannot be dropped is logged; the key's next call finds the chat gone.
+        """
+        recurring_chats = self._keyed_chats_locked()
+        key = recurring_chats.key_for_chat(chat_id)
+        if key is None:
+            return
+        if key in self._recurrence_calls_by_key:
+            return
+        try:
+            self._write_recurring_chats_locked(recurring_chats.without_key(key))
+        except RecurringChatsError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: its chat {} was deleted, but its entry was not dropped: {}", key, chat_id, e
+            )
 
     def _run_mngr_destroy(self, agent_ids: Sequence[str]) -> FinishedProcess:
         """Run the one ``mngr destroy --force`` naming ``agent_ids``; the caller reads the exit code."""
@@ -4909,12 +7017,15 @@ class AgentManager:
                 taken.append(provisional.name)
         return taken
 
-    def _mint_display_name_locked(self, explicit_name: str) -> str:
+    def _mint_display_name_locked(self, explicit_name: str, is_numbered_when_taken: bool = False) -> str:
         """The display name a new chat gets: ``explicit_name`` when it is free, else the first free
-        "Chat N". Raises ``AgentNameConflictError`` for a name already in use. Lock held."""
+        "Chat N". Raises ``AgentNameConflictError`` for a name already in use, unless
+        ``is_numbered_when_taken``, which gives it the first free number instead. Lock held."""
         taken_names = self._taken_names_locked()
         if not explicit_name:
             return first_free_numbered_name(AUTO_NAME_WORD, taken_names)
+        if is_numbered_when_taken:
+            return first_free_title(explicit_name, taken_names)
         if is_name_conflict(explicit_name, taken_names):
             raise AgentNameConflictError(f"A chat named '{explicit_name}' already exists; pick another name")
         return explicit_name
@@ -5064,7 +7175,7 @@ class AgentManager:
                 mark_provider_step_pending(self._chat_files_root)
                 chat_dir = self._chat_files_root / provisional.chat_id
                 mark_first_run_seed(chat_dir)
-                write_first_run_tree_step(chat_dir, FirstRunTreeStep.START)
+                write_first_run_tree(chat_dir, FirstRunTreeStep.START, is_tour_asked=False)
                 self._suggestions.write(provisional.chat_id, first_run_start_suggestions(provisional.chat_id, turns))
         self._publish_seeded_chat(provisional)
         if is_first_run:
@@ -5239,49 +7350,57 @@ class AgentManager:
         """Where the chat's first conversation stands in its tree (``first_run_tree.py``); None for any chat but
         the one a first-run workspace opened on."""
         with self._lock:
-            return self._first_run_tree_step_locked(chat_id)
+            tree = self._first_run_tree_locked(chat_id)
+        return None if tree is None else tree.step
 
     def advance_first_run_tree(self, chat_id: ChatId, message: str) -> None:
         """Move a first-run chat's tree on by a message the chat took from its user, given as the user's own
         words; any other chat has no tree to move. A slash command is a word to the harness rather than a turn of
         the conversation, and moves nothing. A message that ends the tree is pushed to every page at once, with
-        the chat list (``is_first_conversation_pending``)."""
+        the chat list (``get_first_conversation_state``)."""
         if is_slash_command(message):
             return
         with self._lock:
-            step = self._first_run_tree_step_locked(chat_id)
-            if step is None:
+            tree = self._first_run_tree_locked(chat_id)
+            if tree is None:
                 return
-            next_step = next_first_run_tree_step(step, message)
-            if next_step is step:
+            next_tree = next_first_run_tree(tree, message)
+            if next_tree.step is tree.step:
                 return
-            write_first_run_tree_step(self._chat_files_root / chat_id, next_step)
-        if next_step is FirstRunTreeStep.DONE:
+            write_first_run_tree(
+                self._chat_files_root / chat_id, next_tree.step, is_tour_asked=next_tree.is_tour_asked
+            )
+        if next_tree.step is FirstRunTreeStep.DONE:
             self._broadcast_chats_updated()
 
-    def is_first_conversation_pending(self) -> bool:
-        """Whether the workspace's first conversation is still following its tree: a chat this app lists is a
-        first-run chat whose step is not ``done`` (``first_run_tree.py``). Every chat-list push carries it, and the
-        chat root passes it to the shell, which holds its show-around tour meanwhile. A first-run chat that is gone
-        holds nothing, whatever its record still says."""
+    def get_first_conversation_state(self) -> FirstConversationState:
+        """Whether the workspace's first conversation is still following its tree, and whether it ended on the pick
+        that asks to see what Studio can do: what the trees of the first-run chats this app lists say
+        (``first_run_tree.py``). The shell shows nothing of its own while the conversation is pending, and runs its
+        show-around tour with the reply to that pick. A first-run chat that is gone says nothing, whatever its record
+        still says."""
         with self._lock:
-            in_progress_ids = [
-                chat_id
-                for chat_id, record in self._chat_record_by_id.items()
-                if record.is_seeded and self._first_run_tree_step_locked(chat_id) not in (None, FirstRunTreeStep.DONE)
-            ]
-            if not in_progress_ids:
-                return False
+            tree_by_chat_id: dict[ChatId, FirstRunTree] = {}
+            for chat_id, record in self._chat_record_by_id.items():
+                tree = self._first_run_tree_locked(chat_id) if record.is_seeded else None
+                if tree is not None and (tree.step is not FirstRunTreeStep.DONE or tree.is_tour_asked):
+                    tree_by_chat_id[chat_id] = tree
+            if not tree_by_chat_id:
+                return FirstConversationState(is_pending=False, is_tour_asked=False)
             listed_ids = set(self._provisional_chats)
             listed_ids.update(chat.chat_id for _agent, chat in self._listed_chats_locked())
-            return any(chat_id in listed_ids for chat_id in in_progress_ids)
+            listed_trees = [tree for chat_id, tree in tree_by_chat_id.items() if chat_id in listed_ids]
+        return FirstConversationState(
+            is_pending=any(tree.step is not FirstRunTreeStep.DONE for tree in listed_trees),
+            is_tour_asked=any(tree.is_tour_asked for tree in listed_trees),
+        )
 
-    def _first_run_tree_step_locked(self, chat_id: ChatId) -> FirstRunTreeStep | None:
+    def _first_run_tree_locked(self, chat_id: ChatId) -> FirstRunTree | None:
         chat_dir = self._chat_files_root / chat_id
         if not is_first_run_seed(chat_dir):
             return None
         record = self._chat_record_by_id.get(chat_id)
-        return read_first_run_tree_step(chat_dir, is_awaiting_first_agent=record is not None and record.is_seed_only)
+        return read_first_run_tree(chat_dir, is_awaiting_first_agent=record is not None and record.is_seed_only)
 
     def get_fast_mode_state(self, chat_id: ChatId) -> ChatFastModeState:
         """The chat's fast mode (``chat_fast_mode.py``): what it chose, else the workspace's default for a new chat."""
@@ -5401,6 +7520,8 @@ class AgentManager:
         kind: ChatKind = ChatKind.AGENT,
         message_id: str = "",
         on_message_delivered: Callable[[ChatId, str], None] | None = None,
+        create_template: CreateTemplate = CHAT_ROLE_TEMPLATE,
+        recurring_chat_id: ChatId | None = None,
     ) -> CreatedChat:
         """Create a chat, as an agent in the primary agent's work dir on the given harness.
 
@@ -5460,9 +7581,17 @@ class AgentManager:
         send path, the way a handoff's successor gets its prompt; a pick the agent refuses is
         logged and the chat runs on its harness's default.
 
-        ``kind`` makes the chat a room instead (the multiplayer spec, section 7.3): its agent is the room's
-        reader on the ``room`` harness, bound to no account, so ``account_id`` and ``model_pick`` are refused
-        beside it, and its first message is appended to the room once the agent is up.
+        ``kind`` makes the chat a room instead: its agent is the room's reader on the ``room`` harness, bound
+        to no account, so ``account_id`` and ``model_pick`` are refused beside it, and its first message is
+        appended to the room once the agent is up.
+
+        ``create_template`` is the role template the agent is built from in place of ``chat``.
+
+        ``recurring_chat_id`` is the id a call of ``new_recurrence`` minted for the chat it creates, which the
+        pointer file names already; the chat is created under it, and its agent carries the id of the chat's first
+        recurrence and its number, 1. A program's title is fixed, so one another chat holds takes the first free
+        number ("Updates 2") rather than refuse the create. A create that fails keeps no provisional chat, and the
+        account is not recorded as the most recently used one.
         """
         extra_labels = dict(labels or {})
         account, harness = self._creation_target(kind, account_id, model_pick)
@@ -5534,8 +7663,10 @@ class AgentManager:
                 project_id = provisional.project_id
                 extra_labels = dict(provisional.labels)
             else:
-                launched_chat_id = ChatId(str(AgentId()))
-                display_name = self._mint_display_name_locked(explicit_name)
+                launched_chat_id = recurring_chat_id if recurring_chat_id is not None else ChatId(str(AgentId()))
+                display_name = self._mint_display_name_locked(
+                    explicit_name, is_numbered_when_taken=recurring_chat_id is not None
+                )
 
             # A seeded chat's id is its seed's; its first agent is a member of its own, like a
             # handoff's successor, with a fresh id and the membership labels. It goes on the
@@ -5570,6 +7701,11 @@ class AgentManager:
             fast_mode = self._fast_mode_for_launch_locked(launched_chat_id)
             autocompact = self._autocompact_for_launch_locked(launched_chat_id)
         agent_id = str(launched_chat_id) if record_entry is None else record_entry.agent_id
+        recurrence = (
+            None
+            if recurring_chat_id is None
+            else RecurrenceMembership(recurrence_id=recurrence_id_of_first_agent(recurring_chat_id), recurrence_seq=1)
+        )
         membership_labels = (
             () if record_entry is None else (f"chat_id={launched_chat_id}", f"chat_seq={record_entry.seq}")
         )
@@ -5578,13 +7714,14 @@ class AgentManager:
         # next launch picks. Set here rather than by the page so a chat started from the
         # rail's shortcut counts the same.
         #
-        # Best-effort, and deliberately so: the mru is a convenience, not an input to
-        # correctness. It runs AFTER the provisional chat is registered and outside the try
+        # Best-effort: it runs after the provisional chat is registered and outside the try
         # that converts AccountError above, so an account deleted in this window would
         # otherwise escape as a 500 before the creation thread starts -- leaving a provisional
         # record nothing ever pops, its name burned forever and every new socket replaying a
         # chat stuck at "creating".
-        if account is not None:
+        #
+        # A recurring chat's create is a program's, not the user's choice of an account, so it records none.
+        if account is not None and recurring_chat_id is None:
             _record_mru(account.id)
         account_args = _account_binding_args(
             harness, account.id if account is not None else "", self._get_agent_state_dir(agent_id)
@@ -5647,6 +7784,8 @@ class AgentManager:
             account_args,
             initial_message="" if first_message is not None else launch_message,
             extra_labels=create_labels,
+            create_template=create_template,
+            recurrence=recurrence,
         )
 
         self._broadcast_provisional(provisional)
@@ -5663,10 +7802,11 @@ class AgentManager:
             account.id if account is not None else "",
             _chat_project_label(primary_labels, project_id),
             create_labels,
+            recurrence,
         )
         canonical_name = canonical_agent_name(display_name)
         with self._lock:
-            self._creation_settled_by_chat[launched_chat_id] = threading.Event()
+            self._creation_settled_by_chat[launched_chat_id] = _CreationSettlement()
         self._launch_creation_thread(
             launched_chat_id,
             agent_id,
@@ -5679,6 +7819,7 @@ class AgentManager:
             model_pick,
             first_message,
             words_after_first_message,
+            is_recurring=recurring_chat_id is not None,
         )
 
         return CreatedChat(chat_id=launched_chat_id, name=canonical_name, display_name=display_name)
@@ -5710,30 +7851,32 @@ class AgentManager:
             case _ as unreachable:
                 assert_never(unreachable)
 
-    def wait_for_chat_creation(self, chat_id: ChatId, timeout: float) -> ChatCreationOutcome | None:
+    def wait_for_chat_creation(self, chat_id: ChatId, timeout: float | None) -> ChatCreationOutcome | None:
         """Wait for the ``mngr create`` behind ``create_chat`` to finish and say how it ended.
 
-        None when it is still running at ``timeout``, or when no create was ever started
-        for ``chat_id`` here. A settled create is an agent this manager lists, or a
-        provisional record in the failed phase carrying the reason; a record that is
-        neither (destroyed meanwhile) reads as a failure with no reason.
+        None when it is still running at ``timeout`` (a ``timeout`` of None waits until it has finished), or when
+        no create was ever started for ``chat_id`` here. A create that made no chat ends with the reason its
+        thread left, whatever mngr lists: it lists an agent once it is provisioned, before the create has
+        succeeded. One that made a chat this manager no longer lists (destroyed meanwhile) reads as a failure
+        with no reason.
         """
         with self._lock:
-            settled = self._creation_settled_by_chat.get(chat_id)
-        if settled is None:
+            settlement = self._creation_settled_by_chat.get(chat_id)
+        if settlement is None:
             return None
-        if not settled.wait(timeout):
+        if not settlement.settled.wait(timeout):
             with self._lock:
                 self._creation_settled_by_chat.pop(chat_id, None)
             return None
         with self._lock:
             self._creation_settled_by_chat.pop(chat_id, None)
             # A seeded chat's agent has an id of its own, so the chat's agent is found by membership.
-            if any(self._chat_id_of_agent_locked(agent_id) == chat_id for agent_id in self._agents):
-                return ChatCreationOutcome(is_created=True)
-            provisional = self._provisional_chats.get(chat_id)
-        error = provisional.error if provisional is not None and provisional.error is not None else ""
-        return ChatCreationOutcome(is_created=False, error=error)
+            is_listed = any(self._chat_id_of_agent_locked(agent_id) == chat_id for agent_id in self._agents)
+        if settlement.error is not None:
+            return ChatCreationOutcome(is_created=False, error=settlement.error)
+        if not is_listed:
+            return ChatCreationOutcome(is_created=False)
+        return ChatCreationOutcome(is_created=True, is_first_message_delivered=settlement.is_first_message_delivered)
 
     def _launch_creation_thread(
         self,
@@ -5748,6 +7891,7 @@ class AgentManager:
         model_pick: ModelPick | None = None,
         first_message: FirstMessage | None = None,
         sends_after_first_message: tuple[HeldSend, ...] = (),
+        is_recurring: bool = False,
     ) -> None:
         """Start a background thread to run agent creation."""
         self._creation_cg.start_new_thread(
@@ -5764,6 +7908,7 @@ class AgentManager:
                 model_pick,
                 first_message,
                 sends_after_first_message,
+                is_recurring,
             ),
             name=f"create-{agent_id[:8]}",
             is_checked=False,
@@ -5791,6 +7936,7 @@ class AgentManager:
         model_pick: ModelPick | None = None,
         first_message: FirstMessage | None = None,
         sends_after_first_message: tuple[HeldSend, ...] = (),
+        is_recurring: bool = False,
     ) -> None:
         """Run mngr create in the background and always settle the provisional chat.
 
@@ -5798,8 +7944,9 @@ class AgentManager:
         cost the chat's page its answer: it waits for the ``provisional_chat_completed`` broadcast.
         The create itself runs inside a single catch-all so that no matter what the subprocess or
         its callbacks throw, the provisional chat ends up either an agent or failed with a reason;
-        the broadcast that says so is made in a ``finally``, so the settling that follows a created
-        agent cannot cost the page its answer either. Once the agent exists the create HAS
+        the broadcast that says so is made in a ``finally``, so neither the settling that follows a created
+        agent nor the removal of what a deleted chat's create left can cost the page its answer, or whoever
+        waits on the create theirs. Once the agent exists the create HAS
         succeeded, so a settling step that fails is not reported as a failed create -- it is logged,
         with its traceback, by the thread that runs this.
 
@@ -5810,6 +7957,10 @@ class AgentManager:
         ``record_entry`` is the agent's membership of a seeded chat, on the record since before
         the create (``create_chat``); a create that fails takes it back off, so the chat is
         seed-only again for the page's retry or its discard.
+
+        ``is_recurring`` marks the create of a recurring chat's first agent (``new_recurrence``). When it fails
+        no provisional chat is kept: the call that asked for it undoes it and answers its caller, who repeats the
+        call, so the page has nothing to try again.
         """
         success = False
         error: str | None = None
@@ -5823,6 +7974,11 @@ class AgentManager:
         renamed_while_created: str | None = None
         # Another account chosen for the chat while its create ran, which the chat moves to once it exists.
         account_chosen_while_created: str | None = None
+        # Taken now: forgetting a chat deleted while it is created drops the settlement, and whoever already waits
+        # on it has still to be told.
+        with self._lock:
+            settlement = self._creation_settled_by_chat.get(chat_id)
+        is_first_message_delivered = False
 
         try:
             success, error = self._run_create_command(agent_id, cmd, work_dir, output_tail, harness)
@@ -5859,7 +8015,9 @@ class AgentManager:
                             )
                         )
                 else:
-                    self._mark_creation_failed_locked(chat_id, failure_notice(error, output_tail.text()))
+                    self._settle_failed_creation_locked(
+                        chat_id, failure_notice(error, output_tail.text()), is_recurring, settlement
+                    )
                     if record_entry is not None:
                         half_made_agent_id = self._withdraw_seeded_member_locked(chat_id, record_entry)
         except Exception as e:
@@ -5877,19 +8035,21 @@ class AgentManager:
             try:
                 with self._lock:
                     is_abandoned = chat_id in self._abandoned_creates
-                    self._mark_creation_failed_locked(chat_id, error)
+                    self._settle_failed_creation_locked(chat_id, error, is_recurring, settlement)
                     if record_entry is not None:
                         half_made_agent_id = self._withdraw_seeded_member_locked(chat_id, record_entry)
             except (OSError, RuntimeError) as cleanup_exc:
                 _loguru_logger.opt(exception=cleanup_exc).error("Failed to settle the provisional chat {}", agent_id)
 
-        if half_made_agent_id is not None:
-            self._discard_successor(chat_id, half_made_agent_id)
-        if is_abandoned:
-            self._finish_abandoned_create(chat_id, agent_id if success else None)
-            success, error = False, None
-
         try:
+            if half_made_agent_id is not None:
+                self._discard_successor(chat_id, half_made_agent_id)
+            if is_abandoned:
+                abandoned_agent_id = agent_id if success else None
+                success, error = False, None
+                if settlement is not None:
+                    settlement.error = _CHAT_DELETED_WHILE_CREATED_DETAIL
+                self._finish_abandoned_create(chat_id, abandoned_agent_id)
             if success:
                 self._ensure_activity_tracking(agent_id)
                 self._ensure_model_tracking(agent_id)
@@ -5898,21 +8058,25 @@ class AgentManager:
                     self._rename_created_chat(chat_id, renamed_while_created)
                 sends_to_deliver = (*sends_after_first_message, *held_sends)
                 if account_chosen_while_created is None:
-                    self._settle_new_chat(chat_id, agent_id, model_pick, first_message, sends_to_deliver)
+                    is_first_message_delivered = self._settle_new_chat(
+                        chat_id, agent_id, model_pick, first_message, sends_to_deliver
+                    )
                 else:
-                    self._move_created_chat(
+                    is_first_message_delivered = self._move_created_chat(
                         chat_id, agent_id, account_chosen_while_created, model_pick, first_message, sends_to_deliver
                     )
+            elif is_recurring:
+                # No provisional chat is kept, so the pages drop the chat as they drop a discarded one.
+                error = None
             else:
                 # The pages show what the record holds: the reason and the output behind it.
                 failed = self.get_provisional_chat(chat_id)
                 if failed is not None and failed.error is not None:
                     error = failed.error
         finally:
-            with self._lock:
-                settled = self._creation_settled_by_chat.get(chat_id)
-            if settled is not None:
-                settled.set()
+            if settlement is not None:
+                settlement.is_first_message_delivered = is_first_message_delivered
+                settlement.settled.set()
             self._broadcaster.broadcast_provisional_chat_completed(chat_id=chat_id, success=success, error=error)
 
     def _move_created_chat(
@@ -5923,10 +8087,11 @@ class AgentManager:
         model_pick: ModelPick | None,
         first_message: FirstMessage | None,
         held_sends: tuple[HeldSend, ...],
-    ) -> None:
+    ) -> bool:
         """Move a just-created chat to the account chosen for it while it was created, carrying its messages: the
         first is the switch's own, and the rest are held for the agent it lands on. A switch that cannot start
-        leaves the chat where it is, and its messages go to the agent it has, as if nothing had been chosen."""
+        leaves the chat where it is, and its messages go to the agent it has, as if nothing had been chosen.
+        Returns whether the first message was taken: by the switch, or by the agent the chat has."""
         sends = (
             *(
                 (
@@ -5954,21 +8119,22 @@ class AgentManager:
             )
         except (HandoffError, ChatConvergingError) as e:
             _loguru_logger.warning("Chat {}: could not move it to account {} as it landed: {}", chat_id, account_id, e)
-            self._settle_new_chat(chat_id, agent_id, None, first_message, held_sends)
-            return
+            return self._settle_new_chat(chat_id, agent_id, None, first_message, held_sends)
         # The switch carries the first message as its own confirming send, so it has landed as far as its sender
         # is concerned (a room's mentions act on it).
         if first_message is not None and first_message.text and first_message.on_delivered is not None:
             first_message.on_delivered(chat_id, first_message.message_id)
         for held in sends[1:]:
             self.hold_send(chat_id, held.message_id, held.text, held.origin)
+        return True
 
     def set_launch_choice(self, chat_id: ChatId, account_id: str, model_pick: ModelPick | None) -> None:
         """Choose the account and model a chat with no agent yet runs on.
 
         Shown on the provisional record at once. A chat awaiting its launch is launched on them; one being
         created takes the model as it lands, and moves to another account then, as a switch would. Raises
-        ``AgentCreationError`` for an account that cannot be bound, or a chat that has an agent already.
+        ``AgentCreationError`` for an account that cannot be bound, a chat that has an agent already, or a
+        recurring chat, which starts as the call that creates it said.
         """
         try:
             resolve_binding(account_id)
@@ -5978,6 +8144,11 @@ class AgentManager:
             provisional = self._provisional_chats.get(chat_id)
             if provisional is None:
                 raise AgentCreationError(f"Chat {chat_id} has an agent already, or none is being made for it")
+            if self._recurring_chat_key_locked(chat_id) is not None:
+                raise AgentCreationError(
+                    f"Chat {chat_id} is a recurring chat being created; it starts on the account and model of "
+                    "the call that creates it"
+                )
             provisional = provisional.model_copy_update(
                 to_update(provisional.field_ref().account_id, account_id),
                 to_update(provisional.field_ref().model_pick, model_pick),
@@ -6060,7 +8231,8 @@ class AgentManager:
 
         mngr tears down an agent that never signalled ready, but not one whose create failed later
         (provisioning, the first message), and it refuses a create whose id is still in use. When
-        the failed create left nothing, mngr refuses the destroy, which is expected.
+        the failed create left nothing, mngr's ``destroy --force`` of the unknown id destroys nothing, says "No
+        agents found to destroy", and exits 0.
         """
         try:
             self.destroy_agent_process(agent_id)
@@ -6074,9 +8246,9 @@ class AgentManager:
         model_pick: ModelPick | None,
         first_message: FirstMessage | None,
         held_sends: tuple[HeldSend, ...] = (),
-    ) -> None:
+    ) -> bool:
         """Put a just-created chat on its pick and hand it the message its create left out, then the sends held
-        while it was created, in order.
+        while it was created, in order. Returns whether that message landed; true when the create left none out.
 
         A pick the agent refuses is logged and the chat stays on its harness's default: a new
         chat has nothing to lose to a wrong model, unlike a handoff's successor, whose pick is
@@ -6094,7 +8266,7 @@ class AgentManager:
                 _loguru_logger.warning(
                     "Chat {}: agent {} is untracked, so its model pick and messages are dropped", chat_id, agent_id
                 )
-            return
+            return first_message is None
         is_picked = False
         if model_pick is not None:
             try:
@@ -6104,9 +8276,11 @@ class AgentManager:
                 _loguru_logger.warning("Chat {}: could not set model {}: {}", chat_id, model_pick.model_id, e)
         if not is_picked:
             self.apply_launch_fast_mode(chat_id, agent_info)
-        if first_message is not None:
-            is_delivered = deliver_held_send(
-                self._held_send_delivery(capabilities),
+        if first_message is None:
+            is_first_message_delivered = True
+        else:
+            is_first_message_delivered = deliver_held_send(
+                self._held_send_delivery(),
                 agent_info,
                 HeldSend(
                     message_id=first_message.message_id,
@@ -6116,11 +8290,25 @@ class AgentManager:
                 ),
                 chat_id,
             )
-            if is_delivered and first_message.on_delivered is not None:
+            if is_first_message_delivered and first_message.on_delivered is not None:
                 first_message.on_delivered(chat_id, first_message.message_id)
         kept_send_delivery = self._kept_send_delivery(capabilities, chat_id)
         for held in held_sends:
             deliver_held_send(kept_send_delivery, agent_info, held, chat_id)
+        return is_first_message_delivered
+
+    def _settle_failed_creation_locked(
+        self, chat_id: ChatId, error: str, is_recurring: bool, settlement: _CreationSettlement | None
+    ) -> None:
+        """Settle a chat whose create failed: the reason is left on the creation thread's ``settlement`` for whoever
+        waits on the create, and the chat is kept as a failed provisional chat for its page, or, for a recurring
+        chat's first create, dropped. Lock held."""
+        if settlement is not None:
+            settlement.error = error
+        if is_recurring:
+            self._provisional_chats.pop(chat_id, None)
+        else:
+            self._mark_creation_failed_locked(chat_id, error)
 
     def _mark_creation_failed_locked(self, chat_id: ChatId, error: str) -> None:
         """Keep the provisional chat, in the failed phase: its page shows the reason and can
@@ -6156,7 +8344,7 @@ class AgentManager:
     def _initial_discover(self) -> None:
         """Perform initial agent discovery and start per-agent tracking."""
         try:
-            self._adopt_initial_listing(discover_agents())
+            self._adopt_initial_listing(self._agent_lister())
         except (OSError, ValueError, RuntimeError, MngrError) as e:
             _loguru_logger.opt(exception=e).error("Initial agent discovery failed")
 
@@ -6176,6 +8364,8 @@ class AgentManager:
                 self._agents[agent_info.id] = agent_state
             self._is_agent_list_known = True
             opened_main_chat = self._open_main_chat_on_upgrade_locked()
+            settles = self._claim_calls_left_in_flight_locked()
+            archivals = self._claim_keys_owing_archivals_locked()
             labels_by_chat_id = {
                 self._chat_id_of_agent_locked(agent_info.id): agent_info.labels
                 for agent_info in agents
@@ -6184,6 +8374,8 @@ class AgentManager:
         self._auto_open.seed_at_startup(labels_by_chat_id)
         if opened_main_chat is not None:
             self._publish_seeded_chat(opened_main_chat)
+        self._start_settles(settles)
+        self._start_archivals(archivals)
 
         for agent_info in agents:
             self._ensure_activity_tracking(agent_info.id)
@@ -6410,6 +8602,8 @@ class AgentManager:
             if is_full_snapshot:
                 self._is_agent_list_known = True
             opened_main_chat = None if was_agent_list_known else self._open_main_chat_on_upgrade_locked()
+            settles = () if was_agent_list_known else self._claim_calls_left_in_flight_locked()
+            archivals = () if was_agent_list_known else self._claim_keys_owing_archivals_locked()
 
         for agent_id in added_agent_ids:
             added_agent_state = new_agents.get(agent_id)
@@ -6454,6 +8648,8 @@ class AgentManager:
             )
             if opened_main_chat is not None:
                 self._publish_seeded_chat(opened_main_chat)
+            self._start_settles(settles)
+            self._start_archivals(archivals)
         else:
             for agent_id in added_agent_ids:
                 added = details_by_id.get(agent_id)
@@ -6597,17 +8793,22 @@ class AgentManager:
             self._chat_stream_ender(str(chat.chat_id))
 
     def _is_active_marker_present(self, agent_id: str, tracker: HarnessActivityTracker | None) -> bool:
-        """Whether the agent's turn-in-flight marker is on disk; a filesystem stat, so call it outside the lock.
+        """Whether the agent's turn-in-flight marker is on disk and names a turn its tracker still reads as
+        running; a file read that then takes the lock, so call it outside the lock.
 
-        The tracker declares which file that is; a harness that keeps no marker (codex -- its daemon
-        is the turn authority), or an agent with no tracker, reads False and the lifecycle state
-        stands alone.
+        The tracker declares which file that is; an agent with no tracker reads False and the lifecycle
+        state stands alone.
         """
-        active_marker_filename = tracker.active_marker_filename if tracker is not None else None
-        return (
-            active_marker_filename is not None
-            and (self._get_agent_state_dir(agent_id) / active_marker_filename).exists()
-        )
+        if tracker is None:
+            return False
+        try:
+            marked_turn_id = (self._get_agent_state_dir(agent_id) / tracker.active_marker_filename).read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            return False
+        with self._lock:
+            return tracker.is_marked_turn_open(marked_turn_id.strip())
 
     def _get_agent_state_dir(self, agent_id: str) -> Path:
         """Return the per-agent state directory under the local mngr host dir.
@@ -6641,8 +8842,8 @@ class AgentManager:
             # the next call once the real harness is known.
             harness = agent_state.harness if agent_state is not None else DEFAULT_HARNESS
             # Every harness -- codex included -- builds its transcript-derived tracker here, from
-            # the agent's harness. codex's dot is its tracker's turn latch; its ledger (inside
-            # the session below) owns only the queue + message-lifecycle chips.
+            # the agent's harness. codex's dot is its tracker's turn latch and mngr's ``active``
+            # marker; its ledger (inside the session below) owns only the queue + message-lifecycle chips.
             tracker = self._activity_tracker_by_agent.get(agent_id)
             if tracker is None or type(tracker) is not get_harness_spec(harness).tracker_class:
                 self._activity_tracker_by_agent[agent_id] = build_tracker(harness)
@@ -6771,10 +8972,16 @@ class AgentManager:
         """Wire the transcript-event fan-out (the composition root calls this once).
 
         The manager is built before the event-queue fan-out exists, so the codex ledger's live
-        user-turn broadcast (Fix 1) is injected here rather than at ``build``. A codex agent's
-        ledger emits each committed user-turn through :meth:`_broadcast_codex_user_turn`, which
-        routes to this. Keyed by chat id (as a string), like every transcript fan-out."""
+        user-turn broadcast is injected here rather than at ``build``. A codex agent's ledger emits
+        each committed user-turn through :meth:`_broadcast_codex_user_turn`, which routes to this.
+        Keyed by agent id: it streams to the chat whose transcript holds the agent."""
         self._transcript_broadcaster = broadcaster
+
+    def set_switch_publisher(self, publisher: Callable[[ChatId, int, Callable[[], object]], None]) -> None:
+        """Wire the publishing of a switch (the composition root calls this once): given the chat, the retiring
+        agent's seq and the append of the successor to the record, it runs the append and streams the chat's
+        transcript from the switch on."""
+        self._switch_publisher = publisher
 
     def set_watcher_eviction_callback(self, callback: Callable[[str], None]) -> None:
         """Wire transcript eviction (the composition root calls this once).
@@ -6823,13 +9030,16 @@ class AgentManager:
         (tests) so the ledger stays independently testable."""
         if self._transcript_broadcaster is None:
             return
+        # The successor a switch is still making is streamed from its switch on, from its transcript: noting the
+        # turn would keep the transcript's copy off the stream.
+        if self.transcript_chat_of_agent(agent_id) is None:
+            return
         # Recorded BEFORE the broadcast, so the file watcher's conditional suppression
         # (codex/watcher._filter_broadcast) can never race a turn the ledger is
         # mid-broadcasting into a duplicate.
         note_live_user_turn(agent_id, str(event.get("event_id", "")))
         # Every event on the wire names its agent; the ledger's copy bypasses the store's stamp.
-        # The fan-out is keyed by chat, so a page keeps its stream across a handoff.
-        self._transcript_broadcaster(str(self.chat_id_of_agent(agent_id)), [{**event, "agent_id": agent_id}])
+        self._transcript_broadcaster(agent_id, [{**event, "agent_id": agent_id}])
 
     def _model_options_for(self, agent_state: AgentStateItem) -> tuple[ModelOption, ...]:
         """The option set an agent's live identity matches against (chip-match + switch-validation).
@@ -7129,18 +9339,28 @@ class AgentManager:
         return self._oom_prioritizer.last_engaged_at(chat_id)
 
     def _list_compacting_marker_paths(self) -> dict[str, Path]:
+        return self._list_tracker_marker_paths(lambda tracker: tracker.compacting_marker_filename)
+
+    def _list_polled_active_marker_paths(self) -> dict[str, Path]:
+        return self._list_tracker_marker_paths(
+            lambda tracker: tracker.active_marker_filename if tracker.is_active_marker_polled else None
+        )
+
+    def _list_tracker_marker_paths(
+        self, filename_of: Callable[[HarnessActivityTracker], str | None]
+    ) -> dict[str, Path]:
+        """Each tracked agent's marker that ``filename_of`` names for its tracker, skipping the trackers it names none for."""
         with self._lock:
             filename_by_agent = {
-                agent_id: tracker.compacting_marker_filename
-                for agent_id, tracker in self._activity_tracker_by_agent.items()
-                if tracker.compacting_marker_filename is not None
+                agent_id: filename_of(tracker) for agent_id, tracker in self._activity_tracker_by_agent.items()
             }
         return {
             agent_id: self._get_agent_state_dir(agent_id) / filename
             for agent_id, filename in filename_by_agent.items()
+            if filename is not None
         }
 
-    def _on_compacting_marker_changed(self, agent_id: str) -> None:
+    def _on_activity_marker_changed(self, agent_id: str) -> None:
         self._recompute_activity_state(agent_id, broadcast_on_change=True)
 
     # Agent-level: compaction status (``compaction_status.py``).
@@ -7486,8 +9706,8 @@ class AgentManager:
         Quietly does nothing when the agent is not being tracked for activity
         (e.g. a remote agent) or is no longer in ``_agents``.
         """
-        # Resolve the tracker first: it names the marker to stat, and the stat
-        # must stay outside the lock (it is a filesystem call, not shared state).
+        # Resolve the tracker first: it names the markers to read, and the reads
+        # must stay outside the lock (they are filesystem calls, not shared state).
         with self._lock:
             tracker = self._activity_tracker_by_agent.get(agent_id)
             recompute_agent_state = self._agents.get(agent_id)

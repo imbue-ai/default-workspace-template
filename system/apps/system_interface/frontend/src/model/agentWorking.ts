@@ -4,7 +4,8 @@
  * One is the avatar's status, which follows the workspace's agent events and is prompt only for an agent that
  * reports its activity there. The other is the pages the shell frames: a page that shows an agent's work says when
  * one is working in it (``shell:agent-working``), whichever agent that is. An agent counts as working while either
- * says so, and the show-around tour begins, resumes and pauses on the two together.
+ * says so, and on the two together the onboarding checklist comes up and the show-around tour begins, resumes and
+ * pauses.
  */
 
 export interface AgentWorkingSignal {

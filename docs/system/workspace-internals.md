@@ -33,7 +33,7 @@ Users make "creations". There are conventions for the common kinds:
   scripts and CLI tools, which ship inside the skill that knows how to use
   them). A skill that is automatically run on a schedule is called an
   "automation": a routine with a `skill`, run by `system/libs/routines/`;
-  the weekly Caretaker (`system/routines/caretaker.toml`, its check in
+  the nightly Caretaker (`system/routines/caretaker.toml`, its check in
   `system/services/caretaker/`) is the built-in example. Lives under
   `.agents/skills/<name>/`.
 - a **routine**: something that runs on a schedule and then exits, a command
@@ -102,13 +102,14 @@ is named `<app>-<role>`.
   merges, the mngr side exports the branch's public subset to the mirror and the
   pin moves to that public commit (`just dwt-mngr-pin-export` in the mngr repo):
   CI's `pin-is-public` job, which `main` requires, refuses a private pin, and a
-  `minds-v*` tag never carries one (`release-pin-gate.yml`). One mngr file is
-  committed here rather than fetched at build time: `.agents/skills/imbue-studio/SKILL.md`
-  is a verbatim copy of the published Imbue Studio skill at the pinned commit, so
-  every harness that reads the skills tree has it. The mngr side's pin move copies
-  it with the pin through `system/scripts/vendor_mngr_skill.py --write`, the file's one
-  writer, and the same CI job checks the copy against the pinned commit with its
-  `--check`; edit it in the mngr repo, never here.
+  `minds-v*` tag never carries one (`release-pin-gate.yml`). One mngr directory is
+  committed here rather than fetched at build time: `.agents/skills/imbue-studio/`
+  is a verbatim copy of the published Imbue Studio skill at the pinned commit, its
+  `SKILL.md` and every file beside it, so every harness that reads the skills tree
+  has it. The mngr side's pin move copies it with the pin through
+  `system/scripts/vendor_mngr_skill.py --write`, the copy's one writer, and the same
+  CI job checks the copy against the pinned commit with its `--check`; edit it in
+  the mngr repo, never here.
 - `.venv` - The root venv, as a symlink: every `.venv` (the checkout's, each
   worktree's) links to a target under `<uv cache dir>/../venvs/`, beside the uv
   cache on the root filesystem (`/var/cache/user/venvs` on docker), so uv
@@ -122,9 +123,11 @@ is named `<app>-<role>`.
   manifest change into a fresh target, pre-flights from it, and switches the
   link just before its restart; a rollback switches it back. A target on a
   different filesystem from the cache gets a warning in the boot log. Every
-  user package's own `.venv` is a link the same way: the boot window links each
-  without syncing it, its program syncs it at start, and worker setup and the
-  build sync each (`system/scripts/workspace_bare_scripts/user_packages.py`).
+  user package's own `.venv` is a link the same way: the boot window and worker
+  setup link each without syncing it, its program syncs it at start, the build
+  syncs each (`system/scripts/workspace_bare_scripts/user_packages.py`), and in
+  a worker's checkout the test gate's sync line for it or an isolated or
+  preview boot of it fills it.
 - `system/vendor/tk/` - A vendored copy of the
   [tk](https://github.com/wedow/ticket) ticket tracker. The `ticket` script
   (also callable as `tk`) manages tickets stored as markdown. We point

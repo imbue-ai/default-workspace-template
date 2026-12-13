@@ -12,7 +12,8 @@ What a scaffolded app's starter sets up, and the rules the app's code keeps.
 - The content-security policy
 - Raw data and its source
 - Using another app
-- Calling Claude
+- Running a skill
+- Calling a model
 
 ## The starter
 
@@ -198,10 +199,36 @@ workspace has no such app.
 - **For a person** (a chat reply, a doc), write the `link` that
   `uv run --no-sync workspace-layout list` prints for the app.
 
-## Calling Claude
+## Running a skill
 
-If the app needs to call Claude (classify or summarize content, run a one-shot
+An app that does a skill's work (a Refresh button that reruns a crystallized
+pipeline, a pull on a timer) imports the skill's package and calls the
+function its `run.py` subcommand calls. It never starts `run.py`, `uv run` or
+`python3` on the skill as a process: `system/test_python_launch_rules.py`
+fails on that, for the reasons `.agents/shared/references/running-python.md`
+gives ("Calling workspace code from Python").
+
+The app is its own uv project, so it declares the skill's package by editable
+path, then runs `uv lock` and `uv sync` in its own directory:
+
+```toml
+[project]
+dependencies = ["<name>-skill"]
+
+[tool.uv.sources]
+<name>-skill = { path = "../../../.agents/skills/<name>/python", editable = true }
+```
+
+Then record the skill as one of the app's references (`manifest.md`), so a
+change to the skill selects the app's tests:
+`uv run --no-sync app-install reference add <app> .agents/skills/<name> --note "<what the app calls>"`.
+When you hand a harden worker the skill, ask it for the function the app
+should call, not a command line.
+
+## Calling a model
+
+If the app needs to call a model (classify or summarize content, run a one-shot
 agentic task, or launch a full agent), follow the `use-ai-integration` skill.
-It picks the path (a keyed `litellm` call or the keyless `claude_p.py` helper),
-covers the `claude -p` environment fix and the cost model, and saves you from
+It covers the library that calls any of the workspace's signed-in AI accounts,
+how the app adds it as a dependency, and the cost model, and saves you from
 hand-rolling the call.

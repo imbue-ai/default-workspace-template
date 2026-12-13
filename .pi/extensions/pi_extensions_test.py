@@ -53,9 +53,10 @@ _TK_WORKFLOW = _EXTENSIONS_DIR / "tk_workflow.ts"
 # fake `pi`, fire a single event, and report the handler's return value and the event
 # payload (which a handler may mutate) as JSON.
 _DRIVER_MJS = """
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-const [, , extensionPath, specJson] = process.argv;
-const spec = JSON.parse(specJson);
+const [, , extensionPath] = process.argv;
+const spec = JSON.parse(readFileSync(0, "utf-8"));
 const handlers = {};
 const mod = await import(pathToFileURL(extensionPath).href);
 mod.default({ on: (name, handler) => { (handlers[name] ||= []).push(handler); } });
@@ -146,8 +147,8 @@ def _run_event(
             node,
             str(driver),
             str(extension),
-            json.dumps({"event": event, "payload": payload}),
         ],
+        input=json.dumps({"event": event, "payload": payload}),
         capture_output=True,
         text=True,
         timeout=_NODE_SUBPROCESS_TIMEOUT_SECONDS,
@@ -393,11 +394,13 @@ def test_a_broken_guard_or_rewrite_fails_open_and_is_logged(tmp_path: Path) -> N
     scripts = work_dir / "system" / "scripts"
     scripts.mkdir(parents=True)
     (scripts / "agent_prevent_commit_rewrite.sh").write_text(
-        "echo 'guard crashed' >&2\nexit 1\n"
+        "exec 0<&-\necho 'guard crashed' >&2\nexit 1\n"
     )
     state_dir = tmp_path / "state"
     state_dir.mkdir()
-    payload = {"toolName": "bash", "input": {"command": "git rebase -i HEAD~2"}}
+    # Closing stdin before the large payload is delivered makes spawnSync report EPIPE.
+    command = "git status #" + "x" * (1024 * 1024)
+    payload = {"toolName": "bash", "input": {"command": command}}
     out = _event_output(
         _run_event(
             tmp_path,
@@ -409,7 +412,7 @@ def test_a_broken_guard_or_rewrite_fails_open_and_is_logged(tmp_path: Path) -> N
         )
     )
     assert out["result"] is None
-    assert out["payload"]["input"]["command"] == "git rebase -i HEAD~2"
+    assert out["payload"]["input"]["command"] == command
     log = (state_dir / "pi_policy_guards.log").read_text()
     assert (
         "agent_prevent_commit_rewrite.sh exited 1: guard crashed; failing open" in log

@@ -59,6 +59,7 @@ class AgentFacts(NamedTuple):
     kind: AgentKind
     title: str
     is_busy: bool
+    is_archived: bool
     is_main_chat: bool
     last_engaged_at: datetime | None
 
@@ -133,8 +134,9 @@ def _agent_facts(entry: Any) -> AgentFacts | None:
         return None
     if kind not in {member.value for member in AgentKind}:
         return None
-    if not isinstance(entry.get("is_busy"), bool) or not isinstance(
-        entry.get("is_main_chat"), bool
+    if not all(
+        isinstance(entry.get(key), bool)
+        for key in ("is_busy", "is_archived", "is_main_chat")
     ):
         return None
     if engaged is not None and not isinstance(engaged, (int, float)):
@@ -148,6 +150,7 @@ def _agent_facts(entry: Any) -> AgentFacts | None:
         kind=AgentKind(kind),
         title=title,
         is_busy=entry["is_busy"],
+        is_archived=entry["is_archived"],
         is_main_chat=entry["is_main_chat"],
         last_engaged_at=None
         if engaged is None

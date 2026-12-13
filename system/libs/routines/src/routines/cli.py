@@ -50,6 +50,7 @@ from routines.primitives import Weekday
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
+from routines.runner import wake_request_id
 from routines.service import DEFAULT_RUN_LIMIT
 from routines.service import RoutinesService
 from routines.service import build_service
@@ -492,6 +493,18 @@ def log_command(routine_id: str, run_id: str | None) -> None:
     click.echo(text, nl=False)
 
 
+@routines.command("fix-brief")
+@click.argument("routine_id")
+def fix_brief_command(routine_id: str) -> None:
+    """Print the brief the Routines app's "Fix it" button opens a chat on: the routine, what is wrong, where to
+    look, its recent runs and the last finished run's output."""
+    try:
+        brief = _service().fix_brief(RoutineId(routine_id))
+    except RoutinesError as e:
+        _fail(str(e))
+    click.echo(brief)
+
+
 @routines.command("remove")
 @click.argument("routine_id")
 def remove_command(routine_id: str) -> None:
@@ -523,33 +536,50 @@ def remove_command(routine_id: str) -> None:
     help=f"How long to wait for the agent's turn; the routine's timeout, else {DEFAULT_WAKE_TIMEOUT}",
 )
 def wake_command(skill: str, routine_id: str | None, title: str | None, timeout: str | None) -> None:
-    """Wake the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a waiting agent are
-    recorded on the run and the agent's summary becomes the run's."""
-    service = _service()
-    raw_run_id = os.environ.get(RUN_ID_ENV, "")
+    """Start a new recurrence of the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a
+    waiting agent are recorded on the run and the agent's summary becomes the run's."""
     try:
-        wanted_id = RoutineId(routine_id or os.environ.get(ROUTINE_ID_ENV) or skill)
-        run_id = _run_id_of(raw_run_id) if raw_run_id else None
-        definition = _definition_if_any(service, wanted_id)
-        defaults = wake_defaults(definition, wanted_id, title, timeout)
-        wait = defaults.timeout.timedelta
-        run_routine_id = run_routine_of(run_id, os.environ, wanted_id)
-        if run_id is not None and run_routine_id is not None:
-            # Inside a run the wait never reaches past the run's own time, whatever the flag says.
-            run_definition = _definition_if_any(service, run_routine_id)
-            run_timeout = run_definition.timeout.timedelta if run_definition is not None else wait
-            wait = wait_within_run(
-                service.states.read(run_routine_id).current_run, run_id, run_timeout, wait, service.clock.now()
-            )
-        outcome = service.runner.wake(wanted_id, run_id, run_routine_id, defaults.title, skill, wait)
+        outcome = wake_routine_chat(_service(), skill, routine_id, title, timeout, os.environ)
     except RoutinesError as e:
         _fail(str(e))
-    run_dir = os.environ.get(RUN_DIR_ENV, "")
-    if run_dir:
-        result = wake_run_result(outcome, wanted_id, os.environ.get(ROUTINE_ID_ENV, ""))
-        (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
     click.echo(f"{outcome.outcome.lower()}: {outcome.summary}")
     sys.exit(0 if outcome.outcome is RunOutcome.SUCCEEDED else 1)
+
+
+def wake_routine_chat(
+    service: RoutinesService,
+    skill: str,
+    routine_id: str | None,
+    title: str | None,
+    timeout: str | None,
+    environ: Mapping[str, str],
+) -> WakeOutcome:
+    """Start a new recurrence of a routine's chat with /<skill> and wait for the agent's turn: what ``routines
+    wake`` does, for a command of a routine that decides for itself whether to wake one. The routine is the one
+    named, else the one the run in ``environ`` belongs to, else the one named like the skill. Inside a run the
+    wait stops short of the run's own deadline, and the run's result file is written from the outcome."""
+    raw_run_id = environ.get(RUN_ID_ENV, "")
+    wanted_id = RoutineId(routine_id or environ.get(ROUTINE_ID_ENV) or skill)
+    run_id = _run_id_of(raw_run_id) if raw_run_id else None
+    definition = _definition_if_any(service, wanted_id)
+    defaults = wake_defaults(definition, wanted_id, title, timeout)
+    wait = defaults.timeout.timedelta
+    run_routine_id = run_routine_of(run_id, environ, wanted_id)
+    if run_id is not None and run_routine_id is not None:
+        # Inside a run the wait never reaches past the run's own time, whatever the flag says.
+        run_definition = _definition_if_any(service, run_routine_id)
+        run_timeout = run_definition.timeout.timedelta if run_definition is not None else wait
+        wait = wait_within_run(
+            service.states.read(run_routine_id).current_run, run_id, run_timeout, wait, service.clock.now()
+        )
+    outcome = service.runner.wake(
+        wanted_id, wake_request_id(None), run_id, run_routine_id, defaults.title, skill, wait
+    )
+    run_dir = environ.get(RUN_DIR_ENV, "")
+    if run_dir:
+        result = wake_run_result(outcome, wanted_id, environ.get(ROUTINE_ID_ENV, ""))
+        (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
+    return outcome
 
 
 @routines.command("tick")

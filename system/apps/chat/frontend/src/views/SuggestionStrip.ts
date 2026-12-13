@@ -60,8 +60,8 @@ const PILLS_CLASS = "suggestion-strip-pills ml-auto flex w-fit max-w-full flex-c
 // One height whatever it holds, so a set that arrives moves nothing. What it holds sits at its right end.
 const LINE_CLASS = "suggestion-line flex h-5 w-full items-center justify-end";
 
-// The line's words, 12px apart, set in 16px from the column's end as a pill sets in its label and a bubble its text,
-// so the last of them lines up with theirs.
+// The line's words, 12px apart, set in 16px from the column's end as a bubble sets in its text, so the last of them
+// lines up with a bubble's.
 const WORDS_CLASS = "suggestion-line-words flex h-full items-center gap-3 pr-4";
 
 function lineWords(children: m.Children[]): m.Vnode {

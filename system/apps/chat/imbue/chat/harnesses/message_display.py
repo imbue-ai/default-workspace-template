@@ -31,11 +31,14 @@ Order of decision (:func:`classify_user_message`):
 import re
 from enum import auto
 from typing import Any
+from typing import Final
 from typing import assert_never
 
 from pydantic import Field
 
 from imbue.chat.authors import AUTHOR_NAME_FIELD
+from imbue.chat.authors import AUTHOR_PREFIX_PATTERN
+from imbue.chat.authors import is_unprefixable_input
 from imbue.chat.authors import split_author_prefix
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.imbue_common.enums import LowerCaseStrEnum
@@ -615,6 +618,27 @@ def classify_delivered_message(content: str, *, is_meta: bool = False) -> Messag
     if decision is None and author_name is not None:
         return MessageDisplay(display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=spoken)
     return decision
+
+
+_REQUEST_ANSWER_KINDS: Final[frozenset[DisplayKind]] = frozenset(
+    {DisplayKind.PERMISSION_RESOLUTION, DisplayKind.SECRET_RESOLUTION}
+)
+
+
+@pure
+def answered_request_id(text: str) -> str | None:
+    """The id of the permission or secret request a delivered message announces the answer to.
+
+    None for any other message and for a legacy prose notice that names no id. None too for a notice a participant
+    could have typed: one behind a ``[from: <name>] `` prefix, or one led by ``/`` or ``!``, which the send route
+    leaves unprefixed. The desktop app and the chat app send their notices as the owner, unprefixed and never led so.
+    """
+    if AUTHOR_PREFIX_PATTERN.match(text) is not None or is_unprefixable_input(text):
+        return None
+    decision = classify_delivered_message(text)
+    if decision is None or decision.display not in _REQUEST_ANSWER_KINDS:
+        return None
+    return decision.request_id
 
 
 @pure

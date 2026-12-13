@@ -145,7 +145,9 @@ class _FakeChatAppHandler(BaseHTTPRequestHandler):
         body_length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(body_length) or b"{}")
         server.posted.append((self.path, body))
-        if server.drop_connections:
+        is_dropped = server.drop_connections or server.requests_left_to_drop > 0
+        server.requests_left_to_drop = max(server.requests_left_to_drop - 1, 0)
+        if is_dropped:
             # The request was taken; the socket closes with no answer at all.
             self.close_connection = True
             self.connection.shutdown(socket.SHUT_RDWR)
@@ -167,6 +169,7 @@ class _FakeChatAppServer(ThreadingHTTPServer):
     get_answers: dict[str, tuple[int, Any]]
     posted: list[tuple[str, Any]]
     drop_connections: bool
+    requests_left_to_drop: int
 
 
 @pytest.fixture
@@ -176,13 +179,15 @@ def fake_chat_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     ``server.answers`` is the sequence of ``(status, body)`` the send route gives, the last one
     repeating; ``server.get_answers`` maps a GET path to its ``(status, body)``; ``server.posted``
     is every ``(path, body)`` it received; ``server.drop_connections``
-    makes it read each request and then close the connection without answering.
+    makes it read each request and then close the connection without answering, and
+    ``server.requests_left_to_drop`` does that to only the next that many.
     """
     server = _FakeChatAppServer(("127.0.0.1", 0), _FakeChatAppHandler)
     server.answers = [(200, {"status": "ok"})]
     server.get_answers = {}
     server.posted = []
     server.drop_connections = False
+    server.requests_left_to_drop = 0
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     registry = tmp_path / "apps.toml"
@@ -202,7 +207,9 @@ def fake_chat_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 def fake_mngr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A ``mngr`` on PATH that records its argv, the message file's contents and its cwd, prints
     ``$FAKE_MNGR_STDOUT`` (default nothing), then exits with the code in ``$FAKE_MNGR_EXIT``
-    (default 0). Returns the file the record is written to."""
+    (default 0). A ``mngr list`` prints ``$FAKE_MNGR_LIST_STDOUT`` and exits with
+    ``$FAKE_MNGR_LIST_EXIT`` instead, so a listing and the command after it answer apart.
+    Returns the file the record is written to."""
     bin_dir = tmp_path / "fake-bin"
     bin_dir.mkdir()
     record = tmp_path / "mngr-calls.json"
@@ -214,6 +221,9 @@ def fake_mngr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "text = open(argv[argv.index('--message-file') + 1]).read() if '--message-file' in argv else None\n"
         f"with open({str(record)!r}, 'a') as handle:\n"
         "    handle.write(json.dumps({'argv': argv, 'text': text, 'cwd': os.getcwd()}) + '\\n')\n"
+        "if argv[:1] == ['list']:\n"
+        "    sys.stdout.write(os.environ.get('FAKE_MNGR_LIST_STDOUT', ''))\n"
+        "    raise SystemExit(int(os.environ.get('FAKE_MNGR_LIST_EXIT', '0')))\n"
         "sys.stdout.write(os.environ.get('FAKE_MNGR_STDOUT', ''))\n"
         "raise SystemExit(int(os.environ.get('FAKE_MNGR_EXIT', '0')))\n"
     )

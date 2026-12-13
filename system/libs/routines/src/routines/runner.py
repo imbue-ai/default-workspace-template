@@ -13,6 +13,7 @@ from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 from typing import Final
+from uuid import uuid4
 
 from loguru import logger
 from pydantic import Field
@@ -52,6 +53,7 @@ from routines.paths import RUNS_DIRNAME
 from routines.paths import RoutinesPaths
 from routines.primitives import LEDGER_DIRNAME
 from routines.primitives import RUN_EVENTS_SOURCE
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunId
 from routines.primitives import RunKind
@@ -332,7 +334,13 @@ class Runner(MutableModel):
     def _execute_skill(self, routine_id: RoutineId, run_id: RunId, definition: RoutineDefinition) -> _Execution:
         assert definition.skill is not None
         wake = self.wake(
-            routine_id, run_id, routine_id, str(definition.title), str(definition.skill), definition.timeout.timedelta
+            routine_id,
+            wake_request_id(run_id),
+            run_id,
+            routine_id,
+            str(definition.title),
+            str(definition.skill),
+            definition.timeout.timedelta,
         )
         self._append_to_log(routine_id, run_id, f"{wake.outcome.lower()}: {wake.summary}\n")
         return _Execution(
@@ -346,13 +354,15 @@ class Runner(MutableModel):
     def wake(
         self,
         routine_id: RoutineId,
+        request_id: RecurrenceRequestId,
         run_id: RunId | None,
         run_routine_id: RoutineId | None,
         title: str,
         skill: str,
         timeout: timedelta,
     ) -> WakeOutcome:
-        """Wake the routine's chat with the skill and wait for the turn, keeping the chat on the routine's state.
+        """Start a new recurrence of the routine's chat with the skill, every attempt carrying the request id, and
+        wait for the turn, keeping the chat on the routine's state.
 
         Given the run this happens inside (``run_id`` of ``run_routine_id``: a skill run's own, or the run of a
         command that calls ``routines wake``, possibly for another routine's chat), an agent that stops to wait
@@ -386,6 +396,7 @@ class Runner(MutableModel):
             title=title,
             skill=skill,
             known_chat_id=self.states.read(routine_id).chat_id,
+            request_id=request_id,
             timeout=timeout,
             chat_app=self.chat_app,
             clock=self.clock,
@@ -614,6 +625,12 @@ def _read_housekeeping_date(stamp_path: Path) -> str | None:
         logger.warning("Keeping house again: the stamp {} names no date", stamp_path)
         return None
     return date
+
+
+def wake_request_id(skill_run_id: RunId | None) -> RecurrenceRequestId:
+    """The id every attempt of one wake's call carries: a skill run's own id, else one minted for the wake, so that
+    two ``routines wake`` inside one command run are two calls and not a repeat of one."""
+    return RecurrenceRequestId(str(skill_run_id) if skill_run_id is not None else f"wake-{uuid4().hex}")
 
 
 def _recording_command_group(run_id: RunId, pgid: int) -> Callable[[RoutineState], RoutineState]:

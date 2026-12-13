@@ -17,6 +17,7 @@ from imbue.imbue_common.model_update import to_update
 from routines.data_types import CurrentRun
 from routines.data_types import LastRun
 from routines.data_types import RUN_STARTED_EVENT
+from routines.data_types import RecurrenceRefused
 from routines.data_types import RoutineDefinition
 from routines.data_types import RoutineState
 from routines.data_types import RunFinishedEvent
@@ -39,6 +40,8 @@ from routines.paths import RoutinesPaths
 from routines.primitives import ChatStatusWord
 from routines.primitives import Duration
 from routines.primitives import RUN_EVENTS_SOURCE
+from routines.primitives import RecurrenceRefusalReason
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunId
 from routines.primitives import RunKind
@@ -51,10 +54,12 @@ from routines.runner import Runner
 from routines.runner import read_result
 from routines.runner import reap_in_background
 from routines.state import FileStateStore
+from routines.testing import started_answer
 from routines.testing import wait_for_last_run
 from routines.testing import write_app_definition
 
 SYNC = RoutineId("nightly-sync")
+REQUEST_ID = RecurrenceRequestId("wake-1")
 
 
 def _command_routine(definitions: FileDefinitionStore, *command: str, **fields: object) -> None:
@@ -290,6 +295,7 @@ def test_a_skill_run_wakes_the_chat_and_records_it(
     runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, chat_app: ScriptedChatApp
 ) -> None:
     _skill_routine(definitions)
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script(
         "agent-created", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done: 3 messages summarized.\nMore."
     )
@@ -299,7 +305,9 @@ def test_a_skill_run_wakes_the_chat_and_records_it(
     assert event.outcome is RunOutcome.SUCCEEDED
     assert event.summary == "Done: 3 messages summarized."
     assert event.chat_id == "agent-created"
-    assert chat_app.created == [("Morning digest", SYNC, "/digest")]
+    assert [(call.routine_id, call.title, call.opening_message) for call in chat_app.calls] == [
+        (SYNC, "Morning digest", "/digest")
+    ]
     assert states.read(SYNC).chat_id == "agent-created"
     assert states.read(SYNC).last_run is not None
 
@@ -312,6 +320,7 @@ def test_a_skill_run_whose_agent_waits_on_the_user_is_recorded_blocked_and_notif
     ledger: FileLedger,
 ) -> None:
     _skill_routine(definitions)
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script(
         "agent-created", (ChatStatusWord.WORKING, ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered."
     )
@@ -327,14 +336,28 @@ def test_a_skill_run_whose_agent_waits_on_the_user_is_recorded_blocked_and_notif
     ]
 
 
-def test_a_busy_chat_is_restarted_and_the_run_carries_the_warning(
+def test_a_skill_run_calls_with_its_own_run_id_on_every_attempt(
+    runner: Runner, definitions: FileDefinitionStore, chat_app: ScriptedChatApp
+) -> None:
+    _skill_routine(definitions)
+    chat_app.recurrence_answers = [
+        RecurrenceRefused(reason=RecurrenceRefusalReason.CONVERGING, detail="A handoff is in flight."),
+        started_answer("agent-1", is_chat_created=False),
+    ]
+    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+
+    assert event.outcome is RunOutcome.SUCCEEDED
+    assert [call.request_id for call in chat_app.calls] == [event.run_id, event.run_id]
+
+
+def test_a_run_that_replaced_a_busy_recurrence_carries_the_warning(
     runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, chat_app: ScriptedChatApp
 ) -> None:
     _skill_routine(definitions)
-    states.update(SYNC, lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "agent-old")))
-    chat_app.script(
-        "agent-old", (ChatStatusWord.WORKING, ChatStatusWord.WORKING, ChatStatusWord.IDLE, ChatStatusWord.IDLE), "ok"
-    )
+    chat_app.recurrence_answers = [started_answer("agent-old", is_chat_created=False, is_busy_replaced=True)]
+    chat_app.script("agent-old", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "ok")
 
     event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
 
@@ -342,8 +365,6 @@ def test_a_busy_chat_is_restarted_and_the_run_carries_the_warning(
     assert event.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
     last_run = states.read(SYNC).last_run
     assert last_run is not None and last_run.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
-    assert chat_app.verbs == [("agent-old", "stop"), ("agent-old", "start")]
-    assert chat_app.sent == [("agent-old", "/clear"), ("agent-old", "/digest")]
 
 
 def test_the_tick_closes_off_a_run_whose_process_is_gone(
@@ -483,6 +504,7 @@ def test_a_wake_inside_a_command_run_records_the_waiting_agent_on_that_run(
 ) -> None:
     """What ``routines wake`` does from inside a command routine's run: the same books as a skill run's."""
     _command_routine(definitions, "true")
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered.")
     run_id = RunId.generate()
     ledger.append(
@@ -500,7 +522,7 @@ def test_a_wake_inside_a_command_run_records_the_waiting_agent_on_that_run(
     )
     _record_current_run(states, run_id, os.getpid(), runner.clock.now(), trigger=RunTrigger.MANUAL)
 
-    outcome = runner.wake(SYNC, run_id, SYNC, "Weekly check-up", "caretaker", timedelta(hours=1))
+    outcome = runner.wake(SYNC, REQUEST_ID, run_id, SYNC, "Weekly check-up", "caretaker", timedelta(hours=1))
 
     assert outcome.outcome is RunOutcome.SUCCEEDED
     assert notifier.sent == [(SYNC, "Weekly check-up", "Weekly check-up needs you.")]
@@ -522,11 +544,12 @@ def test_a_wake_of_another_routines_chat_inside_a_run_records_the_block_on_the_r
     run's, the chat is weekly-check's."""
     _command_routine(definitions, "true")
     weekly_check = RoutineId("weekly-check")
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered.")
     run_id = RunId.generate()
     _record_current_run(states, run_id, os.getpid(), runner.clock.now(), trigger=RunTrigger.MANUAL)
 
-    outcome = runner.wake(weekly_check, run_id, SYNC, "Weekly check", "caretaker", timedelta(hours=1))
+    outcome = runner.wake(weekly_check, REQUEST_ID, run_id, SYNC, "Weekly check", "caretaker", timedelta(hours=1))
 
     assert outcome.outcome is RunOutcome.SUCCEEDED
     assert notifier.sent == [(SYNC, "Weekly check", "Weekly check needs you.")]
@@ -541,9 +564,10 @@ def test_a_wake_of_another_routines_chat_inside_a_run_records_the_block_on_the_r
 def test_a_wake_outside_any_run_only_keeps_the_chat(
     runner: Runner, chat_app: ScriptedChatApp, notifier: RecordingNotifier, ledger: FileLedger, states: FileStateStore
 ) -> None:
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered.")
 
-    outcome = runner.wake(SYNC, None, None, "Weekly check-up", "caretaker", timedelta(hours=1))
+    outcome = runner.wake(SYNC, REQUEST_ID, None, None, "Weekly check-up", "caretaker", timedelta(hours=1))
 
     assert outcome.outcome is RunOutcome.SUCCEEDED
     assert notifier.sent == []

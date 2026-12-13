@@ -6,7 +6,7 @@ suggestions and the onboarding checklist show things the owner has not tried
 yet, and what proves a thing was tried may not last (a second chat is deleted, a
 phone is put away), so each fact is recorded once and never taken back.
 
-The package also names the four onboarding items those two show, and what tells
+The package also names the five onboarding items those two show, and what tells
 that one is done (`onboarding_activity.items`), so they share one order, one set
 of words and one rule.
 
@@ -54,16 +54,20 @@ Both are `OnboardingActivityError`s.
 
 ## Onboarding items
 
-`onboarding_activity.items` holds the four things worth trying in Studio.
+`onboarding_activity.items` holds the five things worth trying in Studio.
 `OnboardingItem` is a closed enum whose order is the order they are shown in and
 whose values are their ids on the wire:
 
 | Item | Label (`item_label`) | Done when |
 |---|---|---|
-| `new_chat` | Work in parallel by starting a new chat | `second_chat_started` is set |
-| `phone_access` | Access Studio from your phone | `phone_layout_used` is set |
+| `tour` | Take a quick tour | `tour_finished` is set |
 | `build_app` | Build an app | the app registry holds an app the user built |
-| `connect_data` | Connect some data | `permission_request_filed` is set |
+| `connect_data` | Connect your data | `permission_request_filed` is set |
+| `phone_access` | Access Studio on mobile | `phone_layout_used` is set |
+| `new_chat` | Work in parallel | `second_chat_started` is set |
+
+The checklist lists all five; the chat's new-chat suggestions offer every one
+but `tour`.
 
 - `item_label(item)` is what the item says wherever it is shown.
 - `done_marker(item)` is the marker that is set once the item is done, or `None`

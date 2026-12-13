@@ -156,6 +156,8 @@ Only when the update touches any of these:
   `system/libs/workspace_themes/`: the shared library compiled into every
   frontend, and the layout wire contract and theme library the critical apps
   run;
+- `system/libs/ai_integration/`: the model-call runners the chat imports at
+  start;
 - `system/package.json` or `system/package-lock.json`, whose change rebuilds
   every frontend bundle.
 
@@ -165,7 +167,7 @@ them through the apply. `<name>` is the app's `app.toml` name, so
 `system/apps/terminal_pty/` is `terminal-pty`. The six frontends above,
 `workspace_ui` and the npm files count as both `system_interface` and `chat`.
 `workspace_layout` and `workspace_themes` each count as `system_interface`,
-`chat` and `terminal`.
+`chat` and `terminal`. `ai_integration` counts as `chat`.
 
 Take them all or none:
 
