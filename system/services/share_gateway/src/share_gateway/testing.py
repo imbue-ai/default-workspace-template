@@ -101,6 +101,16 @@ def serve_json(body: object) -> Generator[str, None, None]:
         yield f"{base_url}/share/jwks.json"
 
 
+# The connector's route that mints a relay (TURN) credential, and its answer to a share that asks too often.
+TURN_MINT_PATH = "/turn/ice-servers"
+TURN_RATE_LIMITED_ANSWER: tuple[int, object] = (429, {"detail": {"code": "turn_rate_limited", "message": "slow down"}})
+
+
+def turn_minted_answer(ice_servers: list[object], expires_at: str) -> tuple[int, object]:
+    """The connector's answer to a mint: these ICE servers, which stop working at ``expires_at``."""
+    return (200, {"ice_servers": ice_servers, "expires_at": expires_at})
+
+
 class FakeConnector:
     """A stand-in for the connector: answers each path from its script of (status, body) answers, the last of
     which repeats, and 404 for a path with none, recording every request's path and ``Authorization`` in order.

@@ -4,7 +4,10 @@ from datetime import timedelta
 from datetime import timezone
 
 from share_gateway.testing import FakeConnector
+from share_gateway.testing import TURN_MINT_PATH
+from share_gateway.testing import TURN_RATE_LIMITED_ANSWER
 from share_gateway.testing import serve_connector
+from share_gateway.testing import turn_minted_answer
 from share_gateway.turn import MINT_TIMEOUT_SECONDS
 from share_gateway.turn import REFUSAL_RETRY_INTERVAL
 from share_gateway.turn import TurnCredential
@@ -17,13 +20,7 @@ _SERVERS: list[object] = [
     {"urls": ["stun:stun.cloudflare.com:3478"]},
     {"urls": ["turn:turn.cloudflare.com:3478?transport=udp"], "username": "u", "credential": "c"},
 ]
-_MINT_PATH = "/turn/ice-servers"
-_RATE_LIMITED: tuple[int, object] = (429, {"detail": {"code": "turn_rate_limited", "message": "slow down"}})
 _UNAVAILABLE: tuple[int, object] = (503, {"detail": {"code": "turn_unavailable", "message": "no key"}})
-
-
-def _minted(servers: list[object], expires_at: str) -> tuple[int, object]:
-    return (200, {"ice_servers": servers, "expires_at": expires_at})
 
 
 class _Clock:
@@ -35,16 +32,16 @@ class _Clock:
 
 
 def test_fetch_carries_the_relay_token_and_reads_the_credential() -> None:
-    connector = FakeConnector({_MINT_PATH: [_minted(_SERVERS, "2026-10-17T13:00:00Z")]})
+    connector = FakeConnector({TURN_MINT_PATH: [turn_minted_answer(_SERVERS, "2026-10-17T13:00:00Z")]})
     with serve_connector(connector) as url:
         credential = fetch_turn_credential(url, "tok-relay", _T0)
     assert credential == TurnCredential(ice_servers=_SERVERS, fetched_at=_T0, expires_at=_T0 + timedelta(hours=1))
-    assert connector.requests == [(_MINT_PATH, "Bearer tok-relay")]
+    assert connector.requests == [(TURN_MINT_PATH, "Bearer tok-relay")]
 
 
 def test_a_structured_refusal_and_an_unreachable_connector_answer_no_credential() -> None:
     connector = FakeConnector(
-        {_MINT_PATH: [(403, {"detail": {"code": "turn_quota_exceeded", "message": "over quota"}})]}
+        {TURN_MINT_PATH: [(403, {"detail": {"code": "turn_quota_exceeded", "message": "over quota"}})]}
     )
     with serve_connector(connector) as url:
         assert fetch_turn_credential(url, "tok", _T0) is None
@@ -63,9 +60,9 @@ def test_parse_defaults_an_unreadable_expiry_to_the_one_hour_ttl() -> None:
 def test_the_connector_is_asked_only_by_a_relay_request_and_the_credential_is_reused_until_half_life() -> None:
     connector = FakeConnector(
         {
-            _MINT_PATH: [
-                _minted(_SERVERS, "2026-10-17T13:00:00Z"),
-                _minted(_SERVERS[:1], "2026-10-17T13:30:00Z"),
+            TURN_MINT_PATH: [
+                turn_minted_answer(_SERVERS, "2026-10-17T13:00:00Z"),
+                turn_minted_answer(_SERVERS[:1], "2026-10-17T13:30:00Z"),
             ]
         }
     )
@@ -87,7 +84,9 @@ def test_the_connector_is_asked_only_by_a_relay_request_and_the_credential_is_re
 
 
 def test_a_refusal_leaves_an_empty_list_and_is_not_asked_about_again_until_the_wait_is_over() -> None:
-    connector = FakeConnector({_MINT_PATH: [_RATE_LIMITED, _minted(_SERVERS, "2026-10-17T14:00:00Z")]})
+    connector = FakeConnector(
+        {TURN_MINT_PATH: [TURN_RATE_LIMITED_ANSWER, turn_minted_answer(_SERVERS, "2026-10-17T14:00:00Z")]}
+    )
     clock = _Clock(_T0)
     with serve_connector(connector) as url:
         cache = TurnCredentialCache(url, "tok", now=clock)
@@ -105,7 +104,7 @@ def test_a_refusal_leaves_an_empty_list_and_is_not_asked_about_again_until_the_w
 
 
 def test_a_refused_mint_keeps_the_held_credential_until_it_expires() -> None:
-    connector = FakeConnector({_MINT_PATH: [_minted(_SERVERS, "2026-10-17T13:00:00Z"), _UNAVAILABLE]})
+    connector = FakeConnector({TURN_MINT_PATH: [turn_minted_answer(_SERVERS, "2026-10-17T13:00:00Z"), _UNAVAILABLE]})
     clock = _Clock(_T0)
     with serve_connector(connector) as url:
         cache = TurnCredentialCache(url, "tok", now=clock)
@@ -125,7 +124,9 @@ def test_a_refused_mint_keeps_the_held_credential_until_it_expires() -> None:
 
 
 def test_relay_requests_that_arrive_during_a_mint_share_its_one_connector_call() -> None:
-    connector = FakeConnector({_MINT_PATH: [_minted(_SERVERS, "2026-10-17T13:00:00Z")]}, held_path=_MINT_PATH)
+    connector = FakeConnector(
+        {TURN_MINT_PATH: [turn_minted_answer(_SERVERS, "2026-10-17T13:00:00Z")]}, held_path=TURN_MINT_PATH
+    )
     request_count = 8
     all_asking = threading.Barrier(request_count)
     answers: list[list[object]] = []
@@ -146,7 +147,7 @@ def test_relay_requests_that_arrive_during_a_mint_share_its_one_connector_call()
             thread.join(timeout=MINT_TIMEOUT_SECONDS)
 
     assert answers == [_SERVERS] * request_count
-    assert connector.requests == [(_MINT_PATH, "Bearer tok")]
+    assert connector.requests == [(TURN_MINT_PATH, "Bearer tok")]
 
 
 def test_a_cache_is_for_one_connector_and_one_relay_token() -> None:

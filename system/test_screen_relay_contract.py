@@ -23,11 +23,16 @@ from share_gateway.handoff import JwksCache, SingleUseJtiRegistry
 from share_gateway.materials import ShareMaterials
 from share_gateway.runner import ShareStack
 from share_gateway.server import PendingLoginRegistry, build_gateway_app
-from share_gateway.testing import FakeConnector, serve_connector, serve_wsgi
+from share_gateway.testing import (
+    TURN_MINT_PATH,
+    FakeConnector,
+    serve_connector,
+    serve_wsgi,
+    turn_minted_answer,
+)
 from share_gateway.turn import MINT_TIMEOUT_SECONDS, TurnCredentialCache
 
 _WORKSPACE_DOMAIN = "abc.def.us1.example.com"
-_MINT_PATH = "/turn/ice-servers"
 _RELAY_CERT = "-----BEGIN CERTIFICATE-----\nrelay\n-----END CERTIFICATE-----\n"
 
 
@@ -51,17 +56,16 @@ def test_the_screen_broker_gets_candidates_without_a_mint_and_relay_servers_from
     tmp_path: Path,
 ) -> None:
     expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
-    minted = {
-        "ice_servers": [
-            {
-                "urls": ["turn:turn.cloudflare.com:3478?transport=udp"],
-                "username": "u",
-                "credential": "c",
-            }
-        ],
-        "expires_at": expires_at.isoformat(),
-    }
-    connector = FakeConnector({_MINT_PATH: [(200, minted)]})
+    ice_servers: list[object] = [
+        {
+            "urls": ["turn:turn.cloudflare.com:3478?transport=udp"],
+            "username": "u",
+            "credential": "c",
+        }
+    ]
+    connector = FakeConnector(
+        {TURN_MINT_PATH: [turn_minted_answer(ice_servers, expires_at.isoformat())]}
+    )
     assignment = RelayAssignment(
         endpoint_by_relay_id={"relay-1": ("203.0.113.7", 7000)},
         tls_cert_pem_by_relay_id={"relay-1": _RELAY_CERT},
@@ -114,4 +118,4 @@ def test_the_screen_broker_gets_candidates_without_a_mint_and_relay_servers_from
             )
             assert broker.fetch_ice_servers().ice_servers == relay_servers
             assert broker.fetch_ice_servers().ice_servers == relay_servers
-    assert connector.requests == [(_MINT_PATH, "Bearer tok")]
+    assert connector.requests == [(TURN_MINT_PATH, "Bearer tok")]

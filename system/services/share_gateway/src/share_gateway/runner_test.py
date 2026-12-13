@@ -45,11 +45,14 @@ from share_gateway.runner import _try_start_stack
 from share_gateway.runner import _verify_relays_if_due
 from share_gateway.runner import _wait_for_change_inotify
 from share_gateway.testing import FakeConnector
+from share_gateway.testing import TURN_MINT_PATH
+from share_gateway.testing import TURN_RATE_LIMITED_ANSWER
 from share_gateway.testing import self_signed_dns_certificate
 from share_gateway.testing import self_signed_ip_certificate
 from share_gateway.testing import serve_connector
 from share_gateway.testing import serve_json
 from share_gateway.testing import serve_tls
+from share_gateway.testing import turn_minted_answer
 from share_gateway.turn import TurnCredentialCache
 
 
@@ -230,11 +233,9 @@ def test_a_stack_does_not_start_from_a_cached_pin_the_connector_has_withdrawn(
 
 
 _ASSIGNMENT_PATH = "/shares/assignment"
-_MINT_PATH = "/turn/ice-servers"
 _ICE_SERVERS: list[object] = [
     {"urls": ["turn:turn.cloudflare.com:3478?transport=udp"], "username": "u", "credential": "c"}
 ]
-_RATE_LIMITED: tuple[int, object] = (429, {"detail": {"code": "turn_rate_limited", "message": "slow down"}})
 # Stand-ins for caddy: one that runs until it is stopped, and one that exits as soon as it is started.
 _CADDY_THAT_RUNS = "#!/bin/sh\nexec sleep 48217\n"
 _CADDY_THAT_EXITS = "#!/bin/sh\nexit 7\n"
@@ -276,12 +277,12 @@ def _connector_assigning_one_relay(
         "relay_endpoints": [{"relay_id": "relay-1", "endpoint": "127.0.0.1:9", "tls_cert_pem": relay_cert}],
         "poll_seconds": 60,
     }
-    return FakeConnector({_ASSIGNMENT_PATH: [(200, assignment_body)], _MINT_PATH: mint_answers}, held_path)
+    return FakeConnector({_ASSIGNMENT_PATH: [(200, assignment_body)], TURN_MINT_PATH: mint_answers}, held_path)
 
 
 def _minted() -> tuple[int, object]:
     expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
-    return (200, {"ice_servers": _ICE_SERVERS, "expires_at": expires_at.isoformat()})
+    return turn_minted_answer(_ICE_SERVERS, expires_at.isoformat())
 
 
 @contextmanager
@@ -353,14 +354,14 @@ def test_a_stack_is_brought_up_and_kept_up_without_a_relay_credential_which_a_re
 
         assert _get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS)["ice_servers"] == _ICE_SERVERS
         assert _get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS)["ice_servers"] == _ICE_SERVERS
-        assert connector.requested_paths().count(_MINT_PATH) == 1
+        assert connector.requested_paths().count(TURN_MINT_PATH) == 1
 
 
 def test_a_candidates_request_is_answered_at_once_while_a_relay_request_waits_on_its_mint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
-    connector = _connector_assigning_one_relay([_minted()], held_path=_MINT_PATH)
+    connector = _connector_assigning_one_relay([_minted()], held_path=TURN_MINT_PATH)
     relay_answers: list[dict[str, object]] = []
 
     with serve_connector(connector) as connector_url, _runner_state() as state:
@@ -378,14 +379,14 @@ def test_a_candidates_request_is_answered_at_once_while_a_relay_request_waits_on
 
     assert direct["ice_servers"] == []
     assert relay_answers[0]["ice_servers"] == _ICE_SERVERS
-    assert connector.requested_paths().count(_MINT_PATH) == 1
+    assert connector.requested_paths().count(TURN_MINT_PATH) == 1
 
 
 def test_a_refusal_is_waited_out_by_the_rebuilt_stack_and_forgotten_for_the_next_share(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _make_shareable_workspace(tmp_path, monkeypatch, _CADDY_THAT_RUNS)
-    connector = _connector_assigning_one_relay([_RATE_LIMITED])
+    connector = _connector_assigning_one_relay([TURN_RATE_LIMITED_ANSWER])
 
     with serve_connector(connector) as connector_url, _runner_state() as state:
         materials = _materials(connector_url)
@@ -403,12 +404,12 @@ def test_a_refusal_is_waited_out_by_the_rebuilt_stack_and_forgotten_for_the_next
         _run_one_pass(state, materials)
         assert _running_stack(state) is not first_stack
         assert _get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS)["ice_servers"] == []
-        assert connector.requested_paths().count(_MINT_PATH) == 1
+        assert connector.requested_paths().count(TURN_MINT_PATH) == 1
 
         # Another share (every share carries a new relay token) owes the refusal nothing.
         _run_one_pass(state, _materials(connector_url, relay_token="tok-of-the-next-share"))
         assert _get_connect_info(state, "?relay=1", _HTTP_TIMEOUT_SECONDS)["ice_servers"] == []
-        assert [authorization for path, authorization in connector.requests if path == _MINT_PATH] == [
+        assert [authorization for path, authorization in connector.requests if path == TURN_MINT_PATH] == [
             "Bearer tok",
             "Bearer tok-of-the-next-share",
         ]
