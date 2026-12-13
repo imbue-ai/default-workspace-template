@@ -826,7 +826,8 @@ def _remove_retired_agent_key_lines_at_start() -> None:
 
 def _resume_recorded_attempts(materials: ShareMaterials, retry_state: ProvisioningRetryState) -> None:
     """Take up the retry schedule an earlier runner left for this share: it ended (it was killed, it crashed)
-    after attempts that never led to a stack that stayed up, so the next attempt waits as it would have."""
+    after attempts that never led to a stack that stayed up, so the next attempt waits out the schedule's delay
+    for them. A connector ``Retry-After`` or a halt of that runner is not carried over."""
     recorded = read_start_attempts(materials_module.START_ATTEMPTS_FILE)
     if recorded is None or recorded.materials_digest != share_materials_digest(materials):
         return

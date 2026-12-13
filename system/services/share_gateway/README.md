@@ -194,9 +194,11 @@ requests:
 - **A runner that dies.** Before an attempt asks the connector for anything,
   the runner records it in `data/.state/share_gateway/start_attempts.json`
   (which share, which attempt, when). A runner that supervisord restarts
-  finds the record and waits out what is left of that attempt's delay, so a
-  runner that keeps dying asks the connector on the schedule and not once per
-  restart. An attempt the record cannot be written for is not made at all:
+  finds the record and waits out what is left of the schedule's delay for
+  that attempt, so a runner that keeps dying asks the connector on the
+  schedule and not once per restart. Only the schedule is taken up: a longer
+  `Retry-After` the earlier runner was given, or its halt, is not carried
+  over. An attempt the record cannot be written for is not made at all:
   with the state directory unwritable the connector is asked for nothing. The
   record is removed once a stack has stayed up and at unshare, and another
   share's record is ignored; while it stands, restarting the service does not
