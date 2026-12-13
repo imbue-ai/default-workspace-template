@@ -10,7 +10,12 @@ import { addActiveAgentChangedListener, addMentionsUpdatedListener, getChatById,
 import { forgetPendingChoice } from "./models/ModelSettings";
 import { trackPendingLaneSettlement } from "./models/PendingLane";
 import { ensureParticipants } from "./models/Participants";
-import { closeProviderChooser, isProviderChooserOpen, loadAccountsWithRetry } from "./models/Providers";
+import {
+  closeProviderChooser,
+  followFirstRunProviderStepElsewhere,
+  isProviderChooserOpen,
+  loadAccountsWithRetry,
+} from "./models/Providers";
 import { ProviderChooserModal } from "./views/ProviderChooserModal";
 import { llmApi } from "./llm-api";
 import type { LlmApi } from "./llm-api";
@@ -18,6 +23,7 @@ import { runHook } from "./hooks";
 import { trackBackendArrivals } from "./models/OutgoingMessages";
 import { countSentTurnsSince, isMessageCarriedBySwitch } from "./models/Response";
 import { ChatPanel } from "./views/ChatPanel";
+import { watchMotionPreference } from "./views/first-run-welcome";
 import { SubagentView } from "./views/SubagentView";
 import { initShellPermissionResolutions } from "./views/permission-card";
 import { showLoungeComposerHintOnce } from "./views/LoungeHint";
@@ -93,12 +99,16 @@ async function bootstrap(): Promise<void> {
   // The pointer hides while text is typed into the composer.
   installCursorHidingWhileTyping(document);
   void loadAccountsWithRetry();
+  // The first-run welcome waits on the provider page, which comes down on the word of the frame it was left in.
+  followFirstRunProviderStepElsewhere();
   // Who this page is and who everyone else is, so a turn is drawn as the viewer's own or as another person's;
   // read again when someone's mentions change, which is the one push that follows a sender joining.
   void ensureParticipants();
   addMentionsUpdatedListener(() => void ensureParticipants());
   // A page visited directly follows its own width into and out of the phone layout; a framed one is told.
   window.matchMedia(COMPACT_MEDIA_QUERY).addEventListener("change", () => m.redraw());
+  // The first-run chat's welcome ends when reduced motion is turned on while it plays.
+  watchMotionPreference();
   const rootElement = document.getElementById("app");
   if (rootElement) {
     m.mount(rootElement, ChatDocument(chatId, agentId, sessionId));

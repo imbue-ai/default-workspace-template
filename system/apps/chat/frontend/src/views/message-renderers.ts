@@ -271,16 +271,22 @@ export function StableAssistantMessage(): m.Component<{
   };
 }
 
-/** One message of a stretch of the agent's output, as a part of the stretch. */
+/** One message of a stretch of the agent's output, as a part of the stretch; ``stagedClass`` is what a staging of the
+ *  stretch adds to it (``StretchStaging``). */
 export function renderAssistantMessage(
   event: AssistantMessageEvent,
   toolResults: Map<string, ToolResultEvent>,
   chatId: string,
   isStretchHead = false,
+  stagedClass = "",
 ): m.Vnode {
   return m(
     "div",
-    { id: event.event_id, class: "message message-assistant", key: event.event_id },
+    {
+      id: event.event_id,
+      class: `message message-assistant${stagedClass === "" ? "" : ` ${stagedClass}`}`,
+      key: event.event_id,
+    },
     m(StableAssistantMessage, { event, toolResults, chatId, isStretchHead }),
   );
 }
