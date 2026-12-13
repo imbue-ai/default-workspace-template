@@ -1,0 +1,1 @@
+The Screen service's gateway broker asks the share gateway for relay servers with `relay=1`, which is the request the gateway now mints its relay credential for. This entry belongs to the combined test branch of the scaling fixes, which is not meant to merge; the change ships from its own PR with its own entry.

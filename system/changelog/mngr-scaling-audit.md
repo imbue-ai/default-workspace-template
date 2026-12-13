@@ -1,0 +1,1 @@
+The Screen spec and a contract test describe the share gateway minting its relay credential on demand. This entry belongs to the combined test branch of the scaling fixes, which is not meant to merge; the change ships from its own PR with its own entry.
