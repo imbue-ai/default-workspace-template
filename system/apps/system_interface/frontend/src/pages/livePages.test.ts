@@ -197,6 +197,14 @@ function grantsSeen(spy: ReturnType<typeof vi.fn>): number {
   return spy.mock.calls.filter(([message]) => (message as { type?: string }).type === "ttyd-focus").length;
 }
 
+/** Let the watcher tick until ``spy`` (from ``spyOnFrame``) has seen its page's second ``ttyd-focus``, a later one
+ *  of the schedule the shell posts a raised window's page. */
+function tickUntilTheSecondGrant(spy: ReturnType<typeof vi.fn>): void {
+  const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
+  for (let count = 0; grantsSeen(spy) < 2 && count < scheduleTicks; count += 1) tick();
+  expect(grantsSeen(spy)).toBe(2);
+}
+
 /** What the layers last said of whether any page has an agent working in it. */
 function lastToldOfPages(): boolean | undefined {
   return pagesAgentWorking[pagesAgentWorking.length - 1];
@@ -2266,9 +2274,7 @@ describe("raising the window the document's focus lands in", () => {
   it("takes a landing that answers the latest ttyd-focus posted to the page for no press, however late the post", () => {
     const grants = spyOnFrame("win-2");
     // A later grant to win-2 goes out just before the user chooses win-1.
-    const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
-    for (let count = 0; grantsSeen(grants) < 2 && count < scheduleTicks; count += 1) tick();
-    expect(grantsSeen(grants)).toBe(2);
+    tickUntilTheSecondGrant(grants);
     store.raiseWindow("win-1");
     layer.reconcile();
     const raise = vi.spyOn(store, "raiseWindow");
@@ -2282,9 +2288,7 @@ describe("raising the window the document's focus lands in", () => {
   it("raises nothing for a page's report of the focus it took in answer to a ttyd-focus posted before the user chose another window", () => {
     const grants = spyOnFrame("win-2");
     // A later grant to win-2 goes out just before the user chooses win-1, and win-2's page answers it after.
-    const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
-    for (let count = 0; grantsSeen(grants) < 2 && count < scheduleTicks; count += 1) tick();
-    expect(grantsSeen(grants)).toBe(2);
+    tickUntilTheSecondGrant(grants);
     store.raiseWindow("win-1");
     layer.reconcile();
     frameOf("win-2").focus();
@@ -2305,9 +2309,7 @@ describe("raising the window the document's focus lands in", () => {
     vi.advanceTimersByTime(0);
     expect(grantsSeen(grants)).toBe(1);
     frameOf("win-2").focus();
-    const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
-    for (let count = 0; grantsSeen(grants) < 2 && count < scheduleTicks; count += 1) tick();
-    expect(grantsSeen(grants)).toBe(2);
+    tickUntilTheSecondGrant(grants);
     store.raiseWindow("win-1");
     layer.reconcile();
     expect(document.activeElement).toBe(host);
