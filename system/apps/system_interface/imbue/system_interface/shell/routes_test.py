@@ -255,11 +255,12 @@ def _events_of(app: Flask, *event_types: str) -> list[dict[str, Any]]:
 
 
 def test_every_window_close_is_recorded_with_the_client_that_asked_when_one_did(
-    client: FlaskClient, app: Flask
+    client: FlaskClient, app: Flask, fake_supervisor: FakeSupervisorServer
 ) -> None:
     """Section 6: a ``window_closed`` per close, naming the app and the window but never the path: a client's own
-    close names it, an op's the client it targets and its requester, and a body-less close, one naming a client the shell has never
-    seen, an app quit and a deleted desktop none."""
+    close names it, an op's the client it targets and its requester, and a body-less close, one naming a client the
+    shell has never seen, an app quit and a deleted desktop none."""
+    fake_supervisor.statename_by_program["terminal"] = "RUNNING"
     _register_client(app, "c1", "home")
     by_page = _open_window(client, "files", "/private/folder/").get_json()["window"]["id"]
     by_op = _open_window(client, "files", "/other/").get_json()["window"]["id"]
@@ -279,6 +280,7 @@ def test_every_window_close_is_recorded_with_the_client_that_asked_when_one_did(
     stranger = {"client_id": "a-client-nobody-arrived-as"}
     assert client.post(f"/api/desktops/home/windows/{by_stranger}/close", json=stranger).status_code == 204
     _shell(app).quit_app("terminal")
+    assert fake_supervisor.statename_by_program["terminal"] == "STOPPED"
     assert client.post(f"/api/desktops/{work}/delete").status_code == 200
 
     assert [
