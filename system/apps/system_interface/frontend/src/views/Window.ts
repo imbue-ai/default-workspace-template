@@ -148,8 +148,8 @@ function fullscreenStrip(attrs: WindowAttrs): m.Vnode {
     "div",
     {
       "data-fullscreen-strip": "",
-      // The hot zone: as thin as a resize edge, and the one part of the chrome over the page that takes the
-      // pointer at rest. The controls below it belong to the same group, so they stay while hovered.
+      // The hot zone: as thin as a resize edge, and the one part of the strip that takes the pointer at rest.
+      // The controls below it belong to the same group, so they stay while hovered.
       class: "fullscreen-strip group pointer-events-auto absolute inset-x-0 top-0 h-(--desk-resize-edge)",
     },
     m(
