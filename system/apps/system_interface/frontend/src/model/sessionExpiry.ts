@@ -80,7 +80,10 @@ export async function probeGatewaySession(): Promise<GatewaySessionState> {
   }
   if (response.status === HTTP_NO_CONTENT) return "signed-out";
   if (response.status !== HTTP_OK) return "unknown";
-  const body = (await response.json().catch(() => null)) as { gateway?: unknown } | null;
+  const body = (await response.json().catch((e: unknown) => {
+    console.warn("[si-session] the gateway's answer was not JSON", e);
+    return null;
+  })) as { gateway?: unknown } | null;
   return body !== null && typeof body === "object" && body.gateway === "ok" ? "signed-in" : "unknown";
 }
 

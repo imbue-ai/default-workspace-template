@@ -89,14 +89,16 @@ describe("probeGatewaySession", () => {
     ["a tunnel with no workspace behind it", async (): Promise<Response> => new Response("", { status: 502 })],
     ["a workspace that is starting", async (): Promise<Response> => new Response("", { status: 503 })],
     ["a refusal", async (): Promise<Response> => new Response("authentication required", { status: 401 })],
-    [
-      "the shell's own page, which the local forward answers this path with",
-      async (): Promise<Response> => new Response("<!doctype html>", { status: 200 }),
-    ],
     ["some other JSON", async (): Promise<Response> => Response.json({ status: "ok" })],
   ])("says nothing of the session for %s", async (_name, answer) => {
     stubHealth(answer);
     expect(await probeGatewaySession()).toBe("unknown");
+  });
+
+  it("says nothing of the session for the shell's own page, which the local forward answers this path with, and logs why", async () => {
+    stubHealth(async () => new Response("<!doctype html>", { status: 200 }));
+    expect(await probeGatewaySession()).toBe("unknown");
+    expect(console.warn).toHaveBeenCalledWith("[si-session] the gateway's answer was not JSON", expect.any(Error));
   });
 });
 
