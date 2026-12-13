@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   PROBE_BASE_GAP_MS,
+  PROBE_DEADLINE_MS,
   PROBE_MAX_GAP_MS,
   SOCKET_FAILURES_BEFORE_PROBE,
   isGatewayVisitPage,
@@ -56,7 +57,7 @@ describe("isGatewayVisitPage", () => {
 });
 
 describe("probeGatewaySession", () => {
-  function stubHealth(answer: () => Promise<Response>): ReturnType<typeof vi.fn> {
+  function stubHealth(answer: (path: string, init: RequestInit) => Promise<Response>): ReturnType<typeof vi.fn> {
     const fetchStub = vi.fn(answer);
     vi.stubGlobal("fetch", fetchStub);
     return fetchStub;
@@ -65,7 +66,26 @@ describe("probeGatewaySession", () => {
   it("asks the gateway's health route at the page's own origin, never from the cache", async () => {
     const fetchStub = stubHealth(async () => new Response(null, { status: 204 }));
     await probeGatewaySession();
-    expect(fetchStub).toHaveBeenCalledWith("/_health", { cache: "no-store", credentials: "same-origin" });
+    expect(fetchStub).toHaveBeenCalledWith("/_health", {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it("gives up on a request the gateway has not answered by the deadline", async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    stubHealth(
+      (_path, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error));
+        }),
+    );
+    const answered = probeGatewaySession();
+    expect(timeout).toHaveBeenCalledWith(PROBE_DEADLINE_MS);
+    deadline.abort();
+    expect(await answered).toBe("unknown");
   });
 
   it("reads the gateway's bare 204 as no session", async () => {

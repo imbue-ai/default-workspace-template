@@ -1144,10 +1144,11 @@ and back to the same address. Nothing reloads by itself.
   is what finds an expiry on a page left open).
 - **What settles it.** `GET /_health` at the page's own origin, which the
   gateway answers with 204 for a browser with no session and with 200 and its
-  detail for one with a session. Only the 204 raises the line. No answer, a
-  502 or 503, or anything that is not the gateway's (the local forward answers
-  the path with the shell's own page) is a network that is down, a workspace
-  that is stopped or a gateway that is restarting, and raises nothing.
+  detail for one with a session. Only the 204 raises the line. No answer
+  within ten seconds, a 502 or 503, or anything that is not the gateway's (the
+  local forward answers the path with the shell's own page) is a network that
+  is down, a workspace that is stopped or a gateway that is restarting, and
+  raises nothing.
 - **How often.** One check at a time, and no sooner after the last one than a
   gap that starts at 5 seconds and doubles to a minute while the trouble goes
   on. Once the line is up nothing more is asked.

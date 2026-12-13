@@ -10,10 +10,10 @@
  *
  * It hears of trouble from the shell's socket (attempts that fail in a row) and from the presence heartbeat (a 401),
  * and settles what the trouble is by asking the gateway's `/_health` at the page's own origin, which answers 204 to
- * a browser with no session and 200 to one with a session. Any other answer, or none, is a network that is down, a
- * workspace that is stopped or a gateway that is restarting, and says nothing about the session. Each trouble report
- * asks at most once, and no sooner after the last ask than a gap that doubles up to a minute. A socket that opens
- * or a heartbeat that is answered means the session works, which takes the notice down again.
+ * a browser with no session and 200 to one with a session. Any other answer, or none in time, is a network that is
+ * down, a workspace that is stopped or a gateway that is restarting, and says nothing about the session. Each trouble
+ * report asks at most once, and no sooner after the last ask than a gap that doubles up to a minute. A socket that
+ * opens or a heartbeat that is answered means the session works, which takes the notice down again.
  *
  * Only a page that is the browser's own, reached through the gateway, is watched (`isGatewayVisitPage`): under the
  * Imbue Studio chrome the chrome signs the frame in again itself, and a reload inside its frame would land on a
@@ -27,6 +27,8 @@ export type GatewaySessionState = "signed-in" | "signed-out" | "unknown";
 export const SOCKET_FAILURES_BEFORE_PROBE = 2;
 export const PROBE_BASE_GAP_MS = 5_000;
 export const PROBE_MAX_GAP_MS = 60_000;
+/** How long the gateway has to answer: an ask that never ended would hold back every later one. */
+export const PROBE_DEADLINE_MS = 10_000;
 
 const GATEWAY_HEALTH_PATH = "/_health";
 const HTTP_OK = 200;
@@ -73,7 +75,11 @@ export function isGatewayVisitPage(
 export async function probeGatewaySession(): Promise<GatewaySessionState> {
   let response: Response;
   try {
-    response = await fetch(GATEWAY_HEALTH_PATH, { cache: "no-store", credentials: "same-origin" });
+    response = await fetch(GATEWAY_HEALTH_PATH, {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(PROBE_DEADLINE_MS),
+    });
   } catch (e) {
     console.warn("[si-session] could not ask the gateway", e);
     return "unknown";
