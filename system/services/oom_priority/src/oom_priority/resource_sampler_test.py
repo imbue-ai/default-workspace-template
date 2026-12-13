@@ -40,7 +40,7 @@ def test_the_stat_parser_counts_from_the_last_parenthesis_so_a_command_with_spac
 ):
     assert rs.parse_stat(
         _stat_line(4121, 7, own=117, children=187, comm="claude (code) x")
-    ) == rs.ProcessTicks(304, 7)
+    ) == rs.ProcessTicks(304, 7, "claude (code) x")
     assert rs.parse_stat("garbage") is None
     assert rs.parse_stat("1 (x) S 0 1") is None
 
@@ -53,8 +53,8 @@ def test_the_walk_reads_every_numeric_entry_and_skips_what_it_cannot(
     (tmp_path / "43").mkdir()
 
     assert rs.read_process_ticks(tmp_path) == {
-        1: rs.ProcessTicks(5, 0),
-        42: rs.ProcessTicks(13, 1),
+        1: rs.ProcessTicks(5, 0, "python3"),
+        42: rs.ProcessTicks(13, 1, "python3"),
     }
 
 
@@ -340,6 +340,33 @@ def test_the_sampler_writes_the_recent_file_from_its_second_sample_and_continues
         cpu_count=2,
     )
     assert list(restarted.samples) == [rs.Sample(1_005_000, 0.2, 0.625)]
+
+
+def test_every_round_hands_the_browser_bands_every_process_by_its_command_name(
+    tmp_path: Path,
+) -> None:
+    # A browser a worker's test launches is no child of the Screen, so the Screen's sweep never sees it;
+    # the sampler's walk sees every process, each round.
+    proc = tmp_path / "proc"
+    _write_proc(proc, {1: (0, 100, 0)})
+    (proc / "77").mkdir()
+    (proc / "77" / "stat").write_text(_stat_line(77, 1, 40, 0, comm="tilion"))
+    seen: list[dict[int, str]] = []
+    sampler = rs.Sampler(
+        state_dir=tmp_path / "state",
+        proc=proc,
+        cgroup_dir=tmp_path / "no-cgroup",
+        host_meminfo=tmp_path / "no-host-meminfo",
+        roots_reader=lambda: {},
+        clock=lambda: 1000.0,
+        clk_tck=_CLK_TCK,
+        cpu_count=2,
+        raise_browsers=lambda names: seen.append(dict(names)),
+    )
+
+    sampler.sample_once()
+
+    assert seen == [{1: "python3", 77: "tilion"}]
 
 
 def test_memory_rolls_up_to_the_chat_or_program_a_process_runs_under_largest_first() -> (
