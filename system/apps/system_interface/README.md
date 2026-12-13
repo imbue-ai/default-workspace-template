@@ -1158,7 +1158,7 @@ and back to the same address. Nothing reloads by itself.
   again itself and a reload inside the frame would land on a sign-in page that
   refuses to be framed), a pulled-out window's page, and any page on plain
   http or a loopback host, which is the Imbue Studio app's local forward and
-  has no gateway session. Those pages keep retrying quietly, as before.
+  has no gateway session. Those pages keep retrying and say nothing.
 
 ## The update notice
 
