@@ -20,6 +20,10 @@ A tap on the terminal (a touch that ends where it started, quickly) focuses xter
 iOS raises the soft keyboard only for a focus made inside a user gesture in the focused element's own frame, so
 the wrapper's posted ``ttyd-focus`` (which the patched client already handles) cannot raise it; this can.
 
+The textarea xterm types into gets ``autocomplete="off"`` as soon as xterm makes it, on every device and whoever
+frames the page (the wrapper, or the chat's terminal back face), so a phone's keyboard sends each key as it is
+pressed rather than holding a word back for its suggestions.
+
 Typing happens here, on the pty's origin, and never reaches the wrapper's window, so the app contract the wrapper
 binds cannot see it. This script reports it instead, as the contract does for a page's own input: a pointer press
 or a key posts ``{type: "shell:input"}`` to the wrapper at most once per 20 seconds, and the wrapper hands it up to
@@ -134,6 +138,24 @@ PTY_PAGE_SCRIPT: Final[str] = r"""
     if (ownTheme === null) ownTheme = { ...(term.options.theme ?? {}) };
     term.options.theme = pendingTheme === null ? ownTheme : { ...ownTheme, ...pendingTheme };
   }
+
+  // A phone's keyboard holds each word back to offer suggestions unless told not to, and a terminal needs every
+  // key at once. Of the attributes that could say so, Chromium on Android reads only autocomplete="off" as the
+  // keyboard's no-suggestions flag (TYPE_TEXT_FLAG_NO_SUGGESTIONS); the autocorrect, autocapitalize and spellcheck
+  // xterm already sets on its textarea do not reach it. xterm has no event for its textarea appearing, so the page
+  // is watched for added nodes: that covers a terminal that opens after this script runs and one opened again later.
+  let quietTextarea = null;
+  function turnOffKeyboardSuggestions() {
+    const textarea = window.term?.textarea;
+    if (textarea === undefined || textarea === quietTextarea) return;
+    textarea.setAttribute("autocomplete", "off");
+    quietTextarea = textarea;
+  }
+  new MutationObserver(turnOffKeyboardSuggestions).observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
+  turnOffKeyboardSuggestions();
 
   window.addEventListener("message", (event) => {
     if (!isFramed || event.source !== window.parent) return;

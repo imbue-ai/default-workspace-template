@@ -68,6 +68,17 @@ describe("the character's attributes", () => {
     expect(attrs.class).toEqual("size-7");
   });
 
+  it("carry the landings the floating entry counts, and none for a caller that counts none", () => {
+    const entry = avatarEntry();
+    const avatar = avatarStateRecord({ design: "imbue-character" });
+    const landed = entryStyleParts(entry, avatar, 32, "size-full", 2).image as m.Vnode<AvatarImageAttrs>;
+    const character = AvatarImage(landed).view(landed) as m.Vnode<ImbueCharacterAttrs>;
+    expect(character.attrs.landingCount).toBe(2);
+
+    const uncounted = entryStyleParts(entry, avatar, 32, "size-full").image as m.Vnode<AvatarImageAttrs>;
+    expect((AvatarImage(uncounted).view(uncounted) as m.Vnode<ImbueCharacterAttrs>).attrs.landingCount).toBe(0);
+  });
+
   it("read a caller that leaves the attending state out as the user being elsewhere", () => {
     // A caller drawing the avatar as an identifying icon has no window to answer for, so it omits
     // the attribute -- and the character has to land somewhere, which is slouched.

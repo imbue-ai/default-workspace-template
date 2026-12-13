@@ -2,20 +2,20 @@
  * The imbue character: one filled SVG path, no outline, no face -- the way the
  * imbue mark is drawn. The character is the motion.
  *
- * Unlike every other avatar design, this one is not a drawing the shell serves
- * as an image; it is a rig running in this page. That is the whole reason it
- * can be poked. The passive designs stay passive -- see `AvatarImage`, which
- * picks between the two.
+ * Every other avatar design is a picture the shell serves
+ * (`docs/system/avatar-designs.md`); this one is a rig running in the page that
+ * shows it, which is the whole reason it can be poked.
  *
  * Mithril renders this once. After that the rig's own loop owns the path and
  * the transforms, and a redraw only happens when something changes at human
- * speed: the mood, the size, whether the user is here.
+ * speed: the mood, the size, whether the user is here, a jump or a landing
+ * asked for.
  */
 
 import m from "mithril";
 import { CHARACTER_COLOR } from "./appearance";
 import { type CharacterElements, driveCharacter, paintAtRest } from "./characterView";
-import { applyMood, type CharacterMood, hover, jump, posture, press, releasePress, unhover } from "./poses";
+import { applyMood, type CharacterMood, hover, jump, land, posture, press, releasePress, unhover } from "./poses";
 import { type BlobRig, createBlobRig } from "./rig";
 import { partAttrs } from "../themes/parts";
 
@@ -68,6 +68,11 @@ export interface ImbueCharacterAttrs {
   readonly interactive?: boolean;
   /** Whether it has just been chosen as the avatar, so it jumps as it appears. Read once, when it mounts. */
   readonly isArriving?: boolean;
+  /** Raise to make it jump again; the count it mounts with is not a jump. */
+  readonly jumpCount?: number;
+  /** Raise to set it down where it now is, with a small squash and no hop (`land`); the count it mounts with is not
+   *  a landing. */
+  readonly landingCount?: number;
   readonly class?: string;
 }
 
@@ -80,6 +85,8 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
   let shownMood: CharacterMood | null = null;
   let wasAttending = false;
   let pressedPointer: number | null = null;
+  let answeredJumpCount = 0;
+  let answeredLandingCount = 0;
 
   function elementsOf(root: SVGSVGElement): CharacterElements {
     const group = root.querySelector<SVGGElement>("[data-character-body]");
@@ -146,6 +153,8 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
       wasAttending = vnode.attrs.isAttending === true;
       shownMood = vnode.attrs.mood;
       applyMood(rig, shownMood, wasAttending);
+      answeredJumpCount = vnode.attrs.jumpCount ?? 0;
+      answeredLandingCount = vnode.attrs.landingCount ?? 0;
       if (vnode.attrs.isArriving === true && !reducedMotion.matches) jump(rig);
       draw(root);
       onMotionPreferenceChange = () => draw(root);
@@ -161,6 +170,16 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
       if (isAttending !== wasAttending) {
         posture(rig, isAttending);
         wasAttending = isAttending;
+      }
+      const jumpCount = vnode.attrs.jumpCount ?? 0;
+      if (jumpCount !== answeredJumpCount) {
+        answeredJumpCount = jumpCount;
+        if (!reducedMotion.matches) jump(rig);
+      }
+      const landingCount = vnode.attrs.landingCount ?? 0;
+      if (landingCount !== answeredLandingCount) {
+        answeredLandingCount = landingCount;
+        if (!reducedMotion.matches) land(rig);
       }
     },
 

@@ -259,6 +259,35 @@ def test_caddyfile_serves_the_loading_page_for_a_backend_it_cannot_reach() -> No
     assert rendered.count("rewrite * /_auth/loading") == 2
 
 
+def test_caddyfile_keeps_trying_a_services_backend_for_a_few_seconds_before_it_answers_the_loading_page() -> None:
+    rendered = _render()
+
+    # One for each service: an app that is still binding its port is waited for, where the loading page it would
+    # otherwise be answered reloads itself only after three seconds.
+    assert rendered.count("lb_try_duration 3s") == len(parse_registered_apps(_APPS_TOML))
+    assert rendered.count("lb_try_interval 250ms") == len(parse_registered_apps(_APPS_TOML))
+
+
+def test_caddy_reads_the_time_a_services_backend_is_tried_for(tmp_path: Path) -> None:
+    """The retry's syntax is caddy's to judge. Skipped where no caddy is installed, as the adapt test is."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("caddy is not installed")
+    adapted = _adapted_by_caddy(caddy, _render(), tmp_path)
+
+    (server,) = adapted["apps"]["http"]["servers"].values()
+    service_proxies = [
+        handler
+        for route in server["routes"]
+        for handler in _handlers_of(route)
+        if handler.get("handler") == "reverse_proxy" and "load_balancing" in handler
+    ]
+    assert len(service_proxies) == len(parse_registered_apps(_APPS_TOML))
+    for proxy in service_proxies:
+        assert proxy["load_balancing"]["try_duration"] == 3_000_000_000
+        assert proxy["load_balancing"]["try_interval"] == 250_000_000
+
+
 def test_render_caddyfile_routes_the_agent_surface_and_strips_the_admission_token() -> None:
     rendered = render_caddyfile(
         workspace_domain="alpha.example.com",
@@ -892,13 +921,16 @@ def test_caddyfile_proxies_the_machine_origin_to_the_signed_listener_under_the_p
     route = render_service_route(machine, _DOMAIN)
 
     assert route in _render(apps_toml=_APPS_TOML_WITH_A_MACHINE_ORIGIN)
-    # Nothing rewrites the path or sets a header: the one header taken off is the auth step's own.
+    # Nothing rewrites the path or sets a header: the one header taken off is the auth step's own, and a listener
+    # that refuses the connection is tried again before any of the request is sent.
     directives = [line.strip() for line in route.splitlines() if line.strip() and not line.strip().startswith("#")]
     assert directives == [
         f"@service_machine host {_MACHINE_HOST}",
         "handle @service_machine {",
         "reverse_proxy host.docker.internal:1990 {",
         "header_up -Authorization",
+        "lb_try_duration 3s",
+        "lb_try_interval 250ms",
         "}",
         "}",
     ]
