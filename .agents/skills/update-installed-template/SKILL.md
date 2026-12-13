@@ -127,16 +127,14 @@ git worktree add -q "$WT" HEAD
 
 **Check the merge went well, in the worktree:**
 
-- **CRITICAL -- preserve this agent's own adaptations.** Merge conflicts mark
-  exactly where the newer version and this agent's OWN customizations (the requirements it
-  filled, the connectors it wired, the local edits it made after adopting)
-  disagree. They are HOLES, not a hard failure, and they must NEVER be resolved
-  mechanically or with a blanket "take theirs" -- doing so would silently throw
-  away the adaptations that make this the user's agent. Do NOT land a half-merged
-  tree: remove the worktree (`git worktree remove --force "$WT"`), tell the user
-  what conflicts in plain language (§3), and only then redo the merge in `/home/user/workspace`
-  and resolve it interactively WITH the user, keeping their adaptations wherever
-  they and the update collide.
+- If the template adds its empty starter and `docs/VERSION_HISTORY.md` has an
+  add/add conflict, keep this workspace's ledger in full. In `$WT`, run
+  `git checkout --ours -- docs/VERSION_HISTORY.md` and `git add -- docs/VERSION_HISTORY.md`.
+  If all conflicts are resolved, finish the merge there with `git commit --no-edit`.
+- **Preserve the user's adaptations.** For other conflicts, never take a side
+  mechanically. Remove the unfinished worktree (`git worktree remove --force "$WT"`),
+  explain the conflicting changes (§3), then redo the merge in `/home/user/workspace`
+  and resolve them with the user. Keep the workspace ledger there too.
 - **Apps the merge brought.** Run the checks in
   `references/apps-in-the-merge.md`: an older template's app (see
   `.agents/shared/references/python-packaging-migration.md`), an app with a

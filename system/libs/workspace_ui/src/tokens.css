@@ -128,7 +128,7 @@
   /* surfaces */
   --color-surface: var(--color-neutral-1); /* the base: the page */
   --color-surface-raised: #ffffff; /* fields, cards */
-  --color-surface-sunken: var(--color-neutral-2); /* code, an unfocused title bar, the other speaker's bubble */
+  --color-surface-sunken: var(--color-neutral-3); /* code, an unfocused title bar, the other speaker's bubble */
   --color-surface-overlay: #ffffff; /* menus, dialogs, popovers */
   --color-surface-inverse: var(--color-neutral-12); /* toasts, tooltips */
   --color-surface-selected: var(--color-primary-3); /* a toggled-on button */
@@ -239,14 +239,14 @@
   --text-heading: 20px;
   --text-heading--line-height: 24px;
   --text-heading--font-weight: var(--font-weight-bold);
-  --text-title: 15px;
-  --text-title--line-height: 18px;
+  --text-title: 14.5px;
+  --text-title--line-height: 17px;
   --text-title--font-weight: var(--font-weight-bold);
-  --text-label: 15px;
-  --text-label--line-height: 18px;
+  --text-label: 14.5px;
+  --text-label--line-height: 17px;
   --text-label--font-weight: var(--font-weight-medium);
-  --text-body: 15px;
-  --text-body--line-height: 21px;
+  --text-body: 14.5px;
+  --text-body--line-height: 20px;
   --text-body--font-weight: var(--font-weight-regular);
   --text-control: 14px;
   --text-control--line-height: 17px;

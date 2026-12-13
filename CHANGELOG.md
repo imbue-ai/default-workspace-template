@@ -6,6 +6,23 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Added
+
+- Added: Codex, Pi, OpenCode, Antigravity and Grok chats read the workspace's shared memory (`data/memories/`, which Claude writes) before their first reply and before saying they don't know something about the user.
+
+### Changed
+
+- Changed: The title, label and body type roles are 14.5px (title and label 14.5/17, body 14.5/20), down from 15px, in every app through the shared `workspace_ui` tokens.
+- Changed: `AGENTS.md` and `running-python.md` tell agents that code needing other workspace code imports it instead of starting it as a process, and that `uv run --no-sync` is only for commands an agent runs.
+- Changed: Spend wording follows `use-ai-integration`'s "Cost and usage limits" everywhere (build worker estimates, `fetch-process-show`'s cost gate, `stopping-for-the-user.md`): dollars on an API key, and on a plan, calls and tokens that use the same limits as the user's own chats.
+- Changed: Latchkey moves to 3.33.1 (was 3.32.0) and the Antigravity CLI (`agy`) to 1.5.29 (was 1.5.8), adding Gemini 4 Neon (Medium).
+
+### Fixed
+
+- Fixed: Published templates include an empty version history, so their built-in skills pass validation; updating from an older template keeps the adopting workspace's own history.
+- Fixed: Claude's `autoMemoryDirectory` is the absolute `/home/user/workspace/data/memories`, so its notes land in the shared folder on Lima and Modal workspaces whose chats run with `HOME=/root`.
+- Fixed: The Files list view's Size column no longer spaces out sizes such as "2.7 KB" or shows a folder's dash as "- -".
+
 ## [minds-v0.11.5] - 2026-12-11
 
 The workspace side of Imbue Studio 0.11.5. A new app is built for real by a background worker while you look at its sketch, and takes the sketch's place when it is ready. Chats can recur: every update runs in one Updates chat and each routine run is a new recurrence of its chat. A nightly Caretaker looks after routines, services and updates in the workspace's quiet hours, with your consent. A new workspace offers an onboarding checklist that starts with a redesigned tour, code in the workspace can call a model on any signed-in account through one library, and the workspace's machine moves to doorway 0.1.2, which signing in to GitHub through the Imbue Studio GitHub app needs.

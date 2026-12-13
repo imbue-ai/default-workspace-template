@@ -1,0 +1,1 @@
+- The end-to-end test of the tour's last card opening the onboarding checklist is marked flaky: in CI the tour's ring around the model picker once did not appear within ten seconds, on a branch that touches nothing of the chat app.

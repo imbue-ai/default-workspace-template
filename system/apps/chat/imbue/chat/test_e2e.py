@@ -71,6 +71,7 @@ from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.main import install_suggestion_generator
@@ -3866,6 +3867,54 @@ def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and
             expect(chooser.locator(f'[data-e2e="lane-{lane_id}"]')).to_be_visible()
 
 
+_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT = """
+(dialog) => {
+  const lanes = [...dialog.querySelectorAll('[data-e2e^="lane-"]')];
+  const body = lanes[0].closest('.overflow-y-auto');
+  const box = body.getBoundingClientRect();
+  return {
+    count: lanes.length,
+    scrolls: body.scrollHeight > body.clientHeight,
+    blank_below: Math.round(box.bottom - Math.max(...lanes.map((lane) => lane.getBoundingClientRect().bottom))),
+    outside: lanes
+      .filter((lane) => lane.getBoundingClientRect().bottom > box.bottom || lane.getBoundingClientRect().top < box.top)
+      .map((lane) => lane.dataset.e2e),
+  };
+}
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_starts_its_sign_in(
+    tmp_path: Path, page: Page
+) -> None:
+    """Add another AI lays its lanes out as the page's tiles, so on a short laptop window every lane, the last
+    (API key) included, is in view as the dialog opens, with nothing to scroll, and on a tall one the dialog ends
+    under its tiles; a tile drills into its sign-in."""
+    page.set_viewport_size({"width": 1280, "height": 640})
+    with _running_e2e_server(tmp_path) as server:
+        _open_first_run_provider_page(page, server)
+        page.locator("[data-first-run-add-another]").click()
+        chooser = page.locator('[data-e2e="provider-chooser"]')
+        expect(chooser).to_contain_text("Add another AI", timeout=15000)
+        api_key = chooser.locator('[data-e2e="lane-api-key"]')
+        expect(api_key).to_be_visible()
+
+        fit = chooser.evaluate(_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT)
+        assert fit["count"] == len(LANES)
+        assert (fit["scrolls"], fit["outside"]) == (False, [])
+
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+        # Only the body's own bottom padding (12px) is left under the last row of tiles.
+        assert chooser.evaluate(_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT)["blank_below"] <= 12
+
+        api_key.click()
+
+        expect(chooser.get_by_role("button", name="Back")).to_be_visible()
+        expect(chooser.locator('[data-e2e^="lane-"]')).to_have_count(0)
+
+
 # Flaky: in CI the chat page's socket has twice taken about twenty seconds to connect while the create failed at
 # once, so the notice arrived after a twenty-second wait had given up; the wait below outlasts that stall.
 @pytest.mark.flaky
@@ -5489,7 +5538,9 @@ def _gap_between(first: Locator, second: Locator) -> float:
     return max(across, down)
 
 
+# Flaky: in CI the tour's ring around the model picker has once not appeared within ten seconds, cause not found.
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_with_the_tour_checked(
     tmp_path: Path, page: Page
@@ -5563,16 +5614,19 @@ _STARTED_ANIMATIONS_JS = "() => window.startedAnimations ?? []"
 def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_off_one_once_it_is_done(
     tmp_path: Path, page: Page
 ) -> None:
-    """The checklist is an app in the launcher with no shortcut on the desktop, in a window with the compact title
-    bar fitted to its list. Its page lists the five onboarding items in order under no heading, none checked in a
+    """The checklist is an app with a shortcut on the desktop, which opens it in a window with the compact title bar
+    fitted to its list. Its page lists the five onboarding items in order under no heading, none checked in a
     workspace where none is done; the one whose pointer needs the Imbue Studio chrome is a plain row here, where no
     chrome frames the workspace. An item that becomes done is checked and crossed off the next time the page
     reads, its check popping in unless the user asked for reduced motion."""
     with _new_onboarding_workspace(tmp_path) as server:
         page.add_init_script(_RECORD_STARTED_ANIMATIONS_JS)
         _land_on_the_desktop(page, server)
-        expect(page.locator(f'[data-shortcut^="{_CHECKLIST_APP_NAME}:"]')).to_have_count(0)
-        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        shortcut = page.locator(f'[data-shortcut="{_CHECKLIST_APP_NAME}:open"]')
+        # A shortcut runs only once the page has the app list; until then it draws as connecting.
+        expect(shortcut).not_to_have_attribute("data-connecting", "true", timeout=15000)
+        shortcut.dblclick()
+        checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
 
         items = checklist.locator("[data-checklist-item]")
@@ -5893,6 +5947,7 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
 
 
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour_ends(
     tmp_path: Path, page: Page

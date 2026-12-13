@@ -1,0 +1,1 @@
+Changed: The boot runs `caretaker reset-old-switch` after `routines migrate-cron` and before the routines tick is laid down, so a "Nightly check-up" turned off back when it was the old weekly check-up is on again before the routine can next run. Both one-time migrations share one best-effort runner, which logs a failure as a warning and boots on.

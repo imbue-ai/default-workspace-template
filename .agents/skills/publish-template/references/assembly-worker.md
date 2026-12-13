@@ -55,9 +55,10 @@ bash .agents/skills/publish-template/scripts/build_template.sh \
 
 It resets to the clean base, overlays the selected paths, runs the secret scan,
 generates `template.md`, `template.toml`, a placeholder `template.svg` and a
-`README.md`, checks the base boots, and commits. On ANY non-zero exit nothing
-was committed: report `stuck` quoting its stderr verbatim. Never retry with
-different arguments and never assemble anything by hand.
+`README.md`, writes an empty version history, checks the base boots, and commits.
+On any non-zero exit, report `stuck` with the exit code and quote stderr verbatim.
+See [assembly failures](failures.md) for the exit codes. Never retry with different arguments and never assemble
+anything by hand.
 
 ## 2. Apply the published-version modifications
 
@@ -189,4 +190,4 @@ cp data/.tasks/launch-task/<slug>/reports/report.md "$LEAD_WORKTREE/$FINISH_REPO
 Valid `name:` values: `question` (a gate, at any point), `done`, `stuck`. A
 `done` body names your worktree's absolute path (`git rev-parse
 --show-toplevel`) and the branch `mngr/<slug>`; the lead publishes from there. A
-`stuck` body quotes the failing script's stderr verbatim.
+`stuck` body includes the failing script's exit code and quotes its stderr verbatim.
