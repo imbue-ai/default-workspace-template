@@ -1382,12 +1382,13 @@ def test_main_announces_each_boot_step_to_the_agent_events_in_order(
     ]
 
 
-def test_main_converts_old_cron_entries_after_the_recovery_guard_and_before_the_tick_entry(
+def test_main_runs_the_migrations_after_the_recovery_guard_and_before_the_tick_entry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # The migration rewrites what data/.state/cron.d holds, so it runs before the tick entry and
-    # the runtime install lay down what is left, and after the guard, which a same-named runtime
-    # entry may still override.
+    # The cron migration rewrites what data/.state/cron.d holds, so it runs before the tick entry
+    # and the runtime install lay down what is left, and after the guard, which a same-named
+    # runtime entry may still override. The Caretaker's switch is settled before the tick can run
+    # the routine.
     order: list[str] = []
     stub = _prepare_boot(monkeypatch, tmp_path)
     monkeypatch.setattr(
@@ -1409,6 +1410,8 @@ def test_main_converts_old_cron_entries_after_the_recovery_guard_and_before_the_
             clear_marker(cmd)
         if cmd[-1] == "migrate-cron":
             order.append("migrate")
+        if cmd[-1] == "reset-old-switch":
+            order.append("switch")
 
     stub.on_command = record_migration
     monkeypatch.setattr("bootstrap.manager._exec_supervisord", lambda: None)
@@ -1416,12 +1419,16 @@ def test_main_converts_old_cron_entries_after_the_recovery_guard_and_before_the_
     main()
 
     migration = ["uv", "run", "--no-sync", "routines", "migrate-cron"]
-    assert migration in stub.calls
-    assert order == ["guard", "migrate", "tick", "runtime"]
-    # The CLI's own INFO lines go to stderr; only its warnings belong in the boot log.
-    environment = stub.kwargs[stub.calls.index(migration)]["env"]
-    assert isinstance(environment, dict)
-    assert environment["ROUTINES_LOG_LEVEL"] == "WARNING"
+    switch_reset = ["uv", "run", "--no-sync", "caretaker", "reset-old-switch"]
+    assert order == ["guard", "migrate", "switch", "tick", "runtime"]
+    # Each CLI's own INFO lines go to stderr; only its warnings belong in the boot log.
+    for command, variable in (
+        (migration, "ROUTINES_LOG_LEVEL"),
+        (switch_reset, "CARETAKER_LOG_LEVEL"),
+    ):
+        environment = stub.kwargs[stub.calls.index(command)]["env"]
+        assert isinstance(environment, dict)
+        assert environment[variable] == "WARNING"
 
 
 def test_main_boots_when_the_cron_migration_cannot_run(
