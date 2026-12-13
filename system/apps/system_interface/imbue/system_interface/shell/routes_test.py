@@ -460,6 +460,24 @@ def test_a_provider_report_with_anything_outside_its_fixed_sets_is_refused_and_w
     assert _shell(app).activity.read_events() == []
 
 
+def test_a_log_that_cannot_be_written_fails_no_close_and_no_report(client: FlaskClient, app: Flask) -> None:
+    """The log is a record beside what happened: with a directory where its file goes, a window still closes and
+    the onboarding and provider reports are still answered."""
+    _register_client(app, "c1", "home")
+    activity = _shell(app).activity
+    activity.events_path.mkdir(parents=True)
+    window = _open_window(client, "files", "/").get_json()["window"]["id"]
+
+    assert client.post(f"/api/desktops/home/windows/{window}/close", json={"client_id": "c1"}).status_code == 204
+    assert _desktop_windows(client) == []
+    assert client.post("/api/onboarding-activity", json=_TOUR_REPORTS[0]).status_code == 204
+    connected = {"kind": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1}
+    assert client.post("/api/provider-activity", json=connected).status_code == 204
+
+    activity.events_path.rmdir()
+    assert activity.read_events() == []
+
+
 def test_client_activity_is_appended_with_its_desktop(client: FlaskClient, app: Flask) -> None:
     message = {
         "client_id": "c1",
