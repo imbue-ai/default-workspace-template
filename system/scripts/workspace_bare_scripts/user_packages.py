@@ -245,40 +245,48 @@ def standalone_problems(repo_root: Path, relative: str) -> list[str]:
     return problems
 
 
-def path_source_problems(repo_root: Path, relative: str) -> list[str]:
-    """Each ``[tool.uv.sources]`` path of the user package at ``relative`` that another
-    checkout would not resolve: an absolute one, or one that leaves ``repo_root``.
+def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> list[str]:
+    """Each ``[tool.uv.sources]`` path of the user package at ``relative`` that will stop
+    resolving. ``live_root`` is the workspace's live checkout: ``repo_root`` itself, unless
+    ``repo_root`` is a worker's worktree.
 
-    uv records a path as it was given, so ``uv add --editable <absolute path>`` commits the
-    checkout's own location. That locks and syncs where it was written and nowhere else: a
-    path into a worker's worktree stops resolving when the worktree is removed, and the
-    package's program, which syncs ``--locked``, then fails to start."""
-    package_dir = repo_root / relative
-    uv_table = _read_toml(package_dir / "pyproject.toml").get("tool", {}).get("uv", {})
+    uv records a path as it was given, so ``uv add --editable <absolute path>`` run in a
+    worktree commits the worktree's own location. That locks and syncs until the worktree is
+    removed, and then the package's program, which syncs ``--locked``, fails to start.
+
+    A relative path that stays in ``repo_root`` follows the code into every checkout, and an
+    absolute one into ``live_root`` names a checkout that is never removed, so neither is a
+    problem."""
+    package_dir = os.path.realpath(repo_root / relative)
+    uv_table = (
+        _read_toml(Path(package_dir) / "pyproject.toml").get("tool", {}).get("uv", {})
+    )
     problems: list[str] = []
     for name, source in (uv_table.get("sources") or {}).items():
         for entry in source if isinstance(source, list) else [source]:
             path = entry.get("path") if isinstance(entry, dict) else None
             if not isinstance(path, str):
                 continue
-            target = Path(os.path.normpath(package_dir / path))
-            is_inside = target.is_relative_to(os.path.normpath(repo_root))
+            target = Path(os.path.realpath(os.path.join(package_dir, path)))
+            is_in_checkout = target.is_relative_to(os.path.realpath(repo_root))
             if os.path.isabs(path):
-                portable = (
-                    f"`{os.path.relpath(target, package_dir)}`"
-                    if is_inside
-                    else "a path relative to the package's directory"
-                )
-                problems.append(
-                    f"its source for `{name}` is the absolute path `{path}`, which only "
-                    f"one checkout holds; write {portable} in its place and run `uv lock` "
-                    f"in {relative}"
-                )
-            elif not is_inside:
-                problems.append(
-                    f"its source for `{name}` is `{path}`, which leaves the checkout, so "
-                    "no other checkout holds it"
-                )
+                if target.is_relative_to(os.path.realpath(live_root)):
+                    continue
+                if is_in_checkout:
+                    problems.append(
+                        f"its source for `{name}` is the absolute path `{path}`, into this "
+                        "worktree, which stops resolving when the worktree is removed; write "
+                        f"`{os.path.relpath(target, package_dir)}` in its place and run "
+                        f"`uv lock` in {relative}"
+                    )
+                    continue
+            elif is_in_checkout:
+                continue
+            problems.append(
+                f"its source for `{name}` is `{path}`, which is in neither this checkout nor "
+                "the workspace's live one; write a path relative to the package's directory "
+                f"in its place and run `uv lock` in {relative}"
+            )
     return problems
 
 

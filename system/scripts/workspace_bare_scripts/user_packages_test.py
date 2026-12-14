@@ -106,67 +106,88 @@ def test_a_standalone_package_has_no_problems(tmp_path: Path) -> None:
     assert user_packages.standalone_problems(repo_root, "system/apps/widget") == []
 
 
-def test_a_path_source_inside_the_checkout_and_relative_is_no_problem(
+def _checkouts(tmp_path: Path) -> tuple[Path, Path]:
+    """A live checkout and a worker's worktree beside it, each with a root ``pyproject.toml``."""
+    live, worktree = tmp_path / "workspace", tmp_path / "worktrees" / "build-widget"
+    for root in (live, worktree):
+        root.mkdir(parents=True)
+        _root(root, [])
+    return live, worktree
+
+
+def _widget_with_sources(repo_root: Path, sources: str) -> None:
+    _package(repo_root, "system/apps/widget", extra=f"\n[tool.uv.sources]\n{sources}")
+
+
+def test_a_relative_path_source_that_stays_in_the_checkout_is_no_problem(
     tmp_path: Path,
 ) -> None:
-    repo_root = _root(tmp_path, [])
-    _package(
-        repo_root,
-        "system/apps/widget",
-        extra=(
-            "\n[tool.uv.sources]\n"
-            'app-schema = { path = "../../libs/app_schema", editable = true }\n'
-            'requests = { git = "https://example.com/requests.git" }\n'
-        ),
+    live, worktree = _checkouts(tmp_path)
+    _widget_with_sources(
+        worktree,
+        'app-schema = { path = "../../libs/app_schema", editable = true }\n'
+        'requests = { git = "https://example.com/requests.git" }\n',
     )
 
-    assert user_packages.path_source_problems(repo_root, "system/apps/widget") == []
+    assert (
+        user_packages.path_source_problems(worktree, "system/apps/widget", live) == []
+    )
 
 
-def test_an_absolute_path_source_is_named_with_the_relative_path_to_write(
+def test_an_absolute_path_into_the_live_checkout_is_no_problem_from_either_checkout(
     tmp_path: Path,
 ) -> None:
-    # What `uv add --editable <absolute path>` leaves behind when run in a worker's worktree.
-    repo_root = _root(tmp_path, [])
-    library = repo_root / "system" / "libs" / "ai_integration"
-    _package(
-        repo_root,
-        "system/apps/widget",
-        extra=f'\n[tool.uv.sources]\nai-integration = {{ path = "{library}", editable = true }}\n',
+    live, worktree = _checkouts(tmp_path)
+    source = (
+        f'app-schema = {{ path = "{live}/system/libs/app_schema", editable = true }}\n'
+    )
+    for repo_root in (live, worktree):
+        _widget_with_sources(repo_root, source)
+
+        assert (
+            user_packages.path_source_problems(repo_root, "system/apps/widget", live)
+            == []
+        )
+
+
+def test_an_absolute_path_into_the_worktree_it_was_written_in_names_the_relative_one(
+    tmp_path: Path,
+) -> None:
+    # What `uv add --editable <absolute path>` leaves behind when a worker runs it.
+    live, worktree = _checkouts(tmp_path)
+    library = worktree / "system" / "libs" / "ai_integration"
+    _widget_with_sources(
+        worktree, f'ai-integration = {{ path = "{library}", editable = true }}\n'
     )
 
-    assert user_packages.path_source_problems(repo_root, "system/apps/widget") == [
-        f"its source for `ai-integration` is the absolute path `{library}`, which only one "
-        "checkout holds; write `../../libs/ai_integration` in its place and run `uv lock` "
-        "in system/apps/widget"
+    assert user_packages.path_source_problems(worktree, "system/apps/widget", live) == [
+        f"its source for `ai-integration` is the absolute path `{library}`, into this "
+        "worktree, which stops resolving when the worktree is removed; write "
+        "`../../libs/ai_integration` in its place and run `uv lock` in system/apps/widget"
     ]
 
 
-def test_a_path_source_outside_the_checkout_is_a_problem_absolute_or_relative(
+def test_a_path_into_neither_checkout_is_a_problem_absolute_or_relative(
     tmp_path: Path,
 ) -> None:
-    # The same committed path, seen from the live checkout once the worktree it names is gone.
-    (tmp_path / "workspace").mkdir()
-    repo_root = _root(tmp_path / "workspace", [])
-    gone = (
-        tmp_path / "worktrees" / "build-widget" / "system" / "libs" / "ai_integration"
-    )
-    _package(
-        repo_root,
-        "system/apps/widget",
-        extra=(
-            "\n[tool.uv.sources]\n"
-            f'ai-integration = {{ path = "{gone}", editable = true }}\n'
-            'helpers = [{ path = "../../../../elsewhere/helpers", marker = "sys_platform == \'linux\'" }]\n'
-        ),
+    # The live checkout after it merged a worker's absolute path, and a relative path that
+    # climbs out of the checkout.
+    live, worktree = _checkouts(tmp_path)
+    library = worktree / "system" / "libs" / "ai_integration"
+    _widget_with_sources(
+        live,
+        f'ai-integration = {{ path = "{library}", editable = true }}\n'
+        'helpers = [{ path = "../../../../elsewhere/helpers", marker = "sys_platform == \'linux\'" }]\n',
     )
 
-    assert user_packages.path_source_problems(repo_root, "system/apps/widget") == [
-        f"its source for `ai-integration` is the absolute path `{gone}`, which only one "
-        "checkout holds; write a path relative to the package's directory in its place and "
-        "run `uv lock` in system/apps/widget",
-        "its source for `helpers` is `../../../../elsewhere/helpers`, which leaves the "
-        "checkout, so no other checkout holds it",
+    fix = (
+        "which is in neither this checkout nor the workspace's live one; write a path "
+        "relative to the package's directory in its place and run `uv lock` in "
+        "system/apps/widget"
+    )
+    assert user_packages.path_source_problems(live, "system/apps/widget", live) == [
+        f"its source for `ai-integration` is `{library}`, {fix}",
+        f"its source for `helpers` is `../../../../elsewhere/helpers`, {fix}",
     ]
 
 

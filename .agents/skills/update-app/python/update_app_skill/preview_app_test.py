@@ -1037,29 +1037,39 @@ def test_a_user_built_app_previews_from_its_own_projects_venv(tmp_path: Path) ->
     assert spec.project == "system/apps/notes"
 
 
-def test_a_user_built_app_with_a_dependency_at_this_checkouts_own_path_is_not_booted(
-    tmp_path: Path,
-) -> None:
-    worktree = _write_worktree(tmp_path)
+def _notes_depending_on(worktree: Path, library: Path) -> None:
+    """Make the fixture's notes app a user-built one that depends on ``library`` by absolute path."""
     (worktree / "pyproject.toml").write_text(
         '[tool.uv.workspace]\nmembers = ["system/apps/chat"]\n'
     )
-    library = worktree / "system" / "libs" / "ai_integration"
     (worktree / "system" / "apps" / "notes" / "pyproject.toml").write_text(
         '[project]\nname = "notes"\n\n[tool.uv.sources]\n'
         f'ai-integration = {{ path = "{library}", editable = true }}\n'
     )
-    instances = _RecordingInstances(tmp_path)
+
+
+def test_a_user_built_app_that_depends_on_a_path_into_its_own_worktree_is_not_booted(
+    tmp_path: Path,
+) -> None:
+    worktree = _worktree_of_a_live_checkout(tmp_path)
+    _notes_depending_on(worktree, worktree / "system" / "libs" / "ai_integration")
+    instances = _RecordingInstances(worktree)
 
     with pytest.raises(
         mod.PreviewError, match=r"write `\.\./\.\./libs/ai_integration`"
     ):
-        boot.up(
-            "notes",
-            worktree,
-            tmp_path,
-            instances=instances,
-            dump_registry=_dump_registry,
-        )
+        _up_from_worktree("notes", worktree, instances)
 
     assert instances.specs == []
+
+
+def test_a_user_built_app_that_depends_on_a_path_into_the_live_checkout_is_booted(
+    tmp_path: Path,
+) -> None:
+    worktree = _worktree_of_a_live_checkout(tmp_path)
+    _notes_depending_on(
+        worktree, tmp_path / "live" / "system" / "libs" / "ai_integration"
+    )
+    instances = _RecordingInstances(worktree)
+
+    assert _up_from_worktree("notes", worktree, instances) == 0
