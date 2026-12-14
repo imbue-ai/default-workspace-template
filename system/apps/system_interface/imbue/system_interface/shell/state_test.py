@@ -302,10 +302,10 @@ def test_bringing_up_a_stopped_app_that_never_answers_gives_up_without_failing_w
 
 @pytest.mark.parametrize("app", ["running", "unsupervised", "critical", "unregistered"])
 def test_bringing_up_an_app_starts_nothing_for_one_that_is_running_or_that_the_workspace_cannot_start(
-    tmp_path: Path, broadcaster: WebSocketBroadcaster, app: str
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, loguru_records: list[str], app: str
 ) -> None:
     """A wake of an app with no stoppable program is refused with an error, which a page shown by itself must not
-    turn into a failed show: the chat, critical, shows pages too."""
+    turn into a failed show: the chat, critical, shows pages too. Nothing was waited for, so nothing is logged."""
     registry_path = write_registry(
         tmp_path / "apps.toml",
         registry_row_toml("running", "http://127.0.0.1:1", program="running"),
@@ -328,6 +328,7 @@ def test_bringing_up_an_app_starts_nothing_for_one_that_is_running_or_that_the_w
     shell.bring_up_stopped_app(AppName(app))
 
     assert started == []
+    assert [record for record in loguru_records if "before a window of it was shown" in record] == []
 
 
 def _refusing_launch_poster(post: LaunchPost) -> LaunchPostOutcome:

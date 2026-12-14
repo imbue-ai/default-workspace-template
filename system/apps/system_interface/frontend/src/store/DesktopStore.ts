@@ -2193,8 +2193,7 @@ export class DesktopStore {
    *  the message may have the shell raise a window, which the shell does over the stored layout: a gesture still
    *  waiting in the debounce (the raise of the window whose page was clicked) goes into the file first, or the
    *  shell raises over a stack that already has that window on top, changes nothing, and the gesture then puts
-   *  the clicked window back in front of the one the message was for. With ``isAppStartedFirst`` the shell starts
-   *  a stopped app, and waits for it to answer, before it shows a page of it. */
+   *  the clicked window back in front of the one the message was for. */
   private async relayMessage(
     message: EmbedderMessage,
     sender: string,
