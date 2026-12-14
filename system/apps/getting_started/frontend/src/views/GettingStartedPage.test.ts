@@ -162,9 +162,7 @@ describe("the Getting Started page", () => {
     const failed = render({ kind: "failed", details: "HTTP 502" });
     // The shared in-page failure state, inline in the section.
     const state = failed.root.querySelector<HTMLElement>(".getting-started-templates-failed.failure-state")!;
-    expect(state.querySelector(".failure-state-message")!.textContent).toBe(
-      "Templates couldn't be loaded. Try again.",
-    );
+    expect(state.querySelector(".failure-state-message")!.textContent).toBe("Templates couldn't be loaded.");
     // The reason waits behind a collapsed "See details".
     const seeDetails = state.querySelector<HTMLDetailsElement>("details")!;
     expect(seeDetails.open).toBe(false);
@@ -177,9 +175,7 @@ describe("the Getting Started page", () => {
     expect(failed.retries).toEqual([1]);
     buttons[1].click();
     expect(failed.asks).toHaveLength(1);
-    expect(failed.asks[0]).toContain(
-      "Imbue Studio showed the user this failure: Templates couldn't be loaded. Try again.",
-    );
+    expect(failed.asks[0]).toContain("Imbue Studio showed the user this failure: Templates couldn't be loaded.");
     expect(failed.asks[0]).toContain("HTTP 502");
     unmountViews();
     const disabled = render({ kind: "disabled" });

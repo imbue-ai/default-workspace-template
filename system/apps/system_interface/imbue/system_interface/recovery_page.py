@@ -404,7 +404,8 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
   }
 
   // Run one of the page's launches: the app's origin label, the page's path and its name, or a failure whose
-  // ``sentence`` follows workspace_ui's failureSentence, which this page cannot import (the frontend may not be built).
+  // ``sentence`` follows workspace_ui's failureSentence, which this page cannot import (the frontend may not be built),
+  // with no "Try again." of its own: each failure is told beside the control that asks again.
   function launch(purpose, whatFailed) {
     return fetch(launchUrl, {
       method: "POST",
@@ -414,8 +415,7 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
       return response.json().catch(function () { return {}; }).then(function (body) {
         if (response.ok) return body;
         var failure = new Error(["HTTP " + response.status, body.detail || ""].join("\\n").trim());
-        failure.sentence = body.user_facing_message ||
-          (response.status < 500 ? whatFailed + "." : whatFailed + ". Try again.");
+        failure.sentence = body.user_facing_message || whatFailed + ".";
         failure.isRetryable = !body.user_facing_message && response.status >= 500;
         throw failure;
       });

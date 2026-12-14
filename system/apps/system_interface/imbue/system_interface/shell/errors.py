@@ -39,7 +39,7 @@ WINDOW_GONE_SENTENCE: Final[str] = "That window is no longer here, so nothing wa
 DESKTOP_GONE_SENTENCE: Final[str] = "That desktop was just deleted, so nothing was changed."
 LAST_DESKTOP_SENTENCE: Final[str] = "You can't delete your only desktop. Add another one first."
 OUT_OF_SPACE_SENTENCE: Final[str] = "This workspace is out of space, so your change could not be saved."
-NOT_SAVED_SENTENCE: Final[str] = "Your change could not be saved. Try again."
+NOT_SAVED_SENTENCE: Final[str] = "Your change could not be saved."
 
 
 class ShellError(Exception):
