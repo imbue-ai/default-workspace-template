@@ -231,12 +231,16 @@ def _command_cancel_invite(args: argparse.Namespace) -> int:
 def _command_edit(args: argparse.Namespace) -> int:
     paths = default_agent_access_paths(events_dir_from_environ(os.environ))
     try:
+        apps = read_registered_apps(APPS_TOML_PATH)
+    except RegistryReadError as exc:
+        return _fail(args, f"the app registry {APPS_TOML_PATH} {exc}", "misconfigured")
+    try:
         edited = edit_grant_apps(
             paths,
             args.agent_id,
             _parse_apps_argument(args.add_apps),
             _parse_apps_argument(args.remove_apps),
-            sorted(build_grantable_service_names(read_registered_apps(APPS_TOML_PATH))),
+            sorted(build_grantable_service_names(apps)),
             args.editor,
             args.owner,
             utc_now(),
