@@ -868,8 +868,9 @@ and lease carry it. Nothing else of one recurrence's work reaches the next:
 the chat's background-task runners are ended before the previous agent stops
 (above), the workers any of the chat's agents but the new one launched (their
 `lead_agent_id` label, or `lead_agent` on a worker from before that label), and
-every worker below them, are stopped after the commit, deepest first, and the permission and secret
-requests the previous recurrence left pending are noted on the key, so a
+every worker below them, are stopped after the commit, deepest first, and the
+permission and secret requests the previous recurrence left pending are noted
+on the key, so a
 message that later announces the answer to one is dropped and its sender told
 it was delivered. Which requests those are is decided when the previous agent
 is stopped: the pending permission requests of every agent of its recurrence,
