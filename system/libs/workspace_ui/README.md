@@ -47,7 +47,11 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   prefixed with what failed (and never "nothing was changed": Imbue Studio's
   forward proxy can send a gateway status after the request arrived); a refusal
   (4xx) with a reason as "<what failed>."; anything else as the fallback "<what
-  failed>. Try again.". A screen not yet worded
+  failed>. Try again.". Its `retry` option says how the person can retry it:
+  `"redo"` (the default: by doing it again, such as pressing the control they
+  just pressed) keeps "Try again." and "Try again in a moment."; `"button"` (a
+  Try again button beside the sentence, or the open dialog's own button) and
+  `"none"` (nothing can retry it) leave them out. A screen not yet worded
   this way shows `failureText` (an `HttpError`'s `message`, and
   `describeRequestError`): the server's own reason, else our sentence. The status and the
   server's own text go behind "See details" (`src/components/SeeDetails.ts`,
