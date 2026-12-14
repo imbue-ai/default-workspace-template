@@ -22,4 +22,4 @@ The workspace desktop says what failed in its own words, names apps as people kn
 
 - Pressed, each "Ask an agent to ..." button reads "Asking an agent…" until the chat is up, and a toast whose ask reached the chat goes; a refused ask leaves its toast up and is toasted with "Draft it in a chat" beside "Report a bug".
 
-- Delete is withheld from the only desktop, saying why. A replaced desktop's notice names it in the title alone. The update notice says how long ago the update was, names what a rollback restarts, and, after a rollback that left the restart to an agent, offers an agent to finish it with the command behind "See details".
+- Delete is withheld from the only desktop, saying why. A replaced desktop's notice names it in the title alone. The update notice says how long ago the update was, names what a rollback restarts, and, after a rollback that left the restart to an agent, offers an agent to finish it (primary, ahead of Close) with the command behind "See details".

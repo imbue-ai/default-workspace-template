@@ -297,6 +297,16 @@ describe("UpdateNoticeBanner", () => {
     const text = root.querySelector(".update-notice-banner-text");
     expect(text?.firstChild?.textContent).toBe(restored);
     expect(text?.querySelector("details")?.textContent).toContain("mngr start --restart system-services");
+    // The way out leads, primary; Close follows, secondary.
+    expect(
+      [...root.querySelectorAll(".update-notice-banner button")].map((button) => [
+        button.textContent,
+        button.getAttribute("data-variant"),
+      ]),
+    ).toEqual([
+      ["Ask an agent to finish it", "primary"],
+      ["Close", "secondary"],
+    ]);
     click(root, ".update-notice-finish");
     // While the chat's window is not up yet the button says so and takes no second press.
     m.redraw.sync();
