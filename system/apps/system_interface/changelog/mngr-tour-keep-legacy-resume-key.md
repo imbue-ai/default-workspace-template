@@ -1,0 +1,1 @@
+- The shell's tour record keeps accepting the `resume_index` key that every record written before minds-v0.11.5 holds. The planned cleanup of the old resume-position mapping now drops only the mapping, so a workspace whose tour finished on an older release is not offered the checklist and the tour again. A test pins that such a record reads as finished.
