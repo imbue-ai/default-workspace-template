@@ -936,7 +936,8 @@ class ScreenService(MutableModel):
             return None
         try:
             browser = self._fleet.get(name)
-        except UnknownBrowserError:
+        except UnknownBrowserError as e:
+            logger.debug("Browser {} was closed while its window was waited for: {}", name, e)
             return None
         return browser.chromium_pid if browser.is_running else None
 

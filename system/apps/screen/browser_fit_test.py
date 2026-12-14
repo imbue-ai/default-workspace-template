@@ -151,6 +151,16 @@ def test_a_wait_for_the_main_window_ends_when_the_browser_stops(client: FlaskCli
     assert _tools(service).maximized == []
 
 
+@pytest.mark.parametrize("browser_fit_wait_seconds", [60.0])
+def test_a_wait_for_the_main_window_ends_when_the_browser_is_closed(
+    client: FlaskClient, service: ScreenService
+) -> None:
+    name = start_browser(client, service)
+    assert client.delete(f"/browsers/{name}").get_json() == {"closed": True}
+    wait_for_browser_threads()
+    assert _tools(service).maximized == []
+
+
 def test_a_browser_relaunched_after_a_crash_is_maximized_again(
     client: FlaskClient, service: ScreenService, fake_chromium_launcher: FakeChromiumLauncher
 ) -> None:
