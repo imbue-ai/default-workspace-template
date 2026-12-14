@@ -45,6 +45,7 @@ vi.mock("./MessageInput", () => ({
 
 import type { ChatSettings } from "../models/ChatSettings";
 import { DEFAULT_CHAT_SETTINGS, resetChatSettingsForTests } from "../models/ChatSettings";
+import { endWelcome, holdWelcome, resetFirstRunWelcomeForTests } from "../models/FirstRunWelcome";
 import { chatSnapshotFixture, provisionalChatFixture } from "../models/chatSnapshotFixture";
 import { resetNewChatSuggestionsForTests } from "../models/NewChatSuggestions";
 import type { NewChatAnswer } from "../models/NewChatSuggestions";
@@ -212,6 +213,7 @@ function firstReplyIn(): void {
 beforeEach(() => {
   resetSuggestionsForTests();
   resetNewChatSuggestionsForTests();
+  resetFirstRunWelcomeForTests();
   resetChatSettingsForTests();
   setParticipantsForTesting("owner", []);
   stored = { settings: { ...DEFAULT_CHAT_SETTINGS }, nextSteps: NO_NEXT_STEPS, offered: ALL_FOUR };
@@ -562,6 +564,41 @@ describe("the link that switches a placement off", () => {
 
     expect(strip("new_chat")).toBeNull();
     expect(root.querySelector(".suggestions-off-notice")).toBeNull();
+  });
+});
+
+describe("the welcome chat's start suggestions", () => {
+  /** The welcome chat awaiting its first send: its seeded turns on the page, its start suggestions stored under the
+   *  last of them, and no new-chat suggestions offered. */
+  function welcomeChat(): void {
+    mocks.chat = undefined;
+    mocks.provisional = provisionalChatFixture(CHAT, { phase: "awaiting_first_send", is_seeded: true });
+    mocks.events = [reply("seed-0"), reply("seed-1"), reply("seed-2")];
+    stored.nextSteps = nextSteps("seed-2", "fixed");
+    stored.offered = { suggestions: [] };
+  }
+
+  it("wait while the welcome comes in, over the empty line, and rise once it is done", async () => {
+    welcomeChat();
+    holdWelcome(CHAT);
+    await drawAndSettle();
+
+    expect(strips()).toEqual([]);
+    expect(root.querySelector(".suggestion-layer")?.childElementCount).toBe(0);
+    expect(nextStepLineText()).toBe("");
+
+    endWelcome(CHAT);
+    draw();
+
+    expect(pillLabels("next_step")).toEqual(["Go ahead", "Change the plan"]);
+    expect(isOpen("next_step")).toBe(true);
+  });
+
+  it("are not held in a chat whose welcome is not coming in", async () => {
+    welcomeChat();
+    await drawAndSettle();
+
+    expect(pillLabels("next_step")).toEqual(["Go ahead", "Change the plan"]);
   });
 });
 

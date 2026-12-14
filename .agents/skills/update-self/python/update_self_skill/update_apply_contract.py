@@ -211,6 +211,10 @@ class ApplyMarker:
     # per-phase durations and an interrupted one names the phase it hung in.
     phase_timings: dict[str, float] = field(default_factory=dict)
     venv_swap: VenvSwap | None = None
+    # The programs supervisord reported running just before the restart, which the
+    # apply (or its rollback) starts again when the restart leaves them stopped.
+    # ``None`` = not yet recorded.
+    programs_started_before_restart: list[str] | None = None
 
     def to_json(self) -> str:
         payload = {
@@ -231,6 +235,7 @@ class ApplyMarker:
             "venv_swap": None
             if self.venv_swap is None
             else self.venv_swap.to_payload(),
+            "programs_started_before_restart": self.programs_started_before_restart,
             "snapshots": [
                 {"name": s.name, "source": s.source, "copy": s.copy}
                 for s in self.snapshots
@@ -268,7 +273,16 @@ class ApplyMarker:
                 for s in raw.get("snapshots", [])
             ],
             venv_swap=VenvSwap.from_payload(raw.get("venv_swap")),
+            programs_started_before_restart=_optional_names(
+                raw.get("programs_started_before_restart")
+            ),
         )
+
+
+def _optional_names(value: object) -> list[str] | None:
+    if not isinstance(value, list):
+        return None
+    return [str(name) for name in value]
 
 
 @dataclass

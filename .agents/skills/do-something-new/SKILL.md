@@ -57,7 +57,7 @@ Pick the flow that fits the ask:
      turn. A hand-built page goes up as a window, as
      `.agents/shared/references/apps/mock-frame.md` ("A hand-built page")
      gives. Before you act on their reaction, read
-     `.agents/shared/references/after-a-sketch.md` ("Nothing behind it"):
+     `.agents/shared/references/after-a-sketch/nothing-behind-it.md`:
      the first version waits, a yes builds the real thing, a small change on
      its own gets the question whether to build for real or keep sketching,
      and a big change gets another version. Build nothing production-grade

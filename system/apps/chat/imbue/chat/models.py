@@ -26,6 +26,7 @@ from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelChoice
 from imbue.chat.harnesses.model import ModelOption
+from imbue.chat.limit_retry import ArmedLimitRetry
 from imbue.chat.primitives import AGENT_ID_PATTERN
 from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
@@ -808,6 +809,18 @@ class InterruptBusyResponse(ErrorResponse):
     busy_with: str = Field(description="What the chat is in the middle of, in plain words")
 
 
+class LimitRetryRequest(FrozenModel):
+    """Body of PUT /api/chats/{id}/limit-retry."""
+
+    failed_event_id: str = Field(description="The usage-limit failure whose refused messages to send once it resets")
+
+
+class LimitRetryResponse(FrozenModel):
+    """Response from PUT /api/chats/{id}/limit-retry."""
+
+    limit_retry: ArmedLimitRetry = Field(description="The retry now armed")
+
+
 class HandoffCancelResponse(FrozenModel):
     """Response from POST /api/chats/{id}/handoff/cancel."""
 
@@ -884,6 +897,13 @@ class ActiveAgentSnapshot(FrozenModel):
             "Whether the account was signed in again and the chat app is restarting the agent to send it "
             "the message its sign-in failure refused, if any"
         )
+    )
+    limit_retry: ArmedLimitRetry | None = Field(
+        default=None,
+        description=(
+            "The retry the user armed on this agent's usage-limit failure, which sends the messages the limit refused "
+            "once it resets; kept until that send is over. None when none is armed"
+        ),
     )
     is_busy: bool = Field(
         description="Whether the agent will resume on its own: a turn is in flight, or a pending background task"
