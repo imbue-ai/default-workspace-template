@@ -653,30 +653,22 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 label: "Choose a provider",
                 onclick: () => openProviderChooser({ onSignedIn: (accountId) => void launchOn(chatId, accountId) }),
               },
-        }),
-        m("div", { class: "flex flex-wrap items-center justify-center gap-2" }, [
-          hasAccount
-            ? m(
-                Button,
-                {
-                  sm: true,
-                  extra: "message-list-switch-provider",
-                  readonly: launchInFlight,
-                  onclick: () => {
-                    if (launchInFlight) return;
-                    chooseProviderInPlaceOf(provisional.account_id, (accountId) => void launchOn(chatId, accountId));
+          // In the same row as the way out that may still start the chat, after it: another provider, then
+          // dropping the chat. The ask (or report) comes last.
+          moreActions: [
+            ...(hasAccount
+              ? [
+                  {
+                    label: SWITCH_PROVIDER_LABEL,
+                    onclick: () => {
+                      if (launchInFlight) return;
+                      chooseProviderInPlaceOf(provisional.account_id, (accountId) => void launchOn(chatId, accountId));
+                    },
                   },
-                },
-                SWITCH_PROVIDER_LABEL,
-              )
-            : null,
-          m(
-            Button,
+                ]
+              : []),
             {
-              sm: true,
-              variant: "ghost",
-              extra: "message-list-remove-chat",
-              readonly: pageActionInFlight,
+              label: "Remove this chat",
               onclick: () =>
                 runPageAction(
                   chatId,
@@ -685,9 +677,8 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                   "The workspace didn't answer, so {chat} may not have been removed.",
                 ),
             },
-            "Remove this chat",
-          ),
-        ]),
+          ],
+        }),
       ],
     );
   }
@@ -958,7 +949,12 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 ),
                 m(
                   Button,
-                  { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
+                  {
+                    variant: "primary",
+                    sm: true,
+                    extra: "message-list-reload",
+                    onclick: () => reloadAfterFailure(chatId),
+                  },
                   "Try again",
                 ),
               ]),

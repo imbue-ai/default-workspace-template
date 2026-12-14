@@ -3385,7 +3385,7 @@ def test_a_create_that_fails_can_ask_an_agent_that_is_already_running_to_fix_it(
         expect(failed.locator(".failure-state-message")).to_have_text(
             "This chat's agent couldn't be started.", timeout=45000
         )
-        expect(failed.locator(".message-list-switch-provider")).to_be_visible()
+        expect(failed.get_by_role("button", name="Switch provider")).to_be_visible()
 
         failed.locator(".ask-agent-to-fix").click()
 
@@ -3788,12 +3788,12 @@ def _backdate_sign_ins(server: RunningWorkspace) -> None:
 
 
 def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
-    """Follow "switch to another provider" under the failed turn and pick ``account_id`` in the chooser.
+    """Follow "Switch provider" under the failed turn and pick ``account_id`` in the chooser.
 
     The chat's own account is listed as not working and cannot be picked.
     """
     expect(chat.locator(".message-list")).to_contain_text("Login expired", timeout=15000)
-    chat.get_by_role("button", name="switch to another provider").click()
+    chat.get_by_role("button", name="Switch provider").click()
     own = chat.locator(f'[data-e2e="pick-account-{server.account_ids[0]}"]')
     expect(own).to_be_disabled()
     expect(own.locator("xpath=..")).to_contain_text("Not working")

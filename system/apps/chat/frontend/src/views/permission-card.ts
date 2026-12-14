@@ -503,7 +503,8 @@ export function renderPermissionCard(
               ? null
               : m(
                   Button,
-                  { sm: true, extra: "permission-request-ask-again", onclick: onAskAgentAgain },
+                  // The note's one way out, so its primary.
+                  { variant: "primary", sm: true, extra: "permission-request-ask-again", onclick: onAskAgentAgain },
                   "Ask the agent to try again",
                 ),
           ])

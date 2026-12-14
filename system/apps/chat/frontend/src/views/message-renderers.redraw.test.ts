@@ -79,7 +79,7 @@ function buttonLabelled(label: string): HTMLButtonElement | null {
 }
 
 function switchLink(): HTMLElement | null {
-  return buttonLabelled("switch to another provider");
+  return buttonLabelled("Switch provider");
 }
 
 beforeEach(() => {

@@ -1377,6 +1377,26 @@ describe("a failure on the chooser's screens", () => {
     expect(root.querySelector("[data-e2e='status-error'] p")?.textContent).not.toBe("null");
   });
 
+  it("leads a failed sign-in's buttons with Try again, the only primary, then the ask", async () => {
+    startFlow.mockRejectedValue(rejection(500, null));
+    const shell = framePageInShell(true);
+    state.accounts = [account("a1", "openai", "OpenAI (Codex)")];
+    const { root, draw } = await mounted();
+
+    (root.querySelector('[data-e2e="lane-anthropic"]') as HTMLElement).click();
+    await settled();
+    draw();
+
+    const footer = [...root.querySelectorAll("button")].filter((button) =>
+      ["Try again", "Ask an agent to fix this"].includes(button.textContent ?? ""),
+    );
+    expect(footer.map((button) => [button.textContent, button.getAttribute("data-variant")])).toEqual([
+      ["Try again", "primary"],
+      ["Ask an agent to fix this", "secondary"],
+    ]);
+    shell.release();
+  });
+
   it("keeps a failed flow's provider words behind See details", async () => {
     state.flow = {
       flow_id: "f1",

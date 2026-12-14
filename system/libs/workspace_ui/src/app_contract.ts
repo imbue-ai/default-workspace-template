@@ -878,6 +878,9 @@ export interface PageFailureState {
   /** The ask button's words where the request names what the agent is to do ("Ask an agent to rebuild it"). */
   readonly askLabel?: string;
   readonly action?: FailureStateAction | null;
+  /** Further ways out of the surface's own ("Switch provider", "Remove this chat"), drawn after ``action`` and before
+   *  the remedies, in the order given. */
+  readonly moreActions?: readonly FailureStateAction[];
   /** Inside a section, a sidebar, a column or a dialog body: left-aligned, at caption size. Otherwise the state is
    *  centred in the space it fills, as an empty page's is. */
   readonly inline?: boolean;
@@ -931,6 +934,7 @@ export function mountFailureState(
     fillsWindow = false,
     isAgentWithheld = false,
     onInverse = false,
+    moreActions = [],
   } = state;
   const request = state.request ?? { whatFailed: failure.message, details: failure.details };
   const askLabel = state.askLabel ?? ASK_AGENT_TO_FIX_LABEL;
@@ -961,13 +965,19 @@ export function mountFailureState(
   const actions = document.createElement("div");
   actions.className = "failure-state-actions";
 
-  // The way out leads where there is one, else the remedy does.
-  const remedyVariant = failureButtonVariant(action === null, onInverse);
-  const lead =
-    action === null
-      ? null
-      : failureStateButton(document, "failure-state-action", action.label, failureButtonVariant(true, onInverse));
-  lead?.addEventListener("click", () => action?.onclick());
+  // The surface's own ways out lead where there are any, the first primary; else the remedy does.
+  const waysOut = [...(action === null ? [] : [action]), ...moreActions];
+  const remedyVariant = failureButtonVariant(waysOut.length === 0, onInverse);
+  const wayOutButtons = waysOut.map((wayOut, index) => {
+    const button = failureStateButton(
+      document,
+      "failure-state-action",
+      wayOut.label,
+      failureButtonVariant(index === 0, onInverse),
+    );
+    button.addEventListener("click", () => wayOut.onclick());
+    return button;
+  });
   const ask = failureStateButton(document, "ask-agent-to-fix", askLabel, remedyVariant);
   const report = failureStateButton(document, "report-bug", REPORT_A_BUG_LABEL, remedyVariant);
   report.insertAdjacentHTML("afterbegin", icon("bug", { size: 16 }));
@@ -978,7 +988,7 @@ export function mountFailureState(
     const canReport = failure.isHelpOwed && !canAsk && connection.canReportBug();
     ask.disabled = isAsking;
     ask.textContent = isAsking ? ASKING_AN_AGENT_LABEL : askLabel;
-    const shown = [lead, canAsk ? ask : null, canReport ? report : null].filter(
+    const shown = [...wayOutButtons, canAsk ? ask : null, canReport ? report : null].filter(
       (button): button is HTMLButtonElement => button !== null,
     );
     actions.replaceChildren(...shown);

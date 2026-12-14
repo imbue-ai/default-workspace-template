@@ -1185,20 +1185,8 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           failure?.message ?? null,
           m(SeeDetails, { details: failure?.details ?? null }),
         );
+        // Try again first and primary, then the other ways out, secondary.
         footer = [
-          failureRemedies(failure),
-          hasOtherWays(current)
-            ? m(
-                Button,
-                {
-                  variant: "secondary",
-                  disabled: busy,
-                  "data-e2e": "sign-in-another-way",
-                  onclick: () => signInAnotherWay(current, { isFromClick: true }),
-                },
-                "Try another way",
-              )
-            : null,
           m(
             Button,
             {
@@ -1213,6 +1201,19 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             },
             "Try again",
           ),
+          hasOtherWays(current)
+            ? m(
+                Button,
+                {
+                  variant: "secondary",
+                  disabled: busy,
+                  "data-e2e": "sign-in-another-way",
+                  onclick: () => signInAnotherWay(current, { isFromClick: true }),
+                },
+                "Try another way",
+              )
+            : null,
+          failureRemedies(failure),
         ];
       } else if (isPending) {
         body = statusScreen(

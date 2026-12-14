@@ -92,7 +92,7 @@ If something is repeated across apps and isn't here, add it to the library rathe
 - **First primary, the rest secondary, nothing bare.** On every failure surface (a toast, a notice, the in-page
   failure state, a dark cover) the first button is primary and the rest are secondary. The surface orders them with
   the remedy most likely to work first: its own way out ("Try again", "Start") where it has one, else its first
-  remedy. A toast's close, "See details" and a field's own controls are not remedies and keep their look.
+  remedy. One row: a surface with several ways out passes the rest as `FailureState`'s `moreActions`. A toast's close, "See details" and a field's own controls are not remedies and keep their look.
 - **On a dark surface** (anything drawn on the inverse surface: a toast, the Screen's cover, a Terminal's ending) the
   workspace colour may not read, so the pair is `primary-inverse` (a light fill in `content-inverse`) and
   `secondary-inverse` (an edge in `content-inverse-subtle`), the focus ring in `content-inverse`. The page kit draws
