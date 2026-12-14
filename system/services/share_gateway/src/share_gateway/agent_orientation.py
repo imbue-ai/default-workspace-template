@@ -40,6 +40,7 @@ _LATCHKEY_CACHE_SECONDS = 60.0
 _MAX_CHANGES = 200
 _EXEC_ONLY_BLOCK = re.compile(r"<!-- exec-only:start -->.*?<!-- exec-only:end -->\n?", re.DOTALL)
 _EXEC_ONLY_MARKER = re.compile(r"<!-- exec-only:(?:start|end) -->\n?")
+_WHOLE_WORKSPACE_ONLY = "Not available with app access."
 _FRONTMATTER_FIELD = re.compile(r"^(name|description):\s*(.*)$")
 
 
@@ -442,12 +443,19 @@ def render_primer(
     connected_accounts: str,
     changes: dict[str, object],
 ) -> str:
-    """The primer for one agent: the reference prose, cut to the scope, with every generated part filled in."""
+    """The primer for one agent: the reference prose, cut to the scope, with every generated part filled in.
+
+    The skills and the changes are the whole workspace's, so an app scope is shown neither, wherever the prose
+    puts their placeholders.
+    """
     try:
         template = (repo_root / PRIMER_TEMPLATE_PATH).read_text()
     except OSError as exc:
         log(f"Could not read the primer prose at {repo_root / PRIMER_TEMPLATE_PATH}; rendering a stub: {exc}")
-        template = "# Visiting this workspace\n\nThe primer prose is missing from this workspace.\n\n{{skills_table}}\n\n{{apps_table}}\n"
+        template = (
+            "# Visiting this workspace\n\nThe primer prose is missing from this workspace.\n\n"
+            "<!-- exec-only:start -->\n{{skills_table}}\n\n<!-- exec-only:end -->\n{{apps_table}}\n"
+        )
     is_workspace_scope = scope == WORKSPACE_SCOPE
     template = _cut_to_scope(template, is_workspace_scope)
     app_names = None if is_workspace_scope else list(scope)
@@ -462,10 +470,10 @@ def render_primer(
             "workspace_name": workspace_display_name or workspace_id or "this workspace",
             "workspace_id": workspace_id or "unknown",
             "scope": scope_text,
-            "skills_table": render_skills_table(skills_index),
+            "skills_table": render_skills_table(skills_index) if is_workspace_scope else _WHOLE_WORKSPACE_ONLY,
             "apps_table": render_apps_table(apps, workspace_domain, app_names),
             "connected_accounts": connected_accounts,
-            "changes": render_changes_summary(changes),
+            "changes": render_changes_summary(changes) if is_workspace_scope else _WHOLE_WORKSPACE_ONLY,
             "template_ref": str(skills_index.get("template_ref", "unknown")),
         },
     )
@@ -504,7 +512,7 @@ def render_instruction_block(
             "workspace_name": workspace_display_name or "this workspace",
             "auth_origin": auth_origin,
             "code": code,
-            "expires_at": expires_at.astimezone(timezone.utc).strftime("%H:%M UTC"),
+            "expires_at": expires_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             "name_placeholder": name_hint or "<a short name for yourself>",
             "scope": "the whole workspace" if is_workspace_scope else "these apps: " + ", ".join(scope),
             "apps": apps_lines,
