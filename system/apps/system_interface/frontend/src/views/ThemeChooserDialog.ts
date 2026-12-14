@@ -137,7 +137,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         class: tileClass({ selected: isSelected, disabled: isDisabled, extra: THEME_TILE_LAYOUT }),
         "aria-pressed": isSelected ? "true" : "false",
         "aria-disabled": isDisabled ? "true" : undefined,
-        ...hoverTooltipAttrs(unavailableReason),
+        ...hoverTooltipAttrs(unavailableReason, "below", { tone: "danger" }),
         onclick() {
           if (isDisabled) return;
           theme = value;

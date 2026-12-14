@@ -570,7 +570,10 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
                     "span",
                     {
                       class: "min-w-0 flex-1 truncate text-content",
-                      ...hoverTooltipAttrs(item.name, "above", { detail: item.error }),
+                      ...hoverTooltipAttrs(item.name, "above", {
+                        detail: item.error,
+                        tone: item.error === null ? "default" : "danger",
+                      }),
                     },
                     item.name,
                   ),
