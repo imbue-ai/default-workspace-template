@@ -766,7 +766,8 @@ class ScreenService(MutableModel):
 
     def set_screen_size(self, width: int, height: int) -> ScreenSize:
         """Resize the display (spec section 7.2): quantize and clamp, add the RANDR mode when the server lacks it,
-        then have neko select it. Answers the size that stands afterwards."""
+        then have neko select it, and once it is applied have the window manager maximize the browser's main
+        windows (``fit_browser_to_screen``). Answers the size that stands afterwards."""
         self._require_running()
         requested = quantize_screen_size(width, height)
         with self._lock:
