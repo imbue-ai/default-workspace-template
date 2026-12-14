@@ -949,10 +949,7 @@ def test_a_pause_that_outlived_its_update_run_is_lifted_by_the_next_tick(
     wait_for_last_run(states, SYNC, 30)
 
 
-def test_a_pause_of_a_run_the_update_did_not_start_is_not_held_for_another_run(
-    runner: Runner, definitions: FileDefinitionStore
-) -> None:
-    _command_routine(definitions, "true", enabled=False)
+def test_a_pause_is_not_obeyed_once_the_run_record_names_another_update_run(runner: Runner) -> None:
     _start_update_run(runner.paths)
     runner.pause_for_update()
     write_update_run_record(runner.paths, "another-update-lead", time.time() + 60, verdict=None)
