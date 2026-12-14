@@ -63,12 +63,12 @@ waited (`harden_until` in the state and the briefing), so the update does not
 cost that night's passes. The update pauses routines around its apply, which
 stops a check waiting on it; the check that takes over goes on with that wait
 (`update_wait` in the state, kept under the check's run id), so the time the
-update took still counts from when the night's wait began. While an update runs or waits on the user, no pass
-is started or resumed. What went wrong with an update is a problem like any
-other, of kind `UPDATE`: a window held back or closed without a start, a start
-that made no chat, a run that stalled, ended without updating or waits on the
-user, and, in a workspace that updates itself, a missing dispatcher cron line
-or a release channel not read for a day.
+update took still counts from when the night's wait began. While an update
+runs or waits on the user, no pass is started or resumed. What went wrong with
+an update is a problem like any other, of kind `UPDATE`: a window held back or
+closed without a start, a start that made no chat, a run that stalled, ended
+without updating or waits on the user, and, in a workspace that updates itself,
+a missing dispatcher cron line or a release channel not read for a day.
 
 `check.py` decides from those and the stored state:
 
