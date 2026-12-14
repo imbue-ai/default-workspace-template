@@ -72,12 +72,10 @@ workspace's gateway.
 
 **For now, a source here gets its download alone.** datalib also renders each
 source into documents of one shape and indexes every source into one search,
-but those steps do not start in this workspace: its sandbox refuses the hold
-datalib puts on a step that needs no network, so a render or index step fails
-at its start. Add every source with `--ingest-only` (step 2 below), answer from
-the raw store, and do not promise the user search over the copy or rendered
-documents from it; the Datalib app's grid and search show nothing of a source
-added this way.
+but this workspace does not run those steps yet. Add every source with
+`--ingest-only` (step 2 below), answer from the raw store, and do not promise
+the user search over the copy or rendered documents from it; the Datalib app's
+grid and search show nothing of a source added this way.
 
 When building an app or automation on such data, plan it on datalib's copy,
 and read `datalib-step help apps` before designing the data layer (who starts
