@@ -11,9 +11,14 @@ from share_gateway.certs import build_share_csr
 from share_gateway.certs import cert_matches_share
 from share_gateway.certs import cert_needs_renewal
 from share_gateway.certs import classify_connector_refusal
+from share_gateway.certs import create_workspace_key_unless_present
+from share_gateway.certs import ensure_share_certificate
 from share_gateway.certs import load_or_create_workspace_key
 from share_gateway.certs import request_certificate
+from share_gateway.testing import CERTIFICATE_PATH
+from share_gateway.testing import FakeConnector
 from share_gateway.testing import self_signed_dns_certificate
+from share_gateway.testing import serve_connector
 from share_gateway.testing import serve_wsgi
 
 _DOMAIN = "host-" + "a" * 32 + "." + "b" * 32 + ".us1.imbueminds.com"
@@ -25,6 +30,21 @@ def test_workspace_key_is_created_once_with_0600(tmp_path: Path) -> None:
     second = load_or_create_workspace_key(key_path)
     assert first.private_numbers() == second.private_numbers()
     assert (key_path.stat().st_mode & 0o777) == 0o600
+    # The key was written beside its place, and nothing is left there.
+    assert [each.name for each in tmp_path.iterdir()] == ["key.pem"]
+
+
+def test_a_workspace_key_that_came_to_be_in_place_is_kept_and_is_the_key_answered(tmp_path: Path) -> None:
+    key_path = tmp_path / "key.pem"
+    # A web create's connector put its key in place after this gateway found none.
+    first_in_place = load_or_create_workspace_key(key_path)
+    key_text = key_path.read_bytes()
+
+    create_workspace_key_unless_present(key_path)
+
+    assert key_path.read_bytes() == key_text
+    assert load_or_create_workspace_key(key_path).private_numbers() == first_in_place.private_numbers()
+    assert [each.name for each in tmp_path.iterdir()] == ["key.pem"]
 
 
 def test_build_share_csr_claims_domain_and_wildcard_only(tmp_path: Path) -> None:
@@ -82,3 +102,44 @@ def test_a_csr_key_mismatch_refusal_needs_support_and_is_permanent(tmp_path: Pat
 
     assert raised.value.is_support_needed is True
     assert raised.value.is_retryable is False
+
+
+def test_a_certificate_is_not_asked_for_when_its_directory_cannot_keep_it(tmp_path: Path) -> None:
+    connector = FakeConnector({CERTIFICATE_PATH: [(200, {"cert_chain_pem": "never stored"})]})
+    key_path = tmp_path / "share_tls" / "key.pem"
+    load_or_create_workspace_key(key_path)
+    # A directory where the probe file belongs refuses the write, for any user.
+    (tmp_path / "share_tls" / ".write-probe").mkdir()
+
+    with serve_connector(connector) as connector_url:
+        with pytest.raises(OSError):
+            ensure_share_certificate(
+                key_path=key_path,
+                cert_path=tmp_path / "share_tls" / "cert.pem",
+                workspace_domain=_DOMAIN,
+                connector_url=connector_url,
+                relay_token="tok",
+            )
+
+    assert connector.requests == []
+
+
+def test_a_certificate_the_directory_can_keep_is_asked_for_and_stored_and_the_probe_is_removed(
+    tmp_path: Path,
+) -> None:
+    chain_pem = self_signed_dns_certificate([_DOMAIN, f"*.{_DOMAIN}"], days_valid=90)
+    connector = FakeConnector({CERTIFICATE_PATH: [(200, {"cert_chain_pem": chain_pem})]})
+    cert_path = tmp_path / "share_tls" / "cert.pem"
+
+    with serve_connector(connector) as connector_url:
+        ensure_share_certificate(
+            key_path=tmp_path / "share_tls" / "key.pem",
+            cert_path=cert_path,
+            workspace_domain=_DOMAIN,
+            connector_url=connector_url,
+            relay_token="tok",
+        )
+
+    assert cert_path.read_text() == chain_pem
+    assert sorted(path.name for path in cert_path.parent.iterdir()) == ["cert.pem", "key.pem"]
+    assert connector.requests == [(CERTIFICATE_PATH, "Bearer tok")]

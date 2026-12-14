@@ -26,7 +26,7 @@ and copies its static fields onto the row: ``display_name``, ``description``, ``
 ``default_shortcut`` (one table or an array of them, as ``default_shortcuts``: each one's launch and mode), ``seeds_shortcuts``,
 ``launch_paths`` (id, label, path, the names of the params, and ``method``, ``presets``, ``text_param``,
 ``draft_param``, ``mention_param``, and ``app_params`` when given), ``pin`` (path, and style, scope, and
-default_mode when given), ``window`` (each of its keys the manifest wrote), ``window_closed_path``, ``suggestion_settings_path``, ``cloud_connections_path``, ``chat_message_path``, ``message_handlers`` (type, and path or show with showing and
+default_mode when given), ``window`` (each of its keys the manifest wrote), ``window_closed_path``, ``suggestion_settings_path``, ``cloud_connections_path``, ``chat_message_path``, ``first_run_provider_step_path``, ``message_handlers`` (type, and path or show with showing and
 reload_when_raised), ``keybindings`` (id, label, and default_chords), and ``theming_mode`` (the ``[theming]``
 table's mode, when the manifest has one); the icon is read from the file the manifest names, relative to the manifest.
 Every manifest field is authoritative on every call, so a re-registration with a changed manifest updates the row.
@@ -205,6 +205,7 @@ _MANIFEST_STRING_KEYS = (
     "suggestion_settings_path",
     "cloud_connections_path",
     "chat_message_path",
+    "first_run_provider_step_path",
 )
 _MANIFEST_BOOL_KEYS = (
     "critical",
@@ -253,6 +254,7 @@ _MANIFEST_OWNED_KEYS = (
     "suggestion_settings_path",
     "cloud_connections_path",
     "chat_message_path",
+    "first_run_provider_step_path",
     "message_handlers",
     "keybindings",
     "theming_mode",
@@ -982,6 +984,7 @@ def _upsert(
     display_name: str | None = None,
     manifest_fields: dict[str, object] | None = None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> None:
     """Register ``name`` at ``url``, optionally setting its icon markup.
 
@@ -1004,7 +1007,8 @@ def _upsert(
     ``display_name`` is what users read instead of the raw service name, for a
     row with no manifest to carry one, and is authoritative the same way.
     ``theming_mode`` is the ``[theming]`` mode of the app such a row serves (a
-    preview of it), authoritative the same way.
+    preview of it), and ``title_bar`` the title bar its windows wear (a
+    preview frame's), are authoritative the same way.
 
     ``manifest_fields`` (a ``--manifest`` registration) is authoritative for
     every manifest-owned key the same way: each is set to the manifest's value
@@ -1017,6 +1021,7 @@ def _upsert(
         program=program,
         display_name=display_name,
         theming_mode=theming_mode,
+        title_bar=title_bar,
     )
 
     # Update an existing entry's URL in place, minting a label only if one was
@@ -1061,6 +1066,7 @@ def _manifest_owned_values(
     program: str | None,
     display_name: str | None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> dict[str, object]:
     """The manifest-owned keys a registration sets, from the manifest or from the plain flags."""
     if manifest_fields is not None:
@@ -1082,6 +1088,8 @@ def _manifest_owned_values(
         values["display_name"] = display_name
     if theming_mode is not None:
         values["theming_mode"] = theming_mode
+    if title_bar is not None:
+        values["window"] = {"title_bar": title_bar}
     return values
 
 
@@ -1123,6 +1131,7 @@ def register(
     display_name: str | None = None,
     manifest_fields: dict[str, object] | None = None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> None:
     """Register ``name`` at ``url`` in the registry at ``path``; raises RegistrationError when refused.
 
@@ -1176,6 +1185,7 @@ def register(
             display_name=display_name,
             manifest_fields=manifest_fields,
             theming_mode=theming_mode,
+            title_bar=title_bar,
         )
 
 
@@ -1255,7 +1265,7 @@ def main() -> None:
             "Path to the app's app.toml. Its name, icon, and static fields (display_name, "
             "critical, priority, program, internal, system, launcher_rank, default_shortcut, "
             "launch_paths with their text_param, pin, window, window_closed_path, suggestion_settings_path, "
-            "cloud_connections_path, chat_message_path, "
+            "cloud_connections_path, chat_message_path, first_run_provider_step_path, "
             "message_handlers, keybindings) are copied "
             "onto the row on every call."
         ),

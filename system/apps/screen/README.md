@@ -547,9 +547,9 @@ Neko itself is told nothing about any of this: its candidates carry the containe
 address, and the viewer rewrites them.
 
 `GET /api/connect-info` asks its brokers in parallel, each bounded (two seconds for candidates,
-eight for relay servers: they are asked for only once the direct path has failed, and the
-desktop's first answer mints a credential through the connector and Cloudflare, which has taken
-longer than two seconds), and answers the union:
+eight for relay servers: they are asked for only once the direct path has failed, and a broker
+that holds no credential mints one through the connector and Cloudflare before it answers, which
+has taken longer than two seconds), and answers the union:
 
 - The desktop, through the latchkey gateway's `minds-api-proxy`
   (`$LATCHKEY_GATEWAY/minds-api-proxy/api/v1/agents/$MNGR_AGENT_ID/media-endpoints`, and
@@ -558,8 +558,11 @@ longer than two seconds), and answers the union:
   in the environment the desktop is not asked.
 - The share gateway's loopback `GET http://127.0.0.1:8791/connect-info`
   (`system/services/share_gateway/README.md`), which answers only while the workspace is
-  shared: the box's own published endpoints, one tcp candidate per relay at the share's
-  media port, and the relay credential the gateway holds.
+  shared: the box's own published endpoints and one tcp candidate per relay at the share's
+  media port. Its relay credential is asked for as `GET .../connect-info?relay=1`, and only
+  with `?relay=1` here: the gateway mints the credential for such a request when it holds
+  none, so the candidates request never costs a mint, and a mint (two seconds to connect,
+  five for the connector's answer) fits inside the eight this service waits.
 - When `SCREEN_CONNECT_INFO_PATH` names a file (an auth sandbox's
   `/run/auth-sandbox-connect-info.json`, which the connector writes with the sandbox's raw TCP
   tunnel to port 59000), that file, read on every request: a connect-info document

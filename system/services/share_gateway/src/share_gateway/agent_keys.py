@@ -1,5 +1,7 @@
-"""The one check of a visiting agent's key that needs a key library: that it is exactly an Ed25519 OpenSSH key."""
+"""The checks of a visiting agent's key that need a key library: that it is exactly an Ed25519 OpenSSH key, and that
+a signature was made with its private half."""
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_ssh_public_key
 from share_grants.agent_grants import fingerprint_of_public_key_line
@@ -25,3 +27,15 @@ def canonical_public_key_line(raw_line: str) -> tuple[str, str]:
     if not isinstance(key, Ed25519PublicKey):
         raise AgentKeyError("public key must be an Ed25519 key")
     return line, fingerprint_of_public_key_line(line)
+
+
+def is_signed_by_key(public_key_line: str, message: bytes, signature: bytes) -> bool:
+    """Whether ``signature`` is the Ed25519 signature of ``message`` under a key ``canonical_public_key_line`` answered."""
+    key = load_ssh_public_key(public_key_line.encode("ascii"))
+    if not isinstance(key, Ed25519PublicKey):
+        return False
+    try:
+        key.verify(signature, message)
+    except InvalidSignature:
+        return False
+    return True
