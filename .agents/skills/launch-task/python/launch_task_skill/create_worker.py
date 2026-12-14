@@ -2448,8 +2448,9 @@ def switch_account(
     The chat app decides how: in place when the account is on the worker's own lane, else onto a new agent of the
     worker's chat that keeps its worktree, branch and labels. Either way the chat id the task file names still
     reaches the worker. A worker already on the account is left alone. Returns 0 once the move has landed, 1 when
-    the chat app refused it, could not be reached, or the move failed or did not land in time, and 2 for a name
-    or an account that cannot be resolved.
+    the chat app refused it, could not be reached, or the move failed or did not land in time, or when it landed
+    but the messages it drained off the worker's queue could not be sent to it again, and 2 for a name or an
+    account that cannot be resolved.
     """
     runner = runner or Runner()
     records = _agent_records(runner)
