@@ -6,16 +6,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter, type ImbueCharacterAttrs } from "./ImbueCharacter";
 
 /** jsdom has no matching media, and the component asks about reduced motion
- *  at mount; each test says which answer it wants. */
-function setReducedMotion(isReduced: boolean): void {
+ *  at mount; each test says which answer it wants. What this returns changes
+ *  the answer later, as the user changing the setting would. */
+function setReducedMotion(isReduced: boolean): (isNowReduced: boolean) => void {
+  const listeners = new Set<() => void>();
+  const query = {
+    matches: isReduced,
+    addEventListener: (_type: string, listener: () => void) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: () => void) => {
+      listeners.delete(listener);
+    },
+  };
   vi.stubGlobal(
     "matchMedia",
-    vi.fn(() => ({
-      matches: isReduced,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
+    vi.fn(() => query),
   );
+  return (isNowReduced) => {
+    query.matches = isNowReduced;
+    for (const listener of listeners) listener();
+  };
 }
 
 /** Let the rAF loop run: the polyfill schedules on timers, and the rig reads a
@@ -32,6 +43,18 @@ function render(overrides: Partial<ImbueCharacterAttrs> = {}): HTMLElement {
 
 function bodyPath(root: HTMLElement): string {
   return root.querySelector("[data-character-path]")?.getAttribute("d") ?? "";
+}
+
+/** The highest the body got off its resting spot over `count` frames, in viewBox units. */
+async function highestOver(root: HTMLElement, count: number): Promise<number> {
+  let highest = 0;
+  for (let i = 0; i < count; i++) {
+    await runFrames(1);
+    const transform = root.querySelector("[data-character-body]")?.getAttribute("transform") ?? "";
+    const y = Number(/translate\(-?[\d.]+ (-?[\d.]+)\)/.exec(transform)?.[1] ?? 0);
+    highest = Math.max(highest, -y);
+  }
+  return highest;
 }
 
 beforeEach(() => {
@@ -140,18 +163,6 @@ describe("the user arriving", () => {
 });
 
 describe("being chosen", () => {
-  /** The highest the body got off its resting spot over `count` frames, in viewBox units. */
-  async function highestOver(root: HTMLElement, count: number): Promise<number> {
-    let highest = 0;
-    for (let i = 0; i < count; i++) {
-      await runFrames(1);
-      const transform = root.querySelector("[data-character-body]")?.getAttribute("transform") ?? "";
-      const y = Number(/translate\(-?[\d.]+ (-?[\d.]+)\)/.exec(transform)?.[1] ?? 0);
-      highest = Math.max(highest, -y);
-    }
-    return highest;
-  }
-
   it("jumps as it appears when it has just been chosen", async () => {
     const root = render({ isArriving: true });
     expect(await highestOver(root, 45)).toBeGreaterThan(40);
@@ -167,6 +178,83 @@ describe("being chosen", () => {
     setReducedMotion(true);
     const root = render({ isArriving: true });
     expect(await highestOver(root, 45)).toBeLessThan(5);
+  });
+});
+
+describe("being told to move", () => {
+  /** The least height the body's outline had over `count` frames, in viewBox units. */
+  async function flattestOver(root: HTMLElement, count: number): Promise<number> {
+    let flattest = Infinity;
+    for (let i = 0; i < count; i++) {
+      await runFrames(1);
+      const ys = (bodyPath(root).match(/-?[\d.]+/g) ?? []).map(Number).filter((_, index) => index % 2 === 1);
+      flattest = Math.min(flattest, Math.max(...ys) - Math.min(...ys));
+    }
+    return flattest;
+  }
+
+  function counted(counts: { jumpCount: number; landingCount: number }): HTMLElement {
+    return mountView(() => m(ImbueCharacter, { size: 120, mood: "idle", ...counts }));
+  }
+
+  /** Mount it while motion is reduced, raise `raised` of its counts there, then let it move again. */
+  function raisedWhileStill(raised: { jumpCount?: number; landingCount?: number }): HTMLElement {
+    const changeReducedMotion = setReducedMotion(true);
+    const counts = { jumpCount: 0, landingCount: 0 };
+    const root = counted(counts);
+    Object.assign(counts, raised);
+    m.redraw.sync();
+    changeReducedMotion(false);
+    return root;
+  }
+
+  it("does not jump for the count it mounts with", async () => {
+    const root = counted({ jumpCount: 3, landingCount: 2 });
+    m.redraw.sync();
+    expect(await highestOver(root, 45)).toBeLessThan(5);
+  });
+
+  it("does not land for the count it mounts with", async () => {
+    // A landing squashes the body from its first frames, so the outline at rest is read off a character mounted
+    // with no counts, over the same frames.
+    const resting = await flattestOver(counted({ jumpCount: 0, landingCount: 0 }), 30);
+    unmountViews();
+    const root = counted({ jumpCount: 3, landingCount: 2 });
+    m.redraw.sync();
+    expect(await flattestOver(root, 30)).toBeGreaterThan(resting * 0.95);
+  });
+
+  it("jumps each time the jump count goes up", async () => {
+    const counts = { jumpCount: 0, landingCount: 0 };
+    const root = counted(counts);
+    await runFrames(5);
+    counts.jumpCount = 1;
+    m.redraw.sync();
+    expect(await highestOver(root, 45)).toBeGreaterThan(40);
+    await runFrames(120);
+    counts.jumpCount = 2;
+    m.redraw.sync();
+    expect(await highestOver(root, 45)).toBeGreaterThan(40);
+  });
+
+  it("squashes on the floor, without a hop, when the landing count goes up", async () => {
+    const counts = { jumpCount: 0, landingCount: 0 };
+    const root = counted(counts);
+    const resting = await flattestOver(root, 5);
+    counts.landingCount = 1;
+    m.redraw.sync();
+    expect(await flattestOver(root, 30)).toBeLessThan(resting * 0.92);
+    expect(await highestOver(root, 45)).toBeLessThan(5);
+  });
+
+  it("does not jump once motion is allowed again for a jump asked for while it was reduced", async () => {
+    expect(await highestOver(raisedWhileStill({ jumpCount: 1 }), 45)).toBeLessThan(5);
+  });
+
+  it("does not land once motion is allowed again for a landing asked for while it was reduced", async () => {
+    const unasked = await flattestOver(raisedWhileStill({}), 30);
+    unmountViews();
+    expect(await flattestOver(raisedWhileStill({ landingCount: 1 }), 30)).toBeGreaterThan(unasked * 0.95);
   });
 });
 

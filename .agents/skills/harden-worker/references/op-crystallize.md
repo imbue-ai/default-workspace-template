@@ -119,6 +119,12 @@ data before your first milestone. Anything that will look or work differently
 to the user afterwards goes on your `done` report's `User will notice:` line.
 With no such list, or an empty one, harden the app as it is.
 
+**An app's routes are yours to revise.** A new app is built quickly, to a
+contract written before its page was drawn, and the worker that built it kept
+to that contract to the letter. Where that left the API oddly organised (a
+route's path, what it takes, the shape it answers), revise it, and change the
+page's calls in the same commit, so the page and the routes never disagree.
+
 **Reconstruct shape:** do not declare a milestone yet. Only an outline has
 been approved. As an example, a skill whose scenarios have never run is not
 worth putting in front of the user; the milestone comes at the end of Stage 4.

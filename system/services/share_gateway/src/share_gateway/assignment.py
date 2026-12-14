@@ -10,6 +10,11 @@ Each relay comes with the certificate its frps serves, which that relay's frpc
 pins. A relay the connector has no certificate for is left out, and an answer
 that leaves every relay out is still the answer: the cache stands in only when
 no answer arrived, never for a certificate the connector withdrew.
+
+One refusal is an answer too: HTTP 401 says the relay token names no active
+share on the connector any more (the share was turned off, retired or
+suspended there while this workspace kept its ``share.env``). It is raised as
+``RelayTokenUnrecognizedError`` and the cache never stands in for it.
 """
 
 import json
@@ -26,6 +31,22 @@ _ASSIGNMENT_TIMEOUT_SECONDS = 30.0
 DEFAULT_POLL_SECONDS = 60
 
 _PEM_CERTIFICATE_HEADER = "-----BEGIN CERTIFICATE-----"
+
+# What the connector answers a relay token that names no active share.
+_RELAY_TOKEN_UNRECOGNIZED_STATUS_CODE = 401
+
+
+class RelayTokenUnrecognizedError(RuntimeError):
+    """Raised when the connector answers that the share's relay token names no active share (HTTP 401).
+
+    Nothing here can tell a share that is gone from an answer given in error, so the caller takes the tunnels
+    down and keeps asking, slowly.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "the connector no longer recognizes this share's relay token (HTTP 401 from /shares/assignment)"
+        )
 
 
 _MEDIA_PROTOCOLS = ("tcp", "udp")
@@ -168,7 +189,10 @@ def changed_relay_ids(previous: RelayAssignment, current: RelayAssignment) -> li
 
 
 def fetch_assignment(connector_url: str, relay_token: str) -> RelayAssignment | None:
-    """One assignment fetch from the connector; None (logged) on any transport/shape failure."""
+    """One assignment fetch from the connector; None (logged) on any transport/shape failure.
+
+    Raises :class:`RelayTokenUnrecognizedError` when the connector does not recognize the relay token.
+    """
     try:
         response = httpx.get(
             f"{connector_url}/shares/assignment",
@@ -178,6 +202,9 @@ def fetch_assignment(connector_url: str, relay_token: str) -> RelayAssignment | 
     except httpx.HTTPError as exc:
         _log(f"assignment fetch failed: {exc}")
         return None
+    if response.status_code == _RELAY_TOKEN_UNRECOGNIZED_STATUS_CODE:
+        _log(f"assignment fetch refused the relay token ({response.status_code}): {response.text[:200]}")
+        raise RelayTokenUnrecognizedError()
     if response.status_code != 200:
         _log(f"assignment fetch rejected ({response.status_code}): {response.text[:200]}")
         return None
@@ -225,10 +252,19 @@ def write_cached_assignment(cache_path: Path, assignment: RelayAssignment) -> No
 
 
 def load_assignment(connector_url: str, relay_token: str, cache_path: Path) -> RelayAssignment | None:
-    """Fetch the current assignment (caching it); fall back to the cache only when no answer was fetched."""
+    """Fetch the current assignment (caching it); fall back to the cache only when no answer was fetched.
+
+    Raises :class:`RelayTokenUnrecognizedError`, with the cache left unread, when the connector does not recognize
+    the relay token.
+    """
     fetched = fetch_assignment(connector_url, relay_token)
     if fetched is not None:
-        write_cached_assignment(cache_path, fetched)
+        # The cache only serves a later start that finds the connector down, so a disk that refuses it costs
+        # this answer nothing.
+        try:
+            write_cached_assignment(cache_path, fetched)
+        except OSError as exc:
+            _log(f"could not cache the relay assignment at {cache_path}: {exc}")
         return fetched
     cached = read_cached_assignment(cache_path)
     if cached is not None:
