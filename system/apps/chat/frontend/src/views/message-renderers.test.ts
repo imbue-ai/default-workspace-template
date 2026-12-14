@@ -1275,6 +1275,21 @@ describe("the ways out under a failed turn", () => {
       expect(findRemedy(render(event), "Switch provider")).toBeNull();
     });
 
+    it("makes a failed turn's first way out primary and the rest secondary", () => {
+      const tooLong = render(apiErrorEvent(TOO_LONG, "context_too_long", false, RAW_TEXT));
+      const variantOf = (node: unknown, label: string): unknown =>
+        (findRemedy(node, label) as { attrs: { variant?: unknown } } | null)?.attrs.variant;
+
+      expect(variantOf(tooLong, "Start a new chat")).toBe("primary");
+      expect(variantOf(tooLong, "Compact")).toBe("secondary");
+      expect(
+        variantOf(
+          render(apiErrorEvent("API Error: 429 rate limited", "rate_limit", false, RAW_TEXT)),
+          "Switch provider",
+        ),
+      ).toBe("primary");
+    });
+
     it("leaves a sign-in failure to its own buttons, which already offer the switch", () => {
       const children = render({
         ...apiErrorEvent("API Error: 429 You're out of extra usage", "rate_limit", false, RAW_TEXT),
