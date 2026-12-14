@@ -5307,7 +5307,7 @@ describe("MessageInput first send whose launch fails", () => {
 });
 
 describe("MessageInput offers a way out of a chat whose agent cannot start", () => {
-  const START_FAILED_SENTENCE = "This chat's agent couldn't be started. Try again.";
+  const START_FAILED_SENTENCE = "This chat's agent couldn't be started.";
   const startFailed = (): Error =>
     refusal(500, {
       detail: "Could not start agent 'Chat-1' for a send: mngr start exited 1",
@@ -5613,13 +5613,13 @@ describe("MessageInput offers a way out of a chat whose agent cannot start", () 
   });
 
   const ASK_REFUSED_SENTENCE =
-    'Couldn\'t ask "Main chat". The agent is waiting on something in its terminal. Answer it there and try again.';
+    'Couldn\'t ask "Main chat". The agent is waiting on something in its terminal. Answer it there.';
   const ASK_REFUSED_DETAILS =
     'Asking "Main chat":\nHTTP 500\nA dialog (a permission prompt) is open in the agent\'s terminal. Clear it there.';
   const askRefused = (): Error =>
     refusal(500, {
       detail: "A dialog (a permission prompt) is open in the agent's terminal. Clear it there.",
-      user_facing_message: "The agent is waiting on something in its terminal. Answer it there and try again.",
+      user_facing_message: "The agent is waiting on something in its terminal. Answer it there.",
       kind: "input_blocked",
       routine: true,
     });

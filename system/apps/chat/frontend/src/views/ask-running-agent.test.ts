@@ -122,7 +122,7 @@ describe("an ask sent to a running chat", () => {
     mocks.sendMessage.mockRejectedValueOnce(
       refusal(500, {
         detail: "A dialog (a permission prompt) is open in the agent's terminal. Clear it there.",
-        user_facing_message: "The agent is waiting on something in its terminal. Answer it there and try again.",
+        user_facing_message: "The agent is waiting on something in its terminal. Answer it there.",
         kind: "input_blocked",
         routine: true,
       }),
@@ -133,8 +133,7 @@ describe("an ask sent to a running chat", () => {
     expect(outcome).toEqual({
       isOpened: false,
       failure: {
-        message:
-          'Couldn\'t ask "Main chat". The agent is waiting on something in its terminal. Answer it there and try again.',
+        message: 'Couldn\'t ask "Main chat". The agent is waiting on something in its terminal. Answer it there.',
         details:
           'Asking "Main chat":\nHTTP 500\n' +
           "A dialog (a permission prompt) is open in the agent's terminal. Clear it there.",
