@@ -472,22 +472,25 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
     assert wait_until(lambda: browser.is_running, 120.0), browser.lifecycle
 
     def listed_windows() -> list[XWindow]:
-        # Until the window manager publishes its client list, wmctrl fails; the service's own fit loop reads that
-        # as no windows yet, and so does this wait.
         try:
             return tools.list_windows()
         except WindowToolError:
             return []
 
     def main_windows() -> list[XWindow]:
-        listed = [window for window in listed_windows() if window.pid == browser.chromium_pid]
+        listed = [window for window in tools.list_windows() if window.pid == browser.chromium_pid]
         return [window for window in listed if is_browser_main_window(tools.window_hints(window.id))]
 
     def is_filling_a_screen_as_wide_as(width: int) -> bool:
-        windows = main_windows()
-        return bool(windows) and all(
-            is_filling_display(tools.window_hints(window.id)) and window.width == width for window in windows
-        )
+        # A pass the window tools fail (no client list published yet, a window gone before its hints are read) is,
+        # as in the service's own fit loop, one to try again.
+        try:
+            windows = main_windows()
+            return bool(windows) and all(
+                is_filling_display(tools.window_hints(window.id)) and window.width == width for window in windows
+            )
+        except WindowToolError:
+            return False
 
     try:
         assert wait_until(lambda: is_filling_a_screen_as_wide_as(size_at_start["width"]), 60.0), listed_windows()
