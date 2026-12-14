@@ -416,6 +416,8 @@ _MAIN_CHAT_WAKE_TIMEOUT_SECONDS: Final[float] = 60.0
 _RENAME_TIMEOUT_SECONDS: Final[float] = 30.0
 # What the note of a switch calls the account the chat moved off when the account store no longer lists it.
 _UNLISTED_ACCOUNT_LABEL: Final[str] = "an account no longer signed in"
+# What it calls the account of an agent that ran on none (a room).
+_NO_ACCOUNT_LABEL: Final[str] = "no account"
 
 # How far back a resend looks for the turn a failure refused: the user's message and the failure
 # answering it sit at the very end of the transcript, a few events at most.
@@ -1420,10 +1422,10 @@ def workers_on_account(
 
 
 def switch_account_label(account_id: str) -> str:
-    """The label the picker shows for the account a chat moved off, or a plain stand-in for an account it no longer
-    lists (signed out since, or never recorded on the agent)."""
+    """The label the picker shows for the account a chat moved off, a plain stand-in for an account it no longer
+    lists (signed out since), or "no account" for an agent that ran on none (a room)."""
     if not account_id:
-        return _UNLISTED_ACCOUNT_LABEL
+        return _NO_ACCOUNT_LABEL
     try:
         return account_label_for(account_id)
     except AccountError:

@@ -1138,6 +1138,7 @@ class HandoffRunner:
             for entry in record.agents
             if not is_seed_entry(entry)
         )
+        source_account = self._deps.account_label(retiring.account_id)
         try:
             return template.substitute(
                 title=handoff.chat_title,
@@ -1148,12 +1149,11 @@ class HandoffRunner:
                 background_tasks=background_tasks_section(self._deps.get_background_tasks(record.chat_id)),
                 predecessors=predecessors,
                 source_lane=retiring.lane,
-                source_account=self._deps.account_label(retiring.account_id),
+                source_account=source_account,
                 target_lane=handoff.target_lane,
                 target_account=handoff.target_account_id,
                 workers_left_behind=workers_left_behind_section(
-                    self._deps.account_label(retiring.account_id),
-                    self._deps.workers_left_behind(record.chat_id, retiring.account_id),
+                    source_account, self._deps.workers_left_behind(record.chat_id, retiring.account_id)
                 ),
                 message=trigger_text,
             )

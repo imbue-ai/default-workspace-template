@@ -89,6 +89,7 @@ from imbue.chat.agent_manager import launch_fast_identity
 from imbue.chat.agent_manager import launch_role_templates
 from imbue.chat.agent_manager import resolve_is_busy
 from imbue.chat.agent_manager import restart_busy_reason
+from imbue.chat.agent_manager import switch_account_label
 from imbue.chat.agent_manager import user_turns_refused
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import new_author_annotation
@@ -18885,3 +18886,12 @@ def test_after_a_recurrence_a_worker_created_once_the_new_agent_began_is_kept(
     lines = mngr.lines()
     assert f"stop {old_worker}" in lines
     assert f"stop {new_worker}" not in lines
+
+
+def test_the_account_a_switch_left_is_none_for_a_room_and_signed_out_for_one_no_longer_listed() -> None:
+    """A room runs on no account, so a switch off one must not read as a move off an account that was signed out."""
+    signed_in = _openai_account()
+
+    assert switch_account_label("") == "no account"
+    assert switch_account_label(f"acct-{uuid4().hex}") == "an account no longer signed in"
+    assert switch_account_label(signed_in) == "OpenAI (Codex)"
