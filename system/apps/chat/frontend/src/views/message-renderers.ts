@@ -12,6 +12,7 @@ import { readComposerDraft } from "../models/ComposerDraft";
 import { mayHoldStudioWidget } from "../studio-widgets";
 import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall } from "../models/Response";
 import {
+  CONTEXT_TOO_LONG_KIND,
   USAGE_LIMIT_KIND,
   getEventDetailState,
   getEventDetailVersion,
@@ -21,7 +22,13 @@ import {
 import { getChatById } from "../models/Chats";
 import { isLimitRetryRequestInFlight, limitRetryRequestError } from "../models/LimitRetry";
 import { openSubagentView } from "../shell";
-import { accountOfChat, hasLimitLifted, isRetryArmed, renderProviderErrorCard } from "./provider-error-card";
+import {
+  accountOfChat,
+  canChatCompact,
+  hasLimitLifted,
+  isRetryArmed,
+  renderProviderErrorCard,
+} from "./provider-error-card";
 import {
   type FailureFamily,
   hasRepliedSince,
@@ -180,10 +187,11 @@ function resolvedResultSignature(
 
 /** The input outside the event that a failed turn renders from: whether the chat is known yet, which
  *  account it is bound to and that account's lane and name, whether the agent has replied since, for a
- *  usage limit whether a retry is armed and how the page's request about it went, and, once the failure
- *  is over (the account signed in again, or a usage limit reset), the message offered again and how its
- *  send went. The memo below has to carry it -- the chat list and the account list
- *  can land after the transcript, an account can be renamed, and a limit's reset can pass. */
+ *  usage limit whether a retry is armed and how the page's request about it went, for a conversation too
+ *  long whether the chat's agent can compact, and, once the failure is over (the account signed in again,
+ *  or a usage limit reset), the message offered again and how its send went. The memo below has to carry
+ *  it -- the chat list, the account list and the harness catalogs can land after the transcript, an
+ *  account can be renamed, and a limit's reset can pass. */
 function errorCardSignature(event: AssistantMessageEvent, chatId: string): string {
   if (!event.is_auth_error && !event.is_api_error) return "";
   const chat = getChatById(chatId);
@@ -195,6 +203,7 @@ function errorCardSignature(event: AssistantMessageEvent, chatId: string): strin
     if (event.is_auth_error) return bound;
     const events = getEventsForChat(chatId);
     const replied = hasRepliedSince(events, event) ? "replied" : "-";
+    if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) return `${bound}|${replied}|${canChatCompact(chatId)}`;
     if (event.api_error_kind !== USAGE_LIMIT_KIND) return `${bound}|${replied}`;
     const offered = messagesToSendAgain(events, event, isUsageLimitFailure);
     return [
