@@ -591,6 +591,8 @@ def test_a_retry_back_on_the_previous_account_restarts_rather_than_trusting_the_
         "start Chat-1 --no-resume",
     ]
     assert workspace.agents[agent_id].labels["account"] == _OLD_ACCOUNT.id
+    # Back where it started, the agent moved nowhere, so it hears of no move.
+    assert workspace.notes == []
     assert workspace.delivered == [(agent_id, "Carry on on the other account", "trigger-1")]
     assert workspace.record() is None
 

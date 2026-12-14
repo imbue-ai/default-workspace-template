@@ -470,10 +470,11 @@ class RebindRunner:
         """Tell the restarted agent it moved, before the held sends, once.
 
         Built at delivery, so the workers it names are the ones still on the previous account then. A note
-        that does not land is logged and reported like a held send, and is not tried again on a resume.
+        that does not land is logged and reported like a held send, and is not tried again on a resume. A
+        retry back on the account the agent ran on before moved it nowhere, so it is told nothing.
         """
         _, rebind = self._current(chat_id, rebind_id)
-        if rebind.is_note_delivered:
+        if rebind.is_note_delivered or rebind.target_account_id == rebind.previous_account_id:
             return
         agent_info = self._deps.get_agent_info(rebind.agent_id)
         if agent_info is None:
