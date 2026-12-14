@@ -245,7 +245,7 @@ describe("a voice detector on the engine worker", () => {
     const message = sent.message as Extract<PageMessage, { type: "detector-score" }>;
     expect(sent.transfer).toEqual([message.frame]);
     expect(Array.from(new Float32Array(message.frame))).toEqual([0.5, 0.25]);
-    // The caller's frame is its own still: the worklet's frame buffers are reused.
+    // The caller's frame is its own still: the detector keeps each frame after scoring it.
     expect(frame.length).toBe(2);
     port.answer({ type: "detector-result", id: 2, speechProbability: 0.875 });
     await expect(scored).resolves.toBe(0.875);
