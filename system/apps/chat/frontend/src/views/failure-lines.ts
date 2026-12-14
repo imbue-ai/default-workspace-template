@@ -6,7 +6,7 @@
 
 import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
-import type { Failure, RequestKind } from "@imbue/workspace-ui/src/models/failure";
+import type { Failure, RequestKind, RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 
 export interface FailureLines {
@@ -23,6 +23,8 @@ export interface FailureLinesOptions {
   readonly requestKind?: RequestKind;
   /** The surface's own sentence for a request nothing answered. */
   readonly notAnswered?: string;
+  /** How the person can try it again, which decides whether the sentence says to (``failureSentence``). */
+  readonly retry?: RetryMeans;
 }
 
 /** ``error`` worded by ``failureSentence`` with ``whatFailed`` as its stem, or ``notAnswered`` when nothing answered. */
@@ -43,7 +45,7 @@ export function plainFailureLinesOf(
   if (failure.cause === "not_answered" && options.notAnswered !== undefined) {
     return { body: [options.notAnswered], details: failure.details, isHelpOwed: false };
   }
-  const told = failureSentence(failure, whatFailed);
+  const told = failureSentence(failure, whatFailed, { retry: options.retry });
   return { body: [told.message], details: told.details, isHelpOwed: told.isHelpOwed };
 }
 

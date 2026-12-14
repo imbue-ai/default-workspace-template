@@ -105,7 +105,10 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
       loading = false;
       const failure = describeRequestFailure(error, "read");
       isGone = failure.kind === "side_conversation_gone" || failure.kind === "chat_gone";
-      loadingError = plainFailureLinesOf(failure, "This conversation couldn't be loaded", { requestKind: "read" });
+      loadingError = plainFailureLinesOf(failure, "This conversation couldn't be loaded", {
+        requestKind: "read",
+        retry: "button",
+      });
     }
   }
 

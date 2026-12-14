@@ -147,7 +147,7 @@ export async function switchToRoom(chatId: string): Promise<void> {
     await switchChat(chatId, "", "", mintMessageId(), null, "room");
   } catch (error) {
     raiseFailureNotice(chatId, {
-      describe: (failed) => plainFailureLines(failed, "This chat couldn't be made a room"),
+      describe: (failed, retry) => plainFailureLines(failed, "This chat couldn't be made a room", { retry }),
       error,
     });
   }
@@ -161,7 +161,7 @@ export async function launchAwaitingChatAsRoom(chatId: string): Promise<void> {
     await launchChat(chatId, "", "", "room");
   } catch (error) {
     raiseFailureNotice(chatId, {
-      describe: (failed) => plainFailureLines(failed, "The room couldn't be made"),
+      describe: (failed, retry) => plainFailureLines(failed, "The room couldn't be made", { retry }),
       error,
     });
   }
@@ -276,7 +276,7 @@ function renderPicker(dialog: OpenDialog): m.Children {
       connection: getShellConnection(),
       failure: {
         message:
-          `${failureSentence(dialog.optionsError, "Couldn't load the list of models").message} ` +
+          `${failureSentence(dialog.optionsError, "Couldn't load the list of models", { retry: "button" }).message} ` +
           `${fallback}, and you can change it once it's running.`,
         details: dialog.optionsError.details,
         isHelpOwed: false,

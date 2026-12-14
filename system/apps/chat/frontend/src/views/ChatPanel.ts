@@ -437,6 +437,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       toastChatFailure(
         plainFailureLines(error, `Couldn't start ${named}`, {
           notAnswered: `The workspace didn't answer, so ${named} may not have started.`,
+          retry: "button",
         }),
         { actions: [tryAgainToastAction(() => void launchOn(chatId, accountId))] },
       );
@@ -457,6 +458,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         toastChatFailure(
           plainFailureLines(error, whatFailed.replace("{chat}", named), {
             notAnswered: unanswered.replace("{chat}", named),
+            retry: "button",
           }),
           { actions: [tryAgainToastAction(() => runPageAction(chatId, run, whatFailed, unanswered))] },
         );
@@ -894,7 +896,10 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     }
 
     if (hasNothingToShow && load.error !== null) {
-      const lines = plainFailureLinesOf(load.error, "This conversation couldn't be loaded", { requestKind: "read" });
+      const lines = plainFailureLinesOf(load.error, "This conversation couldn't be loaded", {
+        requestKind: "read",
+        retry: "button",
+      });
       return m(
         "div",
         { class: "message-list-error flex flex-col items-center justify-center h-full p-8" },

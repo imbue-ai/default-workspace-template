@@ -488,7 +488,7 @@ describe("ChatPanel over a provisional chat", () => {
     expect(renderedText(refused)).not.toContain("Couldn't start");
     expect(detailsShown(refused)).not.toContain("is on a lane this build does not have");
     const [toast] = chatToasts.current();
-    expect(toast!.message).toBe(`Couldn't start "Chat 1". Try again.`);
+    expect(toast!.message).toBe(`Couldn't start "Chat 1".`);
     expect(toast!.isLasting).toBe(true);
     expect(toast!.details).toContain("account acct-1 is on a lane this build does not have");
     expect(toast!.actions.map((action) => action.label)).toEqual(["Try again"]);
@@ -676,7 +676,7 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
 
     const state = flatten(tree).find((vnode) => vnode.tag === FailureState);
     expect(state?.attrs?.failure).toEqual({
-      message: "The workspace didn't answer. Try again in a moment.",
+      message: "The workspace didn't answer.",
       details: expect.any(String),
       isHelpOwed: false,
     });
@@ -695,7 +695,7 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
 
     const tree = mountPanel()();
 
-    expect(failureState(tree)?.failure.message).toBe("This conversation couldn't be loaded. Try again.");
+    expect(failureState(tree)?.failure.message).toBe("This conversation couldn't be loaded.");
     expect(detailsShown(tree)).toContain("transcript file is unreadable");
   });
 });

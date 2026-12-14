@@ -234,7 +234,7 @@ describe("the switch dialog", () => {
     state.launchRefusal = "no room for you";
     await launchAwaitingChatAsRoom("agent-first");
     const [notice] = state.notices as { describe: (e: unknown) => FailureLines; error: unknown }[];
-    expect(notice.describe(notice.error).body).toEqual(["The room couldn't be made. Try again."]);
+    expect(notice.describe(notice.error, "redo").body).toEqual(["The room couldn't be made. Try again."]);
   });
 
   it("switches a chat with no user turn at once, with no dialog and nothing to say", async () => {
@@ -504,7 +504,7 @@ describe("the switch dialog", () => {
     render();
     const text = ROOT().textContent ?? "";
     expect(text).toContain(
-      "Couldn't load the list of models. Try again. Codex will start on its " +
+      "Couldn't load the list of models. Codex will start on its " +
         "default model, and you can change it once it's running.",
     );
     expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("the daemon is not answering");
@@ -519,7 +519,7 @@ describe("the switch dialog", () => {
     await flush();
     render();
     expect(ROOT().querySelector(".switch-dialog-models-failed p")?.textContent).toBe(
-      "The workspace didn't answer. Try again in a moment. Codex will start on its default model, and you can change " +
+      "The workspace didn't answer. Codex will start on its default model, and you can change " +
         "it once it's running.",
     );
   });

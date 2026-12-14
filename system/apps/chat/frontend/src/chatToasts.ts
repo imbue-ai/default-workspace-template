@@ -46,7 +46,7 @@ export function tryAgainToastAction(run: () => void): ToastAction {
  *  A create nothing answered may have made the chat, so it is not offered again. */
 export function toastNewChatFailure(error: unknown, retry: () => Promise<void>): void {
   const isRepeatable = describeRequestFailure(error).cause !== "not_answered";
-  toastChatFailure(describeNewChatFailure(error), {
+  toastChatFailure(describeNewChatFailure(error, "button"), {
     actions: isRepeatable
       ? [tryAgainToastAction(() => void retry().catch((again) => toastNewChatFailure(again, retry)))]
       : [],

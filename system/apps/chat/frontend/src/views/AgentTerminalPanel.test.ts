@@ -147,7 +147,7 @@ describe("the agent terminal's liveness gate", () => {
 
     // The auto-start on open already failed; the face says so in the shared failure state, in a sentence of ours,
     // with the server's words behind See details.
-    const sentence = "The agent couldn't be started. Try again.";
+    const sentence = "The agent couldn't be started.";
     expect(root.querySelector(".agent-terminal-stopped .failure-state")).not.toBeNull();
     expect(root.querySelector(".failure-state-message")?.textContent).toBe(sentence);
     expect(root.querySelector(".see-details-text")?.textContent).toContain("no such agent");
@@ -190,6 +190,6 @@ describe("the agent terminal's Start agent button", () => {
     expect(root.querySelector(".failure-state")).toBeNull();
     expect(raisedNotices.map(({ chatId }) => chatId)).toEqual(["agent-1"]);
     const [{ notice }] = raisedNotices;
-    expect(notice.describe(notice.error).body).toEqual(["The agent couldn't be started. Try again."]);
+    expect(notice.describe(notice.error, "button").body).toEqual(["The agent couldn't be started."]);
   });
 });

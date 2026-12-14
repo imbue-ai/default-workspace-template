@@ -3,6 +3,7 @@ import { faceGutterInset } from "./participant-picture";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import type { SendFailureKind } from "@imbue/workspace-ui/src/models/request-error";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import type { RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import { startChatOnAccount } from "../shell";
 import { getShellConnection } from "../shellConnection";
 import { toastNewChatFailure } from "../chatToasts";
@@ -281,10 +282,23 @@ const SEND_FAILURE_RESTART_SENTENCES: Partial<Record<ComposerFailureKind, string
 const composerHints = new Map<string, string>();
 const pendingComposerFocuses = new Set<string>();
 
+/** Whether a notice for ``kind`` offers Try again, given it has something to repeat (``hasRepeat``). An agent that was
+ *  down and would not start was already tried once more by the chat app, and Restart is the stronger way to bring it
+ *  up; a chat that is gone, whose account was signed out, or that never became an agent, neither can clear. */
+function isTryAgainOffered(kind: ComposerFailureKind, hasRepeat: boolean): boolean {
+  return hasRepeat && !KINDS_NOTHING_HERE_CAN_CLEAR.has(kind) && kind !== "agent_unreachable";
+}
+
+/** How a notice for ``kind`` can be tried again, for its sentence: by its Try again, else by doing it again. */
+function noticeRetryOf(kind: ComposerFailureKind, hasRepeat: boolean): RetryMeans {
+  return isTryAgainOffered(kind, hasRepeat) ? "button" : "redo";
+}
+
 /** A failure raised from OUTSIDE this component, waiting for the composer to show it. */
 interface PendingFailureNotice {
-  /** What the notice says about ``error``; asked again with the next error when Try again fails too. */
-  describe: (error: unknown) => FailureLines;
+  /** What the notice says about ``error``, given how it can be tried again; asked again with the next error when Try
+   *  again fails too. */
+  describe: (error: unknown, retry: RetryMeans) => FailureLines;
   error: unknown;
   /** mngr's classification, so a sibling's failure earns the same buttons the composer's would. */
   kind?: SendFailureKind;
@@ -401,7 +415,7 @@ addHeldSendFailedListener((chatId, messageId, detail, kind) => {
   dropOutgoingByMessageId(chatId, [messageId]);
   restoreComposerDraft(chatId, held.draft);
   raiseFailureNotice(chatId, {
-    describe: (failed) => plainFailureLines(failed, SEND_WHAT_FAILED),
+    describe: (failed, retry) => plainFailureLines(failed, SEND_WHAT_FAILED, { retry }),
     error: detail,
     kind: sendFailureKindOf(kind),
   });
@@ -678,7 +692,7 @@ function catchUpOnSignedOutAccount(sendError: unknown): void {
 // A pick in the model bar the chat app refused (the chat is switching providers, say) is told in the chat's notice.
 addModelChoiceFailureListener((chatId, error) =>
   raiseFailureNotice(chatId, {
-    describe: (failed) => plainFailureLines(failed, "The model couldn't be changed"),
+    describe: (failed, retry) => plainFailureLines(failed, "The model couldn't be changed", { retry }),
     error,
   }),
 );
@@ -799,7 +813,7 @@ interface ComposerNoticeState {
   readonly isOnSignedOutAccount: boolean;
   /** A sibling's operation: how Try again repeats it, and how it is told when that fails too. */
   readonly externalRetry: (() => Promise<void>) | null;
-  readonly externalDescribe: ((error: unknown) => FailureLines) | null;
+  readonly externalDescribe: ((error: unknown, retry: RetryMeans) => FailureLines) | null;
   /** The notice's own ways forward beyond Try again and Restart. */
   readonly actions: readonly ComposerNoticeButton[];
   /** Which of its repeats is under way, so the buttons wait rather than fire twice. */
@@ -1493,15 +1507,21 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         pendingFailureNotices.delete(chatId);
         notices.set(
           chatId,
-          composerNotice(pendingNotice.describe(pendingNotice.error), {
-            kind: pendingNotice.kind ?? "unknown",
-            externalRetry: pendingNotice.retry ?? null,
-            externalDescribe: pendingNotice.describe,
-            actions:
-              pendingNotice.action === undefined
-                ? []
-                : [closingButton(chatId, pendingNotice.action.label, pendingNotice.action.onclick)],
-          }),
+          composerNotice(
+            pendingNotice.describe(
+              pendingNotice.error,
+              noticeRetryOf(pendingNotice.kind ?? "unknown", pendingNotice.retry !== undefined),
+            ),
+            {
+              kind: pendingNotice.kind ?? "unknown",
+              externalRetry: pendingNotice.retry ?? null,
+              externalDescribe: pendingNotice.describe,
+              actions:
+                pendingNotice.action === undefined
+                  ? []
+                  : [closingButton(chatId, pendingNotice.action.label, pendingNotice.action.onclick)],
+            },
+          ),
         );
       }
 
@@ -1717,7 +1737,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
               restoreFailedMessageToComposer(chatId, sentText, sentAttachments, mayContainDictatedSpeech);
               notices.set(
                 chatId,
-                composerNotice(describeLaunchFailure(err), {
+                composerNotice(describeLaunchFailure(err, "button"), {
                   launch: { chatId, text: sentText, sentText: finalText, attachments: sentAttachments, messageId },
                 }),
               );
@@ -1886,7 +1906,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           restoreFailedMessageToComposer(chatId, sentText, sentAttachments, mayContainDictatedSpeech);
           notices.set(
             chatId,
-            composerNotice(describeSwitchFailure(err, harnessLabel(target.harness), true), {
+            composerNotice(describeSwitchFailure(err, harnessLabel(target.harness), true, "button"), {
               actions: isRefusedForNewChat(err)
                 ? [
                     closingButton(
@@ -1925,7 +1945,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
             isNothingToCancel(err)
               ? // Nothing failed: the switch finished or was called off before the press arrived.
                 heldBackNotice(failureSentence(describeRequestFailure(err)).message)
-              : composerNotice(describeCancelSwitchFailure(err), {
+              : composerNotice(describeCancelSwitchFailure(err, "button"), {
                   actions: [tryAgainButton(chatId, () => void handleCancelSwitch())],
                 }),
           );
@@ -1983,7 +2003,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           // repeat but itself, so the notice carries no send's recovery.
           notices.set(
             chatId,
-            composerNotice(describeStopFailure(err), {
+            composerNotice(describeStopFailure(err, "button"), {
               actions: [tryAgainButton(chatId, () => void handleStopToComposer())],
             }),
           );
@@ -2223,7 +2243,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
        *  follow the kind, so it is read afresh every time. */
       function sendFailureNotice(error: unknown, recovery: SendRecovery): ComposerNoticeState {
         const kind = composerFailureKindOf(error);
-        return composerNotice(describeSendFailure(error), {
+        return composerNotice(describeSendFailure(error, noticeRetryOf(kind, true)), {
           recovery,
           kind,
           serverKind: describeRequestFailure(error).kind,
@@ -2286,8 +2306,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           await shown.externalRetry();
           if (notices.get(forChatId) === shown) notices.delete(forChatId);
         } catch (err) {
-          shown.failure = (shown.externalDescribe ?? describeSendFailure)(err);
           shown.kind = describeRequestErrorKind(err);
+          shown.failure = (shown.externalDescribe ?? describeSendFailure)(err, noticeRetryOf(shown.kind, true));
           shown.inFlight = null;
         }
         m.redraw();
@@ -2373,11 +2393,14 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           // carries is_primary=true, say) that refusal becomes the notice's text, nothing is sent.
           await interruptAgent(recovery.chatId);
         } catch (err) {
+          shown.kind = describeRequestErrorKind(err);
           shown.failure = plainFailureLines(
             err,
             "This chat's agent couldn't be restarted, so your message wasn't resent",
+            {
+              retry: noticeRetryOf(shown.kind, true),
+            },
           );
-          shown.kind = describeRequestErrorKind(err);
           shown.inFlight = null;
           m.redraw();
           return;
@@ -2432,7 +2455,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           if (currentChatId === forChatId) focusMessageTextarea();
         } catch (err) {
           dropOutgoing(forChatId, outgoingId);
-          shown.failure = describeLaunchFailure(err);
+          shown.failure = describeLaunchFailure(err, "button");
           shown.inFlight = null;
         }
         m.redraw();
@@ -2492,15 +2515,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
             onDismiss: () => dismissNotice(forChatId),
           });
         }
-        // The chat app already tried once more for an agent that was down and would not start,
-        // and Restart is the stronger way to bring it up, so Try again is not offered; nor for a chat that is gone,
-        // whose account was signed out, or that never became an agent, which neither can clear. Every other kind --
-        // and anything unclassified -- keeps it.
         const isResendable = !KINDS_NOTHING_HERE_CAN_CLEAR.has(kind);
-        const isRepeatable =
-          isResendable &&
-          kind !== "agent_unreachable" &&
-          (recovery !== null || shown.launch !== null || shown.externalRetry !== null);
+        const isRepeatable = isTryAgainOffered(
+          kind,
+          recovery !== null || shown.launch !== null || shown.externalRetry !== null,
+        );
         // The text was typed and Enter sent but nothing confirmed the agent took it, so it may already be in the
         // agent's input or turn and a resend can deliver it twice. The notice says so itself: mngr's reason for this
         // kind is its diagnostics (the whole pane included).

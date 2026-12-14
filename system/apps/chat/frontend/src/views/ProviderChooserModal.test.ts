@@ -357,7 +357,7 @@ describe("a provider list that cannot be loaded", () => {
 
     const retry = root.querySelector(".provider-load-failed .failure-state-action");
     expect(root.querySelector(".provider-load-failed .failure-state-message")?.textContent).toBe(
-      "Couldn't load the list of providers. Try again.",
+      "Couldn't load the list of providers.",
     );
     expect(retry?.textContent).toBe("Try again");
 
@@ -1258,13 +1258,13 @@ describe("a failure on the chooser's screens", () => {
 
     const { root } = await mounted();
 
-    expect(root.textContent).toContain("Couldn't load the list of providers. Try again.");
+    expect(root.textContent).toContain("Couldn't load the list of providers.");
     expect(root.querySelector(".see-details-text")?.textContent).toBe("HTTP 500");
     (root.querySelector(".report-bug") as HTMLElement).click();
     expect(shell.posted("shell:report-bug")).toEqual([
       {
         type: "shell:report-bug",
-        message: "Couldn't load the list of providers. Try again.",
+        message: "Couldn't load the list of providers.",
         details: "HTTP 500",
       },
     ]);
@@ -1278,7 +1278,7 @@ describe("a failure on the chooser's screens", () => {
 
     const { root, draw } = await mounted();
 
-    expect(root.textContent).toContain("Couldn't load the list of providers. Try again.");
+    expect(root.textContent).toContain("Couldn't load the list of providers.");
     expect(root.querySelector(".see-details-text")?.textContent).toContain("Internal server error: boom");
     (root.querySelector(".report-bug") as HTMLElement).click();
     expect(shell.posted("shell:report-bug")).toHaveLength(1);
@@ -1309,7 +1309,7 @@ describe("a failure on the chooser's screens", () => {
 
     const { root } = await mounted();
 
-    expect(root.textContent).toContain("The workspace didn't answer. Try again in a moment.");
+    expect(root.textContent).toContain("The workspace didn't answer.");
     expect(root.textContent).not.toContain("Report a bug");
   });
 

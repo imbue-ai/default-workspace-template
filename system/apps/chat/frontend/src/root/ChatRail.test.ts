@@ -462,7 +462,7 @@ describe("ChatRail delete", () => {
     expect(withoutPendingDeletes([first, second])).toEqual([first, second]);
     expect(onDeleteRefused).toHaveBeenCalledTimes(1);
     expect(chatToasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
-      [`Couldn't delete "${first.title}". It's still here. Try again.`, true],
+      [`Couldn't delete "${first.title}". It's still here.`, true],
     ]);
     expect(latestToast()!.querySelector(".see-details-text")?.textContent).toContain("mngr failed");
     noticeButton("Ask an agent to fix this").click();
@@ -572,7 +572,7 @@ describe("ChatRail refused stop", () => {
 
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     expect(chatToasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
-      [`Couldn't stop "${row.title}". It's still running. Try again.`, true],
+      [`Couldn't stop "${row.title}". It's still running.`, true],
     ]);
     expect(latestToast()!.querySelector(".see-details-text")?.textContent).toContain("mngr exited with code 1");
     expect(noticeButton("Ask an agent to fix this")).toBeDefined();
@@ -630,7 +630,7 @@ describe("ChatRail refused rename", () => {
     renameInPlace(first.chatId, "Taken");
 
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
-    expect(noticeText()).toContain(`Couldn't rename "${first.title}" to "Taken". Try again.`);
+    expect(noticeText()).toContain(`Couldn't rename "${first.title}" to "Taken".`);
     expect(noticeButton("Ask an agent to fix this")).toBeDefined();
   });
 

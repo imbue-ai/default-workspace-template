@@ -4,7 +4,7 @@
  */
 
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
-import type { Failure } from "@imbue/workspace-ui/src/models/failure";
+import type { Failure, RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import {
   describeRequestErrorKind,
   describeRequestFailure,
@@ -44,8 +44,9 @@ export function composerFailureKindOf(error: unknown): ComposerFailureKind {
 }
 
 /** A refused or unanswered send. The message is back in the composer whichever way it failed. The chat app's
- *  sentence for its case stands as written; this words the rest. */
-export function describeSendFailure(error: unknown): FailureLines {
+ *  sentence for its case stands as written; this words the rest. ``retry`` is how the notice lets it be tried again,
+ *  as for every describer here. */
+export function describeSendFailure(error: unknown, retry?: RetryMeans): FailureLines {
   const failure = describeRequestFailure(error);
   if (isUnanswered(error, failure)) {
     return { body: [SEND_NOT_ANSWERED], details: failure.details, isHelpOwed: false };
@@ -54,7 +55,7 @@ export function describeSendFailure(error: unknown): FailureLines {
   if (error instanceof ChatNotStartedError) {
     return { body: [SEND_REFUSED], details: failure.details, isHelpOwed: false };
   }
-  const told = failureSentence(failure, "Your message wasn't delivered. Your text is back in the box");
+  const told = failureSentence(failure, "Your message wasn't delivered. Your text is back in the box", { retry });
   if (failure.cause === "user_facing") {
     return { body: [told.message], details: told.details, isHelpOwed: told.isHelpOwed };
   }
@@ -66,7 +67,7 @@ export function describeSendFailure(error: unknown): FailureLines {
 }
 
 /** A first send whose launch of its chat was refused or got no answer: nothing was sent, and the text is back. */
-export function describeLaunchFailure(error: unknown): FailureLines {
+export function describeLaunchFailure(error: unknown, retry?: RetryMeans): FailureLines {
   const failure = describeRequestFailure(error);
   if (isUnanswered(error, failure)) {
     return {
@@ -82,12 +83,17 @@ export function describeLaunchFailure(error: unknown): FailureLines {
       isHelpOwed: !failure.isRoutine,
     };
   }
-  const told = failureSentence(failure, "This chat couldn't be started. Your message is back in the box");
+  const told = failureSentence(failure, "This chat couldn't be started. Your message is back in the box", { retry });
   return { body: [told.message], details: told.details, isHelpOwed: told.isHelpOwed };
 }
 
 /** A switch of this chat to ``target`` that was refused or got no answer; ``isSendPath`` when a message rode it. */
-export function describeSwitchFailure(error: unknown, target: string, isSendPath: boolean): FailureLines {
+export function describeSwitchFailure(
+  error: unknown,
+  target: string,
+  isSendPath: boolean,
+  retry?: RetryMeans,
+): FailureLines {
   const failure = describeRequestFailure(error);
   const backInTheBox = isSendPath ? ". Your message is back in the box" : "";
   if (isUnanswered(error, failure)) {
@@ -105,14 +111,14 @@ export function describeSwitchFailure(error: unknown, target: string, isSendPath
       isHelpOwed: !failure.isRoutine,
     };
   }
-  const told = failureSentence(failure, stillThere);
+  const told = failureSentence(failure, stillThere, { retry });
   return { body: [told.message], details: told.details, isHelpOwed: told.isHelpOwed };
 }
 
 /** A cancel of a running switch that was refused. A refusal says why in its own words (the switch is too far along,
  *  or it already finished); anything else is the fallback. */
-export function describeCancelSwitchFailure(error: unknown): FailureLines {
-  return plainFailureLines(error, "The switch couldn't be called off");
+export function describeCancelSwitchFailure(error: unknown, retry?: RetryMeans): FailureLines {
+  return plainFailureLines(error, "The switch couldn't be called off", { retry });
 }
 
 /** Whether a refused cancel only found the switch already over, which is not a failure. */
@@ -121,31 +127,35 @@ export function isNothingToCancel(error: unknown): boolean {
 }
 
 /** The composer's Stop (an interrupt of the agent's turn) that was refused or got no answer. */
-export function describeStopFailure(error: unknown): FailureLines {
+export function describeStopFailure(error: unknown, retry?: RetryMeans): FailureLines {
   return plainFailureLines(error, "Couldn't interrupt the agent", {
     notAnswered: "The workspace didn't answer. The agent may not have been interrupted.",
+    retry,
   });
 }
 
 /** The model and provider menu's Stop agent, refused or unanswered: unlike the composer's Stop it only stops, so a
  *  refusal leaves the agent running. */
-export function describeMenuStopFailure(error: unknown): FailureLines {
+export function describeMenuStopFailure(error: unknown, retry?: RetryMeans): FailureLines {
   return plainFailureLines(error, "Couldn't stop the agent. It's still running", {
     notAnswered: "The workspace didn't answer. The agent may not have stopped.",
+    retry,
   });
 }
 
 /** A shoulder tap that was refused or got no answer. */
-export function describeTapFailure(error: unknown): FailureLines {
+export function describeTapFailure(error: unknown, retry?: RetryMeans): FailureLines {
   return plainFailureLines(error, "Your queued messages weren't sent", {
     notAnswered: "The workspace didn't answer. Your queued messages may not have been sent.",
+    retry,
   });
 }
 
 /** A new chat started from inside this one (the switch dialog's or the failed-switch notice's "Start a new chat")
  *  that was refused or got no answer. */
-export function describeNewChatFailure(error: unknown): FailureLines {
+export function describeNewChatFailure(error: unknown, retry?: RetryMeans): FailureLines {
   return plainFailureLines(error, "The new chat couldn't be started", {
     notAnswered: "The workspace didn't answer. The new chat may not have been started.",
+    retry,
   });
 }
