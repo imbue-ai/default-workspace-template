@@ -861,7 +861,7 @@ class ScreenService(MutableModel):
         Screen, the second off that thread, which still has the pages queued for the launch to open."""
         logger.debug("Browser {} is running; raising its window", name)
         self.raise_browser_window()
-        if self.is_browser_fitted_to_screen:
+        if self.is_browser_fit_enabled:
             threading.Thread(
                 target=self.fit_launched_browser_to_screen,
                 args=(name,),
@@ -872,7 +872,7 @@ class ScreenService(MutableModel):
     # the browser's window and the Screen's size (spec section 7.2)
 
     @property
-    def is_browser_fitted_to_screen(self) -> bool:
+    def is_browser_fit_enabled(self) -> bool:
         """Whether the service makes the browser's main windows fill the Screen. Not on a Screen of fixed size: its
         display is sized for the one window of whoever runs there (an auth sandbox's sign-in window, which
         latchkey's Playwright sizes), so the service touches no window on it."""
@@ -883,7 +883,7 @@ class ScreenService(MutableModel):
         first to appear and for every one to be maximized. A pass that finds nothing yet, or whose window tools
         fail, is tried again until the deadline, and what stood in the way then is logged: nothing here may take
         the browser or the Screen down."""
-        if not self.is_browser_fitted_to_screen:
+        if not self.is_browser_fit_enabled:
             return
         deadline = time.monotonic() + self.browser_fit_wait_seconds
         while not self._stop.is_set():
@@ -915,7 +915,7 @@ class ScreenService(MutableModel):
     def fit_browser_to_screen(self) -> None:
         """Make the main windows of every Chromium the fleet runs fill the Screen, in one pass with no wait (what
         follows an applied size change): a window that is not there yet is its own launch's to size."""
-        if not self.is_browser_fitted_to_screen or self._fleet is None:
+        if not self.is_browser_fit_enabled or self._fleet is None:
             return
         chromium_pids = set(self._fleet.chromium_pids())
         if not chromium_pids:
