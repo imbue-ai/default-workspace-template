@@ -550,8 +550,8 @@ def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
     the environment names it; a worker without it falls back to the repo's main
     worktree, which is the lead's work dir for every chat agent.
 
-    When ``MNGR_AGENT_ID`` is unset -- i.e. ``launch`` is running outside an
-    mngr agent, as in a manual invocation or a test -- the file's existing value
+    When neither ``MINDS_CHAT_ID`` nor ``MNGR_AGENT_ID`` is set -- i.e. ``launch``
+    is running outside an mngr agent, as in a manual invocation or a test -- the file's existing value
     is used as a fallback; an unresolved value (missing, blank, or an unexpanded
     ``$...``) in that case is fatal (exit 2) rather than launching an
     unaddressable worker.
