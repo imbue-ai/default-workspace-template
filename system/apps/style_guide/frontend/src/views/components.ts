@@ -1116,7 +1116,7 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
             m(FailureState, {
               connection: demoShell(demos),
               failure: {
-                message: "The shared routines couldn't load. Try again.",
+                message: "The shared routines couldn't load.",
                 details: "HTTP 500\nthe share list is unreadable",
                 isHelpOwed: true,
               },
@@ -1134,7 +1134,7 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
               m(FailureState, {
                 connection: demoShell(demos),
                 failure: {
-                  message: "The shares couldn't load. Try again.",
+                  message: "The shares couldn't load.",
                   details: "HTTP 500\nshares.json: unexpected end of input",
                   isHelpOwed: true,
                 },
@@ -1153,7 +1153,7 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
           m(FailureState, {
             connection: demoShell(demos),
             failure: {
-              message: "The runs couldn't load. Try again.",
+              message: "The runs couldn't load.",
               details: "HTTP 500\nruns.json: unexpected end of input",
               isHelpOwed: true,
             },
@@ -1163,7 +1163,7 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
           m(FailureState, {
             connection: demoShell(demos),
             failure: {
-              message: "The screen couldn't start. Try again.",
+              message: "The screen couldn't start.",
               details: "HTTP 503\nthe display server is not running",
               isHelpOwed: true,
             },
