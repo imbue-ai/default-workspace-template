@@ -431,8 +431,11 @@ again in a real workspace before a release reaches production
   (`system/services/oom_priority/bin/claude_shed_notice_hook.sh`, which starts
   `claude_shed_notice_hook.py` only when the ledger names the agent) and the
   launch-task report poll. A `memory_stop` line records a chat or worker a
-  `workspace_memory.py stop` (or a System Monitor Stop) killed to free memory, and
-  a `memory_stop_cleaned` line the `cleanup` that finished it.
+  `workspace_memory.py stop` (or a System Monitor Stop) killed to free memory,
+  a `memory_stop_cleaned` line the `cleanup` that finished it, and an
+  `ended_agent_stopped` line a chat or worker whose process ended by itself that
+  `cleanup` stopped. The chat app can keep listing a stopped agent `DONE` for
+  minutes, so these lines, not the listing, say that `cleanup` already stopped it.
 - **Processes left behind** (`oom_priority.leftovers`, read by the Caretaker's
   nightly check): a process whose parent is pid 1 that is neither one of the
   container's own nor a running agent's, and a zombie its parent never
