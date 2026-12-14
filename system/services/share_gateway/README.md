@@ -49,8 +49,10 @@ three things running:
    by the app, or timing out: any 5xx caddy raises) gets a separate
    not-responding page instead; a refused connection is first tried again
    for three seconds, so a request that arrives while an app is still binding
-   its port waits for it. Both pages take every method, so a page's
-   POST to such an app gets the page too. Each reloads every 3 seconds with
+   its port waits for it. Both pages take the methods an app's page sends
+   (GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, and the WebDAV MOVE, MKCOL
+   and PROPFIND), so a page's POST to such an app gets the page too, not a
+   405. Each reloads every 3 seconds with
    a spinner while the address has gone unanswered for less than a minute,
    then stops with a "Try again" button: the route-not-loaded page says
    "This page still isn't available", the not-responding one that the page
