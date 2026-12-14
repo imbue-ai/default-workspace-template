@@ -18,7 +18,7 @@ export function firstRunCoverView(url: string): m.Children {
     src: url,
     sandbox: PAGE_FRAME_SANDBOX,
     allow: PAGE_FRAME_ALLOW,
-    class: "fixed inset-0 z-(--z-tooltip) h-full w-full border-0",
+    class: "fixed inset-0 z-tooltip h-full w-full border-0",
     onload: (event: Event) => repeatEmbedderCapabilitiesTo(event.target as HTMLIFrameElement),
   });
 }

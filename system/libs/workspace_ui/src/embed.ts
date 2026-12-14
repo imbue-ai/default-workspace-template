@@ -73,6 +73,14 @@ export const FIRST_RUN_PROVIDER_STEP: "minds:first-run-provider-step" =
 // The contract's own value where it has one; a chrome that announces `washesFirstRunExit` ships it.
 export const FIRST_RUN_EXIT_COVER_MS: number =
   "FIRST_RUN_EXIT_COVER_MS" in embedContract ? embedContract.FIRST_RUN_EXIT_COVER_MS : 560;
+// Embedder -> workspace: the user picked a new workspace colour (docs/system/blueprint/design-system-rollout/); the
+// shell rereads the primary agent's colour label and every page recolours. Payload: { hex }, worn at once and then
+// confirmed against the label, which has the last word. A contract that predates it drops the message, and the shell
+// still reads the label when it starts.
+export const WORKSPACE_COLOR: "minds:workspace-color" =
+  "WORKSPACE_COLOR" in embedContract ? embedContract.WORKSPACE_COLOR : "minds:workspace-color";
+// Whether the vendored contract lets WORKSPACE_COLOR through: an older one drops it before any handler sees it.
+export const IS_WORKSPACE_COLOR_DELIVERED: boolean = "WORKSPACE_COLOR" in embedContract;
 // The pull-out window set (contract v6, the pull-out-window spec), probed the same way.
 // Workspace -> embedder: show one pulled-out window in a desktop window of the chrome's own, opened
 // if it has none. Payload: { windowId, title, width, height } (the window's rendered size in CSS px).
@@ -93,9 +101,10 @@ export const DETACHED_WINDOWS: "minds:detached-windows" =
   "DETACHED_WINDOWS" in embedContract ? embedContract.DETACHED_WINDOWS : "minds:detached-windows";
 // Embedder -> workspace: what the chrome can do, right after WORKSPACE_READY. Payload: { canPopOut,
 // opensExternalLinks?, opensCustomSchemeLinks?, opensLocalFiles?, immersive?, opensWorkspaceSettings?,
-// showsCoachMarks?, declinesProviderRelay? }: whether it takes OPEN_EXTERNAL, custom-scheme links there,
-// OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an
-// OPEN_SHARE_SETTINGS asks for, and whether it relays no provider sign-in (contract v20), so that none is asked of it.
+// showsCoachMarks?, declinesProviderRelay?, locatesChromeAnchors? }: whether it takes OPEN_EXTERNAL, custom-scheme
+// links there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an
+// OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20), so that none is asked of it, and
+// whether it answers LOCATE_CHROME_ANCHOR (contract v21).
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
@@ -133,6 +142,19 @@ export const OPEN_EXTERNAL: "minds:open-external" =
 // not know the type ignores it, and the tour's words never depend on the ring.
 export const HIGHLIGHT_CHROME: "minds:highlight-chrome" =
   "HIGHLIGHT_CHROME" in embedContract ? embedContract.HIGHLIGHT_CHROME : "minds:highlight-chrome";
+// Workspace -> embedder (contract v21): ask where one of the chrome's own controls is drawn, so that a tour card about
+// it can stand under it. Payload: { anchor }. Sent only to an embedder that said ``locatesChromeAnchors`` with
+// EMBEDDER_CAPABILITIES.
+export const LOCATE_CHROME_ANCHOR: "minds:locate-chrome-anchor" =
+  "LOCATE_CHROME_ANCHOR" in embedContract ? embedContract.LOCATE_CHROME_ANCHOR : "minds:locate-chrome-anchor";
+// Embedder -> workspace (contract v21): where the control a LOCATE_CHROME_ANCHOR asked about is drawn. Payload:
+// { anchor, box }, the box in CSS px of this page's viewport (the chrome's bar is above it, so its top is negative),
+// or null when the chrome does not show the control.
+export const CHROME_ANCHOR_BOX: "minds:chrome-anchor-box" =
+  "CHROME_ANCHOR_BOX" in embedContract ? embedContract.CHROME_ANCHOR_BOX : "minds:chrome-anchor-box";
+// Whether the vendored contract lets CHROME_ANCHOR_BOX through: an older one drops it before any handler sees it, so
+// the shell asks nothing it could not hear the answer to.
+export const IS_CHROME_ANCHOR_BOX_DELIVERED: boolean = "CHROME_ANCHOR_BOX" in embedContract;
 
 // Workspace -> embedder (contract v11): open the chrome's settings for the files shared from the user's computer
 // (its Permissions pane, at Local files). Payload: {}. Sent only to an embedder that said ``opensLocalFiles`` with
@@ -175,6 +197,8 @@ const EMBEDDER_TO_WORKSPACE_TYPES: readonly string[] = [
   PROVIDER_SIGN_IN_ACK,
   OPEN_LINK,
   IMMERSIVE_CHANGED,
+  WORKSPACE_COLOR,
+  CHROME_ANCHOR_BOX,
 ];
 
 // One replaceable handler per embedder->workspace type, registered by the

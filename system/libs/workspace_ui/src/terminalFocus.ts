@@ -8,8 +8,8 @@
  * times a second. Instead, the HOST decides when the user navigated to a pane
  * (a tab activation, the chat card flipping to its terminal face) and asks the client
  * to focus via this message. The shell sends it to every pane it activates, knowing
- * nothing about which app is behind it: a pane that is not the patched ttyd client
- * ignores the type.
+ * nothing about which app is behind it: a page that has somewhere to put the keyboard
+ * takes it, and any other ignores the type.
  *
  * The boundary's whole contract: OUTBOUND only (no listener is ever registered here),
  * exactly one payload-free message shape, addressed only to iframes inside a
@@ -18,9 +18,11 @@
  * proxied origin is not statically knowable.
  */
 
+import { FRAME_FOCUS_REQUEST } from "./app_contract";
+
 // Posted more than once because the iframe may still be mounting or its client still
 // connecting when the user navigates to it (the client only listens while connected).
-// The message is idempotent, and panes that are not ttyd ignore it.
+// The message is idempotent, and a page with nowhere to put the keyboard ignores it.
 const FOCUS_RETRY_DELAYS_MS = [0, 300, 1000];
 
 export interface FrameFocusOptions {
@@ -31,7 +33,7 @@ export interface FrameFocusOptions {
 }
 
 /** Ask the first iframe under ``container`` to take focus (a ttyd client focuses its terminal; any other page
- *  ignores it). Answers a function that drops the posts still pending. */
+ *  that has nowhere to put the keyboard ignores it). Answers a function that drops the posts still pending. */
 export function requestFrameFocus(container: HTMLElement | null, options: FrameFocusOptions = {}): () => void {
   if (container === null) return () => undefined;
   const timers = FOCUS_RETRY_DELAYS_MS.map((delay) =>
@@ -39,7 +41,7 @@ export function requestFrameFocus(container: HTMLElement | null, options: FrameF
       if (options.isStillWanted?.() === false) return;
       const target = container.querySelector("iframe")?.contentWindow;
       if (target === null || target === undefined) return;
-      target.postMessage({ type: "ttyd-focus" }, "*");
+      target.postMessage({ type: FRAME_FOCUS_REQUEST }, "*");
       options.onPosted?.();
     }, delay),
   );

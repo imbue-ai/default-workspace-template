@@ -417,8 +417,8 @@ def _parse_assistant_message(
     joined_text = "\n".join(text_parts)
     # A failed turn surfaces as a synthetic assistant message (e.g. "API Error: 529
     # Overloaded", "You've hit your monthly spend limit"). Classify it so the frontend can
-    # style it as an error and, for a provider-side failure (5xx / overloaded), add a "not
-    # Imbue Studio's fault" note. Gated on the synthetic model: only Claude Code's own
+    # style it as an error and, for a provider-side failure (5xx / overloaded), say it is
+    # not an Imbue Studio problem. Gated on the synthetic model: only Claude Code's own
     # framework-generated notices are failures, so a REAL assistant message that quotes
     # "API Error: 500" or an error JSON (routine in a coding chat) is not mistaken for an
     # outage, and an agent helping with a credential does not get its own reply painted as
@@ -442,6 +442,8 @@ def _parse_assistant_message(
         "api_error_kind": notice.api_error_kind,
         "is_provider_fault": is_provider_fault(notice.api_error_kind),
     }
+    if notice.limit_resets_at is not None:
+        event["limit_resets_at"] = notice.limit_resets_at.isoformat()
     if session_id is not None:
         event["session_id"] = session_id
     existing_event_ids.add(event_id)

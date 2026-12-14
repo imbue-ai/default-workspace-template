@@ -183,7 +183,7 @@ def group_usage(
                 chat, {"kind": kind.value, "id": who.key}
             )
         elif who is not None and chat is not None:
-            # the chat itself and whatever it is running right now (a test run, a browser)
+            # the chat itself and whatever it is running right now (a build, a browser)
             chats[chat] = chats.get(chat, 0) + amount
             chats_cpu[chat] = chats_cpu.get(chat, 0.0) + share
             worker_name = (worker_names or {}).get(who.key)

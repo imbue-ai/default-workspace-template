@@ -306,6 +306,8 @@ def test_every_scoped_harness_can_be_rebound_and_the_unscoped_one_cannot() -> No
     assert REBIND_VERIFIED_HARNESSES == frozenset(_BOUND_HARNESSES)
     assert all(is_rebind_supported(harness) for harness in _BOUND_HARNESSES)
     assert not is_rebind_supported(HarnessType.OPENCODE)
+    # Its account's consent answers reach an agent only when mngr provisions it, so a switch is a handoff.
+    assert not is_rebind_supported(HarnessType.GROK)
 
 
 def test_rebinding_claude_rewrites_only_the_config_dir_line_and_lands_whole(tmp_path: Path) -> None:

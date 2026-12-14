@@ -1,26 +1,45 @@
 """Test utilities shared across the gateway's test modules."""
 
+import base64
+import ipaddress
 import json
 import os
 import select
 import socket
+import ssl
 import subprocess
+import tempfile
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
 from pathlib import Path
 from uuid import uuid4
 from wsgiref.types import WSGIApplication
 
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding
+from cryptography.hazmat.primitives.serialization import NoEncryption
+from cryptography.hazmat.primitives.serialization import PrivateFormat
 from cryptography.hazmat.primitives.serialization import PublicFormat
+from cryptography.x509.oid import ExtendedKeyUsageOID
+from cryptography.x509.oid import NameOID
 from flask import Flask
+from share_grants.agent_grants import fingerprint_of_public_key_line
 from werkzeug.serving import WSGIRequestHandler
 from werkzeug.serving import make_server
 from werkzeug.wrappers import Request
 from werkzeug.wrappers import Response
 
+from share_gateway.agent_access import AgentAccessPaths
+from share_gateway.agent_access import JoinedAgent
+from share_gateway.agent_access import join
+from share_gateway.agent_access import join_proof_message
 from share_gateway.agent_exec import RunRequest
 from share_gateway.agent_exec import RunningCommands
 from share_gateway.agent_exec import stream_command
@@ -88,6 +107,156 @@ def serve_json(body: object) -> Generator[str, None, None]:
         yield f"{base_url}/share/jwks.json"
 
 
+# The connector's route that answers a share's relay assignment, and its answer to a relay token that names no
+# active share.
+ASSIGNMENT_PATH = "/shares/assignment"
+RELAY_TOKEN_UNRECOGNIZED_ANSWER: tuple[int, object] = (401, {"detail": "Unknown or inactive relay token"})
+# The connector's route that signs a share's certificate request.
+CERTIFICATE_PATH = "/shares/cert"
+# The connector's route that mints a relay (TURN) credential, and its answer to a share that asks too often.
+TURN_MINT_PATH = "/turn/ice-servers"
+TURN_RATE_LIMITED_ANSWER: tuple[int, object] = (429, {"detail": {"code": "turn_rate_limited", "message": "slow down"}})
+
+
+def turn_minted_answer(ice_servers: list[object], expires_at: str) -> tuple[int, object]:
+    """The connector's answer to a mint: these ICE servers, which stop working at ``expires_at``."""
+    return (200, {"ice_servers": ice_servers, "expires_at": expires_at})
+
+
+class FakeConnector:
+    """A stand-in for the connector: answers each path from its script of (status, body) answers, the last of
+    which repeats, and 404 for a path with none, recording every request's path and ``Authorization`` in order.
+
+    A request for ``held_path`` is answered only once ``release`` is set, which is how a test keeps a mint in
+    flight.
+    """
+
+    def __init__(self, answers_by_path: dict[str, list[tuple[int, object]]], held_path: str | None = None) -> None:
+        self._answers_by_path = {path: list(answers) for path, answers in answers_by_path.items()}
+        self._held_path = held_path
+        self._lock = threading.Lock()
+        self.requests: list[tuple[str, str]] = []
+        self.is_held_request_received = threading.Event()
+        self.release = threading.Event()
+
+    def requested_paths(self) -> list[str]:
+        with self._lock:
+            return [path for path, _authorization in self.requests]
+
+    def application(self, request: Request) -> Response:
+        with self._lock:
+            self.requests.append((request.path, request.headers.get("Authorization", "")))
+            answers = self._answers_by_path.get(request.path, [])
+            status, body = (404, {"detail": "no such route"}) if not answers else answers[0]
+            if len(answers) > 1:
+                answers.pop(0)
+        if request.path == self._held_path:
+            self.is_held_request_received.set()
+            self.release.wait(timeout=30)
+        return Response(json.dumps(body), status=status, mimetype="application/json")
+
+
+@contextmanager
+def serve_connector(connector: FakeConnector) -> Generator[str, None, None]:
+    """Serve ``connector`` on a loopback port, each request on its own thread; yields its base URL."""
+    with serve_wsgi(Request.application(connector.application), is_threaded=True) as base_url:
+        yield base_url
+
+
+def self_signed_dns_certificate(sans: list[str], days_valid: int) -> str:
+    """The PEM of a self-signed certificate for ``sans``, valid from now for ``days_valid`` days."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test")])
+    now = datetime.now(timezone.utc)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now)
+        .not_valid_after(now + timedelta(days=days_valid))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(name) for name in sans]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    return certificate.public_bytes(Encoding.PEM).decode("utf-8")
+
+
+def self_signed_ip_certificate(ip: str) -> tuple[str, str]:
+    """(certificate PEM, key PEM) of a self-signed ``CA:FALSE`` certificate for ``ip``, shaped like a relay's."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "share-relay")])
+    now = datetime.now(timezone.utc)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))]), critical=False)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    key_pem = key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode("utf-8")
+    return certificate.public_bytes(Encoding.PEM).decode("utf-8"), key_pem
+
+
+@contextmanager
+def serve_tls(cert_pem: str, key_pem: str) -> Generator[int, None, None]:
+    """Complete a TLS handshake with ``cert_pem`` for every connection to a loopback port; yields the port."""
+    with tempfile.TemporaryDirectory() as tls_dir:
+        cert_path = Path(tls_dir) / "cert.pem"
+        key_path = Path(tls_dir) / "key.pem"
+        cert_path.write_text(cert_pem)
+        key_path.write_text(key_pem)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert_path, key_path)
+    listener = socket.create_server(("127.0.0.1", 0))
+    # A blocked accept() is not woken by close() on Linux, so poll for the stop.
+    listener.settimeout(0.1)
+    is_serving = threading.Event()
+    is_serving.set()
+
+    def serve() -> None:
+        while is_serving.is_set():
+            try:
+                connection, _ = listener.accept()
+            except TimeoutError:
+                continue
+            connection.settimeout(5)
+            try:
+                with context.wrap_socket(connection, server_side=True):
+                    pass
+            except (ssl.SSLError, OSError):
+                connection.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield listener.getsockname()[1]
+    finally:
+        is_serving.clear()
+        thread.join(timeout=5)
+        listener.close()
+
+
 def _git_environ(repo: Path) -> dict[str, str]:
     """A fixed committer identity and a HOME inside the repo, so no user config leaks into the test history."""
     return {
@@ -136,12 +305,32 @@ def commit_all(repo: Path, message: str) -> None:
     _git(repo, "commit", "-q", "-m", message)
 
 
-def new_ed25519_public_key_line(comment: str = "") -> str:
-    """A fresh Ed25519 OpenSSH public key line, the shape an agent presents at join, with an optional comment."""
-    line = (
-        Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.OpenSSH, PublicFormat.OpenSSH).decode("ascii")
-    )
-    return f"{line} {comment}" if comment else line
+# The auth origin the gateway's tests join at, when a test has no workspace address of its own.
+JOIN_AUDIENCE = "https://auth-test0000.alpha.example.test"
+
+
+class AgentKeyPair:
+    """A visiting agent's Ed25519 key as its helper holds it: the OpenSSH public line it presents at join, and the
+    private half it proves it holds."""
+
+    def __init__(self) -> None:
+        self._private_key = Ed25519PrivateKey.generate()
+        self.public_key_line = (
+            self._private_key.public_key().public_bytes(Encoding.OpenSSH, PublicFormat.OpenSSH).decode("ascii")
+        )
+
+    def join_proof(self, audience: str, code: str, signed_at: datetime) -> dict[str, object]:
+        """The proof the helper sends with a join at ``audience`` with ``code``, signed at ``signed_at``."""
+        created_at = int(signed_at.timestamp())
+        fingerprint = fingerprint_of_public_key_line(self.public_key_line)
+        signature = self._private_key.sign(join_proof_message(audience, code, fingerprint, created_at))
+        return {"signature": base64.b64encode(signature).decode("ascii"), "created_at": created_at}
+
+
+def join_as_agent(paths: AgentAccessPaths, code: str, key: AgentKeyPair, name: str, now: datetime) -> JoinedAgent:
+    """Join at ``JOIN_AUDIENCE`` the way the helper does: presenting ``key`` with a proof it signed at ``now``."""
+    proof = key.join_proof(JOIN_AUDIENCE, code, now)
+    return join(paths, code, key.public_key_line, name, proof, JOIN_AUDIENCE, now)
 
 
 def build_agent_test_app(
@@ -171,7 +360,7 @@ def build_agent_test_app(
         pending_logins=PendingLoginRegistry(),
         auth_label=auth_label,
         get_registered_apps=lambda: apps,
-        get_connect_info=lambda: {"ice_servers": [], "candidates": []},
+        get_connect_info=lambda is_relay: {"ice_servers": [], "candidates": []},
         admit_agent=build_agent_admitter(context, lambda: list(apps)),
     )
     register_agent_routes(

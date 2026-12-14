@@ -9,7 +9,7 @@
  *
  * What each mode renders:
  *
- *   chooser    the lane rows
+ *   chooser    the lane rows, or as the first run's "Add another AI" the lanes as tiles (`laneTile.ts`)
  *   relay      "Finish in your browser": the desktop app opened the page and relays its callback
  *   menu       a lane's method, plus "Other ways to sign in" under it
  *   steps      one browser method, as the numbered 1-2 sequence
@@ -34,8 +34,7 @@
  *     shows a code you carry to the browser rather than taking one back, so its step 2 is a
  *     code plus a Copy button.
  *
- * Which of the three shapes a method uses comes from the server, so nothing here knows what a
- * harness is.
+ * Which shape a method uses comes from the server, so nothing here knows what a harness is.
  */
 
 import m from "mithril";
@@ -51,6 +50,7 @@ import { renderMarkdown } from "../markdown";
 import { providerMark } from "./providerMarks";
 import { removeAccountDialog } from "./removeAccountDialog";
 import * as css from "./providerSignInStyles";
+import { laneTile } from "./laneTile";
 import type { Lane, LaneMethod, UnpickableReason } from "../models/Providers";
 import {
   abortFlow,
@@ -179,9 +179,10 @@ function callbackPort(relayUrl: string): string | null {
 let savedScroll = 0;
 
 /** The word beside an account the chooser refuses, and the style it reads in: only the one the
- *  caller is leaving because it failed is bad news. */
+ *  caller is leaving because it failed or its plan ran out is bad news. */
 const UNPICKABLE_NOTES: Record<UnpickableReason, { text: string; class: string }> = {
   failing: { text: "Not working", class: css.ACCOUNT_FAILING_NOTE },
+  limited: { text: "Limit reached", class: css.ACCOUNT_FAILING_NOTE },
   current: { text: "Current", class: css.ACCOUNT_NEUTRAL_NOTE },
 };
 
@@ -508,6 +509,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     ]);
   }
 
+  function pickLane(candidate: Lane): void {
+    begin(candidate, candidate.methods[0], { fromChooser: true, isFromClick: true });
+  }
+
   /** IntroChooserModal's ChooserRow. */
   function laneRow(candidate: Lane): m.Vnode {
     return m(
@@ -520,7 +525,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         // Attributes rather than copy or tailwind classes: it drives this dialog from another
         // repo, so anything it keys on must survive a wording change or a re-port.
         "data-e2e": `lane-${candidate.id}`,
-        onclick: () => begin(candidate, candidate.methods[0], { fromChooser: true, isFromClick: true }),
+        onclick: () => pickLane(candidate),
       },
       [
         m("span", { class: css.CHOOSER_ROW_MARK }, m.trust(providerMark(candidate.id, 30))),
@@ -530,7 +535,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           // where one would be -- the row simply sits shorter than its neighbours.
           candidate.subtitle === "" ? null : m("span", { class: css.CHOOSER_ROW_BODY }, candidate.subtitle),
         ]),
-        m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 18 }))),
+        m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 20 }))),
       ],
     );
   }
@@ -569,7 +574,14 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     if (isAddingAnother) {
       return [
         m("p", { class: css.LEAD }, MULTIPLE_SUBSCRIPTIONS_LINE),
-        m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
+        // Tiles, not rows, so on a laptop's window every lane fits the dialog without a scroll.
+        m(
+          "div",
+          { class: css.LANE_TILE_GRID },
+          getLanes().map((candidate) =>
+            laneTile(candidate, { "data-e2e": `lane-${candidate.id}`, onclick: () => pickLane(candidate) }),
+          ),
+        ),
       ];
     }
     // Signed-in accounts lead: what you already have is the answer to "can I chat?", so it
@@ -581,7 +593,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       signedIn,
       // Removing an account can fail -- a row with no folder, a store that will not write --
       // and without this the row simply stays put with no explanation.
-      error !== null ? m("p", { class: `${css.HINT} text-red-600` }, error) : null,
+      error !== null ? m("p", { class: css.HINT_ERROR }, error) : null,
       signedIn !== null ? m("div", { class: `${css.SECTION_LABEL} mt-6` }, "Add more") : null,
       m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
       roomRow(),
@@ -605,7 +617,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             onclick: () => pickRoom(),
           },
           [
-            m("span", { class: "flex w-6 shrink-0 items-center justify-center text-secondary" }, peopleGlyph(20)),
+            m("span", { class: "flex w-6 shrink-0 items-center justify-center text-content-subtle" }, peopleGlyph(20)),
             m("span", { class: `${css.OPTION_ROW_NAME} min-w-0 flex-1 truncate` }, "Chat room (no provider)"),
           ],
         ),
@@ -703,7 +715,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             confirmingDelete = account.id;
           },
         },
-        m.trust(icon("trash", { size: 15 })),
+        m.trust(icon("trash", { size: 16 })),
       ),
     ];
   }
@@ -715,7 +727,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       m(
         "a",
         {
-          class: buttonClass("primary", { block: true, extra: "gap-[7px]" }),
+          class: buttonClass("primary", { block: true, iconEnd: true }),
           ...buttonPartAttrs("primary", false),
           href: url,
           target: "_blank",
@@ -724,7 +736,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             activeStep = 2;
           },
         },
-        [m("span", label), m.trust(icon("external-link", { size: 15 }))],
+        [m("span", label), m.trust(icon("external-link", { size: 16 }))],
       ),
       m("p", { class: css.HINT }, [
         "Didn't open? ",
@@ -802,6 +814,14 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     ]);
   }
 
+  /** Step 2 when the page gives no code: approving it there is the whole step. */
+  function approveStep(): m.Vnode {
+    return stepBlock(2, true, [
+      stepLabel("2", "Approve the sign-in on that page"),
+      m("p", { class: css.HINT }, "Waiting for you to finish in the browser..."),
+    ]);
+  }
+
   /** The browser sequence for one method. */
   function stepsBody(current: Lane, currentMethod: LaneMethod): m.Children {
     const flow = getFlow();
@@ -809,11 +829,17 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     const lead =
       flow.shape === "code_then_wait"
         ? `Use your ${current.provider_name} account. Open the page below and enter the code we show you.`
-        : `Use your ${current.provider_name} account. Approve access in your browser, and if it gives you a code, paste it below.`;
+        : flow.shape === "url_then_wait"
+          ? `Use your ${current.provider_name} account. Open the page below and approve the sign-in.`
+          : `Use your ${current.provider_name} account. Approve access in your browser, and if it gives you a code, paste it below.`;
     return [
       m("p", { class: css.LEAD }, currentMethod.description || lead),
       flow.url !== null ? openLinkStep(flow.url, `Open ${current.provider_name} sign-in page`) : null,
-      flow.shape === "code_then_wait" ? showCodeStep(flow.code) : pasteCodeStep(),
+      flow.shape === "code_then_wait"
+        ? showCodeStep(flow.code)
+        : flow.shape === "url_then_wait"
+          ? approveStep()
+          : pasteCodeStep(),
     ];
   }
 
@@ -968,7 +994,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                       m("span", { class: css.OPTION_ROW_NAME }, candidate.label),
                       m("span", { class: css.OPTION_ROW_DESC }, candidate.description),
                     ]),
-                    m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 18 }))),
+                    m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 20 }))),
                   ],
                 ),
               ),
@@ -1173,7 +1199,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         body = method === null ? null : stepsBody(current, method);
       }
 
-      // Which of the four heights this screen gets -- the width is one value for all of them.
+      // Which height this screen gets -- the width is one value for all of them.
       // A verdict is a sentence and gets the shallow ceiling; the lane list is the tallest
       // thing the flow shows. The body then sizes to its content within that, so a two-line
       // confirmation is a two-line panel rather than the tallest screen's height filled out
@@ -1183,20 +1209,21 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       // credential can take well under a second, and collapsing to the short status panel and
       // straight back up reads as a flinch. A settled verdict -- signed in, or failed -- is a
       // screen the user will sit on, so that one takes the height it deserves.
-      const settledScreen: "status" | "menu" | "form" | "chooser" =
-        current === null ? "chooser" : mode === "menu" ? "menu" : "form";
-      const screen: "status" | "menu" | "form" | "chooser" = isPending
+      const settledScreen: css.PanelScreen =
+        current === null ? (isAddingAnother ? "laneTiles" : "chooser") : mode === "menu" ? "menu" : "form";
+      const screen: css.PanelScreen = isPending
         ? settledScreen
         : isSuccess || error !== null
           ? "status"
           : settledScreen;
-      // The entry screen keeps a floor: the flow always returns there, and a panel that shrinks
-      // under the pointer on the way back reads as something having gone wrong.
+      // The lane rows keep a floor: the flow always returns there, and a panel that shrinks
+      // under the pointer on the way back reads as something having gone wrong. Add another
+      // AI's tiles have none, which would only pad them with white space.
       const bodyClass = css.panelBody(screen);
 
       return m(
         "div",
-        // The standard modal scrim, stacked at --z-overlay like every other dialog.
+        // The standard modal scrim, stacked at --layer-overlay like every other dialog.
         // Dismissal keys off mouse DOWN, via the shared helper, because a click fires
         // wherever the press ENDED: selecting the device code or the several-hundred
         // character sign-in URL and releasing past the dialog's edge would otherwise read

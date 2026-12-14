@@ -243,6 +243,16 @@ def _resolve_chrome(manifests: Sequence[ThemeManifest]) -> ResolvedChrome:
     return ResolvedChrome(title_align=title_align, leading=leading, trailing=trailing)
 
 
+@pure
+def _resolve_takes_workspace_color(manifests: Sequence[ThemeManifest]) -> bool:
+    """The nearest say in the chain on taking the workspace colour; a chain where none says takes none."""
+    takes = False
+    for manifest in manifests:
+        if manifest.workspace_color is not None:
+            takes = manifest.workspace_color
+    return takes
+
+
 def _icons_by_app_name(
     directory: Path, suffix: str, container: Path
 ) -> dict[AppName, Path]:
@@ -447,6 +457,7 @@ def _entry_for(
             style_files=(),
             chrome=None,
             icons=None,
+            takes_workspace_color=False,
             revision=revision,
             problems=tuple(problems),
         )
@@ -478,6 +489,7 @@ def _entry_for(
         style_files=_style_files_of(chain_themes, set(app_parts_by_app)),
         chrome=chrome,
         icons=icons,
+        takes_workspace_color=_resolve_takes_workspace_color(manifests),
         revision=revision,
         problems=tuple(problems),
     )

@@ -76,6 +76,12 @@ const TAKE_CONTROL_TO_PASTE_NOTICE = "Take control to paste on the Screen";
 const TAKE_CONTROL_TO_TYPE_NOTICE = "Take control to type on the Screen";
 const SEND_NOT_READY_NOTICE = "The screen is still reconnecting: try Send again";
 
+// The stage is the dark ground the picture is letterboxed on; the video and the screencast fill it. The
+// `screen-*` classes are bare markers (`screen-stage--dropping` is the one style.css draws).
+// The stage clips a pinch-zoomed picture, so it never spills over the phone bar below it.
+const STAGE_CLASS = "screen-stage relative min-h-0 flex-1 overflow-hidden bg-surface-inverse outline-none";
+const PICTURE_CLASS = "absolute inset-0 size-full bg-surface-inverse object-contain";
+
 class Viewer {
   private readonly root = document.createElement("div");
   private readonly stage = document.createElement("div");
@@ -136,7 +142,7 @@ class Viewer {
     // unmuted (spec section 8.3).
     this.isAudioEnabled = options.isSignInFrame;
     this.anchor = options.isSignInFrame ? "top" : "center";
-    this.root.className = "screen-root";
+    this.root.className = "screen-root fixed inset-0 flex flex-col";
     // The deltas have no neko event to go to yet (pointer_lock.ts): the control stays hidden and they are dropped.
     this.pointerLock = new PointerLockControl({ stage: this.stage, onRelativeMove: () => undefined });
     this.strip = new Strip({
@@ -164,21 +170,23 @@ class Viewer {
       () => this.takeControl(),
       () => this.cancelPendingUrl(),
     );
-    this.stage.className = "screen-stage screen-stage--not-controlling";
+    this.stage.className = `${STAGE_CLASS} screen-stage--not-controlling cursor-default`;
     if (this.anchor === "top") this.stage.classList.add("screen-stage--anchored-top");
     this.stage.tabIndex = 0;
     this.stage.dataset.screenStage = "true";
+    this.video.className = PICTURE_CLASS;
     this.video.autoplay = true;
     this.video.playsInline = true;
     this.video.muted = !this.isAudioEnabled;
     this.strip.setAudioEnabled(this.isAudioEnabled);
     this.strip.setMuteControlShown(!options.isSignInFrame);
-    this.cast.className = "screen-cast";
+    this.cast.className = `screen-cast ${PICTURE_CLASS}`;
     this.cast.alt = "";
     this.cast.hidden = true;
     this.cast.dataset.screenScreencast = "true";
     this.frozen = new FrozenFrame(this.video);
-    this.picture.className = "screen-picture";
+    // The video and the copy of its last frame move as one under a pinch zoom.
+    this.picture.className = "screen-picture absolute inset-0";
     this.picture.append(this.video, this.frozen.element);
     this.stage.append(this.picture, this.cast, this.overlays.dimElement, this.overlays.element, this.details.element);
     if (options.isStripShown) {
@@ -484,6 +492,7 @@ class Viewer {
     this.readiness.set(canSend && this.isNekoOpen);
     this.resizeReporter.setEnabled(isController && this.state.lifecycle === "running" && !this.isPhone);
     this.stage.classList.toggle("screen-stage--not-controlling", !mayControl);
+    this.stage.classList.toggle("cursor-default", !mayControl);
     this.stage.dataset.screenController = isController ? "you" : this.state.control.controller;
     this.stage.dataset.screenVisible = String(this.visibility.isVisible);
   }

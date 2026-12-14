@@ -11,6 +11,14 @@ import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { appOf, type RoutineListing, type RoutineRow } from "../models/api";
 import { routinePathOf } from "../models/routing";
 import { healthPill } from "./healthPill";
+import {
+  emptyState,
+  LIST_ROW_CLASS,
+  PAGE_COLUMN_CLASS,
+  pageHeader,
+  SECTION_HEADING_CLASS,
+  statTile,
+} from "@imbue/workspace-ui/src/components/page";
 
 export interface ListPageAttrs {
   listing: RoutineListing;
@@ -40,43 +48,36 @@ export function groupRows(rows: readonly RoutineRow[], appNames: Record<string, 
   return ordered;
 }
 
-function stat(value: string | number, label: string, isBad: boolean): m.Vnode {
-  return m("div", { class: "flex flex-col gap-0.5" }, [
-    m("span", { class: `type-heading ${isBad ? "text-danger" : "text-primary"}` }, String(value)),
-    m("span", { class: "type-tag uppercase tracking-wide text-faint" }, label),
-  ]);
-}
-
 function row(routine: RoutineRow): m.Vnode {
   return m(
     "a",
     {
       href: routinePathOf(routine.routine_id),
-      class:
-        "routine-row grid gap-x-4 gap-y-1 border-b border-subtle px-1 py-3 no-underline " +
-        "hover:bg-fill-hover sm:grid-cols-[minmax(0,1fr)_200px_180px] sm:items-start",
+      class: `routine-row grid gap-x-4 gap-y-1 px-3 py-3 ${LIST_ROW_CLASS} sm:grid-cols-[minmax(0,1fr)_200px_180px] sm:items-start`,
       "data-routine": routine.routine_id,
     },
     [
       m("div", { class: "min-w-0" }, [
-        m("div", { class: "type-body font-semibold text-primary" }, routine.title),
-        m("div", { class: "type-helper text-secondary" }, routine.what),
+        m("div", { class: "type-title text-content" }, routine.title),
+        m("div", { class: "type-caption text-content-subtle" }, routine.what),
       ]),
-      m("div", { class: "type-helper text-secondary" }, [
+      m("div", { class: "type-caption text-content-subtle" }, [
         m("div", routine.schedule_text),
-        routine.next_run_text === "" ? null : m("div", { class: "text-faint" }, `Next: ${routine.next_run_text}`),
+        routine.next_run_text === ""
+          ? null
+          : m("div", { class: "text-content-subtlest" }, `Next: ${routine.next_run_text}`),
       ]),
-      m("div", { class: "flex flex-col items-start gap-1 type-helper text-secondary" }, [
+      m("div", { class: "flex flex-col items-start gap-1 type-caption text-content-subtle" }, [
         healthPill(routine),
-        routine.health_detail === "" ? null : m("div", { class: "text-faint" }, routine.health_detail),
-        m("div", { class: "text-faint" }, routine.last_run_text),
+        routine.health_detail === "" ? null : m("div", { class: "text-content-subtlest" }, routine.health_detail),
+        m("div", { class: "text-content-subtlest" }, routine.last_run_text),
         routine.last_run !== null && routine.last_run.summary !== ""
-          ? m("div", { class: "truncate text-faint" }, routine.last_run.summary)
+          ? m("div", { class: "truncate text-content-subtlest" }, routine.last_run.summary)
           : null,
         routine.last_run !== null && routine.last_run.warnings.includes("RESTARTED_PREVIOUS_RUN")
           ? m(
               "div",
-              { class: "text-warning", "data-warning": "" },
+              { class: "text-content-warning", "data-warning": "" },
               "The previous run was still going and was cut off.",
             )
           : null,
@@ -97,11 +98,8 @@ export const ListPage: m.ClosureComponent<ListPageAttrs> = () => {
         draft = "";
       };
       const { summary } = listing;
-      return m("div", { class: "mx-auto flex max-w-[1040px] flex-col gap-6 px-4 py-6 sm:px-7" }, [
-        m("header", { class: "flex flex-col gap-1" }, [
-          m("h1", { class: "type-heading-lg text-primary" }, "Routines"),
-          m("p", { class: "type-body text-secondary" }, "Everything in your workspace that runs on its own."),
-        ]),
+      return m("div", { class: `${PAGE_COLUMN_CLASS} gap-6` }, [
+        pageHeader("Routines", "Everything in your workspace that runs on its own."),
         m(
           "form",
           {
@@ -127,21 +125,21 @@ export const ListPage: m.ClosureComponent<ListPageAttrs> = () => {
             m(Button, { variant: "primary", type: "submit" }, "Add"),
           ],
         ),
-        m("div", { class: "flex gap-7 border-b border-default pb-4", "data-summary": "" }, [
-          stat(summary.total, "Routines", false),
-          stat(summary.needs_attention, "Need attention", summary.needs_attention > 0),
-          stat(summary.running, "Running", false),
-          stat(summary.next_run_text, "Next run", false),
+        m("div", { class: "flex gap-7 border-b border-border-subtle pb-4", "data-summary": "" }, [
+          statTile(summary.total, "Routines", false),
+          statTile(summary.needs_attention, "Need attention", summary.needs_attention > 0),
+          statTile(summary.running, "Running", false),
+          statTile(summary.next_run_text, "Next run", false),
         ]),
         listing.routines.length === 0
           ? m(
-              "p",
-              { class: "type-body py-6 text-faint", "data-empty": "" },
-              "Nothing runs on its own yet. Describe one above to add it.",
+              "div",
+              { "data-empty": "" },
+              emptyState("py-10", "Nothing runs on its own yet. Describe one above to add it."),
             )
           : groupRows(listing.routines, listing.app_names).map(([heading, rows]) =>
-              m("section", { "data-group": heading }, [
-                m("h2", { class: "type-section mt-2 mb-1 text-faint" }, heading),
+              m("section", { "data-group": heading, class: "flex flex-col gap-0.5" }, [
+                m("h2", { class: `${SECTION_HEADING_CLASS} mt-2 mb-1 px-3` }, heading),
                 rows.map(row),
               ]),
             ),

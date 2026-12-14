@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from imbue.mngr_latchkey.core import SignInMethod
 from werkzeug.test import TestResponse
 
 from auth_sandbox.errors import ServiceConfigurationError
@@ -115,7 +116,8 @@ def test_health_answers_anyone_even_in_a_sandbox_nobody_has_claimed(
 ) -> None:
     response = unclaimed_client.get("/health")
     assert response.status_code == 200
-    assert response.get_json() == {}
+    # What tells a web client which methods this sandbox signs in to a service by.
+    assert response.get_json() == {"sign_in_methods": {"github": ["APP"]}}
 
 
 def test_health_is_unavailable_until_the_screen_answers_too(
@@ -131,7 +133,7 @@ def test_health_is_unavailable_until_the_screen_answers_too(
     screen_probe.is_up = True
     up = unclaimed_client.get("/health", headers={"Origin": CHROME_ORIGIN})
     assert up.status_code == 200
-    assert up.get_json() == {}
+    assert up.get_json() == {"sign_in_methods": {"github": ["APP"]}}
     assert up.headers["Access-Control-Allow-Origin"] == CHROME_ORIGIN
 
 
@@ -575,6 +577,30 @@ def test_a_registration_that_is_refused_fails_the_sign_in_with_the_reason_and_op
     assert read_record(fake_sign_in.record_path) is None
 
 
+def test_a_sign_in_that_names_a_method_is_run_by_it_in_place_of_the_services_own(
+    client: FlaskClient,
+    sandbox_session: SandboxSession,
+    fake_sign_in: FakeSignInFiles,
+) -> None:
+    put_session(client)
+    fake_sign_in.plan(
+        _plan(
+            fake_sign_in,
+            listing={"github": {"octocat": {"credentialType": "oauth"}}},
+        )
+    )
+
+    _start(client, service="github", method="APP")
+    record = fake_sign_in.wait_for_the_browser()
+
+    assert record.method_calls == [("github", SignInMethod.APP)]
+    # Never the sign-in that creates a personal access token.
+    assert record.browser_calls == []
+    fake_sign_in.close_the_browser()
+    assert wait_for_sign_in_to_end(sandbox_session) == SignInState.SUCCEEDED
+    assert _status(client)["account"] == "octocat"
+
+
 def test_a_new_accounts_sign_in_starts_without_the_sessions_browser_state_and_answers_none(
     client: FlaskClient,
     sandbox_session: SandboxSession,
@@ -840,7 +866,11 @@ def test_a_sign_in_program_that_cannot_be_started_is_a_sign_in_that_failed(
 
     session.start_sign_in(
         SignInRequest(
-            service="slack", account=None, is_new_account=False, registration=None
+            service="slack",
+            account=None,
+            is_new_account=False,
+            registration=None,
+            method=None,
         )
     )
 

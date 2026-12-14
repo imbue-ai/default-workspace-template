@@ -313,6 +313,32 @@ def test_reads_pick_up_lines_appended_after_the_first_read(tmp_path: Path) -> No
     assert [event["content"] for event in watcher.get_tail_events(50)] == ["first", "second"]
 
 
+def test_a_line_nested_deeper_than_the_json_decoder_recurses_is_skipped(tmp_path: Path) -> None:
+    rollout = write_codex_rollout(tmp_path, [_user_line("first", "2026-08-03T00:00:01Z")])
+    with rollout.open("a", encoding="utf-8") as rollout_file:
+        rollout_file.write("[" * 100_000 + "]" * 100_000 + "\n")
+        rollout_file.write(json.dumps(_user_line("second", "2026-08-03T00:00:02Z")) + "\n")
+    watcher, _ = _build_watcher(tmp_path)
+
+    events = watcher.get_all_events()
+    assert [event["content"] for event in events] == ["first", "second"]
+    # A user message carries no payload, so its detail read scans the whole rollout, past the deep line.
+    assert watcher.get_event_detail(events[0]["event_id"]) is None
+
+
+def test_an_unfinished_last_line_nested_deeper_than_the_json_decoder_recurses_is_held_back(tmp_path: Path) -> None:
+    rollout = write_codex_rollout(tmp_path, [_user_line("first", "2026-08-03T00:00:01Z")])
+    with rollout.open("a", encoding="utf-8") as rollout_file:
+        rollout_file.write("[" * 100_000)
+    watcher, _ = _build_watcher(tmp_path)
+
+    assert [event["content"] for event in watcher.get_all_events()] == ["first"]
+    with rollout.open("a", encoding="utf-8") as rollout_file:
+        rollout_file.write("]" * 100_000 + "\n")
+        rollout_file.write(json.dumps(_user_line("second", "2026-08-03T00:00:02Z")) + "\n")
+    assert [event["content"] for event in watcher.get_all_events()] == ["first", "second"]
+
+
 def test_missing_marker_reads_empty_rather_than_raising(tmp_path: Path) -> None:
     """An agent that has not taken a turn yet has no marker; that is normal, not an error."""
     watcher, _ = _build_watcher(tmp_path)

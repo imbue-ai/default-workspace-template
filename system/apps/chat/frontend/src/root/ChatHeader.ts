@@ -8,6 +8,7 @@
  */
 
 import m from "mithril";
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { createMenu, type MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { kebabGlyph, listGlyph } from "../glyphs";
 import {
@@ -33,9 +34,9 @@ export interface ChatHeaderAttrs {
   isTouch: boolean;
 }
 
-/** The bar's buttons under a mouse, smaller than the touchscreen's ``BAR_ICON_BUTTON_CLASS``. */
-const DENSE_BAR_ICON_BUTTON_CLASS =
-  "flex size-7 flex-none items-center justify-center rounded-md text-primary hover:bg-fill-hover";
+/** The bar's buttons under a mouse, smaller than the touchscreen's ``BAR_ICON_BUTTON_CLASS``: small ghost icon
+ *  buttons. */
+const DENSE_BAR_ICON_BUTTON_CLASS = buttonClass("ghost", { icon: true, sm: true, extra: "flex-none" });
 
 export function ChatHeader(): m.Component<ChatHeaderAttrs> {
   const menu = createMenu({
@@ -56,13 +57,13 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
       noteRowMenuContext(attrs.context);
       const { row } = attrs;
       const triggerAttrs = menu.triggerAttrs();
-      const buttonClass = attrs.isTouch ? BAR_ICON_BUTTON_CLASS : DENSE_BAR_ICON_BUTTON_CLASS;
+      const barButtonClass = attrs.isTouch ? BAR_ICON_BUTTON_CLASS : DENSE_BAR_ICON_BUTTON_CLASS;
       return m(
         "header",
         {
           class: [
-            "chat-header flex flex-none items-center gap-1 border-b border-default bg-page",
-            attrs.isTouch ? "h-11 pr-2 pl-1.5" : "h-9 pr-1 pl-1",
+            "chat-header flex flex-none items-center gap-1 border-b border-border bg-surface",
+            attrs.isTouch ? "h-control-touch pr-2 pl-1.5" : "h-control-md pr-1 pl-1",
           ].join(" "),
         },
         [
@@ -70,21 +71,19 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
             "button",
             {
               type: "button",
-              class: `chat-header-list ${buttonClass}`,
+              class: `chat-header-list ${barButtonClass}`,
               "aria-label": "Chats",
               "data-chat-header-list": "",
               onclick: () => attrs.onOpenList(),
             },
-            listGlyph(attrs.isTouch ? 22 : 18),
+            listGlyph(20),
           ),
           row !== null && !attrs.isListOpen && isRenaming(row.chatId)
             ? m("span", { class: "ml-1 flex min-w-0 flex-1" }, renameField(row))
             : m(
                 "span",
                 {
-                  class:
-                    "chat-header-title ml-1 min-w-0 flex-1 truncate font-semibold text-primary " +
-                    (attrs.isTouch ? "text-(length:--font-size-body)" : "text-(length:--font-size-row)"),
+                  class: "chat-header-title ml-1 min-w-0 flex-1 truncate type-title text-content",
                 },
                 row?.title ?? "Chats",
               ),
@@ -93,7 +92,7 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
                 "button",
                 {
                   type: "button",
-                  class: `chat-header-menu-button ${buttonClass}`,
+                  class: `chat-header-menu-button ${barButtonClass}`,
                   "aria-label": "Chat actions",
                   "data-chat-header-menu": "",
                   ...triggerAttrs,
@@ -112,7 +111,7 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
                     (triggerAttrs.onclick as (event: MouseEvent) => void)(event);
                   },
                 },
-                kebabGlyph(attrs.isTouch ? 18 : 16),
+                kebabGlyph(attrs.isTouch ? 20 : 16),
               )
             : null,
           row !== null ? menu.view(rowMenuRows(attrs.context, row, referenceRows)) : null,

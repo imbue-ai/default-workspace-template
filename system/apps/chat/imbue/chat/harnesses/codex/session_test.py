@@ -119,6 +119,8 @@ def _deps(state_dir: Path) -> SessionDeps:
         catalog_options=lambda: (),
         build_interrupter=unused,
         build_shoulder_tap=lambda agent_info: None,
+        read_lifecycle_state=lambda: None,
+        press_key_reporting_failure=lambda key: None,
     )
 
 

@@ -123,7 +123,7 @@ the shed ledger with the guard's own log line for it; a stop the log no
 longer has keeps a plainer description and no Details.
 
 The data comes from `/proc`, supervisord's control socket (through
-`oom_priority.supervisor_rpc`), the app registry, the chat records under
+`supervisord_client`), the app registry, the chat records under
 `~/.mngr/agents/`, oom_priority's agent-pid registry and shed ledger,
 earlyoom's log (`programs` and `stops`), the sampler's files, and the backup
 service's events (`backups`).
@@ -154,5 +154,15 @@ the app SDK (`imbue.app_sdk`): `/api/stats` (the overview's reading),
 `/api/history?span=1h|24h` (the longer graphs), `/api/disk` (the disk view),
 `POST /api/disk/scan` (start the walk), and `POST /api/stop` (a Stop button's
 request).
+
+The page is a Mithril frontend (`frontend/`, a member of the npm workspace at
+`system/package.json`) built from the shared components of
+`system/libs/workspace_ui` and the design system's roles, so it follows the
+workspace's theme and color; `npm run build` in `system/` writes it into
+`src/system_monitor/static/`, which the app serves at every view's path (and its
+bundle under `/assets/`), and its tests run with `vitest run`. The graphs' inks
+encode which resource they show, so they are steps of the colour families in
+`tokens.css` rather than roles: CPU the accent family, memory the primary (the
+workspace colour's own), and the disk the neutral.
 
 Served on port 8040 by the `system-monitor` program.

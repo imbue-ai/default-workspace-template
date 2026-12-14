@@ -3,25 +3,27 @@
  * the launcher menu, the floating menus, the wallpaper chooser, the avatar chooser, and the viewing chrome,
  * wired to one ``DesktopStore``. The App owns the transient interface state no record holds (which menu is
  * open, the launcher's query and highlight, the selected shortcut, the chooser and the designs it lists, the
- * desktop whose wallpaper chooser is up, and the overview's tiling as the last redraw computed it), measures the
- * backdrop for the store, binds the gesture source to the document, and hosts the live-page layer, reconciling
- * it after every redraw. A phone-sized viewport gets the phone layout instead (plan-phone-interface.md), over
- * the same store and the same live-page layer.
+ * desktop whose wallpaper chooser is up, the overview's tiling as the last redraw computed it, and a page's character
+ * on its way into the avatar), measures the backdrop for the store, binds the gesture source to the document, and
+ * hosts the live-page layer, reconciling it after every redraw. A phone-sized viewport gets the phone layout instead
+ * (plan-phone-interface.md), over the same store and the same live-page layer.
  */
 
 import m from "mithril";
+import { AVATAR_FLIGHT_MS } from "@imbue/workspace-ui/src/app_contract";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { anchorForEvent, anchorForPoint } from "@imbue/workspace-ui/src/menu-position";
-import type { MenuAlign, MenuAnchor } from "@imbue/workspace-ui/src/menu-position";
+import type { MenuAlign, MenuAnchor, MenuPlacement } from "@imbue/workspace-ui/src/menu-position";
 import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu";
 import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows";
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
+import { watchWallpaper, type WallpaperWatch } from "../theme/wallpaperWatch";
 import { appShortcutsOf, launchPathOf } from "../model/launch";
 import { SHELL_APP_NAME } from "../model/UpdateNotice";
 import {
@@ -42,6 +44,7 @@ import type {
   Desktop,
   DesktopShortcut,
   ShortcutMode,
+  Wallpaper,
   WallpaperListing,
 } from "../model/records";
 import { shortcutKey } from "../model/records";
@@ -52,7 +55,7 @@ import { firstRunProvidersUrl } from "../model/firstRunCover";
 import { getOwnIdentity, getOwnParticipant } from "../model/Presence";
 import { isPreviewShell } from "../model/PreviewShell";
 import { getRoster, rosterEntry } from "../model/Roster";
-import type { PixelPoint } from "../geometry/frames";
+import type { PixelPoint, PixelRect } from "../geometry/frames";
 import { mostRecentlyFocusedWindowOfApp, placementOf } from "../geometry/stack";
 import {
   activeDesktop,
@@ -60,6 +63,7 @@ import {
   activePlacements,
   appByName,
   avatarPinnedEntryOf,
+  avatarPinnedWindow,
   barEntries,
   desktopById,
   draftTargetOf,
@@ -68,6 +72,7 @@ import {
   floatingEntries,
   isEntryFloating,
   pinnedWindowOf,
+  windowSettingsOf,
 } from "../reducers/desktopState";
 import {
   defaultHighlightIndex,
@@ -81,17 +86,21 @@ import { findShortcut } from "../reducers/shortcuts";
 import { PINNED_ENTRY_ATTRIBUTE, SHORTCUT_ATTRIBUTE } from "../gestures/pointerGestures";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { LivePagesLayer, WINDOW_ID_ATTRIBUTE } from "../pages/livePages";
+import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageTourTarget } from "../model/tourCards";
 import { firstRunCoverView } from "./FirstRunCover";
 import type { MountPolicy } from "../pages/livePages";
 import type { DesktopStore } from "../store/DesktopStore";
+import { locateChromeAnchor } from "../store/embedderBridge";
+import { isSameBox } from "../model/tourPlacement";
 import type { TourController } from "../model/tour";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
 import type { BackdropLetterbox } from "./Backdrop";
-import { THEME_DESIGN_PROMPT, THEME_PREVIEW_APP, ThemeChooserDialog } from "./ThemeChooserDialog";
+import { THEME_DESIGN_PROMPT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
 import { ResourceGaugeDialog } from "./ResourceGaugeDialog";
-import { ResourceCard } from "./tray/ResourceCard";
+import { resourceCardRows } from "./tray/ResourceCard";
 import { LauncherMenu } from "./LauncherMenu";
 import { GRID_SHARE, gridFor, overviewPresentationOf } from "./Overview";
 import type { OverviewAttrs, OverviewGrid, OverviewTile } from "./Overview";
@@ -102,11 +111,18 @@ import { SNAP_PREVIEW_ATTRIBUTE, applySnapPreviewStyle } from "./SnapPreview";
 import { PhoneLayout, phoneMountPolicy } from "./phone/PhoneLayout";
 import { SoloView } from "./SoloView";
 import { Taskbar } from "./Taskbar";
-import { TourCard } from "./TourCard";
+import { TourCard, TourRing } from "./TourCard";
+import type { ChromeTargets, PageTargets } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
-import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
+import {
+  ADD_WALLPAPER_PROMPT,
+  GENERATE_WALLPAPER_PROMPT,
+  WALLPAPER_NOT_ATTACHED_NOTICE,
+  WallpaperChooserDialog,
+  isSameWallpaper,
+} from "./WallpaperChooserDialog";
 import {
   isAppShareable,
   MENU_MIN_WIDTH,
@@ -118,10 +134,12 @@ import {
 } from "./WindowMenu";
 import { windowSizeRow } from "./WindowSizeRow";
 import type { WindowSizeActions } from "./WindowSizeRow";
-import { AgentCard } from "./tray/AgentCard";
+import { agentCardRows } from "./tray/AgentCard";
 import { BubbleLayer } from "./tray/BubbleLayer";
-import { PersonCard } from "./tray/PersonCard";
-import { createTrayCardHover } from "./tray/TrayCard";
+import { AvatarFlight } from "./AvatarFlight";
+import { FLOATING_CHARACTER_SELECTOR } from "./FloatingEntries";
+import { personCardRows } from "./tray/PersonCard";
+import { CARD_WIDTH_PX } from "./tray/TrayCard";
 import type { OpenCard } from "./tray/TrayCard";
 import type { ViewingChipAttrs } from "./tray/ViewingChip";
 
@@ -142,7 +160,9 @@ type OpenMenu =
   | { readonly kind: "backdrop"; readonly referenceRows: readonly MenuRow[] }
   /** A desktop thumbnail's menu in the overview. */
   | { readonly kind: "overview-desktop"; readonly desktopId: string; readonly referenceRows: readonly MenuRow[] }
-  | { readonly kind: "element"; readonly rows: readonly MenuRow[] };
+  | { readonly kind: "element"; readonly rows: readonly MenuRow[] }
+  /** A tray entry's card, opened by resting the pointer on the entry (the multiplayer spec, sections 6.3 and 6.4). */
+  | { readonly kind: "tray-card"; readonly card: OpenCard };
 
 /** The scope of a reference to the shell's own chrome: this client and desktop, and the window whose chrome
  *  holds the target, when one does. */
@@ -219,7 +239,7 @@ export interface AppAttrs {
   readonly protocol: string;
 }
 
-/** Whether the secondary chord reads as Cmd+Enter: the browser runs on an Apple platform. */
+/** Whether the browser runs on an Apple platform. */
 function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.platform) || /Mac OS/.test(navigator.userAgent);
 }
@@ -228,6 +248,8 @@ export function App(): m.Component<AppAttrs> {
   let openMenu: OpenMenu | null = null;
   /** The desktop whose wallpaper chooser is up. */
   let wallpaperDialogDesktopId: string | null = null;
+  /** The wallpaper just picked in the chooser, shown on that desktop for this viewer until the shell has it. */
+  let wallpaperPreview: { readonly desktopId: string; readonly wallpaper: Wallpaper | null } | null = null;
   /** The desktop whose theme chooser is up. */
   let themeDialogDesktopId: string | null = null;
   /** Whether the keyboard shortcuts dialog is up. */
@@ -237,6 +259,14 @@ export function App(): m.Component<AppAttrs> {
   /** The overview's tiling as the last redraw computed it, which the pages follow; null while it is closed. */
   let overviewTiling: OverviewTiling | null = null;
   let avatarChooser: AvatarChooserState | null = null;
+  /** Whether any page holds the avatar out of sight (``shell:avatar-hold``). */
+  let isAvatarHeldByPages = false;
+  /** A page's character on its way into the floating avatar (``shell:avatar-flight``): where it set off from and
+   *  where the avatar is, in viewport pixels; null while none is. */
+  let avatarFlight: { readonly from: PixelRect; readonly to: PixelRect } | null = null;
+  let avatarFlightTimer: ReturnType<typeof setTimeout> | null = null;
+  /** How many flights have landed as the avatar, which it answers with a landing. */
+  let avatarLandingCount = 0;
   let wallpapers: WallpaperListing[] | null = null;
   let launcherQuery = "";
   // The row the arrows or a hover moved the highlight to; null follows the default rule for the rows shown.
@@ -245,9 +275,19 @@ export function App(): m.Component<AppAttrs> {
   let launcherFieldRise = 0;
   let selectedShortcutKey: string | null = null;
   let pages: LivePagesLayer | null = null;
+  /** The last ``shell:tour-target`` a page sent: its window, the control of its a tour card points at, and where the
+   *  page said that control is, in its own viewport (a null box when it shows none). Null before any page has said. */
+  let pageTourTarget: {
+    readonly windowId: string;
+    readonly target: PageTourTarget;
+    readonly box: PageBox | null;
+  } | null = null;
   // The window the last redraw painted as dragged, for one more paint once the gesture is gone.
   let draggedWindowId: string | null = null;
   let backdropArea: HTMLElement | null = null;
+  /** The reading of the wallpaper the backdrop area paints, and the area's own wallpaper as last checked. */
+  let wallpaperWatch: WallpaperWatch | null = null;
+  let checkedWallpaper = "";
   let resizeObserver: ResizeObserver | null = null;
   /** How many of a travelling window's properties are still in transition, by window id. A count
    *  rather than a flag: a move runs one transition per property it changes, each ending on its own. */
@@ -259,22 +299,20 @@ export function App(): m.Component<AppAttrs> {
   let uninstallContextMenu: (() => void) | null = null;
   let store: DesktopStore | null = null;
   let tour: TourController | null = null;
-  // The tray's card: which entry's, and the hover bookkeeping that opens and closes it.
-  const trayCard = createTrayCardHover((card) => {
-    // A person's card reads what they are looking at as it opens (the multiplayer spec, section 6.3).
-    if (card?.kind === "person" && store !== null) void store.refreshClients();
-    // The resource card shows exact figures, which the tray's pushes are too coarse for: it fetches while open.
-    if (card?.kind === "resources") startCardRefresh(() => m.redraw());
-    else stopCardRefresh();
-    m.redraw();
-  });
 
   // The one menu the desktop ever has open. Which menu it is and what it was opened for is
   // ``openMenu``; opening, placing, dismissing and closing are the component's, and its
   // ``onClose`` is what keeps the two from drifting apart.
   const menu = createMenu({
-    placement: "below",
+    // A tray card hangs above the tray it opens from; every other menu hangs below its press.
+    get placement(): MenuPlacement {
+      return openMenu?.kind === "tray-card" ? "above" : "below";
+    },
     role: "menu",
+    // A tray card is a card's width whatever it holds.
+    get width(): number | undefined {
+      return openMenu?.kind === "tray-card" ? CARD_WIDTH_PX : undefined;
+    },
     // A menu of verbs never goes under a card's worth of width. The size menu is not one: its
     // content is a grid of tiles, and a floor wider than the grid would only pad it on one side.
     get minWidth(): number | undefined {
@@ -282,9 +320,11 @@ export function App(): m.Component<AppAttrs> {
     },
     // The size menu hangs off an icon a fraction of its own width, so lining their left edges up
     // would point it at the button's corner; centred, it reads as belonging to the whole button.
+    // A tray card lines its right edge up with its entry's, the tray being at the screen's right.
     // Every other menu is opened from a row or a press, which has a left edge worth aligning to.
     get align(): MenuAlign | undefined {
-      return openMenu?.kind === "size" ? "center" : undefined;
+      if (openMenu?.kind === "size") return "center";
+      return openMenu?.kind === "tray-card" ? "end" : undefined;
     },
     // The marker class each menu is known by. Read off the open menu on every render, so one
     // component can wear every kind's name.
@@ -293,14 +333,36 @@ export function App(): m.Component<AppAttrs> {
     },
     onClose: () => {
       openMenu = null;
+      stopCardRefresh();
     },
   });
+
+  /** Spread onto a tray entry: resting on it opens its card. A person's card reads what they are looking at as it
+   *  opens (the multiplayer spec, section 6.3); the resource card shows exact figures, which the tray's pushes are
+   *  too coarse for, so it fetches while open. */
+  function trayCardTrigger(card: OpenCard): m.Attributes {
+    return menu.hoverTriggerAttrs(() => {
+      openMenu = { kind: "tray-card", card };
+      if (card.kind === "person" && store !== null) void store.refreshClients();
+      if (card.kind === "resources") startCardRefresh(() => m.redraw());
+      else stopCardRefresh();
+    });
+  }
+
+  /** Put the tray's card away, when one is up: a press on its entry acts on the entry instead. */
+  function closeTrayCard(): void {
+    if (openMenu?.kind === "tray-card") menu.close();
+  }
 
   /** Whether what is open shields the windows' pages. A menu that lays a sheet does: the press
    *  that dismisses it must not also land on the page under it. The size menu lays none, by
    *  design, so a shield over the pages would swallow the press that its own dismissal needs. */
   function isShieldingOverlayOpen(): boolean {
-    return (openMenu !== null && openMenu.kind !== "size") || store?.isLauncherOpen() === true;
+    // The size menu and a tray card are opened by the pointer resting on their trigger and lay no sheet.
+    return (
+      (openMenu !== null && openMenu.kind !== "size" && openMenu.kind !== "tray-card") ||
+      store?.isLauncherOpen() === true
+    );
   }
 
   /** Show ``next``'s menu against ``anchor``. A shortcut's menu selects the shortcut on the way:
@@ -418,14 +480,61 @@ export function App(): m.Component<AppAttrs> {
         attrs.tour.showCoachCard(text, place);
       },
       notePagesAgentWorking: attrs.notePagesAgentWorking,
-      notePagesFirstConversationPending: (isPending, isSaidByPage) =>
-        attrs.tour.noteFirstConversationPending(isPending, isSaidByPage),
+      notePagesAvatarHeld: (isHeld) => {
+        isAvatarHeldByPages = isHeld;
+        m.redraw();
+      },
+      flyAvatar: flyAvatarFrom,
+      notePagesFirstConversationPending: (isPending, isSaidByPage, isTourAsked) =>
+        attrs.tour.noteFirstConversationPending(isPending, isSaidByPage, isTourAsked),
+      startTour: () => {
+        // As for a coach card: only the desktop layout draws the tour.
+        if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
+        attrs.tour.start();
+      },
+      noteTourTarget: (windowId, target, box) => {
+        const known = pageTourTarget;
+        if (known !== null && known.windowId === windowId && known.target === target && isSameBox(known.box, box)) {
+          return;
+        }
+        pageTourTarget = { windowId, target, box };
+        m.redraw();
+      },
     });
     // Before the first reconcile: under the desktop's policy a phone's first pass would create a page for every
     // window its layout shows, only for the next pass to destroy them.
     pages.setMountPolicy(mountPolicyOf(current));
     pages.start();
     pages.reconcile();
+  }
+
+  /**
+   * Fly the character a page draws in ``from`` (viewport pixels) into the floating avatar, when it is drawn as the
+   * agent's character and ``from`` is on screen: drawn at once where the page drew it, so the page can stop drawing
+   * its own, and landed as the avatar ``AVATAR_FLIGHT_MS`` later. Whether it took the flight: one at a time.
+   */
+  function flyAvatarFrom(from: PageBox): boolean {
+    if (avatarFlight !== null) return false;
+    const target = document.querySelector(FLOATING_CHARACTER_SELECTOR)?.getBoundingClientRect();
+    if (target === undefined || target.width <= 0 || target.height <= 0) return false;
+    const isOnScreen =
+      from.left + from.width > 0 &&
+      from.top + from.height > 0 &&
+      from.left < window.innerWidth &&
+      from.top < window.innerHeight;
+    if (!isOnScreen) return false;
+    avatarFlight = {
+      from: { x: from.left, y: from.top, width: from.width, height: from.height },
+      to: { x: target.left, y: target.top, width: target.width, height: target.height },
+    };
+    m.redraw.sync();
+    avatarFlightTimer = setTimeout(() => {
+      avatarFlightTimer = null;
+      avatarFlight = null;
+      avatarLandingCount += 1;
+      m.redraw();
+    }, AVATAR_FLIGHT_MS);
+    return true;
   }
 
   /** Which pages the layout mounts: the phone's shown page and the pages it keeps, else every page. */
@@ -677,11 +786,15 @@ export function App(): m.Component<AppAttrs> {
     return [windowSizeRow(actions, () => menu.close())];
   }
 
-  /** Spread onto a window's maximize control: resting on it opens that window's size menu. */
+  /** Spread onto a window's maximize control: resting on it opens that window's size menu. A tap only presses the
+   *  control: the window menu holds the same grid for a touchscreen. */
   function sizeMenuTrigger(windowId: string): m.Attributes {
-    return menu.hoverTriggerAttrs(() => {
-      openMenu = { kind: "size", windowId };
-    });
+    return menu.hoverTriggerAttrs(
+      () => {
+        openMenu = { kind: "size", windowId };
+      },
+      { opensOnTap: false },
+    );
   }
 
   function rowsOfWindowMenu(current: DesktopStore, windowId: string): MenuRow[] | null {
@@ -690,17 +803,21 @@ export function App(): m.Component<AppAttrs> {
     if (window === undefined) return null;
     const app = appByName(state, window.app);
     const isImmersive = current.getImmersive() !== null;
+    // A window whose app declares it cannot maximize is never snapped, maximized, or made fullscreen.
+    const canMaximize = windowSettingsOf(state, windowId).can_maximize;
     return windowMenuRows(app, {
-      size: sizeActionsOf(current, windowId),
+      size: canMaximize ? sizeActionsOf(current, windowId) : null,
       onSized: () => menu.close(),
-      fullscreen: {
-        isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
-        toggleFullscreen: () => current.toggleFullscreen(windowId),
-        isImmersive,
-        immersive: current.getCanImmerse()
-          ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
-          : null,
-      },
+      fullscreen: canMaximize
+        ? {
+            isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
+            toggleFullscreen: () => current.toggleFullscreen(windowId),
+            isImmersive,
+            immersive: current.getCanImmerse()
+              ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
+              : null,
+          }
+        : null,
       share: isAppShareable(app) ? () => openShareSettings(app) : null,
       quit: app !== undefined && current.canStopApp(app) ? () => void current.quitApp(app.name) : null,
       popOut: current.getCanPopOut() ? () => void current.detachWindow(windowId) : null,
@@ -733,7 +850,9 @@ export function App(): m.Component<AppAttrs> {
       bringBack: () => void current.reattachWindow(windowId, null),
       restore: () => current.restoreWindow(windowId),
       minimize: () => current.minimizeWindow(windowId),
-      maximize: () => current.setWindowState(windowId, "MAXIMIZED"),
+      maximize: windowSettingsOf(state, windowId).can_maximize
+        ? () => current.setWindowState(windowId, "MAXIMIZED")
+        : null,
       unmaximize: () => current.toggleMaximized(windowId),
       close: () => void current.closeOrMinimizeWindow(windowId),
       presentation:
@@ -791,7 +910,7 @@ export function App(): m.Component<AppAttrs> {
             kind: "action" as const,
             key: `default-mode-${mode}`,
             label: SHORTCUT_MODE_LABELS[mode],
-            trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 14 })) : null,
+            trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 16 })) : null,
             onSelect: () => {
               if (shortcut.mode !== mode) void current.setShortcut(desktop.id, { ...shortcut, mode });
             },
@@ -936,12 +1055,15 @@ export function App(): m.Component<AppAttrs> {
         return withReferenceRows(rowsOfOverviewDesktopMenu(current, open.desktopId), open.referenceRows);
       case "element":
         return [...open.rows];
+      case "tray-card":
+        return trayCardRows(current, open.card, new Date());
     }
   }
 
   function openWallpaperChooser(desktopId: string | null): void {
     if (desktopId === null) return;
     wallpaperDialogDesktopId = desktopId;
+    wallpaperPreview = null;
     // Read on every open: a file dropped into the wallpapers directory shows up, and a read that failed
     // last time is tried again; the last list stays on screen meanwhile.
     void fetchWallpapers()
@@ -977,50 +1099,38 @@ export function App(): m.Component<AppAttrs> {
     return document.querySelector(selector)?.getBoundingClientRect() ?? null;
   }
 
-  function trayCardView(current: DesktopStore, open: OpenCard, now: Date): m.Children {
+  /** The rows of a tray entry's card; null once what it was opened for has gone. An action row closes the menu
+   *  on its own after it runs. */
+  function trayCardRows(current: DesktopStore, open: OpenCard, now: Date): MenuRow[] | null {
     const state = current.getState();
-    const frame = { anchor: trayCard.anchor(), onEnter: trayCard.enterCard, onLeave: trayCard.leaveCard };
     if (open.kind === "agent") {
-      return m(AgentCard, {
-        ...frame,
+      return agentCardRows({
         avatar: state.avatar,
         workspaceName: state.workspaceName,
         workingOn: workingOn(),
         needsYou: needsYou(),
-        onChangeAvatar: () => {
-          trayCard.close();
-          openAvatarChooser(current);
-        },
-        onFloat: () => {
-          trayCard.close();
-          floatAvatar(current);
-        },
-        onOpenChat: (chatId) => {
-          trayCard.close();
-          void current.showChat(chatId);
-        },
+        onChangeAvatar: () => openAvatarChooser(current),
+        onFloat: () => floatAvatar(current),
+        onOpenChat: (chatId) => void current.showChat(chatId),
       });
     }
     if (open.kind === "resources") {
       const view = currentResourceGauge();
       if (view === null) return null;
-      return m(ResourceCard, {
-        ...frame,
+      return resourceCardRows({
         view,
         isStale: isResourceGaugeStale(now.getTime()),
         now,
         canChangeSettings: isViewerOwner(),
         onOpen: (resource) => openSystemMonitorOn(current, resource),
         onOpenSettings: () => {
-          trayCard.close();
           isResourceGaugeDialogOpen = true;
         },
       });
     }
     const entry = rosterEntry(open.key);
     if (entry === null) return null;
-    return m(PersonCard, {
-      ...frame,
+    return personCardRows({
       entry,
       isOwn: entry.key === getOwnParticipant(),
       now,
@@ -1028,14 +1138,8 @@ export function App(): m.Component<AppAttrs> {
       desktops: state.desktops,
       apps: state.apps,
       activeDesktopId: state.activeDesktopId,
-      onOpenDesktop: (desktopId) => {
-        trayCard.close();
-        void current.switchDesktop(desktopId);
-      },
-      onNewDesktop: () => {
-        trayCard.close();
-        void current.createNextDesktop();
-      },
+      onOpenDesktop: (desktopId) => void current.switchDesktop(desktopId),
+      onNewDesktop: () => void current.createNextDesktop(),
     });
   }
 
@@ -1116,7 +1220,7 @@ export function App(): m.Component<AppAttrs> {
     return {
       desktop: viewed,
       owner,
-      color: owner?.color ?? "var(--c-text-faint)",
+      color: owner?.color ?? "var(--color-content-subtlest)",
       onStopViewing: () => void current.stopViewing(),
     };
   }
@@ -1159,7 +1263,7 @@ export function App(): m.Component<AppAttrs> {
           ? null
           : () => {
               avatarChooser = null;
-              void current.draftIntoPinnedWindow(AVATAR_DESIGN_PROMPT, false);
+              void draftForTyping(current, AVATAR_DESIGN_PROMPT, false);
             },
       onClose: () => {
         avatarChooser = null;
@@ -1168,18 +1272,93 @@ export function App(): m.Component<AppAttrs> {
     });
   }
 
+  /** Draft a request a chooser started into the pinned window's chat, and put the keyboard in that page once it
+   *  has landed: the request is unfinished, and the person goes on typing it. */
+  function draftForTyping(current: DesktopStore, text: string, isAboutPage: boolean): Promise<boolean> {
+    const target = draftTargetOf(current.getState());
+    const drafted = current.draftIntoPinnedWindow(text, isAboutPage);
+    void drafted.then((isDrafted) => {
+      if (isDrafted && target !== null) pages?.focusPage(target.window.id);
+    });
+    return drafted;
+  }
+
+  /**
+   * "Add wallpaper": the request is drafted into the pinned window's chat and a file picker opens beside it; the
+   * picture picked is handed to that window's page, which attaches it to the draft. The picker is the shell's own,
+   * opened in the press itself: a browser opens one only from a press in the same page, and the chat is another.
+   */
+  function addWallpaperFromFile(current: DesktopStore): void {
+    const target = draftTargetOf(current.getState());
+    if (target === null) return;
+    const drafted = draftForTyping(current, ADD_WALLPAPER_PROMPT, false);
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = "image/*";
+    picker.hidden = true;
+    picker.setAttribute("data-add-wallpaper-picker", "");
+    // The picker held the keyboard while it was up, whichever way it closed.
+    picker.addEventListener("cancel", () => {
+      picker.remove();
+      pages?.focusPage(target.window.id);
+    });
+    picker.addEventListener("change", () => {
+      const files = [...(picker.files ?? [])];
+      picker.remove();
+      if (files.length === 0) return;
+      void drafted
+        // With no draft landed there is no request for the picture to join.
+        .then((isDrafted) => (isDrafted ? (pages?.attachFiles(target.window.id, files) ?? false) : false))
+        .then((isAttached) => {
+          if (!isAttached) current.toasts.show(WALLPAPER_NOT_ATTACHED_NOTICE);
+          pages?.focusPage(target.window.id);
+        });
+    });
+    document.body.append(picker);
+    picker.click();
+  }
+
   function wallpaperDialogView(current: DesktopStore, desktopId: string): m.Children {
     const desktop = desktopById(current.getState(), desktopId);
     if (desktop === null) return null;
     return m(WallpaperChooserDialog, {
       desktop,
       wallpapers,
-      onSave: async (wallpaper) => {
-        if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
-        wallpaperDialogDesktopId = null;
+      // The desktop shows the pick at once, for this viewer, while the shell takes it; a refusal puts its own back.
+      onPick: async (wallpaper) => {
+        // A pick made while an earlier one is still on its way is weighed against that one, which the desktop
+        // will have by the time this one is taken.
+        const standing =
+          wallpaperPreview !== null && wallpaperPreview.desktopId === desktop.id
+            ? wallpaperPreview.wallpaper
+            : desktop.wallpaper;
+        const preview = { desktopId: desktop.id, wallpaper };
+        wallpaperPreview = preview;
+        try {
+          if (!isSameWallpaper(wallpaper, standing)) await current.setDesktopWallpaper(desktop.id, wallpaper);
+        } finally {
+          if (wallpaperPreview === preview) wallpaperPreview = null;
+        }
       },
-      onCancel: () => {
+      onAddWallpaper:
+        draftTargetOf(current.getState()) === null
+          ? null
+          : () => {
+              wallpaperDialogDesktopId = null;
+              wallpaperPreview = null;
+              addWallpaperFromFile(current);
+            },
+      onGenerateWallpaper:
+        draftTargetOf(current.getState()) === null
+          ? null
+          : () => {
+              wallpaperDialogDesktopId = null;
+              wallpaperPreview = null;
+              void draftForTyping(current, GENERATE_WALLPAPER_PROMPT, false);
+            },
+      onClose: () => {
         wallpaperDialogDesktopId = null;
+        wallpaperPreview = null;
       },
     });
   }
@@ -1212,7 +1391,7 @@ export function App(): m.Component<AppAttrs> {
   }
 
   function openSystemMonitorOn(current: DesktopStore, resource: GaugeResource): void {
-    trayCard.close();
+    closeTrayCard();
     void current.showAppPage(SYSTEM_MONITOR_APP_NAME, systemMonitorPathOf(resource), SYSTEM_MONITOR_PAGES);
   }
 
@@ -1252,13 +1431,12 @@ export function App(): m.Component<AppAttrs> {
         themeDialogDesktopId = null;
       },
       themes: current.isThemeCatalogKnown() ? current.getThemeCatalog() : null,
-      previewApp: appByName(current.getState(), THEME_PREVIEW_APP) ?? null,
       onMakeTheme:
         draftTargetOf(current.getState()) === null
           ? null
           : () => {
               themeDialogDesktopId = null;
-              void current.draftIntoPinnedWindow(THEME_DESIGN_PROMPT);
+              void draftForTyping(current, THEME_DESIGN_PROMPT, true);
             },
       onPreviewTheme: (choice) => current.previewDesktopTheme(desktop.id, choice),
       isDesktopShown: activeDesktop(current.getState())?.id === desktop.id,
@@ -1324,14 +1502,37 @@ export function App(): m.Component<AppAttrs> {
     }
   }
 
-  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown. */
+  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown,
+   *  and the ring around the control of the agent's chat a card points at. */
   function tourCardView(current: DesktopStore, shownTour: TourController): m.Children {
     if (shownTour.getState().phase === "idle") return null;
-    return m(TourCard, {
-      tour: shownTour,
-      avatarDesign: current.getState().avatar.design,
-      openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
-    });
+    const avatarWindowId = avatarPinnedWindow(current.getState())?.id ?? null;
+    const pageTargets: PageTargets = {
+      boxOf: (target) => {
+        const known = pageTourTarget;
+        if (pages === null || known === null || known.box === null) return null;
+        if (known.windowId !== avatarWindowId || known.target !== target) return null;
+        return pages.pageBoxOnScreen(known.windowId, known.box);
+      },
+      locate: (target) => {
+        if (avatarWindowId !== null) pages?.locateTourTarget(avatarWindowId, target);
+      },
+    };
+    const chrome: ChromeTargets = {
+      boxOf: (anchor) => current.getChromeAnchorBox(anchor),
+      locate: (anchor) => locateChromeAnchor(current, anchor),
+      isMac: isApplePlatform(),
+    };
+    return [
+      m(TourRing, { tour: shownTour, avatarWindowId, pageTargets }),
+      m(TourCard, {
+        tour: shownTour,
+        avatarWindowId,
+        pageTargets,
+        chrome,
+        openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
+      }),
+    ];
   }
 
   function runHighlightedRow(current: DesktopStore): void {
@@ -1429,6 +1630,13 @@ export function App(): m.Component<AppAttrs> {
     },
     onupdate(vnode) {
       if (store !== null) bindGestures(store, vnode.dom as HTMLElement, vnode.attrs.gestures);
+      // The wallpaper is read again only when the desktop's own changes: a redraw for anything else costs one
+      // string compare.
+      const ownWallpaper = backdropArea?.style.backgroundImage ?? "";
+      if (ownWallpaper !== checkedWallpaper) {
+        checkedWallpaper = ownWallpaper;
+        wallpaperWatch?.check();
+      }
       if (store !== null) syncElementContextMenu(store);
       // The chrome's word on a tear-out arrives between pointer moves (its window has the cursor by then), so
       // the dragged window is painted here too, hidden or shown as the store now has it. Its word can also end
@@ -1457,10 +1665,11 @@ export function App(): m.Component<AppAttrs> {
       menu.dispose();
       uninstallContextMenu?.();
       detachGestures?.();
+      wallpaperWatch?.stop();
       resizeObserver?.disconnect();
       pages?.stop();
       if (travelFrame !== null) cancelAnimationFrame(travelFrame);
-      trayCard.dispose();
+      if (avatarFlightTimer !== null) clearTimeout(avatarFlightTimer);
       stopCardRefresh();
     },
     view(vnode) {
@@ -1471,7 +1680,7 @@ export function App(): m.Component<AppAttrs> {
       const soloWindowId = current.getSoloWindowId();
       if (soloWindowId !== null) {
         // A pulled-out window's own desktop window: that one window edge to edge, and the banners above it.
-        return m("div", { class: "app-layout flex h-svh flex-col overflow-clip bg-page" }, [
+        return m("div", { class: "app-layout flex h-svh flex-col overflow-clip bg-surface" }, [
           m(UpdateStalenessBanner),
           m(UpdateNoticeBanner, { store: current }),
           m(SoloView, {
@@ -1513,24 +1722,25 @@ export function App(): m.Component<AppAttrs> {
       const roster = getRoster();
       const now = new Date();
       const pinnedChat = avatarPinnedEntryOf(state);
-      const openCard = trayCard.current();
+
       const viewed = current.viewedDesktop();
       const viewing = viewingChipAttrs(current, viewed);
       overviewTiling = desktop !== null && current.isOverviewOpen() ? overviewTilingOf(current) : null;
-      // The wallpaper is painted here rather than on the backdrop so it spans the whole viewport:
-      // the taskbar's translucent surface then has the desktop behind it to blur, and the backdrop
-      // stays the viewport less the taskbar height that the geometry rules measure.
+      // The wallpaper is the backdrop area's, the desktop above the taskbar, so the default's wordmark sits on the
+      // desktop's bottom edge rather than under the bar; the layout behind the bar wears the backdrop colour.
+      const shownWallpaper =
+        desktop !== null && wallpaperPreview?.desktopId === desktop.id
+          ? wallpaperPreview.wallpaper
+          : (desktop?.wallpaper ?? null);
       const wallpaperStyle =
-        desktop?.wallpaper == null ? {} : { backgroundImage: wallpaperBackgroundImage(desktop.wallpaper) };
+        shownWallpaper === null ? {} : { backgroundImage: wallpaperBackgroundImage(shownWallpaper) };
       return m(
         "div",
         {
           ...partAttrs("desktop"),
-          class:
-            "app-layout relative flex h-svh flex-col overflow-clip bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)",
+          class: "app-layout relative flex h-svh flex-col overflow-clip bg-(--desk-backdrop)",
           // A fullscreen window paints over the taskbar's band, which the backdrop otherwise clips (style.css).
           [FULLSCREEN_WINDOW_ATTRIBUTE]: current.isFullscreenShown() ? "" : undefined,
-          style: wallpaperStyle,
           "data-viewing": viewed === null ? undefined : viewed.id,
         },
         [
@@ -1541,22 +1751,35 @@ export function App(): m.Component<AppAttrs> {
             {
               [BACKDROP_AREA_ATTRIBUTE]: "",
               // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
-              class: "backdrop-area relative min-h-0 flex-1 overflow-clip",
+              class:
+                "backdrop-area relative min-h-0 flex-1 overflow-clip bg-cover bg-center " +
+                "bg-(image:--desk-default-wallpaper)",
+              style: wallpaperStyle,
               oncreate: (created: m.VnodeDOM) => {
                 backdropArea = created.dom as HTMLElement;
                 observeBackdropSize(current, backdropArea);
+                checkedWallpaper = backdropArea.style.backgroundImage;
+                wallpaperWatch?.stop();
+                wallpaperWatch = watchWallpaper(backdropArea);
                 // The window roots are rendered and re-rendered under here, so the travel is bound
                 // once to the backdrop the events bubble to rather than per window.
                 backdropArea.addEventListener("transitionrun", onWindowTravelStart);
                 backdropArea.addEventListener("transitionend", onWindowTravelEnd);
                 backdropArea.addEventListener("transitioncancel", onWindowTravelEnd);
               },
+              // The phone layout takes this area away: a watch left on it would read an element off the page.
+              onremove: (removed: m.VnodeDOM) => {
+                if (backdropArea !== removed.dom) return;
+                wallpaperWatch?.stop();
+                wallpaperWatch = null;
+                backdropArea = null;
+              },
             },
             [
               desktop === null
                 ? m(
                     "div",
-                    { class: "flex h-full items-center justify-center text-(length:--font-size-row) text-faint" },
+                    { class: "flex h-full items-center justify-center type-body text-content-subtlest" },
                     state.isDesktopsLoaded ? "No desktop yet." : "Loading…",
                   )
                 : m(Backdrop, {
@@ -1567,6 +1790,8 @@ export function App(): m.Component<AppAttrs> {
                     selectedShortcutKey,
                     openMenuWindowId: openMenu?.kind === "window" ? openMenu.windowId : null,
                     floatingEntries: floatingEntries(state),
+                    isAvatarHeld: isAvatarHeldByPages || avatarFlight !== null,
+                    avatarLandingCount,
                     openEntryMenuWindowId: openMenu?.kind === "entry" ? openMenu.windowId : null,
                     sizeMenuTrigger,
                     onEntryClick,
@@ -1665,20 +1890,18 @@ export function App(): m.Component<AppAttrs> {
               isAgentAttending: pinnedChat !== null && pinnedChat.isFocused && !pinnedChat.isMinimized,
               isAvatarFloating: pinnedChat !== null && isEntryFloating(pinnedChat),
               onPersonClick: (entry) => {
-                trayCard.close();
+                closeTrayCard();
                 void current.mentionPerson(entry.handle);
               },
               onAgentClick: () => {
-                trayCard.close();
+                closeTrayCard();
                 void current.openAgentChat();
               },
               onAgentContextMenu: (x, y) => {
-                trayCard.close();
                 openMenuAt({ kind: "element", rows: trayAgentMenuRows(current) }, anchorForPoint(x, y));
               },
-              onPersonHoverStart: (entry, element) => trayCard.enterEntry({ kind: "person", key: entry.key }, element),
-              onAgentHoverStart: (element) => trayCard.enterEntry({ kind: "agent" }, element),
-              onHoverEnd: trayCard.leaveEntry,
+              personCardTrigger: (entry) => trayCardTrigger({ kind: "person", key: entry.key }),
+              agentCardTrigger: trayCardTrigger({ kind: "agent" }),
               resourceGauge: {
                 view: currentResourceGauge(),
                 isStale: isResourceGaugeStale(now.getTime()),
@@ -1686,11 +1909,9 @@ export function App(): m.Component<AppAttrs> {
                 onContextMenu: (x, y) => {
                   const rows = resourceGaugeSettingsRows("resource-gauge-settings", "Resource gauge settings...");
                   if (rows.length === 0) return;
-                  trayCard.close();
                   openMenuAt({ kind: "element", rows }, anchorForPoint(x, y));
                 },
-                onHoverStart: (element) => trayCard.enterEntry({ kind: "resources" }, element),
-                onHoverEnd: trayCard.leaveEntry,
+                cardTrigger: trayCardTrigger({ kind: "resources" }),
               },
             },
             onEntryClick,
@@ -1703,7 +1924,8 @@ export function App(): m.Component<AppAttrs> {
             onOpen: (speaker) => current.openBubble(speaker),
             onDismiss: (speaker) => current.dismissBubble(speaker),
           }),
-          openCard === null ? null : trayCardView(current, openCard, now),
+          avatarFlight === null ? null : m(AvatarFlight, { ...avatarFlight, mood: state.avatar.status.mood }),
+
           m(Toasts, {
             toasts: current.toasts.current(),
             placementClass: "fixed bottom-[calc(var(--desk-taskbar-height)+var(--desk-toast-gap))]",
@@ -1723,7 +1945,7 @@ export function App(): m.Component<AppAttrs> {
             ? null
             : m("div", {
                 "data-viewing-outline": viewed.id,
-                class: "pointer-events-none absolute inset-0 z-(--z-sticky) border-(length:--desk-viewing-outline)",
+                class: "pointer-events-none absolute inset-0 z-floating border-(length:--desk-viewing-outline)",
                 style: { borderColor: viewing.color },
               }),
         ],

@@ -27,6 +27,7 @@ from workspace_themes.contract import (
 from workspace_themes.data_types import ThemeCatalog, ThemeEntry
 from workspace_themes.errors import InvalidThemeValueError, ThemeFileNotFoundError
 from workspace_themes.primitives import ThemeId, ThemeRelativePath
+from workspace_themes.token_renames import contract_1_alias_css
 
 # The route every app that wears themes serves from its own origin (docs/system/blueprint/workspace-themes/, 5.1).
 THEME_STATIC_ROUTE_PREFIX: Final[str] = "/_static/themes/"
@@ -238,9 +239,54 @@ def style_text_to_serve(css_text: str, theme_id: str, file_directory: str) -> st
     return tinycss2.serialize(rules)
 
 
-@pure
-def build_bundle_css(entry: ThemeEntry) -> str:
-    """The theme's bundle: an @import of every style file of its chain, base first, in the order they apply.
+def _declared_custom_properties(rules: Iterable[object]) -> set[str]:
+    """Every custom property a style file declares, in a rule or in one a grouping at-rule holds."""
+    declared: set[str] = set()
+    for rule in rules:
+        if isinstance(rule, ast.QualifiedRule):
+            declared.update(
+                declaration.name
+                for declaration in tinycss2.parse_declaration_list(rule.content)
+                if isinstance(declaration, ast.Declaration)
+                and declaration.name.startswith("--")
+            )
+        elif (
+            isinstance(rule, ast.AtRule)
+            and rule.lower_at_keyword in GROUPING_AT_RULES
+            and rule.content is not None
+        ):
+            declared.update(
+                _declared_custom_properties(tinycss2.parse_rule_list(rule.content))
+            )
+    return declared
+
+
+def _bundle_declared_tokens(catalog: ThemeCatalog, entry: ThemeEntry) -> frozenset[str]:
+    """Every custom property the files of the theme's bundle declare; a file that cannot be read declares none."""
+    declared: set[str] = set()
+    for style_file in entry.style_files:
+        owner = (
+            entry
+            if style_file.theme_id == entry.id
+            else catalog.find(style_file.theme_id)
+        )
+        if owner is None:
+            continue
+        path = owner.folder / style_file.path
+        try:
+            css_text = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as error:
+            logger.debug("Theme file {} cannot be read for its tokens: {}", path, error)
+            continue
+        declared.update(
+            _declared_custom_properties(tinycss2.parse_stylesheet(css_text))
+        )
+    return frozenset(declared)
+
+
+def build_bundle_css(catalog: ThemeCatalog, entry: ThemeEntry) -> str:
+    """The theme's bundle: an @import of every style file of its chain, base first, in the order they apply, then
+    contract 1's names for the tokens those files declare (``contract_1_alias_css``).
 
     Each import is relative to ``/_static/themes/<id>/theme.css``, so a base theme's file is reached through its own
     folder, and carries the theme's revision so an edit anywhere in the chain is fetched afresh.
@@ -249,7 +295,8 @@ def build_bundle_css(entry: ThemeEntry) -> str:
     for style_file in entry.style_files:
         url = f"../{quote(style_file.theme_id)}/{quote(style_file.path)}?v={entry.revision}"
         lines.append(f'@import url("{url}");')
-    return "\n".join(lines) + "\n"
+    aliases = contract_1_alias_css(_bundle_declared_tokens(catalog, entry))
+    return "\n".join(lines) + "\n" + aliases
 
 
 def _is_existing_file(path: Path) -> bool:
@@ -295,7 +342,7 @@ def resolve_theme_asset(catalog: ThemeCatalog, request_path: str) -> ThemeAsset:
     if entry is None:
         raise ThemeFileNotFoundError(f"there is no available theme {str(theme_id)!r}")
     if relative == BUNDLE_FILE_NAME:
-        return ThemeBundle(css=build_bundle_css(entry))
+        return ThemeBundle(css=build_bundle_css(catalog, entry))
     path = _theme_file_path(entry, relative)
     if path.suffix.lower() != STYLE_FILE_SUFFIX:
         return ThemeFile(path=path)

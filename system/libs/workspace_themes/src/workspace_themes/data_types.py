@@ -118,6 +118,11 @@ class ThemeManifest(FrozenModel):
     icons: ThemeIconSpec | None = Field(
         default=None, description="How icons are drawn; absent takes the base's"
     )
+    workspace_color: bool | None = Field(
+        default=None,
+        description="Whether the theme takes the workspace colour (the colour keys Imbue Studio's colour stands "
+        "for, under the theme's own declarations); absent takes the base's",
+    )
     attribution: tuple[ThemeAttribution, ...] = Field(
         default=(), description="Third-party works in the folder"
     )
@@ -174,6 +179,10 @@ class ThemeEntry(FrozenModel):
     icons: ThemeIcons | None = Field(
         description="The resolved icons, also for a theme the contract checks fail; none when the manifest or the base "
         "chain could not be read, or the theme's files could not be listed"
+    )
+    takes_workspace_color: bool = Field(
+        description="Whether a page wearing the theme loads the workspace colour's keys, settled through the base "
+        "chain; false when the manifest or the base chain could not be read"
     )
     revision: ThemeRevision = Field(
         description="Changes whenever a file the theme is drawn from changes"

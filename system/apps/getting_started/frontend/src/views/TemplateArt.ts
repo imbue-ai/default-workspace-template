@@ -9,13 +9,13 @@
 import m from "mithril";
 import type { CatalogListing } from "../models/TemplateCatalog";
 import { listingKey } from "../models/TemplateCatalog";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { icon, type IconSize } from "@imbue/workspace-ui/src/components/icons";
 
 export interface TemplateArtAttrs {
   listing: CatalogListing;
   // The frame's own look on top of the shared aspect, clipping, and tint: its radius, any hover lift.
   frameClass: string;
-  glyphSize: number;
+  glyphSize: IconSize;
 }
 
 /** Where a listing's picture is: a template's drawing or an app's icon; "" when it has none. */
@@ -35,7 +35,7 @@ export function TemplateArt(): m.Component<TemplateArtAttrs> {
       const hasArt = artUrl !== "" && brokenKey !== key;
       return m(
         "span",
-        { class: `new-tab-template-art block aspect-[3/2] overflow-hidden bg-page ${frameClass}` },
+        { class: `new-tab-template-art block aspect-3/2 overflow-hidden bg-surface ${frameClass}` },
         hasArt
           ? m("img", {
               src: artUrl,
@@ -49,7 +49,7 @@ export function TemplateArt(): m.Component<TemplateArtAttrs> {
             })
           : m(
               "span",
-              { class: "flex h-full w-full items-center justify-center text-faint" },
+              { class: "flex h-full w-full items-center justify-center text-content-subtlest" },
               m.trust(icon("box", { size: glyphSize })),
             ),
       );

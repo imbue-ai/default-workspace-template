@@ -19,6 +19,7 @@ import type {
   UpdateNoticeWire,
   WindowRecord,
 } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { cascadeFrame } from "../geometry/frames";
 import type { ThemeMetrics } from "../theme/metrics";
 import type { AvatarState } from "../reducers/desktopState";
@@ -74,6 +75,7 @@ export function appRecord(name: string, overrides: Partial<AppRecord> = {}): App
     default_shortcuts: [{ launch: "new", mode: "focus" }],
     launcher_rank: null,
     pin: null,
+    window: STANDARD_WINDOW_SETTINGS,
     message_handlers: [],
     is_running: true,
     share_url: null,
@@ -187,6 +189,7 @@ export function themeRecord(id: string, overrides: Partial<ThemeRecord> = {}): T
     problems: [],
     revision: `rev-${id}`,
     chrome: STANDARD_CHROME,
+    workspaceColor: id === "standard",
     icons:
       id === "standard"
         ? null
@@ -207,7 +210,7 @@ export function themeRecord(id: string, overrides: Partial<ThemeRecord> = {}): T
 
 /** A catalog of the standard theme and the named ones, with no workspace default. */
 export function themeCatalog(...records: ThemeRecord[]): ThemeCatalog {
-  return { default: null, themes: [themeRecord("standard"), ...records] };
+  return { default: null, themes: [themeRecord("standard"), ...records], workspaceColor: null };
 }
 
 /** A focus-mode shortcut for an app's ``new`` launch path, in the cell given. */
@@ -299,6 +302,8 @@ export function themeMetricsRecord(overrides: Partial<ThemeMetrics> = {}): Theme
     gridInset: 16,
     windowMinWidth: 320,
     windowMinHeight: 240,
+    compactWindowMinWidth: 200,
+    compactWindowMinHeight: 120,
     titleMinVisible: 120,
     snapThreshold: 16,
     unsnapDistance: 12,

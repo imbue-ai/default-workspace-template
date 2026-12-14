@@ -2,4 +2,4 @@
 
 `oom_priority.stopping` now also stops each kind through its owner, asking the owner's facts again when it runs, for `workspace_memory.py stop` and the System Monitor's Stop buttons alike: a chat through the chat app's stop route, a worker with `create_worker.py stop` (which archives it and the workers under it, so their lead does not restart them), a chat's code helpers or its test runs by signal, an app by quitting every app on its program through the shell (which closes their windows; a window left open would start the app again), and a browser through the Screen, keeping its tabs.
 
-The Screen is offered like any app: its row holds the stack its Quit ends, and it is in use while an agent drives it. `app_registry.is_stoppable_app` no longer leaves it out, and `app_registry.stoppable_programs` lists the programs it allows. `supervisor_rpc.stop_program`, which the System Monitor quit apps with, is gone.
+The Screen is offered like any app: its row holds the stack its Quit ends, and it is in use while an agent drives it. `app_registry.is_stoppable_app` no longer leaves it out, and `app_registry.stoppable_programs` lists the programs it allows.

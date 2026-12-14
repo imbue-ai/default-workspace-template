@@ -15,6 +15,7 @@ from imbue.mngr_latchkey.catalog_registrations import (
 from imbue.mngr_latchkey.core import (
     Latchkey,
     LatchkeyError,
+    SignInMethod,
     write_custom_service_registration,
 )
 from imbue.mngr_latchkey.custom_services import (
@@ -117,6 +118,15 @@ class LatchkeyAdapter(SignInLatchkeyInterface):
 
     def auth_browser(self, service_name: str, account: str | None) -> tuple[bool, str]:
         return self.latchkey.auth_browser(service_name, account=account)
+
+    def auth_browser_by_method(
+        self, service_name: str, method: SignInMethod
+    ) -> tuple[bool, str]:
+        # The browser latchkey controls is the one the Screen streams. A new account's sign-in has had the
+        # session's browser state removed already, so it is not asked to start empty a second way.
+        return self.latchkey.auth_browser_by_method(
+            service_name, method, is_ephemeral=False, is_system_browser=False
+        )
 
 
 def _run_to_completion(

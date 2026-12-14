@@ -17,12 +17,13 @@ import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { isMessageText } from "../reducers/launcherRows";
 import { glyph } from "./glyphs";
 
 export const LAUNCHER_PLACEHOLDER = "Open an app or send a message";
 export const LAUNCHER_SENDING_LABEL = "Sending";
-const FIELD_GLYPH_SIZE = 14;
+const FIELD_GLYPH_SIZE = 16;
 /** The field's own emblem: a plus rather than a magnifier, since the field starts things at least as
  *  often as it finds them. The same size and the same weight as the plus a free-text row wears in the
  *  menu above -- one mark in two places, not two marks. */
@@ -117,18 +118,20 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
           "data-sending": isSending ? "" : undefined,
           "aria-busy": isSending ? "true" : undefined,
           ...partAttrs("launcher-field"),
-          class:
-            // Fully round, and padded so its mark lands under the mark of the menu row above it: a
-            // card row's glyph sits 14px inside the card's border, so the field's mark wants 14 too.
-            "launcher-field absolute inset-x-0 bottom-0 flex min-h-9 items-end gap-2 rounded-full " +
-            // A heavier edge than a panel seam: this is a control you type into, and it has to read
-            // as one against a bar of the same colour. Open is a ring OUTSIDE that edge rather than
-            // a recolouring of it, so the box does not change weight as it opens.
-            "border border-strong bg-surface pr-2.5 pl-3.5 " +
-            (isOpen ? "ring-2 ring-accent" : ""),
+          // Open is the focus ring on the field's edge, as a focused field's is.
+          class: fieldShellClass({
+            multiline: true,
+            open: isOpen,
+            extra: "launcher-field absolute inset-x-0 bottom-0",
+          }),
         },
         [
-          m("span", { class: "flex h-8.5 shrink-0 items-center text-faint" }, m.trust(glyph("plus", FIELD_MARK_SIZE))),
+          // One line tall, so the mark and what trails the text stay on the last line as the field grows.
+          m(
+            "span",
+            { class: "flex h-5.25 shrink-0 items-center text-content-subtlest" },
+            m.trust(glyph("plus", FIELD_MARK_SIZE)),
+          ),
           m("textarea", {
             rows: 1,
             "aria-label": LAUNCHER_PLACEHOLDER,
@@ -136,10 +139,10 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
             value: query,
             readonly: isSending,
             class:
-              // Body text rather than a row's: this is a line being written, not an entry in a list.
-              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.75 leading-5 " +
-              "text-(length:--font-size-body) outline-none placeholder:text-secondary " +
-              (isSending ? "text-secondary" : "text-primary"),
+              // Body text: this is a line being written. Quieter while it is being sent.
+              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent " +
+              "type-body outline-none placeholder:text-content-subtlest " +
+              (isSending ? "text-content-subtle" : "text-content"),
             oncreate: (created: m.VnodeDOM) => fit(created.dom as HTMLTextAreaElement, vnode.attrs),
             // A row that ran closed the menu under a focused field: the focus goes with it, so the next keys do not
             // land in the field, and a click on the field (already focused, so no focus event) opens the menu again.
@@ -187,14 +190,15 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
               }
             },
           }),
-          trailing === null ? null : m("span", { class: "flex h-8.5 shrink-0 items-center" }, trailing),
+          trailing === null ? null : m("span", { class: "flex h-5.25 shrink-0 items-center" }, trailing),
         ],
       );
       // The field keeps a one-row footprint and grows upward out of it, so the taskbar's height and its entries'
       // places hold whatever the text's length. The slot is a flex item in the taskbar's flow.
       return m(
         "div",
-        { class: "launcher-field-slot relative h-9 w-(--desk-launcher-field-width) max-w-[40vw] shrink-0" },
+        { class: "launcher-field-slot relative h-control-md w-(--desk-launcher-field-width) max-w-[40vw] shrink-0" },
+
         field,
       );
     },

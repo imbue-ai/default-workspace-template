@@ -4,38 +4,14 @@ from pathlib import Path
 import pytest
 
 from imbue.chat.harnesses.claude.one_shot import ClaudeOneShotCompletion
-from imbue.chat.harnesses.claude.one_shot import claude_one_shot_argv
-from imbue.chat.harnesses.claude.one_shot import claude_one_shot_env
-from imbue.chat.harnesses.claude.one_shot import parse_claude_print_result
 from imbue.chat.harnesses.one_shot import OneShotCompletionError
 from imbue.chat.harnesses.one_shot import OneShotCompletionTimeoutError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.testing import put_stand_in_cli_on_path
 
-
-def test_claude_one_shot_argv_reads_the_prompt_from_stdin_with_no_tools_and_no_session() -> None:
-    argv = claude_one_shot_argv("Name this chat.", "haiku")
-
-    assert argv == [
-        "claude",
-        "-p",
-        "--output-format",
-        "json",
-        "--model",
-        "haiku",
-        "--system-prompt",
-        "Name this chat.",
-        "--tools",
-        "",
-        "--no-session-persistence",
-    ]
-
-
-def test_claude_one_shot_argv_leaves_the_model_to_the_account_when_none_is_named() -> None:
-    assert "--model" not in claude_one_shot_argv("Name this chat.", None)
-
-
-_SUCCESS_RESULT = json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "Rome trip: plan"})
+_SUCCESS_RESULT = json.dumps(
+    {"type": "result", "subtype": "success", "is_error": False, "result": "Rome trip: plan", "total_cost_usd": 0.001}
+)
 
 
 def _name_a_chat(account_dir: Path) -> str:
@@ -60,8 +36,66 @@ def test_complete_answers_on_haiku_when_the_account_has_it(tmp_path: Path, monke
     assert len(log_path.read_text().splitlines()) == 1
 
 
-def test_complete_moves_down_the_preference_list_to_the_accounts_default(
+def test_complete_sends_the_prompt_on_stdin_and_the_instructions_in_a_file_with_no_tools_and_no_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = (
+        "while [ $# -gt 0 ]; do\n"
+        f'  if [ "$1" = "--system-prompt-file" ]; then cp "$2" "{tmp_path}/system-prompt.txt"; fi\n'
+        "  shift\n"
+        "done\n"
+        f'cat > "{tmp_path}/stdin.txt"\n'
+        f"echo '{_SUCCESS_RESULT}'"
+    )
+    log_path = put_stand_in_cli_on_path(tmp_path, "claude", body, monkeypatch)
+
+    _name_a_chat(tmp_path / "account")
+
+    assert (tmp_path / "system-prompt.txt").read_text() == "Name this chat."
+    assert (tmp_path / "stdin.txt").read_text() == "Plan Rome"
+    argv = log_path.read_text()
+    assert argv.startswith("-p --output-format json --system-prompt-file ")
+    assert argv.endswith(" --model haiku --tools  --no-session-persistence\n")
+
+
+def test_complete_runs_on_the_chats_account_not_the_servers_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in {
+        "ANTHROPIC_API_KEY": "server-key-5813",
+        "ANTHROPIC_AUTH_TOKEN": "server-auth-5813",
+        "ANTHROPIC_BASE_URL": "https://proxy.example",
+        "CLAUDE_CODE_OAUTH_TOKEN": "server-token-5813",
+        "MAIN_CLAUDE_SESSION_ID": "session-5813",
+        "MNGR_AGENT_NAME": "Chat-4",
+        "MNGR_AGENT_STATE_DIR": "/agents/chat-4",
+        "MNGR_HOST_DIR": "/host",
+        "CLAUDE_CONFIG_DIR": "/somewhere/else",
+        "MAX_THINKING_TOKENS": "31999",
+    }.items():
+        monkeypatch.setenv(name, value)
+    env_path = tmp_path / "env.txt"
+    put_stand_in_cli_on_path(tmp_path, "claude", f"env > \"{env_path}\"\necho '{_SUCCESS_RESULT}'", monkeypatch)
+
+    _name_a_chat(tmp_path / "account")
+
+    env = dict(line.split("=", 1) for line in env_path.read_text().splitlines() if "=" in line)
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "account")
+    assert env["MAX_THINKING_TOKENS"] == "0"
+    assert {
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "MAIN_CLAUDE_SESSION_ID",
+        "MNGR_AGENT_NAME",
+        "MNGR_AGENT_STATE_DIR",
+        "MNGR_HOST_DIR",
+    } & set(env) == set()
+
+
+def test_complete_moves_down_the_preference_list_to_the_accounts_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
 ) -> None:
     body = (
         'case " $* " in *" --model "*) echo "There\'s an issue with the selected model" >&2; exit 1;; esac\n'
@@ -75,6 +109,9 @@ def test_complete_moves_down_the_preference_list_to_the_accounts_default(
     calls = log_path.read_text().splitlines()
     assert ["--model haiku" in calls[0], "--model" in calls[1]] == [True, False]
     assert len(calls) == 2
+    assert [record for record in loguru_records if record.startswith("INFO One-shot completion on")] == [
+        "INFO One-shot completion on haiku failed: claude -p exited 1: There's an issue with the selected model"
+    ]
 
 
 def test_complete_raises_with_every_models_failure_when_none_answers(
@@ -83,6 +120,29 @@ def test_complete_raises_with_every_models_failure_when_none_answers(
     put_stand_in_cli_on_path(tmp_path, "claude", "echo 'Not logged in' >&2; exit 1", monkeypatch)
 
     with pytest.raises(OneShotCompletionError, match="haiku: .*default model: .*Not logged in"):
+        _name_a_chat(tmp_path / "account")
+
+
+def test_complete_raises_for_an_error_result_on_every_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    error_result = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True})
+    log_path = put_stand_in_cli_on_path(tmp_path, "claude", f"echo '{error_result}'", monkeypatch)
+
+    with pytest.raises(OneShotCompletionError, match="haiku: .*error result.*default model: .*error result"):
+        _name_a_chat(tmp_path / "account")
+
+    assert len(log_path.read_text().splitlines()) == 2
+
+
+def test_complete_raises_with_every_models_failure_when_claude_is_not_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty_bin_dir = tmp_path / "empty-bin"
+    empty_bin_dir.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin_dir))
+
+    with pytest.raises(
+        OneShotCompletionError, match="haiku: claude -p could not run: .*default model: claude -p could"
+    ):
         _name_a_chat(tmp_path / "account")
 
 
@@ -105,28 +165,6 @@ def test_complete_gives_up_at_the_callers_timeout_without_asking_another_model(
     assert len(log_path.read_text().splitlines()) == 1
 
 
-def test_claude_one_shot_env_runs_on_the_chats_account_not_the_servers_credentials() -> None:
-    ambient = {
-        "PATH": "/usr/bin",
-        "ANTHROPIC_API_KEY": "server-key-5813",
-        "ANTHROPIC_BASE_URL": "https://proxy.example",
-        "CLAUDE_CODE_OAUTH_TOKEN": "server-token-5813",
-        "MAIN_CLAUDE_SESSION_ID": "session-5813",
-        "MNGR_AGENT_NAME": "Chat-4",
-        "CLAUDE_CONFIG_DIR": "/somewhere/else",
-    }
-
-    env = claude_one_shot_env(ambient, Path("/accounts/acct-5813"), None)
-
-    assert env == {"PATH": "/usr/bin", "CLAUDE_CONFIG_DIR": "/accounts/acct-5813", "MAX_THINKING_TOKENS": "0"}
-
-
-def test_claude_one_shot_env_lets_the_model_think_up_to_the_allowance() -> None:
-    env = claude_one_shot_env({"PATH": "/usr/bin"}, Path("/accounts/acct-5813"), 4000)
-
-    assert env["MAX_THINKING_TOKENS"] == "4000"
-
-
 def test_complete_answers_on_sonnet_for_the_medium_tier_with_the_thinking_allowance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -145,23 +183,3 @@ def test_complete_answers_on_sonnet_for_the_medium_tier_with_the_thinking_allowa
     assert answer == "Rome trip: plan"
     assert "--model sonnet" in log_path.read_text()
     assert (tmp_path / "thinking.log").read_text() == "thinking=4000\n"
-
-
-def test_parse_claude_print_result_returns_the_answer_text() -> None:
-    stdout = json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "Rome trip: plan"})
-
-    assert parse_claude_print_result(stdout) == "Rome trip: plan"
-
-
-@pytest.mark.parametrize(
-    "stdout",
-    [
-        "not json",
-        json.dumps({"subtype": "error_during_execution", "is_error": True}),
-        json.dumps({"subtype": "success", "is_error": True, "result": "Credit balance is too low"}),
-        json.dumps({"subtype": "success", "is_error": False}),
-    ],
-)
-def test_parse_claude_print_result_raises_for_an_error_or_unreadable_result(stdout: str) -> None:
-    with pytest.raises(OneShotCompletionError):
-        parse_claude_print_result(stdout)

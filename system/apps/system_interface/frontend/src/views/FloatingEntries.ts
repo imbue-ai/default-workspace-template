@@ -5,7 +5,10 @@
  * square button at the client's stored position (the drag is the gesture layer's, bound by
  * ``data-pinned-entry``) showing whether its window is shown or minimized the way the bar entry does. In
  * ``plain`` style it draws the app's icon, which brings its own tile; in ``avatar`` style, the workspace's
- * avatar wearing the current mood. Neither is given a tile of the chrome's own.
+ * avatar wearing the current mood. Neither is given a tile of the chrome's own. The avatar is held out of sight
+ * while a page draws the agent's character itself, or the character flies here from a page
+ * (``shell:avatar-hold``, ``shell:avatar-flight``): laid out where it is, so a flight can find it, but unseen and
+ * out of reach.
  */
 
 import m from "mithril";
@@ -19,9 +22,17 @@ import { rectStyle } from "./pixelStyle";
 /** The intrinsic size the glyph markup carries; the drawing fills the tile (``[&>svg]:size-full``). */
 const FLOATING_GLYPH_MARKUP_SIZE = 32;
 
+/** The floating avatar's drawing while it is the agent's character: where a page's character flies to. */
+export const FLOATING_CHARACTER_SELECTOR =
+  '[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"] [data-avatar-kind="character"]';
+
 export interface FloatingEntriesAttrs {
   readonly entries: readonly TaskbarEntry[];
   readonly avatar: AvatarState;
+  /** Whether the avatar is held out of sight. */
+  readonly isAvatarHeld: boolean;
+  /** Raised as a page's character lands as the avatar, which the avatar answers with a landing. */
+  readonly avatarLandingCount: number;
   /** Where each entry's box is, in backdrop pixels (the drag's rectangle while one moves it). */
   readonly rectOf: (entry: TaskbarEntry) => PixelRect;
   readonly openMenuWindowId: string | null;
@@ -34,12 +45,18 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
     const attrs = vnode.attrs;
     return m(
       "div",
-      { "data-floating-entries": "", class: "floating-entries pointer-events-none absolute inset-0 z-(--z-sticky)" },
+      { "data-floating-entries": "", class: "floating-entries pointer-events-none absolute inset-0 z-floating" },
       attrs.entries.map((entry) => {
         const rect = attrs.rectOf(entry);
         const style = entry.look?.style ?? "plain";
         const isMenuOpen = attrs.openMenuWindowId === entry.window.id;
-        const parts = entryStyleParts(entry, attrs.avatar, FLOATING_GLYPH_MARKUP_SIZE, "size-full");
+        const parts = entryStyleParts(
+          entry,
+          attrs.avatar,
+          FLOATING_GLYPH_MARKUP_SIZE,
+          "size-full",
+          attrs.avatarLandingCount,
+        );
         const { isAvatar, tooltip } = parts;
         return m(
           "button",
@@ -55,11 +72,12 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
             "data-focused": entry.isFocused ? "true" : "false",
             "aria-pressed": entry.isFocused ? "true" : "false",
             "aria-label": tooltip,
+            "data-held": isAvatar && attrs.isAvatarHeld ? "true" : undefined,
             class:
               "floating-entry pointer-events-auto absolute flex cursor-pointer items-center justify-center " +
-              "touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-accent " +
+              "touch-none select-none focus-ring-gap " +
               (isAvatar
-                ? "rounded-2xl border-0 bg-transparent p-0 [&>img]:size-full "
+                ? "rounded-xl border-0 bg-transparent p-0 [&>img]:size-full "
                 : // The icon brings its own tile (`docs/system/app-icons.md`), so this box paints nothing and
                   // pads nothing, the way a backdrop shortcut does not: a surface and 8px of padding around a
                   // tile framed it in a second one, which is the pale edge the avatar loses when it is
@@ -68,13 +86,14 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
                   // tile growing and the open menu is a ring, since a tint behind the tile cannot be seen.
                   // The text colour still matters: the built-in glyph for a window whose app the registry no
                   // longer has is the one drawing here that takes it.
-                  "rounded-[32%] border-0 bg-transparent p-0 [&>svg]:size-full transition-transform " +
+                  "rounded-squircle border-0 bg-transparent p-0 [&>svg]:size-full transition-transform " +
                   "hover:scale-110 " +
-                  (entry.isFocused ? "text-primary shadow-overlay " : "text-secondary shadow-raised ")) +
+                  (entry.isFocused ? "text-content shadow-overlay " : "text-content-subtle shadow-raised ")) +
               // Out of sight here either way: minimized, or shown in a desktop window of the chrome's own.
               // Not the avatar, though: dimming a character reads as unwell rather than as put away.
-              (!isAvatar && (entry.isMinimized || entry.isDetached) ? "opacity-70 " : "") +
-              (isMenuOpen && !isAvatar ? "ring-2 ring-accent" : ""),
+              (!isAvatar && (entry.isMinimized || entry.isDetached) ? "opacity-dimmed " : "") +
+              (isMenuOpen && !isAvatar ? "outline-2 outline-offset-2 outline-border-focused " : "") +
+              (isAvatar && attrs.isAvatarHeld ? "invisible" : ""),
             style: rectStyle(rect),
             // Above for the avatar: it floats just over the taskbar, and the shared flip only fires
             // on viewport overflow, so the below placement would land the bubble on the bar.

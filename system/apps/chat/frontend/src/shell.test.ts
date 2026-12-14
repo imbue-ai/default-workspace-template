@@ -6,6 +6,7 @@
  * the shell to open beside it are named by path: the chat root's path for a sibling chat, and the
  * three-part subagent key's path for a sub-agent view.
  */
+import m from "mithril";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 
@@ -31,6 +32,11 @@ const ensureParticipants = vi.fn(() => Promise.resolve());
 vi.mock("./models/Participants", () => ({ ensureParticipants }));
 const rereadNextStepSuggestions = vi.fn();
 vi.mock("./models/Suggestions", () => ({ rereadNextStepSuggestions }));
+const focusComposerUnasked = vi.fn(() => false);
+vi.mock("./views/MessageInput", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./views/MessageInput")>()),
+  focusComposerUnasked,
+}));
 
 import { CHAT_ON_SCREEN, PROVIDER_CHOOSER_ON_SCREEN } from "@imbue/workspace-ui/src/embed";
 import { SHELL_HANDSHAKE, SHELL_HIDDEN, SHELL_LOCATION, SHELL_SHOWN } from "@imbue/workspace-ui/src/app_contract";
@@ -52,6 +58,7 @@ let connection: ShellConnection | null = null;
  *  The presence mock is one object across those copies, so its calls are cleared per test. */
 async function loadShell(): Promise<{
   connectChatToShell: typeof import("./shell").connectChatToShell;
+  isChatOnScreen: typeof import("./shell").isChatOnScreen;
   reportChatOnScreenOnce: typeof import("./shell").reportChatOnScreenOnce;
   reportProviderChooserOnScreenOnce: typeof import("./shell").reportProviderChooserOnScreenOnce;
   startChatOnAccount: typeof import("./shell").startChatOnAccount;
@@ -73,6 +80,7 @@ async function loadShell(): Promise<{
   const shell = await import("./shell");
   return {
     connectChatToShell: shell.connectChatToShell,
+    isChatOnScreen: shell.isChatOnScreen,
     reportChatOnScreenOnce: shell.reportChatOnScreenOnce,
     reportProviderChooserOnScreenOnce: shell.reportProviderChooserOnScreenOnce,
     startChatOnAccount: shell.startChatOnAccount,
@@ -103,6 +111,14 @@ function deliver(data: unknown, source: unknown): void {
   window.dispatchEvent(new MessageEvent("message", { data, source: source as Window }));
 }
 
+let layoutSpy: MockInstance | null = null;
+
+/** Give the document a height (jsdom lays nothing out). */
+function layOutDocument(height: number): void {
+  layoutSpy?.mockRestore();
+  layoutSpy = vi.spyOn(document.documentElement, "getBoundingClientRect").mockReturnValue({ height } as DOMRect);
+}
+
 // Transform the module graph once, under the hook's longer timeout: the first test's cold import could otherwise run
 // past the 5 s test timeout when the whole suite loads the machine, and leave its connection to fail the next test.
 beforeAll(async () => {
@@ -116,6 +132,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  layoutSpy?.mockRestore();
+  layoutSpy = null;
   connection?.disconnect();
   connection = null;
   delete window.chatPageEmbed;
@@ -250,22 +268,48 @@ describe("the chat page's location report", () => {
   });
 });
 
+describe("isChatOnScreen", () => {
+  it("counts a framed page while the shell shows it and its frame is laid out, whatever its document says", async () => {
+    const parent = framed();
+    layOutDocument(900);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const { connectChatToShell, isChatOnScreen } = await loadShell();
+    connection = connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+    expect(isChatOnScreen()).toBe(false);
+
+    deliver(HANDSHAKE, parent);
+    deliver({ type: SHELL_SHOWN }, parent);
+    expect(isChatOnScreen()).toBe(true);
+
+    layOutDocument(0);
+    expect(isChatOnScreen()).toBe(false);
+
+    layOutDocument(900);
+    deliver({ type: SHELL_HIDDEN }, parent);
+    expect(isChatOnScreen()).toBe(false);
+    visibility.mockRestore();
+  });
+
+  it("counts a page visited directly while its document is visible, and draws again when that changes", async () => {
+    layOutDocument(900);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const { connectChatToShell, isChatOnScreen } = await loadShell();
+    connection = connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+    expect(isChatOnScreen()).toBe(false);
+    expect(m.redraw).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(m.redraw).toHaveBeenCalled();
+    expect(isChatOnScreen()).toBe(true);
+    visibility.mockRestore();
+  });
+});
+
 describe("reportChatOnScreenOnce", () => {
   function chatOnScreenReports(parent: { postMessage: ReturnType<typeof vi.fn> }): unknown[] {
     return parent.postMessage.mock.calls.map(([data]) => data).filter((data) => data.type === CHAT_ON_SCREEN);
   }
-
-  let layoutSpy: MockInstance | null = null;
-
-  /** Give the document a height (jsdom lays nothing out). */
-  function layOutDocument(height: number): void {
-    layoutSpy = vi.spyOn(document.documentElement, "getBoundingClientRect").mockReturnValue({ height } as DOMRect);
-  }
-
-  afterEach(() => {
-    layoutSpy?.mockRestore();
-    layoutSpy = null;
-  });
 
   it("reports a framed chat once it is both shown and loaded, and only once", async () => {
     const parent = framed();
@@ -306,23 +350,16 @@ describe("reportProviderChooserOnScreenOnce", () => {
       .filter((data) => data.type === PROVIDER_CHOOSER_ON_SCREEN);
   }
 
-  let layoutSpy: MockInstance | null = null;
-
-  afterEach(() => {
-    layoutSpy?.mockRestore();
-    layoutSpy = null;
-  });
-
   it("reports once the root is shown and laid out, with no chat named, and only once", async () => {
     const parent = framed();
-    layoutSpy = vi.spyOn(document.documentElement, "getBoundingClientRect").mockReturnValue({ height: 0 } as DOMRect);
+    layOutDocument(0);
     const { reportProviderChooserOnScreenOnce } = await loadShell();
 
     reportProviderChooserOnScreenOnce(false);
     reportProviderChooserOnScreenOnce(true);
     expect(chooserReports(parent)).toEqual([]);
 
-    layoutSpy.mockReturnValue({ height: 900 } as DOMRect);
+    layOutDocument(900);
     reportProviderChooserOnScreenOnce(false);
     expect(chooserReports(parent)).toEqual([]);
 
@@ -420,19 +457,6 @@ describe("whether the chrome draws coach marks on its own controls", () => {
       coachMark: "mobile-access",
     });
   });
-
-  it("asks the shell for a coach card under a control of the chrome", async () => {
-    const parent = framed();
-    const shell = await loadConnectedShell();
-
-    shell.showCoachCard("Your connections live here.", "permissions");
-
-    expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
-      type: "shell:show-coach-card",
-      text: "Your connections live here.",
-      chromeAnchor: "permissions",
-    });
-  });
 });
 
 describe("what the page tells the shell of its chat's agent", () => {
@@ -483,6 +507,92 @@ describe("what the page tells the shell of its chat's agent", () => {
     shell.reportAgentWorking(false);
     deliver(HANDSHAKE, parent);
     expect(reports(parent)).toHaveLength(3);
+  });
+});
+
+describe("what the page tells and asks the shell of the welcome's character", () => {
+  async function loadConnectedShell(): Promise<typeof import("./shell")> {
+    vi.resetModules();
+    const shell = await import("./shell");
+    connection = shell.connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+    return shell;
+  }
+
+  describe("holding the avatar", () => {
+    function holds(parent: { postMessage: ReturnType<typeof vi.fn> }): unknown[] {
+      return parent.postMessage.mock.calls
+        .map(([data]) => data as { type?: string })
+        .filter((data) => data.type === "shell:avatar-hold");
+    }
+
+    it("says it holds the avatar only when that has changed, and says it again to a shell that greets it meanwhile", async () => {
+      const parent = framed();
+      const shell = await loadConnectedShell();
+
+      shell.reportAvatarHold(false);
+      shell.reportAvatarHold(true);
+      shell.reportAvatarHold(true);
+      deliver(HANDSHAKE, parent);
+      shell.reportAvatarHold(false);
+      deliver(HANDSHAKE, parent);
+
+      expect(holds(parent)).toEqual([
+        { type: "shell:avatar-hold", isHeld: true },
+        { type: "shell:avatar-hold", isHeld: true },
+        { type: "shell:avatar-hold", isHeld: false },
+      ]);
+    });
+  });
+
+  describe("asking the shell to fly the character", () => {
+    const BOX = { left: 32, top: 120, width: 19.2, height: 19.2 };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("asks with the box and takes the shell's answer, once", async () => {
+      const parent = framed();
+      const shell = await loadConnectedShell();
+      deliver(HANDSHAKE, parent);
+      const answers: boolean[] = [];
+
+      shell.askAvatarFlight(BOX, (isTaken) => void answers.push(isTaken));
+      deliver({ type: "shell:avatar-flight-taken", isTaken: true }, parent);
+      deliver({ type: "shell:avatar-flight-taken", isTaken: false }, parent);
+
+      expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
+        type: "shell:avatar-flight",
+        box: BOX,
+      });
+      expect(answers).toEqual([true]);
+    });
+
+    it("takes no for an answer at once when no shell frames the page", async () => {
+      framed();
+      const shell = await loadConnectedShell();
+      const answers: boolean[] = [];
+
+      shell.askAvatarFlight(BOX, (isTaken) => void answers.push(isTaken));
+
+      expect(answers).toEqual([false]);
+    });
+
+    it("takes no for an answer from a shell that does not answer in time, and drops a late one", async () => {
+      vi.useFakeTimers();
+      const parent = framed();
+      const shell = await loadConnectedShell();
+      deliver(HANDSHAKE, parent);
+      const answers: boolean[] = [];
+
+      shell.askAvatarFlight(BOX, (isTaken) => void answers.push(isTaken));
+      vi.advanceTimersByTime(999);
+      expect(answers).toEqual([]);
+      vi.advanceTimersByTime(1);
+      deliver({ type: "shell:avatar-flight-taken", isTaken: true }, parent);
+
+      expect(answers).toEqual([false]);
+    });
   });
 });
 
@@ -565,6 +675,23 @@ describe("the embed API", () => {
     const readsBeforeFocus = ensureParticipants.mock.calls.length;
     window.dispatchEvent(new Event("focus"));
     expect(ensureParticipants.mock.calls.length).toBeGreaterThan(readsBeforeFocus);
+  });
+
+  it.each([
+    ["leaves the keyboard in the composer that took it", true, 0],
+    ["takes the page's own focus when the composer did not take the keyboard, as on a touch device", false, 1],
+  ])("%s", async (_name, isTakenByComposer, pageFocuses) => {
+    framed();
+    const focusPage = vi.spyOn(window, "focus").mockImplementation(() => undefined);
+    focusComposerUnasked.mockReturnValue(isTakenByComposer);
+    const { connectChatToShell } = await loadShell();
+    connection = connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+
+    window.chatPageEmbed?.focus();
+
+    expect(focusComposerUnasked).toHaveBeenCalledTimes(1);
+    expect(focusPage).toHaveBeenCalledTimes(pageFocuses);
+    focusPage.mockRestore();
   });
 
   it("is absent on a top-level visit, which no root drives", async () => {

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Final
 
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.mngr_latchkey.core import SignInMethod
 from pydantic import Field, JsonValue
 
 from auth_sandbox.interfaces import FinishedCommand
@@ -93,6 +94,9 @@ class FakeSignInRecord(FrozenModel):
     browser_calls: list[tuple[str, str | None]] = Field(
         description="(service, account) per browser sign-in"
     )
+    method_calls: list[tuple[str, SignInMethod]] = Field(
+        description="(service, method) per sign-in by a method"
+    )
     launcher_seed: str = Field(description="TILION_SEED of the sign-in's environment")
     launcher_timezone: str = Field(description="TILION_TZ of the sign-in's environment")
     launcher_country: str = Field(
@@ -135,6 +139,7 @@ def _build_fake_dependencies(
             initialized_count=latchkey.initialized_count,
             registrations=latchkey.registrations,
             browser_calls=latchkey.browser_calls,
+            method_calls=latchkey.method_calls,
             launcher_seed=environment[TILION_SEED_ENV_VAR],
             launcher_timezone=environment[TILION_TZ_ENV_VAR],
             launcher_country=environment[TILION_COUNTRY_ENV_VAR],

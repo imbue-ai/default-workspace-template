@@ -146,9 +146,9 @@ describe("the next-step strip", () => {
 
     expect(toggle?.textContent).toBe("See 3 suggestions");
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-    // The quiet look of a strip's disable link, at the line's right end.
+    // The quiet button a strip's disable link is, at the line's right end.
     expect([...toggle!.classList]).toEqual(
-      expect.arrayContaining(["text-(length:--font-size-helper)", "text-faint", "hover:underline"]),
+      expect.arrayContaining(["btn--quiet", "type-caption", "text-content-subtlest"]),
     );
     expect(toggle!.closest(".suggestion-line")?.classList.contains("justify-end")).toBe(true);
     expect([...toggle!.parentElement!.children]).toEqual([toggle]);
@@ -178,8 +178,8 @@ describe("the next-step strip", () => {
     // Short beside each other, with the full words as their names (and tooltips).
     expect(toggle?.getAttribute("aria-label")).toBe("Hide suggestions");
     expect(link?.getAttribute("aria-label")).toBe("Disable suggestions");
-    // The link just left of the button, 12px apart, the pair set in 16px from the line's right end as a pill sets in
-    // its label and a bubble its text.
+    // The link just left of the button, 12px apart, the pair set in 16px from the line's right end as a bubble sets
+    // in its text.
     const words = toggle!.parentElement!;
     expect([...words.children]).toEqual([link, toggle]);
     expect([...words.classList]).toEqual(expect.arrayContaining(["flex", "gap-3", "pr-4"]));

@@ -12,6 +12,9 @@ from loguru import logger
 from app_manifest.errors import AppRegistrationError
 from app_manifest.errors import RegistryReadError
 from app_manifest.manifest import ShortcutMode
+from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowOpensAt
+from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.primitives import AppUrl
 from app_manifest.registry import read_origin_label
@@ -53,10 +56,12 @@ def test_a_manifest_less_row_reads_with_the_documented_defaults(tmp_path: Path) 
     assert row.launch_paths == ()
     assert row.launcher_rank is None
     assert row.pin is None
+    assert row.window == WindowSettings()
     assert row.window_closed_path is None
     assert row.suggestion_settings_path is None
     assert row.cloud_connections_path is None
     assert row.chat_message_path is None
+    assert row.first_run_provider_step_path is None
     assert row.message_handlers == ()
     assert row.keybindings == ()
 
@@ -80,10 +85,13 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
         'launch_paths = [{id = "new", label = "Files", path = "/", params = ["path"], text_param = "path"}, {id = "recent", label = "Recent", path = "/recent"}, {id = "draft", label = "Draft", path = "/api/intake", method = "POST", params = ["message"], presets = {target = "current_chat"}, draft_param = "message"}, {id = "app-chat", label = "Chat about this app", path = "/api/intake", method = "POST", params = ["app", "app_display_name"], presets = {target = "app_chat"}, app_params = {name = "app", display_name = "app_display_name"}}]\n'
         "launcher_rank = 20\n"
         'pin = {path = "/", style = "avatar", scope = "independent", default_mode = "floating"}\n'
+        'window = {title_bar = "compact", can_maximize = false, fits_content_height = true, opens_at = "bottom_left", '
+        "open_width = 260, open_height = 220}\n"
         'window_closed_path = "/api/window-closed"\n'
         'suggestion_settings_path = "/api/settings/suggestions"\n'
         'cloud_connections_path = "/api/cloud-connections"\n'
         'chat_message_path = "/api/chats/{chat_id}/message"\n'
+        'first_run_provider_step_path = "/api/first-run/provider-step"\n'
         'message_handlers = [{type = "minds:focus-chat", path = "/api/focus-chat"}, '
         '{type = "open:file", show = "{path}?view", showing = ["{path}", "{path}/"]}]\n'
         'keybindings = [{id = "rename", label = "Rename the selected entry", default_chords = ["f2"]}]\n'
@@ -98,9 +106,18 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
     assert row.suggestion_settings_path == "/api/settings/suggestions"
     assert row.cloud_connections_path == "/api/cloud-connections"
     assert row.chat_message_path == "/api/chats/{chat_id}/message"
+    assert row.first_run_provider_step_path == "/api/first-run/provider-step"
     assert row.stop_when_no_windows is True
     assert row.uses_microphone is True
     assert row.seeds_shortcuts is False
+    assert row.window == WindowSettings(
+        title_bar=TitleBarStyle.COMPACT,
+        can_maximize=False,
+        fits_content_height=True,
+        opens_at=WindowOpensAt.BOTTOM_LEFT,
+        open_width=260,
+        open_height=220,
+    )
     assert [(handler.type, handler.path, handler.show, handler.showing) for handler in row.message_handlers] == [
         ("minds:focus-chat", "/api/focus-chat", None, ()),
         ("open:file", None, "{path}?view", ("{path}", "{path}/")),
@@ -217,6 +234,18 @@ def test_unknown_keys_on_a_row_are_ignored(tmp_path: Path) -> None:
     assert [row.name for row in read_registry(registry)] == ["web"]
 
 
+def test_an_unknown_key_in_a_rows_window_table_is_ignored(tmp_path: Path) -> None:
+    registry = tmp_path / "apps.toml"
+    registry.write_text(
+        '[[apps]]\nname = "web"\nurl = "http://localhost:5000"\n'
+        'window = {title_bar = "compact", can_maximize = false, future_setting = true}\n'
+    )
+
+    (row,) = read_registry(registry)
+
+    assert row.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
+
+
 def test_an_unparseable_registry_raises(tmp_path: Path) -> None:
     registry = tmp_path / "apps.toml"
     registry.write_text("[[apps]\nname = \n")
@@ -286,6 +315,36 @@ def test_register_app_writes_the_manifests_row(tmp_path: Path, registration_regi
     assert rows[0].url == "http://localhost:8300"
     assert rows[0].display_name == "Registered"
     assert [launch_path.id for launch_path in rows[0].launch_paths] == ["new"]
+
+
+def test_register_app_carries_the_manifests_window_settings_onto_the_row(
+    tmp_path: Path, registration_registry: Path
+) -> None:
+    manifests = {
+        "panel": '[window]\ntitle_bar = "compact"\ncan_maximize = false\nfits_content_height = true\n',
+        "wide": '[window]\ntitle_bar = "compact"\n',
+        "no-maximize": "[window]\ncan_maximize = false\n",
+        "fitted": "[window]\nfits_content_height = true\n",
+        "corner": '[window]\nopens_at = "bottom_left"\nopen_width = 260\nopen_height = 220\n',
+        "plain": "",
+    }
+    for port_offset, (name, window_table) in enumerate(manifests.items()):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "icon.svg").write_text(APP_ICON_MARKUP)
+        (directory / "app.toml").write_text(
+            f'name = "{name}"\ndisplay_name = "{name.title()}"\nicon = "icon.svg"\n{window_table}'
+        )
+        register_app(directory / "app.toml", AppUrl(f"http://localhost:{8301 + port_offset}"))
+
+    assert {row.name: row.window for row in read_registry(registration_registry)} == {
+        "panel": WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True),
+        "wide": WindowSettings(title_bar=TitleBarStyle.COMPACT),
+        "no-maximize": WindowSettings(can_maximize=False),
+        "fitted": WindowSettings(fits_content_height=True),
+        "corner": WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT, open_width=260, open_height=220),
+        "plain": WindowSettings(),
+    }
 
 
 @pytest.mark.parametrize("register", [register_app, register_app_now], ids=["retrying", "now"])

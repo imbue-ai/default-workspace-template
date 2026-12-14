@@ -189,6 +189,27 @@ def test_a_browser_sign_in_leaves_the_one_account_it_stored_as_its_outcome(
     )
 
 
+def test_a_sign_in_by_githubs_app_method_hands_latchkey_the_app_for_that_one_sign_in(
+    tmp_path: Path, sandbox_paths: SandboxPaths
+) -> None:
+    _installed_session(sandbox_paths)
+    latchkey = _stub_latchkey(
+        tmp_path,
+        f"echo '{json.dumps(SLACK_SERVICE_INFO)}'",
+        auth_list=json.dumps({"github": {"octocat": {"credentialType": "oauth"}}}),
+    )
+
+    exit_code, outcome, _ = _sign_in(sandbox_paths, latchkey, "github", "--method=APP")
+
+    assert exit_code == 0
+    assert outcome == SignInOutcome(is_signed_in=True, account="octocat", detail=None)
+    sign_ins = [line for line in _invocations(tmp_path) if line.startswith("auth ")]
+    # The app rides the one sign-in, in the browser the Screen streams, and is never registered in the store.
+    assert sign_ins[0].startswith("auth browser github --strict --with-preparation {")
+    assert "--system" not in sign_ins[0]
+    assert [line.split(" [")[0] for line in sign_ins[1:]] == ["auth list --offline"]
+
+
 def test_a_fresh_sign_in_starts_without_the_machines_session(
     tmp_path: Path, sandbox_paths: SandboxPaths
 ) -> None:
@@ -489,7 +510,7 @@ def test_the_service_answers_its_health_with_the_screens_and_stops_on_sigterm(
 
                 health = httpx2.get(f"{url}/health")
                 assert health.status_code == 200
-                assert health.json() == {}
+                assert health.json() == {"sign_in_methods": {"github": ["APP"]}}
                 unclaimed = httpx2.get(f"{url}/sign-in", headers=bearer(CONTROL_TOKEN))
                 assert unclaimed.status_code == 401
 

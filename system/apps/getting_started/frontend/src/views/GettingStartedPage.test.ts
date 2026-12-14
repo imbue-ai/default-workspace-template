@@ -85,6 +85,9 @@ describe("the Getting Started page", () => {
 
   it("searching narrows the tiles and the templates, says when nothing matches, and Escape clears", () => {
     const { root } = render();
+    // The field's edge and its themed part are the shell's, which holds the glyph and the input.
+    const shell = root.querySelector("[data-getting-started-search]")!.closest("label.field-shell");
+    expect(shell?.getAttribute("data-part")).toBe("field");
     typeQuery(root, "routine");
     expect(Array.from(root.querySelectorAll("[data-start]")).map((tile) => tile.getAttribute("data-start"))).toEqual([
       "routine",

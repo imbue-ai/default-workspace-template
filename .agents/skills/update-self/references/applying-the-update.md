@@ -147,15 +147,17 @@ Only when the update touches any of these:
 
 - a critical app's tree: `system/apps/system_interface/`, `system/apps/chat/`,
   `system/apps/terminal/`, `system/apps/terminal_pty/`;
-- the frontend of the Getting Started, Files, Routines, Screen, Style Guide or
-  Onboarding checklist app: `system/apps/getting_started/frontend/`,
+- the frontend of the Getting Started, Files, Routines, Screen, Style Guide,
+  Onboarding checklist or System Monitor app: `system/apps/getting_started/frontend/`,
   `system/apps/files/frontend/`, `system/apps/routines/frontend/`,
   `system/apps/screen/frontend/`, `system/apps/style_guide/frontend/`,
-  `system/apps/onboarding_checklist/frontend/`;
+  `system/apps/onboarding_checklist/frontend/`, `system/apps/system_monitor/frontend/`;
 - `system/libs/workspace_ui/`, `system/libs/workspace_layout/` or
   `system/libs/workspace_themes/`: the shared library compiled into every
   frontend, and the layout wire contract and theme library the critical apps
   run;
+- `system/libs/ai_integration/`: the model-call runners the chat imports at
+  start;
 - `system/package.json` or `system/package-lock.json`, whose change rebuilds
   every frontend bundle.
 
@@ -165,7 +167,7 @@ them through the apply. `<name>` is the app's `app.toml` name, so
 `system/apps/terminal_pty/` is `terminal-pty`. The six frontends above,
 `workspace_ui` and the npm files count as both `system_interface` and `chat`.
 `workspace_layout` and `workspace_themes` each count as `system_interface`,
-`chat` and `terminal`.
+`chat` and `terminal`. `ai_integration` counts as `chat`.
 
 Take them all or none:
 
@@ -205,9 +207,9 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
 ```
 
 When the report names the worker's **built frontend bundles**, append one
-`--worker-bundle <app>=<path>` for each of the eight (`system_interface`,
+`--worker-bundle <app>=<path>` for each of the nine (`system_interface`,
 `chat`, `getting_started`, `files`, `routines`, `screen`, `style_guide`,
-`onboarding_checklist`), so
+`onboarding_checklist`, `system_monitor`), so
 the exact builds the worker validated are installed instead of a live build.
 The apply installs them only as a set (one `npm run build` emits them all),
 and builds live when any is missing or stale.
