@@ -65,9 +65,11 @@ describe("failureSentence", () => {
 
   it("leaves out trying again where a button beside the sentence retries it, or nothing can", () => {
     const crashed = answer(500, null, "<html>oops</html>");
+    const explained = answer(502, { detail: "buddy answered the launch with 500: boom" });
     const unanswered = answer(502, null, "Bad Gateway", "read");
     for (const retry of ["button", "none"] as const) {
       expect(failureSentence(crashed, CLOSE_FAILED, { retry }).message).toBe("This window couldn't be closed.");
+      expect(failureSentence(explained, CLOSE_FAILED, { retry }).message).toBe("This window couldn't be closed.");
       expect(failureSentence(unanswered, CLOSE_FAILED, { retry }).message).toBe("The workspace didn't answer.");
     }
     expect(failureSentence(unanswered, CLOSE_FAILED, { retry: "redo" }).message).toBe(
