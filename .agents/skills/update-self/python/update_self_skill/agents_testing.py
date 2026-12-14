@@ -4,8 +4,8 @@ A fake ``mngr`` on PATH keeps the agents in a JSON file: ``list`` renders the ``
 template it is given against them, ``stop`` / ``start`` change an agent's state, so a
 listing after a pause shows what the pause did, and ``upgrade --dry-run`` names the agents
 marked ``is_out_of_date``. A recording ``message_chat.py`` in the tree takes the resume notes, and a
-fake ``uv`` takes the ``routines`` pause and resume. Every call is appended to one JSON-lines record, with the
-agent id its caller ran as.
+fake ``uv`` takes the ``routines`` pause and resume, which must run in the tree. Every call is
+appended to one JSON-lines record, with the agent id its caller ran as.
 """
 
 from __future__ import annotations
@@ -93,13 +93,14 @@ def worker(agent_id: str, name: str, state: str, lead_agent: str) -> dict[str, A
 _FAKE_UV = """\
 #!/usr/bin/env python3
 import json, os, sys
-record_path, failures_path = {record!r}, {failures!r}
+record_path, failures_path, tree = {record!r}, {failures!r}, {tree!r}
 argv = sys.argv[1:]
-assert argv[:3] == ["run", "--no-sync", "routines"], argv
+assert argv[:3] == ["run", "--no-sync", "--directory"] and argv[4] == "routines", argv
+assert os.path.realpath(argv[3]) == os.path.realpath(tree), (argv[3], tree)
 with open(record_path, "a") as handle:
-    handle.write(json.dumps({{"tool": "routines", "argv": argv[3:], "caller": os.environ.get("MNGR_AGENT_ID")}}) + "\\n")
-exit_code = json.load(open(failures_path)).get("routines", {{}}).get(argv[3], 0)
-print({{"pause-for-update": "Paused routines; none was running.", "resume-after-update": "Routines run again."}}[argv[3]])
+    handle.write(json.dumps({{"tool": "routines", "argv": argv[5:], "caller": os.environ.get("MNGR_AGENT_ID")}}) + "\\n")
+exit_code = json.load(open(failures_path)).get("routines", {{}}).get(argv[5], 0)
+print({{"pause-for-update": "Paused routines; none was running.", "resume-after-update": "Routines run again."}}[argv[5]])
 sys.exit(exit_code)
 """
 
@@ -121,7 +122,9 @@ class FakeAgents:
         )
         self._write_script(
             bin_dir / "uv",
-            _FAKE_UV.format(record=str(self._record), failures=str(self._failures)),
+            _FAKE_UV.format(
+                record=str(self._record), failures=str(self._failures), tree=str(tree)
+            ),
         )
         self._write_script(
             tree / "system" / "scripts" / "message_chat.py",

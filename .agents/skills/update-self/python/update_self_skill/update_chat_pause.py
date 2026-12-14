@@ -122,11 +122,9 @@ MAIN_CHAT_ID_KEY = "chat_id"
 
 CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
 
-# own-process: other-tier -- this script runs with no venv, from the staged copy, and the routines library it drives is the checkout's venv-tier code, whose own version decides how its runs stop
-ROUTINES_PAUSE_ARGV = ("uv", "run", "--no-sync", "routines", "pause-for-update")
+ROUTINES_PAUSE_SUBCOMMAND = "pause-for-update"
 
-# own-process: other-tier -- as for the pause: the checkout's routines library lifts its own pause
-ROUTINES_RESUME_ARGV = ("uv", "run", "--no-sync", "routines", "resume-after-update")
+ROUTINES_RESUME_SUBCOMMAND = "resume-after-update"
 
 # How click answers a subcommand it does not have: a checkout from before routines paused for updates.
 ROUTINES_USAGE_ERROR_EXIT = 2
@@ -298,19 +296,36 @@ class RoutinesStep:
     problems: list[str]
 
 
-def pause_routines(run: CommandRunner) -> RoutinesStep:
-    """Pause the workspace's routines for the apply: no run starts until ``resume_routines``, and every run in
-    flight stops, to run again after. A checkout from before routines paused has nothing to pause them with, and
-    its runs go on as they always did."""
-    return _routines_step(run, ROUTINES_PAUSE_ARGV, "pause the routines")
+def pause_routines(run: CommandRunner, repo_root: Path) -> RoutinesStep:
+    """Pause the routines of the checkout at ``repo_root`` for the apply: no run starts until ``resume_routines``,
+    and every run in flight stops, to run again after. A checkout from before routines paused has nothing to
+    pause them with, and its runs go on as they always did."""
+    return _routines_step(
+        run, repo_root, ROUTINES_PAUSE_SUBCOMMAND, "pause the routines"
+    )
 
 
-def resume_routines(run: CommandRunner) -> RoutinesStep:
-    """Let the workspace's routines run again, the ones the pause stopped first."""
-    return _routines_step(run, ROUTINES_RESUME_ARGV, "let the routines run again")
+def resume_routines(run: CommandRunner, repo_root: Path) -> RoutinesStep:
+    """Let the routines of the checkout at ``repo_root`` run again, the ones the pause stopped first."""
+    return _routines_step(
+        run, repo_root, ROUTINES_RESUME_SUBCOMMAND, "let the routines run again"
+    )
 
 
-def _routines_step(run: CommandRunner, argv: Sequence[str], what: str) -> RoutinesStep:
+def _routines_step(
+    run: CommandRunner, repo_root: Path, subcommand: str, what: str
+) -> RoutinesStep:
+    # In the checkout itself: its venv has the routines library, which takes its repo root from the directory.
+    # own-process: other-tier -- this script runs with no venv, from the staged copy, and the routines library it drives is the checkout's venv-tier code, whose own version decides how its runs stop and lifts its own pause
+    argv = (
+        "uv",
+        "run",
+        "--no-sync",
+        "--directory",
+        str(repo_root),
+        "routines",
+        subcommand,
+    )
     result = run(argv, ROUTINES_STEP_TIMEOUT_SECONDS)
     if result.returncode == ROUTINES_USAGE_ERROR_EXIT:
         return RoutinesStep(

@@ -1431,7 +1431,7 @@ def _cmd_run_status_stop_chats(args: argparse.Namespace) -> int:
         # stopped as paused, not failed by the chat stopping under it. Their pause belongs to this run, whose record
         # says so.
         write_run_status(status, repo_root, now)
-        routines = pause_routines(run_command)
+        routines = pause_routines(run_command, repo_root)
         for line in routines.lines:
             print(line)
         routine_problems = routines.problems
@@ -1557,7 +1557,7 @@ def _cmd_run_status_resume_chats(args: argparse.Namespace) -> int:
         )
     # The routines run again after the chats are back, so a routine's run the pause stopped finds its chat at work
     # again and waits on that turn rather than starting another.
-    routines = resume_routines(run_command)
+    routines = resume_routines(run_command, repo_root)
     for line in routines.lines:
         print(line)
     problems = [*problems, *routines.problems]
