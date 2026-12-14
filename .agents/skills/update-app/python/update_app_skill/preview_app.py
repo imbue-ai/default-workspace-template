@@ -51,7 +51,8 @@ Exit codes:
     1  The manifest could not be read, the table could not be resolved, another
        pass's preview is up, a preview with a window was asked for from a git
        worktree, ``--private`` was given with ``--with`` or over a preview that has
-       a window, or the shared boot failed (which quotes the boot log); or, for
+       a window, a user-built app depends on a path that will stop resolving
+       (``user_packages.path_source_problems``), or the shared boot failed (which quotes the boot log); or, for
        ``down``, a window still shows the preview or one of its siblings (without
        ``--close-windows``, or one could not be closed), or a process survived
        SIGKILL. A re-run reaches the siblings not yet torn down. For
