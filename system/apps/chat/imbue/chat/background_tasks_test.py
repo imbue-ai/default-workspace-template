@@ -1,9 +1,11 @@
 import os
+import signal
 import subprocess
 from pathlib import Path
 
 from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
+from chat_background_tasks.testing import stand_in_runner
 
 from imbue.chat.background_tasks import BACKGROUND_TASKS_DIRNAME
 from imbue.chat.background_tasks import BackgroundTask
@@ -82,6 +84,30 @@ def test_a_dead_runners_marker_is_claimed_once_and_nothing_else_is(tmp_path: Pat
         "harness-claude-claude-gone.json",
         "run_in_background-running.json",
     ]
+
+
+def test_ending_a_chats_runners_ends_a_live_one_and_leaves_nothing_to_report(tmp_path: Path) -> None:
+    """The runner ends with its command, and its marker goes, so the chat is not busy on it and no notice will say
+    it ended without a report."""
+    reader = BackgroundTaskReader(root=tmp_path / "background_tasks")
+    chat_id = ChatId("agent-1")
+    with stand_in_runner() as runner:
+        write_background_task_marker(reader, chat_id, "serve", runner.process.pid, "Serve the docs")
+
+        ended = reader.end_runners(chat_id)
+
+        assert ended == (
+            BackgroundTask(
+                source=TaskSource.RUN_IN_BACKGROUND,
+                id="serve",
+                description="Serve the docs",
+                started_at="2026-10-08T12:00:00+00:00",
+                pid=runner.process.pid,
+            ),
+        )
+        assert runner.process.wait(timeout=10) == -signal.SIGTERM
+        assert reader.live_tasks(chat_id) == ()
+        assert reader.claim_unreported_runner_ends(chat_id) == ()
 
 
 def test_the_unreported_end_notice_names_each_command_as_code_unless_a_backtick_would_break_it() -> None:

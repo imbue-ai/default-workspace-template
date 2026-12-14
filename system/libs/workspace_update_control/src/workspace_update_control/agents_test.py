@@ -31,6 +31,8 @@ _LISTED_SERVICES_AGENT = {
     "labels.is_primary": "true",
     "labels.chat_id": "",
     "labels.update_dispatch_attempt": "",
+    "labels.recurrence_id": "",
+    "labels.archived_at": "",
 }
 
 
@@ -43,6 +45,8 @@ def _listed_chat(agent_id: str, name: str, state: str) -> dict[str, str]:
         "labels.is_primary": "",
         "labels.chat_id": "",
         "labels.update_dispatch_attempt": "",
+        "labels.recurrence_id": "",
+        "labels.archived_at": "",
     }
 
 
@@ -95,8 +99,43 @@ def test_a_snapshot_lists_every_agent_with_the_labels_the_dispatchers_listing_ca
             "labels.is_primary": "",
             "labels.chat_id": _OTHER_CHAT_ID,
             "labels.update_dispatch_attempt": attempt_id,
+            "labels.recurrence_id": "",
+            "labels.archived_at": "",
         },
     ]
+
+
+def test_the_observed_listing_carries_each_agents_recurrence_id_and_archive_mark(
+    events_path: Path,
+) -> None:
+    recurrence_id = f"recurrence-{_CHAT_ID}"
+    write_event_lines(
+        events_path,
+        [
+            full_state_line(
+                [
+                    observed_services_agent(),
+                    observed_agent(
+                        _CHAT_ID,
+                        "Updates-archived",
+                        "STOPPED",
+                        recurrence_id=recurrence_id,
+                        archived_at="2026-10-20T10:00:00Z",
+                    ),
+                ],
+                _NOW - 30,
+            )
+        ],
+    )
+
+    listed = agents.read_observed_agents(str(events_path), _NOW)
+
+    assert listed is not None
+    assert [
+        (agent["labels.recurrence_id"], agent["labels.archived_at"])
+        for agent in listed
+        if agent["id"] == _CHAT_ID
+    ] == [(recurrence_id, "2026-10-20T10:00:00Z")]
 
 
 def test_a_label_written_as_a_json_boolean_reads_as_the_listing_prints_it(

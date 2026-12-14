@@ -72,7 +72,12 @@ export interface LiftStyle {
 
 /** The icon tile over the label: what a shortcut draws inside its cell. The whole thing is what a drag
  *  carries, so the tile forgoes its own hover growth while lifted rather than compounding it with the lift. */
-function shortcutContent(app: AppRecord | undefined, label: string, isLifted: boolean): m.Children {
+function shortcutContent(
+  app: AppRecord | undefined,
+  label: string,
+  isLifted: boolean,
+  isSelected: boolean,
+): m.Children {
   return [
     m(
       "span",
@@ -82,35 +87,86 @@ function shortcutContent(app: AppRecord | undefined, label: string, isLifted: bo
         // paints nothing and pads nothing -- it is the shadow's shape and the hover's handle, and
         // the drawing fills it edge to edge.
         //
-        // The hover is the tile growing: a tint behind it is what says selected, and one look
-        // cannot say both. A transform moves nothing around it.
+        // The hover is the tile growing, which moves nothing around it. Selected is a see-through
+        // band around the tile, drawn where the shadow would be: the two are one box-shadow, and a
+        // tile wearing the band casts nothing. The veil follows the wallpaper as the name does
+        // (`--desk-shortcut-selected-veil`), so it shows where a fixed fill can vanish into one.
         class:
           "shortcut-icon relative flex h-(--desk-icon-size) w-(--desk-icon-size) items-center justify-center " +
           "rounded-(--desk-icon-radius) [&>svg]:size-full " +
           (isLifted
             ? "shadow-(--desk-icon-shadow-lifted)"
-            : "shadow-(--desk-icon-shadow) transition-transform group-hover:scale-110"),
+            : (isSelected ? "ring-4 ring-(--desk-shortcut-selected-veil)" : "shadow-(--desk-icon-shadow)") +
+              " transition-transform group-hover:scale-110"),
       },
       m.trust(appGlyph(app, ICON_MARKUP_SIZE)),
     ),
     // The shadow is the wrapper's filter rather than the text's own: clamping the name to two
     // lines makes its box clip what overflows, and a text-shadow inside that box is cut off at
-    // its edges. A filter paints the same silhouette from outside the clip.
+    // its edges. A filter paints the same silhouette from outside the clip. A selected name sits
+    // on a patch of the same veil, in its usual ink, and casts nothing: the patch is what sets it
+    // off the wallpaper. The patch's sides reach past the box by their own padding, so a name
+    // wraps where it did without one, and `hugWrappedLines` narrows the box of a name that wraps.
     m(
       "span",
       {
         ...partAttrs("shortcut-label"),
-        class: "shortcut-label relative w-full [filter:var(--desk-shortcut-label-shadow)]",
+        class:
+          "shortcut-label relative -mx-2 flex w-[calc(100%+var(--spacing)*4)] justify-center " +
+          (isSelected ? "" : "[filter:var(--desk-shortcut-label-shadow)]"),
       },
       m(
         "span",
         {
-          class: "line-clamp-2 rounded-sm type-title text-content-inverse",
+          class:
+            "line-clamp-2 max-w-full rounded-md px-2 py-0.5 type-control " +
+            "[--text-control--font-weight:var(--font-weight-bold)] text-(--desk-shortcut-label-color) " +
+            (isSelected ? "bg-(--desk-shortcut-selected-veil)" : ""),
+          oncreate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement),
+          onupdate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement),
         },
         label,
       ),
     ),
   ];
+}
+
+/** Narrow a name's box to its widest line. A box whose text wraps is as wide as the room it was given,
+ *  whatever the lines came to, so a patch behind it (a selected name's, or a theme's own) would stand out
+ *  past a short pair of lines ("Style" over "Guide"); no style asks for the width of the lines themselves,
+ *  so they are measured. Once per name, room and set of fonts: a redraw that changed none of them measures
+ *  nothing. The lines are read on screen, where a lifted icon is drawn larger, and taken back to the box's
+ *  own scale. */
+export function hugWrappedLines(box: HTMLElement): void {
+  redrawOnceFontsLoad();
+  const room = box.parentElement?.clientWidth ?? 0;
+  const measured = `${box.textContent}|${room}|${document.fonts?.status ?? ""}`;
+  if (box.dataset.hugged === measured) return;
+  box.style.width = "";
+  if (box.offsetWidth === 0) return;
+  box.dataset.hugged = measured;
+  const text = document.createRange();
+  text.selectNodeContents(box);
+  const lines = typeof text.getClientRects === "function" ? [...text.getClientRects()] : [];
+  if (lines.length < 2) return;
+  const scale = box.getBoundingClientRect().width / box.offsetWidth;
+  const widest = Math.max(...lines.map((line) => line.width)) / scale;
+  const style = getComputedStyle(box);
+  const sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  box.style.width = `${Math.ceil(widest + sides)}px`;
+}
+
+let isAwaitingFonts = false;
+
+/** A name measured in a stand-in font wraps differently in its own: nothing redraws when the font arrives, so one
+ *  redraw is asked for then, and the names measure again under the new set of fonts. */
+function redrawOnceFontsLoad(): void {
+  if (isAwaitingFonts || document.fonts?.status !== "loading") return;
+  isAwaitingFonts = true;
+  void document.fonts.ready.then(() => {
+    isAwaitingFonts = false;
+    m.redraw();
+  });
 }
 
 /** The hover text a shortcut owes: why it is faint, or nothing when it is ready. */
@@ -209,11 +265,10 @@ export function ShortcutIcon(): m.Component<ShortcutIconAttrs> {
           "span",
           {
             class:
-              "shortcut-highlight flex w-full flex-col items-center gap-3 rounded-md p-1 " +
-              "group-focus-visible:outline-2 group-focus-visible:outline-border-focused " +
-              (isSelected ? "bg-surface-primary-bold/15 outline-1 outline-border-focused" : ""),
+              "shortcut-highlight flex w-full flex-col items-center gap-2.5 rounded-md p-1 " +
+              "group-focus-visible:outline-2 group-focus-visible:outline-border-focused",
           },
-          shortcutContent(app, label, lift !== null),
+          shortcutContent(app, label, lift !== null, isSelected),
         ),
       );
     },

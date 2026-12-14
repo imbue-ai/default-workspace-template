@@ -28,6 +28,7 @@ never duplicates an event; a tool result's id is that of its call's step and the
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 from typing import Final
@@ -37,6 +38,7 @@ from pydantic import Field
 
 from imbue.chat.compaction_status import CONTEXT_COMPACTED_CONTENT
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
+from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
 from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.events import DisplayKind
@@ -70,6 +72,8 @@ _UNKNOWN_MODEL: Final[str] = "unknown"
 _COMPLETED_FINISH_REASON: Final[str] = "end_turn"
 # How grok names a turn that failed because the credential was rejected.
 _AUTH_FAILED_FINISH_REASON: Final[str] = "authentication_failed"
+# Grok Build's details for a spent plan (2.0.13), which it otherwise names `rate_limit` like a throttle.
+_USAGE_LIMIT_DETAILS_RE: Final[re.Pattern[str]] = re.compile(r"hit your usage limit", re.IGNORECASE)
 # Grok's names for a failed turn's error, as the shared API-error kinds.
 _API_ERROR_KIND_BY_FINISH_REASON: Final[dict[str, str]] = {
     "rate_limit": "rate_limit",
@@ -239,11 +243,13 @@ def _turn_failure(finish_reason: str | None, error_details: str | None) -> _Turn
     if finish_reason is None:
         return None
     is_auth_error = finish_reason == _AUTH_FAILED_FINISH_REASON or is_auth_error_text(error_details or "")
-    api_error_kind = (
-        None
-        if is_auth_error
-        else _API_ERROR_KIND_BY_FINISH_REASON.get(finish_reason) or classify_api_error(error_details or "")
-    )
+    # Grok names a spent plan and a throttle both `rate_limit`; only its details tell them apart.
+    if is_auth_error:
+        api_error_kind = None
+    elif _USAGE_LIMIT_DETAILS_RE.search(error_details or ""):
+        api_error_kind = USAGE_LIMIT_KIND
+    else:
+        api_error_kind = _API_ERROR_KIND_BY_FINISH_REASON.get(finish_reason) or classify_api_error(error_details or "")
     if error_details is None and not is_auth_error and api_error_kind is None:
         return None
     return _TurnFailure(

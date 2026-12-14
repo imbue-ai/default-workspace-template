@@ -126,11 +126,11 @@ BODY_EOF
 ## 2. Launch the worker
 
 `.agents/skills/launch-task/scripts/create_worker.py launch` runs the worker lifecycle: `mngr create`,
-the runtime-dir push, and the task message. Run it in the foreground so a
+which copies the runtime dir in, and the task message. Run it in the foreground so a
 failed launch surfaces immediately.
 
 **Commit any pending changes first.** The worker is created from your committed
-HEAD (`mngr create` refuses a dirty tree), so uncommitted work never reaches it.
+HEAD and is given nothing uncommitted, so uncommitted work never reaches it.
 Commit -- never stash (stashed work gets lost during multi-agent coordination)
 -- then launch. Files the user left unsaved (a draft, a note) are pending
 changes too: commit them unchanged, in a commit of their own, which keeps them
