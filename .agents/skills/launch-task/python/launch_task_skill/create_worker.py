@@ -42,7 +42,7 @@ address being re-derived downstream:
     keep nesting unambiguous: two levels of dispatch can use the same
     directory names without colliding.
 
-A fourth label, ``runtime_dir=<repo-relative runtime dir>``, records where the
+A further label, ``runtime_dir=<repo-relative runtime dir>``, records where the
 worker's task file and reports live, so ``destroy`` can carry a descendant's
 runtime dir upward without opening any task file.
 
@@ -166,6 +166,7 @@ Launch lifecycle commands:
 
     mngr create <NAME> -t <TEMPLATE> --label agent_created=true
                                      --label lead_agent=<LEAD_ID>
+                                     --label lead_agent_id=<LAUNCHING_AGENT_ID>   (run inside an agent)
                                      --label runtime_dir=<RUNTIME_DIR>
                                      --format jsonl   (its ``created`` event names the worker's id)
                                      --extra-provision-command
