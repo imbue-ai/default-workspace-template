@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
@@ -54,7 +55,7 @@ def find_files_naming(
     listing = subprocess.run(
         [
             "grep",
-            "-rlIsF",
+            "-rlIF",
             *(argument for old_id in ids for argument in ("-e", old_id)),
             "--",
             str(data_root),
@@ -62,8 +63,11 @@ def find_files_naming(
         capture_output=True,
         check=False,
     )
-    # grep exits 1 when nothing matches, and 2 when some file could not be read; what it listed holds either way.
-    if listing.returncode not in (0, 1, 2):
+    # grep exits 1 when nothing matches, and 2 when some file could not be read: what it listed holds either way,
+    # and the files it could not read are passed on, since the scan did not cover them.
+    if listing.returncode == 2:
+        sys.stderr.write(listing.stderr.decode("utf-8", "replace"))
+    elif listing.returncode not in (0, 1):
         raise OSError(listing.stderr.decode("utf-8", "replace").strip())
     found: list[OldIdFile] = []
     for raw in listing.stdout.decode("utf-8", "surrogateescape").splitlines():
