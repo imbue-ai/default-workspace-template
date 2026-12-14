@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import configparser
 import fnmatch
+import os
 import re
 import shlex
 import subprocess
@@ -241,6 +242,43 @@ def standalone_problems(repo_root: Path, relative: str) -> list[str]:
     for line in program_commands(repo_root):
         for problem in program_problems(line.command, relative, scripts):
             problems.append(f"the `{line.program}` program: {problem}")
+    return problems
+
+
+def path_source_problems(repo_root: Path, relative: str) -> list[str]:
+    """Each ``[tool.uv.sources]`` path of the user package at ``relative`` that another
+    checkout would not resolve: an absolute one, or one that leaves ``repo_root``.
+
+    uv records a path as it was given, so ``uv add --editable <absolute path>`` commits the
+    checkout's own location. That locks and syncs where it was written and nowhere else: a
+    path into a worker's worktree stops resolving when the worktree is removed, and the
+    package's program, which syncs ``--locked``, then fails to start."""
+    package_dir = repo_root / relative
+    uv_table = _read_toml(package_dir / "pyproject.toml").get("tool", {}).get("uv", {})
+    problems: list[str] = []
+    for name, source in (uv_table.get("sources") or {}).items():
+        for entry in source if isinstance(source, list) else [source]:
+            path = entry.get("path") if isinstance(entry, dict) else None
+            if not isinstance(path, str):
+                continue
+            target = Path(os.path.normpath(package_dir / path))
+            is_inside = target.is_relative_to(os.path.normpath(repo_root))
+            if os.path.isabs(path):
+                portable = (
+                    f"`{os.path.relpath(target, package_dir)}`"
+                    if is_inside
+                    else "a path relative to the package's directory"
+                )
+                problems.append(
+                    f"its source for `{name}` is the absolute path `{path}`, which only "
+                    f"one checkout holds; write {portable} in its place and run `uv lock` "
+                    f"in {relative}"
+                )
+            elif not is_inside:
+                problems.append(
+                    f"its source for `{name}` is `{path}`, which leaves the checkout, so "
+                    "no other checkout holds it"
+                )
     return problems
 
 

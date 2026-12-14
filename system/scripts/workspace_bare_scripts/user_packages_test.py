@@ -45,7 +45,9 @@ def _program(repo_root: Path, name: str, command: str) -> None:
 
 
 def test_user_packages_are_the_unlisted_ones_under_system(tmp_path: Path) -> None:
-    repo_root = _root(tmp_path, ["system/apps/chat", "system/libs/app_schema", "system/scripts"])
+    repo_root = _root(
+        tmp_path, ["system/apps/chat", "system/libs/app_schema", "system/scripts"]
+    )
     for relative in (
         "system/apps/chat",
         "system/apps/widget",
@@ -104,6 +106,70 @@ def test_a_standalone_package_has_no_problems(tmp_path: Path) -> None:
     assert user_packages.standalone_problems(repo_root, "system/apps/widget") == []
 
 
+def test_a_path_source_inside_the_checkout_and_relative_is_no_problem(
+    tmp_path: Path,
+) -> None:
+    repo_root = _root(tmp_path, [])
+    _package(
+        repo_root,
+        "system/apps/widget",
+        extra=(
+            "\n[tool.uv.sources]\n"
+            'app-schema = { path = "../../libs/app_schema", editable = true }\n'
+            'requests = { git = "https://example.com/requests.git" }\n'
+        ),
+    )
+
+    assert user_packages.path_source_problems(repo_root, "system/apps/widget") == []
+
+
+def test_an_absolute_path_source_is_named_with_the_relative_path_to_write(
+    tmp_path: Path,
+) -> None:
+    # What `uv add --editable <absolute path>` leaves behind when run in a worker's worktree.
+    repo_root = _root(tmp_path, [])
+    library = repo_root / "system" / "libs" / "ai_integration"
+    _package(
+        repo_root,
+        "system/apps/widget",
+        extra=f'\n[tool.uv.sources]\nai-integration = {{ path = "{library}", editable = true }}\n',
+    )
+
+    assert user_packages.path_source_problems(repo_root, "system/apps/widget") == [
+        f"its source for `ai-integration` is the absolute path `{library}`, which only one "
+        "checkout holds; write `../../libs/ai_integration` in its place and run `uv lock` "
+        "in system/apps/widget"
+    ]
+
+
+def test_a_path_source_outside_the_checkout_is_a_problem_absolute_or_relative(
+    tmp_path: Path,
+) -> None:
+    # The same committed path, seen from the live checkout once the worktree it names is gone.
+    (tmp_path / "workspace").mkdir()
+    repo_root = _root(tmp_path / "workspace", [])
+    gone = (
+        tmp_path / "worktrees" / "build-widget" / "system" / "libs" / "ai_integration"
+    )
+    _package(
+        repo_root,
+        "system/apps/widget",
+        extra=(
+            "\n[tool.uv.sources]\n"
+            f'ai-integration = {{ path = "{gone}", editable = true }}\n'
+            'helpers = [{ path = "../../../../elsewhere/helpers", marker = "sys_platform == \'linux\'" }]\n'
+        ),
+    )
+
+    assert user_packages.path_source_problems(repo_root, "system/apps/widget") == [
+        f"its source for `ai-integration` is the absolute path `{gone}`, which only one "
+        "checkout holds; write a path relative to the package's directory in its place and "
+        "run `uv lock` in system/apps/widget",
+        "its source for `helpers` is `../../../../elsewhere/helpers`, which leaves the "
+        "checkout, so no other checkout holds it",
+    ]
+
+
 def test_an_old_layout_package_names_every_problem(tmp_path: Path) -> None:
     repo_root = _root(tmp_path, [])
     _package(
@@ -147,7 +213,10 @@ def test_an_old_layout_package_names_every_problem(tmp_path: Path) -> None:
     ],
 )
 def test_a_program_line_is_judged_by_what_it_runs(command: str) -> None:
-    assert user_packages.program_problems(command, "system/apps/widget", ["widget-app"]) == []
+    assert (
+        user_packages.program_problems(command, "system/apps/widget", ["widget-app"])
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -173,7 +242,9 @@ def test_a_program_line_is_judged_by_what_it_runs(command: str) -> None:
 def test_a_program_line_that_skips_its_own_sync_or_venv_is_named(
     command: str, problem: str
 ) -> None:
-    problems = user_packages.program_problems(command, "system/apps/widget", ["widget-app"])
+    problems = user_packages.program_problems(
+        command, "system/apps/widget", ["widget-app"]
+    )
     assert any(problem in found for found in problems), problems
 
 

@@ -1035,3 +1035,31 @@ def test_a_user_built_app_previews_from_its_own_projects_venv(tmp_path: Path) ->
     spec = instances.up_spec("notes-preview")
     assert spec.command == ["notes"]
     assert spec.project == "system/apps/notes"
+
+
+def test_a_user_built_app_with_a_dependency_at_this_checkouts_own_path_is_not_booted(
+    tmp_path: Path,
+) -> None:
+    worktree = _write_worktree(tmp_path)
+    (worktree / "pyproject.toml").write_text(
+        '[tool.uv.workspace]\nmembers = ["system/apps/chat"]\n'
+    )
+    library = worktree / "system" / "libs" / "ai_integration"
+    (worktree / "system" / "apps" / "notes" / "pyproject.toml").write_text(
+        '[project]\nname = "notes"\n\n[tool.uv.sources]\n'
+        f'ai-integration = {{ path = "{library}", editable = true }}\n'
+    )
+    instances = _RecordingInstances(tmp_path)
+
+    with pytest.raises(
+        mod.PreviewError, match=r"write `\.\./\.\./libs/ai_integration`"
+    ):
+        boot.up(
+            "notes",
+            worktree,
+            tmp_path,
+            instances=instances,
+            dump_registry=_dump_registry,
+        )
+
+    assert instances.specs == []

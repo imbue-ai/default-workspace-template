@@ -221,7 +221,8 @@ def up(
     The preview's answer buttons act on ``chat_id`` (a sibling's frame carries none).
     ``is_private`` boots it with no registrations, title, chat, or instance key, for an
     agent to reach on its loopback port. Raises PreviewError for a preview with a window from a
-    ``repo_root`` that is a linked git worktree, and for ``is_private`` with ``with_apps``.
+    ``repo_root`` that is a linked git worktree, for ``is_private`` with ``with_apps``, and for
+    a user-built app with a dependency at a path only ``worktree`` holds.
     """
     live_root = _live_root(
         repo_root, worktree, is_private=is_private, with_apps=with_apps
@@ -243,6 +244,15 @@ def up(
         )
         return 1
     manifest_path, manifest = find_manifest(worktree, app_name)
+    project = _standalone_project(worktree, manifest)
+    if project is not None:
+        # A checkout's own location, once committed, breaks the app wherever this code goes next.
+        unportable = user_packages.path_source_problems(worktree, project)
+        if unportable:
+            raise PreviewError(
+                f"{project} would start from this checkout only: {'; '.join(unportable)}. "
+                "Fix and commit it, then run this again."
+            )
     dump = dump_registry if dump_registry is not None else forward_port.dump_registry
     # Siblings first, because the registry copy this app is booted with has to name their
     # URLs.

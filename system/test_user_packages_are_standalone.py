@@ -5,7 +5,8 @@ A user package is a directory under ``system/apps``, ``system/services`` or
 that still leans on the root workspace -- no lock of its own, a ``{ workspace = true }``
 source, or a program running it from the root venv -- shares the built-ins' versions, so
 a dependency it adds can move the chat's. An older workspace's packages fail here until
-they are converted; the message says how.
+they are converted; the message says how. One whose source is a path only one checkout
+holds fails here too, with the path to write in its place.
 """
 
 from pathlib import Path
@@ -24,7 +25,10 @@ _HOW_TO_FIX = (
 def test_every_user_package_is_standalone_and_its_lock_is_current() -> None:
     failures: list[str] = []
     for relative in user_packages.user_packages(_REPO_ROOT):
-        problems = user_packages.standalone_problems(_REPO_ROOT, relative)
+        problems = [
+            *user_packages.standalone_problems(_REPO_ROOT, relative),
+            *user_packages.path_source_problems(_REPO_ROOT, relative),
+        ]
         if not problems:
             stale = user_packages.lock_check(_REPO_ROOT, relative)
             if stale is not None:
