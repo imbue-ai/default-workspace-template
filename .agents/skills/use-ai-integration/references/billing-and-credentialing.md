@@ -21,7 +21,8 @@ it shares with the user's own chats.
 | `codex exec` on a ChatGPT sign-in | The ChatGPT plan's usage limits | Yes |
 | Interactive Codex chat | The ChatGPT plan's usage limits | -- |
 | `agy` on a Google sign-in | The Google AI plan's quota (per token at Cloud API prices, on a Cloud project's Pay As You Go) | Yes |
-| Interactive Antigravity chat | The Google AI plan's quota | -- |
+| Gemini API key (litellm, or `agy` on the key) | Pay-per-token Gemini API account of the key's project | No |
+| Interactive Antigravity chat | The Google AI plan's quota on a sign-in; pay-per-token Gemini API account of the key's project on a key | -- |
 | `pi` on an Opencode Go key | The Opencode Go subscription (then its pay-as-you-go balance, once Extra Usage is on) | Yes |
 | `pi` on OpenRouter or a per-token key added through the API key option | Pay-per-token account at that provider | No |
 | `pi` on a coding or token plan key (ZAI Coding Plan, Kimi For Coding, Qwen Token Plan, Xiaomi MiMo Token Plan) | That plan's quota | Yes, with pi chats on the same key |
@@ -79,7 +80,8 @@ It is still an agent: the read-only sandbox lets it run commands that read any
 file the user can, and `codex exec` has no system prompt option, so `system`
 only leads the prompt. Untrusted input therefore goes to an account whose
 completion has no tools. `complete()` on a Google sign-in is likewise an agent
-turn; see [providers.md](providers.md).
+turn, since it runs agy; on a Gemini API key it calls the Gemini API through
+litellm, with no tools. See [providers.md](providers.md).
 
 ## Credential resolution
 
@@ -119,13 +121,14 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
   "sk-..."}`) is called through litellm by `complete()` and through `codex exec`
   by `run_task()`. A ChatGPT sign-in is only ever used by `codex exec`, with
   `CODEX_HOME` set to the account folder; the library never reads its tokens.
-- **Google.** The account folder's sign-in is
-  `.gemini/antigravity-cli/antigravity-oauth-token`, and an account without it
-  is signed out. `agy` runs with `HOME` set to a temporary folder holding only
-  a link to that file (providers.md), `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and
-  without the variables that would
-  sign it in some other way or route it elsewhere: Gemini and Google API keys
-  (`GEMINI_API_KEY`, `GOOGLE_API_KEY`), Google Cloud default credentials
+- **Google.** The account folder holds a sign-in
+  (`.gemini/antigravity-cli/antigravity-oauth-token`) or a Gemini API key
+  (`gemini_api_key`); the sign-in outranks the key, and an account with neither
+  is signed out. On a key, `complete()` calls litellm with it. `agy` runs with
+  `HOME` set to a temporary folder holding only a link to the sign-in, or empty
+  on a key, which agy gets in `GEMINI_API_KEY` (providers.md); with `AGY_CLI_DISABLE_AUTO_UPDATE=true`; and without the
+  other variables that would sign it in or route it elsewhere: an inherited
+  Gemini or Google API key (`GEMINI_API_KEY`, `GOOGLE_API_KEY`), Google Cloud default credentials
   (`GOOGLE_APPLICATION_CREDENTIALS`, `AGY_ADC_AUTH`, `CLOUDSDK_*`), Vertex and
   Cloud project settings (`GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`,
   ...), and agy's enterprise AI API Gateway (`AGY_LLM_GATEWAY_*`).
@@ -175,4 +178,5 @@ folder decides how a codex call is billed.
 
 A provider key in a `pi` child's environment (`GROQ_API_KEY`,
 `ANTHROPIC_API_KEY`, ...) can take the call off the account, and
-`GEMINI_API_KEY` does the same to `agy`; the library removes them from both.
+`GEMINI_API_KEY` does the same to `agy`; the library removes them from both,
+and gives `agy` only the key of a Gemini API key account.

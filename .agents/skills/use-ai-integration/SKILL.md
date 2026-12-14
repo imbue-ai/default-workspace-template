@@ -15,8 +15,8 @@ is the how.
 One library does it: `ai_integration.ai` (in `system/libs/ai_integration`), with
 `complete()` and `run_task()`. Each call runs on one of the workspace's signed-in accounts:
 through the vendor's own CLI (`claude -p`, `codex exec`, `agy`, `pi`) on a
-sign-in or key, and through litellm on an Anthropic or OpenAI API key. Never
-hand-roll a litellm or CLI call: the library picks the account and its
+sign-in or key, and through litellm on an Anthropic, OpenAI or Gemini API key.
+Never hand-roll a litellm or CLI call: the library picks the account and its
 credential, keeps the child process from being mistaken for the agent that
 started it, keeps no transcript of the call, and reports how it was billed.
 
@@ -67,7 +67,7 @@ call a Grok account: the default passes over one, and a call naming one raises
 To stay on one provider, pass it: `provider="openai"` (or `anthropic`,
 `google` for Gemini, `opencode-go`, `openrouter`, `api-key`) runs on the pinned
 default if it is one of that provider's accounts, else the provider's oldest.
-A provider can hold a plan sign-in and a key (Anthropic, OpenAI), and
+A provider can hold a plan sign-in and a key (Anthropic, OpenAI, Gemini), and
 `api-key` holds keys of different vendors: to keep one account, pass
 `account="<id>"` (an id lasts until its account is removed). An app whose user
 picks lists `list_providers()` by `label` and passes the chosen row's
@@ -88,14 +88,15 @@ uv run --no-sync python -c "from ai_integration.ai import list_providers; [print
 | OpenAI: ChatGPT plan | `codex exec`, an agent | `codex exec` | -- | the plan's usage limits |
 | OpenAI: API key | litellm, no tools | `codex exec` on the key | `complete()` only | per token |
 | Gemini: Google sign-in | `agy`, an agent | `agy` | -- | the plan's usage limits |
+| Gemini: API key | litellm, no tools | `agy` on the key | `complete()` only | per token |
 | Opencode Go | `pi`, no tools | `pi` | -- | the subscription |
 | OpenRouter, or a key added through the API key option | `pi`, no tools | `pi` | yes | per token |
 
 On a ChatGPT or Google sign-in a completion is an agent turn that can still
-read files (and, on Gemini, fetch web pages), so untrusted text (emails, web
-pages, other people's messages) goes to an account whose `complete()` has no
-tools: Anthropic or a `pi` provider (`provider=`), or an OpenAI key
-(`account=`).
+read files (and, on a Google sign-in, fetch web pages), so untrusted text
+(emails, web pages, other people's messages) goes to an account whose
+`complete()` has no tools: Anthropic or a `pi` provider (`provider=`), or an
+OpenAI or Gemini key (`account=`).
 
 Model ids, flags, billing caveats and what each CLI leaves in the account
 folder: [references/providers.md](references/providers.md).
@@ -138,9 +139,9 @@ result = complete(
 print(result.text, result.billing, result.usage)
 ```
 
-- **Tools**: none on Anthropic, a `pi` account or an API key; an agent on a
-  ChatGPT or Google sign-in, where `system` only leads the prompt. A step that
-  needs a tool, web search included, is scenario 2.
+- **Tools**: none on Anthropic, a `pi` account or an OpenAI or Gemini key; an
+  agent on a ChatGPT or Google sign-in, where `system` only leads the prompt. A
+  step that needs a tool, web search included, is scenario 2.
 - **Usage can be missing**: `result.usage` is `None` when the account's CLI
   reports no token counts; check it before reading its fields.
 - **One prompt, no streaming**: put a conversation's earlier turns in the
@@ -244,9 +245,9 @@ Read `result.billing`:
   the user's own chats use. `result.cost_usd` is `None`; never quote a dollar
   figure for it. Describe its volume in calls and tokens (`result.usage`).
 - `"api_key"`: billed per token, and `result.cost_usd` is the dollars (`None`
-  when litellm has no price for the model, and for `codex exec` on a key, which
-  reports none; on a `pi` account it is pi's list price, not a coding or token
-  plan's charge).
+  when litellm has no price for the model, and for `codex exec` and `agy` on a
+  key, which report none; on a `pi` account it is pi's list price, not a coding
+  or token plan's charge).
 
 **Measure before scaling, don't guess.** Run **one real unit** of the work, read
 its usage (and its cost, on a key) and wall-clock, and extrapolate to the full

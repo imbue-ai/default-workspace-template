@@ -22,7 +22,10 @@ from ai_integration.account_index import (
     read_account_index,
 )
 from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
-from ai_integration.agy_exec import AGY_OAUTH_TOKEN_RELATIVE_PATH
+from ai_integration.agy_exec import (
+    AGY_OAUTH_TOKEN_RELATIVE_PATH,
+    read_agy_gemini_api_key,
+)
 from ai_integration.claude_p import (
     read_workspace_ai_credentials,
     write_anthropic_env_snapshot,
@@ -63,6 +66,7 @@ class AICredentialKind(StrEnum):
     OPENAI_API_KEY = "openai_api_key"
     OPENAI_SIGN_IN = "openai_sign_in"
     GOOGLE_SIGN_IN = "google_sign_in"
+    GOOGLE_API_KEY = "google_api_key"
     PI_KEY = "pi_key"
 
 
@@ -105,6 +109,7 @@ class AICredential(BaseModel):
         is_api_key_kind = self.kind in (
             AICredentialKind.ANTHROPIC_API_KEY,
             AICredentialKind.OPENAI_API_KEY,
+            AICredentialKind.GOOGLE_API_KEY,
         )
         if is_api_key_kind != (self.api_key is not None):
             raise ValueError(
@@ -435,6 +440,15 @@ def _read_openai_credential(account: AIAccount) -> AICredential:
 
 
 def _read_google_credential(account: AIAccount) -> AICredential:
+    gemini_api_key = read_agy_gemini_api_key(account.account_dir)
+    if gemini_api_key is not None:
+        return AICredential(
+            kind=AICredentialKind.GOOGLE_API_KEY,
+            billing=AIBilling.API_KEY,
+            api_key=gemini_api_key,
+            api_base=None,
+            pi_provider_id=None,
+        )
     if not (account.account_dir / AGY_OAUTH_TOKEN_RELATIVE_PATH).is_file():
         raise NoUsableAccountError(
             f"The Gemini account {account.label} is signed out; sign in to it again."

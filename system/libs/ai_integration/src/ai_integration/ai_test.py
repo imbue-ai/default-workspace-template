@@ -10,6 +10,7 @@ import pydantic
 import pytest
 
 from ai_integration.account_calls import (
+    DEFAULT_GEMINI_API_MODEL,
     DEFAULT_OPENAI_API_MODEL,
     complete_on_account,
     run_task_on_account,
@@ -34,6 +35,7 @@ from ai_integration.errors import (
 )
 from ai_integration.litellm_call import LiteLLMReply, LiteLLMRequest
 from ai_integration.testing import (
+    write_agy_gemini_api_key,
     write_agy_sign_in,
     write_ai_accounts,
     write_pi_key,
@@ -169,6 +171,7 @@ observed = {
     "home_entries": sorted(str(path.relative_to(home)) for path in home.rglob("*")),
     "token_link": os.readlink(token) if token.is_symlink() else None,
     "auto_update": os.environ.get("AGY_CLI_DISABLE_AUTO_UPDATE"),
+    "gemini_api_key": os.environ.get("GEMINI_API_KEY"),
     "leaked": sorted(
         name for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "AGY_ADC_AUTH", "MNGR_AGENT_STATE_DIR")
         if name in os.environ
@@ -183,16 +186,12 @@ print(json.dumps({
 }))
 """
 
+# Stands in for agy failing: writes STUB_STDOUT and STUB_STDERR, then exits STUB_EXIT.
 _FAILING_STUB_AGY = """
-import json, sys
-print(json.dumps({"status": "ERROR", "response": "", "error": "invalid model selection", "finished_reason": "error"}))
-sys.exit(1)
-"""
-
-_PRINT_TIMEOUT_STUB_AGY = """
-import json, sys
-print(json.dumps({"status": "SUCCESS", "response": "half an ans", "finished_reason": "print_timeout"}))
-sys.exit(3)
+import os, sys
+sys.stdout.write(os.environ["STUB_STDOUT"])
+sys.stderr.write(os.environ["STUB_STDERR"])
+sys.exit(int(os.environ["STUB_EXIT"]))
 """
 
 # Stands in for agy writing in its home: records the home in the file STUB_HOME_RECORD names,
@@ -312,6 +311,14 @@ def _google_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An accounts root holding one Google sign-in, ``g1``, that the public functions read."""
     root = write_ai_accounts(tmp_path / "accounts", [("g1", "google", "Google")])
     write_agy_sign_in(root / "g1")
+    monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
+    return root
+
+
+def _google_key_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An accounts root holding one Google account on a Gemini API key, ``g1``, that the public functions read."""
+    root = write_ai_accounts(tmp_path / "accounts", [("g1", "google", "Google")])
+    write_agy_gemini_api_key(root / "g1", "AIza-account-key-3391")
     monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
     return root
 
@@ -1109,6 +1116,7 @@ def test_complete_runs_agy_on_a_home_linking_the_google_accounts_sign_in(
     assert not Path(observed["home"]).exists()
     assert observed["auto_update"] == "true"
     assert observed["leaked"] == []
+    assert observed["gemini_api_key"] is None
     assert observed["stdin"] == "Answer briefly.\n\nhello"
     argv = observed["argv"]
     assert '--settings={"agentMode":"","toolPermission":"strict"}' in argv
@@ -1127,6 +1135,94 @@ def test_complete_runs_agy_on_a_home_linking_the_google_accounts_sign_in(
         input_tokens=12, output_tokens=8, cache_read_tokens=8, cache_write_tokens=0
     )
     assert result.raw["conversation_id"] == "c1"
+
+
+def _gemini_key_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> tuple[AIAccount, AICredential, Path]:
+    """The Gemini API key account of ``_google_key_root``, its credential, and the file an agy run would write."""
+    write_stub_executable(stub_bin_dir, "agy", _MARKING_STUB)
+    marker = tmp_path / "agy-ran"
+    monkeypatch.setenv("STUB_MARKER", str(marker))
+    root = _google_key_root(tmp_path, monkeypatch)
+    account = resolve_ai_account("g1", root)
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+    return account, credential, marker
+
+
+def test_complete_on_a_gemini_api_key_calls_the_gemini_api_through_litellm_on_the_default_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    account, credential, agy_marker = _gemini_key_account(
+        tmp_path, monkeypatch, stub_bin_dir
+    )
+    requests: list[LiteLLMRequest] = []
+
+    result = _complete_on(
+        account, credential, litellm_caller=_recording_litellm(requests)
+    )
+
+    [request] = requests
+    assert request.model == f"gemini/{DEFAULT_GEMINI_API_MODEL}"
+    assert request.api_key.get_secret_value() == "AIza-account-key-3391"
+    assert request.api_base is None
+    assert (request.system, request.prompt) == (
+        "You are a classifier.",
+        "Classify: invoice overdue",
+    )
+    assert result.provider is AIProvider.GOOGLE
+    assert result.model == DEFAULT_GEMINI_API_MODEL
+    assert result.billing is AIBilling.API_KEY
+    assert result.cost_usd == 0.003
+    assert result.text == "billing"
+    assert not agy_marker.exists()
+
+
+def test_complete_on_a_gemini_api_key_passes_the_callers_model_to_the_gemini_api(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    account, credential, agy_marker = _gemini_key_account(
+        tmp_path, monkeypatch, stub_bin_dir
+    )
+    requests: list[LiteLLMRequest] = []
+
+    result = _complete_on(
+        account,
+        credential,
+        model="gemini-4-neon",
+        litellm_caller=_recording_litellm(requests),
+    )
+
+    assert requests[0].model == "gemini/gemini-4-neon"
+    assert result.model == "gemini-4-neon"
+    assert not agy_marker.exists()
+
+
+def test_run_task_on_a_gemini_api_key_runs_agy_on_the_key_with_every_tool_approved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "agy", _STUB_AGY)
+    _google_key_root(tmp_path, monkeypatch)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+
+    result = run_task("Tidy the notes.", cwd=work_dir, timeout_seconds=8.0)
+
+    observed = json.loads(result.text)
+    assert observed["gemini_api_key"] == "AIza-account-key-3391"
+    assert observed["home_entries"] == []
+    assert observed["token_link"] is None
+    assert Path(observed["cwd"]).resolve() == work_dir.resolve()
+    argv = observed["argv"]
+    assert "--dangerously-skip-permissions" in argv
+    assert [arg for arg in argv if arg.startswith("--settings")] == [
+        '--settings={"modelProvider":"gemini"}'
+    ]
+    assert result.billing is AIBilling.API_KEY
+    assert result.cost_usd is None
 
 
 def test_run_task_runs_agy_with_every_tool_approved_in_the_given_directory(
@@ -1167,10 +1263,36 @@ def test_run_task_runs_agy_through_a_link_for_a_hidden_directory(
     assert Path(observed["cwd"]).resolve() == work_dir.resolve()
 
 
+def _failing_agy(
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+    *,
+    stdout: str,
+    stderr: str,
+    exit_code: int,
+) -> None:
+    write_stub_executable(stub_bin_dir, "agy", _FAILING_STUB_AGY)
+    monkeypatch.setenv("STUB_STDOUT", stdout)
+    monkeypatch.setenv("STUB_STDERR", stderr)
+    monkeypatch.setenv("STUB_EXIT", str(exit_code))
+
+
+def _agy_result_line(**fields: object) -> str:
+    return json.dumps({"status": "ERROR", "response": "", **fields}) + "\n"
+
+
 def test_agy_reporting_an_error_status_raises_provider_call_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
-    write_stub_executable(stub_bin_dir, "agy", _FAILING_STUB_AGY)
+    _failing_agy(
+        monkeypatch,
+        stub_bin_dir,
+        stdout=_agy_result_line(
+            error="invalid model selection", finished_reason="error"
+        ),
+        stderr="",
+        exit_code=1,
+    )
     _google_root(tmp_path, monkeypatch)
 
     with pytest.raises(
@@ -1179,13 +1301,64 @@ def test_agy_reporting_an_error_status_raises_provider_call_error(
         complete("hello", system="Answer briefly.", timeout_seconds=8.0)
 
 
-def test_agy_exiting_on_its_print_timeout_raises_provider_timeout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+_AGY_API_ERROR_LINE = (
+    'AGY_ERROR: {"code":400,"status":"INVALID_ARGUMENT",'
+    '"message":"API key not valid. Please pass a valid API key."}\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "raised", "message"),
+    [
+        pytest.param(
+            _agy_result_line(
+                status="SUCCESS",
+                response="half an ans",
+                finished_reason="print_timeout",
+            ),
+            "",
+            ProviderTimeoutError,
+            "agy hit its print timeout",
+            id="print-timeout-result",
+        ),
+        pytest.param(
+            _agy_result_line(error="model call failed", finished_reason="error"),
+            _AGY_API_ERROR_LINE,
+            ProviderCallError,
+            "agy exited 3: model call failed; stderr: AGY_ERROR: .*API key not valid",
+            id="error-result",
+        ),
+        pytest.param(
+            "",
+            _AGY_API_ERROR_LINE,
+            ProviderCallError,
+            "agy exited 3: AGY_ERROR: .*API key not valid",
+            id="no-result-api-error",
+        ),
+        pytest.param(
+            "",
+            "[agy] print timeout (7.5s) expired\n",
+            ProviderTimeoutError,
+            "agy hit its print timeout: \\[agy\\] print timeout",
+            id="no-result-print-timeout",
+        ),
+    ],
+)
+def test_agy_exiting_3_is_a_timeout_only_when_its_print_timeout_expired(
+    stdout: str,
+    stderr: str,
+    raised: type[Exception],
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
 ) -> None:
-    write_stub_executable(stub_bin_dir, "agy", _PRINT_TIMEOUT_STUB_AGY)
+    """agy exits 3 on its print timeout and on a turn that failed on a model or API error;
+    only the result's ``finished_reason``, or the stderr line without a result, tells them apart."""
+    _failing_agy(monkeypatch, stub_bin_dir, stdout=stdout, stderr=stderr, exit_code=3)
     _google_root(tmp_path, monkeypatch)
 
-    with pytest.raises(ProviderTimeoutError, match="agy hit its print timeout"):
+    with pytest.raises(raised, match=message):
         complete("hello", system="Answer briefly.", timeout_seconds=8.0)
 
 

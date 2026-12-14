@@ -44,14 +44,19 @@ _STRIPPED_ENVIRONMENT_VARIABLES: Final = AGY_CREDENTIAL_ENVIRONMENT_VARIABLES | 
     "MNGR_AGENT_STATE_DIR"
 }
 # agy's Default mode, with every command and file edit asking for an approval no one can give
-_COMPLETION_SETTINGS: Final = '{"agentMode":"","toolPermission":"strict"}'
+_COMPLETION_SETTINGS: Final[Mapping[str, str]] = MappingProxyType(
+    {"agentMode": "", "toolPermission": "strict"}
+)
 # The setting that has agy call the Gemini API with the key in GEMINI_API_KEY; agy ignores the key without it
 AGY_GEMINI_KEY_SETTINGS: Final[Mapping[str, str]] = MappingProxyType(
     {"modelProvider": "gemini"}
 )
 GEMINI_API_KEY_ENV_VAR: Final = "GEMINI_API_KEY"
-_PRINT_TIMEOUT_EXIT_CODE: Final = 3
+# agy exits 3 when its print timeout expires, and when a turn ends on a model or API failure
+_FAILED_TURN_EXIT_CODE: Final = 3
 _PRINT_TIMEOUT_FINISHED_REASON: Final = "print_timeout"
+# The stderr line agy writes when its print timeout expires, for a run whose stdout holds no result
+_PRINT_TIMEOUT_STDERR_PREFIX: Final = "[agy] print timeout"
 _SUCCESS_STATUS: Final = "SUCCESS"
 _SHUTDOWN_MARGIN_SECONDS: Final = 10.0
 # A parent with no dot-prefixed segment, whatever TMPDIR says
@@ -122,6 +127,10 @@ def read_agy_gemini_api_key(account_dir: Path) -> SecretStr | None:
     return SecretStr(key.strip()) if key.strip() else None
 
 
+def _settings_argument(settings: Mapping[str, str]) -> str:
+    return f"--settings={json.dumps(dict(settings), separators=(',', ':'))}"
+
+
 def agy_completion_argv(
     *, model: str | None, print_timeout_seconds: float
 ) -> list[str]:
@@ -131,12 +140,14 @@ def agy_completion_argv(
         "--output-format=json",
         "--disable-slash-commands",
         f"--print-timeout={print_timeout_seconds:.3f}s",
-        f"--settings={_COMPLETION_SETTINGS}",
+        _settings_argument(_COMPLETION_SETTINGS),
         *([f"--model={model}"] if model is not None else []),
     ]
 
 
-def agy_task_argv(*, model: str | None, print_timeout_seconds: float) -> list[str]:
+def agy_task_argv(
+    *, model: str | None, print_timeout_seconds: float, is_on_gemini_key: bool
+) -> list[str]:
     """A print-mode run with every tool approved; the prompt goes on stdin."""
     return [
         "agy",
@@ -144,14 +155,19 @@ def agy_task_argv(*, model: str | None, print_timeout_seconds: float) -> list[st
         "--disable-slash-commands",
         f"--print-timeout={print_timeout_seconds:.3f}s",
         "--dangerously-skip-permissions",
+        *([_settings_argument(AGY_GEMINI_KEY_SETTINGS)] if is_on_gemini_key else []),
         *([f"--model={model}"] if model is not None else []),
     ]
 
 
 def agy_environment(
-    home_dir: Path, run_dir: Path, base_environment: Mapping[str, str]
+    home_dir: Path,
+    run_dir: Path,
+    base_environment: Mapping[str, str],
+    *,
+    gemini_api_key: SecretStr | None,
 ) -> dict[str, str]:
-    """``base_environment`` with agy's home set to ``home_dir``, its self-updater off, and no other Google credential."""
+    """``base_environment`` with agy's home set to ``home_dir``, its self-updater off, and no Google credential but ``gemini_api_key``."""
     environment = {
         name: value
         for name, value in base_environment.items()
@@ -162,6 +178,11 @@ def agy_environment(
         _HOME_ENV_VAR: str(home_dir),
         _AGY_DISABLE_AUTO_UPDATE_ENV_VAR: "true",
         _PWD_ENV_VAR: str(run_dir),
+        **(
+            {GEMINI_API_KEY_ENV_VAR: gemini_api_key.get_secret_value()}
+            if gemini_api_key is not None
+            else {}
+        ),
     }
 
 
@@ -228,6 +249,16 @@ def parse_agy_output(stdout: str) -> AgyRunOutcome:
     return AgyRunOutcome(text=envelope.response.strip(), usage=usage, envelope=decoded)
 
 
+def _hit_print_timeout(stdout: str, stderr: str) -> bool:
+    """Whether a run that exited ``_FAILED_TURN_EXIT_CODE`` ended on agy's print timeout rather than a failed call."""
+    found = _find_envelope(stdout)
+    if found is not None:
+        return found[1].finished_reason == _PRINT_TIMEOUT_FINISHED_REASON
+    return any(
+        line.startswith(_PRINT_TIMEOUT_STDERR_PREFIX) for line in stderr.splitlines()
+    )
+
+
 def _failure_detail(stdout: str, stderr: str) -> str:
     """What a failed run said: its result's error, then the end of its stderr."""
     stderr_tail = stderr.strip()[-_STDERR_DETAIL_CHARS:]
@@ -246,24 +277,29 @@ def run_agy(
     *,
     prompt_text: str,
     account_dir: Path,
+    gemini_api_key: SecretStr | None,
     run_dir: Path,
     timeout_seconds: float,
 ) -> AgyRunOutcome:
     """Run agy in print mode with the prompt on stdin, then closed, and parse its JSON result.
 
-    agy runs under a temporary home holding only a link to the account's sign-in, deleted with everything agy wrote there once the run ends.
+    agy runs under a temporary home, deleted with everything agy wrote there once the run ends. The home holds
+    only a link to the account's sign-in, or nothing when the run is on ``gemini_api_key``.
     """
     # agy reads a print-mode prompt only from a non-empty stdin; an empty one starts its terminal UI
     if not prompt_text.strip():
         raise ProviderCallError("agy cannot be sent an empty prompt")
     with tempfile.TemporaryDirectory(prefix="agy_home_") as home:
         home_dir = Path(home)
-        link_agy_sign_in(account_dir, home_dir)
+        if gemini_api_key is None:
+            link_agy_sign_in(account_dir, home_dir)
         try:
             finished = run_in_own_process_group(
                 argv,
                 input_text=prompt_text,
-                env=agy_environment(home_dir, run_dir, os.environ),
+                env=agy_environment(
+                    home_dir, run_dir, os.environ, gemini_api_key=gemini_api_key
+                ),
                 cwd=str(run_dir),
                 timeout_seconds=timeout_seconds,
             )
@@ -273,7 +309,9 @@ def run_agy(
             ) from e
         except OSError as e:
             raise ProviderCallError(f"could not start agy: {e}") from e
-    if finished.returncode == _PRINT_TIMEOUT_EXIT_CODE:
+    if finished.returncode == _FAILED_TURN_EXIT_CODE and _hit_print_timeout(
+        finished.stdout, finished.stderr
+    ):
         raise ProviderTimeoutError(
             f"agy hit its print timeout: {_failure_detail(finished.stdout, finished.stderr)}"
         )
@@ -292,7 +330,7 @@ def agy_complete(
     account_dir: Path,
     timeout_seconds: float,
 ) -> AgyRunOutcome:
-    """One agy turn from an empty directory outside the repo, with ``system`` leading the prompt."""
+    """One agy turn on the account's sign-in from an empty directory outside the repo, with ``system`` leading the prompt."""
     with tempfile.TemporaryDirectory(prefix="agy_", dir=_SCRATCH_PARENT) as scratch:
         run_dir = Path(scratch, "cwd")
         run_dir.mkdir()
@@ -303,6 +341,7 @@ def agy_complete(
             ),
             prompt_text=f"{system}\n\n{prompt}",
             account_dir=account_dir,
+            gemini_api_key=None,
             run_dir=run_dir,
             timeout_seconds=timeout_seconds,
         )
@@ -314,6 +353,7 @@ def agy_run_task(
     instructions: str | None,
     model: str | None,
     account_dir: Path,
+    gemini_api_key: SecretStr | None,
     working_dir: Path,
     timeout_seconds: float,
 ) -> AgyRunOutcome:
@@ -323,9 +363,11 @@ def agy_run_task(
             agy_task_argv(
                 model=model,
                 print_timeout_seconds=agy_print_timeout_seconds(timeout_seconds),
+                is_on_gemini_key=gemini_api_key is not None,
             ),
             prompt_text=f"{instructions}\n\n{prompt}" if instructions else prompt,
             account_dir=account_dir,
+            gemini_api_key=gemini_api_key,
             run_dir=agy_run_dir(working_dir, Path(scratch)),
             timeout_seconds=timeout_seconds,
         )
