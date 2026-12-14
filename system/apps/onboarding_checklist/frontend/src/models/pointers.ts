@@ -49,7 +49,6 @@ export function isPointerAvailable(itemId: string, showsCoachMarks: boolean): bo
   }
 }
 
-/** A click on an entry: the shell is told which entry and whether it was done, then the item's pointer is shown. */
 export function pickItem(item: ChecklistItem, channels: PointerChannels): void {
   channels.reportClick(item.id, item.isDone);
   showPointer(item.id, channels);

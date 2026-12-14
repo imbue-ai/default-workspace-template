@@ -28,9 +28,8 @@
  * tour is idle, in place of another coach card, and in place of the tour's end (its last card, or the badge it
  * leaves when exited), which it closes as that card's own button would; it gives way to a tour that starts.
  *
- * The controller reports how a run goes (``TourActivity``) for the shell's client-activity log: the run starting and
- * what started it, each card as it shows, the pause notice acknowledged, and the run ended by Done on the last card
- * or by Exit. A run a reload cuts off reports no end.
+ * The controller reports how a run goes (``TourActivity``) for the shell's client-activity log. A run a reload cuts
+ * off reports no end.
  */
 
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
@@ -359,8 +358,7 @@ export class TourController {
     );
   }
 
-  /** Start from the first card, whether or not the tour has run before: for the launcher's "Show me around", or
-   *  for a page that asked (``checklist``). */
+  /** Start from the first card, whether or not the tour has run before; ``trigger`` says what asked. */
   start(trigger: "launcher" | "checklist" = "launcher"): void {
     this.startGeneration += 1;
     this.begin(0, trigger);

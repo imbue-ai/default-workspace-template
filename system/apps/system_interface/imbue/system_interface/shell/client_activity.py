@@ -10,12 +10,9 @@ or a title), and it records a ``window_input`` once per client, window and minut
 keyboard or pointer input (or, for a page that reports none, focus landing in it), which is how use of an app shows
 in the log.
 
-The onboarding events say how the show-around tour ran (``tour_started``, ``tour_card_shown``, ``tour_paused``,
-``tour_ended``), which entry of the onboarding checklist was clicked (``checklist_item_clicked``), which tile or
-catalog entry of Getting Started was used (``getting_started_action``), when the first run's provider page was shown
-and left (``provider_step_shown``, ``provider_step_done``), and when an AI provider was connected or removed
-(``provider_connected``, ``provider_disconnected``). Every string in them is a member of a fixed set or a short
-identifier, never text a person typed, a path, a title, or an account's name.
+Every string in an onboarding event (the show-around tour's, the onboarding checklist's, Getting Started's, and
+the AI provider accounts') is a member of a fixed set or a short identifier, never text a person typed, a path, a
+title, or an account's name.
 
 The log is bounded the way the announcement stream is: past its threshold it is staged aside before a write and
 gzipped on a thread of its own, the newest archives kept; the readers read the live stream alone.
