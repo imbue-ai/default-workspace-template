@@ -245,6 +245,18 @@ def standalone_problems(repo_root: Path, relative: str) -> list[str]:
     return problems
 
 
+def _is_in_live_checkout(target: Path, live: Path) -> bool:
+    """Whether ``target`` is in the live checkout ``live`` and not in a git checkout nested in it
+    (a worker's worktree under ``data/.tasks/``, a clone under ``.external_worktrees/``)."""
+    if not target.is_relative_to(live):
+        return False
+    return not any(
+        (parent / ".git").exists()
+        for parent in [target, *target.parents]
+        if parent != live and parent.is_relative_to(live)
+    )
+
+
 def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> list[str]:
     """Each ``[tool.uv.sources]`` path of the user package at ``relative`` that will stop
     resolving. ``live_root`` is the workspace's live checkout: ``repo_root`` itself, unless
@@ -257,10 +269,12 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
     A relative path that stays in ``repo_root`` follows the code into every checkout, and an
     absolute one into ``live_root`` names a checkout that is never removed, so neither is a
     problem. A worktree can sit inside ``live_root`` (``data/.tasks/...``), so an absolute path
-    into ``repo_root`` counts as into the worktree before it counts as into ``live_root``."""
+    into ``repo_root`` counts as into the worktree before it counts as into ``live_root``, and
+    one into another checkout inside ``live_root`` counts as into neither."""
     package_dir = os.path.realpath(repo_root / relative)
     checkout = os.path.realpath(repo_root)
-    is_worktree = checkout != os.path.realpath(live_root)
+    live = Path(os.path.realpath(live_root))
+    is_worktree = checkout != str(live)
     uv_table = (
         _read_toml(Path(package_dir) / "pyproject.toml").get("tool", {}).get("uv", {})
     )
@@ -281,7 +295,7 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
                         f"`uv lock` in {relative}"
                     )
                     continue
-                if target.is_relative_to(os.path.realpath(live_root)):
+                if _is_in_live_checkout(target, live):
                     continue
             elif is_in_checkout:
                 continue

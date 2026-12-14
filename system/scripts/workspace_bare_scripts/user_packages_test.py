@@ -199,6 +199,27 @@ def test_a_path_into_neither_checkout_is_a_problem_absolute_or_relative(
     ]
 
 
+def test_an_absolute_path_into_a_worktree_inside_the_live_checkout_is_a_problem_there(
+    tmp_path: Path,
+) -> None:
+    # The live checkout after it merged the absolute path a worker wrote in its worktree under
+    # ``data/.tasks/``: inside the live checkout, but in a checkout that is removed.
+    live, worktree = _checkouts(
+        tmp_path, "workspace/data/.tasks/critical-live/update-widget"
+    )
+    (worktree / ".git").write_text("gitdir: elsewhere\n")
+    library = worktree / "system" / "libs" / "ai_integration"
+    _widget_with_sources(
+        live, f'ai-integration = {{ path = "{library}", editable = true }}\n'
+    )
+
+    assert user_packages.path_source_problems(live, "system/apps/widget", live) == [
+        f"its source for `ai-integration` is `{library}`, which is in neither this "
+        "checkout nor the workspace's live one; write a path relative to the package's "
+        "directory in its place and run `uv lock` in system/apps/widget"
+    ]
+
+
 def test_an_old_layout_package_names_every_problem(tmp_path: Path) -> None:
     repo_root = _root(tmp_path, [])
     _package(
