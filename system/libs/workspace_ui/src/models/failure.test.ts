@@ -63,6 +63,22 @@ describe("failureSentence", () => {
     });
   });
 
+  it("leaves out trying again where a button beside the sentence retries it, or nothing can", () => {
+    const crashed = answer(500, null, "<html>oops</html>");
+    const unanswered = answer(502, null, "Bad Gateway", "read");
+    for (const retry of ["button", "none"] as const) {
+      expect(failureSentence(crashed, CLOSE_FAILED, { retry }).message).toBe("This window couldn't be closed.");
+      expect(failureSentence(unanswered, CLOSE_FAILED, { retry }).message).toBe("The workspace didn't answer.");
+    }
+    expect(failureSentence(unanswered, CLOSE_FAILED, { retry: "redo" }).message).toBe(
+      "The workspace didn't answer. Try again in a moment.",
+    );
+    // A change nothing answered may have gone through, whatever retries it.
+    expect(failureSentence(answer(0, null), CLOSE_FAILED, { retry: "button" }).message).toBe(
+      notAnsweredSentence("change"),
+    );
+  });
+
   it("names the workspace when the surface names nothing of its own", () => {
     expect(failureSentence(answer(400, { detail: "bad path" })).message).toBe("The workspace couldn't do that.");
   });
