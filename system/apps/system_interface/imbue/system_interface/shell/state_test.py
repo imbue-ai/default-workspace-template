@@ -305,7 +305,7 @@ def test_bringing_up_an_app_starts_nothing_for_one_that_is_running_or_that_the_w
     tmp_path: Path, broadcaster: WebSocketBroadcaster, loguru_records: list[str], app: str
 ) -> None:
     """A wake of an app with no stoppable program is refused with an error, which a page shown by itself must not
-    turn into a failed show: the chat, critical, shows pages too. Nothing was waited for, so nothing is logged."""
+    turn into a failed show: any app may register a page to show. Nothing was waited for, so nothing is logged."""
     registry_path = write_registry(
         tmp_path / "apps.toml",
         registry_row_toml("running", "http://127.0.0.1:1", program="running"),
