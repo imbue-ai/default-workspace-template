@@ -1449,6 +1449,64 @@ def test_a_manifest_with_an_invalid_name_is_refused(tmp_path: Path) -> None:
     assert not apps_file.exists()
 
 
+def test_a_description_over_the_registry_limit_is_refused_at_registration(
+    tmp_path: Path,
+) -> None:
+    """A description the registry would reject has to fail here instead, where an
+    agent sees the error: the row it would have written is skipped on read, which
+    does not remove one line of the app, it removes the app."""
+    apps_file = tmp_path / "apps.toml"
+    manifest = _write_manifest(
+        tmp_path,
+        'name = "web"\ndisplay_name = "Web"\nicon = "icon.svg"\n'
+        f'description = "{"x" * 259}"\n',
+    )
+
+    result = _run(
+        ["--manifest", str(manifest), "--url", "http://localhost:8300"], apps_file
+    )
+
+    assert result.returncode != 0
+    assert "description must be at most 200 characters, got 259" in result.stderr
+    assert not apps_file.exists()
+
+
+def test_a_description_holding_exactly_the_limit_registers(tmp_path: Path) -> None:
+    apps_file = tmp_path / "apps.toml"
+    longest = "x" * forward_port.MAX_APP_DESCRIPTION_LENGTH
+    manifest = _write_manifest(
+        tmp_path,
+        'name = "web"\ndisplay_name = "Web"\nicon = "icon.svg"\n'
+        f'description = "{longest}"\n',
+    )
+
+    result = _run(
+        ["--manifest", str(manifest), "--url", "http://localhost:8300"], apps_file
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert _read_apps(apps_file)[0]["description"] == longest
+
+
+def test_a_multiline_description_is_refused(tmp_path: Path) -> None:
+    """The row is one line by contract: a newline in it is the library's to reject
+    reading the row, so it is this script's to reject writing it."""
+    apps_file = tmp_path / "apps.toml"
+    manifest = _write_manifest(
+        tmp_path,
+        'name = "web"\ndisplay_name = "Web"\nicon = "icon.svg"\n'
+        'description = """one line\ntwo lines"""\n',
+    )
+
+    result = _run(
+        ["--manifest", str(manifest), "--url", "http://localhost:8300"], apps_file
+    )
+
+    assert result.returncode != 0
+    assert "description must be a single line" in result.stderr
+    assert not apps_file.exists()
+
+
 def test_a_manifest_with_a_wrongly_typed_field_is_refused(tmp_path: Path) -> None:
     apps_file = tmp_path / "apps.toml"
     manifest = _write_manifest(
