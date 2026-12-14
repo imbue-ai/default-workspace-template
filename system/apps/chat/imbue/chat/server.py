@@ -222,8 +222,10 @@ from imbue.chat.models import HeldSendOrigin
 from imbue.chat.models import HeldSendResponse
 from imbue.chat.models import IntakeApplyRequest
 from imbue.chat.models import IntakeApplyResponse
+from imbue.chat.models import IntakeRefusalResponse
 from imbue.chat.models import IntakeRequest
 from imbue.chat.models import IntakeResponse
+from imbue.chat.models import IntakeRetryAdvice
 from imbue.chat.models import IntakeTarget
 from imbue.chat.models import InterruptAgentRequest
 from imbue.chat.models import InterruptAgentResponse
@@ -394,6 +396,10 @@ CHAT_NOT_STARTED_SENTENCE: Final[str] = "This chat couldn't be started."
 CHAT_GONE_KIND: Final[str] = "chat_gone"
 # What an intake (text sent from outside a chat page) says for a chat the app does not know.
 INTAKE_CHAT_GONE_SENTENCE: Final[str] = "That chat is no longer here. Pick another chat, or start a new one."
+# What an intake says for text its chat would not take, and before the chat app has read its agent list. Neither says
+# when to send it again: the answer's ``retry_advice`` does, for a caller with no Try again of its own beside it.
+INTAKE_NOT_TAKEN_SENTENCE: Final[str] = "Chat couldn't take this."
+INTAKE_CHAT_STARTING_SENTENCE: Final[str] = "Chat is still starting in this workspace."
 # The kinds of the refusal before the agent list is read: still starting, or the list could not be read at all.
 CHAT_STARTING_KIND: Final[str] = "chat_starting"
 AGENT_LIST_UNREADABLE_KIND: Final[str] = "agent_list_unreadable"
@@ -435,23 +441,25 @@ def _send_to_gone_chat_response(chat_id: str) -> Response:
     return model_response(_send_to_gone_chat_error(chat_id), 404)
 
 
-def _agent_list_not_known_response(starting_sentence: str = WORKSPACE_STARTING_SENTENCE) -> Response:
-    """The 503 before the agent list is read: a wait while the chat app starts, or, once its first listing failed and the
-    agent observer is down too, a list nothing is going to bring."""
+def _agent_list_not_known_answer(starting_sentence: str = WORKSPACE_STARTING_SENTENCE) -> ErrorResponse:
+    """What a route answers (a 503) before the agent list is read: a wait while the chat app starts, or, once its first
+    listing failed and the agent observer is down too, a list nothing is going to bring."""
     if get_state().agent_manager.is_agent_list_unreadable():
-        return refusal_response(
+        return refusal_answer(
             "The chat app could not list its agents from mngr, and the agent observer is not running.",
-            503,
             user_facing_message=AGENT_LIST_UNREADABLE_SENTENCE,
             kind=AGENT_LIST_UNREADABLE_KIND,
         )
-    return refusal_response(
+    return refusal_answer(
         "The chat app has not read its agent list from mngr yet; try again shortly.",
-        503,
         user_facing_message=starting_sentence,
         kind=CHAT_STARTING_KIND,
         is_routine=True,
     )
+
+
+def _agent_list_not_known_response(starting_sentence: str = WORKSPACE_STARTING_SENTENCE) -> Response:
+    return model_response(_agent_list_not_known_answer(starting_sentence), 503)
 
 
 def _converging_response(handoff: HandoffState) -> Response:
@@ -3140,7 +3148,14 @@ def _intake_chat() -> Response:
     state = get_state()
     agent_manager = state.agent_manager
     if not agent_manager.is_agent_list_known():
-        return _agent_list_not_known_response("Chat is still starting in this workspace. Try again in a few seconds.")
+        not_known = _agent_list_not_known_answer(INTAKE_CHAT_STARTING_SENTENCE)
+        return model_response(
+            IntakeRefusalResponse(
+                **not_known.model_dump(),
+                retry_advice=IntakeRetryAdvice.SOON if not_known.kind == CHAT_STARTING_KIND else None,
+            ),
+            503,
+        )
     # Named before the chat is resolved: resolving an ask may create its chat with the text as the first message.
     intake = parse_request_body(IntakeRequest)
     resolved = _resolve_intake_chat(state, intake)
@@ -3240,6 +3255,7 @@ def _as_intake_refusal(send_refusal: _SendRefused) -> Response:
     from outside a chat page never sat in, so they give way to the intake's own, except for a signed-out account, whose
     sentence names no composer."""
     answer = send_refusal.answer
+    retry_advice: IntakeRetryAdvice | None = None
     if answer.kind == CHAT_GONE_KIND:
         sentence = INTAKE_CHAT_GONE_SENTENCE
         is_routine = True
@@ -3247,10 +3263,18 @@ def _as_intake_refusal(send_refusal: _SendRefused) -> Response:
         sentence = answer.user_facing_message
         is_routine = True
     else:
-        sentence = "Chat couldn't take this. Try again."
+        sentence = INTAKE_NOT_TAKEN_SENTENCE
         is_routine = False
-    return refusal_response(
-        answer.detail, send_refusal.status, user_facing_message=sentence, kind=answer.kind, is_routine=is_routine
+        retry_advice = IntakeRetryAdvice.NOW
+    return model_response(
+        IntakeRefusalResponse(
+            detail=answer.detail,
+            user_facing_message=sentence,
+            routine=True if is_routine else None,
+            kind=answer.kind,
+            retry_advice=retry_advice,
+        ),
+        send_refusal.status,
     )
 
 
@@ -3902,7 +3926,12 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("POST", "/api/chats/intake"): RouteModels(
         request_model=IntakeRequest,
         response_model=IntakeResponse,
-        alternate_responses=(*_SEND_FAILURES, _CREATE_REFUSAL),
+        alternate_responses=(
+            AlternateResponse(status=409, model=IntakeRefusalResponse),
+            AlternateResponse(status=500, model=IntakeRefusalResponse),
+            AlternateResponse(status=503, model=IntakeRefusalResponse),
+            _CREATE_REFUSAL,
+        ),
     ),
     ("GET", "/api/chats/intakes/{token}"): RouteModels(response_model=PendingIntakeView),
     ("POST", "/api/chats/intakes/{token}/apply"): RouteModels(
