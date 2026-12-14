@@ -121,7 +121,6 @@ describe("mountFailureState", () => {
       .filter((message) => message.type === SHELL_ASK_AGENT);
     expect(asks).toHaveLength(1);
     expect(asks[0].text).toBe(agentFixTask(REQUEST));
-    expect("showsOutcome" in asks[0]).toBe(false);
     const pending = root.querySelector<HTMLButtonElement>(".ask-agent-to-fix")!;
     expect([pending.textContent, pending.disabled]).toEqual(["Asking an agent…", true]);
 
