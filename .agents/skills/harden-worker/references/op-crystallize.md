@@ -106,6 +106,25 @@ deliver it and go straight on. For an app, the first work after it is the phone
 and sharing checks (`type-app.md`, "Phone and sharing checks"), so the user
 gets the hardened core first; then Stage 4.
 
+**An app whose requirements changed after its build started.** The app was
+built quickly, to a first contract, and changed as the user reacted. When
+your task lists requirements that changed after the build started, decide the
+app's structure as if you had known all of them from the start, before you
+harden anything: ask what you would have built, and build that where it
+differs. You may replace the structure (how the data is stored, how the
+modules and routes are divided). You keep what the app does and every stored
+record: a change to the shape of stored data follows `type-app.md` ("Stored
+data that changes shape"), and you run its conversion on a copy of the user's
+data before your first milestone. Anything that will look or work differently
+to the user afterwards goes on your `done` report's `User will notice:` line.
+With no such list, or an empty one, harden the app as it is.
+
+**An app's routes are yours to revise.** A new app is built quickly, to a
+contract written before its page was drawn, and the worker that built it kept
+to that contract to the letter. Where that left the API oddly organised (a
+route's path, what it takes, the shape it answers), revise it, and change the
+page's calls in the same commit, so the page and the routes never disagree.
+
 **Reconstruct shape:** do not declare a milestone yet. Only an outline has
 been approved. As an example, a skill whose scenarios have never run is not
 worth putting in front of the user; the milestone comes at the end of Stage 4.

@@ -4,6 +4,8 @@ Failure surfaces weigh their buttons one way: the first is primary and the rest 
 
 - `FailureState` and the app contract's `mountFailureState` make their first button primary and the rest secondary: the surface's own way out ("Try again", "Start") leads where there is one, else the remedy ("Ask an agent to fix this", "Report a bug") does. With `onInverse` they take the dark pair, `primary-inverse` and `secondary-inverse`, instead of the secondary way out and `ghost-inverse` remedies.
 
+- `FailureState` and `mountFailureState` take `moreActions`, further ways out of the surface's own ("Switch provider", "Remove this chat"), drawn after `action` and before the remedies in the same row, so a surface with several needs no second row of its own.
+
 - A lasting toast's first button is `primary-inverse` and the rest `secondary-inverse`, in place of `ghost-inverse` buttons; its close stays the bare `ghost-inverse` icon.
 
 - The app contract exports `failureButtonVariant(isFirst, isOnInverse)`, the rule these surfaces share, for a surface that draws its own failure buttons.

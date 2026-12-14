@@ -39,4 +39,18 @@ describe("the first run's cover", () => {
     deliver(CAPABILITIES, parent);
     expect(relay.isProviderRelayDeclined()).toBe(false);
   });
+
+  it("keeps whether the chrome washes its exit where the app's other frames in the window read it", async () => {
+    const parent = framed();
+    vi.resetModules();
+    const cover = await import("./firstRunCover");
+    connection = cover.connectFirstRunCoverToShell();
+    expect(sessionStorage.getItem("first-run-exit-washed")).toBeNull();
+
+    deliver({ ...CAPABILITIES, washesFirstRunExit: true }, parent);
+    expect(sessionStorage.getItem("first-run-exit-washed")).not.toBeNull();
+
+    deliver(CAPABILITIES, parent);
+    expect(sessionStorage.getItem("first-run-exit-washed")).toBeNull();
+  });
 });

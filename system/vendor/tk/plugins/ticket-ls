@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tk-plugin: List tickets with optional filters
-# tk-plugin-version: 1.0.0
+# tk-plugin-version: 1.1.0
 set -euo pipefail
 
 status_filter="" assignee_filter="" tag_filter="" step_mode="exclude"
@@ -13,7 +13,12 @@ while [[ $# -gt 0 ]]; do
         --tag=*) tag_filter="${1#--tag=}"; shift ;;
         --include-steps) step_mode="include"; shift ;;
         --only-steps) step_mode="only"; shift ;;
-        *) shift ;;
+        *)
+            # Refused, not skipped: a skipped filter silently widens the listing.
+            echo "Error: unknown argument '$1'" >&2
+            echo "Usage: tk ls|list [--status=X] [-a X] [-T X] [--include-steps|--only-steps]" >&2
+            exit 1
+            ;;
     esac
 done
 
