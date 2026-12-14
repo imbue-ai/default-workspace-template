@@ -106,9 +106,12 @@ def test_a_standalone_package_has_no_problems(tmp_path: Path) -> None:
     assert user_packages.standalone_problems(repo_root, "system/apps/widget") == []
 
 
-def _checkouts(tmp_path: Path) -> tuple[Path, Path]:
-    """A live checkout and a worker's worktree beside it, each with a root ``pyproject.toml``."""
-    live, worktree = tmp_path / "workspace", tmp_path / "worktrees" / "build-widget"
+def _checkouts(
+    tmp_path: Path, worktree_relative: str = "worktrees/build-widget"
+) -> tuple[Path, Path]:
+    """A live checkout and a worker's worktree at ``worktree_relative`` under ``tmp_path``, each
+    with a root ``pyproject.toml``."""
+    live, worktree = tmp_path / "workspace", tmp_path / worktree_relative
     for root in (live, worktree):
         root.mkdir(parents=True)
         _root(root, [])
@@ -150,11 +153,16 @@ def test_an_absolute_path_into_the_live_checkout_is_no_problem_from_either_check
         )
 
 
+@pytest.mark.parametrize(
+    "worktree_relative",
+    ["worktrees/build-widget", "workspace/data/.tasks/critical-live/update-widget"],
+)
 def test_an_absolute_path_into_the_worktree_it_was_written_in_names_the_relative_one(
-    tmp_path: Path,
+    tmp_path: Path, worktree_relative: str
 ) -> None:
-    # What `uv add --editable <absolute path>` leaves behind when a worker runs it.
-    live, worktree = _checkouts(tmp_path)
+    # What `uv add --editable <absolute path>` leaves behind when a worker runs it, from a
+    # worktree beside the live checkout or inside it.
+    live, worktree = _checkouts(tmp_path, worktree_relative)
     library = worktree / "system" / "libs" / "ai_integration"
     _widget_with_sources(
         worktree, f'ai-integration = {{ path = "{library}", editable = true }}\n'

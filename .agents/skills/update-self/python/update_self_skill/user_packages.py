@@ -256,8 +256,11 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
 
     A relative path that stays in ``repo_root`` follows the code into every checkout, and an
     absolute one into ``live_root`` names a checkout that is never removed, so neither is a
-    problem."""
+    problem. A worktree can sit inside ``live_root`` (``data/.tasks/...``), so an absolute path
+    into ``repo_root`` counts as into the worktree before it counts as into ``live_root``."""
     package_dir = os.path.realpath(repo_root / relative)
+    checkout = os.path.realpath(repo_root)
+    is_worktree = checkout != os.path.realpath(live_root)
     uv_table = (
         _read_toml(Path(package_dir) / "pyproject.toml").get("tool", {}).get("uv", {})
     )
@@ -268,17 +271,17 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
             if not isinstance(path, str):
                 continue
             target = Path(os.path.realpath(os.path.join(package_dir, path)))
-            is_in_checkout = target.is_relative_to(os.path.realpath(repo_root))
+            is_in_checkout = target.is_relative_to(checkout)
             if os.path.isabs(path):
-                if target.is_relative_to(os.path.realpath(live_root)):
-                    continue
-                if is_in_checkout:
+                if is_in_checkout and is_worktree:
                     problems.append(
                         f"its source for `{name}` is the absolute path `{path}`, into this "
                         "worktree, which stops resolving when the worktree is removed; write "
                         f"`{os.path.relpath(target, package_dir)}` in its place and run "
                         f"`uv lock` in {relative}"
                     )
+                    continue
+                if target.is_relative_to(os.path.realpath(live_root)):
                     continue
             elif is_in_checkout:
                 continue
