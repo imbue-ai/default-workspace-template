@@ -9,12 +9,18 @@
 import type { AgentFixRequest } from "../app_contract";
 import type { IconName } from "../components/icons";
 
+/** How a button that hands a failure on went: ``"delivered"`` once it arrived (an agent took the ask, its chat now on
+ *  screen), ``"not-delivered"`` when it was refused or never answered (which its caller tells on its own). */
+export type HandOffOutcome = "delivered" | "not-delivered";
+
 export interface ToastAction {
   readonly label: string;
-  readonly run: () => void;
+  /** What pressing the button does. A button that hands the failure on (``keepsToast``) may answer how the hand-off
+   *  went, and its toast goes once it says ``"delivered"``: the failure is in someone else's hands. */
+  readonly run: () => void | Promise<HandOffOutcome>;
   /** Leave the toast up once pressed: a button that hands the failure to someone else ("Ask an agent to ..."), after
-   *  which the toast's other buttons (Try again) still apply. A retry or a button that resolves the failure leaves
-   *  this unset, and the toast goes. */
+   *  which the toast's other buttons (Try again) still apply until the hand-off is delivered. A retry or a button
+   *  that resolves the failure leaves this unset, and the toast goes. */
   readonly keepsToast?: boolean;
   /** While ``isPending()`` (read as the toast draws), the button is disabled under ``label`` ("Asking an agent…"):
    *  what it started has not settled yet. */
