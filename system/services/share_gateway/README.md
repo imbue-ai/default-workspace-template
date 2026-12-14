@@ -69,7 +69,9 @@ three things running:
    whose certificate or endpoint changes has its frpc restarted. When no
    relay in the connector's answer has a certificate, the stack comes down
    and retries: the cache stands in only when the connector cannot be
-   reached, never for a certificate it withdrew. frpc
+   reached, never for a certificate it withdrew, and never when the
+   connector answers that it no longer recognizes the relay token (see "When
+   the stack cannot come up"). frpc
    logs a refused relay only as `session shutdown`, so on the same interval
    the runner makes its own TLS handshake to each relay's control port,
    trusting only the pinned certificate, and reports a relay that presents
@@ -184,7 +186,7 @@ Bringing the stack up needs the connector twice (the certificate, then the
 relay assignment). A failed attempt is not retried on the next 10-second tick:
 the runner waits 15s, 30s, 1m, 2m, 8m, then 15m between attempts (a longer
 connector `Retry-After` wins), and a refusal the connector marks as permanent
-(any 4xx other than 408/429, e.g. an invalid CSR) halts retries until
+(any 4xx other than 401, 408 and 429, e.g. an invalid CSR) halts retries until
 `share.env` changes -- a re-share, by whoever wrote it, starts over.
 
 The same schedule covers everything else that keeps a stack from running, so
@@ -216,6 +218,29 @@ requests:
 - **A certificate the disk cannot keep.** Before a certificate is asked for,
   the runner writes a probe file beside where it will be stored, and asks only
   if that worked.
+- **A relay token the connector no longer recognizes.** A workspace's
+  `share.env` can outlive its share on the connector: the account was
+  suspended, the share was retired or turned off while the workspace could not
+  be told, or the workspace was restored from a snapshot. The connector then
+  answers `GET /shares/assignment` with HTTP 401, the one refusal of that
+  request the runner tells apart from every other failure. At a start, the
+  cached assignment does not stand in for it and the attempt fails. On a
+  running stack's re-poll, the stack is taken down and that is the first
+  failed attempt: frpc logs in to its relay again every 10 seconds for as long
+  as it runs, and stopping it is what ends that. Either way the attempt is
+  retried on the schedule and never halted. At the cap that is one request
+  every 15 minutes, so a 401 the connector gave in error heals within 15
+  minutes with nobody touching the workspace: a later 200 brings the stack up
+  as usual. A re-share writes a new relay token into `share.env` and is tried
+  at once. A certificate request the connector answers with 401 is retried the
+  same way. A timeout, a connection error, a 5xx, a 429 or an answer that is
+  not an assignment is not this case: a start falls back to the cache, and a
+  running stack stays up.
+
+  The runner learns that a token died at its next assignment poll
+  (`poll_seconds`, up to 10 minutes), not sooner: it does not read frpc's
+  output for refused logins. For that window each relay's ping cache answers
+  the refused logins itself and asks the connector about them once a minute.
 
 While a stack runs, a step its disk refuses (a relay's frpc config to
 re-render, the assignment cache, the status stamp, a renewed certificate, one
@@ -244,7 +269,12 @@ this file to explain a share that is not live yet, and disbelieves an `up`
 stamped more than five minutes ago (a container restarted with its services
 down leaves the last `up` behind until the services come back). A stack that
 goes down is reported as `retrying` with what took it down, as is a runner that
-restarted into a wait an earlier one left. A status the disk refuses is logged,
+restarted into a wait an earlier one left. A relay token the connector no
+longer recognizes is reported as `retrying` too, with `last_error` reading
+`the connector no longer recognizes this share's relay token (HTTP 401 from
+/shares/assignment)` and `is_support_needed` false: it clears within 15
+minutes of the connector recognizing the token again, and at once when the
+workspace is shared again. A status the disk refuses is logged,
 and the document it would have replaced is removed where the disk still allows
 that, so the file never goes on saying `up` for a stack that is not. It is
 removed at unshare.

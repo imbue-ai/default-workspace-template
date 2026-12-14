@@ -31,10 +31,12 @@ RENEWAL_THRESHOLD_DAYS = 30
 
 
 # Connector refusals a later attempt may clear: the connector is throttling
-# this share (429), timed out reading the request (408), or failed on its own
-# side (5xx). Every other 4xx means the connector rejected the request itself
-# (an invalid CSR, an unknown relay token), which no retry can fix.
-_RETRYABLE_REFUSAL_STATUS_CODES = frozenset({408, 429})
+# this share (429), timed out reading the request (408), failed on its own
+# side (5xx), or does not recognize the share's relay token (401), which is
+# retried like the same answer to an assignment fetch, so that one given in
+# error never ends the share. Every other 4xx means the connector rejected the
+# request itself (an invalid CSR), which no retry can fix.
+_RETRYABLE_REFUSAL_STATUS_CODES = frozenset({401, 408, 429})
 
 # The connector's refusal code when the share's certificates are bound to
 # another key, which only Imbue can re-bind.
@@ -45,8 +47,9 @@ class CertProvisioningError(RuntimeError):
     """Raised when the connector could not sign the workspace's CSR.
 
     ``is_retryable`` separates failures a later attempt may clear (the
-    connector unreachable, a 5xx, a 429) from ones it never will (the
-    connector refused the request itself); ``retry_after_seconds`` carries the
+    connector unreachable, a 5xx, a 429, a relay token it does not recognize)
+    from ones it never will (the connector refused the request itself);
+    ``retry_after_seconds`` carries the
     connector's ``Retry-After`` when it sent one, and ``is_support_needed``
     marks a refusal only Imbue can clear.
     """

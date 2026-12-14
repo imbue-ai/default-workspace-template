@@ -6,7 +6,10 @@ slow, the share is being throttled. Retrying every watch tick (10 seconds)
 would hammer the connector and, through it, the certificate authorities, so
 failures are spaced out on a fixed schedule -- tight at first for the
 transient cases, capped at 15 minutes -- and a refusal the connector marks as
-permanent halts retries until the share materials change (a re-share).
+permanent halts retries until the share materials change (a re-share). A relay
+token the connector no longer recognizes is not such a refusal: it is retried
+on the schedule for as long as it lasts, so an answer given in error heals by
+itself within 15 minutes.
 
 A stack that comes up and goes down again is one more failure on the same
 schedule, which starts over only once a stack has stayed up for a while, and

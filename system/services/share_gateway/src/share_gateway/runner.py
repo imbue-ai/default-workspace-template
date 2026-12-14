@@ -26,6 +26,13 @@ child that keeps exiting nor a runner that keeps dying asks the connector more
 often than the schedule allows. Each outcome is reported in
 ``data/.state/share_gateway/status.json`` (see ``retry_state``).
 
+The connector answering that it no longer recognizes the share's relay token
+(the share was turned off, retired or suspended there while ``share.env``
+stayed) is such a failure too, and never a halt: the stack is not started from
+the cached assignment, a running one is taken down so that its frpc stops
+logging in to the relays, and the connector is asked again on the schedule, so
+an answer it gave in error heals without anyone touching the workspace.
+
 The relay credential for the Screen is not part of bringing the stack up: it is
 minted when the Screen service asks for relay servers (see ``turn``).
 
@@ -68,6 +75,7 @@ from share_gateway.agent_routes import AgentAccessContext
 from share_gateway.agent_routes import register_agent_routes
 from share_gateway.agent_workspace import read_workspace_coordinates
 from share_gateway.assignment import RelayAssignment
+from share_gateway.assignment import RelayTokenUnrecognizedError
 from share_gateway.assignment import changed_relay_ids
 from share_gateway.assignment import load_assignment
 from share_gateway.caddyfile import APPS_TOML_PATH
@@ -401,9 +409,13 @@ def _provision_and_launch_stack(
             is_support_needed=exc.is_support_needed,
         ) from exc
 
-    assignment = load_assignment(
-        materials.connector_url, materials.relay_token, materials_module.ASSIGNMENT_CACHE_PATH
-    )
+    try:
+        assignment = load_assignment(
+            materials.connector_url, materials.relay_token, materials_module.ASSIGNMENT_CACHE_PATH
+        )
+    except RelayTokenUnrecognizedError as exc:
+        # Retried on the schedule and never halted: an answer the connector gave in error must not end the share.
+        raise ShareStackStartError(str(exc), is_retryable=True, retry_after_seconds=None) from exc
     if assignment is None:
         raise ShareStackStartError("no relay assignment available yet", is_retryable=True, retry_after_seconds=None)
     if not assignment.endpoint_by_relay_id:
@@ -640,16 +652,23 @@ def _restart_dead_frpc_processes(stack: ShareStack) -> None:
             _log(f"Could not start frpc[{relay_id}]: {exc}")
 
 
-def _repoll_assignment(stack: ShareStack) -> None:
-    """Re-fetch the relay assignment on its poll interval and converge the frpc set on changes."""
+def _repoll_assignment(stack: ShareStack) -> str | None:
+    """Re-fetch the relay assignment on its poll interval and converge the frpc set on changes.
+
+    Returns why the stack has to come down when the connector no longer recognizes the share's relay token, and
+    None otherwise. A poll that brought no answer changes nothing.
+    """
     if time.monotonic() - stack.last_assignment_fetch < stack.assignment.poll_seconds:
-        return
+        return None
     stack.last_assignment_fetch = time.monotonic()
-    refreshed = load_assignment(
-        stack.materials.connector_url, stack.materials.relay_token, materials_module.ASSIGNMENT_CACHE_PATH
-    )
+    try:
+        refreshed = load_assignment(
+            stack.materials.connector_url, stack.materials.relay_token, materials_module.ASSIGNMENT_CACHE_PATH
+        )
+    except RelayTokenUnrecognizedError as exc:
+        return str(exc)
     if refreshed is None or refreshed == stack.assignment:
-        return
+        return None
     _log(f"Relay assignment changed; converging tunnels to {sorted(refreshed.endpoint_by_relay_id)}")
     previous_assignment = stack.assignment
     stack.assignment = refreshed
@@ -659,6 +678,7 @@ def _repoll_assignment(stack: ShareStack) -> None:
         _converge_frpc_processes(stack, previous_assignment)
     except OSError as exc:
         _log(f"Could not start a tunnel of the changed assignment (the next tick tries again): {exc}")
+    return None
 
 
 def _verify_relays_if_due(stack: ShareStack) -> None:
@@ -729,7 +749,12 @@ def _tick_running_stack(stack: ShareStack) -> str | None:
         _stop_stack(stack)
         return down_reason
     _restart_dead_frpc_processes(stack)
-    _repoll_assignment(stack)
+    relay_token_down_reason = _repoll_assignment(stack)
+    if relay_token_down_reason is not None:
+        # Each frpc of a share the connector refuses logs in to its relay again every 10 seconds until it is stopped.
+        _log(f"{relay_token_down_reason}; taking the stack down")
+        _stop_stack(stack)
+        return relay_token_down_reason
     if not stack.assignment.endpoint_by_relay_id:
         _log("No relay has a certificate to pin any more; taking the stack down")
         _stop_stack(stack)
