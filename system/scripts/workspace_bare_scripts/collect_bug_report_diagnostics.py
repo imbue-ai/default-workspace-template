@@ -1242,8 +1242,7 @@ class Collector:
         agents = self.list_agents(timeout)
         pane_by_agent_id: dict[str, str | None] = {}
         if is_pane_included:
-            # A stopped agent's pane is gone, and asking mngr for it costs a CLI start
-            # that only fails.
+            # A stopped agent's pane is gone, so asking mngr for it only gets a failure.
             capturable = [
                 agent for agent in agents if agent.state != STOPPED_AGENT_STATE
             ]

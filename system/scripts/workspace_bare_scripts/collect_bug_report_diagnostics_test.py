@@ -914,8 +914,8 @@ def _fetched_transcripts(tmp_path: Path) -> set[str]:
 
 
 def test_only_the_chats_a_report_can_keep_are_fetched(tmp_path: Path) -> None:
-    """Every fetch is a whole mngr CLI start, so a busy workspace's chats past the
-    window and the floor are never asked for."""
+    """Every chat fetched costs mngr a transcript read, so a busy workspace's chats
+    past the window and the floor are never asked for."""
     now = time.time()
     events_by_agent = {
         "fresh": _transcript_events("fresh", timestamp=_stamp_seconds_ago(60))
@@ -2660,7 +2660,7 @@ def test_an_agent_that_is_not_running_contributes_no_pane(
 
 def test_a_stopped_agent_is_never_asked_for_its_pane(tmp_path: Path) -> None:
     """A stopped agent's tmux session is gone, so asking mngr for its pane only
-    spends a CLI start on a failure."""
+    gets a failure."""
     stub = _write_mngr_stub(
         tmp_path,
         agents=("awake", "asleep"),
