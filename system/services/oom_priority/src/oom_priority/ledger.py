@@ -34,6 +34,7 @@ launch-task script from the root venv.
 """
 
 import json
+from collections.abc import Set
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final, NamedTuple
@@ -168,15 +169,20 @@ def parse_timestamp(timestamp: str) -> datetime:
     return datetime.strptime(timestamp, _TIMESTAMP_FORMAT).replace(tzinfo=timezone.utc)
 
 
-def last_cleanup_by_agent(records: list[dict]) -> dict[str, datetime]:
-    """When the cleanup last finished a stop of each agent (a ``memory_stop_cleaned`` or an
-    ``ended_agent_stopped``), by agent id. A line whose timestamp does not parse is left out."""
+def last_stop_by_agent(
+    records: list[dict], stopped_outcomes: Set[str]
+) -> dict[str, datetime]:
+    """When the cleanup last stopped each agent, by agent id: an ``ended_agent_stopped``, or a
+    ``memory_stop_cleaned`` whose outcome is one of ``stopped_outcomes`` (one that found the agent
+    running again, or gone, stopped nothing). A line whose timestamp does not parse is left out."""
     last: dict[str, datetime] = {}
     for record in records:
-        if record.get("type") not in (
-            RECORD_TYPE_MEMORY_STOP_CLEANED,
-            RECORD_TYPE_ENDED_AGENT_STOPPED,
-        ):
+        record_type = record.get("type")
+        is_stop = record_type == RECORD_TYPE_ENDED_AGENT_STOPPED or (
+            record_type == RECORD_TYPE_MEMORY_STOP_CLEANED
+            and record.get("outcome") in stopped_outcomes
+        )
+        if not is_stop:
             continue
         agent_id = record.get("agent_id")
         timestamp = record.get("timestamp")

@@ -465,6 +465,12 @@ class CleanupAction(enum.Enum):
     FAILED = "failed"
 
 
+# The outcomes of a finished stop that stopped the agent, as against finding it running again or gone.
+_STOPPED_OUTCOMES: Final[frozenset[str]] = frozenset(
+    {CleanupAction.STOPPED.value, CleanupAction.ARCHIVED.value}
+)
+
+
 class CleanupOutcome(NamedTuple):
     """One agent ``clean_up`` looked at: what it is, what was done, why, and the refusal when it failed."""
 
@@ -529,14 +535,14 @@ def clean_up(
         ledger.append_memory_stop_cleaned(stop, action.value)
         outcomes.append(CleanupOutcome(stop.kind, stop.agent_name, action, True, None))
     recorded = {stop.agent_id for stop in pending}
-    last_cleanup = ledger.last_cleanup_by_agent(ledger.read_records())
+    last_stop = ledger.last_stop_by_agent(ledger.read_records(), _STOPPED_OUTCOMES)
     for agent in agents:
         if (
             agent.state != _ENDED_STATE
             or agent.agent_id in recorded
             or agent.kind not in (AgentKind.CHAT, AgentKind.WORKER)
             or agent.is_main_chat
-            or _is_stopped_since_last_use(agent, last_cleanup)
+            or _is_stopped_since_last_use(agent, last_stop)
             or agent_main_pids(agent.agent_id, proc_dir)
         ):
             continue
@@ -563,12 +569,12 @@ def clean_up(
 
 
 def _is_stopped_since_last_use(
-    agent: AgentFacts, last_cleanup: Mapping[str, datetime]
+    agent: AgentFacts, last_stop: Mapping[str, datetime]
 ) -> bool:
     """Whether the cleanup already stopped ``agent`` and nothing has engaged it since. The chat app can keep listing
     a stopped agent ``DONE`` (its listing learns of the stop only when it next rereads the agents), so the ledger
     says whether it was stopped; an agent a message ran again has been engaged since, and is judged afresh."""
-    stopped_at = last_cleanup.get(agent.agent_id)
+    stopped_at = last_stop.get(agent.agent_id)
     if stopped_at is None:
         return False
     return agent.last_engaged_at is None or agent.last_engaged_at <= stopped_at

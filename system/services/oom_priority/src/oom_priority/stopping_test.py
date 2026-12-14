@@ -386,6 +386,43 @@ def test_an_agent_the_cleanup_stopped_is_not_stopped_again_until_something_uses_
     assert owners.asked == ["/api/chats/agent-shed/stop"] * 2
 
 
+def test_a_chat_left_alone_as_running_again_is_stopped_once_its_process_ends_by_itself(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    engaged_long_ago = time.time() - 3600
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent("agent-back", name="trip", last_engaged_at=engaged_long_ago)
+        ]
+    }
+    killed = _AgentProcesses(proc_dir, "agent-back", "trip")
+    stopping.stop(StopKind.CHAT, "agent-back", tmp_path, proc_dir=proc_dir)
+    killed.exited()
+    # A message started it again before the cleanup ran, which leaves it alone.
+    restarted = _AgentProcesses(proc_dir, "agent-back", "trip")
+    left_alone = _clean_up(tmp_path, proc_dir)
+    # The memory guard then shed it, with no message since.
+    restarted.main.kill()
+    restarted.child.kill()
+    restarted.exited()
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent(
+                "agent-back",
+                name="trip",
+                state="DONE",
+                last_engaged_at=engaged_long_ago,
+            )
+        ]
+    }
+
+    ended = _clean_up(tmp_path, proc_dir)
+
+    assert [outcome.action for outcome in left_alone] == [CleanupAction.RUNNING_AGAIN]
+    assert ended == [CleanupOutcome("chat", "trip", CleanupAction.STOPPED, False, None)]
+    assert owners.asked == ["/api/chats/agent-back/stop"]
+
+
 def test_clean_up_without_the_chat_app_finishes_nothing(
     tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
 ) -> None:
