@@ -874,8 +874,9 @@ and remedies; one raised while its dialog is still open offers no Try again,
 the dialog's own button being right there. A value out of range stays under
 its field. A render that failed shows `workspace_ui`'s shared failure state in
 its place instead: a window whose app couldn't be found (with Close window),
-the keyboard shortcuts or the avatar designs that couldn't be read, and the
-theme gallery page (each with Try again). Its remedies ask through the store's
+the keyboard shortcuts, the avatar designs, the wallpapers or the themes that
+couldn't be read (in their dialogs), and the theme gallery page (each with Try
+again). Its remedies ask through the store's
 `failureConnection`, in the main chat, a refused ask toasted as a page's is.
 Until the page's startup reads answer (which client it is, then the desktops
 and apps) it shows a spinner, and once one went unanswered and is tried again

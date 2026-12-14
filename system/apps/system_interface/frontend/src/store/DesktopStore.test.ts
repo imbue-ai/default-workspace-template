@@ -1355,10 +1355,12 @@ describe("opening", () => {
     api.refusal = shellRefusal(
       500,
       "cannot write shell state file desktops.json: [Errno 13] Permission denied",
-      "Your change could not be saved. Try again.",
+      "Your change could not be saved.",
       "not_saved",
     );
     await store.closeWindow("win-1");
+    // The shell's sentence says only that a change was not saved, so the toast names which one.
+    expect(last(store.toasts.current())?.message).toBe("This window couldn't be closed.");
     expect(last(store.toasts.current())?.actions.map((action) => action.label)).toEqual([
       "Try again",
       "Ask an agent to fix this",
@@ -1390,7 +1392,7 @@ describe("opening", () => {
       "This workspace is out of space, so your change could not be saved.",
       "out_of_space",
     );
-    store.toastChangeFailure("The wallpaper couldn't be changed", full);
+    store.toastChangeFailure("The wallpaper couldn't be saved", full);
     await settle();
     expect(store.toasts.current()).toMatchObject([
       {
@@ -1402,25 +1404,39 @@ describe("opening", () => {
     ]);
     expect(store.toasts.current()[0].actions.map((action) => action.label)).toEqual(["Ask an agent to free up space"]);
     // A save nothing explained owes help: the agent, and still no Try again.
-    store.toastChangeFailure("The wallpaper couldn't be changed", refusedWith(500, null, "boom"));
+    store.toastChangeFailure("The wallpaper couldn't be saved", refusedWith(500, null, "boom"));
     await settle();
     const [, unexplained] = store.toasts.current();
     expect(unexplained).toMatchObject({
-      message: "The wallpaper couldn't be changed. Try again.",
+      message: "The wallpaper couldn't be saved. Try again.",
       details: "HTTP 500\nboom",
       isLasting: true,
     });
     expect(unexplained.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
     // A refusal with its reason owes none, and still stays, with its reason behind See details.
-    store.toastChangeFailure("The wallpaper couldn't be changed", refusedWith(400, { detail: "no such wallpaper" }));
+    store.toastChangeFailure("The wallpaper couldn't be saved", refusedWith(400, { detail: "no such wallpaper" }));
     await settle();
     expect(store.toasts.current()[2]).toMatchObject({
-      message: "The wallpaper couldn't be changed.",
+      message: "The wallpaper couldn't be saved.",
       details: "HTTP 400\nno such wallpaper",
       isLasting: true,
       actions: [],
       isBugReportOffered: false,
     });
+    // A write the shell could not make names what was not saved, in place of the shell's general sentence.
+    store.toastChangeFailure(
+      "The wallpaper couldn't be saved",
+      shellRefusal(
+        500,
+        "cannot write shell state file desktops.json: [Errno 13] Permission denied",
+        "Your change could not be saved.",
+        "not_saved",
+      ),
+    );
+    await settle();
+    const notSaved = last(store.toasts.current());
+    expect(notSaved).toMatchObject({ message: "The wallpaper couldn't be saved.", isLasting: true });
+    expect(notSaved?.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
   });
 
   it("opens a page's shell:open on the posting window's app and desktop", async () => {

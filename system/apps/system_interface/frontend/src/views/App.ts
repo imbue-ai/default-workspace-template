@@ -218,6 +218,8 @@ interface AvatarChooserState {
 
 /** What failed when the avatar chooser could not read its designs, which it says in place of them. */
 const DESIGNS_NOT_LOADED = "Avatar designs couldn't be loaded";
+/** What failed when the wallpaper chooser could not read the wallpapers, which it says in place of them. */
+const WALLPAPERS_NOT_LOADED = "The wallpapers couldn't be loaded";
 
 export interface AppAttrs {
   readonly store: DesktopStore;
@@ -249,7 +251,12 @@ export function App(): m.Component<AppAttrs> {
   /** The overview's tiling as the last redraw computed it, which the pages follow; null while it is closed. */
   let overviewTiling: OverviewTiling | null = null;
   let avatarChooser: AvatarChooserState | null = null;
+  /** The wallpapers on offer as last read; null until a read answers. */
   let wallpapers: WallpaperListing[] | null = null;
+  /** Why the last read of the wallpapers failed, which the chooser says in place of them; null otherwise. */
+  let wallpapersLoadError: ShownFailure | null = null;
+  /** The reads of the wallpapers asked so far: only the latest one's answer is taken. */
+  let wallpaperReads = 0;
   let launcherQuery = "";
   // The row the arrows or a hover moved the highlight to; null follows the default rule for the rows shown.
   let launcherHighlight: number | null = null;
@@ -991,15 +998,23 @@ export function App(): m.Component<AppAttrs> {
   function openWallpaperChooser(desktopId: string | null): void {
     if (desktopId === null) return;
     wallpaperDialogDesktopId = desktopId;
-    // Read on every open: a file dropped into the wallpapers directory shows up, and a read that failed
-    // last time is tried again; the last list stays on screen meanwhile.
+    readWallpapers();
+  }
+
+  /** Read the wallpapers, on every open and on the chooser's Try again: a file dropped into the wallpapers directory
+   *  shows up, and a read that failed is tried again; the last list stays on screen meanwhile. */
+  function readWallpapers(): void {
+    const read = ++wallpaperReads;
+    wallpapersLoadError = null;
     void fetchWallpapers()
       .then((listed) => {
-        wallpapers = listed;
+        if (read === wallpaperReads) wallpapers = listed;
       })
       .catch((error: unknown) => {
         console.warn("[si] could not list the wallpapers", error);
-        wallpapers ??= [];
+        if (read === wallpaperReads) {
+          wallpapersLoadError = failureSentence(describeRequestFailure(error, "read"), WALLPAPERS_NOT_LOADED);
+        }
       })
       .finally(() => m.redraw());
   }
@@ -1209,6 +1224,9 @@ export function App(): m.Component<AppAttrs> {
     return m(WallpaperChooserDialog, {
       desktop,
       wallpapers,
+      loadError: wallpapersLoadError,
+      failureConnection: current.failureConnection,
+      onRetry: readWallpapers,
       onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onSave: async (wallpaper) => {
         if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
@@ -1292,6 +1310,9 @@ export function App(): m.Component<AppAttrs> {
         themeDialogDesktopId = null;
       },
       themes: current.isThemeCatalogKnown() ? current.getThemeCatalog() : null,
+      themesLoadError: current.getThemeReadFailure(),
+      failureConnection: current.failureConnection,
+      onRetryThemes: () => current.readThemesAgain(),
       previewApp: appByName(current.getState(), THEME_PREVIEW_APP) ?? null,
       onMakeTheme:
         draftTargetOf(current.getState()) === null
