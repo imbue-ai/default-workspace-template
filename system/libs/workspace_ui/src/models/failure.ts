@@ -65,7 +65,7 @@ export interface FailureMessage {
  *  Neither tells whether the request reached the server first. */
 const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 
-const READ_NOT_ANSWERED = "The workspace didn't answer. Try again in a moment.";
+const NOT_ANSWERED = "The workspace didn't answer.";
 // Never "nothing was changed": a gateway status can arrive after the request was carried out, and a connection that
 // dropped after the request was sent looks the same as one that never opened.
 const CHANGE_NOT_ANSWERED = "The workspace didn't answer. This may not have gone through.";
@@ -78,17 +78,29 @@ const TRY_AGAIN_ENDING = "Try again.";
 /** The button a failure that owes help carries, where Imbue Studio can open a bug report. */
 export const REPORT_A_BUG_LABEL = "Report a bug";
 
+/** How the person can retry what failed, which decides whether its sentence tells them to: ``"redo"`` (by doing it
+ *  again themselves, such as pressing the control they just pressed) says to try again; ``"button"`` (a Try again
+ *  button beside the sentence, or the open dialog's own button) and ``"none"`` (nothing can retry it) leave it out. */
+export type RetryMeans = "redo" | "button" | "none";
+
+export interface SentenceOptions {
+  /** ``"redo"`` when absent. */
+  readonly retry?: RetryMeans;
+}
+
 // How much of a body that is not a reason (an error page, a proxy's plain text) "See details" quotes.
 const RAW_BODY_LIMIT = 2000;
 
 /** The sentence for a request nothing answered (a gateway status, a dropped connection, a timeout). */
-export function notAnsweredSentence(kind: RequestKind): string {
-  return kind === "read" ? READ_NOT_ANSWERED : CHANGE_NOT_ANSWERED;
+export function notAnsweredSentence(kind: RequestKind, { retry = "redo" }: SentenceOptions = {}): string {
+  if (kind === "change") return CHANGE_NOT_ANSWERED;
+  return retry === "redo" ? `${NOT_ANSWERED} Try again in a moment.` : NOT_ANSWERED;
 }
 
-/** The fallback for a failure with no explanation of its own: what failed, then to try again. */
-function fallbackSentence(whatFailed: string): string {
-  return `${whatFailed}. ${TRY_AGAIN_ENDING}`;
+/** The fallback for a failure with no explanation of its own: what failed, then to try again where the person retries
+ *  it by doing it again. */
+function fallbackSentence(whatFailed: string, { retry = "redo" }: SentenceOptions = {}): string {
+  return retry === "redo" ? `${whatFailed}. ${TRY_AGAIN_ENDING}` : `${whatFailed}.`;
 }
 
 /** The non-empty lines of a "See details" text, joined; null when every one is empty. */
@@ -158,23 +170,27 @@ export function readFailure(answer: FailedAnswer): Failure {
 /**
  * ``failure`` in words, ``whatFailed`` being a sentence stem naming what failed ("This window couldn't be closed").
  * The server's sentence for people stands as written; no answer says only that, whatever failed; a refusal (a 4xx)
- * with a reason names what failed and puts the reason behind "See details"; anything else is the fallback, which says
- * to try again.
+ * with a reason names what failed and puts the reason behind "See details"; anything else is the fallback. Our own
+ * sentences say to try again only where ``options.retry`` says the person retries by doing it again.
  */
-export function failureSentence(failure: Failure, whatFailed: string = DEFAULT_WHAT_FAILED): FailureMessage {
+export function failureSentence(
+  failure: Failure,
+  whatFailed: string = DEFAULT_WHAT_FAILED,
+  options: SentenceOptions = {},
+): FailureMessage {
   const { details } = failure;
   switch (failure.cause) {
     case "user_facing":
       return { message: failure.userFacingMessage, details, isHelpOwed: !failure.isRoutine };
     case "not_answered":
-      return { message: notAnsweredSentence(failure.requestKind), details, isHelpOwed: false };
+      return { message: notAnsweredSentence(failure.requestKind, options), details, isHelpOwed: false };
     case "reason":
       if (failure.status !== null && failure.status >= 400 && failure.status < 500) {
         return { message: `${whatFailed}.`, details, isHelpOwed: false };
       }
-      return { message: fallbackSentence(whatFailed), details, isHelpOwed: true };
+      return { message: fallbackSentence(whatFailed, options), details, isHelpOwed: true };
     case "no_reason":
-      return { message: fallbackSentence(whatFailed), details, isHelpOwed: true };
+      return { message: fallbackSentence(whatFailed, options), details, isHelpOwed: true };
   }
 }
 
