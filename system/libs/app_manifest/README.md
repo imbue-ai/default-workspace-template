@@ -473,11 +473,12 @@ prints the passes the workspace still owes, oldest unhardened change first.
 
 - **What is covered.** The apps the workspace built (a record whose origin is
   `local`, or no record at all on an app the template did not bring, as an app
-  built before records existed has), the installed apps it has modified outside their regenerable
-  files, the services and skills it created, and whatever the template came
-  with whose footprint the workspace has changed. A skill an app carries is
-  part of that app; a skill listed in `.agents/third-party-skills.toml` is left
-  as it came; shared scripts and references are not covered.
+  built before records existed has), the installed apps it has modified
+  outside their regenerable files, the services and skills it created, and
+  whatever the template came with whose footprint the workspace has changed.
+  A skill an app carries is part of that app; a skill listed in
+  `.agents/third-party-skills.toml` is left as it came; shared scripts and
+  references are not covered.
 - **A creation's state.** `UNMARKED` with no marker, or one naming a commit the
   repository does not hold.
   Otherwise `CHANGED` when its footprint has unsaved work, or a commit on the
