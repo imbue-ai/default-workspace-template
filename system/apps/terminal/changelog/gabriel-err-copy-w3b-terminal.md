@@ -2,7 +2,7 @@ Terminal windows now say why a terminal ended or could not open, instead of "Con
 
 - A terminal tmux cannot start says "This terminal couldn't start." with Try again, "Ask an agent to fix this" (a message, with tmux's text, to the chat about the terminal, opened beside the window), and tmux's own text behind "See details". One that tmux closed with an error says "This terminal closed." with Start a new terminal and the ask. One whose folder is gone says "This terminal couldn't open because its folder no longer exists." with Start a new terminal alone. Exiting the shell yourself still offers to reconnect.
 
-- If Start a new terminal fails, a lasting toast says so, with the reason behind "See details" and "Ask an agent to fix this", and the window keeps showing the ending with its button.
+- If Start a new terminal fails, a lasting toast says so, with the reason behind "See details" and "Ask an agent to fix this" (or, when nothing answered, that the workspace didn't answer, with no agent), and the window keeps showing the ending with its button.
 
 - A terminal window whose page cannot load shows a page of its own: a name no terminal has, terminals not responding (with Try again only, since agents run in the same terminal server), saved terminals that cannot be read or were written by a newer version ("..., so terminals can't open.", with "Ask an agent to fix this"), or any other failure (with Try again and "Ask an agent to fix this"), the raw reason behind "See details".
 
