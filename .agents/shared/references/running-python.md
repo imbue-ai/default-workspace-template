@@ -259,6 +259,9 @@ workspace. The rules:
 - **Depend on shared code by editable path** (`app-schema`,
   `workspace-layout`, `ai-integration`, a built-in app's package):
   `[tool.uv.sources] app-schema = { path = "../../libs/app_schema", editable = true }`.
+  The path is relative to the package: `uv add --editable` records an absolute
+  path as given, and one into a worker's worktree stops resolving when the
+  worktree is removed, so a preview refuses to boot from it.
   The library's own workspace sources then apply in the package's lock, so
   `imbue-common` and the mngr packages come from the root's mngr pin; never
   write a source for `imbue-common` yourself (a second source for one package
