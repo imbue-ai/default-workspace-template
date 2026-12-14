@@ -373,11 +373,7 @@ class GrokTranscriptParser(MutableModel):
             failure_event["is_api_error"] = not failure.is_auth_error
             failure_event["api_error_kind"] = failure.api_error_kind
             failure_event["is_provider_fault"] = is_provider_fault(failure.api_error_kind)
-            failure_event.update(
-                failed_turn_text(
-                    failure.text, is_api_error=not failure.is_auth_error, is_auth_error=failure.is_auth_error
-                ).model_dump()
-            )
+            failure_event.update(failed_turn_text(failure.text, is_api_error=not failure.is_auth_error).model_dump())
             events.append(failure_event)
         if events:
             events[-1]["stop_reason"] = finish_reason
@@ -523,7 +519,6 @@ def _assistant_event(
             "api_error_kind": None,
             "is_provider_fault": False,
             "api_error_message": None,
-            "is_error_text_raw": False,
         }
     )
     return event

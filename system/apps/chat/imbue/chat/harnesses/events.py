@@ -31,7 +31,6 @@ content only where the source truly carries none, and does so position-independe
 from enum import StrEnum
 from typing import Final
 
-from imbue.chat.harnesses.error_patterns import is_raw_failure_text
 from imbue.chat.harnesses.error_patterns import provider_error_message
 from imbue.imbue_common.frozen_model import FrozenModel
 
@@ -132,18 +131,12 @@ class DisplayKind(StrEnum):
 
 class FailedTurnText(FrozenModel):
     """What an ``assistant_message`` says about its own text when the turn failed, so no page has to read the text.
-    Both are off for a turn that did not fail."""
+    Off for a turn that did not fail."""
 
     # The provider's own message for a failed request, on one line; None when the text carries none.
     api_error_message: str | None
-    # Whether the failed turn's text is a response body or a status line rather than a sentence for people, so a
-    # page keeps it behind "See details".
-    is_error_text_raw: bool
 
 
-def failed_turn_text(text: str, *, is_api_error: bool, is_auth_error: bool) -> FailedTurnText:
+def failed_turn_text(text: str, *, is_api_error: bool) -> FailedTurnText:
     """The :class:`FailedTurnText` of an ``assistant_message`` whose text is ``text``."""
-    return FailedTurnText(
-        api_error_message=provider_error_message(text) if is_api_error else None,
-        is_error_text_raw=(is_api_error or is_auth_error) and is_raw_failure_text(text),
-    )
+    return FailedTurnText(api_error_message=provider_error_message(text) if is_api_error else None)

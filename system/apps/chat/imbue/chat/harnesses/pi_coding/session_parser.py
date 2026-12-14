@@ -195,9 +195,7 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
         "is_api_error": api_error_kind is not None,
         "api_error_kind": api_error_kind,
         "is_provider_fault": is_provider_fault(api_error_kind),
-        **failed_turn_text(
-            error_text, is_api_error=api_error_kind is not None, is_auth_error=is_auth_error
-        ).model_dump(),
+        **failed_turn_text(error_text, is_api_error=api_error_kind is not None).model_dump(),
     }
     if _thinking_text(message.get("content")):
         event["has_thinking"] = True

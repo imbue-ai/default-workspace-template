@@ -390,7 +390,6 @@ def _assistant_event(
         "api_error_kind": None,
         "is_provider_fault": False,
         "api_error_message": None,
-        "is_error_text_raw": False,
     }
 
 
@@ -446,7 +445,7 @@ def _turn_error_event(
         "is_api_error": api_error_kind is not None,
         "api_error_kind": api_error_kind,
         "is_provider_fault": is_provider_fault(api_error_kind),
-        **failed_turn_text(detail, is_api_error=api_error_kind is not None, is_auth_error=is_auth).model_dump(),
+        **failed_turn_text(detail, is_api_error=api_error_kind is not None).model_dump(),
     }
 
 
