@@ -6,10 +6,17 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Changed
+
+- Changed: The `datalib` skill installs Datalib v0.62.0 (was v0.61.0): a Google Chat source, `datalib-pipeline sync --no-follow`, one spelling per search key (`source:`, `node:`; `source_id:` is refused), and a step whose config entry omits `network` is no longer denied internet.
+
 ### Fixed
 
 - Fixed: The browser on the Screen fills it: the Screen service maximizes Chromium's main windows after each launch and each Screen size change, instead of leaving them wider than the Screen with only the left part visible. Fixed-size Screens are unchanged.
 - Fixed: When the connector rejects a share's relay token (HTTP 401), the share gateway stops using the cached assignment and takes the stack down, then retries on the 15s-to-15m schedule (`status.json` shows `retrying`). Before, frpc kept logging in to every relay every 10 seconds.
+- Fixed: A queue flush or Stop in a recurring chat no longer lets a recurrence start while it restarts the chat's agent: like an interrupt, it refuses recurrence calls (`converging`, "The chat's agent is being restarted. Ask again once it is up.") until the restart ends.
+- Fixed: Accepting cloud connections on a permission card left by an earlier recurrence turns them on without restarting or messaging the current recurrence's agent.
+- Fixed: An app whose description exceeds the registry's 200-character limit fails to register with an error naming the limit, instead of registering and then losing its launcher tile and windows.
 
 ## [minds-v0.11.6] - 2026-12-13
 
