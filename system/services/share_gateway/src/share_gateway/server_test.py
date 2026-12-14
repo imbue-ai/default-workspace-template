@@ -924,6 +924,26 @@ def _every_page_the_gateway_defines() -> list[str]:
     return pages
 
 
+def test_every_gateway_page_leads_with_one_filled_button_and_outlines_the_rest() -> None:
+    given_up_with_the_workspace = [
+        value.render(True, "https://workspace.example/")
+        for value in vars(server_module).values()
+        if type(value).__module__ == server_module.__name__ and callable(getattr(value, "render", None))
+    ]
+    seen: list[list[str]] = []
+    for page in _every_page_the_gateway_defines() + given_up_with_the_workspace:
+        tags = re.findall(r"<(?:a|button)\b([^>]*)>", page)
+        classes = [css.group(1) if (css := re.search(r'class="([^"]*)"', tag)) else "" for tag in tags]
+        if not classes:
+            continue
+        # Nothing bare: every link or button on a gateway page is drawn as a button.
+        assert classes[0] == "button" and all(css == "button secondary" for css in classes[1:]), page
+        seen.append(classes)
+
+    # A page with a second button, so the scan reads the rest too.
+    assert ["button", "button secondary"] in seen
+
+
 def _words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower())
 
