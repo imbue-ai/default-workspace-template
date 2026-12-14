@@ -1698,6 +1698,16 @@ describe("the contract", () => {
     ]);
   });
 
+  it("answers a page's draft ask that has nowhere to go with the reason, and toasts it once", async () => {
+    offerApps(api, socket, [notes]);
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "d-1", delivery: "draft" });
+    await settle();
+    const failure = { message: "No app in this workspace can take a draft.", details: null, isHelpOwed: false };
+    expect(spy).toHaveBeenCalledWith({ type: SHELL_ASK_AGENT_RESULT, requestId: "d-1", isOpened: false, failure }, "*");
+    expect(store.toasts.current()).toMatchObject([{ message: failure.message, isLasting: false }]);
+  });
+
   it("answers a page's shell:ask-agent with the fallback failure when the launch throws", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(store, "askAgent").mockRejectedValue(new Error("layout state is gone"));

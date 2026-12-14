@@ -958,10 +958,13 @@ describe("opening", () => {
     const store = await startedStore();
     expect(await store.draftText("Explain this element:")).toBe(false);
     expect(last(notices())).toBe("No app in this workspace can take a draft");
+    // An ask delivered as a draft answers why it could not be made, for its caller to tell: it toasts nothing.
+    for (const toast of store.toasts.current()) store.toasts.dismiss(toast.id);
     expect(await store.askAgent("Fix this.", null, "draft")).toEqual({
       isOpened: false,
-      failure: { message: "The request couldn't be drafted in a chat.", details: null, isHelpOwed: false },
+      failure: { message: "No app in this workspace can take a draft.", details: null, isHelpOwed: false },
     });
+    expect(notices()).toEqual([]);
     offerApps(api, socket, [
       appRecord("docs", {
         launch_paths: [launchPathRecord({ id: "new", path: "/new", params: ["message"], text_param: "message" })],

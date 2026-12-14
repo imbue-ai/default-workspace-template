@@ -781,8 +781,14 @@ export class DesktopStore {
       details: failure.details === null || failure.details.trim() === "" ? asked : `${failure.details}\n\n${asked}`,
       isHelpOwed: true,
       isAgentWithheld: true,
-      actions: [{ label: DRAFT_ASK_LABEL, run: () => void this.askAgent(text, windowId, "draft") }],
+      actions: [{ label: DRAFT_ASK_LABEL, run: () => void this.draftAsk(text, windowId) }],
     });
+  }
+
+  /** A refused ask's "Draft it in a chat": the same ask left unsent in a chat's message box, its failure toasted. */
+  private async draftAsk(text: string, windowId: string | null): Promise<void> {
+    const outcome = await this.askAgent(text, windowId, "draft");
+    if (!outcome.isOpened) this.showStartFailure(outcome.failure);
   }
 
   /** ``toastFailure`` for a failure already worded. */
@@ -2273,8 +2279,13 @@ export class DesktopStore {
    *  raised; the app drafts the text into a composer and the page reports where it landed. False when no pinned
    *  app on this desktop takes one, or the launch was refused. A text that is not about the window's page
    *  (``isAboutPage`` false) is sent without it, so the app drafts it where such a text goes (the chat app: its
-   *  main chat) rather than into what the window shows. */
-  async draftIntoPinnedWindow(text: string, isAboutPage = true): Promise<boolean> {
+   *  main chat) rather than into what the window shows. A refused launch is toasted or, given ``onFailure``, handed
+   *  to it. */
+  async draftIntoPinnedWindow(
+    text: string,
+    isAboutPage = true,
+    onFailure: LaunchFailureSink | null = null,
+  ): Promise<boolean> {
     const target = draftTargetOf(this.state);
     if (target === null) return false;
     const launched = await this.launchAt(
@@ -2282,6 +2293,7 @@ export class DesktopStore {
       target.launchPath.id,
       freeTextParams(target.launchPath, text),
       { kind: "window", windowId: target.window.id, sendsWindowPath: isAboutPage },
+      onFailure,
     );
     this.restoreWindow(target.window.id);
     return launched !== null;
@@ -3117,15 +3129,17 @@ export class DesktopStore {
   }
 
   /** A page's ``shell:draft-text`` (element-reference-menu plan section 6): the text is drafted into the pinned
-   *  window that takes a draft, else through the first draft row of the machine; with neither the user is told. */
-  async draftText(text: string): Promise<boolean> {
-    if (draftTargetOf(this.state) !== null) return this.draftIntoPinnedWindow(text);
+   *  window that takes a draft, else through the first draft row of the machine; with neither the user is told. A
+   *  draft that could not be made is toasted or, given ``onFailure``, handed to it. */
+  async draftText(text: string, onFailure: LaunchFailureSink | null = null): Promise<boolean> {
+    if (draftTargetOf(this.state) !== null) return this.draftIntoPinnedWindow(text, true, onFailure);
     const [draftRow] = draftRowsOf(openableApps(this.state));
     if (draftRow === undefined) {
-      this.toast(NO_DRAFT_APP_REASON);
+      if (onFailure === null) this.toast(NO_DRAFT_APP_REASON);
+      else onFailure({ message: `${NO_DRAFT_APP_REASON}.`, details: null, isHelpOwed: false });
       return false;
     }
-    return this.runFreeText(draftRow.app.name, draftRow.launchPath.id, text);
+    return this.runFreeText(draftRow.app.name, draftRow.launchPath.id, text, onFailure);
   }
 
   /** A page's ``shell:start-with-text`` (launcher plan section 3.7), and where an ask goes that has no chat about
@@ -3164,9 +3178,15 @@ export class DesktopStore {
         : { appName: about.name, appDisplayName: about.display_name, windowId: asking.window.id };
     const message = assistRequest(text, origin);
     if (delivery === "draft") {
-      // ``draftText`` tells a draft that could not be made itself.
-      if (await this.draftText(message)) return { isOpened: true };
-      return { isOpened: false, failure: { message: `${ASK_NOT_DRAFTED_REASON}.`, details: null, isHelpOwed: false } };
+      let failure: FailureMessage | null = null;
+      const isDrafted = await this.draftText(message, (told) => {
+        failure = told;
+      });
+      if (isDrafted) return { isOpened: true };
+      return {
+        isOpened: false,
+        failure: failure ?? { message: `${ASK_NOT_DRAFTED_REASON}.`, details: null, isHelpOwed: false },
+      };
     }
     const launch =
       delivery === "main-chat" || about === undefined || about.internal
