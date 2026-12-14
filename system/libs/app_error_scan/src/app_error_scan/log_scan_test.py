@@ -106,6 +106,31 @@ def test_a_homemade_scripts_lowercase_error_levels_are_hard_errors_but_fields_an
     ]
 
 
+def test_a_capitalized_error_is_a_hard_error_only_with_a_colon_after_it(
+    log_dir: Path,
+) -> None:
+    write_log(
+        log_dir,
+        "screen-session-stderr.log",
+        [
+            "mngr create: Error: Pre-command script(s) failed for 'create':",
+            "TypeError: Cannot read properties of undefined (reading 'id')",
+            "(xfwm4:53058): dbind-WARNING **: 14:47:05.726: AT-SPI: Error retrieving accessibility bus address: "
+            "org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files",
+            "[  8956.051] (EE) dbus-core: error connecting to system bus: org.freedesktop.DBus.Error.FileNotFound",
+            "(xfdesktop:37484): libxfce4ui-WARNING **: 14:37:29.978: ICE I/O Error",
+        ],
+        age_seconds=60,
+    )
+
+    (session,) = survey_live_logs(log_dir).errors
+
+    assert [(group.kind, group.first_line_number) for group in session.groups] == [
+        (LineKind.ERROR, 2),
+        (LineKind.ERROR, 1),
+    ]
+
+
 def test_ten_thousand_repeats_collapse_to_one_group_with_their_count_and_line_numbers(
     log_dir: Path,
 ) -> None:
