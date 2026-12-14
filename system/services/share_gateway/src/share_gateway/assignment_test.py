@@ -12,11 +12,12 @@ from share_gateway.assignment import load_assignment
 from share_gateway.assignment import parse_assignment
 from share_gateway.assignment import read_cached_assignment
 from share_gateway.assignment import write_cached_assignment
+from share_gateway.testing import ASSIGNMENT_PATH
 from share_gateway.testing import FakeConnector
+from share_gateway.testing import RELAY_TOKEN_UNRECOGNIZED_ANSWER
 from share_gateway.testing import serve_connector
 from share_gateway.testing import serve_json
 
-_ASSIGNMENT_PATH = "/shares/assignment"
 _RELAY_A = "relay-" + "a" * 16
 _RELAY_B = "relay-" + "b" * 16
 _CERT_A = "-----BEGIN CERTIFICATE-----\nrelay-a\n-----END CERTIFICATE-----\n"
@@ -273,13 +274,13 @@ def test_load_assignment_raises_and_leaves_the_cache_unread_when_the_connector_d
 ) -> None:
     cache_path = tmp_path / "assignment.json"
     write_cached_assignment(cache_path, _pinned_assignment())
-    connector = FakeConnector({_ASSIGNMENT_PATH: [(401, {"detail": "Unknown or inactive relay token"})]})
+    connector = FakeConnector({ASSIGNMENT_PATH: [RELAY_TOKEN_UNRECOGNIZED_ANSWER]})
 
     with serve_connector(connector) as connector_url:
         with pytest.raises(RelayTokenUnrecognizedError, match="no longer recognizes this share's relay token"):
             load_assignment(connector_url, "token", cache_path)
 
-    assert connector.requests == [(_ASSIGNMENT_PATH, "Bearer token")]
+    assert connector.requests == [(ASSIGNMENT_PATH, "Bearer token")]
     # The cache is what a later start falls back to if the connector cannot be reached then.
     assert read_cached_assignment(cache_path) == _pinned_assignment()
 
@@ -302,13 +303,13 @@ def test_load_assignment_falls_back_to_the_cache_for_every_answer_that_is_neithe
 ) -> None:
     cache_path = tmp_path / "assignment.json"
     write_cached_assignment(cache_path, _pinned_assignment())
-    connector = FakeConnector({_ASSIGNMENT_PATH: [answer]})
+    connector = FakeConnector({ASSIGNMENT_PATH: [answer]})
 
     with serve_connector(connector) as connector_url:
         loaded = load_assignment(connector_url, "token", cache_path)
 
     assert loaded == _pinned_assignment()
-    assert connector.requested_paths() == [_ASSIGNMENT_PATH]
+    assert connector.requested_paths() == [ASSIGNMENT_PATH]
 
 
 def test_load_assignment_answers_what_the_connector_said_when_the_cache_cannot_be_written(tmp_path: Path) -> None:
