@@ -177,7 +177,7 @@ describe("UpdateNoticeBanner", () => {
     await settled();
 
     const [toast] = store.toasts.current();
-    expect(toast).toMatchObject({ message: "Couldn't close this notice. Try again.", isLasting: true });
+    expect(toast).toMatchObject({ message: "Couldn't close this notice.", isLasting: true });
     expect(toast.actions.map((action) => action.label)).toEqual(["Try again"]);
     toast.actions[0].run();
     await settled();

@@ -1596,7 +1596,7 @@ describe("a chooser whose list could not be read", () => {
     const state = failureState(dialog, "wallpapers-failure") as HTMLElement;
     expect(state).not.toBeNull();
     expect(state.querySelector(".failure-state-message")?.textContent).toBe(
-      "The wallpapers couldn't be loaded. Try again.",
+      "The wallpapers couldn't be loaded.",
     );
     expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nboom");
     expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
@@ -1620,7 +1620,7 @@ describe("a chooser whose list could not be read", () => {
     const state = failureState(dialog, "themes-failure") as HTMLElement;
     expect(state).not.toBeNull();
     expect(state.querySelector(".failure-state-message")?.textContent).toBe(
-      "The themes couldn't be loaded. Try again.",
+      "The themes couldn't be loaded.",
     );
     expect(state.querySelector(".see-details pre")?.textContent).toBe("the themes could not be read");
     expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
@@ -1740,7 +1740,7 @@ describe("a dialog's failed save", () => {
     // The wallpaper the desktop names is no longer on offer, so Save writes the default over it.
     await press(".wallpaper-chooser-save");
     expect(api.calls).toContain("setDesktopWallpaper:home:null");
-    expectToastedAndNotDrawn("The wallpaper couldn't be saved. Try again.", "[data-wallpaper-chooser]");
+    expectToastedAndNotDrawn("The wallpaper couldn't be saved.", "[data-wallpaper-chooser]");
   });
 
   it("toasts a refused theme save the same way, drawing nothing in the dialog", async () => {
@@ -1751,7 +1751,7 @@ describe("a dialog's failed save", () => {
     (document.querySelector('[data-theme="ink"]') as HTMLButtonElement).click();
     m.redraw.sync();
     await press(".theme-chooser-save");
-    expectToastedAndNotDrawn("The theme couldn't be saved. Try again.", "[data-theme-chooser]");
+    expectToastedAndNotDrawn("The theme couldn't be saved.", "[data-theme-chooser]");
   });
 });
 

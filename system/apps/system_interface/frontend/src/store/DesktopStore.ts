@@ -28,7 +28,7 @@ import {
 } from "@imbue/workspace-ui/src/links";
 import { LaunchNotTakenError, StalePlacementsSaveError } from "../model/api";
 import { failureSentence, fallbackSentence } from "@imbue/workspace-ui/src/models/failure";
-import type { Failure, FailureMessage } from "@imbue/workspace-ui/src/models/failure";
+import type { Failure, FailureMessage, RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import {
   ASK_AGENT_TO_FIX_LABEL,
   ASKING_AN_AGENT_LABEL,
@@ -408,6 +408,10 @@ interface AskedFor {
   /** A refusal with its reason leaves the person unable to do what they meant to, so it owes an agent though the
    *  refusal does not say so. */
   readonly isStuck?: boolean;
+  /** How the request is asked again where its notice offers no Try again: by the open dialog it came from, whose own
+   *  button is right there (``dialog``), or not at all (``nothing``: an ask's failure offers no second ask); by doing
+   *  it again otherwise. A sentence says "Try again." only in that last case. */
+  readonly retriedBy?: "dialog" | "nothing";
 }
 
 /** How a launch's failure is told: what failed, as a sentence stem for ``failureSentence`` (by default that the app
@@ -451,6 +455,14 @@ function freeSpaceTask(told: FailureMessage): AgentTask {
 /** Try again, where the request can be repeated as it was asked. */
 function tryAgainOf(asked: AskedFor): ToastAction[] {
   return asked.retry === undefined ? [] : [{ label: "Try again", run: asked.retry }];
+}
+
+/** How a notice's sentence says the request is asked again: by the Try again it offers (``tryAgain``) or the dialog
+ *  it came from ("button"), not at all ("none"), else by doing it again ("redo"), the only case it says "Try
+ *  again." itself. */
+function sentenceRetryOf(asked: AskedFor, tryAgain: readonly ToastAction[]): RetryMeans {
+  if (tryAgain.length > 0 || asked.retriedBy === "dialog") return "button";
+  return asked.retriedBy === "nothing" ? "none" : "redo";
 }
 
 /** What a refused request did not do, as its sentence says. */
@@ -992,9 +1004,18 @@ export class DesktopStore {
   toastChangeFailure(
     whatFailed: string,
     error: unknown,
-    { retry, isStuck }: { readonly retry?: () => void; readonly isStuck?: boolean } = {},
+    {
+      retry,
+      isStuck,
+      isDialogOpen,
+    }: { readonly retry?: () => void; readonly isStuck?: boolean; readonly isDialogOpen?: boolean } = {},
   ): void {
-    this.toastFailure(whatFailed, error, { isLasting: true, retry, isStuck });
+    this.toastFailure(whatFailed, error, {
+      isLasting: true,
+      retry,
+      isStuck,
+      retriedBy: isDialogOpen === true ? "dialog" : undefined,
+    });
   }
 
   /**
@@ -1035,7 +1056,9 @@ export class DesktopStore {
     if (!isReadAgain && isReadAgainFirst(failure)) void this.refreshInventory();
     const tryAgain = tryAgainOf(asked);
     const app = asked.app;
-    const told = failureSentence(failure, whatFailed);
+    const shownTryAgain = isRetryable(failure) ? tryAgain : [];
+    const retry = sentenceRetryOf(asked, shownTryAgain);
+    const told = failureSentence(failure, whatFailed, { retry });
     const aboutApp: AgentAsk = app === undefined ? "shell" : { about: app, windowId: null };
     const outcome = outcomeOf(asked);
     switch (refusalKindOf(failure)) {
@@ -1079,7 +1102,7 @@ export class DesktopStore {
         break;
     }
     const agent: AgentAsk = asked.isAboutApp === true ? aboutApp : "shell";
-    const notice = this.noticeOf(told, isRetryable(failure) ? tryAgain : [], { agent, isStuck: asked.isStuck });
+    const notice = this.noticeOf(told, shownTryAgain, { agent, isStuck: asked.isStuck });
     if (asked.isTextKept !== true || app === undefined || !notice.isBugReportOffered) return notice;
     return { ...notice, actions: [...notice.actions, this.openAppAction(app)] };
   }
@@ -3229,7 +3252,9 @@ export class DesktopStore {
     } catch (error) {
       console.warn("[si] could not read the themes", error);
       if (!this.hasThemeCatalog && change === this.themeCatalogChanges) {
-        this.themeReadFailure = failureSentence(describeRequestFailure(error, "read"), THEMES_NOT_LOADED);
+        this.themeReadFailure = failureSentence(describeRequestFailure(error, "read"), THEMES_NOT_LOADED, {
+          retry: "button",
+        });
         this.redraw();
         this.themeReadRetryTimer = setTimeout(() => {
           this.themeReadRetryTimer = null;
@@ -3716,8 +3741,10 @@ export class DesktopStore {
     if (row === undefined) {
       return { isOpened: false, failure: { message: `${NO_TEXT_APP_REASON}.`, details: null, isHelpOwed: false } };
     }
-    return this.startOutcomeOf(row.app, (report, whatFailed) =>
-      this.runFreeText(row.app.name, row.launchPath.id, text, report, whatFailed, isAsk),
+    return this.startOutcomeOf(
+      row.app,
+      (report, whatFailed) => this.runFreeText(row.app.name, row.launchPath.id, text, report, whatFailed, isAsk),
+      isAsk,
     );
   }
 
@@ -3756,12 +3783,16 @@ export class DesktopStore {
     const launch = delivery === "main-chat" ? null : this.askLaunchAbout(about);
     if (about === null || launch === null) return this.startTextAction(message, true);
     const params = appAskParams(launch.launchPath, about, message);
-    return this.startOutcomeOf(launch.app, async (report, whatFailed) => {
-      const target: LaunchTarget = besideWindowId === null ? { kind: "show" } : { kind: "show", besideWindowId };
-      const copy = { whatFailed, report, isAsk: true };
-      const shown = await this.launchAt(launch.app.name, launch.launchPath.id, params, target, copy);
-      return shown !== null;
-    });
+    return this.startOutcomeOf(
+      launch.app,
+      async (report, whatFailed) => {
+        const target: LaunchTarget = besideWindowId === null ? { kind: "show" } : { kind: "show", besideWindowId };
+        const copy = { whatFailed, report, isAsk: true };
+        const shown = await this.launchAt(launch.app.name, launch.launchPath.id, params, target, copy);
+        return shown !== null;
+      },
+      true,
+    );
   }
 
   /** The launch an ask about ``about`` runs: the machine's first launch path about an app that takes text, for an app
@@ -3786,6 +3817,7 @@ export class DesktopStore {
   private async startOutcomeOf(
     app: AppRecord,
     launch: (report: FailureReport, whatFailed: string) => Promise<boolean>,
+    isAsk: boolean,
   ): Promise<StartOutcome> {
     const whatFailed = `${app.display_name} couldn't open that`;
     let failure: FailureNotice | null = null;
@@ -3794,7 +3826,8 @@ export class DesktopStore {
     }, whatFailed);
     if (isOpened) return { isOpened: true };
     const told: FailureMessage = failure ?? {
-      message: fallbackSentence(whatFailed),
+      // An ask's failure offers no second ask, so its sentence says nothing of trying again.
+      message: fallbackSentence(whatFailed, { retry: isAsk ? "none" : "redo" }),
       details: null,
       isHelpOwed: true,
     };
@@ -3926,6 +3959,7 @@ export class DesktopStore {
       isAboutApp: true,
       isTextKept: copy.isTextKept === true && launchPath !== null && launchPath.text_param !== null,
       shortcut: copy.shortcut,
+      retriedBy: copy.isAsk === true ? "nothing" : undefined,
       retry:
         copy.report !== undefined || copy.isTextKept === true
           ? undefined
