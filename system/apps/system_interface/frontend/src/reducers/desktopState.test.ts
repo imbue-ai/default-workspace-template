@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cascadeFrame } from "../geometry/frames";
+import { cascadeFrame, openFrame } from "../geometry/frames";
 import {
   appRecord,
   desktopRecord,
@@ -28,9 +28,11 @@ import {
   taskbarEntries,
   windowSettingsOf,
   windowTitle,
+  withDeclaredWindowsPlacedIn,
 } from "./desktopState";
 import type { DesktopEvent, DesktopState } from "./desktopState";
-import type { Placement } from "../model/records";
+import type { Placement, WindowSettings } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 
 const MODES = { isPhone: false, isTouch: false };
 const home = desktopRecord("home", {
@@ -154,15 +156,15 @@ describe("the window verbs", () => {
   });
 
   it("never maximize, snap, or fill the viewport with a window that cannot maximize, which still moves", () => {
-    const noMaximize = { title_bar: "standard", can_maximize: false } as const;
-    const compact = { title_bar: "compact", can_maximize: true } as const;
+    const noMaximize = { ...STANDARD_WINDOW_SETTINGS, can_maximize: false };
+    const compact = { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" as const };
     const settled = reduceDesktopState(loaded(), {
       type: "apps_updated",
       apps: [appRecord("docs", { window: noMaximize }), appRecord("notes", { window: compact })],
     });
     expect(windowSettingsOf(settled, "win-1")).toEqual(noMaximize);
     expect(windowSettingsOf(settled, "win-2")).toEqual(compact);
-    expect(windowSettingsOf(settled, "win-gone")).toEqual({ title_bar: "standard", can_maximize: true });
+    expect(windowSettingsOf(settled, "win-gone")).toEqual(STANDARD_WINDOW_SETTINGS);
     for (const state of ["MAXIMIZED", "SNAPPED_LEFT", "SNAPPED_RIGHT", "FULLSCREEN"] as const) {
       expect(reduceDesktopState(settled, { type: "window_state_set", windowId: "win-1", state })).toBe(settled);
     }
@@ -178,6 +180,67 @@ describe("the window verbs", () => {
   });
 });
 
+const CORNER_PANEL: WindowSettings = {
+  ...STANDARD_WINDOW_SETTINGS,
+  opens_at: "bottom_left",
+  open_width: 260,
+  open_height: 220,
+};
+
+describe("windows of an app that declares where they first show", () => {
+  const backdrop = { width: 1280, height: 672 };
+  const withChecklist = desktopRecord("home", {
+    windows: [...home.windows, windowRecord("win-3", "checklist", "/")],
+  });
+
+  function withChecklistShown(): DesktopState {
+    return reduceAll(
+      loaded(),
+      {
+        type: "apps_updated",
+        apps: [appRecord("docs"), appRecord("notes"), appRecord("checklist", { window: CORNER_PANEL })],
+      },
+      { type: "desktops_updated", desktops: [withChecklist, work] },
+    );
+  }
+
+  it("are placed there, minimized below the stack, without dirtying the layout", () => {
+    const state = withDeclaredWindowsPlacedIn(withChecklistShown(), backdrop);
+    expect(state.layout.placements[0]).toEqual({
+      window_id: "win-3",
+      frame: openFrame(CORNER_PANEL, backdrop, 1),
+      state: "NORMAL",
+      is_minimized: true,
+      is_detached: false,
+    });
+    expect(isLayoutDirty(state)).toBe(false);
+    // A restore then shows the window where its app says rather than at the cascade.
+    const restored = reduceDesktopState(state, { type: "window_restored", windowId: "win-3" });
+    expect(activePlacements(restored).find((placement) => placement.window_id === "win-3")?.frame).toEqual(
+      openFrame(CORNER_PANEL, backdrop, 1),
+    );
+  });
+
+  it("are left alone once placed, and while the layout has not loaded", () => {
+    const placed = withDeclaredWindowsPlacedIn(withChecklistShown(), backdrop);
+    expect(withDeclaredWindowsPlacedIn(placed, backdrop)).toBe(placed);
+    const workWithChecklist = desktopRecord("work", { windows: [windowRecord("win-4", "checklist", "/")] });
+    const switched = reduceAll(
+      withChecklistShown(),
+      { type: "desktops_updated", desktops: [withChecklist, workWithChecklist] },
+      { type: "desktop_activated", desktopId: "work" },
+    );
+    expect(withDeclaredWindowsPlacedIn(switched, backdrop)).toBe(switched);
+    const workLoaded = reduceDesktopState(switched, {
+      type: "layout_loaded",
+      desktopId: "work",
+      layout: layoutRecord([], "t2"),
+    });
+    const placedOnWork = withDeclaredWindowsPlacedIn(workLoaded, backdrop);
+    expect(placedOnWork.layout.placements.map((placement) => placement.window_id)).toEqual(["win-4"]);
+  });
+});
+
 describe("opens and closes this client made", () => {
   it("adds the window to the desktop and places it on top without dirtying the layout", () => {
     const opened = windowRecord("win-3", "docs", "/new");
@@ -187,6 +250,7 @@ describe("opens and closes this client made", () => {
       window: opened,
       isNew: true,
       isMinimized: false,
+      backdrop: null,
     });
     expect(state.desktops[0].windows.map((window) => window.id)).toEqual(["win-1", "win-2", "win-3"]);
     const placements = activePlacements(state);
@@ -214,6 +278,7 @@ describe("opens and closes this client made", () => {
       window: opened,
       isNew: true,
       isMinimized: false,
+      backdrop: null,
     });
     expect(state.layout).toBe(before.layout);
     expect(isLayoutDirty(state)).toBe(false);
@@ -226,6 +291,7 @@ describe("opens and closes this client made", () => {
       window: home.windows[1],
       isNew: false,
       isMinimized: false,
+      backdrop: null,
     });
     expect(state.desktops[0].windows).toHaveLength(2);
     expect(activeFocusedWindowId(state)).toBe("win-2");
@@ -239,6 +305,7 @@ describe("opens and closes this client made", () => {
       window: opened,
       isNew: true,
       isMinimized: true,
+      backdrop: null,
     });
     expect(activePlacements(state).find((placement) => placement.window_id === "win-3")).toEqual(
       expect.objectContaining({ is_minimized: true }),
@@ -253,8 +320,31 @@ describe("opens and closes this client made", () => {
       window: home.windows[1],
       isNew: false,
       isMinimized: true,
+      backdrop: null,
     });
     expect(existing.layout).toBe(before.layout);
+  });
+
+  it("opens a new window of an app that declares where its windows first show there, for the backdrop", () => {
+    const backdrop = { width: 1280, height: 672 };
+    const opened = windowRecord("win-3", "checklist", "/");
+    const state = reduceAll(
+      loaded(),
+      {
+        type: "apps_updated",
+        apps: [appRecord("docs"), appRecord("notes"), appRecord("checklist", { window: CORNER_PANEL })],
+      },
+      { type: "window_opened_here", desktopId: "home", window: opened, isNew: true, isMinimized: false, backdrop },
+    );
+    const placements = activePlacements(state);
+    expect(placements[placements.length - 1]).toEqual(
+      expect.objectContaining({
+        window_id: "win-3",
+        frame: openFrame(CORNER_PANEL, backdrop, 1),
+        is_minimized: false,
+      }),
+    );
+    expect(isLayoutDirty(state)).toBe(false);
   });
 
   it("takes a location route's answer in place, and nothing for a window since gone", () => {

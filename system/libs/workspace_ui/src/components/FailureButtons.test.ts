@@ -301,4 +301,30 @@ describe("FailureState", () => {
     expect(variants({ action: retry, onInverse: true })).toEqual(["primary-inverse", "secondary-inverse"]);
     expect(variants({ onInverse: true })).toEqual(["primary-inverse"]);
   });
+
+  it("draws further ways out after the lead one and before the remedies, in one row, only the first primary", () => {
+    const { live } = greetedPage();
+    const pressed: string[] = [];
+    const wayOut = (label: string) => ({ label, onclick: () => pressed.push(label) });
+    const row = (attrs: Partial<m.Attributes>): (string | null)[][] => {
+      m.render(root, m(FailureState, { connection: live, failure: FAILED, ...attrs }));
+      expect(root.querySelectorAll(".failure-state-actions")).toHaveLength(1);
+      return Array.from(root.querySelectorAll("button"), (button) => [
+        button.textContent,
+        button.getAttribute("data-variant"),
+      ]);
+    };
+    expect(row({ action: wayOut("Try again"), moreActions: [wayOut("Switch provider"), wayOut("Remove")] })).toEqual([
+      ["Try again", "primary"],
+      ["Switch provider", "secondary"],
+      ["Remove", "secondary"],
+      ["Ask an agent to fix this", "secondary"],
+    ]);
+    root.querySelectorAll("button")[1].click();
+    expect(pressed).toEqual(["Switch provider"]);
+    expect(row({ moreActions: [wayOut("Switch provider")], onInverse: true })).toEqual([
+      ["Switch provider", "primary-inverse"],
+      ["Ask an agent to fix this", "secondary-inverse"],
+    ]);
+  });
 });

@@ -8,13 +8,13 @@ CLI -- the slowest possible place to find out.
 import re
 
 import pytest
+from ai_integration.account_types import HARNESS_LABELS
 
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import AppServerMethod
 from imbue.chat.harnesses.lanes import CodexLogin
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.lanes import LANES
-from imbue.chat.harnesses.lanes import LANE_ANTHROPIC
 from imbue.chat.harnesses.lanes import LANE_API_KEY
 from imbue.chat.harnesses.lanes import LANE_GOOGLE
 from imbue.chat.harnesses.lanes import LANE_GROK
@@ -23,15 +23,13 @@ from imbue.chat.harnesses.lanes import LaneNotFoundError
 from imbue.chat.harnesses.lanes import PasteMethod
 from imbue.chat.harnesses.lanes import PasteSink
 from imbue.chat.harnesses.lanes import PtyMethod
-from imbue.chat.harnesses.lanes import account_label
 from imbue.chat.harnesses.lanes import get_lane
 from imbue.chat.harnesses.lanes import get_method
-from imbue.chat.harnesses.lanes import numbered_provider
 
 
-def test_lane_ids_are_unique() -> None:
-    ids = [lane.id for lane in LANES]
-    assert len(ids) == len(set(ids))
+def test_the_chat_names_each_lanes_harness_as_the_library_does() -> None:
+    """An account row's ``harness_label`` comes from HARNESS_LABEL, and its ``label`` from the library's."""
+    assert [lane.id for lane in LANES if HARNESS_LABEL[lane.harness] != HARNESS_LABELS[lane.harness.value]] == []
 
 
 def test_every_lane_has_a_primary_method_and_unique_method_ids() -> None:
@@ -137,33 +135,6 @@ def test_both_pi_lanes_are_paste_only() -> None:
         assert lane.harness is HarnessType.PI_CODING
         for method in lane.methods:
             assert isinstance(method, PasteMethod)
-
-
-def test_only_the_key_lanes_offer_key_providers() -> None:
-    assert LANE_API_KEY.key_providers
-    assert get_lane("opencode-go").key_providers
-    assert LANE_ANTHROPIC.key_providers == ()
-    assert LANE_OPENAI.key_providers == ()
-
-
-def test_key_provider_ids_are_unique_within_a_lane() -> None:
-    for lane in LANES:
-        ids = [k.provider_id for k in lane.key_providers]
-        assert len(ids) == len(set(ids)), lane.id
-
-
-def test_account_label_numbers_from_the_second() -> None:
-    assert account_label("Anthropic", HarnessType.CLAUDE, 1) == "Anthropic (Claude Code)"
-    assert account_label("Anthropic", HarnessType.CLAUDE, 2) == "Anthropic 2 (Claude Code)"
-    # The key lane's display noun is the provider, not the words "API key".
-    assert account_label("OpenRouter", HarnessType.PI_CODING, 1) == "OpenRouter (Pi)"
-
-
-def test_the_number_sits_on_the_provider_noun() -> None:
-    """It has to: the row draws the provider and the harness as two separate spans, so a
-    number trailing the composed string has nowhere to be drawn."""
-    assert numbered_provider("Anthropic", 1) == "Anthropic"
-    assert numbered_provider("Anthropic", 2) == "Anthropic 2"
 
 
 def test_lookups_raise_on_unknown_ids() -> None:

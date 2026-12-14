@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMood, ATTENDING_TILT, hover, jump, posture, press, REST_TILT, unhover } from "./poses";
+import { applyMood, ATTENDING_TILT, hover, jump, land, posture, press, REST_TILT, unhover } from "./poses";
 import { type BlobRig, createBlobRig } from "./rig";
 
 const STEP = 1 / 60;
@@ -144,24 +144,24 @@ describe("the user arriving and leaving", () => {
   });
 });
 
+/** Ambient motion off, so a trace measures only the gesture. */
+function still(): BlobRig {
+  return createBlobRig({ radius: 100, idle: 0 });
+}
+
+/** Height above the floor and vertical squash, every frame for `seconds`. */
+function trace(rig: BlobRig, seconds: number): Array<{ t: number; up: number; sy: number }> {
+  const rows: Array<{ t: number; up: number; sy: number }> = [];
+  for (let i = 0; i < Math.round(seconds / STEP); i++) {
+    rig.step(STEP);
+    const f = rig.frame();
+    const y = Number(/translate\(-?[\d.]+ (-?[\d.]+)\)/.exec(f.transform)?.[1] ?? 0);
+    rows.push({ t: i * STEP, up: -y, sy: f.scale[1] });
+  }
+  return rows;
+}
+
 describe("the arrival jump", () => {
-  /** Ambient motion off, so a trace measures only the jump. */
-  function still(): BlobRig {
-    return createBlobRig({ radius: 100, idle: 0 });
-  }
-
-  /** Height above the floor and vertical squash, every frame for `seconds`. */
-  function trace(rig: BlobRig, seconds: number): Array<{ t: number; up: number; sy: number }> {
-    const rows: Array<{ t: number; up: number; sy: number }> = [];
-    for (let i = 0; i < Math.round(seconds / STEP); i++) {
-      rig.step(STEP);
-      const f = rig.frame();
-      const y = Number(/translate\(-?[\d.]+ (-?[\d.]+)\)/.exec(f.transform)?.[1] ?? 0);
-      rows.push({ t: i * STEP, up: -y, sy: f.scale[1] });
-    }
-    return rows;
-  }
-
   it("crouches on the floor, leaves it once, and comes back to rest", () => {
     const rig = still();
     jump(rig);
@@ -210,6 +210,27 @@ describe("the arrival jump", () => {
     rig.settle();
     const rows = trace(rig, 1.5);
     expect(Math.max(...rows.map((r) => r.up))).toBeLessThan(1);
+  });
+});
+
+describe("being set down", () => {
+  it("squashes the body without leaving the floor, and comes back to rest", () => {
+    const rig = still();
+    land(rig);
+    const rows = trace(rig, 1.5);
+    expect(Math.max(...rows.map((r) => r.up))).toBeLessThan(1);
+    expect(Math.min(...rows.map((r) => r.sy))).toBeLessThan(0.95);
+    const last = rows[rows.length - 1];
+    expect(last.sy).toBeCloseTo(1, 1);
+  });
+
+  it("squashes less than a jump's touchdown", () => {
+    const landed = still();
+    land(landed);
+    const jumped = still();
+    jump(jumped);
+    const deepest = (rows: Array<{ sy: number }>): number => Math.min(...rows.map((r) => r.sy));
+    expect(deepest(trace(landed, 1.5))).toBeGreaterThan(deepest(trace(jumped, 2)));
   });
 });
 
