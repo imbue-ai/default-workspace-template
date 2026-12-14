@@ -789,15 +789,15 @@ a failure's "Ask an agent to fix this" sends it) reaches that same chat: for a
 page in a window of an app that is not internal, the shell runs the first
 launch path of the machine that declares `app_params` and a `text_param` (the
 chat app's `app-chat` again) with the app's name, its display name, and the
-ask's text in that `text_param`,
+ask's message in that `text_param`,
 through the same `show` target beside the page's window, and the chat app sends
-the text to the chat about the app as a message (making that chat with it when
-there is none, and sending it to the main chat when that chat cannot take it).
-With no such launch path, an internal app, or no window (the shell's own ask),
-the ask runs the primary free-text row instead, as `shell:start-with-text`
-does, with the text behind `/assist ` (`assistRequest`), so the agent runs the
-workspace's assist flow either way (the chat app puts the command in front of
-its own lead-in on the other path). The shell names no app in any of this.
+the message to the chat about the app as it arrived (making that chat with it
+when there is none, and sending it to the main chat when that chat cannot take
+it). With no such launch path, an internal app, or no window (the shell's own
+ask), the ask runs the primary free-text row instead, as `shell:start-with-text`
+does. Either way the shell writes the whole message (`assistRequest`): `/assist `,
+then the app and window the ask came from when it came from one, then the text,
+so the agent runs the workspace's assist flow. The shell names no app in any of this.
 
 **The tray** (the multiplayer spec, section 6; `frontend/src/views/SystemTray.ts`
 and `views/tray/`) is where the people and the agent live: the share button (a
