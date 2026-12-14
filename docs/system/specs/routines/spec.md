@@ -380,6 +380,7 @@ The rows `list` and `show` answer in JSON carry the four fields of section 4.1 t
 | `routines log <id> [<run_id>]` | A run's log, the last run's by default. |
 | `routines remove <id>` | Deletes the definition and the state, keeps the ledger; stops the routine's chat agent if it has one, and never destroys it, since the chat is the user's to read or delete; removes the routine's key from the chat app (`DELETE /api/recurring-chats/routine:<id>`), so the chat stays as an ordinary chat. Each is tried once, a failure is logged, and the removal goes ahead. Refused for a routine an app owns, which is removed by changing the app. |
 | `routines wake <skill> [--routine <id>] [--title] [--timeout]` | Section 6.4; inside a run, the wait never reaches past what is left of the run's own time, whatever `--timeout` says. |
+| `routines report-failure "<why>"` | Records that the run's work failed although its command exits 0 or its agent answers: in a command run (`ROUTINES_RUN_DIR` set) it merges `"outcome": "FAILED"` and the line into the result file (6.5); in a routine's chat it leaves the report for that chat's wake (6.4). Refused outside both. |
 | `routines tick` | Section 6.1. |
 | `routines migrate-cron` | Section 12. |
 
