@@ -38,9 +38,10 @@ the last lines of every log changed in the last day (newest first: a
 crash usually just wrote to the top one), and the routines that need attention
 with how many of their recent runs succeeded and the end of their last finished
 run's log (the run in flight's when it waits on the user or none has finished).
-A command routine whose latest finished run succeeded while its log reports
-errors or failures, as most of its recent successes did, is listed too, with
-those lines.
+A command routine still scheduled (not switched off, nor a one-time routine
+that is done) whose latest finished run succeeded while its log reports errors
+or failures, as most of its recent successes did, is listed too, with those
+lines.
 
 `--service <name>` narrows the error lines and tails to one program's logs,
 after you changed it; the name `supervisorctl status` prints works, and an
