@@ -1,23 +1,28 @@
 // @vitest-environment jsdom
 /**
- * The auth-error note must catch up when the chat lands after the transcript.
+ * A failed turn's card must catch up when the chat lands after the transcript, when its
+ * account is renamed, when a usage limit's reset time passes, and when the agent replies after it.
  *
  * `message-renderers.test.ts` calls the render functions directly, which is exactly the
  * redraw whose absence was the bug: assistant messages go on screen through the memoized
- * `StableAssistantMessage`, and the note inside one reads the chat from the Chats store --
+ * `StableAssistantMessage`, and the card inside one reads the chat from the Chats store --
  * a value that arrives over the chat app's WebSocket, after the transcript's own fetch.
  * Nothing about the EVENT moves when it does, so a memo keyed on the event alone holds the
- * first, chat-less paint for good and the switch link never appears.
+ * first, chat-less paint for good and the switch button never appears.
  *
  * So this file MOUNTS the message (auto-redraw on, like the real app) and never renders by
  * hand.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const store = vi.hoisted(() => ({ chat: undefined as unknown }));
+const store = vi.hoisted(() => ({ chat: undefined as unknown, account: null as unknown }));
 vi.mock("../models/Chats", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Chats")>()),
   getChatById: () => store.chat,
+}));
+vi.mock("../models/Providers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/Providers")>()),
+  accountForAgent: () => store.account,
 }));
 vi.mock("../shell", () => ({ openSubagentView: vi.fn(), startChatOnAccount: vi.fn() }));
 // A mounted tree instantiates its components, so this stand-in has to be a real one
@@ -27,8 +32,10 @@ vi.mock("./SwitchDialog", () => ({ beginSwitchToAccountId: vi.fn() }));
 
 import m from "mithril";
 
-import { appendEvents } from "../models/Response";
+import { USAGE_LIMIT_KIND, appendEvents } from "../models/Response";
 import type { AssistantMessageEvent, ToolResultEvent } from "../models/Response";
+import type { ProviderAccount } from "../models/Providers";
+import type { ChatSnapshot } from "../models/Chats";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { toggleComposerFragment } from "../models/ComposerDraft";
 import { closeProviderChooser, getUnpickableAccount } from "../models/Providers";
@@ -56,6 +63,31 @@ function authErrorEvent(): AssistantMessageEvent {
   };
 }
 
+function usageLimitEvent(resetsAt?: Date): AssistantMessageEvent {
+  return {
+    ...authErrorEvent(),
+    text: "You've hit your 5-hour limit",
+    is_auth_error: false,
+    api_error_kind: USAGE_LIMIT_KIND,
+    ...(resetsAt === undefined ? {} : { limit_resets_at: resetsAt.toISOString() }),
+  };
+}
+
+function overloadedEvent(): AssistantMessageEvent {
+  return {
+    ...authErrorEvent(),
+    text: "API Error: 529 Overloaded",
+    is_auth_error: false,
+    api_error_kind: "overloaded",
+    is_provider_fault: true,
+  };
+}
+
+/** The chat as the chat list reports it, bound to `accountId`. */
+function chatOn(accountId: string): ChatSnapshot {
+  return chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: accountId } });
+}
+
 /** Mithril redraws on an animation frame; give it one, plus a microtask tick. */
 async function settle(): Promise<void> {
   await new Promise((resolve) => {
@@ -66,31 +98,53 @@ async function settle(): Promise<void> {
 
 function switchLink(): HTMLElement | null {
   const buttons = [...document.querySelectorAll<HTMLElement>("button")];
-  return buttons.find((b) => b.textContent?.trim() === "switch to another provider") ?? null;
+  return buttons.find((b) => b.textContent?.trim() === "Switch to another provider") ?? null;
+}
+
+function accountNamed(provider: string): ProviderAccount {
+  return {
+    id: ACCOUNT_ID,
+    lane: "openai",
+    harness: "codex",
+    provider,
+    harness_label: "Codex",
+    seq: 1,
+    name: "",
+    label: `${provider} (Codex)`,
+    reauth_method: "subscription",
+    signed_in_at: null,
+  };
 }
 
 beforeEach(() => {
+  store.account = null;
   closeProviderChooser();
   const previous = document.getElementById("root");
   if (previous !== null) m.mount(previous, null);
   document.body.innerHTML = '<div id="root"></div>';
-  // The transcript's first paint, before the chat list has arrived. The event and its result
-  // map are built ONCE and handed back on every redraw, as the stores hand back the same
-  // objects for an untouched message -- a fresh object each pass would defeat the memo under
-  // test and let these pass against the bug.
-  store.chat = undefined;
-  const event = authErrorEvent();
-  const toolResults = new Map<string, ToolResultEvent>();
-  m.mount(document.getElementById("root") as HTMLElement, {
-    view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1", isStretchHead: false }),
-  });
 });
 
-describe("the auth-error note without a hand-cranked render", () => {
-  it("offers the switch link once the chat list lands", async () => {
+describe.each([
+  { card: "auth-error", event: authErrorEvent(), reason: "failing" },
+  { card: "usage-limit", event: usageLimitEvent(), reason: "limited" },
+  { card: "overloaded", event: overloadedEvent(), reason: "current" },
+])("the $card card without a hand-cranked render", ({ event, reason }) => {
+  beforeEach(() => {
+    // The transcript's first paint, before the chat list has arrived. The event and its result
+    // map are built ONCE and handed back on every redraw, as the stores hand back the same
+    // objects for an untouched message -- a fresh object each pass would defeat the memo under
+    // test and let these pass against the bug.
+    store.chat = undefined;
+    const toolResults = new Map<string, ToolResultEvent>();
+    m.mount(document.getElementById("root") as HTMLElement, {
+      view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1", isStretchHead: false }),
+    });
+  });
+
+  it("offers the switch button once the chat list lands", async () => {
     expect(switchLink()).toBeNull();
 
-    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    store.chat = chatOn(ACCOUNT_ID);
     m.redraw();
     await settle();
 
@@ -98,19 +152,92 @@ describe("the auth-error note without a hand-cranked render", () => {
   });
 
   it("refuses the account the chat moved to, not the one it started on", async () => {
-    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    store.chat = chatOn(ACCOUNT_ID);
     m.redraw();
     await settle();
 
-    // A rebind lands: the chooser this note opens has to refuse the NEW account.
-    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: "acct-other" } });
+    // A rebind lands: the chooser this card opens has to refuse the NEW account.
+    store.chat = chatOn("acct-other");
     m.redraw();
     await settle();
 
     switchLink()?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await settle();
 
-    expect(getUnpickableAccount()).toEqual({ accountId: "acct-other", reason: "failing" });
+    expect(getUnpickableAccount()).toEqual({ accountId: "acct-other", reason });
+  });
+
+  it("names the account as it is called now, after a rename", async () => {
+    store.chat = chatOn(ACCOUNT_ID);
+    store.account = accountNamed("OpenAI");
+    m.redraw();
+    await settle();
+    expect(document.querySelector(".provider-error")?.textContent).toContain("OpenAI");
+
+    store.account = accountNamed("Work");
+    m.redraw();
+    await settle();
+
+    expect(document.querySelector(".provider-error")?.textContent).toContain("Work");
+  });
+});
+
+describe("an overloaded provider's card without a hand-cranked render", () => {
+  it("drops the switch once the agent replies after it", async () => {
+    const chatId = "chat-overloaded";
+    const event = { ...overloadedEvent(), event_id: "overloaded-1" };
+    appendEvents(chatId, [event]);
+    store.chat = chatSnapshotFixture(chatId, { active_agent: { harness: "codex", account_id: ACCOUNT_ID } });
+    const toolResults = new Map<string, ToolResultEvent>();
+    m.mount(document.getElementById("root") as HTMLElement, {
+      view: () => m(StableAssistantMessage, { event, toolResults, chatId, isStretchHead: false }),
+    });
+    expect(switchLink()).not.toBeNull();
+
+    appendEvents(chatId, [
+      {
+        ...event,
+        event_id: "answer-1",
+        timestamp: "2026-08-06T01:00:00.000Z",
+        text: "Done.",
+        is_api_error: false,
+        api_error_kind: null,
+        is_provider_fault: false,
+      },
+    ]);
+    await settle();
+
+    expect(document.querySelector(".provider-error")).not.toBeNull();
+    expect(switchLink()).toBeNull();
+  });
+});
+
+describe("a usage-limit card without a hand-cranked render", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("turns into the reset line once its reset time passes, with nothing else to redraw the page", async () => {
+    // The clock and timeouts are faked; jsdom's animation frames, which carry the redraw, run on setInterval.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date(2026, 11, 10, 15, 0));
+    const event = usageLimitEvent(new Date(2026, 11, 10, 19, 30));
+    store.chat = chatOn(ACCOUNT_ID);
+    const toolResults = new Map<string, ToolResultEvent>();
+    m.mount(document.getElementById("root") as HTMLElement, {
+      view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1", isStretchHead: false }),
+    });
+    expect(document.querySelector(".provider-error")?.textContent).toContain("It resets at ");
+
+    vi.advanceTimersByTime(4.5 * 60 * 60 * 1000);
+    // Real timeouts again for settling, with the clock held just past the reset.
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 10, 19, 31));
+    await settle();
+
+    expect(document.querySelector(".provider-error")).toBeNull();
+    expect(document.querySelector(".message-limit-reset")?.textContent).toContain("Usage limit reset.");
   });
 });
 

@@ -77,12 +77,12 @@
       "reason": "The ink of the workspace character's ground shadow is its artwork (a theme hook: themes recolour the character); its body is the primary."
     },
     {
-      "path": "system/apps/system_interface/frontend/src/views/character/ImbueCharacter.ts",
+      "path": "system/libs/workspace_ui/src/character/ImbueCharacter.ts",
       "match": "SHADOW_INK",
       "reason": "The workspace character's ground-shadow ink is its artwork."
     },
     {
-      "path": "system/apps/system_interface/frontend/src/views/character/stillFrame.ts",
+      "path": "system/libs/workspace_ui/src/character/appearance.ts",
       "match": "CHARACTER_COLOR",
       "reason": "The workspace character's body colour is its artwork."
     },
@@ -95,6 +95,26 @@
       "path": "system/apps/system_interface/frontend/src/style.css",
       "match": "tray-hop 420ms",
       "reason": "The tray's hop is a one-off flourish, which keeps its own timing (spec: Motion)."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "oklch(0.7 0.16 ",
+      "reason": "The tour's ring is a rainbow by design: every hue at one lightness and chroma, which the system's families cannot give (it has no purple, pink, blue or orange, and the accent turns with the workspace colour)."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "border-radius: calc(var(--tour-ring-inner-radius, var(--desk-window-radius)) + var(--tour-ring-band))",
+      "reason": "The tour's ring is a band just outside a window or a chat control: its outer corner is the inner one (the window's radius, or a control's small one) plus the band's width, so that its inner corner meets what it rings."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #5865f2;",
+      "reason": "The tour card's link to Discord wears Discord's own colour, as Discord's own buttons do."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #4752c4;",
+      "reason": "Discord's own colour for its buttons on hover, on the tour card's link to Discord."
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/tray/BubbleLayer.ts",
@@ -182,11 +202,6 @@
       "reason": "A selection drawn over the wallpaper must let the picture show through; the system's selected fill is opaque."
     },
     {
-      "path": "system/apps/system_interface/frontend/src/views/ShortcutIcon.ts",
-      "match": "bg-surface-primary-bold/15",
-      "reason": "A selection drawn over the wallpaper must let the picture show through; the system's selected fill is opaque."
-    },
-    {
       "path": "system/apps/files/frontend/src/pdf/frame/frame.css",
       "match": "box-shadow: 0 1px 4px rgb(0 0 0 / 0.25)",
       "reason": "The PDF frame is its own document styling PDF.js's page markup (vendor DOM) and loads no tokens; the shadow sets a page off from the Files page behind it."
@@ -195,6 +210,31 @@
       "path": "system/apps/screen/frontend/src/mobile.ts",
       "match": "text-[16px]",
       "reason": "The phone bar's text field needs 16px: a smaller field makes iOS zoom the page when it takes focus."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#F5D6A0\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the tile of the workspace's mark, and the palette."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#F50D00\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: the figure of the workspace's mark, and the palette's dots."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#8EAFCB\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: a dab of paint on the palette."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#D26645\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: a dab of paint on the palette."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
+      "match": "fill=\"#0B292B\"",
+      "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: a dab of paint on the palette."
     }
   ],
   "notClasses": {
@@ -209,9 +249,11 @@
       "bottom-left-quarter",
       "bottom-right-quarter",
       "top-intent-pin",
+      "bottom-edge-hold",
       "pt-BR",
       "font-src",
       "right-click",
+      "border-box",
       "to-do",
       "to-dos"
     ]

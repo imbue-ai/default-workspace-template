@@ -1,5 +1,5 @@
-"""Test helpers for the grok harness: its recorded transcripts, records built in the shape mngr writes, and a
-scripted agent for its session to send to."""
+"""Test helpers for the grok harness: its recorded transcripts and model list, records built in the shape mngr writes,
+the model bar's commands, and a scripted agent for its session to send to."""
 
 import json
 import os
@@ -13,7 +13,11 @@ from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
+from imbue.chat.harnesses.grok.account_models import MODELS_CACHE_RELATIVE_PATH
 from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.grok.model import GROK_CATALOG
+from imbue.chat.harnesses.grok.outbox import GrokControlCommand
+from imbue.chat.harnesses.grok.outbox import GrokControlCommandKind
 from imbue.chat.harnesses.grok.outbox import GrokOutbox
 from imbue.chat.harnesses.grok.outbox import drop_outbox
 from imbue.chat.harnesses.grok.outbox import get_outbox
@@ -25,6 +29,9 @@ from imbue.chat.harnesses.grok.transcript import transcript_path
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import SessionDeps
+from imbue.mngr_grok.resources.grok_statusline import MODEL_STATE_FILENAME
+from imbue.mngr_grok.resources.grok_statusline import build_model_state
+from imbue.mngr_grok.resources.grok_statusline import write_model_state
 
 _FIXTURES_DIR: Final[Path] = Path(__file__).parent / "fixtures"
 SESSION_ID: Final[str] = "11111111-1111-4111-8111-111111111111"
@@ -68,6 +75,7 @@ def build_agent_info(state_dir: Path) -> AgentInfo:
         state="RUNNING",
         agent_state_dir=state_dir,
         claude_config_dir=state_dir / "unused",
+        harness=HarnessType.GROK,
     )
 
 
@@ -129,6 +137,36 @@ def observation_record(
             }
         ],
     }
+
+
+def model_command(model_id: str) -> GrokControlCommand:
+    """The model bar's `/model <model_id>`."""
+    return GrokControlCommand(kind=GrokControlCommandKind.MODEL, value=model_id)
+
+
+def effort_command(level: str) -> GrokControlCommand:
+    """The model bar's `/effort <level>`."""
+    return GrokControlCommand(kind=GrokControlCommandKind.EFFORT, value=level)
+
+
+def record_model_state(state_dir: Path, model_id: str, effort: str | None) -> None:
+    """Record grok's model and effort as mngr's status line does from grok's status-line payload."""
+    payload: dict[str, Any] = {"model": {"id": model_id}, "effort": None if effort is None else {"level": effort}}
+    model_state = build_model_state(payload)
+    assert model_state is not None
+    write_model_state(state_dir, model_state)
+
+
+def read_models_cache_fixture() -> dict[str, Any]:
+    """A model list grok cached for a Cursor sign-in, cut to a few models (see ``fixtures/README.md``)."""
+    return json.loads((_FIXTURES_DIR / "models_cache.json").read_text())
+
+
+def write_models_cache(grok_home: Path, models_cache: dict[str, Any]) -> None:
+    """Leave ``models_cache`` in ``grok_home`` where grok caches its model list."""
+    path = grok_home / MODELS_CACHE_RELATIVE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(models_cache))
 
 
 def _unused(*args: object, **kwargs: object) -> NoReturn:
@@ -207,10 +245,9 @@ class ScriptedGrokAgent:
 
     def deps(self) -> SessionDeps:
         return SessionDeps(
-            # No harness type names grok until the chat registers it; the session reads this only to report it.
-            harness=HarnessType.CLAUDE,
+            harness=HarnessType.GROK,
             state_dir=self.state_dir,
-            model_state_path=self.state_dir / "model_state.json",
+            model_state_path=self.state_dir / MODEL_STATE_FILENAME,
             send_to_harness=self._send,
             notify_agents_changed=lambda: self.change_notices.append(None),
             is_harness_starting_up=lambda: False,
@@ -219,7 +256,7 @@ class ScriptedGrokAgent:
             on_user_turn=lambda event: None,
             recompute_activity=lambda: None,
             clear_queue_state=lambda: None,
-            catalog_options=lambda: (),
+            catalog_options=lambda: GROK_CATALOG.options,
             build_interrupter=_unused,
             build_shoulder_tap=lambda agent_info: None,
             read_lifecycle_state=lambda: self.lifecycle_state,

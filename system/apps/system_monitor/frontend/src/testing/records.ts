@@ -18,7 +18,15 @@ export function usageOf(): UsageRow[] {
         { name: "Report", bytes: 0.5 * GB, cpu: 0.04, stop: { kind: "chat", id: "chat-2" } },
       ],
     },
-    { id: "checkers", label: "Code checkers", hint: "", bytes: 0, cpu: null, items: [] },
+    {
+      id: "code_helpers",
+      label: "Code helpers",
+      hint: "chats start these to understand code; they come back when needed",
+      bytes: 0,
+      cpu: null,
+      items: [],
+    },
+    { id: "checks", label: "Tests and checks", hint: "", bytes: 0, cpu: null, items: [] },
     {
       id: "workspace",
       label: "Workspace",

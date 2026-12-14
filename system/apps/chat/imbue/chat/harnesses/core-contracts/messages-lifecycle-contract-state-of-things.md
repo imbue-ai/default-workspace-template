@@ -40,7 +40,7 @@ than no entry, because the next person plans around it.
   (nothing is parked inside agy to retract), keeping the restart only as the hammer for a
   cancel that cannot be trusted to have landed.
 
-- **grok (mid-turn messages are held by the chat; not registered as a harness yet):** grok
+- **grok (mid-turn messages are held by the chat):** grok
   records a message queued during a turn in no hook, file or documented interface, and its Ctrl+C
   runs what is queued at once. So a message sent while mngr reports a turn running is held in the
   agent's outbox (`harnesses/grok/outbox.py`, antigravity's queue with grok's journal) and
@@ -48,10 +48,12 @@ than no entry, because the next person plans around it.
   at once, behind anything still held, and its request fails with mngr's reason and kind when
   mngr did not deliver it; the outbox's worker types the held block once mngr reports grok
   alive with no turn running (WAITING, or RUNNING_BACKGROUND). delivered = mngr confirmed the
-  send, which sends once more when it cannot confirm. A send to a grok that is down goes
-  straight to mngr, which starts it. stop = one Ctrl+C through mngr, which returns once the
-  turn has ended by its own records, then the held messages go back to the composer. tap =
-  that Ctrl+C, then the held block is typed.
+  send, which sends once more when it cannot confirm. A send to a grok that is down, or that
+  the chat reads as UNKNOWN, goes straight to mngr, which starts it. stop = one Ctrl+C through
+  mngr, which returns once the turn has ended by its own records, then the held messages go
+  back to the composer. tap = that Ctrl+C, then the held block is typed. A model-bar pick is
+  held as `/model` or `/effort` and typed by the same typist, each alone and ahead of the held
+  block; it is no message, so it is never shown as queued, journalled or handed back.
 
 The target is to make them converge on the clean, single-path shape; claude's heuristic
 path is what most needs to move toward it.
@@ -151,16 +153,21 @@ one-time and `start`/`connect` never see the screen.
 The daemon must also launch as `codex --dangerously-bypass-hook-trust --enable hooks app-server`
 — hooks are a default-off feature flag, so a bare `app-server` fires none.
 
-### E7. codex — programmatic turns fire no transcript hook
-`codex_transcript_path` is written by mngr rather than derived from a hook, because a
-programmatic `turn/start` does not fire the hook that would otherwise record it.
+### E7. codex — the transcript path does not depend on a turn's hooks
+`codex_transcript_path` is written by mngr when it creates the agent as well as by its
+`UserPromptSubmit` hook, and the watcher falls back to the newest rollout when the file is missing,
+because a programmatic `turn/start` has been seen to fire no hook. 0.169 does fire it: mngr's `active` marker, which that
+hook writes, appears within 0.2 s of a turn started through the app-server.
 
-### E8. codex — `turn/started` / `turn/completed` are not emitted by 0.147
-The app-server stopped emitting those notifications; only `thread/status/changed` remains. The
-activity dot therefore follows mngr's authoritative RUNNING state via `CodexActivityTracker` (the
-same lifecycle+transcript path as claude and pi), not the ledger's turn notifications. The ledger
-stays the queue/message-lifecycle authority. Deriving the dot from the ledger's notifications is
-what stuck it on "Thinking".
+### E8. codex — the activity dot does not follow `turn/started` / `turn/completed`
+0.147 stopped emitting those notifications, leaving only `thread/status/changed`, and a dot
+derived from the ledger's notifications stuck on "Thinking". 0.169 sends both to a connection
+subscribed with `thread/resume`, for every turn, a compaction and a stopped turn included. The
+dot still does not depend on them: `CodexActivityTracker` latches the rollout's turn markers and
+reads mngr's `active` marker for a turn the rollout has not shown it (a chat nothing has read,
+streamed or sent to). It does not read the mngr lifecycle either, which the chat app learns only
+from `mngr observe`, and mngr_codex reports no activity event to wake that when a turn starts or
+ends. The ledger stays the queue/message-lifecycle authority.
 
 ### E9. Test-environment quirks (not product bugs)
 - `test_codex_agent_full_lifecycle` is functionally green end-to-end but exits non-zero locally on
@@ -326,6 +333,9 @@ stops publishing for a given agent, which is not a state ordinary failures produ
 - **A turn that starts between the typist's check and its typing takes the block into grok's
   own queue.** mngr confirms such a send, so the chat counts it delivered; a stop before grok
   runs it makes grok run it at once rather than hand it back.
+- **A send while the chat reads grok as UNKNOWN is not held**, even when grok is in fact in a
+  turn (mngr's probe timed out on a loaded host): mngr types it into grok's own queue, where
+  the chat shows no chip, and a stop before grok runs it makes grok run it at once.
 - **A message being typed is not returned by stop.** mngr presses the stop's Ctrl+C after the
   send, so the turn that message opened is the one cancelled, and the message stays Delivered.
 - **A held block mngr did not deliver stays Queued.** The worker types it again only with a

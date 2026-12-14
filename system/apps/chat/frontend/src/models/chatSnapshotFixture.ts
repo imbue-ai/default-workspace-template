@@ -18,6 +18,7 @@ export function chatSnapshotFixture(
     agent_ids: [chatId],
     handoff: null,
     last_messaged_at: null,
+    last_active_at: null,
     awaiting_chat_ids: [],
     ...chatOverrides,
     active_agent: {
@@ -35,6 +36,7 @@ export function chatSnapshotFixture(
       is_connecting: false,
       is_waking_up: false,
       is_resending_after_sign_in: false,
+      limit_retry: null,
       is_busy: false,
       background_tasks: [],
       is_interrupted: false,

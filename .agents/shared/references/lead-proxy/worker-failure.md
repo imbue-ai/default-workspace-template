@@ -18,8 +18,8 @@ counts as a failure below only once that recovery has not brought it back.
   diagnose, or could not produce a result.
 - Worker's branch is missing, empty, or contains a commit that clearly does
   not implement what the task file asked for.
-- User rejected the worker's Gate 2 proposal and the worker stopped instead
-  of iterating.
+- The reply to one of the worker's gates asked for changes, and the worker
+  stopped instead of iterating.
 - The worker's delivered report -- at its `finish_report_path`, e.g.
   `data/.tasks/harden/<slug>/reports/report.md` for a harden worker -- has
   frontmatter `type: status, name: stuck`, or the 30m poll timeout tripped

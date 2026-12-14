@@ -52,7 +52,7 @@ def test_the_placements_and_the_actions_are_the_wire_values_the_pages_read() -> 
         "new_chat_coach",
         "phone_access",
         "build_app_coach",
-        "connect_data_coach",
+        "connect_data_request",
     ]
 
 

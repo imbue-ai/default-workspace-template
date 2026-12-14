@@ -78,7 +78,9 @@ export const CpuView: m.Component<ResourceViewAttrs> = {
       ]),
       section({}, [
         sectionHeading("What's using the CPU"),
-        hint("A chat's share includes whatever it is running: tests, builds, a browser."),
+        hint(
+          "A chat's share includes whatever it is running, such as builds or a browser; its tests and checks are a row of their own.",
+        ),
         m(UsageTable, { rows: stats === null ? [] : cpuRows(stats), columns: ["cpu"], onStop }),
       ]),
       section({}, [

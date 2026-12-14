@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => ({
   openWorkspaceSettings: vi.fn(),
   showsCoachMarks: true,
   openShareSettingsWithCoachMark: vi.fn(),
-  showCoachCard: vi.fn(),
 }));
 
 vi.mock("@imbue/workspace-ui/src/base-path", () => ({ apiUrl: (path: string) => path }));
@@ -38,7 +37,6 @@ vi.mock("../shell", () => ({
   openWorkspaceSettings: mocks.openWorkspaceSettings,
   showsCoachMarks: () => mocks.showsCoachMarks,
   openShareSettingsWithCoachMark: mocks.openShareSettingsWithCoachMark,
-  showCoachCard: mocks.showCoachCard,
 }));
 vi.mock("./MessageInput", () => ({
   submitSuggestion: mocks.submitSuggestion,
@@ -47,6 +45,7 @@ vi.mock("./MessageInput", () => ({
 
 import type { ChatSettings } from "../models/ChatSettings";
 import { DEFAULT_CHAT_SETTINGS, resetChatSettingsForTests } from "../models/ChatSettings";
+import { endWelcome, holdWelcome, resetFirstRunWelcomeForTests } from "../models/FirstRunWelcome";
 import { chatSnapshotFixture, provisionalChatFixture } from "../models/chatSnapshotFixture";
 import { resetNewChatSuggestionsForTests } from "../models/NewChatSuggestions";
 import type { NewChatAnswer } from "../models/NewChatSuggestions";
@@ -68,7 +67,7 @@ import { SUGGESTIONS_OFF_NOTICE_MS } from "./suggestion-placement";
 
 const CHAT = "agent-chat";
 
-const FIRST_THREE_LABELS = [NEW_CHAT.label, PHONE.label, BUILD_APP.label];
+const FIRST_THREE_LABELS = [BUILD_APP.label, CONNECT_DATA.label, PHONE.label];
 
 function reply(eventId: string): TranscriptEvent {
   return assistantMessageFixture(eventId, "Here is the plan.");
@@ -214,6 +213,7 @@ function firstReplyIn(): void {
 beforeEach(() => {
   resetSuggestionsForTests();
   resetNewChatSuggestionsForTests();
+  resetFirstRunWelcomeForTests();
   resetChatSettingsForTests();
   setParticipantsForTesting("owner", []);
   stored = { settings: { ...DEFAULT_CHAT_SETTINGS }, nextSteps: NO_NEXT_STEPS, offered: ALL_FOUR };
@@ -228,7 +228,6 @@ beforeEach(() => {
   mocks.focusComposer.mockClear();
   mocks.openWorkspaceSettings.mockClear();
   mocks.openShareSettingsWithCoachMark.mockClear();
-  mocks.showCoachCard.mockClear();
   // The chat list frames the page, and draws the coach mark at its New chat button.
   showNewChatCoachMark = vi.fn();
   Object.defineProperty(window, "parent", {
@@ -355,18 +354,17 @@ describe("the new-chat strip", () => {
   });
 
   it("skips what this page cannot act on before taking the first three", async () => {
-    // No chat list frames the page, and no chrome draws coach marks: only the composer is within reach.
-    Object.defineProperty(window, "parent", { value: window, configurable: true });
+    // No chrome draws coach marks, so the third is out of reach: the fourth moves up.
     mocks.showsCoachMarks = false;
     newAndEmpty();
     await drawAndSettle();
 
-    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label]);
+    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label, CONNECT_DATA.label, NEW_CHAT.label]);
 
-    // A chrome that draws coach marks, still with no chat list: the fourth suggestion moves up.
-    mocks.showsCoachMarks = true;
+    // No chat list frames the page either: only the page's own composer and agent are within reach.
+    Object.defineProperty(window, "parent", { value: window, configurable: true });
     draw();
-    expect(pillLabels("new_chat")).toEqual([PHONE.label, BUILD_APP.label, CONNECT_DATA.label]);
+    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label, CONNECT_DATA.label]);
   });
 
   it("is never drawn in a room", async () => {
@@ -433,7 +431,8 @@ describe("the new-chat strip", () => {
 
 describe("a click on a new-chat suggestion", () => {
   beforeEach(async () => {
-    stored.offered = { suggestions: [NEW_CHAT, PHONE, CONNECT_DATA, BUILD_APP] };
+    // What the chat app answers an owner who has built an app.
+    stored.offered = { suggestions: [CONNECT_DATA, PHONE, NEW_CHAT] };
     newAndEmpty();
     await drawAndSettle();
     requests = [];
@@ -447,7 +446,7 @@ describe("a click on a new-chat suggestion", () => {
     expect(mocks.submitSuggestion).not.toHaveBeenCalled();
     // The click is the page's own business: the chat app is told nothing and asked nothing.
     expect(requests).toEqual([]);
-    expect(pillLabels("new_chat")).toEqual([NEW_CHAT.label, PHONE.label, CONNECT_DATA.label]);
+    expect(pillLabels("new_chat")).toEqual([CONNECT_DATA.label, PHONE.label, NEW_CHAT.label]);
   });
 
   it("asks the chrome for its share panel with a coach mark at phone access", () => {
@@ -456,17 +455,12 @@ describe("a click on a new-chat suggestion", () => {
     expect(mocks.openShareSettingsWithCoachMark).toHaveBeenCalledWith("mobile-access");
   });
 
-  it("asks the shell for a card under the chrome's permissions button, every time it is clicked", async () => {
+  it("sends the chat's agent a request for help connecting the user's data, as a picked suggestion is sent", async () => {
     clickPill("new_chat", CONNECT_DATA.label);
     await settle();
-    clickPill("new_chat", CONNECT_DATA.label);
 
-    expect(mocks.showCoachCard).toHaveBeenCalledTimes(2);
-    expect(mocks.showCoachCard).toHaveBeenLastCalledWith(
-      "**Just ask your agent to connect anything!**\n\nYou can always see your connections here as well.",
-      "permissions",
-    );
-    expect(requests).toEqual([]);
+    expect(mocks.submitSuggestion).toHaveBeenCalledTimes(1);
+    expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "Can you help me connect my data?");
   });
 
   it("points a coach mark at the page's own composer for building an app", async () => {
@@ -570,6 +564,41 @@ describe("the link that switches a placement off", () => {
 
     expect(strip("new_chat")).toBeNull();
     expect(root.querySelector(".suggestions-off-notice")).toBeNull();
+  });
+});
+
+describe("the welcome chat's start suggestions", () => {
+  /** The welcome chat awaiting its first send: its seeded turns on the page, its start suggestions stored under the
+   *  last of them, and no new-chat suggestions offered. */
+  function welcomeChat(): void {
+    mocks.chat = undefined;
+    mocks.provisional = provisionalChatFixture(CHAT, { phase: "awaiting_first_send", is_seeded: true });
+    mocks.events = [reply("seed-0"), reply("seed-1"), reply("seed-2")];
+    stored.nextSteps = nextSteps("seed-2", "fixed");
+    stored.offered = { suggestions: [] };
+  }
+
+  it("wait while the welcome comes in, over the empty line, and rise once it is done", async () => {
+    welcomeChat();
+    holdWelcome(CHAT);
+    await drawAndSettle();
+
+    expect(strips()).toEqual([]);
+    expect(root.querySelector(".suggestion-layer")?.childElementCount).toBe(0);
+    expect(nextStepLineText()).toBe("");
+
+    endWelcome(CHAT);
+    draw();
+
+    expect(pillLabels("next_step")).toEqual(["Go ahead", "Change the plan"]);
+    expect(isOpen("next_step")).toBe(true);
+  });
+
+  it("are not held in a chat whose welcome is not coming in", async () => {
+    welcomeChat();
+    await drawAndSettle();
+
+    expect(pillLabels("next_step")).toEqual(["Go ahead", "Change the plan"]);
   });
 });
 

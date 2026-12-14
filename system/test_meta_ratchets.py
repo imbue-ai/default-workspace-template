@@ -185,7 +185,10 @@ def _find_bash_scripts_without_strict_mode(repo_root: Path = _REPO_ROOT) -> list
         text=True,
         check=True,
     )
-    kept_as_they_came = {repo_root / "system" / "vendor", *_installed_app_directories(repo_root)}
+    kept_as_they_came = {
+        repo_root / "system" / "vendor",
+        *_installed_app_directories(repo_root),
+    }
     violations: list[str] = []
     for rel in filter(None, candidates.stdout.split("\0")):
         script = repo_root / rel
@@ -400,15 +403,6 @@ def test_dockerignore_is_symlink_to_gitignore() -> None:
 # creep back into live agent-facing prose. Historical records (changelog
 # entries, blueprint plans, spec archives) are exempt, as is the vendored
 # code and the launch-task file-staging key ``source_artifacts_dir``.
-#
-# The four counts below are NOT zero, and the whole remainder is one deliberate
-# exception: ``.agents/skills/migrate-workspace/references/pre-declutter-layout.md``
-# is the old->new map for a workspace created before the rename. A migration map
-# has to name what the old tree actually called things -- ``creations/``,
-# "artifact", "build-web-service", ``applications.toml`` -- in its left-hand
-# column, or it cannot map them, and its own callout has to name all four to warn
-# the reader off them. The counts stay ratcheted (not path-exempted) so a term
-# creeping into any *other* live prose still fails.
 
 _LIVE_PROSE_EXEMPT_PARTS = frozenset({"changelog", "blueprint", "specs", "vendor"})
 
@@ -476,7 +470,7 @@ def test_prevent_old_creations_folder_references() -> None:
     """The creations/ folder is gone: apps live in system/apps/, per-app data in data/.apps/."""
     pattern = re.compile(r"\bcreations/")
     violations = _count_pattern_in_live_prose(pattern)
-    assert len(violations) <= snapshot(3), (
+    assert len(violations) <= snapshot(0), (
         "References to the removed creations/ folder:\n"
         + "\n".join(f"  - {v}" for v in violations)
     )
@@ -490,7 +484,7 @@ def test_prevent_artifact_terminology() -> None:
         for v in _count_pattern_in_live_prose(pattern)
         if "source_artifacts_dir" not in v and "ARTIFACTS_DIR" not in v
     ]
-    assert len(violations) <= snapshot(8), (
+    assert len(violations) <= snapshot(0), (
         "Retired 'artifact' terminology in live prose:\n"
         + "\n".join(f"  - {v}" for v in violations)
     )
@@ -500,7 +494,7 @@ def test_prevent_web_service_terminology() -> None:
     """'web service' was retired: a tab-openable thing is an 'app'."""
     pattern = re.compile(r"(?i)\bweb[ -]services?\b")
     violations = _count_pattern_in_live_prose(pattern)
-    assert len(violations) <= snapshot(2), (
+    assert len(violations) <= snapshot(0), (
         "Retired 'web service' terminology in live prose:\n"
         + "\n".join(f"  - {v}" for v in violations)
     )
@@ -515,7 +509,7 @@ def test_prevent_application_terminology() -> None:
         for v in _count_pattern_in_live_prose(pattern)
         if "application/" not in v and "Application Support" not in v
     ]
-    assert len(violations) <= snapshot(3), (
+    assert len(violations) <= snapshot(0), (
         "Retired 'application' terminology in live prose:\n"
         + "\n".join(f"  - {v}" for v in violations)
     )

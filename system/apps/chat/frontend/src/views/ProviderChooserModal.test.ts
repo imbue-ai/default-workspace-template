@@ -71,7 +71,13 @@ import {
   openSignInTab,
   prepareReauthTab,
 } from "./ProviderChooserModal";
-import { ACCOUNT_FAILING_NOTE, ACCOUNT_NEUTRAL_NOTE, FIRST_RUN_DIALOG } from "./providerSignInStyles";
+import {
+  ACCOUNT_FAILING_NOTE,
+  ACCOUNT_NEUTRAL_NOTE,
+  FIRST_RUN_DIALOG,
+  LANE_TILE_GRID,
+  ROW_STACK,
+} from "./providerSignInStyles";
 
 /** Render into a real element, not just call `view()`.
  *
@@ -96,6 +102,7 @@ function lane(overrides: Partial<Lane> = {}): Lane {
         label: "Claude subscription",
         description: "Sign in with your Claude account.",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "url_then_code",
         is_primary: true,
@@ -116,6 +123,7 @@ const PI_KEY_LANE = lane({
       label: "Paste a key",
       description: "Pick the provider, then paste its key.",
       signup_url: "",
+      key_hint: "",
       note: "",
       shape: "paste",
       is_primary: true,
@@ -140,6 +148,22 @@ function account(id: string, laneId: string, label: string): ProviderAccount {
     reauth_method: "subscription",
     signed_in_at: null,
   };
+}
+
+/** Let the chooser's pending promises and the timers they schedule run. */
+async function settled(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Render the chooser, click the row of ``laneId``, and return the element it is drawn into once it has settled. */
+async function clickLane(laneId: string): Promise<HTMLElement> {
+  const root = document.createElement("div");
+  const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+  draw();
+  (root.querySelector(`[data-e2e="lane-${laneId}"]`) as HTMLElement).click();
+  await settled();
+  draw();
+  return root;
 }
 
 beforeEach(() => {
@@ -188,14 +212,18 @@ describe("the provider chooser", () => {
     expect(fromElsewhere.firstElementChild?.classList.contains("modal-overlay")).toBe(true);
   });
 
-  it("is the first run's Add another AI once an account is connected there: the lanes alone, under a word on using several", () => {
+  it("is the first run's Add another AI once an account is connected there: the lanes alone, as the page's tiles, under a word on using several", () => {
+    state.lanes = [lane({ subtitle: "Use your Claude Pro or Max subscription, or pay per token." })];
     state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
     const root = document.createElement("div");
     m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
 
     expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe(ADD_ANOTHER_AI_TITLE);
     expect(root.textContent).toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
-    expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+    // The tile's short line, not the row's long one, so every lane fits the dialog without a scroll.
+    const tile = root.querySelector('[data-e2e="lane-anthropic"]');
+    expect(tile?.textContent).toBe("AnthropicPro, Max or Ultra");
+    expect(tile?.parentElement?.className).toBe(LANE_TILE_GRID);
     // The page lists the accounts, so the dialog does not list them again.
     expect(root.textContent).not.toContain("Signed in");
     expect(root.textContent).not.toContain("Anthropic (Claude Code)");
@@ -211,7 +239,7 @@ describe("the provider chooser", () => {
     for (const root of [firstRunEmpty, elsewhere]) {
       expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe("Pick your AI provider");
       expect(root.textContent).not.toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
-      expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+      expect(root.querySelector('[data-e2e="lane-anthropic"]')?.parentElement?.className).toBe(ROW_STACK);
     }
     expect(elsewhere.textContent).toContain("Signed in");
   });
@@ -340,10 +368,6 @@ describe("the provider chooser", () => {
 });
 
 describe("a provider list that cannot be loaded", () => {
-  async function settled(): Promise<void> {
-    for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
   it("offers Try again under the hook the e2e runner presses, and loads the list again", async () => {
     state.loaded = false;
     loadLanesAndAccountsWithRetry.mockRejectedValueOnce(new Error("Service Unavailable"));
@@ -416,9 +440,9 @@ describe("picking a signed-in account", () => {
     expect(root.textContent).toContain("Remove account");
   });
 
-  it("reads the note as an error only for an account the caller is leaving because it failed", () => {
-    // An account is refused for two unrelated reasons -- it just failed, or the chat already runs
-    // on it -- and only the first is bad news, so the two must not look alike.
+  it("reads the note as an error only for an account the caller is leaving because it failed or ran out", () => {
+    // An account is refused for unrelated reasons -- it just failed, its plan ran out, or the chat
+    // already runs on it -- and only the first two are bad news, so they must not look alike.
     function noteClassFor(reason: UnpickableReason, note: string): string {
       openProviderChooser({ onSignedIn: vi.fn(), unpickable: { accountId: OPENAI.id, reason } });
       const { root } = mount();
@@ -429,6 +453,7 @@ describe("picking a signed-in account", () => {
     }
 
     expect(noteClassFor("failing", "Not working")).toBe(ACCOUNT_FAILING_NOTE);
+    expect(noteClassFor("limited", "Limit reached")).toBe(ACCOUNT_FAILING_NOTE);
     expect(noteClassFor("current", "Current")).toBe(ACCOUNT_NEUTRAL_NOTE);
   });
 
@@ -491,6 +516,7 @@ describe("a sign-in finished in the browser", () => {
         label: "Use your ChatGPT plan (runs on Codex)",
         description: "",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "browser",
         is_primary: true,
@@ -500,6 +526,7 @@ describe("a sign-in finished in the browser", () => {
         label: "ChatGPT with a code",
         description: "",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "code_then_wait",
         is_primary: false,
@@ -517,26 +544,13 @@ describe("a sign-in finished in the browser", () => {
           label: "Use an API key",
           description: "",
           signup_url: "",
+          key_hint: "",
           note: "",
           shape: "paste",
           is_primary: false,
         },
       ],
     });
-  }
-
-  async function settled(): Promise<void> {
-    for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  async function clickLane(laneId: string): Promise<HTMLElement> {
-    const root = document.createElement("div");
-    const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
-    draw();
-    (root.querySelector(`[data-e2e="lane-${laneId}"]`) as HTMLElement).click();
-    await settled();
-    draw();
-    return root;
   }
 
   function startedFlow(shape: string, relayUrl: string | null): unknown {
@@ -1056,6 +1070,39 @@ describe("a sign-in finished in the browser", () => {
     expect(note?.querySelector("a")?.getAttribute("href")).toBe("https://example.com/settings");
   });
 
+  it("shows Grok's page and waits for it to be approved, with nothing to type back", async () => {
+    const page = "https://cursor.com/loginDeepControl?challenge=CHALLENGE&uuid=0&mode=login";
+    state.lanes = [
+      lane({
+        id: "grok",
+        provider_name: "Grok",
+        harness: "grok",
+        methods: [
+          {
+            id: "cursor",
+            label: "Continue with Cursor",
+            description: "",
+            signup_url: "",
+            key_hint: "",
+            note: "",
+            shape: "url_then_wait",
+            is_primary: true,
+          },
+        ],
+      }),
+    ];
+    state.flow = { ...(startedFlow("url_then_wait", null) as object), url: page };
+
+    const root = await clickLane("grok");
+
+    expect(startFlow).toHaveBeenCalledExactlyOnceWith("grok", "cursor", undefined);
+    expect(requestProviderRelay).not.toHaveBeenCalled();
+    expect(root.querySelector(`a[href="${page}"]`)).not.toBeNull();
+    expect(root.textContent).toContain("Approve the sign-in on that page");
+    expect(root.textContent).not.toContain(PASTE_STEP_LABEL);
+    expect(root.querySelector("input")).toBeNull();
+  });
+
   it("shows no note on the one-time code, which carries none of its own", async () => {
     requestProviderRelay.mockResolvedValue("unavailable");
     state.lanes = [CHATGPT_WITH_NOTE];
@@ -1186,5 +1233,51 @@ describe("a sign-in finished in the browser", () => {
     [...root.querySelectorAll("button")].find((b) => b.textContent === "Sign in again")!.click();
 
     expect(startFlow).toHaveBeenCalledExactlyOnceWith("anthropic", "api_key", "a1");
+  });
+});
+
+describe("the key field", () => {
+  /** A lane signed in to by pasting a key alone, whose method describes the key with ``keyHint``. */
+  function keyLane(keyHint: string): Lane {
+    return lane({
+      id: "google",
+      provider_name: "Gemini",
+      harness: "antigravity",
+      methods: [
+        {
+          id: "api_key",
+          label: "Use an API key",
+          description: "",
+          signup_url: "",
+          key_hint: keyHint,
+          note: "",
+          shape: "paste",
+          is_primary: true,
+        },
+      ],
+    });
+  }
+
+  async function keyFieldPlaceholder(chosen: Lane): Promise<string | null> {
+    state.lanes = [chosen];
+    const root = await clickLane(chosen.id);
+    return (root.querySelector('[data-e2e="api-key-input"]') as HTMLInputElement).getAttribute("placeholder");
+  }
+
+  it("shows what the method says a key looks like", async () => {
+    expect(await keyFieldPlaceholder(keyLane("AIza..."))).toBe("AIza...");
+  });
+
+  it("asks for a key in words when the method says nothing about its shape", async () => {
+    expect(await keyFieldPlaceholder(keyLane(""))).toBe("Paste your key");
+  });
+
+  it("shows the hint of the key provider a lane names over its method's", async () => {
+    const onlyGroq = { ...PI_KEY_LANE, key_providers: [PI_KEY_LANE.key_providers[0]] };
+    expect(await keyFieldPlaceholder(onlyGroq)).toBe("gsk-...");
+  });
+
+  it("asks for a key in words until a provider is picked on a lane with several", async () => {
+    expect(await keyFieldPlaceholder(PI_KEY_LANE)).toBe("Paste your key");
   });
 });

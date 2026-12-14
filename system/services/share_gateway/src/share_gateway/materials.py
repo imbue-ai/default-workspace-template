@@ -50,6 +50,9 @@ SHARE_DOMAIN_FILE = Path("data/.state/share_domain")
 # halted, the last error, the next retry time) for the Imbue Studio desktop client;
 # removed at unshare along with the rest of the stack.
 GATEWAY_STATUS_FILE = STATE_DIR / "status.json"
+# The attempts made to bring the stack up since it last stayed up (retry_state.py), which a restarted runner resumes
+# its retry schedule from; removed at unshare.
+START_ATTEMPTS_FILE = STATE_DIR / "start_attempts.json"
 
 # Local port layout: caddy terminates the share's TLS on HTTPS_PORT (each
 # relay's frpc splices its relay bytes into it); the gateway's Flask app
@@ -63,6 +66,11 @@ FRPC_ADMIN_PORT_BASE = 7401
 
 def frpc_config_path(relay_id: str) -> Path:
     return STATE_DIR / f"frpc-{relay_id}.toml"
+
+
+def relay_tls_cert_path(relay_id: str) -> Path:
+    """Where the certificate this workspace pins for one relay is written for its frpc."""
+    return STATE_DIR / f"relay-{relay_id}.crt"
 
 
 _EXPORT_LINE_PATTERN = re.compile(r"""^export\s+([A-Z0-9_]+)=["']?([^"'\n]*)["']?\s*$""", re.MULTILINE)
@@ -109,6 +117,11 @@ class ShareMaterials:
         if not isinstance(other, ShareMaterials):
             return NotImplemented
         return vars(self) == vars(other)
+
+
+def share_materials_digest(materials: ShareMaterials) -> str:
+    """A digest naming these materials without holding the relay token, for a record kept outside the secrets."""
+    return hashlib.sha256(json.dumps(vars(materials), sort_keys=True).encode()).hexdigest()
 
 
 def parse_share_materials(text: str) -> ShareMaterials | None:

@@ -181,9 +181,9 @@ The title bar is drawn from two ordered slot lists.
 | `trailing` | slots | `["minimize", "maximize", "close"]` |
 
 The slots are `icon`, `title`, `refresh`, `menu`, `minimize`, `maximize` (drawn as restore while the window is maximized), and `close`.
-Every slot but `icon` appears exactly once across the two lists, and `icon` at most once: a theme rearranges the window's controls, and never takes one away.
-With `title_align = "center"` the title is centred on the whole bar, whichever list holds it.
-A slot the window does not show (refresh and the window menu on a window in the background, maximize on a phone) leaves no gap.
+Every slot but `icon` appears exactly once across the two lists, and `icon` at most once: a theme rearranges the window's controls, and never takes one away; only the window itself leaves a slot out.
+With `title_align = "center"` the title is centred on the whole bar, whichever list holds it; under an app's compact title bar (`title_bar = "compact"`) it stays in its list's run, whatever the alignment.
+A slot the window does not show leaves no gap: refresh and the window menu on a window in the background, maximize on a phone, and what an app's window settings leave out (refresh and the window menu under `title_bar = "compact"`, maximize with `can_maximize = false`; desktop-interface `contracts.md`, section 2).
 Spacing between controls, their size, and their look are the theme's CSS.
 The `refresh` slot also draws, on a focused window, the `app-chat` control and then the `share` control, where the window offers them.
 `share` is the one control that can wear a word beside its glyph: a theme whose controls have no room for a word hides it (`[data-part="window-control"][data-control="share"]`), which leaves Share to the window menu.

@@ -81,7 +81,7 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
 - `ResizeHandle`: the dragged edge of a sidebar, with keyboard steps and a double-click reset.
 - `popoverCardClass({ radius, edge })`, `popoverArrowClass(side, { edge })`, `popoverArrowStyle(side, offset, edge)`
   and `placePopover(...)`: a floating card that points at something (`edge: "selected"` is the 2px selected edge). The coach mark (`showCoachMark()`) is built on them.
-- `Modal`, `makeNoticeDialog()`, `showCoachMark()`, `hoverTooltipAttrs` (`{ wrap: "nowrap" }` keeps it on one line; `tooltipClass(wrap)` is its skin, for a still copy that places itself, and `TOOLTIP_CLASS` the wrapping one), and `icon(name, { size })`, whose size is typed to the
+- `Modal`, `makeNoticeDialog()`, `showCoachMark()` (`isCoachMarkUp()` says whether one is up, for a mark nobody asked for that should not take another's place), `hoverTooltipAttrs` (`{ wrap: "nowrap" }` keeps it on one line; `tooltipClass(wrap)` is its skin, for a still copy that places itself, and `TOOLTIP_CLASS` the wrapping one), and `icon(name, { size })`, whose size is typed to the
   icon scale.
 
 If something is repeated across apps and isn't here, add it to the library rather than to one app.
@@ -100,9 +100,9 @@ text inputs, selects, checkboxes, and elements marked `data-part="tile"`, `"list
 |---|---|---|
 | `display` | 24/29 bold | the one big title on a page |
 | `heading` | 20/24 bold | dialog and app page titles |
-| `title` | 15/18 bold | card, tile, person and window-tile titles; desktop icon labels |
-| `label` | 15/18 medium | field labels; section headers, in sentence case |
-| `body` | 15/21 regular | all reading text, including menus, lists, dropdown options, the chat and empty states |
+| `title` | 14.5/17 bold | card, tile, person and window-tile titles; desktop icon labels |
+| `label` | 14.5/17 medium | field labels; section headers, in sentence case |
+| `body` | 14.5/20 regular | all reading text, including menus, lists, dropdown options, the chat and empty states |
 | `control` | mono 14/17 medium | buttons, segmented controls, window titles, taskbar entries |
 | `caption` | 13/18 regular | helper text, statuses, tooltips, the tray bubble; badges at 13/16 (`caption-tight`); monograms at medium |
 | `micro` | 11/13 regular | the resource gauge's labels, tags |
@@ -112,10 +112,9 @@ Each role is three tokens in Tailwind's shape: `--text-<role>` (the size), `--te
 times 1.4 for reading or 1.2 for tight, rounded to whole pixels) and `--text-<role>--font-weight`; the face is
 `--font-sans`, or `--font-control` for the control role. Weights are regular 400, medium 500 and bold 700; there is no 600. There is no letter-spacing.
 The faces are ABC Diatype: Diatype for reading, Diatype Semi-Mono for controls and Diatype Mono for literal text.
-The files are Imbue's, on imbue.com; the shell fetches them into `data/.state/fonts/` when it starts, and every app
-serves them from there at its own origin, at `/_static/fonts/` (`workspace_themes.fonts`).
-A face that cannot be had falls back to the system's. imbue.com carries Diatype at regular and bold only, so the
-medium label role draws at regular.
+The files are Imbue's, at imbue.com's fixed `/fonts/` addresses; the shell fetches them into `data/.state/fonts/`
+when it starts, and every app serves them from there at its own origin, at `/_static/fonts/` (`workspace_themes.fonts`).
+A face that cannot be had falls back to the system's.
 
 ## Colour
 

@@ -12,11 +12,13 @@ from imbue.chat.harnesses.grok.session import GROK_CANCEL_KEY
 from imbue.chat.harnesses.grok.session import GrokHarnessSession
 from imbue.chat.harnesses.grok.testing import ScriptedGrokAgent
 from imbue.chat.harnesses.grok.testing import build_agent_info
+from imbue.chat.harnesses.grok.testing import model_command
 from imbue.chat.harnesses.interrupt import RestartProcess
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import ShoulderTapOutcome
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.models import AgentInterruptError
+from imbue.imbue_common.model_update import to_update
 from imbue.mngr.errors import SendFailureKind
 from imbue.mngr.utils.polling import poll_until
 
@@ -105,6 +107,25 @@ def test_a_send_during_a_turn_is_held_as_a_chip(tmp_path: Path) -> None:
     assert session.is_tap_available(has_queued=True)
 
 
+def test_a_send_that_reads_the_turn_ending_is_typed_behind_what_is_held(tmp_path: Path) -> None:
+    agent, _ = _session_holding(tmp_path, "held")
+
+    def read_lifecycle_state_ending_the_turn() -> str | None:
+        reading = agent.lifecycle_state
+        agent.end_turn()
+        return reading
+
+    deps = agent.deps()
+    session = GrokHarnessSession.build(
+        deps.model_copy_update(to_update(deps.field_ref().read_lifecycle_state, read_lifecycle_state_ending_the_turn))
+    )
+
+    assert session.send("after", "m2") is SendOutcome.OK
+
+    assert agent.typed == ["held\nafter"]
+    assert agent.queued() == []
+
+
 def test_a_send_mngr_refuses_fails_with_mngrs_reason_and_kind(tmp_path: Path) -> None:
     agent = _agent(tmp_path)
     agent.send_failures.append(
@@ -119,9 +140,11 @@ def test_a_send_mngr_refuses_fails_with_mngrs_reason_and_kind(tmp_path: Path) ->
     assert agent.queued() == []
 
 
-@pytest.mark.parametrize("dead_state", ["STOPPED", "DONE"])
-def test_a_send_to_a_grok_that_is_down_goes_to_mngr_which_starts_it(tmp_path: Path, dead_state: str) -> None:
-    agent = _agent(tmp_path, dead_state)
+@pytest.mark.parametrize("lifecycle_state", ["STOPPED", "DONE", "UNKNOWN", None])
+def test_a_send_to_a_grok_neither_free_nor_in_a_turn_goes_to_mngr_which_starts_it(
+    tmp_path: Path, lifecycle_state: str | None
+) -> None:
+    agent = _agent(tmp_path, lifecycle_state)
 
     assert agent.session().send("wake up", "m1") is SendOutcome.OK
 
@@ -272,6 +295,23 @@ def test_send_now_lets_the_worker_type_again_a_block_it_failed_to_deliver(tmp_pa
     agent.end_turn()
     agent.outbox().flush_automatically()
     assert agent.typed == ["held", "held"]
+    assert agent.queued() == []
+
+
+def test_send_now_lets_the_worker_type_the_block_behind_a_pick_mngr_did_not_deliver(tmp_path: Path) -> None:
+    agent, session = _session_holding(tmp_path, "held")
+    agent.end_turn()
+    refusal = SendFailedError("a card is open", str(SendFailureKind.INPUT_BLOCKED))
+    agent.send_failures.extend([refusal, refusal])
+    agent.outbox().flush_automatically()
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+
+    outcome = _send_now(session, agent)
+
+    assert outcome.status == "flushed"
+    assert agent.typed == ["held", "/model grok-4.5"]
+    agent.outbox().flush_automatically()
+    assert agent.typed == ["held", "/model grok-4.5", "/model grok-4.5", "held"]
     assert agent.queued() == []
 
 

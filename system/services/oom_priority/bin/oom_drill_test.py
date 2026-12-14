@@ -57,6 +57,7 @@ def test_the_default_bands_are_the_scores_the_shed_policy_assigns() -> None:
     chromium_gpu_self_assigned = 200
     policy_scores = {
         stages[-1].adj,
+        bands.IDLE_RECURRING_CHAT,
         bands.SHARED_BROWSER,
         bands.shared_browser_oom_score_adj(chromium_gpu_self_assigned),
         bands.SHARED_BROWSER_FLOOR,

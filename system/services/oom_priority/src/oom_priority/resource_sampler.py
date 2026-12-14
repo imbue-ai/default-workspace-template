@@ -15,8 +15,12 @@ program it runs under. A snapshot of the largest holders is recorded every ten m
 so a slow leak shows as one holder climbing, and a memory stretch (memory held above 85%
 for a minute) records its holders when it opens and at its peak.
 
-Stdlib-only (see ``paths``): the ``resource_sampler`` supervisord program runs this under
-a plain ``python3``.
+The walk also names every process, so each round hands the names to the browser band's
+raise (``bands.raise_chromium_into_browser_band``): the one thing here that writes, an
+``oom_score_adj`` for every Chromium below that band, whoever launched it.
+
+Stdlib-only (see ``paths``), beyond the stdlib-only ``supervisord_client``: the
+``resource_sampler`` supervisord program runs this under a plain ``python3``.
 """
 
 import collections
@@ -30,14 +34,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final, NamedTuple
 
-from oom_priority import registry, supervisor_rpc
+from supervisord_client.rpc import SUPERVISOR_SOCKET, supervised_pids
+
+from oom_priority import bands, registry
 from oom_priority.cgroup_meminfo import HOST_MEMINFO_PATH, write_replacing
-from oom_priority.meminfo import (
-    KIB,
-    PROC,
-    read_meminfo,
-    read_process_anonymous_kib,
-)
+from oom_priority.meminfo import PROC, read_meminfo
+from oom_priority.processes import read_rollup, read_smaps
 
 # Where the sampler writes and the app reads, relative to the repo root (the cwd of every
 # supervised program): machine state the app rebuilds nothing from.
@@ -99,10 +101,12 @@ _MAX_ANCESTRY: Final[int] = 64
 
 
 class ProcessTicks(NamedTuple):
-    """One process's CPU counters from ``/proc/<pid>/stat``: own plus reaped-children ticks, and its parent."""
+    """One process's CPU counters from ``/proc/<pid>/stat``: own plus reaped-children ticks, its parent, and
+    its command name."""
 
     ticks: int
     ppid: int
+    name: str = ""
 
 
 def parse_stat(text: str) -> ProcessTicks | None:
@@ -112,9 +116,10 @@ def parse_stat(text: str) -> ProcessTicks | None:
     counted from the last ``)``: the parent pid is the second field after it and the four
     CPU times are the twelfth to fifteenth.
     """
-    _, closing, rest = text.rpartition(")")
+    head, closing, rest = text.rpartition(")")
     if not closing:
         return None
+    _, opening, name = head.partition("(")
     fields = rest.split()
     if len(fields) < 15:
         return None
@@ -123,7 +128,7 @@ def parse_stat(text: str) -> ProcessTicks | None:
         ticks = sum(int(fields[index]) for index in (11, 12, 13, 14))
     except ValueError:
         return None
-    return ProcessTicks(ticks, ppid)
+    return ProcessTicks(ticks, ppid, name if opening else "")
 
 
 def read_process_ticks(proc: Path = PROC) -> dict[int, ProcessTicks]:
@@ -344,16 +349,15 @@ RootsReader = Callable[[], dict[int, Root]]
 
 
 def read_roots(
-    supervisor_socket: Path = supervisor_rpc.SUPERVISOR_SOCKET,
+    supervisor_socket: Path = SUPERVISOR_SOCKET,
     proc: Path = PROC,
 ) -> dict[int, Root]:
     """The processes a stretch's CPU is credited to: each registered agent's main pid and each supervised program's."""
     roots: dict[int, Root] = {}
-    for program, pid in supervisor_rpc.supervised_pids(supervisor_socket).items():
+    for program, pid in supervised_pids(supervisor_socket).items():
         roots[pid] = {"kind": "program", "program": program}
-    for agent_id, pids in registry.live_pids_by_agent_id(proc).items():
-        for pid in pids:
-            roots[pid] = {"kind": "chat", "agent_id": agent_id}
+    for pid, agent_id in registry.agent_ids_by_pid(proc).items():
+        roots[pid] = {"kind": "chat", "agent_id": agent_id}
     return roots
 
 
@@ -532,10 +536,13 @@ HoldersReader = Callable[[], MemoryHolders]
 def read_anonymous_bytes(pids: Iterable[int], proc: Path = PROC) -> dict[int, int]:
     """Each process's anonymous memory in bytes; a process that is gone or unreadable is left out."""
     sizes: dict[int, int] = {}
+    counted_segment_kib: dict[str, int] = {}
     for pid in pids:
-        kib = read_process_anonymous_kib(pid, proc)
-        if kib is not None:
-            sizes[pid] = kib * KIB
+        memory = read_rollup(proc / str(pid)) or read_smaps(
+            pid, proc, counted_segment_kib
+        )
+        if memory is not None and memory.anonymous is not None:
+            sizes[pid] = memory.anonymous
     return sizes
 
 
@@ -767,6 +774,10 @@ class Sampler:
         clock: Callable[[], float] = _wall_clock,
         clk_tck: int | None = None,
         cpu_count: int | None = None,
+        # Called with every process's command name, each round: the browser band's raise.
+        raise_browsers: Callable[
+            [Mapping[int, str]], object
+        ] = bands.raise_chromium_into_browser_band,
     ) -> None:
         self.state_dir = state_dir
         self.proc = proc
@@ -776,6 +787,7 @@ class Sampler:
         self.clk_tck = clk_tck if clk_tck is not None else os.sysconf("SC_CLK_TCK")
         self.cpu_count = cpu_count
         self.roots_reader = roots_reader
+        self.raise_browsers = raise_browsers
         self.stretches = StretchTracker(roots_reader)
         self.memory_stretches = MemoryStretchTracker()
         self.minutes = MinuteAggregator()
@@ -790,6 +802,8 @@ class Sampler:
         """One round: walk, record, write the files; answer the event of a stretch that closed."""
         now = self.clock()
         ticks = read_process_ticks(self.proc)
+        # The walk already names every process, so the browser band's raise rides on it.
+        self.raise_browsers({pid: process.name for pid, process in ticks.items()})
         cores = read_cores(self.cgroup_dir, self.cpu_count)
         memory = read_meminfo(self.proc, self.host_meminfo, self.clock)
         reading = (

@@ -16,13 +16,14 @@ from screen.data_types import NekoSession
 from screen.data_types import NekoSessionRecord
 from screen.data_types import ScreenSize
 from screen.data_types import XWindow
+from screen.data_types import XWindowHints
 from screen.primitives import NekoSessionId
 from screen.primitives import NekoToken
 from screen.primitives import XWindowId
 
 
 class ProgramState(UpperCaseStrEnum):
-    """A supervisord program's state, as ``supervisorctl status`` names it."""
+    """A supervisord program's state, as supervisord names it."""
 
     STOPPED = auto()
     STARTING = auto()
@@ -55,7 +56,8 @@ class SupervisorInterface(MutableModel, ABC):
 
 
 class WindowToolsInterface(MutableModel, ABC):
-    """What the service asks the display: the window list, the active window's title, a raise."""
+    """What the service asks the display: the window list, the active window's title, a raise, a window's hints and
+    its maximizing. Every call may raise ``WindowToolError``."""
 
     @abstractmethod
     def list_windows(self) -> list[XWindow]:
@@ -68,6 +70,15 @@ class WindowToolsInterface(MutableModel, ABC):
     @abstractmethod
     def activate_window(self, window_id: XWindowId) -> None:
         """Raise and focus a window."""
+
+    @abstractmethod
+    def window_hints(self, window_id: XWindowId) -> XWindowHints:
+        """A window's role, type and transient-for hints and its window manager state."""
+
+    @abstractmethod
+    def maximize_window(self, window_id: XWindowId) -> None:
+        """Have the window manager maximize a window in both directions, which also keeps it filling the display
+        through later size changes."""
 
 
 class DisplayModesInterface(MutableModel, ABC):

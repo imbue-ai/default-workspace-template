@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from loguru import logger
 from pydantic import SecretBytes
 from werkzeug.serving import make_server
 
@@ -134,9 +135,26 @@ def display_settings() -> DisplaySettings:
 
 
 @pytest.fixture
+def warning_messages() -> Iterator[list[str]]:
+    """Every message logged at WARNING or above while the test runs, in order."""
+    messages: list[str] = []
+    handle = logger.add(lambda message: messages.append(message.record["message"]), level="WARNING")
+    yield messages
+    logger.remove(handle)
+
+
+@pytest.fixture
+def browser_fit_wait_seconds() -> float:
+    """How long the ``service`` fixture's launches wait for the browser's main window; a test parametrizes this name
+    to see the wait give up."""
+    return 5.0
+
+
+@pytest.fixture
 def service(
     tmp_path: Path,
     display_settings: DisplaySettings,
+    browser_fit_wait_seconds: float,
     fake_supervisor: FakeSupervisor,
     fake_neko: FakeNeko,
     fake_display_modes: FakeDisplayModes,
@@ -165,6 +183,7 @@ def service(
         display_settings=display_settings,
         is_event_subscription_enabled=False,
         is_clipboard_monitor_enabled=False,
+        browser_fit_wait_seconds=browser_fit_wait_seconds,
         clock=manual_clock,
     )
     fleet = BrowserFleet(

@@ -12,10 +12,11 @@ workspace agent's ``agent`` is reserved before anyone else's.
 
 ``GET /api/roster`` answers the document, and ``roster_updated`` carries the same body whenever presence changes
 (someone came or went, or a person's newest input time moved), a grants file or the desktop's identities sidecar
-changes (the desktop and the gateway write them, so the shell watches them), a background profile fetch changed what
-the profile cache answers, and on connect. The announcer pushes a document only when it differs from the one it last
-pushed, and the watch folds a burst of file events (an atomic replace fires twice; the gateway rewrites its last-seen
-record every ten seconds per working visiting agent) into one announcement.
+changes (the desktop and the gateway write them, so the shell watches them), the kept workspace colour changes (the
+character's picture address carries its revision, so the shell watches that file too), a background profile fetch
+changed what the profile cache answers, and on connect. The announcer pushes a document only when it differs from the
+one it last pushed, and the watch folds a burst of file events (an atomic replace fires twice; the gateway rewrites its
+last-seen record every ten seconds per working visiting agent) into one announcement.
 """
 
 import threading
@@ -44,12 +45,15 @@ from workspace_layout.roster import UNNAMED_PERSON_DISPLAY_NAME
 from workspace_layout.roster import assign_handles
 from workspace_layout.roster import participant_color
 from workspace_layout.shell_url import ROSTER_ROUTE
+from workspace_themes.workspace_color import read_workspace_color
+from workspace_themes.workspace_color import workspace_color_revision
 
 from imbue.app_sdk.errors import InvalidIdentityValueError
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import format_nanosecond_iso_timestamp
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
+from imbue.system_interface.avatar.designs import LIVE_DESIGN_ID
 from imbue.system_interface.avatar.selection import AvatarSelectionStore
 from imbue.system_interface.file_watch import start_file_watch
 from imbue.system_interface.file_watch import stop_file_watch
@@ -250,6 +254,10 @@ class RosterSource(MutableModel):
     agent_last_seen_path: Path = Field(frozen=True, description="The gateway's record of each agent's last request")
     workspace_name: WorkspaceNameSource = Field(frozen=True, description="What the workspace agent is named after")
     avatar_selection: AvatarSelectionStore = Field(frozen=True, description="The design the agent is pictured by")
+    workspace_color_path: Path = Field(
+        frozen=True,
+        description="Where the shell keeps the workspace colour, which the character's picture is painted in",
+    )
     connected_window: timedelta = Field(
         default=PRESENCE_CONNECTED_WINDOW, frozen=True, description="How long a sighting counts as connected"
     )
@@ -418,12 +426,16 @@ class RosterSource(MutableModel):
     def _workspace_agent(self) -> _Entry:
         """The workspace's own agent: named after the workspace, pictured by the selected design's icon."""
         design = self.avatar_selection.read()
+        picture_url = f"/api/avatars/{design}/icon.png?size={_AVATAR_ICON_SIZE}"
+        # The character's picture is painted in the workspace colour, so a new colour is a new address.
+        if design == LIVE_DESIGN_ID:
+            picture_url += f"&v={workspace_color_revision(read_workspace_color(self.workspace_color_path))}"
         return _Entry(
             key=WORKSPACE_AGENT_PARTICIPANT_KEY,
             kind=ParticipantKind.WORKSPACE_AGENT,
             display_name=self.workspace_name.resolve(),
             handle_name=WORKSPACE_AGENT_HANDLE,
-            profile_picture_url=f"/api/avatars/{design}/icon.png?size={_AVATAR_ICON_SIZE}",
+            profile_picture_url=picture_url,
             email=None,
             is_owner=False,
             is_connected=True,
@@ -466,13 +478,11 @@ def build_roster_announcer(
 
 
 class RosterWatch(MutableModel):
-    """Announces the roster whenever one of the files it is computed from changes: the two grants documents, the
-    desktop's identities sidecar beside the people's grants, and the gateway's last-seen record. The gateway creates
-    the agent-access directories when the workspace is first shared, which is after the shell started on a fresh
-    workspace, so a file whose directory does not exist yet is tried again every ``retry_interval_seconds`` until it
-    is watched, and a watch that starts late announces the roster once, since the file may have been written before
-    it began. A burst of events (an atomic replace fires twice) is announced once, ``coalesce_seconds`` after its
-    first event."""
+    """Announces the roster whenever one of the files it is computed from changes. The gateway creates the agent-access
+    directories when the workspace is first shared, which is after the shell started on a fresh workspace, so a file
+    whose directory does not exist yet is tried again every ``retry_interval_seconds`` until it is watched, and a watch
+    that starts late announces the roster once, since the file may have been written before it began. A burst of events
+    (an atomic replace fires twice) is announced once, ``coalesce_seconds`` after its first event."""
 
     model_config = {"arbitrary_types_allowed": True, "extra": "forbid", "frozen": False}
 

@@ -30,9 +30,16 @@ def _read_lines(fd: int, count: int, timeout_seconds: float) -> list[str]:
     return received.decode().splitlines()[:count]
 
 
-def test_both_streams_arrive_timestamped_on_stderr_while_the_command_still_runs() -> None:
+def test_both_streams_arrive_timestamped_on_stderr_while_the_command_still_runs() -> (
+    None
+):
     process = subprocess.Popen(
-        [str(_WRAPPER), "sh", "-c", "echo to-stdout; echo to-stderr >&2; echo pid=$$; exec sleep 38211"],
+        [
+            str(_WRAPPER),
+            "sh",
+            "-c",
+            "echo to-stdout; echo to-stderr >&2; echo pid=$$; exec sleep 38211",
+        ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )

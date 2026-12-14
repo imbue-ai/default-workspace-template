@@ -8,6 +8,8 @@ clock, a dict of process-start times, and a capturing ``set_adj`` so the exact
 
 import threading
 import time
+from collections.abc import Callable
+from collections.abc import Iterable
 from collections.abc import Sequence
 
 from oom_priority import bands
@@ -32,8 +34,11 @@ class _Harness:
         pids: dict[str, int | list[int]],
         sweep_interval_seconds: float = 3600.0,
         min_pass_interval_seconds: float = 0.0,
+        # The chats the prioritizer is told are idle recurring ones; None builds it without that collaborator.
+        idle_recurring_chat_ids: list[str] | None = None,
     ) -> None:
         self.chat_ids = [ChatId(chat_id) for chat_id in chat_ids]
+        self.idle_recurring_chat_ids = [ChatId(chat_id) for chat_id in idle_recurring_chat_ids or []]
         self.pids = pids
         self.writes: list[tuple[int, int]] = []
         # Wall-clock epoch seconds, advanced explicitly by tests. Starts at a
@@ -49,16 +54,27 @@ class _Harness:
         # A band write blocks here while a test holds the gate closed, so the test can act mid-pass.
         self.write_gate = threading.Event()
         self.write_gate.set()
-        self.prioritizer = ChatOomPrioritizer(
-            list_chat_ids=lambda: list(self.chat_ids),
-            resolve_pids_by_chat_id=self._resolve_pids_by_chat_id,
-            set_adj=self._set_adj,
-            resolve_process_started_at=self.process_started_at.get,
-            clock=lambda: self.now,
-            sweep_interval_seconds=sweep_interval_seconds,
-            # Tests drive passes by hand or wait for them with ``poll_until``; pacing would only slow them.
-            min_pass_interval_seconds=min_pass_interval_seconds,
-            presence=PresenceTracker(clock=lambda: self.now),
+
+        def build_prioritizer(
+            **idle_recurring_collaborator: Callable[[], Iterable[ChatId]],
+        ) -> ChatOomPrioritizer:
+            return ChatOomPrioritizer(
+                list_chat_ids=lambda: list(self.chat_ids),
+                resolve_pids_by_chat_id=self._resolve_pids_by_chat_id,
+                set_adj=self._set_adj,
+                resolve_process_started_at=self.process_started_at.get,
+                clock=lambda: self.now,
+                sweep_interval_seconds=sweep_interval_seconds,
+                # Tests drive passes by hand or wait for them with ``poll_until``; pacing would only slow them.
+                min_pass_interval_seconds=min_pass_interval_seconds,
+                presence=PresenceTracker(clock=lambda: self.now),
+                **idle_recurring_collaborator,
+            )
+
+        self.prioritizer = (
+            build_prioritizer()
+            if idle_recurring_chat_ids is None
+            else build_prioritizer(list_idle_recurring_chat_ids=lambda: list(self.idle_recurring_chat_ids))
         )
 
     def report(self, chat_id: str, state: PresenceState, instance_id: str = "page-1", is_input: bool = False) -> None:
@@ -308,6 +324,27 @@ def test_entering_a_running_state_counts_as_engagement() -> None:
     assert bands.CHAT_AGENT_BASE < h.latest_adj_by_pid()[10] < bands.WORKER_AGENT
 
 
+def test_the_engagement_reading_is_the_later_of_a_turns_edge_and_the_process_start_for_any_chat_id() -> None:
+    # A worker is not a managed chat, but its turns are reported with the chats' and its clock reads the same way.
+    h = _Harness(chat_ids=["a"], pids={"a": 10})
+    worker = ChatId("worker")
+    assert h.prioritizer.last_engaged_at(worker) is None
+
+    h.process_started_at[worker] = h.now - 600.0
+    assert h.prioritizer.last_engaged_at(worker) == h.now - 600.0
+
+    h.prioritizer.record_running_chats([worker])
+    h.advance(120.0)
+    h.prioritizer.record_running_chats([])
+    # The turn's end, not its start, is the latest engagement.
+    assert h.prioritizer.last_engaged_at(worker) == h.now
+
+    # A process revived after the turn ended is later still.
+    h.advance(60.0)
+    h.process_started_at[worker] = h.now
+    assert h.prioritizer.last_engaged_at(worker) == h.now
+
+
 def test_process_start_time_keeps_a_revived_chat_fresh() -> None:
     # ``a``'s last recorded message is ancient, but its process started a minute
     # ago (it was revived), so it must not be treated as abandoned.
@@ -529,3 +566,28 @@ def test_a_pass_that_cannot_read_the_registry_is_retried_by_the_next_one() -> No
         assert h.writes[-1] == (10, _fresh(is_open=False, is_visible=False, recency_rank=0))
     finally:
         h.prioritizer.stop()
+
+
+def test_an_idle_recurring_chat_is_written_the_top_band_though_open_visible_and_just_messaged() -> None:
+    h = _Harness(chat_ids=["recurring"], pids={"recurring": 10}, idle_recurring_chat_ids=["recurring"])
+    h.report("recurring", PresenceState.VISIBLE)
+    h.prioritizer.record_message(ChatId("recurring"))
+    assert h.latest_adj_by_pid()[10] == bands.IDLE_RECURRING_CHAT == 1000
+
+
+def test_the_idle_recurring_chats_are_read_again_on_every_pass() -> None:
+    h = _Harness(
+        chat_ids=["leaving", "joining"],
+        pids={"leaving": 10, "joining": 20},
+        idle_recurring_chat_ids=["leaving"],
+    )
+    h.prioritizer.reapply()
+    assert h.latest_adj_by_pid() == {10: bands.IDLE_RECURRING_CHAT, 20: bands.CHAT_AGENT_BASE}
+
+    # ``leaving`` begins a turn, so it is no longer idle, and ``joining`` has become an idle recurring chat.
+    h.idle_recurring_chat_ids = [ChatId("joining")]
+    h.prioritizer.record_running_chats([ChatId("leaving")])
+    mid_turn = bands.chat_agent_oom_score_adj(
+        is_open=False, is_visible=False, recency_rank=None, idle_seconds=0.0, is_mid_turn=True
+    )
+    assert h.latest_adj_by_pid() == {10: mid_turn, 20: bands.IDLE_RECURRING_CHAT}

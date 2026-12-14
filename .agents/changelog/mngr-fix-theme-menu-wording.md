@@ -1,1 +1,0 @@
-The theme-making skill sends the user to the theme chooser where it is: right-click an empty spot on the desktop and choose **Change theme...**, with **Make this the workspace default** to put the theme on every desktop. It used to name **Desktop settings > Theme**, a dialog that no longer holds the theme choice, so the agent told users to look for it.

@@ -28,7 +28,7 @@ from workspace_update_control.testing import (
 )
 
 _NOW = 1_792_000_000.0
-_STABLE_FILE_URL = f"{STAGED_FEED_BASE_URL}/stable-web.json"
+_STABLE_FILE_URL = f"{STAGED_FEED_BASE_URL}/stable-workspace.json"
 
 
 def _settings(**fields: object) -> UpdateSettings:
@@ -39,7 +39,7 @@ def test_a_channels_file_is_beside_the_feeds_other_files_under_the_channels_name
     None
 ):
     assert channel_file_url("https://feed.example/updates/", "beta") == (
-        "https://feed.example/updates/beta-web.json"
+        "https://feed.example/updates/beta-workspace.json"
     )
 
 
@@ -183,7 +183,7 @@ def test_a_version_read_for_another_channel_is_not_this_channels(
 
     state = refresh_channel_version(beta, _NOW + 60, feed, is_due_when_unread=False)
 
-    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/beta-web.json"]
+    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/beta-workspace.json"]
     assert state is not None
     assert (state["channel"], state["template_ref"]) == ("beta", "")
 
@@ -281,7 +281,7 @@ def test_an_address_no_request_can_be_made_for_is_unreadable_and_says_why() -> N
     started_at = time.monotonic()
 
     with pytest.raises(ChannelFileUnreadableError, match="Invalid IPv6 URL"):
-        fetch_channel_file("https://[feed.example/stable-web.json")
+        fetch_channel_file("https://[feed.example/stable-workspace.json")
 
     assert time.monotonic() - started_at < 5
 
@@ -289,7 +289,7 @@ def test_an_address_no_request_can_be_made_for_is_unreadable_and_says_why() -> N
 def test_an_address_that_is_not_http_is_never_opened(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
-    secret = tmp_path_factory.mktemp("feed") / "stable-web.json"
+    secret = tmp_path_factory.mktemp("feed") / "stable-workspace.json"
     secret.write_text('{"templateRef": "minds-v0.10.5"}')
 
     with pytest.raises(ChannelFileUnreadableError, match="not an http address"):

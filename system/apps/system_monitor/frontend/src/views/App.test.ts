@@ -343,7 +343,7 @@ describe("the memory view", () => {
     stats = () =>
       statsOf({
         stops: [
-          { at, what: "a code checker of Inbox", command: "node tsserver.js" },
+          { at, what: "a code helper a chat started", command: "node tsserver.js" },
           { at: new Date(Date.now() - 60_000).toISOString(), what: "a chat's agent", command: null },
         ],
       });
@@ -351,7 +351,7 @@ describe("the memory view", () => {
     const toggle = (): HTMLButtonElement => root.querySelector("ul.stops button") as HTMLButtonElement;
 
     expect([...root.querySelectorAll("ul.stops li > span")].map((what) => what.textContent)).toEqual([
-      "A code checker of Inbox",
+      "A code helper a chat started",
       "A chat's agent",
     ]);
     expect(root.querySelectorAll("ul.stops button")).toHaveLength(1);

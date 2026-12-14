@@ -23,6 +23,7 @@ which that item could go by itself or the condition that ends it.
 - Apps built before `stop_when_no_windows`
 - The first apply that lands the recovery machinery
 - A workspace with no update settings
+- A workspace without `workspace_memory.py`
 
 ## The history rewrite and shallow clones
 
@@ -191,3 +192,29 @@ no app answers either, and clears it.
 CLEANUP: remove this section and its pointer in `version-ceiling.md` once no
 supported Imbue Studio desktop app predates the update settings, with the
 desktop-app fallback in `update_target.py` that carries the same CLEANUP.
+
+## A workspace without `workspace_memory.py`
+
+List what can be stopped with the earlier tool instead:
+
+```bash
+python3 system/services/oom_priority/bin/memory_candidates.py
+```
+
+It lays out the same things by kind. An app is stopped by its `PROGRAM`, and
+`AUTO-STOP` `no` is an app that keeps running with no window. What it does not
+print is unknown, not absent: it lists no apps before minds-v0.9.2, and before
+minds-v0.10.6 does not say how much free memory is left before the guard
+starts stopping processes. Before minds-v0.9.2 its free memory is always the
+container's `/proc/meminfo`, the optimistic figure: the real headroom can be
+well below it, so never take it alone as room to rerun. Before minds-v0.9.5 a
+row's memory is its processes' summed resident size, which under gVisor reads
+several times what stopping it frees: rank by it, and judge what a stop freed
+by the free memory read again. If the workspace has neither tool, there is no
+memory listing: only chats can be stopped (`run-status stop-chats --agent`);
+say so in the results message.
+
+CLEANUP: remove this section, with its run of
+`system/services/oom_priority/bin/memory_candidates.py` and its pointer in
+`freeing-memory-for-an-update.md`, once the floor reaches the first release
+that ships `workspace_memory.py`.

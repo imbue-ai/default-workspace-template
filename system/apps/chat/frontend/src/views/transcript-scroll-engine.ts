@@ -136,6 +136,12 @@ export interface TranscriptScrollEngineConfig {
    * transcript.
    */
   getEndOverlayEl?: () => HTMLElement | null;
+  /**
+   * Whether a change in the viewport's height keeps a reader who is not following on the content at the viewport's
+   * bottom edge rather than at its top, as a soft keyboard opening over the composer needs. Off by default: the
+   * anchored row at the top holds.
+   */
+  isBottomKeptOnViewportResize?: () => boolean;
 }
 
 export interface TranscriptRenderPlan {
@@ -193,6 +199,7 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
   const dataSource = config.dataSource;
   const isVisible = config.isVisible ?? (() => true);
   const getEndOverlayEl = config.getEndOverlayEl ?? (() => null);
+  const isBottomKeptOnViewportResize = config.isBottomKeptOnViewportResize ?? (() => false);
 
   // state machines
   let positionState: ScrollPositionState = FOLLOW_STATE;
@@ -217,6 +224,7 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
   let scrollEl: HTMLElement | null = null;
   let scrollTopPx = 0;
   let viewportHeightPx = 0;
+  let viewportWidthPx = 0;
   let lastListWidthPx: number | null = null;
   let resizeObserver: ResizeObserver | null = null;
   // Observes the message list's box: content can resize outside any redraw
@@ -603,6 +611,40 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
     if (targetPx - element.scrollTop > 0.5) {
       cancelSmoothScroll();
       writeScrollTop(element, targetPx, "follow-viewport-resize");
+    }
+  }
+
+  /**
+   * Move an anchored view by however much the viewport's height changed, so its bottom edge stays on the same
+   * content, and re-anchor there. Like the follow pin it runs before paint. It starts from the anchored position
+   * rather than the live scrollTop, which the browser has already clamped when the viewport grew at the end.
+   */
+  function keepBottomEdgeAfterViewportResize(element: HTMLElement, previousHeightPx: number): void {
+    if (
+      !isBottomKeptOnViewportResize() ||
+      positionState.kind !== "USER_CONTROLLED" ||
+      isPointerDown ||
+      pendingRestore !== null ||
+      geometry === null
+    ) {
+      return;
+    }
+    const anchoredTopPx = scrollTopForAnchor(geometry, positionState.anchor, spacerTopPx);
+    if (anchoredTopPx === null) {
+      return;
+    }
+    const maxScrollTopPx = Math.max(0, element.scrollHeight - element.clientHeight);
+    const targetPx = Math.min(maxScrollTopPx, Math.max(0, anchoredTopPx + previousHeightPx - element.clientHeight));
+    if (Math.abs(element.scrollTop - targetPx) > 0.5) {
+      cancelSmoothScroll();
+      writeScrollTop(element, targetPx, "bottom-edge-hold");
+    } else {
+      scrollTopPx = element.scrollTop;
+    }
+    const anchor = anchorForUser();
+    if (anchor !== null) {
+      positionState = { kind: "USER_CONTROLLED", anchor };
+      schedulePersist();
     }
   }
 
@@ -1026,6 +1068,7 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
     window.addEventListener("pointercancel", pointerReleaseListener);
     if (isVisible()) {
       viewportHeightPx = element.clientHeight;
+      viewportWidthPx = element.clientWidth;
     }
     lastMaxScrollTopPx = element.scrollHeight - element.clientHeight;
     listResizeObserver = new ResizeObserver(() => {
@@ -1038,9 +1081,19 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
       if (scrollEl === null || !isVisible()) {
         return;
       }
+      // The viewport's own width, which only this observer records: a redraw earlier in the frame may already have
+      // measured the list at a new width.
+      const isViewportWidthChanged = scrollEl.clientWidth !== viewportWidthPx;
+      viewportWidthPx = scrollEl.clientWidth;
       if (scrollEl.clientHeight !== viewportHeightPx) {
+        const previousHeightPx = viewportHeightPx;
         viewportHeightPx = scrollEl.clientHeight;
         pinFollowAfterViewportResize(scrollEl);
+        // Only a change in height alone keeps the bottom: a new width re-wraps every row (a phone turned sideways),
+        // which the anchor hold carries a reader through, and a frame hidden or shown again goes to or from no size.
+        if (!isViewportWidthChanged) {
+          keepBottomEdgeAfterViewportResize(scrollEl, previousHeightPx);
+        }
         m.redraw();
       }
       const listEl = scrollEl.querySelector(".message-list");

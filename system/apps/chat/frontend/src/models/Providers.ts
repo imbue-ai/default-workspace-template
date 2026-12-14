@@ -10,6 +10,7 @@
  *
  *   url_then_code   here is a link; approve in the browser and paste the code back
  *   code_then_wait  here is a link and a one-time code; type it there and we wait
+ *   url_then_wait   here is a link; approve there and we wait
  *   paste           paste a key; no terminal involved
  *   browser         here is a link; finish in the browser and it completes by itself
  *
@@ -22,10 +23,11 @@
 
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
+import { FIRST_RUN_EXIT_COVER_MS } from "@imbue/workspace-ui/src/embed";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import { type PendingTab, endProviderRelay } from "./providerRelay";
 
-export type FlowShape = "url_then_code" | "code_then_wait" | "paste" | "browser";
+export type FlowShape = "url_then_code" | "code_then_wait" | "url_then_wait" | "paste" | "browser";
 export type FlowState = "pending" | "ok" | "failed";
 
 export interface LaneMethod {
@@ -34,6 +36,8 @@ export interface LaneMethod {
   description: string;
   /** Empty unless the provider has to be signed up for before a key exists. */
   signup_url: string;
+  /** What a key looks like, for a paste method's field on a lane without key providers; empty otherwise. */
+  key_hint: string;
   /** Markdown shown while the sign-in waits on the browser; empty when it needs no account setting. */
   note: string;
   shape: FlowShape;
@@ -179,23 +183,64 @@ export async function loadLanes(): Promise<void> {
 
 // Whether the first run's provider page (views/FirstRunProvidersPage.ts) is still owed to the workspace's owner.
 let firstRunProviderStepPending = false;
+// Whether the step ended while this page watched and the shell still keeps the provider page up, for the chrome's
+// color to cover the window first.
+let isFirstRunProviderPageComingDown = false;
+// Whether this page has heard the step end. A workspace never owes it again (`first_run.py`), so a read saying it is
+// owed after that is one sent before the end that came back after it.
+let hasFirstRunProviderStepEnded = false;
 
 export function isFirstRunProviderStepPending(): boolean {
   return firstRunProviderStepPending;
 }
 
-// Written by the provider page's frame when the owner leaves it; the chat window, another frame of this app, hears
-// it as a storage event and hands its composer the keyboard the page held.
+/** Whether the first run's provider page still covers this page: the step is owed, or it ended while this page
+ *  watched and the shell has yet to take the page down. A page loaded after the step ended was never under it. */
+export function isFirstRunProviderPageUp(): boolean {
+  return firstRunProviderStepPending || isFirstRunProviderPageComingDown;
+}
+
+// Set by the provider page's frame while the chrome above it washes the page's exit. The shell repeats what the
+// chrome can do to that frame alone, so this app's other frames in the window read it here.
+const FIRST_RUN_EXIT_WASHED_KEY = "first-run-exit-washed";
+
+/** The chrome said whether it washes the provider page's exit (``washesFirstRunExit``), as that page's frame hears. */
+export function noteFirstRunExitWashed(isWashed: boolean): void {
+  if (isWashed) sessionStorage.setItem(FIRST_RUN_EXIT_WASHED_KEY, "1");
+  else sessionStorage.removeItem(FIRST_RUN_EXIT_WASHED_KEY);
+}
+
+/** Take the step as this page just heard it, from a read of the accounts or from the frame the owner left it in. When
+ *  it ends under a chrome that washes the exit, the shell keeps the provider page up for the chrome's cover time, and
+ *  this page counts it up for as long. */
+function noteFirstRunProviderStep(isPending: boolean): void {
+  if (isPending && hasFirstRunProviderStepEnded) return;
+  const hasJustEnded = firstRunProviderStepPending && !isPending;
+  firstRunProviderStepPending = isPending;
+  if (hasJustEnded) hasFirstRunProviderStepEnded = true;
+  if (!hasJustEnded || sessionStorage.getItem(FIRST_RUN_EXIT_WASHED_KEY) === null) return;
+  isFirstRunProviderPageComingDown = true;
+  setTimeout(() => {
+    isFirstRunProviderPageComingDown = false;
+    m.redraw();
+  }, FIRST_RUN_EXIT_COVER_MS);
+}
+
+// Written by the provider page's frame when the owner leaves it, as it tells the shell. The app's other frames hear
+// it as a storage event: the chat window hands its shown chat the keyboard the page held, and a chat page takes
+// the step as ended.
 const FIRST_RUN_PROVIDER_STEP_DONE_KEY = "first-run-provider-step-done";
 
 /** The owner left the first run's provider page (Skip or Next): it is never shown again. */
 export async function finishFirstRunProviderStep(): Promise<void> {
   await m.request({ method: "POST", url: apiUrl("/api/first-run/provider-step/done") });
   firstRunProviderStepPending = false;
+  hasFirstRunProviderStepEnded = true;
   try {
     localStorage.setItem(FIRST_RUN_PROVIDER_STEP_DONE_KEY, String(Date.now()));
   } catch (error) {
-    // The step is done either way; only the chat window's composer misses the keyboard.
+    // The step is done either way: the chat window's shown chat misses the keyboard, and a chat page hears of it
+    // at its next read of the accounts.
     console.warn("Could not tell the chat window the first run's provider page was left", error);
   }
 }
@@ -204,6 +249,17 @@ export async function finishFirstRunProviderStep(): Promise<void> {
 export function onFirstRunProviderStepDoneElsewhere(onDone: () => void): void {
   window.addEventListener("storage", (event: StorageEvent) => {
     if (event.key === FIRST_RUN_PROVIDER_STEP_DONE_KEY && event.newValue !== null) onDone();
+  });
+}
+
+/** Take the step as ended when another frame reports the provider page left, as the shell does in taking it down,
+ *  rather than when this page's own next read of the accounts, which can come back well after, says so. For a page
+ *  that waits on the provider page (``isFirstRunProviderPageUp``) to call once, as it starts. */
+export function followFirstRunProviderStepElsewhere(): void {
+  onFirstRunProviderStepDoneElsewhere(() => {
+    noteFirstRunProviderStep(false);
+    hasFirstRunProviderStepEnded = true;
+    m.redraw();
   });
 }
 
@@ -220,7 +276,7 @@ export async function loadAccounts(): Promise<void> {
   accounts = body.accounts;
   mru = body.mru;
   defaultAccountId = body.default;
-  firstRunProviderStepPending = body.is_first_run_provider_step_pending === true;
+  noteFirstRunProviderStep(body.is_first_run_provider_step_pending === true);
   accountsLoaded = true;
   markAccountsLoaded();
 }
@@ -306,6 +362,9 @@ export function getFlow(): (FlowStart & { status: FlowStatus }) | null {
 /** Bumped by every `startFlow`, so a response that has been superseded can tell. */
 let startGeneration = 0;
 
+/** Whether this page abandons its live flow as it goes away. */
+let isAbortedOnPageHide = false;
+
 /**
  * Start a sign-in. Pass `accountId` to re-authenticate INTO an existing folder, which is
  * what lets every chat already bound to it recover rather than being orphaned. Whether the
@@ -318,6 +377,12 @@ export async function startFlow(laneId: string, methodId: string, accountId?: st
   // Every poll then 404s and the modal says the sign-in was replaced, while a live flow exists.
   startGeneration += 1;
   const attempt = startGeneration;
+  // A page that goes away mid-sign-in takes the flow with it: nothing would poll or finish it, and its CLI would wait
+  // out the server's deadline.
+  if (!isAbortedOnPageHide) {
+    window.addEventListener("pagehide", abortFlow);
+    isAbortedOnPageHide = true;
+  }
   // Clear stale sign-in state on client before server replaces it.
   releaseFlow();
   m.redraw();
@@ -427,13 +492,14 @@ function stopPolling(): void {
   }
 }
 
-/** Abandon the live flow. The server terminates the CLI and removes the folder. */
+/** Abandon the live flow. The server terminates the CLI and removes the folder. A keepalive request, so it still
+ *  leaves a page that is going away. */
 export function abortFlow(): void {
   stopPolling();
   if (flow !== null) {
     const id = flow.flow_id;
     releaseFlow();
-    m.request({ method: "DELETE", url: apiUrl(`/api/accounts/flow/${id}`) }).catch(() => undefined);
+    fetch(apiUrl(`/api/accounts/flow/${id}`), { method: "DELETE", keepalive: true }).catch(() => undefined);
   }
 }
 
@@ -508,9 +574,9 @@ export function isProviderChooserOpen(): boolean {
 }
 
 /** Why the chooser lists a signed-in account it will not pick: the caller is leaving it because
- *  it failed, or it is the one the chat already runs on. The word beside the row and whether it
- *  reads as an error both follow from it. */
-export type UnpickableReason = "failing" | "current";
+ *  it failed or its plan's usage ran out, or it is the one the chat already runs on. The word
+ *  beside the row and whether it reads as an error both follow from it. */
+export type UnpickableReason = "failing" | "limited" | "current";
 
 /** A signed-in account the chooser lists but will not pick, and why. */
 export interface UnpickableAccount {

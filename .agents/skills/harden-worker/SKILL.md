@@ -26,6 +26,10 @@ Standing instructions, for the whole pass:
   would have asked for.
 - **`question` is always available.** Any worker may stop mid-pass and ask its
   lead with a `type: gate`, `name: question` report, whatever the operation.
+  An open decision is rarely a reason to: decide, and report the choice
+  (`.agents/shared/references/worker-reporting.md` says when to ask instead).
+- **No gate of yours asks for approval of the finished work.** A pass ends
+  with `done`; its report is how the user learns what changed.
 - **After a compaction, re-read** the references Step 2's tables select for
   your pass before you go on. This file keeps only the routing.
 
@@ -111,7 +115,8 @@ The two conditions that need defining:
   `update` reads the diff, and an app `crystallize` reads the pre-built app on
   disk.
 - **"runs an outline gate"** -- a skill `crystallize` or an emergent skill
-  `update`. A committed `update` and any `heal` have no outline gate, so they
+  `update`. The outline's reader is your lead, which answers the gate. A
+  committed `update` and any `heal` have no outline gate, so they
   never use `skill-outline-fields.md` or `update-vs-create-new.md` (loading them
   anyway is harmless).
 
@@ -140,7 +145,7 @@ address from `TASK_FILE` itself, so there is nothing to substitute.
 The valid `name:` values for gates and terminal statuses come from your
 operation reference -- it is the authority on which gates fire for your
 operation × type combination (e.g. a crystallized app emits no gates; a
-crystallized skill emits `outline-approval` then `final-creation`). A pass over
+crystallized skill emits `outline-approval`, then `done`). A pass over
 several creations emits each gate once, covering all of them. On top of
 whatever it lists, `question` (`type: gate`) is valid on every pass.
 

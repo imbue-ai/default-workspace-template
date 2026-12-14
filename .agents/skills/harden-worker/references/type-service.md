@@ -32,8 +32,9 @@ solely to support one app lives in that app's folder under
 
 - A user-built service is a standalone uv project
   (`.agents/shared/references/running-python.md`, "User packages are standalone
-  projects"): the worktree's setup syncs its venv from its own lock (`uv sync
-  --locked` in its directory does it again), and a new dependency is `uv add
+  projects"): your worktree links its venv and leaves it empty, so fill it
+  from the service's own lock once, with `uv sync --locked` in its directory,
+  before anything runs from it; a new dependency is `uv add
   ...` **in its directory**, committing its own `pyproject.toml` and `uv.lock`,
   never the root's. A built-in service is a root workspace member: a fresh
   worktree has no root `.venv`, so run `uv sync --all-packages` once before any
@@ -51,7 +52,7 @@ solely to support one app lives in that app's folder under
   run by path from the repo root collects nothing.
 
   ```bash
-  (cd system/services/<package> && uv run --no-sync pytest)   # a user-built service
+  (cd system/services/<package> && uv sync --locked && uv run --no-sync pytest)   # a user-built service
   uv run --no-sync pytest system/services/<package>           # a built-in service
   ```
 

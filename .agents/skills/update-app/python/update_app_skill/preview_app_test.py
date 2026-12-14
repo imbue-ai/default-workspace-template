@@ -24,6 +24,7 @@ from agents_shared.testing import add_linked_worktree
 
 from update_app_skill import preview_app as mod
 from update_app_skill import preview_boot as boot
+from update_app_skill import route_check
 
 _ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>'
 
@@ -109,6 +110,8 @@ class _RecordingInstances(mod.Instances):
         self.downs_closing_windows: list[str] = []
         self.next_port = next_port
         self.failing_names = set(failing_names)
+        self.rebuilds: list[tuple[str, str | None]] = []
+        self.ended_rebuilds: list[str] = []
 
     def _state_path(self, name: str) -> Path:
         return self.repo_root / mod.INSTANCES_ROOT / name / mod.INSTANCE_STATE_FILENAME
@@ -148,6 +151,14 @@ class _RecordingInstances(mod.Instances):
             state_path.unlink()
             state_path.parent.rmdir()
         return 0
+
+    def mark_rebuilding(self, name: str, repo_root: Path, chat_id: str | None) -> int:
+        self.rebuilds.append((name, chat_id))
+        return 0
+
+    def end_rebuilding(self, name: str, repo_root: Path) -> bool:
+        self.ended_rebuilds.append(name)
+        return any(rebuilt == name for rebuilt, _ in self.rebuilds)
 
     def ups(self) -> list[str]:
         return [spec.name for spec in self.specs]
@@ -197,7 +208,7 @@ def test_up_hands_the_manifests_table_to_the_shared_script_with_its_own_placehol
         window=mod.PreviewWindow(
             service_name="chat-preview-app",
             preview_service_name="chat-preview",
-            title="Chat (preview)",
+            title="Chat",
         ),
         inner_path="/?chat=agent-1",
         theming_mode=None,
@@ -502,6 +513,7 @@ def test_a_shell_preview_boots_its_siblings_first_and_frames_them_through_a_regi
         tmp_path,
         with_apps=["chat"],
         instance_key="agent-1",
+        chat_id="chat-a",
         instances=instances,
         dump_registry=_dump_registry,
     )
@@ -509,6 +521,10 @@ def test_a_shell_preview_boots_its_siblings_first_and_frames_them_through_a_regi
     assert code == 0
     assert instances.ups() == ["chat-preview", "system_interface-preview"]
     shell_spec = instances.up_spec("system_interface-preview")
+    # The answer buttons are on the window the user opens; the sibling framed inside it carries none.
+    assert shell_spec.window is not None and shell_spec.window.chat_id == "chat-a"
+    chat_window = instances.up_spec("chat-preview").window
+    assert chat_window is not None and chat_window.chat_id is None
     assert shell_spec.env_overrides["MINDS_APPS_FILE"] == str(
         _shell_registry_copy(tmp_path)
     )
@@ -737,6 +753,62 @@ def test_a_failed_boot_keeps_the_record_of_the_siblings_it_booted(
     assert instances.downs == ["system_interface-preview", "chat-preview"]
 
 
+def test_check_boots_a_private_instance_makes_the_calls_and_takes_it_down(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    worktree = _worktree_of_a_live_checkout(tmp_path)
+    instances = _RecordingInstances(worktree)
+    urls: list[str] = []
+
+    def answer(method: str, url: str, body: bytes | None) -> tuple[int, str]:
+        urls.append(url)
+        return 200, '{"notes": []}'
+
+    code = route_check.check(
+        "notes",
+        worktree,
+        worktree,
+        ["GET /api/notes"],
+        instances=instances,
+        sender=answer,
+    )
+
+    assert code == 0
+    assert instances.up_spec("notes-preview").window is None
+    assert urls == ["http://127.0.0.1:40001/api/notes"]
+    assert instances.downs == ["notes-preview"]
+    assert '1. GET /api/notes -> 200 {"notes": []}' in capsys.readouterr().out
+
+
+def test_check_takes_the_instance_down_when_a_call_fails_and_boots_nothing_for_a_malformed_one(
+    tmp_path: Path,
+) -> None:
+    worktree = _worktree_of_a_live_checkout(tmp_path)
+    instances = _RecordingInstances(worktree)
+
+    def refuse(method: str, url: str, body: bytes | None) -> tuple[int, str]:
+        raise ConnectionRefusedError("connection refused")
+
+    assert (
+        route_check.check(
+            "notes",
+            worktree,
+            worktree,
+            ["GET /api/notes"],
+            instances=instances,
+            sender=refuse,
+        )
+        == 1
+    )
+    assert instances.downs == ["notes-preview"]
+
+    with pytest.raises(mod.PreviewError):
+        route_check.check(
+            "notes", worktree, worktree, ["notes"], instances=instances, sender=refuse
+        )
+    assert instances.ups() == ["notes-preview"]
+
+
 def test_main_routes_the_verbs(tmp_path: Path) -> None:
     assert mod.main(["down", "--app", "notes", "--repo-root", str(tmp_path)]) == 0
     assert (
@@ -753,6 +825,21 @@ def test_main_routes_the_verbs(tmp_path: Path) -> None:
         )
         == 1
     )
+
+
+def test_a_rebuild_is_shown_in_the_previews_own_frame_as_the_chat_doing_it(
+    tmp_path: Path,
+) -> None:
+    instances = _RecordingInstances(tmp_path)
+
+    assert mod.rebuilding("notes", tmp_path, chat_id="chat-a", instances=instances) == 0
+
+    assert instances.rebuilds == [("notes-preview", "chat-a")]
+    assert mod.rebuilt("notes", tmp_path, instances=instances) == 0
+    assert instances.ended_rebuilds == ["notes-preview"]
+    # With no preview up there is no frame to show the rebuild in.
+    assert mod.main(["rebuilding", "--app", "notes", "--repo-root", str(tmp_path)]) == 1
+    assert mod.main(["rebuilt", "--app", "notes", "--repo-root", str(tmp_path)]) == 0
 
 
 def test_a_refusal_from_the_script_run_directly_is_a_message_not_a_traceback(

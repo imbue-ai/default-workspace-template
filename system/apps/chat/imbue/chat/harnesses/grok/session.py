@@ -1,14 +1,16 @@
-"""grok's session: a message sent during a turn is held for the outbox, and stop and send-now end the turn through
-mngr with one Ctrl+C."""
+"""grok's session: a message sent during a turn is held for the outbox, stop and send-now end the turn through mngr
+with one Ctrl+C, and the model bar shows a live model the agent's model list does not hold."""
 
 from collections.abc import Callable
 from typing import Final
 
 from loguru import logger
 
+from imbue.chat.activity_state import UNKNOWN_LIFECYCLE_STATE
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
+from imbue.chat.harnesses.grok.model import agent_model_options
 from imbue.chat.harnesses.grok.outbox import GrokOutbox
 from imbue.chat.harnesses.grok.outbox import drop_outbox
 from imbue.chat.harnesses.grok.outbox import get_outbox
@@ -16,6 +18,10 @@ from imbue.chat.harnesses.interrupt import IsCompactionInFlight
 from imbue.chat.harnesses.interrupt import PressChord
 from imbue.chat.harnesses.interrupt import RestartProcess
 from imbue.chat.harnesses.interrupt import SettleActivity
+from imbue.chat.harnesses.model import ModelOption
+from imbue.chat.harnesses.model import derived_option
+from imbue.chat.harnesses.model import match_option
+from imbue.chat.harnesses.model import read_model_identity
 from imbue.chat.harnesses.session import FileHarnessSession
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import SessionDeps
@@ -59,10 +65,10 @@ class GrokHarnessSession(FileHarnessSession):
         drop_outbox(self._deps.state_dir)
 
     def send(self, text: str, message_id: str, is_resent_when_unsure: bool = True) -> SendOutcome:
-        """Type the message when mngr reports grok free, hold it while a turn runs, and give it to mngr's own send,
-        which starts grok, when grok is down."""
+        """Type the message when mngr reports grok free, hold it while a turn runs, and otherwise give it to mngr's
+        own send, which starts a stopped grok."""
         lifecycle_state = self._deps.read_lifecycle_state()
-        if lifecycle_state is not None and is_lifecycle_dead(lifecycle_state):
+        if lifecycle_state is None or lifecycle_state == UNKNOWN_LIFECYCLE_STATE or is_lifecycle_dead(lifecycle_state):
             return super().send(text, message_id, is_resent_when_unsure)
         try:
             return self._outbox().send_or_hold(text, is_resent_when_unsure)
@@ -83,8 +89,8 @@ class GrokHarnessSession(FileHarnessSession):
     ) -> ShoulderTapOutcome:
         """Send the held messages now: end the running turn with one Ctrl+C, then type them.
 
-        With no turn running they are typed at once. When mngr does not yet report grok free after the cancel, the
-        worker types them once it does.
+        With no turn running they are typed at once. When mngr does not yet report grok free after the cancel, or a
+        model-bar pick typed ahead of them stays held, the worker types them once it can.
         """
         outbox = self._outbox()
         if not outbox.queue.deliverable_block():
@@ -100,9 +106,7 @@ class GrokHarnessSession(FileHarnessSession):
                         return ShoulderTapOutcome(
                             status=_PRESS_REFUSED, error_detail=failure.reason, error_status_code=_BLOCKED_STATUS_CODE
                         )
-                if outbox.is_free():
-                    outbox.type_held()
-                else:
+                if not outbox.is_free() or outbox.type_held() is None:
                     outbox.allow_automatic_retry()
                 return ShoulderTapOutcome(status=_FLUSHED)
         except SendFailedError as failure:
@@ -141,6 +145,14 @@ class GrokHarnessSession(FileHarnessSession):
                     logger.info("grok: no turn of {} was left to cancel: {}", agent_info.name, failure.reason)
             block, _taken = outbox.queue.take_unclaimed()
         return block
+
+    def switch_options(self) -> tuple[ModelOption, ...]:
+        """The Grok models the agent's grok lists, plus a derived option when the live model is not among them."""
+        options = agent_model_options(self._deps.state_dir)
+        identity = read_model_identity(self._deps.model_state_path)
+        if identity is None or match_option(identity, options) is not None:
+            return options
+        return (*options, derived_option(identity))
 
     def _outbox(self) -> GrokOutbox:
         """The agent's outbox, bound to this session's capabilities."""
