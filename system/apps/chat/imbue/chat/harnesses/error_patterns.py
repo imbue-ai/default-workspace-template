@@ -12,7 +12,11 @@ transcript, in its own surface form:
   ``codex_error_info`` its parser prefers over this.
 
 The kind set and the provider-fault split are ordinary HTTP semantics, so they are
-harness-agnostic; only the surface-form regexes differ, and both live below.
+harness-agnostic; only the surface-form regexes differ, and both live below. The one kind
+no status names is the usage limit: a 429 that the provider says is a spent plan rather
+than a throttle. Claude and codex say so in a structured field their parsers read (codex's
+falls back to its wording when the field names no kind); the others only in their own
+wording. Each harness's parser reads its own wording itself.
 
 Auth-family failures are handled by :mod:`auth_errors`, which has its own recovery surface --
 so they are deliberately NOT classified here. That is enforced rather than left to the tables:
@@ -22,19 +26,22 @@ Anthropic reports exhausted third-party usage as a 400 ``invalid_request_error``
 BOTH this module's type table and the auth one. :func:`kind_for_status` is the exception: it
 sees a status and no text, so it leaves that decision to its caller.
 
-The kind set and the provider-fault split are ordinary HTTP semantics, so they
-are harness-agnostic; only the two surface-form regexes are Claude-shaped. A
-second harness that surfaces provider errors differently classifies them in its
-own parser and stamps the same event fields (``is_api_error`` /
-``api_error_kind`` / ``is_provider_fault``), which is the shared contract the
-frontend reads.
+Whether a harness classifies through this module or in its own parser, it stamps the same
+event fields (``is_api_error`` / ``api_error_kind`` / ``is_provider_fault``), which is the
+shared contract the frontend reads.
 """
 
 from __future__ import annotations
 
 import re
+from typing import Final
 
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
+
+# The account's plan has run out (a 5-hour, weekly or monthly limit, or no usage left), as
+# opposed to a transient throttle. Both arrive as a 429, but only this one is cured by moving
+# the chat to another provider rather than by waiting a moment, so the frontend leads with that.
+USAGE_LIMIT_KIND: Final[str] = "usage_limit"
 
 # HTTP status -> normalized kind. Sourced from the Anthropic API errors reference
 # (platform.claude.com/docs/en/api/errors). 401 is intentionally omitted -- auth is
@@ -63,7 +70,7 @@ _TYPE_KINDS: dict[str, str] = {
 }
 
 # Kinds that mean the model provider's servers failed, not our request -- these
-# earn the "not Imbue Studio's fault" note on the frontend.
+# say on the frontend that it isn't an Imbue Studio problem.
 _PROVIDER_FAULT_KINDS: frozenset[str] = frozenset({"api_error", "overloaded"})
 
 # ``API Error: <code> ...`` -- the surface form Claude Code writes for a failed request.
@@ -119,6 +126,6 @@ def kind_for_status(status: int | None) -> str | None:
 
 def is_provider_fault(kind: str | None) -> bool:
     """True when ``kind`` is a model-provider-side failure (a 5xx / overloaded)
-    rather than a client-side one -- the ones that earn the "not Imbue Studio's fault"
-    note."""
+    rather than a client-side one -- the ones the frontend says are not an Imbue Studio
+    problem."""
     return kind in _PROVIDER_FAULT_KINDS

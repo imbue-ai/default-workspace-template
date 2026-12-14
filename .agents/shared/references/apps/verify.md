@@ -8,6 +8,7 @@ check from inside targets the local port directly.
 ## Contents
 
 - The one call: `verify_app.py`
+- Code the app is not serving: a private instance
 - Manual checks
 
 ## The one call: `verify_app.py`
@@ -29,6 +30,9 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
 
 # Full headless browser render and screenshot (~1.3s):
 uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker "<expected-heading-or-text>" --screenshot /tmp/app_mock.png
+
+# Render the page and fail on a script error, or a request to the app that fails, while it loads:
+uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker "<expected-heading-or-text>" --loads-cleanly
 ```
 
 - `--restart` asks supervisord to stop the program and start it again *without*
@@ -38,6 +42,10 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
   once with the last lines of `/var/log/supervisor/<name>-stderr.log`. Leave it
   out right after `scaffold_flask_lib.py --start`, which already started the
   app.
+- `--loads-cleanly` is the check for a page that gets its data from the app's
+  own routes: it waits for the page's requests to go quiet, and looks for the
+  marker in the page as rendered, where text a script draws is too. Without
+  it the marker must be in the page as the server sends it.
 - `--open` opens the window only after the checks pass, beside the chat that
   asked (`workspace-layout open <name> --beside`; with no chat on that desktop
   `--beside` changes nothing). The open waits a few seconds for a freshly
@@ -55,6 +63,14 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
 - When a changed API route needs exercising, append one `curl` of it to the
   same tool call.
 
+## Code the app is not serving: a private instance
+
+`verify_app.py` checks the app the workspace serves, which runs the code the
+live checkout held when the app last started. To check anything else (another
+checkout's code, or routes written here that the running app has not loaded),
+read `verify/private-instance.md` and use the instance it boots. Never
+hand-roll one.
+
 ## Manual checks
 
 Use these when `verify_app.py` does not tell you what is wrong.
@@ -69,10 +85,11 @@ The app's name must appear with the URL you expect. If it is missing,
 `forward_port.py` was not run or failed.
 
 **Curl with retries.** Retry the connection instead of sleeping, so the check
-answers at once:
+answers as soon as the app does (`--retry-delay` takes whole seconds; a
+fraction makes curl exit 2 without asking):
 
 ```bash
-curl --retry 20 --retry-connrefused --retry-delay 0.1 -sf http://127.0.0.1:<port>/ -o /dev/null -w "%{http_code}\n"
+curl --retry 20 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:<port>/ -o /dev/null -w "%{http_code}\n"
 ```
 
 `<port>` is the port in the app's `forward_port.py --url` (see
@@ -113,3 +130,7 @@ with sync_playwright() as p:
 ```
 
 Run it with `uv run --no-sync python /tmp/verify_<name>.py`.
+
+An app's page forbids evaluating a string as script, so `page.wait_for_function("...")` fails on it with an
+`EvalError`. Wait on a locator instead: `expect(page.locator(".row")).to_have_count(2)`, with `expect` from
+`playwright.sync_api`.

@@ -51,12 +51,14 @@ AGENT_LAST_SEEN_FILE = AGENT_ACCESS_STATE_DIR / "last_seen.json"
 
 WORKSPACE_SCOPE = "workspace"
 AGENT_ID_PREFIX = "va-"
-INVITE_LIFETIME = timedelta(minutes=15)
+INVITE_ID_PREFIX = "vi-"
+INVITE_LIFETIME = timedelta(hours=24)
 INVITE_MAX_FAILED_ATTEMPTS = 5
 MAX_AGENT_NAME_LENGTH = 60
 _INVITE_CODE_LENGTH = 12
 _CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _AGENT_ID_PATTERN = re.compile(r"^va-[0-9a-f]{32}$")
+_INVITE_ID_PATTERN = re.compile(r"^vi-[0-9a-f]{32}$")
 _QUOTE_CHARACTERS = "\"'`\u2018\u2019\u201c\u201d"
 
 
@@ -128,10 +130,15 @@ class AgentGrant:
 
 
 class AgentInvite:
-    """One unconsumed one-time code."""
+    """One unconsumed one-time code.
+
+    ``invite_id`` names the invite to whoever lists or cancels it: the code is stored only as its hash, and the
+    hash is what a join is checked against, so it is never shown.
+    """
 
     def __init__(
         self,
+        invite_id: str,
         code_sha256: str,
         scope: "str | list[str]",
         granter: str,
@@ -141,6 +148,7 @@ class AgentInvite:
         failed_attempts: int,
         grant_expires_at: datetime | None,
     ) -> None:
+        self.invite_id = invite_id
         self.code_sha256 = code_sha256
         self.scope = scope
         self.granter = granter
@@ -157,9 +165,6 @@ class AgentInvite:
 
     def is_expired(self, now: datetime) -> bool:
         return now >= self.expires_at
-
-
-# --- names, codes, tokens, keys ---
 
 
 def sanitize_agent_name(raw_name: str) -> str:
@@ -210,6 +215,31 @@ def is_agent_id(value: str) -> bool:
     return bool(_AGENT_ID_PATTERN.match(value))
 
 
+def mint_invite_id() -> str:
+    return INVITE_ID_PREFIX + uuid4().hex
+
+
+def is_invite_id(value: str) -> bool:
+    return bool(_INVITE_ID_PATTERN.match(value))
+
+
+def merge_scopes(held: "str | list[str]", invited: "str | list[str]") -> "str | list[str]":
+    """The scope an agent holds after joining with ``invited`` while it holds ``held``: never less than either.
+
+    The whole workspace on either side is the whole workspace; two app lists are their union.
+    """
+    if isinstance(held, str) or isinstance(invited, str):
+        return WORKSPACE_SCOPE
+    return sorted({*held, *invited})
+
+
+def later_expiry(held: datetime | None, invited: datetime | None) -> datetime | None:
+    """The later of two grant expiries, where None (no expiry) is later than any date."""
+    if held is None or invited is None:
+        return None
+    return max(held, invited)
+
+
 def fingerprint_of_public_key_line(line: str) -> str:
     """The standard OpenSSH SHA256 fingerprint."""
     blob = base64.b64decode(line.split()[1])
@@ -231,9 +261,6 @@ def validate_scope(raw_scope: object, grantable_service_names: Sequence[str]) ->
             raise AgentScopeError(f"not a grantable app: {', '.join(sorted(unknown))}")
         return sorted(set(raw_scope))
     raise AgentScopeError('scope must be "workspace" or a non-empty list of app names')
-
-
-# --- parsing and rendering ---
 
 
 def _parse_timestamp(raw: object, field_name: str) -> datetime:
@@ -315,8 +342,15 @@ def _parse_invite(raw: object) -> AgentInvite:
     name_hint = raw.get("name_hint", "")
     if not isinstance(name_hint, str):
         raise AgentGrantsError("invite: name_hint must be a string")
+    code_sha256 = _required_string(raw, "code_sha256", "invite")
+    # CLEANUP: require invite_id (drop the derived one) in the release after the one that gave invites ids: an
+    # invite written before then lived fifteen minutes, so none is left once a workspace has updated twice.
+    invite_id = raw.get("invite_id", _derived_invite_id(code_sha256))
+    if not isinstance(invite_id, str) or not is_invite_id(invite_id):
+        raise AgentGrantsError(f"invite: {invite_id!r} is not an invite id")
     return AgentInvite(
-        code_sha256=_required_string(raw, "code_sha256", "invite"),
+        invite_id=invite_id,
+        code_sha256=code_sha256,
         scope=_parse_scope(raw.get("scope")),
         granter=_required_string(raw, "granter", "invite"),
         name_hint=name_hint,
@@ -325,6 +359,12 @@ def _parse_invite(raw: object) -> AgentInvite:
         failed_attempts=failed_attempts,
         grant_expires_at=_parse_optional_timestamp(raw.get("grant_expires_at"), "invite: grant_expires_at"),
     )
+
+
+def _derived_invite_id(code_sha256: str) -> str:
+    """A stable id for an invite stored without one, which says nothing a join could be made with."""
+    digest = hashlib.sha256(f"invite-id:{code_sha256}".encode("ascii", errors="replace")).hexdigest()
+    return INVITE_ID_PREFIX + digest[:32]
 
 
 def parse_agent_invites(text: str) -> list[AgentInvite]:
@@ -336,7 +376,13 @@ def parse_agent_invites(text: str) -> list[AgentInvite]:
     raw_invites = raw.get("invites", [])
     if not isinstance(raw_invites, list):
         raise AgentGrantsError("agent invites file: invites must be an array of tables")
-    return [_parse_invite(entry) for entry in raw_invites]
+    invites = [_parse_invite(entry) for entry in raw_invites]
+    seen_ids: set[str] = set()
+    for invite in invites:
+        if invite.invite_id in seen_ids:
+            raise AgentGrantsError(f"agent invites file: duplicate invite id {invite.invite_id}")
+        seen_ids.add(invite.invite_id)
+    return invites
 
 
 def _toml_scope(scope: "str | list[str]") -> str:
@@ -376,6 +422,7 @@ def render_agent_invites(invites: Sequence[AgentInvite]) -> str:
     for invite in invites:
         lines = [
             "[[invites]]",
+            f"invite_id = {toml_string(invite.invite_id)}",
             f"code_sha256 = {toml_string(invite.code_sha256)}",
             f"scope = {_toml_scope(invite.scope)}",
             f"granter = {toml_string(invite.granter)}",
@@ -388,9 +435,6 @@ def render_agent_invites(invites: Sequence[AgentInvite]) -> str:
             lines.append(f"grant_expires_at = {_toml_timestamp(invite.grant_expires_at)}")
         blocks.append("\n".join(lines))
     return ("\n\n".join(blocks) + "\n") if blocks else ""
-
-
-# --- files ---
 
 
 def agent_access_lock_path(grants_path: Path) -> Path:

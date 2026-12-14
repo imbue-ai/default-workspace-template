@@ -268,6 +268,18 @@ def test_the_packaged_client_is_installed_with_the_phone_key_script(tmp_path: Pa
     assert installed.replace(script, b"") == gzip.decompress(compressed_client)
 
 
+def test_the_installed_client_turns_keyboard_suggestions_off_on_the_textarea_xterm_types_into(tmp_path: Path) -> None:
+    compressed_client = load_ttyd_web_client(None)
+    assert compressed_client is not None
+    destination = tmp_path / "index.html"
+
+    assert install_ttyd_web_client(compressed_client, destination) is True
+
+    installed = destination.read_text()
+    assert "const textarea = window.term?.textarea;" in installed
+    assert 'textarea.setAttribute("autocomplete", "off");' in installed
+
+
 def test_a_client_with_no_body_close_is_installed_as_it_is_with_a_warning(tmp_path: Path) -> None:
     destination = tmp_path / "index.html"
     captured: list[str] = []

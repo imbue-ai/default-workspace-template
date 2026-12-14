@@ -10,15 +10,16 @@ import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
-import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
+import { Modal } from "@imbue/workspace-ui/src/components/Modal";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
-import type { AppRecord, Desktop } from "../model/records";
+import type { Desktop } from "../model/records";
 import type { FailureConnection } from "../store/DesktopStore";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
-import { appIconMarkupForApp } from "./components/appIcon";
 import { glyph as genericGlyph } from "./glyphs";
+import { IMBUE_MARK_MARKUP, THEME_PALETTE_MARKUP } from "./themePictures";
 
 /** A theme tile's own layout: its picture over its name, at one width. */
 const THEME_TILE_LAYOUT = "flex w-28 shrink-0 flex-col items-center gap-1 p-2";
@@ -39,8 +40,6 @@ export interface ThemeChooserDialogAttrs {
   readonly onRetryThemes: () => void;
   /** Draft the theme prompt into the chat and close the dialog; null when no window on this desktop takes a draft. */
   readonly onMakeTheme: (() => void) | null;
-  /** The app whose icon pictures each theme, as that theme draws it (null when absent). */
-  readonly previewApp: Pick<AppRecord, "name" | "icon"> | null;
   /** Show a picked theme (a theme id, or null for the workspace's default) before it is saved. */
   readonly onPreviewTheme: (choice: string | null) => void;
   /** Whether the desktop is the one on screen, where a picked theme shows before it is saved. */
@@ -56,7 +55,8 @@ export interface ThemeChoice {
   readonly isWorkspaceDefault: boolean;
 }
 
-export const THEME_PREVIEW_APP = "files";
+/** The app whose icon pictures a theme that draws icons of its own. */
+const THEME_PREVIEW_APP = "files";
 
 const THEME_NOT_SAVED = "The theme couldn't be saved";
 
@@ -75,6 +75,8 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   let theme: string | null = null;
   let isWorkspaceDefault = false;
   let isSaving = false;
+  /** Whether a theme has been pressed since the dialog opened: from then on the desktop behind is left undimmed. */
+  let hasPicked = false;
 
   async function save(attrs: ThemeChooserDialogAttrs): Promise<void> {
     if (isSaving) return;
@@ -94,17 +96,18 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   }
 
   /** A theme's picture in its tile: its own Files icon, else its generic program icon (an icon a theme
-   *  derives is drawn in the page only for the theme being worn); Files' own icon for a theme that draws
-   *  none (the standard look); and a generic glyph for an unavailable theme, whose files are not served,
-   *  or when there is no Files to show. */
-  function themePicture(record: ThemeRecord, previewApp: Pick<AppRecord, "name" | "icon"> | null): m.Children {
+   *  derives is drawn in the page only for the theme being worn). A theme that draws none is pictured by
+   *  the workspace's own mark when it is built in, and by a painter's palette when it was added here;
+   *  an unavailable theme, whose files are not served, by a generic glyph. */
+  function themePicture(record: ThemeRecord): m.Children {
     const icons = record.available ? record.icons : null;
     const url = icons === null ? null : (icons.apps[THEME_PREVIEW_APP] ?? icons.fallback_url);
-    if (record.available && url === null && previewApp !== null) {
+    if (record.available && url === null) {
+      const isBuiltIn = record.source === "builtin";
       return m(
         "span",
-        { "data-theme-picture": "standard", class: "flex size-8 items-center justify-center" },
-        m.trust(appIconMarkupForApp(previewApp, 32, genericGlyph("app", 32))),
+        { "data-theme-picture": isBuiltIn ? "mark" : "palette", class: "flex size-8 [&>svg]:size-full" },
+        m.trust(isBuiltIn ? IMBUE_MARK_MARKUP : THEME_PALETTE_MARKUP),
       );
     }
     if (url === null || icons === null) {
@@ -147,11 +150,12 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         onclick() {
           if (isDisabled) return;
           theme = value;
+          hasPicked = true;
           attrs.onPreviewTheme(theme);
         },
       },
       [
-        themePicture(record, attrs.previewApp),
+        themePicture(record),
         m("span", { class: "type-caption text-center text-content" }, record.name),
         isWorkspaceDefaultTheme ? m("span", { class: "type-caption text-content-subtle" }, "Default") : null,
       ],
@@ -174,13 +178,10 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
       [
         m(
           "span",
-          {
-            "aria-hidden": "true",
-            class: "flex size-8 items-center justify-center type-display text-content-subtle",
-          },
-          "+",
+          { "aria-hidden": "true", class: "flex size-8 items-center justify-center text-content-subtle" },
+          m.trust(icon("plus", { size: 20 })),
         ),
-        m("span", { class: "type-caption text-center text-content" }, "Make your own..."),
+        m("span", { class: "type-caption text-center text-content-subtle" }, "Make your own..."),
       ],
     );
   }
@@ -229,7 +230,10 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
       ),
     );
     return [
-      m("div", { class: "mb-2 flex flex-wrap gap-2" }, [...tiles, makeThemeTile(attrs)]),
+      m("div", { class: "mb-2 flex flex-wrap gap-2", role: "group", "aria-label": `Theme of ${attrs.desktop.name}` }, [
+        ...tiles,
+        makeThemeTile(attrs),
+      ]),
       attrs.onMakeTheme === null
         ? m(
             "p",
@@ -275,6 +279,8 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         {
           onDismiss: attrs.onCancel,
           onEscape: attrs.onCancel,
+          // The desktop behind wears each theme picked before it is saved, so the first pick fades the dimming away.
+          scrim: hasPicked ? "clear" : "dim",
           title: "Change theme",
           card: { "data-theme-chooser": attrs.desktop.id },
           actions: [
@@ -291,7 +297,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
             ),
           ],
         },
-        [m("label", { class: MODAL_LABEL_CLASS }, `Theme of ${attrs.desktop.name}`), themeRow(attrs)],
+        m("div", { class: "mb-6" }, themeRow(attrs)),
       );
     },
   };

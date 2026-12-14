@@ -17,7 +17,8 @@ The split is per-SIGNAL-CLASS, not per-harness:
 - *Within a live process, is a turn in flight and is a tool running?* The one
   legitimately per-harness question -- :meth:`_derive_working`. claude/pi infer
   it from the lifecycle + ``active`` marker + transcript tail; codex latches its
-  transcript's explicit turn markers.
+  transcript's explicit turn markers, and reads the ``active`` marker for a turn
+  its transcript has not shown it.
 
 Signal caching (:meth:`observe`) is likewise shared: every parser emits the same
 common event schema, so the pending-tool walk and tail bookkeeping are identical;
@@ -33,8 +34,8 @@ the subclasses only cache signals and dispatch.
 Thread-safety: a tracker holds plain mutable state and takes no lock of its own.
 ``AgentManager`` mutates it under ``AgentManager._lock``. The ClassVars are class
 constants, so they are the members safe to read without the lock (the marker
-``stat``/``exists`` calls run outside the lock on purpose, to keep filesystem
-calls off the hot path).
+files are read outside the lock on purpose, to keep filesystem calls off the
+hot path).
 """
 
 from abc import ABC
@@ -82,12 +83,13 @@ class HarnessActivityTracker(ABC):
     # mngr_codex -> codex_process_started, mngr_pi_coding -> pi_process_started).
     marker_filename: ClassVar[str]
 
-    # Filename of the turn-in-flight marker the harness's mngr plugin maintains,
-    # or None when the harness has no such file. ``None`` is a real declaration
-    # ("mngr writes no marker for this harness -- its daemon is the turn
-    # authority"), not an escape hatch: codex overrides it, claude/pi keep the
-    # shared ``active`` marker their hooks/extension flip.
-    active_marker_filename: ClassVar[str | None] = ACTIVE_MARKER_FILENAME
+    # Filename of the turn-in-flight marker the harness's mngr plugin maintains.
+    active_marker_filename: ClassVar[str] = ACTIVE_MARKER_FILENAME
+
+    # Whether the manager polls the turn-in-flight marker for changes. True for a harness whose
+    # mngr plugin reports no activity event for a turn (codex), so that ``mngr observe`` says
+    # nothing when a turn starts or ends and the marker flipping is the only sign of it.
+    is_active_marker_polled: ClassVar[bool] = False
 
     # Filename of the marker the harness's mngr plugin holds while the agent's context is
     # being compacted, or None when the harness writes none (its compactions show only
@@ -174,6 +176,12 @@ class HarnessActivityTracker(ABC):
     def _is_tail_mid_turn_signal(self) -> bool:
         """The harness's read of a fresh tail as inside a turn; :meth:`is_tail_mid_turn` applies the staleness gate."""
         return self._has_pending_tool_use or self._last_event_type in ("user_message", "tool_result")
+
+    def is_marked_turn_open(self, marked_turn_id: str) -> bool:
+        """Whether the turn the ``active`` marker names (``marked_turn_id``, the marker's content) is still running
+        as far as this tracker knows. True unless the harness's marker can outlast the turn's end in the
+        transcript and the transcript has shown that end."""
+        return True
 
     def observe(self, events: Sequence[dict[str, Any]]) -> bool:
         """Fold a batch of events into the cached signals.
@@ -294,18 +302,25 @@ class HarnessActivityTracker(ABC):
         settles to IDLE (the process's in-memory queue and in-flight turn died
         with it), and a transcript tail predating the current process's marker
         (``process_started_at``, the mtime of :attr:`marker_filename`, or None
-        when absent) is a turn a dead process abandoned. Only then does the
-        harness's own :meth:`_derive_working` decide what a live turn reads as.
+        when absent) is a turn a dead process abandoned, which
+        :meth:`_derive_past_stale_tail` reads. Only then does the harness's own
+        :meth:`_derive_working` decide what a live turn reads as.
         """
         if is_lifecycle_dead(lifecycle_state):
             return ActivityState.IDLE
         if is_transcript_tail_stale(tail_event_at=self._tail_event_at, process_started_at=process_started_at):
-            return ActivityState.IDLE
+            return self._derive_past_stale_tail(is_active_marker_present=is_active_marker_present)
         return self._derive_working(
             lifecycle_state=lifecycle_state,
             is_active_marker_present=is_active_marker_present,
             process_started_at=process_started_at,
         )
+
+    def _derive_past_stale_tail(self, *, is_active_marker_present: bool) -> ActivityState:
+        """What the agent reads as when every cached transcript signal describes a turn an earlier process ran.
+        IDLE, unless the harness has a turn signal from outside the transcript that only the current process
+        could have set."""
+        return ActivityState.IDLE
 
     @abstractmethod
     def _derive_working(
@@ -313,5 +328,4 @@ class HarnessActivityTracker(ABC):
     ) -> ActivityState:
         """Is a turn in flight, and is it a tool or thinking? The process is not
         positively dead and the transcript is known current. A harness is free to
-        ignore inputs it declares away (codex reads neither the lifecycle nor the
-        marker -- consistent with ``active_marker_filename = None``)."""
+        ignore inputs it declares away (codex does not read the lifecycle)."""

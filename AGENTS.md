@@ -9,6 +9,7 @@ IF YOU FAIL TO FOLLOW ONE, YOU MUST EXPLICITLY CALL THAT OUT IN YOUR RESPONSE.
 - You are running in a tmux session inside a container or sandbox that was created via `mngr`, in a monorepo.
 - **After a compaction, re-read what your current step needs before you go on.** When you are following a skill, re-read the reference its current step names: a compaction may keep none of the files you read. Re-read the skill's `SKILL.md` first unless its whole text is still in front of you.
 - Run commands from the root of the git checkout. Run scripts and other one-offs with `uv run --no-sync` (ex: `uv run --no-sync mngr create ...`) unless the instruction you are following says `python3`, and never run a long-running process under `uv run`; see `.agents/shared/references/running-python.md`.
+- **Code that needs other workspace code imports it.** `uv run --no-sync` is for commands you run, not for one program calling another: code never starts one of the workspace's own scripts, modules or commands as a process (`subprocess`, `os.exec*`, `python3 <path>.py`, `-m <module>`, `uv run --no-sync <command>`). Before you write such a call anyway, read "Calling workspace code from Python" in `.agents/shared/references/running-python.md`: it names the few reasons a process may stay and the marker each needs, and a test fails on any unmarked one.
 - NEVER amend commits or rebase--always create new commits.
 - Another git repo you only read goes under `system/vendor/` as a git subtree; one you *actively develop* against is a clone under `.external_worktrees/<repo-name>/` (gitignored), on a branch mirroring yours. mngr is neither: it is installed from the commit `pyproject.toml` pins, so a change to it goes through the `submit-upstream-changes` skill.
 - Relative paths assume cwd = the repo root (`/home/user/workspace`), where supervisord runs the services; a process started elsewhere sets its cwd there or uses absolute paths. User-facing data lives under `data/` (visible folders are the user's to organize; `data/.apps/<name>/` holds an app's stored data and its `instances.json`, `data/.skills/<name>/` a skill's own state), a flow's scratch under `data/.tasks/<flow>/`, and machine state a program can rebuild (the registry, dispatch scripts, pty records, the shell's client layouts) under `data/.state/` (the rule: `docs/system/blueprint/workspace-app-model/contracts.md` section 17).
@@ -29,7 +30,7 @@ Every step title and summary is user-facing copy: plain English for a non-techni
 
 On any prompt that warrants real work, create the steps before doing any of it; they are the user-visible plan:
 
-1. Optionally, one short line of acknowledgement, not the plan.
+1. Optionally, one short line of acknowledgement, not the plan. A line the skill you follow has you say before you start (its stated assumptions) goes here or after the `tk create`s, before the first `tk start`; after a quick check the skill runs first, at that check's end, before its `tk close`.
 2. `tk create --step "<title>"` for every step you expect, in order: one `tk create` per step (several may share a tool call, on separate lines or joined with `;`; tk rejects several `--step`s in one). Note the ids; start none yet.
 3. `tk start <id>` the first step **in the same message as its first real command** (two tool calls: the start, then the work). Move on with **one** call, `tk close <id> "<summary>"; tk start <next-id>`, in the same message as the next step's first command. One step in progress at a time. The last `tk close` stands alone, before your wrap-up reply.
 
@@ -49,6 +50,8 @@ Skip records for chitchat, acknowledgements, trivial answers, a clarifying quest
 ## Regular tickets
 
 `tk ls` / `ready` / `blocked` list tickets (steps only with `--include-steps` / `--only-steps`), `tk show <id>` shows one, `tk start <id>` picks one up and assigns you, `tk close <id> [summary]` closes it; tickets may stay in progress across turns. Avoid `deps`, `links`, `types` and `priorities`.
+
+Before you file a ticket for a problem you found, look for an open one about it (`tk ls | grep -i <the file, test or app it names>`): when one exists, `tk add-note <id> "<what you saw>"` on it instead of filing another.
 
 # Important commands and conventions:
 
@@ -129,6 +132,6 @@ Commit every logical unit of work locally without waiting to be asked; extra com
 
 # When something goes wrong
 
-- A command of yours that dies with exit 137 or a signal you did not send, a tool that will not run (`strace`, `gdb`, `perf`, eBPF, FUSE, docker) or runs far slower than expected (`find`, `tar`, `git status` on big trees), a write to `/tmp` that fails with ENOSPC, a `ModuleNotFoundError` from a command this repo defines (like `mngr`), a spurious-looking `test_no_type_errors` failure, or a commit that fails the first time: read `.agents/shared/references/runtime-failures.md` before you retry anything.
+- A command of yours that dies with exit 137 or a signal you did not send, a tool that will not run (`strace`, `gdb`, `perf`, eBPF, FUSE, docker) or runs far slower than expected (`find`, `tar`, `git status` on big trees), a write to `/tmp` that fails with ENOSPC, a `ModuleNotFoundError` from a command this repo defines (like `mngr`), `Failed to spawn` from `uv run --no-sync` in an app, service or lib you or the user built, a spurious-looking `test_no_type_errors` failure, or a commit that fails the first time: read `.agents/shared/references/runtime-failures.md` before you retry anything.
 - `/tmp` is a ~1 GiB RAM disk counted against memory: keep it to small files. A big throwaway file (a clone, a download, a backup export) goes under `/var/tmp`, and a copy of an app's data through `serve_isolated_instance.py --copy` (`update-app`).
 - A slow backup (`host-backup-now`, a `BACKUP_SLOW` event) comes from the number of files: see "Slow backups" in `system/services/host_backup/README.md`.
