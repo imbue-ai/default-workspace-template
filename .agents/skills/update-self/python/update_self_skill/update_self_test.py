@@ -38,6 +38,7 @@ from update_self_skill import (
     update_ledger,
     update_machine,
     update_probes,
+    update_program_restore,
     update_runtime,
     update_self,
     update_target,
@@ -4075,6 +4076,31 @@ def test_apply_installs_the_workers_bundles_instead_of_building(
         assert installed == "console.log('worker');"
 
 
+def test_an_installed_worker_bundle_is_stamped_no_earlier_than_the_apply(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # ensure-frontends reads a stamp older than the apply's mngr-assets fetch or its
+    # merge as stale, so a stamp keeping the worker's build time would have the live
+    # workspace's next gate rebuild every bundle the worker already built.
+    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    for path in worker_bundles.values():
+        os.utime(Path(path) / update_layout.BUNDLE_STAMP_FILENAME, (1_000, 1_000))
+    applied_from = time.time() - 1
+
+    code = _apply(
+        _verifiable_runner(_FRONTEND_DIFF, apply_repo),
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_bundles=worker_bundles,
+    )
+
+    assert code == 0
+    for bundle in update_layout.FRONTEND_BUNDLES:
+        stamp = apply_repo / bundle.static_dir / update_layout.BUNDLE_STAMP_FILENAME
+        assert stamp.stat().st_mtime >= applied_from
+
+
 def test_apply_falls_back_to_a_live_build_when_a_bundle_path_is_empty(
     apply_repo: Path, tmp_path: Path
 ) -> None:
@@ -7965,21 +7991,32 @@ def _commit_count(repo: Path) -> int:
     return int(out)
 
 
-def test_the_starter_this_recreates_is_the_one_the_template_ships() -> None:
+# What an adopted template's first update appends (the update-installed-template
+# skill): its heading under ``## Adopted templates``, then the version it is on.
+_ADOPTED_TEMPLATE_UPDATE = (
+    "\n### weekly-report  --  github.com/acme/weekly-report\n"
+    "\n- v2  2026-12-01  Pulled the new chart layout\n"
+)
+
+
+@pytest.mark.parametrize(
+    "appended",
+    ["", _ADOPTED_TEMPLATE_UPDATE],
+    ids=["as-shipped", "after-an-adopted-template-update"],
+)
+def test_the_starter_this_recreates_is_the_one_the_template_ships(
+    appended: str,
+) -> None:
     # A deleted ledger is recreated from this constant, meant to be
     # byte-identical to the shipped root file. Nothing else compares the two,
     # so a preamble edited on one side alone would hand a recreated ledger a
     # different header.
     ledger = _WORKSPACE_ROOT / update_ledger._VERSION_HISTORY_REL
-    # This file ships into every workspace made from the template, and there
-    # the same path is that workspace's own ledger: entries are appended to it
-    # (and a published template drops it entirely). The starter block is what
-    # is left once the entry lines are taken back out, so the comparison
-    # holds in a live workspace too rather than skipping for good after its
-    # first update.
+    # In a live workspace the ledger holds entries appended since creation.
+    # Removing those entries leaves the starter prose and headings.
     if not ledger.exists():
-        pytest.skip("no ledger here: a published template drops it")
-    shipped = ledger.read_text()
+        pytest.skip("no ledger here: older published templates omitted it")
+    shipped = ledger.read_text() + appended
 
     assert _without_ledger_entries(shipped) == _without_ledger_entries(
         update_ledger.VERSION_HISTORY_STARTER
@@ -7987,8 +8024,9 @@ def test_the_starter_this_recreates_is_the_one_the_template_ships() -> None:
 
 
 def _without_ledger_entries(text: str) -> list[str]:
-    """The ledger's prose and headings, entry lines removed and blank runs
-    collapsed -- what a workspace's appended entries leave untouched."""
+    """The ledger's prose and headings, entry lines removed, blank runs
+    collapsed and trailing blanks dropped -- what a workspace's appended
+    entries leave untouched."""
     kept: list[str] = []
     for line in text.splitlines():
         if line.startswith(("- ", "### ")):
@@ -7996,6 +8034,8 @@ def _without_ledger_entries(text: str) -> list[str]:
         if line.strip() == "" and kept and kept[-1] == "":
             continue
         kept.append(line)
+    while kept and kept[-1].strip() == "":
+        kept.pop()
     return kept
 
 
@@ -8296,8 +8336,8 @@ def _lists_agent_a_stopped(runner: _RecordingRunner) -> None:
     runner.respond(
         ("mngr", "list"),
         _Result(
-            stdout="agent-services|system-services|RUNNING|true||||\n"
-            "agent-a|a|STOPPED||true|||\n"
+            stdout="agent-services|system-services|RUNNING|true||||||\n"
+            "agent-a|a|STOPPED||true|||||\n"
         ),
     )
 
@@ -8565,6 +8605,277 @@ def test_recover_restores_snapshots_and_restarts_when_the_apply_had(
     assert not runner.ran("npm")
     assert runner.ran(*_RESTART)  # the apply had restarted, so recovery must
     assert not _marker_exists(apply_repo)
+
+
+def _write_program(repo_root: Path, name: str, *, autostart: bool) -> None:
+    dropins = repo_root / update_layout.SUPERVISORD_DROPIN_DIR
+    dropins.mkdir(parents=True, exist_ok=True)
+    (dropins / f"{name}.conf").write_text(
+        f"[program:{name}]\ncommand=sleep 70913\n"
+        f"autostart={'true' if autostart else 'false'}  ; started by hand\n"
+    )
+
+
+@dataclass
+class _RestartStopsRunner(_RecordingRunner):
+    """``supervisorctl status`` (all programs) answers ``before`` until the services
+    restart has run and ``after`` from then on, as supervisord does once a restart
+    has replaced it; the settled verdict's per-program status keeps its canned answer."""
+
+    before: str = ""
+    after: str = ""
+
+    def _canned_result(self, argv_list: list[str]) -> _Result:
+        if argv_list == ["supervisorctl", "status"]:
+            return _Result(
+                returncode=3, stdout=self.after if self.ran(*_RESTART) else self.before
+            )
+        return super()._canned_result(argv_list)
+
+
+def _restart_stops_runner(
+    repo_root: Path, before: str, after: str
+) -> _RestartStopsRunner:
+    runner = _RestartStopsRunner(repo_root=repo_root, before=before, after=after)
+    for prefix, result in _apply_runner(_SETTINGS_DIFF, repo_root)._responses.items():
+        runner.respond(prefix, result)
+    return runner
+
+
+# supervisorctl names a program in a [group:...] by ``<group>:<program>``.
+_STATUS_BEFORE_RESTART = (
+    "vote                             RUNNING   pid 811, uptime 3 days, 2:01:13\n"
+    "jobs:poller                      RUNNING   pid 814, uptime 3 days, 2:01:13\n"
+    "screen-stack:screen-xorg         RUNNING   pid 812, uptime 0:10:00\n"
+    "nightly                          RUNNING   pid 813, uptime 3 days, 2:01:13\n"
+    "idle                             STOPPED   Dec 10 09:00 AM\n"
+)
+_STATUS_AFTER_RESTART = (
+    "vote                             STOPPED   Not started\n"
+    "jobs:poller                      STOPPED   Not started\n"
+    "screen-stack:screen-xorg         STOPPED   Not started\n"
+    "nightly                          RUNNING   pid 905, uptime 0:00:40\n"
+    "idle                             STOPPED   Not started\n"
+)
+
+
+def _write_programs_a_restart_leaves_stopped(repo_root: Path) -> None:
+    """Two hand-started programs (one in a group), one the Screen starts on demand, one
+    supervisord starts at boot, and one that was never running."""
+    _write_program(repo_root, "vote", autostart=False)
+    _write_program(repo_root, "poller", autostart=False)
+    _write_program(repo_root, "screen-xorg", autostart=False)
+    _write_program(repo_root, "nightly", autostart=True)
+    _write_program(repo_root, "idle", autostart=False)
+    # The Screen's real manifest, so the test reads its stack where the manifest declares it.
+    screen_manifest = (
+        Path(update_layout.APPS_DIR) / "screen" / update_layout.MANIFEST_FILENAME
+    )
+    (repo_root / screen_manifest).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(_WORKSPACE_ROOT / screen_manifest, repo_root / screen_manifest)
+
+
+def test_an_apply_starts_again_a_program_the_restart_left_stopped(
+    apply_repo: Path, capsys
+) -> None:
+    # The restart replaces supervisord, which starts only autostart=true programs: a
+    # program someone started by hand would stay off with nothing saying so.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    # A start can take minutes, so it comes last: the marker is already down (a kill then
+    # cannot roll back an update that settled healthy) and the view already refreshed.
+    refresh = (
+        "uv",
+        "run",
+        "--no-sync",
+        str(apply_repo / update_probes._REFRESH_SCRIPT),
+    )
+    state_at_start: list[tuple[bool, bool]] = []
+    runner.on_command = lambda argv: (
+        state_at_start.append((_marker_exists(apply_repo), runner.ran(*refresh)))
+        if argv[:2] == ["supervisorctl", "start"]
+        else None
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+    assert state_at_start == [(False, True), (False, True)]
+    assert "started jobs:poller, vote again" in capsys.readouterr().err
+
+
+def test_an_apply_names_a_program_it_could_not_start_again_and_still_lands(
+    apply_repo: Path, capsys
+) -> None:
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    runner.respond(
+        ("supervisorctl", "start", "vote"),
+        _Result(returncode=7, stdout="vote: ERROR (spawn error)"),
+    )
+    runner.respond(
+        ("supervisorctl", "status", "vote"),
+        _Result(returncode=3, stdout="vote   FATAL   Exited too quickly\n"),
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert (
+        "could not start vote: vote: ERROR (spawn error) (supervisord reports it FATAL)"
+        in capsys.readouterr().err
+    )
+    assert not _marker_exists(apply_repo)
+
+
+def test_an_apply_counts_a_program_supervisords_retry_brings_up_as_started(
+    apply_repo: Path, capsys
+) -> None:
+    # supervisorctl answers a start whose first spawn exits early with a spawn error, while
+    # supervisord spawns it again; warning about it would send someone after a program
+    # that is already running.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    runner.respond(
+        ("supervisorctl", "start", "vote"),
+        _Result(returncode=7, stdout="vote: ERROR (spawn error)"),
+    )
+    runner.respond(
+        ("supervisorctl", "status", "vote"),
+        [
+            _Result(returncode=3, stdout="vote   BACKOFF   Exited too quickly\n"),
+            _Result(stdout="vote   RUNNING   pid 977, uptime 0:00:02\n"),
+        ],
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    err = capsys.readouterr().err
+    assert "started jobs:poller, vote again" in err
+    assert "could not start" not in err
+
+
+def test_an_apply_names_a_program_file_it_cannot_read_and_still_starts_the_rest(
+    apply_repo: Path, capsys
+) -> None:
+    # The update has already settled healthy by then: a file that is not UTF-8 must not
+    # roll it back, and the programs it declares are not started, so the output says so.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    unreadable = apply_repo / update_layout.SUPERVISORD_DROPIN_DIR / "vote.conf"
+    unreadable.write_bytes(b"[program:vote]\ncommand=caf\xe9\nautostart=false\n")
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+    ]
+    assert f"could not read {unreadable}" in capsys.readouterr().err
+
+
+def test_an_apply_that_cannot_read_what_was_running_says_so_and_still_lands(
+    apply_repo: Path, capsys
+) -> None:
+    # supervisord gave no status before the restart: what it stops cannot be started
+    # again, so the output has to say what may be left stopped.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(apply_repo, "", _STATUS_AFTER_RESTART)
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert not runner.ran("supervisorctl", "start")
+    assert "supervisorctl gave no status before the restart" in capsys.readouterr().err
+
+
+def test_recover_starts_again_what_the_interrupted_apply_found_running(
+    apply_repo: Path,
+) -> None:
+    # The list is taken before the restart and kept on the marker, so the rollback of
+    # an apply killed after its restart still knows what was running before it.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
+    marker = update_apply_contract.read_marker(apply_repo)
+    assert marker is not None
+    marker.programs_started_before_restart = [
+        "jobs:poller",
+        "nightly",
+        "screen-stack:screen-xorg",
+        "vote",
+    ]
+    update_apply_contract.write_marker(marker, apply_repo, now=lambda: 1000.0)
+    runner = _restart_stops_runner(apply_repo, "", _STATUS_AFTER_RESTART)
+
+    assert _recover(runner, _FakeHttp(_all_healthy), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+
+
+def test_a_boot_time_rollback_leaves_what_was_running_for_the_recovery_guard(
+    apply_repo: Path, capsys
+) -> None:
+    # The boot path rolls back before supervisord runs, so it cannot start anything: the
+    # guard's later pass starts what was running before the restart, once supervisord answers.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
+    marker = update_apply_contract.read_marker(apply_repo)
+    assert marker is not None
+    marker.programs_started_before_restart = [
+        "jobs:poller",
+        "nightly",
+        "screen-stack:screen-xorg",
+        "vote",
+    ]
+    update_apply_contract.write_marker(marker, apply_repo, now=lambda: 1000.0)
+
+    booting = _restart_stops_runner(apply_repo, "", "")
+    assert _recover(booting, _FakeHttp(_all_healthy), apply_repo, no_restart=True) == 0
+    assert not booting.ran("supervisorctl", "start")
+
+    not_yet_up = _restart_stops_runner(apply_repo, "", "")
+    assert _recover(not_yet_up, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert not not_yet_up.ran("supervisorctl", "start")
+
+    up = _restart_stops_runner(apply_repo, _STATUS_AFTER_RESTART, "")
+    assert _recover(up, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert up.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+    assert "started jobs:poller, vote again" in capsys.readouterr().err
+
+    again = _restart_stops_runner(apply_repo, _STATUS_AFTER_RESTART, "")
+    assert _recover(again, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert not again.ran("supervisorctl", "start")
+
+
+def test_an_apply_drops_a_list_an_earlier_boot_time_rollback_left(
+    apply_repo: Path,
+) -> None:
+    # A tree whose recovery guard predates the list never reads or removes it, so the next
+    # apply's own list, taken from what is running now, replaces it.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    update_program_restore.record_programs_to_start_again(apply_repo, ["idle"])
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert update_program_restore.read_programs_to_start_again(apply_repo) is None
+    assert ["supervisorctl", "start", "idle"] not in runner.calls
 
 
 def test_recover_no_restart_restores_disk_state_only(apply_repo: Path) -> None:
@@ -9276,6 +9587,246 @@ def test_run_status_verdict_clears_a_hold(tmp_path, monkeypatch) -> None:
     assert not status.is_holding
 
 
+def _raw_run_record(repo_root: Path) -> dict[str, object]:
+    return json.loads(update_apply_contract.run_status_path(repo_root).read_text())
+
+
+def test_run_status_start_stamps_the_recurrence_id_only_when_the_lead_has_one(
+    tmp_path, monkeypatch
+) -> None:
+    """The app tells one update from the next in the shared Updates chat by this id alone."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+
+    monkeypatch.delenv("MINDS_RECURRENCE_ID")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert "recurrence_id" not in _raw_run_record(tmp_path)
+
+
+def test_every_write_of_the_run_record_keeps_its_recurrence_id(
+    tmp_path, monkeypatch
+) -> None:
+    """The staged copy writes everything after the start, and its process may carry no id."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    monkeypatch.delenv("MINDS_RECURRENCE_ID")
+
+    for write in (
+        ["hold", "--detail", "Your widget has no place in the new layout."],
+        ["resume"],
+        ["delegate", "update-self"],
+    ):
+        assert update_self.main(["run-status", *write, *root]) == 0
+        assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+    assert (
+        _raw_run_record(tmp_path)["apply_phase"] == update_apply_contract.PHASE_MERGED
+    )
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+    assert update_self.main(["run-status", "verdict", "UPDATED", *root]) == 0
+    assert _raw_run_record(tmp_path)["verdict"] == "UPDATED"
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_a_writer_with_a_recurrence_id_stamps_a_record_an_older_writer_left_without_one(
+    tmp_path, monkeypatch
+) -> None:
+    """A target older than the field rewrites the record without it mid-run; the next newer
+    writer of the same run puts it back."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert "recurrence_id" not in _raw_run_record(tmp_path)
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "hold", *root]) == 0
+
+    record = _raw_run_record(tmp_path)
+    assert record["is_holding"] is True
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_a_writer_never_replaces_the_run_records_recurrence_id(
+    tmp_path, monkeypatch
+) -> None:
+    """A critical-app pass in another recurring chat lands through the same apply, whose marker
+    mirrors into the update's record."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", "--repo-root", str(tmp_path)]) == 0
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-2")
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+
+    record = _raw_run_record(tmp_path)
+    assert record["apply_phase"] == update_apply_contract.PHASE_MERGED
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_a_writer_of_another_chat_leaves_a_run_record_without_a_recurrence_id_without_one(
+    tmp_path, monkeypatch
+) -> None:
+    """Only the update's own agent stamps its run's record: a critical-app pass in a routine's
+    chat lands through the same apply, whose marker mirrors into the update's record."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    assert update_self.main(["run-status", "start", "--repo-root", str(tmp_path)]) == 0
+
+    monkeypatch.setenv("MNGR_AGENT_NAME", "critical-app-chat")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-3")
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+
+    record = _raw_run_record(tmp_path)
+    assert record["apply_phase"] == update_apply_contract.PHASE_MERGED
+    assert "recurrence_id" not in record
+
+
+def test_run_status_verdict_tells_its_own_run_from_another_by_the_recurrence_id(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """Every update in the shared chat runs under the name Updates, so the name cannot tell an
+    earlier run's record from this run's."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    _plant_marker(tmp_path)
+    update_apply_contract.clear_marker(tmp_path, landed_at=1234.0)
+
+    assert update_self.main(["run-status", "verdict", "UPDATED", *root]) == 0
+    own = _raw_run_record(tmp_path)
+    assert (own["verdict"], own["applied_at"]) == ("UPDATED", 1234.0)
+    assert own["recurrence_id"] == "recurrence-agent-1"
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-2")
+    assert update_self.main(["run-status", "verdict", "STUCK", *root]) == 0
+    fresh = _raw_run_record(tmp_path)
+    assert (fresh["verdict"], fresh["applied_at"]) == ("STUCK", None)
+    assert fresh["recurrence_id"] == "recurrence-agent-2"
+    assert fresh["chat_agent_name"] == "Updates"
+    assert "recurrence-agent-1" in capsys.readouterr().err
+
+
+def _start_run_of_updates(
+    repo_root: Path, monkeypatch, recurrence_id: str | None
+) -> None:
+    """Record a run of the Updates chat, then leave the environment as the dispatcher's cron job
+    has it: no agent and no recurrence."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    if recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", recurrence_id)
+    assert update_self.main(["run-status", "start", "--repo-root", str(repo_root)]) == 0
+    monkeypatch.delenv("MNGR_AGENT_NAME")
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
+
+
+def _dispatchers_stuck_verdict(repo_root: Path, recurrence_id: str) -> int:
+    return update_self.main(
+        [
+            "run-status",
+            "verdict",
+            "STUCK",
+            "--chat",
+            "Updates",
+            "--recurrence-id",
+            recurrence_id,
+            "--detail",
+            "The update stopped making progress.",
+            "--repo-root",
+            str(repo_root),
+        ]
+    )
+
+
+def test_run_status_verdict_records_the_dispatchers_stuck_on_the_run_of_its_recurrence(
+    tmp_path, monkeypatch
+) -> None:
+    _start_run_of_updates(tmp_path, monkeypatch, "recurrence-agent-1")
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 0
+
+    record = _raw_run_record(tmp_path)
+    assert record["verdict"] == "STUCK"
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_run_status_verdict_for_another_recurrence_leaves_the_newer_runs_record_alone(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """The dispatcher closing out a gone run must not mark the run that started since as stuck,
+    nor replace its record with a fresh one."""
+    _start_run_of_updates(tmp_path, monkeypatch, "recurrence-agent-2")
+    before = update_apply_contract.run_status_path(tmp_path).read_bytes()
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 1
+
+    assert update_apply_contract.run_status_path(tmp_path).read_bytes() == before
+    assert "recurrence-agent-2" in capsys.readouterr().err
+
+
+def test_run_status_verdict_for_a_recurrence_matches_a_record_with_no_id_by_its_chat(
+    tmp_path, monkeypatch
+) -> None:
+    """A writer older than the field left the run's record without its id."""
+    _start_run_of_updates(tmp_path, monkeypatch, None)
+    started_at = _raw_run_record(tmp_path)["started_at"]
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 0
+
+    record = _raw_run_record(tmp_path)
+    assert (record["verdict"], record["started_at"]) == ("STUCK", started_at)
+    assert "recurrence_id" not in record
+
+
+def _write_updates_dispatch(repo_root: Path, recurrence_id: str | None) -> None:
+    """The app's last dispatch of an update into the Updates chat, scheduled."""
+    dispatch: dict[str, object] = {
+        "schema": 1,
+        "chat_agent_name": "Updates",
+        "chat_id": "agent-updates-chat",
+        "started_by": "scheduled",
+    }
+    if recurrence_id is not None:
+        dispatch["recurrence_id"] = recurrence_id
+    path = update_apply_contract.last_dispatch_path(repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dispatch))
+
+
+@pytest.mark.parametrize(
+    ("dispatched_recurrence_id", "run_recurrence_id", "expected"),
+    [
+        ("recurrence-agent-1", "recurrence-agent-1", "scheduled"),
+        ("recurrence-agent-1", "recurrence-agent-2", "unknown"),
+        (None, "recurrence-agent-2", "scheduled"),
+        ("recurrence-agent-1", None, "scheduled"),
+    ],
+)
+def test_run_status_started_by_matches_the_last_dispatch_by_the_recurrence_id(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    dispatched_recurrence_id: str | None,
+    run_recurrence_id: str | None,
+    expected: str,
+) -> None:
+    """Every update in the Updates chat has the chat's name and id, so only the recurrence tells
+    the dispatch that started this run from an earlier one; with no id on a side, the name does."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_CHAT_ID", "agent-updates-chat")
+    if run_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", run_recurrence_id)
+    _write_updates_dispatch(tmp_path, dispatched_recurrence_id)
+
+    root = ["--repo-root", str(tmp_path)]
+    assert update_self.main(["run-status", "started-by", *root]) == 0
+    assert capsys.readouterr().out.strip() == expected
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
@@ -9421,6 +9972,40 @@ def test_another_chats_apply_leaves_a_running_updates_worker_alone(
 
     assert code == 0
     assert runner.argvs_starting("mngr", "stop") == []
+
+
+@pytest.mark.parametrize(
+    ("run_recurrence_id", "lead_recurrence_id", "is_worker_stopped"),
+    [
+        ("recurrence-agent-1", "recurrence-agent-2", False),
+        ("recurrence-agent-1", "recurrence-agent-1", True),
+        ("recurrence-agent-1", None, True),
+        (None, "recurrence-agent-2", True),
+    ],
+)
+def test_an_apply_stops_the_worker_only_of_its_leads_own_recurrence(
+    apply_repo: Path,
+    monkeypatch,
+    run_recurrence_id: str | None,
+    lead_recurrence_id: str | None,
+    is_worker_stopped: bool,
+) -> None:
+    """Every update in the Updates chat has the same lead's name, so a later recurrence's apply
+    must not stop the worker an earlier run's record names; with no id on a side, the name decides."""
+    if run_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", run_recurrence_id)
+    _record_delegated_run(apply_repo, monkeypatch)
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
+    if lead_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", lead_recurrence_id)
+    runner = _apply_runner(_DOCS_DIFF, apply_repo)
+
+    code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
+
+    assert code == 0
+    assert runner.argvs_starting("mngr", "stop") == (
+        [["mngr", "stop", "update-self"]] if is_worker_stopped else []
+    )
 
 
 @pytest.mark.parametrize(

@@ -31,6 +31,7 @@ from typing import assert_never
 from loguru import logger
 from pydantic import Field
 from pydantic import PrivateAttr
+from supervisord_client.rpc import supervisor_socket_path
 
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -53,7 +54,6 @@ from imbue.system_interface.shell.liveness import SupervisorProgramState
 from imbue.system_interface.shell.liveness import fetch_supervisor_programs
 from imbue.system_interface.shell.liveness import start_supervisor_program
 from imbue.system_interface.shell.liveness import stop_supervisor_program
-from imbue.system_interface.shell.liveness import supervisor_socket_path
 from imbue.system_interface.shell.liveness import tail_supervisor_program_stderr
 from imbue.system_interface.shell.port_parking import ParkedPageKind
 from imbue.system_interface.shell.port_parking import ParkedPort

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "../testing/dom";
+import { STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/appearance";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -65,6 +66,8 @@ describe("AvatarChooserDialog", () => {
       "image",
     ]);
     expect(cells[0].querySelector("img")).toBeNull();
+    // Drawn live, the character spans as much of its 56 px box as a still's body does of the stills beside it.
+    expect(Number(pictures[0].getAttribute("width"))).toBeCloseTo(56 * STILL_BODY_SPAN);
     cells[1].click();
     expect(onSelect).toHaveBeenCalledWith("gummy-seal");
     const source = dialog.querySelector("[data-avatar-source]") as HTMLAnchorElement;
@@ -77,12 +80,13 @@ describe("AvatarChooserDialog", () => {
   it("starts the design chat, or says why it cannot", () => {
     const onDesignOwn = vi.fn();
     const button = render({ onDesignOwn }).querySelector(".avatar-design-own") as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    expect(button.parentElement?.lastElementChild).toBe(button);
     button.click();
     expect(onDesignOwn).toHaveBeenCalledTimes(1);
     const disabled = render({ onDesignOwn: null }).querySelector(".avatar-design-own") as HTMLButtonElement;
-    expect(disabled.disabled).toBe(true);
-    expect(disabled.parentElement?.getAttribute("data-hover-tooltip")).toBe("This needs Chat on this desktop.");
+    expect(disabled.getAttribute("aria-disabled")).toBe("true");
+    expect(disabled.getAttribute("data-hover-tooltip")).toBe("This needs Chat on this desktop.");
   });
 
   it("shows the loading and error states, and closes on Done, which holds the focus when it opens", () => {

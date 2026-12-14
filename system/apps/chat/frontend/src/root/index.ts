@@ -50,6 +50,7 @@ import {
   hasReceivedChatList,
   initChats,
   isFirstConversationPending,
+  isTourAskedByFirstConversation,
   launchChat,
   removeChatsUpdatedListener,
 } from "../models/Chats";
@@ -394,9 +395,9 @@ function reportFirstRunProviderStep(shell: ShellConnection): void {
   shell.firstRunProviderStep(isPending);
 }
 
-// Whether the workspace's first conversation is still following its tree, as the shell was last told.
-const firstConversationReport = makeFirstConversationReport((isPending) =>
-  connection?.firstConversationStep(isPending),
+// Where the workspace's first conversation stands, as the shell was last told.
+const firstConversationReport = makeFirstConversationReport((step) =>
+  connection?.firstConversationStep(step.isPending, step.isTourAsked),
 );
 
 /** The chooser's room row: the chat on screen, awaiting its first send, becomes a room with nothing said yet; with no
@@ -507,7 +508,11 @@ const ChatRoot: m.Component = {
   view() {
     if (connection !== null) {
       reportFirstRunProviderStep(connection);
-      firstConversationReport.note(hasReceivedChatList() ? isFirstConversationPending() : null);
+      firstConversationReport.note(
+        hasReceivedChatList()
+          ? { isPending: isFirstConversationPending(), isTourAsked: isTourAskedByFirstConversation() }
+          : null,
+      );
     }
     const rows = railRows();
     const isCompact = compactQuery.matches;
@@ -538,15 +543,15 @@ const ChatRoot: m.Component = {
             class: "chat-root-frames absolute inset-0",
             // The frames are the pool's DOM, not mithril's: never reconciled.
             oncreate: ({ dom }: m.VnodeDOM) => {
-              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetAgentWorking(inner));
+              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetPage(inner));
               pool.setCompact(isCompact);
               if (handshake !== null) pool.setHandshake(handshake);
               pool.setRootShown(isRootShown);
               pool.show(selectedChatId);
             },
             onremove: () => {
-              // The frames go with their container, and what their pages said of an agent working with them.
-              for (const inner of pool?.innerWindows() ?? []) relay?.forgetAgentWorking(inner);
+              // The frames go with their container, and what their pages said that the shell keeps.
+              for (const inner of pool?.innerWindows() ?? []) relay?.forgetPage(inner);
               pool = null;
             },
             onbeforeupdate: () => false,
@@ -629,7 +634,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       reportLocation();
       reportedFirstRunProviderStep = null;
       firstConversationReport.forgetTold();
-      relay?.repeatAgentWorking();
+      relay?.repeatToShell();
       m.redraw();
     },
     onShown: () => {
@@ -645,6 +650,10 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       pool?.setRootShown(false);
       m.redraw();
     },
+    // Files the shell picked for the request it drafted go to the chat on screen, where that draft is. While the
+    // draft is still on its way (being fetched, or waiting for its chat to be picked) the chat on screen is not yet
+    // that one, so the files are refused and the shell offers them again.
+    onAttachFiles: (files) => (isIntakeUnderWay() ? false : (pool?.attachToShown(files) ?? false)),
     onFocusRequest: () => {
       // The shell asks again whenever this window is raised, a press into it included, and again a beat later; once
       // this window holds the keyboard, whoever put it there (the person, or the earlier answer) decides where it is.

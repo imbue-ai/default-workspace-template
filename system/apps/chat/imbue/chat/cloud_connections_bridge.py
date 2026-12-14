@@ -6,6 +6,7 @@ router's bridge between them, so neither module imports the other.
 
 from abc import ABC
 from abc import abstractmethod
+from collections.abc import Callable
 
 from flask import Response
 
@@ -29,8 +30,11 @@ class CloudConnectionsChatBridge(MutableModel, ABC):
         """The answer for a chat whose agent must not be restarted now, or None."""
 
     @abstractmethod
-    def restart(self, chat_id: str, agent_info: AgentInfo) -> str:
-        """Restart the chat's agent and return the messages that were queued for it; raises AgentRestartError."""
+    def restarting(self, chat_id: str, work: Callable[[AgentInfo, Callable[[], str]], Response]) -> Response:
+        """Run ``work`` as the restart of the chat's agent the request asks for, and answer what it answers. A chat a
+        switch is in flight on, or with no agent, gets its refusal and ``work`` does not run. Else ``work`` is given
+        the agent the chat has once the restart is in flight, and that agent's restart, which returns the messages
+        queued for it and raises AgentRestartError; the chat's recurrence calls are refused until ``work`` returns."""
 
     @abstractmethod
     def send(self, chat_id: str, text: str) -> None:

@@ -161,8 +161,8 @@ const INLINE_ACTIONS_CLASS =
 
 /**
  * The in-page failure state: what a page, a pane, a list or a section shows when what it was to show could not load.
- * One sentence, its "See details", the surface's own way out (``action``: "Try again", "Start", "Reload") and the
- * remedies of a failure that owes help (``FailureRemedies``). Page-sized it is ``emptyState``'s sibling, centred in the
+ * One sentence, its "See details", the surface's own ways out (``action``: "Try again", "Start", "Reload", then any
+ * ``moreActions``) and the remedies of a failure that owes help (``FailureRemedies``), in one row. Page-sized it is ``emptyState``'s sibling, centred in the
  * space it fills; ``inline`` is the same inside a section, left-aligned at caption size. Its first button is primary
  * and the rest secondary: the way out leads where there is one, else the remedy does; ``onInverse`` takes the dark
  * surface's pair (``primary-inverse``, ``secondary-inverse``). A page without Mithril draws the same with
@@ -170,11 +170,22 @@ const INLINE_ACTIONS_CLASS =
  */
 export const FailureState: m.Component<FailureStateAttrs> = {
   view(vnode) {
-    const { connection, failure, request, askLabel, action, inline, fillsWindow, isAgentWithheld, onInverse, extra } =
-      vnode.attrs;
+    const {
+      connection,
+      failure,
+      request,
+      askLabel,
+      action,
+      moreActions,
+      inline,
+      fillsWindow,
+      isAgentWithheld,
+      onInverse,
+      extra,
+    } = vnode.attrs;
     const isInline = inline === true;
     const isOnInverse = onInverse === true;
-    const hasAction = action !== undefined && action !== null;
+    const waysOut = [...(action === undefined || action === null ? [] : [action]), ...(moreActions ?? [])];
     const stateClass = isInline ? INLINE_STATE_CLASS : fillsWindow === true ? WINDOW_STATE_CLASS : PAGE_STATE_CLASS;
     return m("div", { class: `${stateClass} ${extra ?? ""}` }, [
       m(
@@ -188,7 +199,7 @@ export const FailureState: m.Component<FailureStateAttrs> = {
       ),
       m(SeeDetails, { details: failure.details, onInverse: isOnInverse }),
       m("div", { class: isInline ? INLINE_ACTIONS_CLASS : PAGE_ACTIONS_CLASS }, [
-        hasAction ? leadAction(action, isOnInverse) : null,
+        waysOut.map((wayOut, index) => wayOutButton(wayOut, index === 0, isOnInverse)),
         m(FailureRemedies, {
           connection,
           failure,
@@ -196,18 +207,18 @@ export const FailureState: m.Component<FailureStateAttrs> = {
           request,
           askLabel,
           sm: true,
-          variant: failureButtonVariant(!hasAction, isOnInverse),
+          variant: failureButtonVariant(waysOut.length === 0, isOnInverse),
         }),
       ]),
     ]);
   },
 };
 
-function leadAction(action: FailureStateAction, isOnInverse: boolean): m.Vnode {
+function wayOutButton(action: FailureStateAction, isFirst: boolean, isOnInverse: boolean): m.Vnode {
   return m(
     Button,
     {
-      variant: failureButtonVariant(true, isOnInverse),
+      variant: failureButtonVariant(isFirst, isOnInverse),
       sm: true,
       extra: "failure-state-action",
       onclick: action.onclick,

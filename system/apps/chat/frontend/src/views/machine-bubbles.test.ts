@@ -60,6 +60,58 @@ describe("renderAgentTurn", () => {
   });
 });
 
+describe("a staged stretch", () => {
+  const staged = (isNameShown: boolean, isFaceShown: boolean): HTMLElement =>
+    render(
+      renderAgentTurn([m("p.prose", { key: "prose" }, "words")], {
+        partClass: () => "",
+        isNameShown,
+        isFaceShown,
+        overlay: m("div", { "data-overlay": "" }),
+      }),
+    );
+  const isHidden = (element: Element | null): boolean => element?.classList.contains("opacity-0") === true;
+
+  it("holds its name, face and line back until it is told to show them, fading each in", () => {
+    const held = staged(false, false);
+    expect(isHidden(held.querySelector("[data-machine-header]"))).toBe(true);
+    expect(isHidden(held.querySelector(".machine-face"))).toBe(true);
+    expect(isHidden(held.querySelector(".agent-rail"))).toBe(true);
+
+    const named = staged(true, false);
+    expect(isHidden(named.querySelector("[data-machine-header]"))).toBe(false);
+    expect(isHidden(named.querySelector(".machine-face"))).toBe(true);
+
+    const shown = staged(true, true);
+    expect(isHidden(shown.querySelector(".machine-face"))).toBe(false);
+    expect(isHidden(shown.querySelector(".agent-rail"))).toBe(false);
+    expect(shown.querySelector(".machine-face")?.className).toContain("transition-opacity");
+  });
+
+  it("takes what it holds back away at once: only a part being shown carries a transition", () => {
+    const held = staged(false, false);
+    const shown = staged(true, true);
+    for (const part of ["[data-machine-header]", ".machine-face", ".agent-rail"]) {
+      expect(held.querySelector(part)?.className).not.toContain("transition-opacity");
+      expect(shown.querySelector(part)?.className).toContain("transition-opacity");
+    }
+  });
+
+  it("draws its overlay in the box the face sits in, after the column", () => {
+    const root = staged(false, false);
+    const overlay = root.querySelector("[data-overlay]");
+    expect(overlay?.parentElement).toBe(root.querySelector(".machine-face")?.parentElement);
+    expect(overlay?.previousElementSibling?.hasAttribute("data-agent-stretch")).toBe(true);
+  });
+
+  it("is drawn as usual when nothing stages it", () => {
+    const root = render(renderAgentTurn([m("p.prose", { key: "prose" }, "words")]));
+    expect(root.querySelector("[data-machine-header]")?.className).not.toContain("opacity");
+    expect(root.querySelector(".machine-face")?.className).not.toContain("opacity");
+    expect(root.querySelector(".agent-rail")?.className).not.toContain("opacity");
+  });
+});
+
 describe("renderAgentProse", () => {
   const prose = (text: string, layout: "bubble" | "plain" = "bubble", isStretchHead = false): m.Vnode | null =>
     renderAgentProse({

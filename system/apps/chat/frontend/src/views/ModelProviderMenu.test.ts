@@ -513,6 +513,27 @@ describe("the combo card", () => {
     expect(screenText()).toContain("No account");
   });
 
+  it("marks the chip, in each of its states, as the control the tour's providers card points at", () => {
+    const tourTargetOf = (selector: string): string | null | undefined =>
+      ROOT().querySelector(selector)?.getAttribute("data-tour-target");
+    render();
+    expect(tourTargetOf(".model-selector-trigger")).toBe("model-picker");
+    m.render(ROOT(), m(ModelProviderMenu as never, { chatId: "a1", isCompact: true }));
+    expect(tourTargetOf("[data-composer-settings]")).toBe("model-picker");
+    agentState.agent = null;
+    render();
+    expect(tourTargetOf(".model-selector-loading")).toBe("model-picker");
+    agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
+    render();
+    expect(tourTargetOf(".model-selector-trigger.model-selector-provisional")).toBe("model-picker");
+    agentState.provisional = { account_id: "", phase: "failed", model_pick: null };
+    render();
+    expect(tourTargetOf(".model-selector-provisional")).toBe("model-picker");
+    providerState.accounts = [];
+    render();
+    expect(tourTargetOf(".model-selector-not-connected")).toBe("model-picker");
+  });
+
   it("shows the model on the trigger, and opens the card on click", () => {
     render();
     expect(screenText()).toContain("Opus");

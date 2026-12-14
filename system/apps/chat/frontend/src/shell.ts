@@ -26,7 +26,7 @@ import {
   setEmbedderMessageHandler,
 } from "@imbue/workspace-ui/src/embed";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox, ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import {
   currentPresenceState,
@@ -38,7 +38,13 @@ import {
 import type { ChatPageEmbedApi } from "./embedApi";
 import { setCompactFromRoot } from "./compactLayout";
 import { rootPathFor } from "./root/selection";
-import { focusComposer, prependToComposer, setComposerHint, stopDictationWhenHidden } from "./views/MessageInput";
+import { uploadFilesToComposer } from "./models/ComposerAttachments";
+import {
+  focusComposerUnasked,
+  prependToComposer,
+  setComposerHint,
+  stopDictationWhenHidden,
+} from "./views/MessageInput";
 import { mirrorParentTheme, wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 
 /** The path of a sub-agent view: the chat, the agent whose session it is, and the session. */
@@ -89,13 +95,52 @@ let isAgentWorkingReported = false;
 
 /**
  * After a look at this page's chat: tell the shell whether a reply is under way in it, when that has changed since
- * the shell was last told. The shell's show-around tour begins when an agent goes to work, and a chat page knows a
- * turn's start and end on every harness.
+ * the shell was last told. The shell puts the onboarding checklist up, or begins the show-around tour, when an agent
+ * goes to work, and a chat page knows a turn's start and end on every harness.
  */
 export function reportAgentWorking(isWorking: boolean): void {
   if (isWorking === isAgentWorkingReported) return;
   isAgentWorkingReported = isWorking;
   connection?.agentWorking(isWorking);
+}
+
+// What this page last told the shell of holding the workspace's avatar out of sight. No to begin with, which is what a
+// shell that has not heard from a page takes it to say.
+let isAvatarHoldReported = false;
+
+/** Tell the shell whether this page holds the workspace's avatar out of sight, drawing the agent's character itself
+ *  (the first-run welcome), when that has changed since the shell was last told. */
+export function reportAvatarHold(isHeld: boolean): void {
+  if (isHeld === isAvatarHoldReported) return;
+  isAvatarHoldReported = isHeld;
+  connection?.avatarHold(isHeld);
+}
+
+/** How long the page waits for the shell's answer to a flight before it takes no answer for a no: a shell that does
+ *  not know the message never answers. */
+const AVATAR_FLIGHT_ANSWER_WAIT_MS = 1000;
+
+// The answer the page is waiting for to its last flight; null while it waits for none.
+let takeAvatarFlightAnswer: ((isTaken: boolean) => void) | null = null;
+
+/**
+ * Ask the shell to fly the agent's character this page draws in ``box`` into the workspace's avatar, and tell
+ * ``onAnswer`` whether it took the flight: no at once where no shell frames the page, and no when none answers in
+ * time. An answer that comes after that is dropped.
+ */
+export function askAvatarFlight(box: PageBox, onAnswer: (isTaken: boolean) => void): void {
+  if (connection === null || !connection.hasShell()) {
+    onAnswer(false);
+    return;
+  }
+  const take = (isTaken: boolean): void => {
+    clearTimeout(timer);
+    if (takeAvatarFlightAnswer === take) takeAvatarFlightAnswer = null;
+    onAnswer(isTaken);
+  };
+  const timer = setTimeout(() => take(false), AVATAR_FLIGHT_ANSWER_WAIT_MS);
+  takeAvatarFlightAnswer = take;
+  connection.avatarFlight(box);
 }
 
 // Whether the shell says this page is on screen: true until told otherwise on a top-level
@@ -121,6 +166,19 @@ export function isFrameRendered(): boolean {
   return document.documentElement.getBoundingClientRect().height > 0;
 }
 
+/** Whether the shell shows this page and the page's frame is laid out. */
+function isShownAndRendered(): boolean {
+  return isShown && isFrameRendered();
+}
+
+/**
+ * Whether somebody can be looking at this page: shown and laid out, and, where no shell frames the page to say
+ * when it is shown, in a visible document.
+ */
+export function isChatOnScreen(): boolean {
+  return isShownAndRendered() && (connection?.isFramed === true || document.visibilityState === "visible");
+}
+
 let isChatOnScreenReported = false;
 
 /**
@@ -129,7 +187,7 @@ let isChatOnScreenReported = false;
  * page the shell has not shown yet does not count.
  */
 export function reportChatOnScreenOnce(chatId: string, isTranscriptLoaded: boolean): void {
-  if (isChatOnScreenReported || !isTranscriptLoaded || !isShown || !isFrameRendered()) return;
+  if (isChatOnScreenReported || !isTranscriptLoaded || !isShownAndRendered()) return;
   isChatOnScreenReported = true;
   reportChatOnScreen(chatId);
 }
@@ -179,6 +237,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     // A shell forgets what a page said when the page's frame loads, which can be after the page spoke, and greets
     // it then.
     if (isAgentWorkingReported) connection?.agentWorking(true);
+    if (isAvatarHoldReported) connection?.avatarHold(true);
     m.redraw();
   };
   const onShown = (): void => {
@@ -206,6 +265,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     onTheme: (theme, revision, isPreview, workspaceColor) =>
       void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
     onKeybindingsChanged: () => void refreshKeybindings(),
+    onAvatarFlightTaken: (isTaken) => takeAvatarFlightAnswer?.(isTaken),
   });
   void refreshKeybindings();
   mirrorParentTheme();
@@ -217,19 +277,22 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   });
   if (connection.isFramed) {
     // The chat root frames chat pages from this same origin and drives them by calling in
-    // rather than by messaging (of the shell's messages, only the handshake comes down as one);
-    // the shell's own frames ignore this, since a cross-origin parent cannot reach it.
+    // rather than by messaging (of the shell's messages, only the handshake and the answers its
+    // relay passes down, ``shell:keybindings-changed`` and ``shell:avatar-flight-taken``, come down
+    // as messages: ``root/relay.ts``); the shell's own frames ignore this, since a cross-origin
+    // parent cannot reach it.
     const embedApi: ChatPageEmbedApi = {
       shown: onShown,
       hidden: onHidden,
       prependDraft: (text) => prependToComposer(chatId, text),
       hintComposer: (hint) => setComposerHint(chatId, hint),
+      attachFiles: (files) => uploadFilesToComposer(chatId, files),
       setCompact: (isCompact) => {
         setCompactFromRoot(isCompact);
         m.redraw();
       },
       focus: () => {
-        if (!focusComposer()) window.focus();
+        if (!focusComposerUnasked()) window.focus();
       },
     };
     window.chatPageEmbed = embedApi;
@@ -239,12 +302,16 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     // visibility is the closest fact, and there is no shell-handed client id to report.
     if (isPresenceReported) {
       startPresenceReporting(chatId, "direct-visit", document.visibilityState === "visible" ? "visible" : "hidden");
-      document.addEventListener("visibilitychange", () => {
-        const isVisible = document.visibilityState === "visible";
+    }
+    document.addEventListener("visibilitychange", () => {
+      const isVisible = document.visibilityState === "visible";
+      if (isPresenceReported) {
         reportPresence(isVisible ? "visible" : "hidden");
         if (isVisible) rereadNextStepSuggestions(chatId);
-      });
-    }
+      }
+      // What waits for the page to be on screen (``isChatOnScreen``) is drawn as that changes.
+      m.redraw();
+    });
   } else {
     isShown = false;
   }

@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { makeFirstConversationReport } from "./firstConversationReport";
+import type { FirstConversationStep } from "./firstConversationReport";
 
-function report(): { told: boolean[] } & ReturnType<typeof makeFirstConversationReport> {
-  const told: boolean[] = [];
-  return { told, ...makeFirstConversationReport((isPending) => told.push(isPending)) };
+const PENDING: FirstConversationStep = { isPending: true, isTourAsked: false };
+const OVER: FirstConversationStep = { isPending: false, isTourAsked: false };
+const OVER_ASKING_FOR_THE_TOUR: FirstConversationStep = { isPending: false, isTourAsked: true };
+
+function report(): { told: FirstConversationStep[] } & ReturnType<typeof makeFirstConversationReport> {
+  const told: FirstConversationStep[] = [];
+  return { told, ...makeFirstConversationReport((step) => told.push(step)) };
 }
 
 describe("makeFirstConversationReport", () => {
@@ -14,33 +19,43 @@ describe("makeFirstConversationReport", () => {
     note(null);
     expect(told).toEqual([]);
 
-    note(false);
-    expect(told).toEqual([false]);
+    note(OVER);
+    expect(told).toEqual([OVER]);
   });
 
   it("tells a first conversation that is following its tree, and tells its end once", () => {
     const { told, note } = report();
 
-    note(true);
-    note(true);
-    note(false);
-    note(false);
+    note(PENDING);
+    note({ ...PENDING });
+    note(OVER);
+    note({ ...OVER });
 
-    expect(told).toEqual([true, false]);
+    expect(told).toEqual([PENDING, OVER]);
+  });
+
+  it("tells an end that asked for the tour, which differs from one that did not", () => {
+    const { told, note } = report();
+
+    note(PENDING);
+    note(OVER_ASKING_FOR_THE_TOUR);
+    note({ ...OVER_ASKING_FOR_THE_TOUR });
+
+    expect(told).toEqual([PENDING, OVER_ASKING_FOR_THE_TOUR]);
   });
 
   it("tells a shell that greets the root what it was told before, since that shell has heard nothing", () => {
     const { told, note, forgetTold } = report();
 
-    note(true);
+    note(PENDING);
     forgetTold();
-    note(true);
-    expect(told).toEqual([true, true]);
+    note(PENDING);
+    expect(told).toEqual([PENDING, PENDING]);
 
-    note(false);
+    note(OVER);
     forgetTold();
-    note(false);
-    expect(told).toEqual([true, true, false, false]);
+    note(OVER);
+    expect(told).toEqual([PENDING, PENDING, OVER, OVER]);
   });
 
   it("keeps a greeting that comes before any chat list for the list's arrival", () => {
@@ -48,8 +63,8 @@ describe("makeFirstConversationReport", () => {
 
     forgetTold();
     note(null);
-    note(true);
+    note(PENDING);
 
-    expect(told).toEqual([true]);
+    expect(told).toEqual([PENDING]);
   });
 });

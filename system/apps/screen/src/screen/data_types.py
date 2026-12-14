@@ -264,6 +264,29 @@ class XWindow(FrozenModel):
     title: str = Field(description="The window's title")
 
 
+class XWindowHints(FrozenModel):
+    """What a window tells the window manager about itself, and the state the window manager keeps for it."""
+
+    role: str | None = Field(description="Its ``WM_WINDOW_ROLE``, or None when it sets none")
+    window_types: tuple[str, ...] = Field(description="Its ``_NET_WM_WINDOW_TYPE`` atoms, none when it sets none")
+    is_transient: bool = Field(description="Whether ``WM_TRANSIENT_FOR`` names the window it belongs to")
+    states: tuple[str, ...] = Field(description="Its ``_NET_WM_STATE`` atoms, as the window manager holds them")
+
+
+class BrowserWindowFit(FrozenModel):
+    """What one pass over the browser's main windows found and did (spec section 7.2)."""
+
+    filling: tuple[XWindowId, ...] = Field(description="The main windows that already filled the Screen")
+    maximized: tuple[XWindowId, ...] = Field(
+        description="The main windows that did not, which the window manager was asked to maximize"
+    )
+
+    @property
+    def is_settled(self) -> bool:
+        """Whether the browser has a main window and every one already filled the Screen."""
+        return bool(self.filling) and not self.maximized
+
+
 class NekoSession(FrozenModel):
     """A neko session the service logged a human in to, or its own admin session."""
 
