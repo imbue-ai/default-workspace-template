@@ -4780,6 +4780,7 @@ def test_a_first_run_chat_owes_the_provider_page_until_the_owner_leaves_it(tmp_p
 
     assert client.post("/api/first-run/provider-step/done").status_code == 200
     assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
+    assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": False}
     # Finished for good: a manager built over the same files, as after a restart, still reads it finished.
     assert (
         AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path).is_first_run_provider_step_pending()
@@ -8209,6 +8210,25 @@ def test_the_path_the_manifest_names_reads_and_changes_the_suggestion_switches_a
     assert client.get(path).get_json() == changed.get_json()
 
 
+def test_the_path_the_manifest_names_says_whether_the_first_runs_provider_page_is_owed_as_the_shell_asks(
+    tmp_path: Path,
+) -> None:
+    """The shell asks the manifest's ``first_run_provider_step_path`` as it serves its own page, and reads
+    ``is_pending`` out of what comes back."""
+    path = load_manifest(Path(__file__).resolve().parents[2] / "app.toml").first_run_provider_step_path
+    assert path is not None
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
+    agent_manager.note_agent_list_known()
+    client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
+
+    before = client.get(path)
+    _first_run_chat_id(agent_manager)
+    owed = client.get(path)
+
+    assert (before.status_code, before.get_json()) == (200, {"is_pending": False})
+    assert (owed.status_code, owed.get_json()) == (200, {"is_pending": True})
+
+
 def test_the_path_the_manifest_names_reads_and_changes_the_cloud_connections_setting_as_the_shell_asks(
     client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -9029,6 +9049,20 @@ def test_a_secondary_chat_app_takes_a_notification_and_raises_no_bubble(tmp_path
 
     assert response.status_code == 200
     assert _fake_shell_of(app).bubbles == []
+
+
+def test_the_limit_retry_route_refuses_a_failure_it_cannot_answer_with_its_reason(tmp_path: Path) -> None:
+    """The failed turn's card shows the refusal's detail, so it has to come back as a 409 carrying it."""
+    app = _peopled_app(tmp_path, RecordingMngrMessenger())
+    client = app.test_client()
+
+    armed = client.put(f"/api/chats/{_MAIN_ID}/limit-retry", json={"failed_event_id": "failure-1"})
+
+    assert armed.status_code == 409
+    assert armed.get_json()["detail"] == f"Chat '{_MAIN_ID}' has no usage-limit failure 'failure-1'"
+    snapshot = state_of(app).agent_manager.get_chat_snapshot(ChatId(_MAIN_ID))
+    assert snapshot is not None and snapshot.active_agent.limit_retry is None
+    assert client.delete(f"/api/chats/{_MAIN_ID}/limit-retry").status_code == 200
 
 
 def test_every_chat_list_push_tells_the_shell_what_each_chat_is_doing(tmp_path: Path) -> None:

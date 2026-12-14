@@ -416,7 +416,7 @@ class BrowserFleet(MutableModel):
         frozen=True, description="Chromium is about to spawn processes: the band sweep's cue"
     )
     on_browser_running: Callable[[BrowserName], None] = Field(
-        frozen=True, description="A browser came up: the service raises its window"
+        frozen=True, description="A browser came up: the service raises its window and makes it fill the Screen"
     )
     bundled_extensions_dir: Path = Field(default=BUNDLED_EXTENSIONS_DIR, frozen=True)
     installed_extensions_dir: Path = Field(default=FORTRESS_EXTENSIONS_DIR, frozen=True)

@@ -103,15 +103,23 @@ observe`, its own supervised service) writes, and serves:
   (`frontend/src/embedApi.ts`), and through `frontend/src/root/relay.ts`, the
   one module the embed ratchet allows, hands them the shell's handshake and
   forwards their `minds:`, `shell:focused`, `shell:open`, `shell:draft-text`,
-  `shell:message`, and `shell:open-link` messages, and passes the desktop
-  app's answers to them (`minds:provider-sign-in-ack`,
-  `minds:permission-resolutions`) back down. Their `shell:agent-working` it keeps, and sends
-  the shell one of its own for all of them (see "Telling the shell a reply is under way").
+  `shell:message`, and `shell:open-link` messages, and their `shell:avatar-flight` with its
+  box put in the root's own viewport, and passes the desktop app's answers to them
+  (`minds:provider-sign-in-ack`, `minds:permission-resolutions`) and the shell's
+  `shell:avatar-flight-taken` back down. Their `shell:agent-working` and `shell:avatar-hold` it
+  keeps, and sends the shell one of each of its own for all of them (see "Telling the shell a
+  reply is under way").
 - `GET /<chat-id>` (and `/<chat-id>.<agent-id>.<session-id>` for a subagent view): the
-  chat document, the built `chat.html` with the chat's ids, the workspace
-  hostname, and the origin label of the terminal's pty (the terminal app's while
-  no pty is registered) in meta tags. Every chat page reports its path and the
-  chat's title to the shell.
+  chat document, the built `chat.html` with the chat's ids, its kind
+  (`system-interface-chat-kind`), whether it is the welcome chat, the one a
+  first-run workspace opened on, with nothing yet answered to its welcome
+  (`system-interface-chat-welcome`), the workspace hostname, and the origin
+  label of the terminal's pty (the terminal app's while no pty is registered) in
+  meta tags. The kind is what a page goes by until the chat list reaches it, the
+  welcome tag is the page's only word on its chat being the welcome chat with
+  its welcome to come, and a subagent view's document says of its chat what the
+  chat's own does. Every chat page reports its path and the chat's title to the
+  shell.
 - Every `/api/chats/<chat-id>/...` route (events, streams, sends, model choice,
   the queue actions, presence and watchers, a notification's desktop bubble, the next-step suggestions,
   destroy, rename, make-main, start, stop; the subagent reads under
@@ -380,9 +388,9 @@ reads "Denied by a workspace rule.", one a workspace guard refused reads
 `grok_policy_refusals.jsonl` in the agent's state dir, less that reason's own
 leading "Blocked:", and any other call grok
 gave no result for reads "Grok gave no result for this call.". A failed turn
-reads as an error message carrying grok's details: its `rate_limit` (a usage
-limit) as a rate-limit error, and its `authentication_failed` as a sign-in
-error.
+reads as an error message carrying grok's details: its `rate_limit` as a
+usage-limit error when the details say the usage limit was hit, as a rate-limit
+error otherwise, and its `authentication_failed` as a sign-in error.
 
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the
@@ -984,11 +992,16 @@ below). The turn a handover brings follows the welcome, so the suggestions sit u
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
 launch the owner's leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
 The message moves the chat's tree as one the user sent would, so a slash command leaves it at its
-start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
+start. The shell covers the desktop with the provider page while it is owed. It hears that from the chat
+root (`shell:first-run-provider-step`), and before any window of this app has loaded it asks the path the
+manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
+`{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
+provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
 tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
 connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
 whose hover says several providers can be used side by side and whose press opens the provider
-chooser on its lanes under the title "Add another AI"; Skip goes, and Next comes in a beat after the
+chooser on its lanes under the title "Add another AI", drawn as the page's tiles so every lane fits
+the dialog without a scroll on a laptop's window; Skip goes, and Next comes in a beat after the
 first row (with it, under reduced motion). The first account connected there is pinned as the
 workspace's default (see "Provider accounts"), and with two or more connected the page tags the
 default's row "Default" and gives every other row Make default, which pins that account instead.
@@ -1162,7 +1175,8 @@ column wrapping inside its pill. A pill has a dashed outline in `--color-neutral
 the caption text size (`type-caption`), a light shadow and a solid fill, the raised surface
 (`--color-surface-raised`), and the recommended one (at most one, and the first) is green. A
 pressed pill shrinks a little, except under reduced motion. The pills rise into place over 200 ms
-(`--duration-slow`).
+(`--duration-slow`), inside the layer below, which clips them as they rise, so the rise never adds
+to the transcript's scroll.
 
 The pills of the strip above the composer float over the end of the transcript, directly above
 the footer, which holds the strip's line and nothing else of it: the footer's height and the
@@ -1183,6 +1197,56 @@ press on a pill does not count as one on the transcript.
 A chat's transcript ends with no padding of its own. What it ends on (the last reply's "Done"
 mark, a person's bubble, the status row) brings a 20px margin, which is all that separates it
 from the footer's line, and the first pill of a shown strip sits 4px under that.
+
+The first-run welcome is carried in by the agent's character, once, in the welcome chat, the one a
+first-run workspace opened on (`models/FirstRunWelcome.ts`, `views/first-run-welcome.ts`,
+`views/WelcomeCharacter.ts`): the onboarding prototype's workspace entrance played inside the chat.
+It plays once the first run's provider page is off the chat (`isFirstRunProviderPageUp`,
+`models/Providers.ts`: while the step is owed and, under a chrome that washes the page's exit, for
+the cover time the shell keeps the page up after it, `FIRST_RUN_EXIT_COVER_MS`; the provider
+page's frame hears of the wash and leaves it in session storage for the chat pages under it, which
+take the step as ended when that frame says the owner left the page, as the shell does, rather than
+when their own next read of the accounts, which can come back well after, says so), and
+somebody can be looking at the chat (`isChatOnScreen`, `shell.ts`: shown by the shell and laid
+out, and for a page visited directly in a visible document). The character appears 160px across in
+the middle of what the chat shows, jumps, and is carried over an arc into the face beside the
+welcome's first message; each message then fades in whole as the character lands beside it, the
+next one gliding it down a beat after the last could be read, and the agent's name comes in on its
+first landing. A beat after the last message it leaves. In a desktop shell whose avatar floats over
+the windows as the agent's character, the page asks the shell to fly it there (`askAvatarFlight`,
+`shell.ts`: `shell:avatar-flight` with the box it draws the character's body in), and on a yes stops
+drawing its own at once while the shell draws one in the same spot and flies it into the avatar;
+the chat's own picture beside the first message fades in as it lands. Otherwise (no shell, a no, or
+no answer within a second) it slides straight back up to the face beside the first, easing in and
+out, where the chat's own picture fades in as it fades out. Either way the welcome is left drawn
+exactly as a later page draws it. From the first time the chat is drawn on screen with its welcome
+still to play (before the transcript has loaded, and while the welcome waits for the provider page)
+until the shell takes its character to fly or the welcome is over, the page holds the floating
+avatar out of sight (`shell:avatar-hold`), and a flight keeps it out of sight until the character
+lands as it, so the avatar is never seen in its corner before the character flies into it. The
+character is the shared library's (`@imbue/workspace-ui/src/character/`), in the desktop character's
+colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the workspace
+colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn in the box the
+stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the welcome's
+messages keep their places unseen until they come in, and its name, picture and line are held back
+the same way. The page knows that it shows the welcome chat, with nothing yet answered to its
+welcome, from its own document (`isWelcomeUnanswered`, `document-meta.ts`, which the chat app writes
+from the chat's first-run mark and tree), so the welcome is held from the first draw of its
+transcript, whether or not the chat list has reached the page, and a browser that never saw the
+welcome holds nothing in a chat whose welcome was answered elsewhere. A welcome still waiting to
+play is drawn unseen as well until the page has read its accounts and while the chat is off screen.
+Past that it is drawn whole while it waits on the provider page, which covers the owner's chat and
+nobody else's (a viewer who is not the owner, a preview and a visit to the chat's own address read
+the welcome meanwhile), and what it holds back goes at once, without a fade, as it starts to play.
+The chat's start suggestions wait behind the welcome (`isWelcomeComingIn`, which `chatStrips`
+reads): from the draw that finds the welcome chat with nobody having spoken in it until the welcome
+is over and the character gone, about eight seconds in (nine when it flies into the avatar), the
+line above the composer stays empty and nothing floats over the transcript, and no answered reply's
+line is drawn under the welcome, nor the one saying when its last message was; then the set rises in
+as any set does. The welcome is marked played in the page's `localStorage` as it starts, so a reload
+in the middle of it, or any later visit, shows it as it ends, and so does another page of the
+browser that was still waiting to play it, which reads the mark on each draw until it plays; reduced
+motion skips it, and a message sent while it plays ends it at once.
 
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,
@@ -1224,12 +1288,15 @@ no way to switch the placement off. Every answered reply the page knows a set fo
 line: the page keeps each set it is sent by the reply it follows (`sets`, and the stored set it
 drew above the composer, so the line is there the moment the message is sent), and draws one
 under its reply unless that reply is the one the chat now waits on, whose set belongs above the
-composer. Whether a line's pills are shown is the page's own memory, gone with a reload. Since
-the chat app remembers the sets in memory alone, a restart of the app leaves a newly loaded
-page with the line of the last reply only. The line is a part of its own in the reply's stretch
-of the transcript, after the message (`views/conversation-rows.ts`), not inside the message,
-which is drawn once and kept. A room shows neither the line above the composer nor any in its
-transcript, and nor does a chat while next-step suggestions are switched off.
+composer. The welcome chat draws none while its welcome comes in (`isWelcomeComingIn`, read in
+`views/ChatPanel.ts`): no reply there has been answered, and a page the chat list has not
+reached cannot yet tell that the chat waits on its last one. Whether a line's pills are shown is the page's own memory, gone
+with a reload. Since the chat app remembers the sets in memory alone, a restart of the app
+leaves a newly loaded page with the line of the last reply only. The line is a part of its own
+in the reply's stretch of the transcript, after the message (`views/conversation-rows.ts`), not
+inside the message, which is drawn once and kept. A room shows neither the line above the
+composer nor any in its transcript, and nor does a chat while next-step suggestions are switched
+off.
 
 A first-run chat's first conversation is a small tree (`first_run_tree.py`), and the
 suggestions under its scripted replies are the chat app's own. The chat's folder holds the step
@@ -1433,7 +1500,7 @@ showing the chat. While the page cannot tell, the chat or its transcript not hav
 it says nothing new. A chat whose agent is stopped, or whose create or switch to another agent
 failed, has no reply on its way, so no turn is under way in it until a message is sent. The
 shell hears every page the chat root frames as the root, so the root does not pass the message
-on: it keeps each page's last word (`frontend/src/root/agentWorkingReports.ts`) and tells the
+on: it keeps each page's last word (`frontend/src/root/pageReports.ts`) and tells the
 shell `isWorking: true` while any page it holds says so and `false` once none does, when that
 changes and again when the shell greets the root while one does. A page whose frame is
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
@@ -1861,11 +1928,11 @@ the click that asks for the sign-in, which is when a browser allows one, and
 shows the sign-in's page in it once the sign-in has started and says where that
 is; the chooser is then on the step that takes the code. A click outside the
 chooser that opens it on one sign-in (a tile of the first run's provider page,
-"Sign in again" in a chat's notice) opens that tab itself and hands it over
+"Sign in again" on a failed turn's card) opens that tab itself and hands it over
 (`signInTab` in the chooser's intent), since the chooser loads its lanes before
 it starts the sign-in. That click goes by the lanes itself, to open no tab for
 a pasted key, and a chat's page otherwise loads them only with its chooser: it
-asks for them when it draws the notice. A sign-in that does not start closes
+asks for them when it draws that card. A sign-in that does not start closes
 the tab, and a browser that opens none leaves the link to the page as the first
 step.
 
@@ -1907,6 +1974,50 @@ account shares; mngr copies the consent answers in the `config.toml` beside it
 into each agent it provisions. In a grok chat, `/login` and `/logout` open the
 provider chooser instead of being sent, since grok's own would sign every agent
 on the account in or out.
+
+A failed turn (`is_api_error` or `is_auth_error`) renders as a card
+(`provider-error-card.ts`): "Couldn't reply", the chat's provider mark, a
+plain-language title and line chosen by the failure's kind, its ways forward as
+buttons, and the harness's own failure text folded under "Show the provider's
+message". A sign-in error offers "Sign in again" and "Switch to another
+provider"; a usage limit offers the switch, and a retry once it resets; any
+other failure offers the switch as a secondary way forward (a provider fault,
+overloaded or a server error, says to try again in a moment and that it is not
+an Imbue Studio problem, and a rate limit to try again in a moment), and its
+chooser names the chat's own account "Current". Every switch but a sign-in
+error's goes once the agent has replied since the failure, which says the
+provider answers again.
+
+A turn that failed because the account's plan ran out (a 5-hour, weekly or
+monthly limit) is not a sign-in error: signing in again would not lift it. It
+reads as a usage-limit error (`api_error_kind` `usage_limit`), whose switch
+opens the chooser with the chat's own account refused as "Limit reached". When
+the harness states when the limit lifts (`limit_resets_at`, from Claude Code's
+`apiErrorParams.rate_limit_info.resetsAt`), the card says so in the user's time,
+and once that time has passed the card gives way to a neutral "Usage limit
+reset." line that offers the refused message again, the way a sign-in error
+does once its account has signed in again ("Signed in again.", above).
+
+While such a limit is still to reset and the failure still has a message to
+send again, the card also offers "Retry when the limit resets"
+(`PUT /api/chats/<chat-id>/limit-retry` with the failure's `failed_event_id`;
+`DELETE` calls it off). The chat app keeps the retry in the chat's folder
+(`limit_retry.json`, `limit_retry.py`), so it survives a restart and runs with
+no page open, and reports it on the snapshot (`active_agent.limit_retry`) until
+it has run: the card says when the message will be sent and offers "Don't
+retry", and the reset line says the message is on its way. A minute after the
+reset it sends the refused messages through the sign-in resend's path, unless
+the chat has moved on: a later message of the user's, a reply, or a switch to
+another agent. A retry that lands before the provider lifts the limit is
+refused again as a new failure, whose card offers its own retry. Only Claude's
+failure record carries the reset time as a field: codex's says it only in its
+text, and the chat app does not yet read the reset codex's rollout reports in
+its `token_count` events' `rate_limits`, so the other harnesses offer no retry
+yet. Each harness says it hit a usage limit its own way: Claude Code stamps the record
+`apiError: "usage_limit_reached"` (its `error` and status are a rate limit's),
+codex tags the turn `usage_limit_exceeded` (its parser reads codex's wording
+when the tag names no kind), and grok, pi and agy say it in their
+error text, which each one's parser reads in its own wording.
 
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,
@@ -2287,7 +2398,8 @@ calls are never the agent's. The status line is the stretch's last piece on the 
 whenever it shows; the done mark sits just under the stretch. Under the latest message of
 a chat that is not working, a line says when that message was, from either side and by
 the transcript's own time ("Last message 3 days ago", the exact time on hover); it hides
-while a turn runs, during a switch, and while a message is on its way. A command a person
+while a turn runs, during a switch, while a message is on its way, and while the first-run
+welcome comes in. A command a person
 runs in bash mode (`!ls`) and its output are theirs, not the agent's: they stand on the
 person's side and end the stretch (display `person_chip`). The reply the agent is still
 writing, and a switch the transcript does not show yet, end the last stretch while it is

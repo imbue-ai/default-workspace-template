@@ -22,6 +22,12 @@ Tagging is best-effort: a failure to write ``/proc`` (e.g. macOS, which has no
 ``/proc``) is swallowed by ``set_oom_score_adj``. Exec is mandatory: the service
 must run regardless of whether the tag stuck.
 
+On the boot of a workspace's creation, a program the first page does not need
+waits here before its exec, tagged, until that page has been served
+(``oom_priority.first_page_hold``). supervisord reports the program as running
+for those seconds. On every other boot, and once the hold has run out, nothing
+waits.
+
 Self-contained beyond the stdlib-only ``oom_priority`` package (imported via a
 ``sys.path`` insert), since supervisord runs this under a plain ``python3``.
 """
@@ -33,7 +39,7 @@ from pathlib import Path
 # import-path: no-venv -- the program lines of apps users scaffolded, outside this release, run it as `python3 <path>`
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from oom_priority import bands
+from oom_priority import bands, first_page_hold
 
 
 def main() -> None:
@@ -54,6 +60,7 @@ def main() -> None:
             file=sys.stderr,
         )
     bands.set_oom_score_adj(os.getpid(), adj)
+    first_page_hold.wait_out_first_page_hold(service_key)
     os.execvp(command[0], command)
 
 

@@ -1,1 +1,0 @@
-`update-self`'s copy of `run_in_background.py` gets the same fix as the workspace's: a background command's report still reaches its chat after an update apply replaces the venv the runner was started from.
