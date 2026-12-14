@@ -10,14 +10,17 @@ from imbue.imbue_common.model_update import to_update
 from routines.cli import DEFAULT_WAKE_TIMEOUT
 from routines.cli import LEAST_WAKE_WAIT
 from routines.cli import WAKE_MARGIN_BEFORE_RUN_DEADLINE
+from routines.cli import resumed_wake_of
 from routines.cli import routines
 from routines.cli import run_routine_of
 from routines.cli import wait_within_run
 from routines.cli import wake_defaults
 from routines.cli import wake_run_result
 from routines.data_types import CurrentRun
+from routines.data_types import PausedRun
 from routines.data_types import RoutineDefinition
 from routines.data_types import RunResult
+from routines.data_types import WakeInFlight
 from routines.data_types import WakeOutcome
 from routines.migrate import LEGACY_ENV_WRAPPER_PATH
 from routines.migrate import LIVE_CRON_DIR_ENV
@@ -423,6 +426,35 @@ def test_a_wake_inside_a_run_stops_before_the_runs_own_deadline() -> None:
     # A state that names another run, or none, says nothing about this one.
     assert wait_within_run(None, run_id, timeout, timeout, TEST_NOW) == timeout
     assert wait_within_run(started_ten_minutes_ago, RunId.generate(), timeout, timeout, TEST_NOW) == timeout
+
+
+def test_only_the_first_wake_of_a_chat_in_a_run_that_took_over_a_paused_one_takes_over_its_turn() -> None:
+    digest = RoutineId("digest")
+    left = WakeInFlight(routine_id=digest, chat_id="agent-digest", opening_event_id="agent-digest:switch:3")
+    run_id = RunId.generate()
+    taking_over = CurrentRun(
+        run_id=run_id,
+        pid=1,
+        trigger=RunTrigger.SCHEDULED,
+        started_at=TEST_NOW,
+        resumes=PausedRun(run_id=RunId.generate(), wake=left),
+    )
+
+    assert resumed_wake_of(taking_over, run_id) == left
+    assert resumed_wake_of(taking_over, RunId.generate()) is None
+    assert (
+        resumed_wake_of(taking_over.model_copy_update(to_update(taking_over.field_ref().resumes, None)), run_id)
+        is None
+    )
+    # Once the run has waited on a turn of that chat, the paused turn is taken over; a wake of another routine's
+    # chat in between does not take it.
+    other_chat = WakeInFlight(routine_id=RoutineId("caretaker"), chat_id="agent-caretaker", opening_event_id=None)
+    waited = taking_over.model_copy_update(to_update(taking_over.field_ref().wake, left))
+    assert resumed_wake_of(waited, run_id) is None
+    assert (
+        resumed_wake_of(taking_over.model_copy_update(to_update(taking_over.field_ref().wake, other_chat)), run_id)
+        == left
+    )
 
 
 def test_the_run_a_wake_is_inside_is_the_one_its_environment_names() -> None:
