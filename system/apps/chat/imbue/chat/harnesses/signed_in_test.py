@@ -11,8 +11,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from ai_integration.testing import write_agy_sign_in
 
+from imbue.chat.harnesses.antigravity.account_binding import write_gemini_api_key
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.harnesses.signed_in import is_signed_in
@@ -136,3 +139,80 @@ def test_a_harness_with_no_probe_is_taken_at_its_word(tmp_path: Path) -> None:
         raise AssertionError("nothing to ask")
 
     assert is_signed_in(HarnessType.OPENCODE, tmp_path, run) is SignedIn.YES
+
+
+# an Antigravity account on a Gemini API key, which Google's API judges rather than agy
+
+_GEMINI_KEY = "AIzaSyD-test-key-9f37b0"
+
+
+def _gemini_answering(status_code: int, seen: list[tuple[str, dict[str, str]]] | None = None):
+    def get(url: str, *, headers: dict[str, str], timeout: float) -> httpx.Response:
+        if seen is not None:
+            seen.append((url, headers))
+        return httpx.Response(status_code, request=httpx.Request("GET", url, headers=headers))
+
+    return get
+
+
+def _no_cli(**_kwargs: Any) -> _Finished:
+    raise AssertionError("an account on a key is not asked of agy, which lists models for any key")
+
+
+@pytest.mark.parametrize(
+    ("status_code", "verdict"),
+    [
+        pytest.param(200, SignedIn.YES, id="accepted"),
+        pytest.param(400, SignedIn.NO, id="invalid-key"),
+        pytest.param(401, SignedIn.NO, id="unauthenticated"),
+        pytest.param(403, SignedIn.NO, id="forbidden"),
+        pytest.param(429, SignedIn.UNKNOWN, id="rate-limited"),
+        pytest.param(500, SignedIn.UNKNOWN, id="server-error"),
+        pytest.param(302, SignedIn.UNKNOWN, id="redirect"),
+        pytest.param(404, SignedIn.UNKNOWN, id="not-found"),
+    ],
+)
+def test_a_gemini_key_is_judged_by_googles_answer(tmp_path: Path, status_code: int, verdict: SignedIn) -> None:
+    """Only a refusal is a verdict on the key; a rate limit or an outage says nothing about it."""
+    write_gemini_api_key(tmp_path, _GEMINI_KEY)
+
+    assert is_signed_in(HarnessType.ANTIGRAVITY, tmp_path, _no_cli, _gemini_answering(status_code)) is verdict
+
+
+def test_a_gemini_key_check_that_cannot_reach_google_is_unknown(tmp_path: Path) -> None:
+    write_gemini_api_key(tmp_path, _GEMINI_KEY)
+
+    def unreachable(url: str, **_kwargs: Any) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=httpx.Request("GET", url))
+
+    assert is_signed_in(HarnessType.ANTIGRAVITY, tmp_path, _no_cli, unreachable) is SignedIn.UNKNOWN
+
+
+def test_a_gemini_key_is_sent_in_its_header_and_never_in_the_url(tmp_path: Path) -> None:
+    """A URL ends up in proxy and access logs; the header does not."""
+    write_gemini_api_key(tmp_path, _GEMINI_KEY)
+    seen: list[tuple[str, dict[str, str]]] = []
+
+    is_signed_in(HarnessType.ANTIGRAVITY, tmp_path, _no_cli, _gemini_answering(200, seen))
+
+    ((url, headers),) = seen
+    assert url == "https://generativelanguage.googleapis.com/v1beta/models"
+    assert _GEMINI_KEY not in url
+    assert headers == {"x-goog-api-key": _GEMINI_KEY}
+
+
+def test_an_account_holding_a_google_sign_in_beside_a_key_is_asked_of_agy(tmp_path: Path) -> None:
+    """The template runs agy on the sign-in whenever an account holds one, so that is the credential to judge."""
+    write_gemini_api_key(tmp_path, _GEMINI_KEY)
+    write_agy_sign_in(tmp_path)
+    seen: dict[str, Any] = {}
+
+    def no_http(*_args: Any, **_kwargs: Any) -> httpx.Response:
+        raise AssertionError("a Google sign-in is agy's to judge")
+
+    verdict = is_signed_in(
+        HarnessType.ANTIGRAVITY, tmp_path, _runner_returning(_Finished(returncode=0, stdout="gemini-4"), seen), no_http
+    )
+
+    assert verdict is SignedIn.YES
+    assert seen["command"] == ["agy", "models"]

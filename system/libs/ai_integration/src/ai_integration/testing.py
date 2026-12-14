@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Final
 
 from ai_integration.account_index import INDEX_VERSION
+from ai_integration.agy_exec import AGY_GEMINI_API_KEY_FILENAME
 
 _ROW: Final[Mapping[str, object]] = {
     "id": "a1",
@@ -92,4 +93,13 @@ def write_agy_sign_in(account_dir: Path) -> Path:
     path = account_dir / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("placeholder-token")
+    return path
+
+
+def write_agy_gemini_api_key(account_dir: Path, api_key: str) -> Path:
+    """Write ``api_key`` as the Gemini API key of the account folder ``account_dir``, as the chat's sign-in writes it."""
+    path = account_dir / AGY_GEMINI_API_KEY_FILENAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{api_key}\n")
+    path.chmod(0o600)
     return path
