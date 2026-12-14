@@ -1226,7 +1226,7 @@ def test_a_launch_into_an_app_that_is_not_running_says_so_and_offers_an_agent_to
 ) -> None:
     """A POST launch nothing listens for, of an app the workspace does not start on a request, is told as the app's
     stopped window tells it (not as a failed open to report), and the agent it offers is asked through the launch
-    path about an app, naming the stopped app, the note staying up."""
+    path about an app, naming the stopped app, the note going once the agent has it."""
     ghost_row = registry_row_toml(
         "ghost",
         "http://127.0.0.1:1",
@@ -1266,8 +1266,8 @@ def test_a_launch_into_an_app_that_is_not_running_says_so_and_offers_an_agent_to
             "client_id": _client_id(page),
             "desktop_id": _HOME_DESKTOP_ID,
         }
-        # Handing the failure to an agent leaves the note up.
-        expect(toast).to_contain_text("Ghost isn't running.")
+        # The failure is the agent's once its chat has it, so the note goes.
+        expect(page.locator("[data-toast]", has_text="Ghost isn't running.")).to_have_count(0)
         assert [window["id"] for window in _windows(server.base_url)] == windows_before
 
 
