@@ -103,9 +103,9 @@ unreadable). The other parts' results above it still stand. A wrong
   is otherwise fine is listed for it only when most of its recent successes
   logged failures too; one listed for its health (Overdue, say) shows the
   line for its latest run alone. Either way the report counts how many
-  successes logged failures. A `RUNNING` service whose every cycle logs a failure is the same.
-  Judge from the lines whether the work got done: one that never does is a
-  problem, named by the line that says why.
+  successes logged failures. A `RUNNING` service whose every cycle logs a
+  failure is the same. Judge from the lines whether the work got done: one
+  that never does is a problem, named by the line that says why.
 - **A recent tail.** A word list cannot be complete, so read each tail and ask
   whether it describes success or a repeated failure. A program that is
   `RUNNING` may still be failing.
