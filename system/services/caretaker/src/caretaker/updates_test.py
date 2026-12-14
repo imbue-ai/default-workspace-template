@@ -215,8 +215,8 @@ def test_the_check_waits_for_the_update_to_start_and_finish_and_gets_that_time_b
 
 def test_a_check_that_takes_over_one_the_update_paused_counts_the_update_from_when_the_night_began_waiting() -> None:
     clock = _clock()
-    # The check that began waiting at 02:00 was stopped when the update applied; the one taking over starts at 04:30,
-    # after quiet hours would have left too little time, and finds the update done.
+    # The check that began waiting at 02:00 was paused by the apply; the one taking over starts at 04:30 and finds the
+    # update done.
     began_waiting_at = clock.now()
     clock.advance(timedelta(hours=2, minutes=30))
     close = datetime(2026, 12, 10, 5, 0, tzinfo=timezone.utc)

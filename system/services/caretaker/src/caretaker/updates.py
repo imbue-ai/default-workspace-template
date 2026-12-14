@@ -374,7 +374,7 @@ def wait_out_update(
     # When the night's wait began: now, or for a check that takes over one the update's pause stopped, when that
     # check began waiting, so the wait goes on rather than starting over.
     started_at: datetime,
-    # Whether the check this one takes over was already waiting, which only an update going on could stop.
+    # Whether the check this one takes over had begun the wait.
     is_continued: bool,
 ) -> UpdateNight:
     """Read the update, and while it is running or about to start, wait and read again.

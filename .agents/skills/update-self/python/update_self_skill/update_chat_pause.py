@@ -122,8 +122,6 @@ MAIN_CHAT_ID_KEY = "chat_id"
 
 CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
 
-# The checkout's own ``routines`` command pauses its routines around the apply and lets them run again after it,
-# stopping the runs in flight the way that tree's library runs them.
 # own-process: other-tier -- this script runs with no venv, from the staged copy, and the routines library it drives is the checkout's venv-tier code, whose own version decides how its runs stop
 ROUTINES_PAUSE_ARGV = ("uv", "run", "--no-sync", "routines", "pause-for-update")
 
