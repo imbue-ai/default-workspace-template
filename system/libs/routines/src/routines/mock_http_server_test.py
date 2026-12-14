@@ -70,6 +70,9 @@ def serving_fake_http_server() -> Generator[FakeHttpServer, None, None]:
         def do_POST(self) -> None:
             self._serve()
 
+        def do_DELETE(self) -> None:
+            self._serve()
+
         def log_message(self, format: str, *args: object) -> None:
             return
 

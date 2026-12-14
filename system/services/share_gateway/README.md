@@ -29,7 +29,9 @@ three things running:
    without a session are redirected to the accounts broker and come back to
    `/_auth/callback`, which verifies the broker's 60-second RS256 handoff
    token (JWKS, audience, nonce, single-use jti) and sets the
-   workspace-domain session cookie (30 days). What a failed callback shows is
+   workspace-domain session cookie (30 days). The broker's keys are fetched
+   as the stack starts, so the first login does not wait on that fetch; one
+   that fails is left to the first login. What a failed callback shows is
    described under "Login outcomes".
 2. **caddy** (`127.0.0.1:8443`): terminates the share's real TLS with the
    cert/key under `data/.secrets/share_tls/` and routes by Host -- the bare
@@ -37,6 +39,10 @@ three things running:
    registered service's local backend (from `data/.state/apps.toml`; the
    Caddyfile re-renders and hot-reloads when the registry changes), and
    unknown-but-plausible service origins to an auto-retrying loading page.
+   A registered service whose backend refuses the connection is tried again
+   for three seconds before the request is answered that page, which reloads
+   itself only after three: a request that arrives while an app is still
+   binding its port waits for it.
    Every response it sends, a service's or its own, carries the browser
    hardening headers (`Strict-Transport-Security`, `X-Content-Type-Options:
    nosniff`, `Referrer-Policy: same-origin`, and a `frame-ancestors` policy
@@ -63,7 +69,9 @@ three things running:
    whose certificate or endpoint changes has its frpc restarted. When no
    relay in the connector's answer has a certificate, the stack comes down
    and retries: the cache stands in only when the connector cannot be
-   reached, never for a certificate it withdrew. frpc
+   reached, never for a certificate it withdrew, and never when the
+   connector answers that it no longer recognizes the relay token (see "When
+   the stack cannot come up"). frpc
    logs a refused relay only as `session shutdown`, so on the same interval
    the runner makes its own TLS handshake to each relay's control port,
    trusting only the pinned certificate, and reports a relay that presents
@@ -71,8 +79,12 @@ three things running:
 
 The TLS private key is generated in the workspace and never leaves it: the
 runner sends a CSR to the connector, which completes ACME DNS-01 and returns
-the chain. Key and cert persist across unshare for a fast re-share; a daily
-check renews the cert when it is within 30 days of expiry. The cookie signing
+the chain. A web create's connector has the container make the key at the
+same path while the workspace boots, so the runner writes a new key beside
+its place and links it in, never over a key that is there, and makes its CSR
+from the key on disk: the share's certificates are bound to one key. Key and
+cert persist across unshare for a fast re-share; a daily check renews the
+cert when it is within 30 days of expiry. The cookie signing
 secret does not persist: unsharing deletes `data/.secrets/share_gateway_signing_key`,
 so every session -- the owner's included -- stops verifying the moment the
 share ends, and the next share mints a fresh secret. The secret file also
@@ -99,17 +111,39 @@ While the stack is up the gateway also brokers the Screen's stream for visitors
   `media_port` and the workspace has a routable address; a connector or a share without
   one renders none (an older connector's answer still parses, with `media_port` null and
   no `published_endpoints`).
-- At stack start, and again at half life (the credential lives one hour), the gateway
-  fetches `GET /turn/ice-servers` from the connector with the relay token and keeps the
-  answer in memory only. A refusal (plan, quota, rate limit) or an unreachable connector
-  leaves an empty list and the next attempt five minutes away; a credential already held
-  keeps being served until it expires. The share never fails over it.
 - `GET /connect-info` on the loopback port (`127.0.0.1:8791`, beside `/_auth/*`) answers
-  `{"ice_servers": [...], "candidates": [...]}` to the Screen service: the ICE servers as
-  fetched, and as candidates the assignment's `published_endpoints` (the box's own ports,
-  for a cloud workspace) plus one `tcp` candidate per relay address at `media_port`, each
-  with its `guest_port`. caddy routes a visitor to this app only for `/_auth/*`, `/_agent/*`
-  and `/_health`, so the credential is never served on a visitor-facing route.
+  `{"ice_servers": [...], "candidates": [...]}` to the Screen service: as candidates the
+  assignment's `published_endpoints` (the box's own ports, for a cloud workspace) plus one
+  `tcp` candidate per relay address at `media_port`, each with its `guest_port`, and an
+  empty `ice_servers`. It asks the connector for nothing and answers at once, which is what
+  a viewer's first, direct attempt needs. caddy routes a visitor to this app only for
+  `/_auth/*`, `/_agent/*` and `/_health`, so nothing here is served on a visitor-facing
+  route.
+- `GET /connect-info?relay=1`, which the Screen service sends only once a viewer's direct
+  attempt has failed (or for a client that needed a relay last time), answers the same
+  with the relay (TURN) credential as `ice_servers`. The gateway mints that credential
+  then, and only then: when it holds none, or the one it holds is past half its life (it
+  lives one hour), it fetches `GET /turn/ice-servers` from the connector with the relay
+  token before it answers, and keeps the answer in memory only for the relay requests that
+  follow. Nothing is minted when the stack starts or on a timer, so the tunnel never waits
+  on a credential and a share nobody views through a relay never asks the connector for
+  one. Relay requests that arrive while a mint is in flight wait for it and share its one
+  answer. A mint gives the connector two seconds to connect and five to answer (it usually
+  takes about one), which together stay inside the eight the Screen service waits for the
+  gateway. Those are limits on each phase, not one deadline: a connector slow in every
+  phase can outlast the Screen service, which then answers that viewer without relay
+  servers, and the credential, once it arrives, serves the next request.
+- A refusal (plan, quota, rate limit), an unreachable connector or a credential that
+  arrives already expired (the workspace's clock is far ahead) leaves an empty list and
+  the next attempt five minutes away, however many viewers ask meanwhile; a credential
+  already held keeps being served until it expires. The share never fails over it. The
+  credential and that wait belong to the share, not to its stack: a stack that is rebuilt
+  keeps both, and a share with another relay token or connector starts with neither.
+- There is no background refresh. A viewer hands ICE servers to its browser only when it
+  builds a peer or restarts ICE, and asks the Screen service for them again each time, so
+  a credential replaced while a stream runs would reach nobody; reuse stops at half life
+  so that the one a viewer is handed has at least half an hour left, unless the mint that
+  would replace it is refused.
 
 ## The session
 
@@ -152,9 +186,70 @@ Bringing the stack up needs the connector twice (the certificate, then the
 relay assignment). A failed attempt is not retried on the next 10-second tick:
 the runner waits 15s, 30s, 1m, 2m, 8m, then 15m between attempts (a longer
 connector `Retry-After` wins), and a refusal the connector marks as permanent
-(any 4xx other than 408/429, e.g. an invalid CSR) halts retries until
-`share.env` changes -- a re-share, by whoever wrote it, starts over. Each outcome is
-written to `data/.state/share_gateway/status.json`:
+(any 4xx other than 401, 408 and 429, e.g. an invalid CSR) halts retries until
+`share.env` changes -- a re-share, by whoever wrote it, starts over.
+
+The same schedule covers everything else that keeps a stack from running, so
+that no failure of the workspace's own turns into a stream of connector
+requests:
+
+- **The workspace's own disk or ports.** A step the workspace itself refuses
+  (the disk is full or read-only, a directory cannot be written, a port is
+  still taken, caddy or frpc is missing) is a failed attempt like any other,
+  never the end of the runner. Whatever the attempt had started is stopped.
+- **A stack that does not stay up.** A stack that goes down again (caddy
+  exits, the connector withdraws every relay's certificate) is one more failed
+  attempt, and the schedule starts over only once a stack has stayed up for
+  five minutes. A stack whose caddy exits seconds after every start is
+  therefore rebuilt at 15s, 30s, 1m, ... and not on every tick.
+- **A runner that dies.** Before an attempt asks the connector for anything,
+  the runner records it in `data/.state/share_gateway/start_attempts.json`
+  (which share, which attempt, when). A runner that supervisord restarts
+  finds the record and waits out what is left of the schedule's delay for
+  that attempt, so a runner that keeps dying asks the connector on the
+  schedule and not once per restart. Only the schedule is taken up: a longer
+  `Retry-After` the earlier runner was given, or its halt, is not carried
+  over. An attempt the record cannot be written for is not made at all:
+  with the state directory unwritable the connector is asked for nothing. The
+  record is removed once a stack has stayed up and at unshare, and another
+  share's record is ignored; while it stands, restarting the service does not
+  bring the next attempt forward (remove the file, or re-share, to try at
+  once).
+- **A certificate the disk cannot keep.** Before a certificate is asked for,
+  the runner writes a probe file beside where it will be stored, and asks only
+  if that worked.
+- **A relay token the connector no longer recognizes.** A workspace's
+  `share.env` can outlive its share on the connector: the account was
+  suspended, the share was retired or turned off while the workspace could not
+  be told, or the workspace was restored from a snapshot. The connector then
+  answers `GET /shares/assignment` with HTTP 401, the one refusal of that
+  request the runner tells apart from every other failure. At a start, the
+  cached assignment does not stand in for it and the attempt fails. On a
+  running stack's re-poll, the stack is taken down and that is the first
+  failed attempt: frpc logs in to its relay again every 10 seconds for as long
+  as it runs, and stopping it is what ends that. Either way the attempt is
+  retried on the schedule and never halted. At the cap that is one request
+  every 15 minutes, so a 401 the connector gave in error heals within 15
+  minutes with nobody touching the workspace: a later 200 brings the stack up
+  as usual. A re-share writes a new relay token into `share.env` and is tried
+  at once. A certificate request the connector answers with 401 is retried the
+  same way. A timeout, a connection error, a 5xx, a 429 or an answer that is
+  not an assignment is not this case: a start falls back to the cache, and a
+  running stack stays up.
+
+  The runner learns that a token died at its next assignment poll
+  (`poll_seconds`, up to 10 minutes), not sooner: it does not read frpc's
+  output for refused logins. For that window each relay's ping cache answers
+  the refused logins itself and asks the connector about them once a minute.
+
+While a stack runs, a step its disk refuses (a relay's frpc config to
+re-render, the assignment cache, the status stamp, a renewed certificate, one
+relay's frpc files) is logged and tried again on a later tick: a full disk
+never takes a serving stack down. A Caddyfile the disk refuses is logged, and
+caddy takes the new routes over its admin API all the same: the file is only
+what caddy starts from, and every stack start writes it.
+
+Each outcome is written to `data/.state/share_gateway/status.json`:
 
 ```json
 {"state": "retrying", "workspace_domain": "...", "failed_attempt_count": 2,
@@ -172,8 +267,17 @@ stack is up the runner rewrites the file once a minute, so `updated_at` says
 whether a runner is alive to write it: the Imbue Studio desktop client reads
 this file to explain a share that is not live yet, and disbelieves an `up`
 stamped more than five minutes ago (a container restarted with its services
-down leaves the last `up` behind until the services come back). It is removed
-at unshare.
+down leaves the last `up` behind until the services come back). A stack that
+goes down is reported as `retrying` with what took it down, as is a runner that
+restarted into a wait an earlier one left. A relay token the connector no
+longer recognizes is reported as `retrying` too, with `last_error` reading
+`the connector no longer recognizes this share's relay token (HTTP 401 from
+/shares/assignment)` and `is_support_needed` false: it clears within 15
+minutes of the connector recognizing the token again, and at once when the
+workspace is shared again. A status the disk refuses is logged,
+and the document it would have replaced is removed where the disk still allows
+that, so the file never goes on saying `up` for a stack that is not. It is
+removed at unshare.
 
 The runner also records the share's domain (`SHARE_WORKSPACE_DOMAIN`) in
 `data/.state/share_domain` whenever it reads new materials, and never removes it:
@@ -496,28 +600,78 @@ the same gateway:
 
 - **The invite.** `POST /_agent/invites` (a session cookie of the owner or of a
   visitor with a workspace-level grant, or the bearer token of a workspace-scope
-  agent) mints a one-time code: twelve Crockford base32 characters, fifteen
-  minutes, consumed by one join, burned after five failed attempts. A request
+  agent) mints a one-time code: twelve Crockford base32 characters, twenty-four
+  hours, consumed by one join, burned after five failed attempts. A request
   that relies on a session cookie, here and on the grant routes below, is held
   to the Origin policy `/_auth/verify` applies (a non-GET with a foreign
   `Origin` is answered 403), since caddy routes `/_agent/*` to the gateway
   without that step. It answers
-  the code and the instruction block the inviter copies, rendered from
+  the code, the invite's id, and the instruction block the inviter copies
+  (which names the day and the time the code expires), rendered from
   `.agents/shared/references/visiting-agents-invite.md`. The scope is chosen at
   minting: `workspace` (every origin, and the routes that run a command and
   read or write a file) or a list of grantable app names (those origins
   only). The desktop mints through
   `agent-access invite` over `mngr exec`, which also works while the workspace
   is unpublished.
+- **Waiting invites.** The code is stored only as its hash, so each invite has
+  an id of its own (`vi-` and 32 hex characters) that says nothing a join could
+  be made with. `GET /_agent/invites` lists the invites not yet used, expired
+  or cancelled (`{"invites": [{"invite_id", "scope", "granter", "name_hint",
+  "created_at", "expires_at", "grant_expires_at"}, ...]}`, never a code): the
+  owner sees every one, anyone else the ones they minted.
+  `DELETE /_agent/invites/<invite_id>` cancels one (the owner any, an inviter
+  their own), after which its code is refused like an unknown one; it answers
+  `{"cancelled": "<invite_id>"}`, or 404 when no such invite waits.
 - **The join.** `POST /_agent/join` on the auth origin, unauthenticated and rate
-  limited per client address, takes `{code, public_key, name}`: the agent's own
-  Ed25519 key (generated by the helper and never leaving the agent's machine)
-  and the name it chose (held to the granter-written-name rule). It writes the
+  limited per client address, takes `{code, public_key, name, proof}`: the
+  agent's own Ed25519 key (generated by the helper and never leaving the
+  agent's machine), the name it chose (held to the granter-written-name rule),
+  and the proof that it holds the key's private half (below). It writes the
   grant and answers the admission token (shown once, stored hashed) and the
   app origins the scope admits. The grant is the whole of the agent's
   authority: nothing is written outside the agent-access files. A key that
-  already holds a grant re-joins: same agent id, a fresh token, the new
-  invite's scope and granter.
+  already holds a grant re-joins, and the invite is merged into that grant, so
+  a join never takes access away: two lists of apps become their union, the
+  whole workspace on either side is the whole workspace, and the grant expires
+  at the later of the two expiries (never, when either has none). The grant
+  keeps its agent id, the name it first joined with and its first granter; the
+  token is replaced and the invite is consumed. The answer's `scope` is what
+  the agent now holds, and `is_merged` says an earlier join's access is part of
+  it.
+- **The proof of the key.** A join is matched to a grant by the key it
+  presents, and a merged join gains that grant's access, so every join, a first
+  one included, must show that its sender holds the key's private half.
+  `proof` is `{"signature": "<base64>", "created_at": <seconds since the
+  epoch>}`: the Ed25519 signature, by the presented key, of these five lines
+  joined by a line feed (`join_proof_message` in `agent_access`,
+  `joinProofMessage` in the helper):
+
+  ```
+  imbue-workspace-agent-join-v1
+  <the workspace's auth origin, https://<auth label>.<workspace domain>>
+  <the hex SHA-256 of the code, exactly as the join sends it>
+  <the OpenSSH SHA256 fingerprint of the presented key>
+  <created_at>
+  ```
+
+  The invite code is the challenge: the workspace minted it, it joins once, and
+  it is signed in, so there is no second request and nothing for the gateway
+  to remember. The auth origin is the audience: a workspace that was handed
+  another workspace's code could have an agent join it and pass the agent's
+  signature on, and the signature would name the wrong address. The gateway
+  checks the proof after it has found the invite and before it consumes it or
+  reads a grant, with these refusals:
+
+  - no `proof` at all (a helper from before joins were signed): 400, the code
+    is left whole and the attempt is not counted, and the sentence says where
+    the workspace's current helper is;
+  - a proof that is not the presented key's signature of that message (another
+    key, another workspace's address, another code, a proof of another shape):
+    403 with the same advice, counted against the code like a wrong key;
+  - a `created_at` more than five minutes before the invite was minted or more
+    than five minutes after now: 403 with a sentence that says to check the
+    clock, not counted, since the signature already showed whose key it is.
 - **Admission.** `/_auth/verify` accepts `Authorization: Bearer <token>` beside
   the session cookie. The token names a grant; the grant's scope decides which
   origins it may reach (workspace scope reaches internal apps too, an app scope
@@ -589,10 +743,22 @@ the same gateway:
 - **The CLI's answers.** `agent-access <command> --json` prints one JSON
   document on stdout; a refusal or a misconfiguration is one JSON object on
   stderr, `{"error": ..., "kind": "refused" | "misconfigured"}`, with exit code
-  2 or 3. `--granter`, `--revoker`, and `--owner` are what the caller asserts:
+  2 or 3. `--granter`, `--revoker`, `--editor`, `--canceller`, and `--owner`
+  are what the caller asserts:
   the CLI trusts whoever reached the workspace with exec, and each event it
   records says the CLI asserted it, as opposed to the gateway, which verifies
-  its caller.
+  its caller. `agent-access invites` and `agent-access cancel-invite
+  <invite_id> --canceller <id> [--owner]` are the waiting invites' list and
+  cancel, and `agent-access edit <agent_id> --editor <id> [--owner]
+  [--add-apps <app,app>] [--remove-apps <app,app>]` the change to a grant's
+  apps, each answering what its route answers.
+- **What a client may ask for.** The grant list (`GET /_agent/grants` and
+  `agent-access list --json`) carries `operations` beside `agents`: the name of
+  everything this template's agent access can do beyond inviting, listing and
+  revoking (`grants.apps.write`, `invites.read`, `invites.cancel`;
+  `AGENT_ACCESS_OPERATIONS` in `agent_access`). A release adds names and never
+  renames one, and a client offers a control only for an operation the list
+  names; a list without the member is a template from before all of them.
 - **Orientation.** `GET /_agent/primer` renders
   `.agents/shared/references/visiting-agents.md` with the skills index, the
   apps (each with the one-line purpose and the API-description address its
@@ -601,8 +767,12 @@ the same gateway:
   `GET /_agent/skills` is the index (name, description, path, a content hash
   per skill and when it last changed, computed once per HEAD commit); `GET
   /_agent/changes?since=` the git log since a time, the `update-self:` merges
-  among it, and the skills touched. `GET /_agent/me` repeats the join answer
-  minus the token, so a helper can heal moved coordinates.
+  among it, and the skills touched. The skills and the changes are the whole
+  workspace's, and an agent granted named apps can read neither: its primer
+  has no Skills and no Recent changes section, and the two routes answer it
+  403 with a sentence that says so. `GET /_agent/me` repeats the join answer
+  minus the token and `is_merged`, so a helper can heal moved coordinates and
+  learn of a change to its access.
 - **The helper.** `helper/wsvisit.cjs` is a single Node 18+ script with no
   dependencies. The instruction block installs it from this repository on
   GitHub at the workspace's template commit (`agent_orientation.template_commit`:
@@ -621,15 +791,43 @@ the same gateway:
   a day old and prints what changed, and re-reads `me` and retries once when
   a request fails, except for a `run` that may already have started: that is
   reported rather than run again. A request the gateway calls wrong (a 400) is
-  a usage error and is not retried. The key the helper generates at its first
-  join is what names the agent to the workspace across joins; the helper signs
-  nothing with it. A copy that is not the one the workspace publishes says so,
+  a usage error and is not retried. A command the access it holds on disk does
+  not cover (an app the access does not name, a command for an access to named
+  apps) is checked the same way before it is refused: it re-reads `me` once and
+  answers from that, so an owner's change to an agent's apps takes effect with
+  no new invite, and a request refused after that read is reported as outside
+  the access rather than as a revoked one. With an access to named apps,
+  `skills` and `changes` say they are not available and ask the workspace for
+  neither. The key the helper generates at its first
+  join is what names the agent to the workspace across joins, so a second join
+  from the same machine adds to the access of the first, which the helper says
+  as it joins; the helper signs each join with it (the proof above), for the
+  auth origin it was told to join at, and nothing else. A copy from before
+  joins were signed is refused at its next join and told where the current one
+  is; the instruction block's first step installs the current one over it, and
+  nothing else keeps a copy (the template repository serves a pinned commit,
+  and `/_agent/helper` answers `no-store`). `WSVISIT_GATEWAY_ORIGIN`, set for
+  a join, sends the helper's requests to that address while the join is still
+  signed for the auth origin, which is how the end-to-end test reaches a
+  gateway served on loopback. A copy that is not the one the workspace publishes says so,
   with where to reinstall it from, each time it joins or a request of its
   fails.
-- **Grants, revocation, audit.** `GET /_agent/grants` lists what the caller may
-  see (the owner everything, anyone else what they granted);
+- **Grants, edits, revocation, audit.** `GET /_agent/grants` lists what the
+  caller may see (the owner everything, anyone else what they granted);
   `DELETE /_agent/grants/<id>` revokes (the owner any, a granter their own).
-  Invites, joins, revocations, and expiries land in
+  `PATCH /_agent/grants/<id>` takes `{"add_apps": [...], "remove_apps": [...]}`
+  and changes the apps of a grant of named apps in place, under the same rule
+  for who may (and adding an app, which gives access, also takes the reach
+  minting an invite takes). The agent keeps its id and its token, and the
+  change holds from its next request. Removing the last app removes the grant,
+  which is recorded as a revoke. It answers `{"agent": <the grant>, "revoked":
+  null}`, or `{"agent": null, "revoked": "<id>"}` when the grant went; 400 for
+  an app that is not grantable or a body that names nothing to change, 404 for
+  a grant the caller may not edit, and 409 for a grant of the whole workspace,
+  which is only ever revoked. Nothing edits a grant into one of the whole
+  workspace: that takes a join with a workspace invite.
+  Invites and their cancellations, joins, app changes, revocations, and
+  expiries land in
   `$MNGR_AGENT_STATE_DIR/events/agent_access/events.jsonl`, the owner's record
   of the grants' lifecycle. Nothing records what an agent ran: a workspace-scope
   agent holds the workspace's authority and can edit any file the workspace

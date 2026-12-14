@@ -99,8 +99,10 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   container under 280px wide its buttons stack full width and their words
   wrap. `fillsWindow: true` is for a page whose only content is the state:
   it is as tall as the window and centred in it.
-  Its first button is primary and the rest secondary, none bare: the
-  surface's own way out leads where there is one, else its remedy does
+  `moreActions` adds further ways out of the surface's own ("Switch
+  provider"), drawn after `action` in the same row. Its first button is
+  primary and the rest secondary, none bare: the surface's own way out leads
+  where there is one, else its remedy does
   (`failureButtonVariant` in `src/app_contract.ts`, which toasts and the page
   kit's failure state follow too). `onInverse: true` draws it on the inverse
   surface (a dark cover): the sentence in `content-inverse`, See details in
@@ -242,9 +244,10 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   the spring rig and its blob path (`rig.ts`, `spring.ts`, `blobPath.ts`), the
   poses that drive it (`poses.ts`), the frame loop that paints it
   (`characterView.ts`), and `ImbueCharacter.ts`, the Mithril component the shell
-  draws as the avatar. Its fill is a plain value in `appearance.ts`, which
-  imports nothing, so the shell's build-time generator of the still reads it
-  without the component.
+  draws as the avatar and the chat draws as the agent's character in a first
+  run's welcome. Its fill and the room a still picture leaves around it are
+  plain values in `appearance.ts`, which imports nothing, so the shell's
+  build-time generator of the still reads them without the component.
 - `src/onboarding_pointers.ts`: the words of the two onboarding pointers more
   than one app shows (building an app, connecting some data), which the chat's
   new-chat suggestions and the onboarding checklist both send, so they are

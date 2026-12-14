@@ -112,6 +112,8 @@ Each decision below was settled during design, with the rationale given at the t
 12. **tk step records follow the chat, not the agent.**
     tk scopes step records by creator, and the creator is the chat's id (`MINDS_CHAT_ID`, falling back to the agent's name outside the chat app), so a successor sees its predecessor's open steps as its own and decides which still apply; the handoff closes nothing.
     Keying on the chat id also fixes the rename bug the name-based scoping had: `mngr rename` changes `MNGR_AGENT_NAME` under a running process, which stranded the steps created after a rename.
+    In a recurring chat (MIND-706) step records follow the recurrence instead: every agent of a recurrence carries its recurrence id as `MINDS_RECURRENCE_ID`, and tk stamps and lists a step by that id, so the agent a switch inside the recurrence creates still sees its predecessor's open steps, and the next recurrence starts with none.
+    Regular tickets keep the chat's id as their creator, and an agent with no recurrence id scopes its steps by the chat's id as above.
 13. **Rebind and handoff are different operations** behind one user-facing gesture ("switch provider").
     Rebind keeps the agent, its transcript, its tk steps, and its model settings; a handoff replaces the agent.
     Where a harness cannot resume a session under a swapped credential, a rebind falls back to a handoff.
