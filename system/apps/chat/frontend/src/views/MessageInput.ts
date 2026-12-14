@@ -2375,7 +2375,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         } catch (err) {
           shown.failure = plainFailureLines(
             err,
-            "This chat's agent could not be restarted, so your message was not resent",
+            "This chat's agent couldn't be restarted, so your message wasn't resent",
           );
           shown.kind = describeRequestErrorKind(err);
           shown.inFlight = null;

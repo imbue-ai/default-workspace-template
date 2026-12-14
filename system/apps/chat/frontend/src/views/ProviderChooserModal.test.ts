@@ -1317,7 +1317,7 @@ describe("a failure on the chooser's screens", () => {
     startFlow.mockRejectedValue(
       rejection(400, {
         detail: "Timed out waiting for the sign-in details.",
-        user_facing_message: "Imbue Studio couldn't start the sign-in. Try again.",
+        user_facing_message: "Imbue Studio couldn't start the sign-in.",
       }),
     );
     const shell = framePageInShell(true);
@@ -1340,7 +1340,7 @@ describe("a failure on the chooser's screens", () => {
     startFlow.mockRejectedValue(
       rejection(400, {
         detail: "Timed out waiting for the sign-in details.",
-        user_facing_message: "Imbue Studio couldn't start the sign-in. Try again.",
+        user_facing_message: "Imbue Studio couldn't start the sign-in.",
       }),
     );
     const shell = framePageInShell(true);
@@ -1359,7 +1359,7 @@ describe("a failure on the chooser's screens", () => {
     (root.querySelector(".ask-agent-to-fix") as HTMLElement).click();
     const [ask] = shell.posted("shell:ask-agent");
     expect(String(ask?.text)).toMatch(
-      /^Imbue Studio showed the user this failure: Imbue Studio couldn't start the sign-in\. Try again\./,
+      /^Imbue Studio showed the user this failure: Imbue Studio couldn't start the sign-in\.\n/,
     );
     expect(String(ask?.text)).toContain("Timed out waiting for the sign-in details.");
     shell.release();
@@ -1373,7 +1373,7 @@ describe("a failure on the chooser's screens", () => {
     await settled();
     draw();
 
-    expect(root.textContent).toContain("The sign-in didn't complete. Try again, or try another way in.");
+    expect(root.textContent).toContain("The sign-in didn't complete.");
     expect(root.querySelector("[data-e2e='status-error'] p")?.textContent).not.toBe("null");
   });
 
@@ -1383,7 +1383,7 @@ describe("a failure on the chooser's screens", () => {
       shape: "url_then_code",
       status: {
         state: "failed",
-        detail: "Anthropic didn't accept that sign-in. Try again, or use a different provider.",
+        detail: "Anthropic didn't accept that sign-in. If it fails again, use a different provider.",
         details: "the callback did not match",
         account_id: null,
       },

@@ -204,7 +204,7 @@ describe("renderSecretCard", () => {
       true,
       idleState({
         error: {
-          body: ["Imbue Studio couldn't save these values in this workspace. Try again."],
+          body: ["Imbue Studio couldn't save these values in this workspace."],
           details: "HTTP 500\nCould not write data/.secrets/svc.env: disk full",
           isHelpOwed: true,
         },
@@ -212,7 +212,7 @@ describe("renderSecretCard", () => {
       recordingHandlers(),
     );
     expect(root.querySelector(".secret-request-error")?.textContent).toBe(
-      "Imbue Studio couldn't save these values in this workspace. Try again.",
+      "Imbue Studio couldn't save these values in this workspace.",
     );
     expect(root.querySelector(".see-details-text")?.textContent).toContain("disk full");
     (root.querySelector(".ask-agent-to-fix") as HTMLElement).click();

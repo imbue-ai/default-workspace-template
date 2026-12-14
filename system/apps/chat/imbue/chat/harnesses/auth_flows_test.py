@@ -938,7 +938,7 @@ def test_a_failure_line_the_lane_only_echoes_names_the_provider_with_its_words_b
     status = service.relay_callback(started.flow_id, "/callback?code=the-code&state=relay-state")
 
     assert status.state is FlowState.FAILED
-    assert status.detail == "Anthropic didn't accept that sign-in. Try again, or use a different provider."
+    assert status.detail == "Anthropic didn't accept that sign-in. If it fails again, use a different provider."
     assert status.details == "the callback did not match"
     # A later poll of the settled flow says the same.
     assert service.poll(started.flow_id).details == "the callback did not match"
