@@ -33,7 +33,9 @@ folder. SKILL.md has the summary table.
   commands that read files, and `system` only leads the prompt. Default model:
   the account's own (`result.model` is `None`).
 - **API key**: `complete()` calls litellm (default `DEFAULT_OPENAI_API_MODEL`);
-  `run_task()` runs `codex exec` on the key, which reports no cost.
+  `run_task()` runs `codex exec` on the key, which reports no cost. Both send
+  the key to the endpoint the account folder's `config.toml` names as
+  `openai_base_url` (codex's own key for it), else to OpenAI.
 - `run_task()` on either runs `codex exec` in `cwd` with codex's own sandbox
   off (`danger-full-access`).
 
