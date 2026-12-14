@@ -283,9 +283,8 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
             if not isinstance(path, str):
                 continue
             target = Path(os.path.realpath(os.path.join(package_dir, path)))
-            is_in_checkout = target.is_relative_to(checkout)
             if os.path.isabs(path):
-                if is_in_checkout and is_worktree:
+                if is_worktree and target.is_relative_to(checkout):
                     problems.append(
                         f"its source for `{name}` is the absolute path `{path}`, into this "
                         "worktree, which stops resolving when the worktree is removed; write "
