@@ -6718,6 +6718,7 @@ def test_a_chat_discarded_while_a_page_connects_is_replayed_as_its_record_then_i
     assert [(held["message_id"], held["text"]) for held in replayed[1]["held_sends"]] == [("m-1", "hello")]
 
 
+@pytest.mark.timeout(15)
 def test_the_chat_list_a_page_connects_to_says_where_the_first_conversation_stands_and_whether_it_asked_for_the_tour(
     app: Flask, client: FlaskClient
 ) -> None:
