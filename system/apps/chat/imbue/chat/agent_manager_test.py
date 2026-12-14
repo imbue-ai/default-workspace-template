@@ -16231,11 +16231,15 @@ def test_a_background_tasks_report_held_during_a_recurrence_that_fails_reaches_t
     assert deliveries == [f"deliver {chat.chat_id} r-held", f"deliver {chat.chat_id} m-held"]
 
 
-def _seed_worker(manager: AgentManager, lead_id: str) -> tuple[str, str]:
-    """A running worker the agent ``lead_id`` launched, as the launch-task skill labels it; its id and its name."""
+def _seed_worker(manager: AgentManager, lead_id: str, launching_agent_id: str | None = None) -> tuple[str, str]:
+    """A running worker the agent ``lead_id`` launched, as the launch-task skill labels it; its id and its name. With
+    ``launching_agent_id``, ``lead_id`` is the lead's chat and the worker also names the agent that launched it."""
     worker_id = f"agent-{uuid4().hex}"
     name = f"worker-{worker_id[-12:]}"
-    seed_agent_state(manager, worker_id, name=name, labels={"lead_agent": lead_id, "agent_created": "true"})
+    labels = {"lead_agent": lead_id, "agent_created": "true"}
+    if launching_agent_id is not None:
+        labels["lead_agent_id"] = launching_agent_id
+    seed_agent_state(manager, worker_id, name=name, labels=labels)
     return worker_id, name
 
 
@@ -18873,19 +18877,8 @@ def test_after_a_recurrence_a_worker_naming_the_chat_is_stopped_only_when_an_end
     call, so a worker launched by an agent that is none of the ended ones stands in for the new agent's."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
-    old_worker_id = f"agent-{uuid4().hex}"
-    new_worker_id = f"agent-{uuid4().hex}"
-    old_worker, new_worker = f"worker-{old_worker_id[-12:]}", f"worker-{new_worker_id[-12:]}"
-    for worker_id, name, launching_agent_id in (
-        (old_worker_id, old_worker, chat.chat_id),
-        (new_worker_id, new_worker, f"agent-{uuid4().hex}"),
-    ):
-        seed_agent_state(
-            chat.manager,
-            worker_id,
-            name=name,
-            labels={"lead_agent": chat.chat_id, "lead_agent_id": launching_agent_id, "agent_created": "true"},
-        )
+    _old_worker_id, old_worker = _seed_worker(chat.manager, chat.chat_id, launching_agent_id=chat.chat_id)
+    _new_worker_id, new_worker = _seed_worker(chat.manager, chat.chat_id, launching_agent_id=f"agent-{uuid4().hex}")
     try:
         chat.manager.new_recurrence(_DIGEST_KEY, _digest_call())
         _wait_until_logged(mngr, "destroy ")
