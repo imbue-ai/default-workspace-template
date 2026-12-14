@@ -118,6 +118,19 @@ def _checkouts(
     return live, worktree
 
 
+# What path_source_problems says after a source's path for the widget package at
+# ``system/apps/widget``, by where the path lands.
+_NEITHER_CHECKOUT_FIX = (
+    "which is in neither this checkout nor the workspace's live one; write a path "
+    "relative to the package's directory in its place and run `uv lock` in "
+    "system/apps/widget"
+)
+_OUTSIDE_CHECKOUT_FIX = (
+    "which is not in this checkout; write a path relative to the package's directory "
+    "that stays in this checkout in its place and run `uv lock` in system/apps/widget"
+)
+
+
 def _widget_with_sources(repo_root: Path, sources: str) -> None:
     _package(repo_root, "system/apps/widget", extra=f"\n[tool.uv.sources]\n{sources}")
 
@@ -188,16 +201,9 @@ def test_a_path_into_neither_checkout_is_a_problem_absolute_or_relative(
         'helpers = [{ path = "../../../../elsewhere/helpers", marker = "sys_platform == \'linux\'" }]\n',
     )
 
-    fix = (
-        "which is in neither this checkout nor the workspace's live one; write a path "
-        "relative to the package's directory in its place and run `uv lock` in "
-        "system/apps/widget"
-    )
     assert user_packages.path_source_problems(live, "system/apps/widget", live) == [
-        f"its source for `ai-integration` is `{library}`, {fix}",
-        "its source for `helpers` is `../../../../elsewhere/helpers`, which is not in this "
-        "checkout; write a path relative to the package's directory that stays in this "
-        "checkout in its place and run `uv lock` in system/apps/widget",
+        f"its source for `ai-integration` is `{library}`, {_NEITHER_CHECKOUT_FIX}",
+        f"its source for `helpers` is `../../../../elsewhere/helpers`, {_OUTSIDE_CHECKOUT_FIX}",
     ]
 
 
@@ -219,16 +225,9 @@ def test_a_path_into_a_worktree_inside_the_live_checkout_is_a_problem_there(
         f'app-schema = {{ path = "{relative}", editable = true }}\n',
     )
 
-    fix = (
-        "which is in neither this checkout nor the workspace's live one; write a path "
-        "relative to the package's directory in its place and run `uv lock` in "
-        "system/apps/widget"
-    )
     assert user_packages.path_source_problems(live, "system/apps/widget", live) == [
-        f"its source for `ai-integration` is `{library}`, {fix}",
-        f"its source for `app-schema` is `{relative}`, which is not in this checkout; "
-        "write a path relative to the package's directory that stays in this checkout in "
-        "its place and run `uv lock` in system/apps/widget",
+        f"its source for `ai-integration` is `{library}`, {_NEITHER_CHECKOUT_FIX}",
+        f"its source for `app-schema` is `{relative}`, {_OUTSIDE_CHECKOUT_FIX}",
     ]
 
 
