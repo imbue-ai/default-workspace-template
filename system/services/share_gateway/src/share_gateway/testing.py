@@ -107,6 +107,10 @@ def serve_json(body: object) -> Generator[str, None, None]:
         yield f"{base_url}/share/jwks.json"
 
 
+# The connector's route that answers a share's relay assignment, and its answer to a relay token that names no
+# active share.
+ASSIGNMENT_PATH = "/shares/assignment"
+RELAY_TOKEN_UNRECOGNIZED_ANSWER: tuple[int, object] = (401, {"detail": "Unknown or inactive relay token"})
 # The connector's route that signs a share's certificate request.
 CERTIFICATE_PATH = "/shares/cert"
 # The connector's route that mints a relay (TURN) credential, and its answer to a share that asks too often.
