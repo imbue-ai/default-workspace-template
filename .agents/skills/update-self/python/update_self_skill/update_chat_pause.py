@@ -372,6 +372,9 @@ def _is_the_leads_own(
         parent = by_id.get(current.lead_agent_id)
         if parent is None:
             return False
+        # An older launch may have named an agent the lead's chat ran on before its current one.
+        if lead.chat_id and parent.chat_id == lead.chat_id:
+            return True
         current = parent
     return False
 

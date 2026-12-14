@@ -1023,3 +1023,32 @@ def test_a_lead_whose_chat_moved_to_a_new_agent_keeps_its_workers_running() -> N
     )
 
     assert targets == []
+
+
+def test_a_worker_whose_older_label_names_an_earlier_agent_of_the_leads_chat_keeps_running() -> None:
+    """An older launch named the agent it ran from, which may be neither the lead chat's first agent (whose id is the
+    chat's) nor its current one; the worker is still the lead's own."""
+    worker = _listed_agent(
+        "agent-worker", is_worker=True, lead_agent_id="agent-lead-second"
+    )
+    lead = update_chat_pause.LeadIdentity(
+        "agent-lead-successor", _LEAD, "agent-lead-chat"
+    )
+
+    targets = update_chat_pause.select_pause_targets(
+        [
+            _listed_agent("agent-lead-second", chat_label="agent-lead-chat"),
+            _listed_agent("agent-lead-successor", chat_label="agent-lead-chat"),
+            worker,
+        ],
+        [
+            update_chat_pause.BackgroundRunner(
+                4242, "agent-worker", "Run the test suite"
+            )
+        ],
+        lead,
+        [],
+        None,
+    )
+
+    assert targets == []
