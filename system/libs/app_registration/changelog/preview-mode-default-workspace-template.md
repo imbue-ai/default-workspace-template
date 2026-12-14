@@ -1,1 +1,0 @@
-`forward_port.register` takes `title_bar`, written on the row as `window = {title_bar = ...}` for a row with no manifest (a preview frame's). Like the other plain flags, each call is authoritative: a registration without it clears the table.
