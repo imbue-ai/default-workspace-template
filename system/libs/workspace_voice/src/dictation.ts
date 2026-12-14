@@ -285,7 +285,7 @@ export function createDictation(
     lastFrameAt = now;
     level = smoothLevel(level, Math.min(1, frameRms(frame) * LEVEL_GAIN), dt);
     events.onLevel(level);
-    // The detector reuses its frame buffers; keep a copy.
+    // The frame is the detector's own; keep a copy.
     const copy = new Float32Array(frame);
     const turn = activeTurn;
     if (turn === null) {
