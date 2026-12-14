@@ -13,6 +13,7 @@ from app_manifest.testing import write_app_manifest
 from app_manifest.testing import write_app_record
 from app_manifest.testing import write_repo_file
 from app_manifest.user_apps import has_user_built_app
+from app_manifest.user_apps import user_built_app_names
 
 _ROOT_PYPROJECT = """
 [project]
@@ -76,6 +77,16 @@ def test_a_workspace_holding_only_the_templates_own_apps_has_no_user_built_app(r
 def test_a_registered_user_package_is_a_user_built_app(repo_root: Path) -> None:
     assert has_user_built_app(repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("todo-list")))
     assert has_user_built_app(repo_root, _registry(repo_root, _row("todo-list")))
+
+
+def test_the_user_built_apps_the_registry_holds_are_named_in_order_and_no_other_app_is(repo_root: Path) -> None:
+    _package(repo_root, "system/apps/notes", "notes")
+    _app(repo_root, "notes", "notes")
+    rows = _TEMPLATE_ROWS + _row("todo-list") + _row("notes") + _row("todo-list-sketch")
+
+    assert user_built_app_names(repo_root, _registry(repo_root, rows)) == (AppName("notes"), AppName("todo-list"))
+    assert user_built_app_names(repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("notes"))) == (AppName("notes"),)
+    assert user_built_app_names(repo_root, _registry(repo_root, _TEMPLATE_ROWS)) == ()
 
 
 def test_an_app_still_framed_as_a_mock_does_not_count(repo_root: Path) -> None:

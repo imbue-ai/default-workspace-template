@@ -54,7 +54,9 @@ answer shapes live in one place the shell and its callers share.
   one as the shell does, naming every argument it refuses. Also
   `parse_window_reference` (a window id, `self`, `pinned`, or an app name),
   `OpRequester`, `parse_op_requester`, `requester_spelling`,
-  `ClientActivityReport`, and `ProviderActivityReport` (`POST
+  `ClientActivityReport` (a message a client sent, with whether its sender
+  is the workspace's owner when the reporter says), and
+  `ProviderActivityReport` (`POST
   /api/provider-activity`: an AI provider connected or removed, or the first
   run's provider page shown or left, as a lane and a count).
 - `workspace_layout.answers`: every answer the shell gives, which the shell

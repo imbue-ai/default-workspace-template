@@ -6354,50 +6354,53 @@ def test_a_click_on_the_checklists_tour_entry_is_logged_and_so_is_the_tour_it_st
         _assert_the_tour_run_is_logged(server, client_id, "checklist", last_card_index=0, outcome=None)
 
 
-def _checklist_item_done(client_id: str, item_id: str) -> dict[str, Any]:
-    return {
-        "type": "checklist_item_done",
-        "source": "client_activity",
-        "client_id": client_id,
-        "app": _CHECKLIST_APP_NAME,
-        "item_id": item_id,
-    }
-
-
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_a_checklist_item_done_as_the_page_loads_and_one_turning_done_while_it_is_open_are_each_logged_once(
+def test_the_owners_first_load_and_an_item_becoming_done_are_each_logged_once_by_the_shell(
     tmp_path: Path, page: Page
 ) -> None:
-    """The checklist writes a ``checklist_item_done`` for the entry it shows done as it opens, and one for an entry
-    that turns done while it is open, each naming the entry and the checklist's app; an entry that is not done
-    writes none, and a later read of the same items writes nothing more."""
+    """A workspace nobody has opened has logged no arrival. The owner's page loading writes an ``owner_arrived``
+    naming its client, and the window it then opens is logged as the owner's. An onboarding item whose marker is
+    set while the checklist is open is written as a ``checklist_item_done`` by the shell, at once and once, and the
+    checklist shows it done when it next reads; loading the page again writes neither event again."""
     with _new_onboarding_workspace(tmp_path) as server:
-        mark(Marker.PERMISSION_REQUEST_FILED)
+        assert _logged_activity(server, "owner_arrived", "checklist_item_done", "window_opened") == []
+
         _land_on_the_desktop(page, server)
         client_id = _client_id(page)
+        owner_arrived = {"type": "owner_arrived", "source": "client_activity", "client_id": client_id}
+        arrived = _wait_for_logged_activity(server, "owner_arrived")
+        assert [_without_the_envelope(event) for event in arrived] == [owner_arrived]
         checklist_id, _tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
-        checklist = _page_of_window(page, checklist_id)
-        expect(checklist.locator('[data-checklist-item="connect_data"]')).to_have_attribute("data-done", "true")
-
-        logged = _wait_for_logged_activity(server, "checklist_item_done")
-        connect_data_done = _checklist_item_done(client_id, "connect_data")
-        assert [_without_the_envelope(event) for event in logged] == [connect_data_done]
+        opened = [
+            event for event in _wait_for_logged_activity(server, "window_opened") if event["window_id"] == checklist_id
+        ]
+        assert [(event["client_id"], event["app"], event["is_owner"]) for event in opened] == [
+            (client_id, _CHECKLIST_APP_NAME, True)
+        ]
+        assert _logged_activity(server, "checklist_item_done") == []
 
         mark(Marker.SECOND_CHAT_STARTED)
+
+        new_chat_done = {"type": "checklist_item_done", "source": "client_activity", "item_id": "new_chat"}
+        done = _wait_for_logged_activity(server, "checklist_item_done")
+        assert [_without_the_envelope(event) for event in done] == [new_chat_done]
         # Putting the window away and bringing it back has the page read again; its slow timer would too.
         _taskbar_entry(page, checklist_id).click()
         expect(page.locator(f'[data-window-id="{checklist_id}"]')).to_have_count(0)
         _taskbar_entry(page, checklist_id).click()
-
+        checklist = _page_of_window(page, checklist_id)
         expect(checklist.locator('[data-checklist-item="new_chat"]')).to_have_attribute(
             "data-done", "true", timeout=20000
         )
-        logged = _wait_for_logged_activity(server, "checklist_item_done", count=2)
-        assert [_without_the_envelope(event) for event in logged] == [
-            connect_data_done,
-            _checklist_item_done(client_id, "new_chat"),
-        ]
+
+        _land_on_the_desktop(page, server)
+
+        expect(_page_of_window(page, checklist_id).locator('[data-checklist-item="new_chat"]')).to_have_attribute(
+            "data-done", "true", timeout=20000
+        )
+        logged = _logged_activity(server, "owner_arrived", "checklist_item_done")
+        assert [_without_the_envelope(event) for event in logged] == [owner_arrived, new_chat_done]
 
 
 @contextmanager
@@ -6494,7 +6497,7 @@ def test_closing_a_window_by_its_close_control_is_logged_with_the_client_that_cl
     e2e_server: RunningWorkspace, page: Page
 ) -> None:
     """The close control of a window's title bar writes a ``window_closed`` naming the window, its app, its desktop
-    and the client whose person closed it, with no requester: no op asked for it."""
+    and the client whose person closed it, the owner's, with no requester: no op asked for it."""
     _open_fixture_chat_root(page, e2e_server)
     client_id = _client_id(page)
     window_id = str(_the_chat_window(e2e_server)["id"])
@@ -6513,6 +6516,7 @@ def test_closing_a_window_by_its_close_control_is_logged_with_the_client_that_cl
             "app": str(CHAT_APP_NAME),
             "window_id": window_id,
             "requester": "",
+            "is_owner": True,
         }
     ]
 

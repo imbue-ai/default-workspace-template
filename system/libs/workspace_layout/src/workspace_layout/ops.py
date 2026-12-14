@@ -139,6 +139,11 @@ class ClientActivityReport(FrozenModel):
         description="The marker of the page the message went to (a chat id); empty for a page without one"
     )
     text: str = Field(default="", description="The message text, truncated at write time")
+    is_owner: bool | None = Field(
+        default=None,
+        description="Whether the sender is the workspace's owner, as the reporting app's own identity rule has it; "
+        "None from a reporter that does not say",
+    )
 
 
 class ProviderActivityReport(FrozenModel):

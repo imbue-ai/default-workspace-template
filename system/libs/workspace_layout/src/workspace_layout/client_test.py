@@ -347,6 +347,7 @@ def test_client_activity_is_posted_to_the_shells_activity_route(loopback_shell: 
                 "app": "chat",
                 "key": "agent-1",
                 "text": "hi",
+                "is_owner": None,
             },
         )
     ]

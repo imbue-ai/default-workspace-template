@@ -940,6 +940,7 @@ class _ServerSecretRequestBridge(SecretRequestChatBridge):
             # account it runs on.
             is_refused_on_signed_out_account=False,
             delivered_text=text,
+            is_sent_by_owner=None,
         )
         if isinstance(accepted, _SendRefused):
             raise NoticeDeliveryError(accepted.answer.detail)
@@ -969,6 +970,7 @@ class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
             # What is sent answers the agent's own permission request, or was already queued for it.
             is_refused_on_signed_out_account=False,
             delivered_text=text,
+            is_sent_by_owner=None,
         )
         if isinstance(accepted, _SendRefused):
             raise ChatSendRefusedError(accepted.answer.detail)
@@ -1069,6 +1071,8 @@ def _send_to_chat(
     # What the agent is handed: the request's words, prefixed with the author for a sender other than the owner
     # (``_attributed_delivery``). The stamp, the activity report, and the naming read the words alone.
     delivered_text: str,
+    # Whether the sender is the workspace's owner, for the activity report; None for a send no person's page made.
+    is_sent_by_owner: bool | None,
 ) -> _SendAccepted | _SendRefused:
     """The ordinary send path, shared by the message route, the intake, and the secret-request notice: hold the send
     while the chat converges, else deliver it to the active agent; either way record the client's activity and the
@@ -1144,7 +1148,7 @@ def _send_to_chat(
         )
         is_resent = outcome is SendOutcome.RESENT
         _report_unreported_runner_ends(state, chat_id)
-    record_client_message_activity(state.shell, chat_id, send_message_request, state.is_secondary)
+    record_client_message_activity(state.shell, chat_id, send_message_request, state.is_secondary, is_sent_by_owner)
     # Recorded after the delivery, once the revived process (if any) is up and its pid can be
     # found.
     agent_manager.record_message_sent(chat_id)
@@ -1183,6 +1187,7 @@ def _deliver_unreported_runner_ends_notice(
             # The commands were the agent's own, so it hears of them whatever account it runs on.
             is_refused_on_signed_out_account=False,
             delivered_text=notice,
+            is_sent_by_owner=None,
         )
     if isinstance(accepted, _SendRefused):
         logger.warning(
@@ -1212,7 +1217,9 @@ def _hold_send_for_chat_being_created(
     if not is_held:
         return False
     _consider_naming_chat(state, chat_id, send_message_request.message)
-    record_client_message_activity(state.shell, chat_id, send_message_request, state.is_secondary)
+    record_client_message_activity(
+        state.shell, chat_id, send_message_request, state.is_secondary, is_owner_participant(identity)
+    )
     _advance_first_run_tree(state, chat_id, send_message_request.message)
     _act_on_accepted_send(state, chat_id, message_id, send_message_request.message, identity)
     return True
@@ -1480,6 +1487,7 @@ def _send_message(
         message_id,
         is_refused_on_signed_out_account=True,
         delivered_text=delivered_text,
+        is_sent_by_owner=is_owner_participant(request_identity()),
     )
     if isinstance(accepted, _SendRefused):
         return model_response(accepted.answer, accepted.status)
@@ -2385,7 +2393,9 @@ def _switch_chat_endpoint(chat_id: str) -> Response:
         return error_response(str(e), 409)
     except HandoffError as e:
         return error_response(str(e), 400)
-    record_client_message_activity(state.shell, ChatId(chat_id), switch_request, state.is_secondary)
+    record_client_message_activity(
+        state.shell, ChatId(chat_id), switch_request, state.is_secondary, is_owner_participant(request_identity())
+    )
     agent_manager.record_message_sent(ChatId(chat_id))
     response = SwitchChatResponse(status="converging", kind=kind, phase=phase, returned_block=returned_block)
     return model_response(response, 202)
@@ -2888,6 +2898,7 @@ def _deliver_intake_send(
         message_id,
         is_refused_on_signed_out_account=True,
         delivered_text=delivered_text,
+        is_sent_by_owner=is_owner_participant(identity),
     )
     if isinstance(accepted, _SendRefused):
         return accepted
@@ -3938,6 +3949,7 @@ def _send_room_mention(chat_id: ChatId, delivered: str, message_id: str) -> str 
         message_id,
         is_refused_on_signed_out_account=True,
         delivered_text=delivered,
+        is_sent_by_owner=None,
     )
     return accepted.answer.detail if isinstance(accepted, _SendRefused) else None
 

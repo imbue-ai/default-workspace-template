@@ -302,14 +302,21 @@ offered), `placements/<desktop>/<client>.json`,
 `window_paths/<client>.json` (a client's own paths for independent windows),
 `clients.json`, `users.json` (the desktop made for each visiting user),
 `visitor_desktops_adopted` (the mark that the visitors' desktops from before desktop owners were given their visitors),
-`avatar_selection.json`, and the client-activity
+`avatar_selection.json`, `onboarding_facts.json` (the onboarding facts already
+written to the log below, so each is written once), and the client-activity
 event log (`events/client_activity/events.jsonl`, what `workspace-layout context`
 reads). Beside messages and desktop switches the log records every window
-opened and closed, input in a window once a minute, and what was done with the
+opened and closed and input in a window once a minute, each saying whether its
+client is the owner's (`is_owner`), and what was done with the
 onboarding surfaces: how the show-around tour ran, which entry of the
-onboarding checklist was clicked and which it showed as done, which tile or
+onboarding checklist was clicked, which tile or
 catalog entry of Getting Started was used, the first run's provider page shown and left, and an AI
-provider connected or removed. Those events hold members of fixed sets and
+provider connected or removed. The shell also writes three facts itself, each
+once per workspace: an onboarding item becoming done (`checklist_item_done`,
+found as the shell starts, on a change of the registry or of the onboarding
+markers, which it watches, and as a client arrives), an app the user built
+first registered as one a person can open (`user_app_built`), and the owner's
+first arrival (`owner_arrived`). Those events hold members of fixed sets and
 short identifiers only (an app, a card's id, a kind of provider, a count),
 never a path, a title, text a person typed, or an account's name
 (`docs/system/blueprint/desktop-interface/contracts.md` section 6). Wallpapers are listed from `static/wallpapers/` (bundled) and

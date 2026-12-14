@@ -38,8 +38,8 @@ who asked, read or write, allowed or why not, never a path or an address;
 `system/services/share_gateway/README.md`) and the shell's `window_opened`,
 `window_closed` and `window_input` client-activity events (which app a window
 was opened or closed on, and which app you or a visitor interacted with in a
-given minute: the app and the window, never the path, the title, or what was
-typed or clicked). The gateway's per-request access log in
+given minute: the app and the window, and whether the client was yours or a
+visitor's, never the path, the title, or what was typed or clicked). The gateway's per-request access log in
 `data/.state/share_gateway/access.log` is yours alone and is never collected.
 
 The script also reads the shell's onboarding events from the same
@@ -47,8 +47,10 @@ client-activity log: how the show-around tour ran (`tour_started`,
 `tour_card_shown`, `tour_paused`, `tour_ended`: which card, what started the
 tour, and whether it was finished or left), which entry of the onboarding
 checklist was clicked and whether it was already done
-(`checklist_item_clicked`), which entries the checklist showed as done
-(`checklist_item_done`), which tile, template or app of Getting Started was
+(`checklist_item_clicked`), when each onboarding item became done
+(`checklist_item_done`), when an app you built first became one you can open
+(`user_app_built`: the app's name), when you first opened the workspace
+(`owner_arrived`), which tile, template or app of Getting Started was
 used, and whether its link to the repository was clicked
 (`getting_started_action`: the tile's key or the catalog's own id of the
 template or app, never what you searched for, the message it starts, or the

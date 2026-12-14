@@ -249,7 +249,8 @@ leaves its links to the browser, which opens a web, mail, or phone link in a new
 tab, hands a custom-scheme link to the app it belongs to, and does nothing for
 a file link: a browser does not follow a `file:` link from a web page.
 Sends are reported to the shell's client-activity route so agents can
-attribute a request to a client, a provider sign-in or removal and the first
+attribute a request to a client, each saying whether its sender is the
+workspace's owner, a provider sign-in or removal and the first
 run's provider page shown or left to its provider-activity route (the kind of
 provider and how many accounts are connected, never an account's id or name;
 `client_activity.py`, desktop contracts.md section 5.1), and the app asks the

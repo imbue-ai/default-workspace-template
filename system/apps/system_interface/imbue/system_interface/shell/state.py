@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Final
 from typing import assert_never
 
+from app_manifest.errors import AppManifestError
 from app_manifest.manifest import LaunchPathMethod
 from app_manifest.manifest import LocationScope
 from app_manifest.manifest import WindowSettings
@@ -20,7 +21,13 @@ from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.registry import RegistryLaunchPath
 from app_manifest.registry import RegistryRow
+from app_manifest.user_apps import user_built_app_names
 from loguru import logger
+from onboarding_activity.items import OnboardingItem
+from onboarding_activity.items import done_marker
+from onboarding_activity.items import is_item_done
+from onboarding_activity.markers import MarkerUnreadableError
+from onboarding_activity.markers import marker_dir
 from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import field_validator
@@ -54,6 +61,7 @@ from workspace_themes.contract import WORKSPACE_COLOR_STATE_PATH
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
 
 from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import is_owner_participant
 from imbue.app_sdk.identity import participant_key_of
 from imbue.app_sdk.identity import visiting_user_id
 from imbue.imbue_common.model_update import to_update
@@ -65,6 +73,7 @@ from imbue.system_interface.avatar.status import AvatarStatusReader
 from imbue.system_interface.avatar.status import agent_events_path_from_environment
 from imbue.system_interface.avatar.status import background_tasks_root_from_environment
 from imbue.system_interface.file_watch import start_file_watch
+from imbue.system_interface.file_watch import start_tree_watch
 from imbue.system_interface.file_watch import stop_file_watch
 from imbue.system_interface.profiles import DEFAULT_SHARE_ENV_PATH
 from imbue.system_interface.profiles import ProfileResolver
@@ -80,13 +89,13 @@ from imbue.system_interface.shell.clients import ClientStore
 from imbue.system_interface.shell.clients import client_id_of_browser
 from imbue.system_interface.shell.clients import client_id_of_participant
 from imbue.system_interface.shell.clients import entries_wire_json
+from imbue.system_interface.shell.clients import is_owner_client
 from imbue.system_interface.shell.close_hints import WindowClosedHintPost
 from imbue.system_interface.shell.close_hints import post_window_closed_hint
 from imbue.system_interface.shell.close_hints import window_closed_hint
 from imbue.system_interface.shell.data_types import AppInventoryEntry
 from imbue.system_interface.shell.data_types import BrowserArrivalOutcome
 from imbue.system_interface.shell.data_types import ChecklistItemClickedReport
-from imbue.system_interface.shell.data_types import ChecklistItemDoneReport
 from imbue.system_interface.shell.data_types import ClientArrivalOutcome
 from imbue.system_interface.shell.data_types import ClientDesktopView
 from imbue.system_interface.shell.data_types import ClientReportOutcome
@@ -148,6 +157,7 @@ from imbue.system_interface.shell.inventory import DEFAULT_SHARE_DOMAIN_PATH
 from imbue.system_interface.shell.launches import LaunchPoster
 from imbue.system_interface.shell.launches import post_launch
 from imbue.system_interface.shell.launches import resolve_launch_destination
+from imbue.system_interface.shell.onboarding_facts import OnboardingFactsStore
 from imbue.system_interface.shell.ownership import desktop_owner_of
 from imbue.system_interface.shell.ownership import is_desktop_owned_by
 from imbue.system_interface.shell.ownership import visitor_desktop_owners
@@ -232,6 +242,9 @@ class ShellState(MutableModel):
     )
     avatar_selection: AvatarSelectionStore = Field(frozen=True, description="avatar_selection.json")
     tour: TourStore = Field(frozen=True, description="tour.json: whether the show-around tour has run")
+    onboarding_facts: OnboardingFactsStore = Field(
+        frozen=True, description="onboarding_facts.json: the onboarding facts already written to the activity log"
+    )
     resource_gauge: ResourceGaugeMonitor = Field(
         frozen=True, description="The tray's resource gauge: its readings, its settings, and the warnings it raises"
     )
@@ -268,6 +281,8 @@ class ShellState(MutableModel):
     _theme_watch: ThemeCatalogWatch | None = PrivateAttr(default=None)
     _workspace_color: WorkspaceColorKeeper | None = PrivateAttr(default=None)
     _snapshot_watch: BaseObserver | None = PrivateAttr(default=None)
+    _marker_watch: BaseObserver | None = PrivateAttr(default=None)
+    _onboarding_facts_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _prune_thread: threading.Thread | None = PrivateAttr(default=None)
 
     @field_validator("wallpaper_files_directory")
@@ -309,6 +324,16 @@ class ShellState(MutableModel):
             logger.warning("Could not prepare the profile snapshot directory: {}", e)
         else:
             self._snapshot_watch = start_file_watch(snapshot_path, self.broadcast_keybindings_changed)
+        # A marker is set by whoever notices its fact (this shell, the chat app, a skill's script), so the watch
+        # is how the shell learns that an onboarding item became done.
+        marker_directory = marker_dir(os.environ)
+        try:
+            marker_directory.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            logger.warning("Could not prepare the onboarding marker directory: {}", e)
+        else:
+            self._marker_watch = start_tree_watch(marker_directory, self.record_onboarding_facts)
+        self.record_onboarding_facts()
 
     def stop(self) -> None:
         self.update_notice.stop()
@@ -328,6 +353,9 @@ class ShellState(MutableModel):
         if self._snapshot_watch is not None:
             stop_file_watch(self._snapshot_watch)
             self._snapshot_watch = None
+        if self._marker_watch is not None:
+            stop_file_watch(self._marker_watch)
+            self._marker_watch = None
 
     def adopt_visitor_desktops(self) -> None:
         """Give each desktop ``users.json`` says was made for a visitor, and which carries no owner, that visitor's
@@ -847,6 +875,7 @@ class ShellState(MutableModel):
                 window_id=str(window.id),
                 is_new=is_new,
                 requester=requester_spelling(requester),
+                is_owner=self._is_owner_client(client_id),
             )
         except OSError as e:
             logger.opt(exception=e).warning("Failed to record the open of window {} of {}", window.id, window.app)
@@ -862,6 +891,12 @@ class ShellState(MutableModel):
             return ""
         return str(client_id)
 
+    def _is_owner_client(self, client_id: str) -> bool | None:
+        """Whether the client an event names is the owner's, as it last arrived; None for an event that names no
+        client, or one the shell has no record of."""
+        record = self.clients.get_client(client_id) if client_id else None
+        return None if record is None else is_owner_client(record)
+
     def _record_windows_closed(
         self,
         client_id: ClientId | None,
@@ -871,6 +906,7 @@ class ShellState(MutableModel):
     ) -> None:
         """Append each close to the client-activity log; a failed append is logged and never fails the close."""
         logged_client_id = self._logged_client_id(client_id)
+        is_owner = self._is_owner_client(logged_client_id)
         for window in windows:
             try:
                 self.activity.append_window_closed(
@@ -879,6 +915,7 @@ class ShellState(MutableModel):
                     app=str(window.app),
                     window_id=str(window.id),
                     requester=requester_spelling(requester),
+                    is_owner=is_owner,
                 )
             except OSError as e:
                 logger.opt(exception=e).warning("Failed to record the close of window {} of {}", window.id, window.app)
@@ -891,7 +928,7 @@ class ShellState(MutableModel):
         if not self.is_known_client(client_id):
             logger.warning("Dropped a {} report from unknown client {!r}", report.kind, client_id)
             return
-        if isinstance(report, ChecklistItemClickedReport | ChecklistItemDoneReport | GettingStartedActionReport):
+        if isinstance(report, ChecklistItemClickedReport | GettingStartedActionReport):
             if self.inventory.entry(str(report.app)) is None:
                 logger.warning("Dropped a {} report from unregistered app {!r}", report.kind, report.app)
                 return
@@ -913,8 +950,6 @@ class ShellState(MutableModel):
                     self.activity.append_checklist_item_clicked(
                         client_id, str(report.app), report.item_id, report.is_done
                     )
-                case ChecklistItemDoneReport():
-                    self.activity.append_checklist_item_done(client_id, str(report.app), report.item_id)
                 case GettingStartedActionReport():
                     self.activity.append_getting_started_action(
                         client_id, str(report.app), report.action_kind, report.action_key
@@ -923,6 +958,79 @@ class ShellState(MutableModel):
                     assert_never(unreachable)
         except OSError as e:
             logger.opt(exception=e).warning("Failed to record a {} report of client {}", report.kind, client_id)
+
+    def record_onboarding_facts(self) -> None:
+        """Write to the client-activity log each onboarding fact that has become true since the shell last looked:
+        a ``user_app_built`` for each app the user built that the registry now holds, and a ``checklist_item_done``
+        for each onboarding item that is now done, by the rule the checklist itself reads
+        (``onboarding_activity.items``). Each is written once per workspace (``onboarding_facts.json``). Called
+        wherever a fact may have changed: as the shell starts, on a change of the registry or of the marker
+        directory, and as a client arrives. A fact that cannot be read is left for the next look, and nothing here
+        fails its caller."""
+        with self._onboarding_facts_lock:
+            recorded = self.onboarding_facts.read()
+            try:
+                built_app_names: tuple[AppName, ...] | None = user_built_app_names(
+                    self.repo_root, self.inventory.registry_path
+                )
+            except AppManifestError as e:
+                logger.warning("Could not read which apps the user built: {}", e)
+                built_app_names = None
+            new_app_names = [name for name in built_app_names or () if str(name) not in recorded.built_app_names]
+            new_item_ids = [
+                item
+                for item in OnboardingItem
+                if item.value not in recorded.done_item_ids and self._is_item_newly_done(item, built_app_names)
+            ]
+            if not new_app_names and not new_item_ids:
+                return
+            try:
+                for name in new_app_names:
+                    self.activity.append_user_app_built(name)
+                for item in new_item_ids:
+                    self.activity.append_checklist_item_done(item)
+                self.onboarding_facts.write(
+                    recorded.model_copy_update(
+                        to_update(
+                            recorded.field_ref().built_app_names,
+                            (*recorded.built_app_names, *(str(name) for name in new_app_names)),
+                        ),
+                        to_update(
+                            recorded.field_ref().done_item_ids,
+                            (*recorded.done_item_ids, *(item.value for item in new_item_ids)),
+                        ),
+                    )
+                )
+            except (OSError, ShellStateError) as e:
+                logger.opt(exception=e).warning("Failed to record the onboarding facts that became true")
+
+    def _is_item_newly_done(self, item: OnboardingItem, built_app_names: Sequence[AppName] | None) -> bool:
+        """Whether the onboarding item is done; False, for the next look to settle, when that cannot be read."""
+        if done_marker(item) is None and built_app_names is None:
+            return False
+        try:
+            return is_item_done(item, bool(built_app_names))
+        except MarkerUnreadableError as e:
+            logger.warning("Could not read whether the onboarding item {} is done: {}", item.value, e)
+            return False
+
+    def _record_owner_arrival(self, client_id: ClientId, identity: RequestIdentity) -> None:
+        """Write the owner's first arrival to the client-activity log as an ``owner_arrived``, once per workspace
+        (``onboarding_facts.json``); an arrival of anyone else, and every later one of the owner's, writes
+        nothing. A failed write is logged and never fails the arrival."""
+        if not is_owner_participant(identity):
+            return
+        with self._onboarding_facts_lock:
+            recorded = self.onboarding_facts.read()
+            if recorded.is_owner_arrived:
+                return
+            try:
+                self.activity.append_owner_arrived(str(client_id))
+                self.onboarding_facts.write(
+                    recorded.model_copy_update(to_update(recorded.field_ref().is_owner_arrived, True))
+                )
+            except (OSError, ShellStateError) as e:
+                logger.opt(exception=e).warning("Failed to record the owner's first arrival")
 
     def record_provider_activity(self, report: ProviderActivityReport) -> None:
         """Record what the chat app reported of the workspace's AI provider accounts in the client-activity log,
@@ -963,6 +1071,7 @@ class ShellState(MutableModel):
             )
             return
         window_by_id = {window.id: (desktop, window) for desktop in desktops for window in desktop.windows}
+        is_owner = self._is_owner_client(str(client_id))
         active_desktop_id = ""
         if any(report.window_id not in window_by_id for report in reports):
             active_desktop = resolve_active_desktop(self.clients.get_client(str(client_id)), desktops)
@@ -986,6 +1095,7 @@ class ShellState(MutableModel):
                     app=app,
                     window_id=str(report.window_id),
                     kind=report.kind,
+                    is_owner=is_owner,
                     now=now,
                 )
             except OSError as e:
@@ -1167,6 +1277,8 @@ class ShellState(MutableModel):
                 client_id, user_id, participant_key_of(identity), outcome.desktop_id, now
             )
         self.lifecycle.mark_visited()
+        self._record_owner_arrival(client_id, identity)
+        self.record_onboarding_facts()
         if outcome.created_desktop is not None:
             self.broadcast_desktops_updated()
         # A client that already had a record may have other windows open on the desktop it was moved off.
@@ -1427,6 +1539,7 @@ def build_shell_state(
         ),
         avatar_selection=AvatarSelectionStore(state_directory=state_directory),
         tour=TourStore(state_directory=state_directory),
+        onboarding_facts=OnboardingFactsStore(state_directory=state_directory),
         resource_gauge=ResourceGaugeMonitor(
             settings_store=ResourceGaugeSettingsStore(state_directory=state_directory),
             delivery_store=DeliveryStore(state_directory=state_directory),
@@ -1449,4 +1562,5 @@ def build_shell_state(
         launch_poster=launch_poster if launch_poster is not None else post_launch,
     )
     resolved_inventory.add_registry_change_listener(shell.reconcile_desktops_with_registry)
+    resolved_inventory.add_registry_change_listener(shell.record_onboarding_facts)
     return shell

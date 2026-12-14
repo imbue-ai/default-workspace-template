@@ -1,5 +1,6 @@
 """Tests for the shell's HTTP routes (desktop contracts.md sections 5, 6, and 8) over a test state and the two-app registry."""
 
+import json
 import queue
 from pathlib import Path
 from typing import Any
@@ -8,10 +9,13 @@ import pytest
 from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
+from app_manifest.testing import write_app_manifest
+from app_manifest.testing import write_repo_file
 from flask import Flask
 from flask.testing import FlaskClient
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import is_marked
+from onboarding_activity.markers import mark
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import PLACEABLE_STATES
 from workspace_layout.primitives import ClientId
@@ -43,6 +47,7 @@ from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPost
 from imbue.system_interface.shell.launches import LaunchPostOutcome
 from imbue.system_interface.shell.liveness import probe_all_app_liveness
+from imbue.system_interface.shell.onboarding_facts import ONBOARDING_FACTS_FILENAME
 from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import GLYPH_COUNT
 from imbue.system_interface.shell.route_helpers import resolve_client
@@ -327,7 +332,6 @@ _TOUR_REPORTS: list[dict[str, Any]] = [
         "action_kind": "start_tile",
         "action_key": "build-app",
     },
-    {"kind": "checklist_item_done", "client_id": "c1", "app": "files", "item_id": "build_app"},
     {
         "kind": "getting_started_action",
         "client_id": "c1",
@@ -371,12 +375,8 @@ def test_each_onboarding_report_is_written_as_an_event_of_its_kind(client: Flask
             id="an item the checklist does not have",
         ),
         pytest.param(
-            {"kind": "checklist_item_done", "client_id": "c1", "app": "files", "item_id": "Build an app"},
-            id="a done item named by its label",
-        ),
-        pytest.param(
-            {"kind": "checklist_item_done", "client_id": "c1", "app": "files", "item_id": "tour", "is_done": True},
-            id="a done item with a field of the click's",
+            {"kind": "checklist_item_done", "client_id": "c1", "app": "files", "item_id": "tour"},
+            id="a done item, which no page reports",
         ),
         pytest.param(
             {
@@ -437,6 +437,139 @@ def test_an_onboarding_report_from_a_visitor_an_unknown_client_or_an_unregistere
         assert client.post("/api/onboarding-activity", json=unregistered).status_code == 204
 
     assert _shell(app).activity.read_events() == []
+
+
+def test_the_owners_first_arrival_is_written_once_and_a_visitors_never(client: FlaskClient, app: Flask) -> None:
+    """Section 6: one ``owner_arrived`` per workspace, naming the first client the owner's page loaded in; a
+    visitor's arrival before it, and every arrival after it, writes none."""
+    _arrive(client, "bob-laptop", _BOB)
+    assert _events_of(app, "owner_arrived") == []
+
+    owners_client_id = _arrive(client, "owner-laptop", None)["client_id"]
+    _arrive(client, "owner-laptop", None)
+    _arrive(client, "owner-phone", _OWNER)
+    _arrive(client, "alice-laptop", _ALICE)
+
+    assert _events_of(app, "owner_arrived") == [{"type": "owner_arrived", "client_id": owners_client_id}]
+
+
+def test_a_message_and_each_window_event_say_whether_their_client_is_the_owners(
+    client: FlaskClient, app: Flask
+) -> None:
+    """Section 6: ``is_owner`` is true for the owner's client, false for a signed-in visitor's, and null for an
+    event that names no client; a message's is the reporting app's word, null when it gave none."""
+    owners = _arrive(client, "owner-laptop", None)["client_id"]
+    bobs = _arrive(client, "bob-laptop", _BOB)["client_id"]
+    bobs_desktop = _shell(app).active_desktop_of_client(bobs)
+    by_owner = _open_window(client, "files", "/one/", client_id=owners).get_json()["window"]["id"]
+    by_bob = client.post(
+        f"/api/desktops/{bobs_desktop}/windows", json={"app": "files", "path": "/two/", "client_id": bobs}
+    ).get_json()["window"]["id"]
+    by_nobody = _op(client, "open", {"app": "files", "path": "/three/"}, None).get_json()["window_id"]
+    for client_id, window_id in ((owners, by_owner), (bobs, by_bob)):
+        assert _heartbeat_with_input(client, client_id, [{"window_id": window_id, "app": "files"}]).status_code == 200
+    assert client.post(f"/api/desktops/home/windows/{by_owner}/close", json={"client_id": owners}).status_code == 204
+    assert (
+        client.post(f"/api/desktops/{bobs_desktop}/windows/{by_bob}/close", json={"client_id": bobs}).status_code
+        == 204
+    )
+    assert client.post(f"/api/desktops/home/windows/{by_nobody}/close").status_code == 204
+    for is_owner in (True, False, None):
+        report = message_report(owners, "home", "chat", "agent-1", "hello", is_owner=is_owner)
+        assert client.post("/api/client-activity", json=report.model_dump(mode="json")).status_code == 204
+    older_senders = {name: value for name, value in report.model_dump(mode="json").items() if name != "is_owner"}
+    assert client.post("/api/client-activity", json=older_senders).status_code == 204
+
+    def owner_flags(event_type: str) -> list[tuple[str, bool | None]]:
+        return [(event["client_id"], event["is_owner"]) for event in _events_of(app, event_type)]
+
+    assert owner_flags("window_opened") == [(owners, True), (bobs, False), ("", None)]
+    assert owner_flags("window_input") == [(owners, True), (bobs, False)]
+    assert owner_flags("window_closed") == [(owners, True), (bobs, False), ("", None)]
+    assert owner_flags("message") == [(owners, True), (owners, False), (owners, None), (owners, None)]
+
+
+def _write_user_built_app(repo_root: Path, package: str, name: str) -> None:
+    """A package under ``repo_root`` that its user scaffolded: one the root project does not list, with a manifest."""
+    write_repo_file(repo_root, "pyproject.toml", '[project]\nname = "workspace"\nversion = "0.1.0"\n')
+    write_repo_file(
+        repo_root, f"system/apps/{package}/pyproject.toml", f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
+    )
+    write_app_manifest(repo_root, package, f'name = "{name}"\ndisplay_name = "{name}"\nicon = "icon.svg"\n', True)
+
+
+def test_an_onboarding_item_and_a_user_built_app_are_each_written_once_when_first_found(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """Section 6: a ``checklist_item_done`` for each onboarding item the first time the shell finds it done, and a
+    ``user_app_built`` for each app the user built the first time the registry holds it as an app a person can
+    open; a later look writes neither again."""
+    shell = _shell(app)
+    shell.record_onboarding_facts()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == []
+
+    mark(Marker.SECOND_CHAT_STARTED)
+    shell.record_onboarding_facts()
+    shell.record_onboarding_facts()
+    new_chat_done = {"type": "checklist_item_done", "item_id": "new_chat"}
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [new_chat_done]
+
+    # The app is on disk and registered while its sketch frames it, which is not yet an app a person can open.
+    _write_user_built_app(tmp_path / "repo", "todo_list", "todo-list")
+    write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123", is_internal=True))
+    shell.inventory.reload_registry()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [new_chat_done]
+
+    # The registry change itself has the shell look: nothing else is called here.
+    write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123"))
+    shell.inventory.reload_registry()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [
+        new_chat_done,
+        {"type": "user_app_built", "app": "todo-list"},
+        {"type": "checklist_item_done", "item_id": "build_app"},
+    ]
+
+    # The app unregistered and registered again, and an arrival, find nothing new.
+    write_two_app_registry(tmp_path)
+    shell.inventory.reload_registry()
+    write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123"))
+    shell.inventory.reload_registry()
+    _arrive(client, "owner-laptop", None)
+    assert len(_events_of(app, "checklist_item_done", "user_app_built")) == 3
+    assert json.loads((tmp_path / "state" / ONBOARDING_FACTS_FILENAME).read_text()) == {
+        "version": 1,
+        "done_item_ids": ["new_chat", "build_app"],
+        "built_app_names": ["todo-list"],
+        "is_owner_arrived": True,
+    }
+
+
+def test_a_started_shell_writes_an_item_done_when_its_marker_is_set_and_one_found_done_as_a_client_arrives(
+    client: FlaskClient, app: Flask
+) -> None:
+    """The shell watches the marker directory, so an item whose marker another program sets is written without
+    anything asking the shell; and an arrival looks too, which covers a marker the watch did not see."""
+    shell = _shell(app)
+    mark(Marker.PERMISSION_REQUEST_FILED)
+    _arrive(client, "owner-laptop", None)
+    connect_data_done = {"type": "checklist_item_done", "item_id": "connect_data"}
+    assert _events_of(app, "checklist_item_done") == [connect_data_done]
+
+    shell.start()
+    try:
+        mark(Marker.SECOND_CHAT_STARTED)
+        wait_for(
+            lambda: len(_events_of(app, "checklist_item_done")) == 2,
+            timeout=10.0,
+            error_message="the item was never written as done after its marker was set",
+        )
+    finally:
+        shell.stop()
+
+    assert _events_of(app, "checklist_item_done") == [
+        connect_data_done,
+        {"type": "checklist_item_done", "item_id": "new_chat"},
+    ]
 
 
 def test_each_provider_report_is_written_as_an_event_and_only_from_loopback(client: FlaskClient, app: Flask) -> None:

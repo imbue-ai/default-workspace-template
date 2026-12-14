@@ -359,15 +359,6 @@ class ChecklistItemClickedReport(FrozenModel):
     is_done: bool = Field(description="Whether the entry was done when it was clicked")
 
 
-class ChecklistItemDoneReport(FrozenModel):
-    """A page said it shows an entry of the onboarding checklist as done (``shell:onboarding-activity``)."""
-
-    kind: Literal[OnboardingActivityKind.CHECKLIST_ITEM_DONE] = Field(description="What is reported")
-    client_id: ClientId = Field(description="The reporting client")
-    app: AppName = Field(description="The app of the window whose page said so")
-    item_id: OnboardingItem = Field(description="The entry shown as done")
-
-
 class GettingStartedActionReport(FrozenModel):
     """A page said a tile or a catalog entry of Getting Started was used (``shell:onboarding-activity``)."""
 
@@ -386,7 +377,6 @@ OnboardingActivity = (
     | TourPausedReport
     | TourEndedReport
     | ChecklistItemClickedReport
-    | ChecklistItemDoneReport
     | GettingStartedActionReport
 )
 

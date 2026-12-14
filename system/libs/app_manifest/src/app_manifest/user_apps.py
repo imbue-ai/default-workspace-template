@@ -60,21 +60,31 @@ def _user_built_app_names(repo_root: Path) -> Iterator[AppName]:
         yield manifest.name
 
 
-def has_user_built_app(repo_root: Path, registry: Path) -> bool:
-    """Whether the registry at ``registry`` holds an app the user of the workspace at ``repo_root`` built.
+def user_built_app_names(repo_root: Path, registry: Path) -> tuple[AppName, ...]:
+    """The apps the user of the workspace at ``repo_root`` built that the registry at ``registry`` holds, by name.
 
     Such an app is a row that is neither ``system`` nor ``internal`` and that an app the user built registered,
     under its manifest's name: a package under the apps directory that the root ``pyproject.toml`` does not list as
     a workspace member, or a directory there that an app record says this workspace built (an app with a manifest
     and no package, such as a wrapped server). Every app the template came with is a member, or has neither a
-    package nor a record, so none counts, whatever flags its row carries. Neither does an app the workspace installed from someone else's repository
-    (its record's origin says so), nor anything shown in a frame: a frame's own row (a new app's mock, or
-    a preview of a change) belongs to no package, and the row of the app behind one is ``internal`` for as long as
-    the frame is up. So an app counts from the moment its user can open it as itself.
+    package nor a record, so none counts, whatever flags its row carries. Neither does an app the workspace
+    installed from someone else's repository (its record's origin says so), nor anything shown in a frame: a
+    frame's own row (a new app's mock, or a preview of a change) belongs to no package, and the row of the app
+    behind one is ``internal`` for as long as the frame is up. So an app counts from the moment its user can open
+    it as itself.
 
     Raises AppManifestError when the registry, the root ``pyproject.toml`` or an app record cannot be read.
     """
     openable_names = {row.name for row in read_registry(registry) if not row.system and not row.internal}
     if not openable_names:
-        return False
-    return any(name in openable_names for name in _user_built_app_names(repo_root))
+        return ()
+    return tuple(sorted({name for name in _user_built_app_names(repo_root) if name in openable_names}))
+
+
+def has_user_built_app(repo_root: Path, registry: Path) -> bool:
+    """Whether the registry at ``registry`` holds an app the user of the workspace at ``repo_root`` built
+    (``user_built_app_names``).
+
+    Raises AppManifestError when the registry, the root ``pyproject.toml`` or an app record cannot be read.
+    """
+    return bool(user_built_app_names(repo_root, registry))

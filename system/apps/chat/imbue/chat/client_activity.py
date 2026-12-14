@@ -1,7 +1,7 @@
 """What the chat app reports for the shell's client-activity log (desktop contracts.md section 5.1).
 
-A send: which client (and desktop) a message to a chat came from, so agents can attribute requests through
-``workspace-layout context``. Every path a person's message enters a chat through reports it the same way, whatever
+A send: which client (and desktop) a message to a chat came from, and whether its sender is the workspace's owner,
+so agents can attribute requests through ``workspace-layout context``. Every path a person's message enters a chat through reports it the same way, whatever
 the chat's kind: the send path (which a room's message takes as an agent chat's does) and the switch route. The log
 is the shell's and is keyed by chat id, so the report names the chat alone; a caller naming no client or no desktop
 (a script, a legacy page) is not recorded, and neither is anything a secondary chat (a preview) hears.
@@ -39,8 +39,11 @@ def is_client_activity_reportable(send_message_request: SendMessageRequest) -> b
 
 
 @pure
-def client_activity_report(chat_id: ChatId, send_message_request: SendMessageRequest) -> ClientActivityReport:
-    """The shell's client-activity report for one send (desktop contracts.md section 5.1), keyed by chat. Raises
+def client_activity_report(
+    chat_id: ChatId, send_message_request: SendMessageRequest, is_owner: bool | None
+) -> ClientActivityReport:
+    """The shell's client-activity report for one send (desktop contracts.md section 5.1), keyed by chat, with
+    whether its sender is the workspace's owner (None when no person's page sent it). Raises
     InvalidLayoutValueError when the send's client or desktop is not an id the shell would take."""
     return ClientActivityReport(
         client_id=ClientId(send_message_request.client_id),
@@ -49,11 +52,16 @@ def client_activity_report(chat_id: ChatId, send_message_request: SendMessageReq
         app=str(CHAT_APP_NAME),
         key=chat_id,
         text=send_message_request.message,
+        is_owner=is_owner,
     )
 
 
 def record_client_message_activity(
-    shell: ShellLayoutInterface, chat_id: ChatId, send_message_request: SendMessageRequest, is_secondary: bool
+    shell: ShellLayoutInterface,
+    chat_id: ChatId,
+    send_message_request: SendMessageRequest,
+    is_secondary: bool,
+    is_owner: bool | None,
 ) -> None:
     """Tell the shell which client (and desktop) a message came from, so agents can attribute requests through
     ``workspace-layout context``. Callers naming no client or no desktop are not recorded, and neither is anything a
@@ -62,7 +70,7 @@ def record_client_message_activity(
     if is_secondary or not is_client_activity_reportable(send_message_request):
         return
     try:
-        report = client_activity_report(chat_id, send_message_request)
+        report = client_activity_report(chat_id, send_message_request, is_owner)
     except InvalidLayoutValueError as e:
         logger.warning("Skipped reporting a send of chat {} to the shell: {}", chat_id, e)
         return

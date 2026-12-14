@@ -131,7 +131,6 @@ class OnboardingActivityKind(LowerCaseStrEnum):
     TOUR_PAUSED = auto()
     TOUR_ENDED = auto()
     CHECKLIST_ITEM_CLICKED = auto()
-    CHECKLIST_ITEM_DONE = auto()
     GETTING_STARTED_ACTION = auto()
 
 

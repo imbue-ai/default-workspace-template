@@ -22,18 +22,10 @@ const ITEMS: readonly ChecklistItem[] = [
 function render(
   items: readonly ChecklistItem[] | null,
   showsCoachMarks = true,
-): { root: HTMLElement; picked: string[]; shownDone: string[] } {
+): { root: HTMLElement; picked: string[] } {
   const picked: string[] = [];
-  const shownDone: string[] = [];
-  const root = mountView(() =>
-    m(ChecklistPage, {
-      items,
-      showsCoachMarks,
-      onPick: (item) => picked.push(item.id),
-      onItemShownDone: (itemId) => shownDone.push(itemId),
-    }),
-  );
-  return { root, picked, shownDone };
+  const root = mountView(() => m(ChecklistPage, { items, showsCoachMarks, onPick: (item) => picked.push(item.id) }));
+  return { root, picked };
 }
 
 function rows(root: HTMLElement): HTMLElement[] {
@@ -94,9 +86,7 @@ describe("the Onboarding checklist page", () => {
 
   it("pops in the check of an item that turns done while the page is open, not of one done when it loaded", () => {
     let items: readonly ChecklistItem[] = ITEMS;
-    const root = mountView(() =>
-      m(ChecklistPage, { items, showsCoachMarks: true, onPick: () => undefined, onItemShownDone: () => undefined }),
-    );
+    const root = mountView(() => m(ChecklistPage, { items, showsCoachMarks: true, onPick: () => undefined }));
     expect(popping(root)).toEqual([false, false, false, false, false]);
 
     items = withDone(ITEMS, "build_app");
@@ -116,9 +106,7 @@ describe("the Onboarding checklist page", () => {
 
   it("does not pop a check again in a page loaded after the pop played to its end", () => {
     let items: readonly ChecklistItem[] = ITEMS;
-    const root = mountView(() =>
-      m(ChecklistPage, { items, showsCoachMarks: true, onPick: () => undefined, onItemShownDone: () => undefined }),
-    );
+    const root = mountView(() => m(ChecklistPage, { items, showsCoachMarks: true, onPick: () => undefined }));
     items = withDone(ITEMS, "build_app");
     m.redraw.sync();
     root.querySelector(".checklist-check-pop")?.dispatchEvent(new Event("animationend"));
@@ -129,39 +117,6 @@ describe("the Onboarding checklist page", () => {
 
     expect(poppingWhereThePopPlayed).toEqual([false, true, false, false, false]);
     expect(popping(loadedAgain)).toEqual([false, false, false, false, false]);
-  });
-
-  it("says once which items it shows done: those done as it loaded, and one that turns done while it is open", () => {
-    let items: readonly ChecklistItem[] | null = null;
-    const shownDone: string[] = [];
-    mountView(() =>
-      m(ChecklistPage, {
-        items,
-        showsCoachMarks: true,
-        onPick: () => undefined,
-        onItemShownDone: (itemId) => shownDone.push(itemId),
-      }),
-    );
-    expect(shownDone).toEqual([]);
-
-    items = ITEMS;
-    m.redraw.sync();
-    m.redraw.sync();
-    expect(shownDone).toEqual(["tour", "connect_data"]);
-
-    items = withDone(ITEMS, "build_app");
-    m.redraw.sync();
-    m.redraw.sync();
-    expect(shownDone).toEqual(["tour", "connect_data", "build_app"]);
-  });
-
-  it("says its done items again in a page loaded again", () => {
-    render(ITEMS);
-    unmountViews();
-
-    const { shownDone } = render(ITEMS);
-
-    expect(shownDone).toEqual(["tour", "connect_data"]);
   });
 
   it("shows an item's pointer on a click of its row, done or not, and starts the tour from its row", () => {

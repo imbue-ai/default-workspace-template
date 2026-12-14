@@ -1,1 +1,3 @@
 The chat app tells the shell, for its client-activity log, when an AI provider sign-in is committed (a new account or a sign-in again), when a connected account is removed, and when the first run's provider page is shown and left (the new `POST /api/first-run/provider-step/shown`, and the existing `done` route, both taking the `client_id` the shell framed the page for). Each report carries the kind of provider and how many accounts are connected, never an account's id, name or credential.
+
+The chat app's report of a message to the shell says whether its sender is the workspace's owner, which the shell writes on the `message` event as `is_owner`.

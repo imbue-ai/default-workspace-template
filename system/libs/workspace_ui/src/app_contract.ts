@@ -403,12 +403,10 @@ export type GettingStartedActionKind =
   | "app_repository_opened";
 
 /** What a ``shell:onboarding-activity`` reports: a click on an entry of the onboarding checklist (the item's id, and
- *  whether it was done when clicked), an entry the checklist shows as done (the item's id), or a use of the Getting
- *  Started page (which part, and the tile's key or the
+ *  whether it was done when clicked), or a use of the Getting Started page (which part, and the tile's key or the
  *  template catalog's own id of the entry: lowercase letters, digits, ``-`` and ``_``, at most 64). */
 export type ShellOnboardingActivity =
   | { readonly kind: "checklist_item_clicked"; readonly itemId: string; readonly isDone: boolean }
-  | { readonly kind: "checklist_item_done"; readonly itemId: string }
   | {
       readonly kind: "getting_started_action";
       readonly actionKind: GettingStartedActionKind;

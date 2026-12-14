@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from app_manifest.primitives import AppName
 from onboarding_activity.items import OnboardingItem
 from workspace_layout.primitives import ProviderLane
 
@@ -76,8 +77,8 @@ def test_a_window_open_advances_last_seen_and_nothing_else_and_an_unplaced_open_
 ) -> None:
     log = _log(tmp_path)
     log.append_message(message_report("c1", "home", "chat", "agent-1", "hello"))
-    log.append_window_opened("c1", "research", "files", "w1", is_new=True, requester="")
-    log.append_window_opened("", "research", "files", "w2", is_new=True, requester="chat")
+    log.append_window_opened("c1", "research", "files", "w1", is_new=True, requester="", is_owner=True)
+    log.append_window_opened("", "research", "files", "w2", is_new=True, requester="chat", is_owner=None)
     events = log.read_events()
 
     (summary,) = summarize_client_activity(events, [])
@@ -94,8 +95,8 @@ def _without_envelope(event: dict[str, Any]) -> dict[str, Any]:
 
 def test_a_window_close_names_the_app_and_the_window_and_no_client_when_none_asked(tmp_path: Path) -> None:
     log = _log(tmp_path)
-    log.append_window_closed("c1", "home", "files", "w1", requester="")
-    log.append_window_closed("", "research", "terminal", "w2", requester="chat:agent-1")
+    log.append_window_closed("c1", "home", "files", "w1", requester="", is_owner=False)
+    log.append_window_closed("", "research", "terminal", "w2", requester="chat:agent-1", is_owner=None)
 
     events = log.read_events()
 
@@ -107,6 +108,7 @@ def test_a_window_close_names_the_app_and_the_window_and_no_client_when_none_ask
             "app": "files",
             "window_id": "w1",
             "requester": "",
+            "is_owner": False,
         },
         {
             "type": "window_closed",
@@ -115,6 +117,7 @@ def test_a_window_close_names_the_app_and_the_window_and_no_client_when_none_ask
             "app": "terminal",
             "window_id": "w2",
             "requester": "chat:agent-1",
+            "is_owner": None,
         },
     ]
     assert all(event["source"] == "client_activity" and event["event_id"] for event in events)
@@ -180,12 +183,35 @@ def test_a_checklist_click_and_a_getting_started_action_name_the_entry_and_the_r
     ]
 
 
-def test_a_checklist_item_shown_done_names_the_entry_and_the_reporting_app(tmp_path: Path) -> None:
+def test_the_onboarding_facts_name_the_item_the_app_and_the_owners_client_and_nothing_else(tmp_path: Path) -> None:
     log = _log(tmp_path)
-    log.append_checklist_item_done("c1", "onboarding-checklist", OnboardingItem.BUILD_APP)
+    log.append_owner_arrived("c1")
+    log.append_user_app_built(AppName("todo-list"))
+    log.append_checklist_item_done(OnboardingItem.BUILD_APP)
 
     assert [_without_envelope(event) for event in log.read_events()] == [
-        {"type": "checklist_item_done", "client_id": "c1", "app": "onboarding-checklist", "item_id": "build_app"}
+        {"type": "owner_arrived", "client_id": "c1"},
+        {"type": "user_app_built", "app": "todo-list"},
+        {"type": "checklist_item_done", "item_id": "build_app"},
+    ]
+
+
+def test_a_message_and_each_window_event_say_whether_the_client_is_the_owners(tmp_path: Path) -> None:
+    log = _log(tmp_path)
+    log.append_message(message_report("c1", "home", "chat", "agent-1", "hello"))
+    log.append_message(message_report("c1", "home", "chat", "agent-1", "hello", is_owner=False))
+    log.append_window_opened("c1", "home", "files", "w1", is_new=True, requester="", is_owner=True)
+    log.append_window_opened("", "home", "files", "w2", is_new=True, requester="chat", is_owner=None)
+    log.append_window_input("c2", "home", "files", "w1", WindowInputKind.INPUT, _T0, is_owner=False)
+    log.append_window_closed("c1", "home", "files", "w1", requester="", is_owner=True)
+
+    assert [(event["type"], event["is_owner"]) for event in log.read_events()] == [
+        ("message", None),
+        ("message", False),
+        ("window_opened", True),
+        ("window_opened", None),
+        ("window_input", False),
+        ("window_closed", True),
     ]
 
 
@@ -323,16 +349,26 @@ def test_a_window_input_is_written_once_per_client_window_and_minute_whatever_it
     the minute is what the line says, a later one in the same minute writes nothing, and another client's or
     another window's report in that minute is its own line."""
     log = _log(tmp_path)
-    assert log.append_window_input("c1", "home", "worldbuilder", "w1", WindowInputKind.INPUT, _T0) is True
-    assert log.append_window_input("c1", "home", "worldbuilder", "w1", WindowInputKind.INPUT, _T0) is False
     assert (
-        log.append_window_input("c1", "home", "worldbuilder", "w1", WindowInputKind.FOCUS, _T0 + timedelta(seconds=40))
+        log.append_window_input("c1", "home", "worldbuilder", "w1", WindowInputKind.INPUT, _T0, is_owner=True) is True
+    )
+    assert (
+        log.append_window_input("c1", "home", "worldbuilder", "w1", WindowInputKind.INPUT, _T0, is_owner=True) is False
+    )
+    assert (
+        log.append_window_input(
+            "c1", "home", "worldbuilder", "w1", WindowInputKind.FOCUS, _T0 + timedelta(seconds=40), is_owner=True
+        )
         is False
     )
-    assert log.append_window_input("c2", "home", "worldbuilder", "w1", WindowInputKind.FOCUS, _T0) is True
-    assert log.append_window_input("c1", "home", "notes", "w2", WindowInputKind.INPUT, _T0) is True
     assert (
-        log.append_window_input("c1", "home", "worldbuilder", "w1", WindowInputKind.INPUT, _T0 + timedelta(minutes=1))
+        log.append_window_input("c2", "home", "worldbuilder", "w1", WindowInputKind.FOCUS, _T0, is_owner=True) is True
+    )
+    assert log.append_window_input("c1", "home", "notes", "w2", WindowInputKind.INPUT, _T0, is_owner=True) is True
+    assert (
+        log.append_window_input(
+            "c1", "home", "worldbuilder", "w1", WindowInputKind.INPUT, _T0 + timedelta(minutes=1), is_owner=True
+        )
         is True
     )
 
@@ -352,13 +388,19 @@ def test_a_windows_minute_is_forgotten_once_it_is_old_enough_to_be_written_again
     """The once-per-minute memory is pruned of minutes older than its window on every write, so a window reported
     again later is written again and the memory holds only the windows in use."""
     log = _log(tmp_path)
-    assert log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0) is True
+    assert log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0, is_owner=True) is True
     assert (
-        log.append_window_input("c1", "home", "notes", "w2", WindowInputKind.INPUT, _T0 + timedelta(minutes=3)) is True
+        log.append_window_input(
+            "c1", "home", "notes", "w2", WindowInputKind.INPUT, _T0 + timedelta(minutes=3), is_owner=True
+        )
+        is True
     )
     assert log._last_input_minute_by_client_window.keys() == {("c1", "w2")}
     assert (
-        log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0 + timedelta(minutes=3)) is True
+        log.append_window_input(
+            "c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0 + timedelta(minutes=3), is_owner=True
+        )
+        is True
     )
 
 
@@ -368,18 +410,20 @@ def test_a_window_input_that_could_not_be_written_is_tried_again_in_the_same_min
     log = _log(tmp_path)
     log.events_path.mkdir(parents=True)
     with pytest.raises(OSError):
-        log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0)
+        log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0, is_owner=True)
     assert log._last_input_minute_by_client_window == {}
 
     log.events_path.rmdir()
-    assert log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0) is True
+    assert log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0, is_owner=True) is True
     assert [event["window_id"] for event in log.read_events()] == ["w1"]
 
 
 def test_a_window_input_advances_last_seen_and_nothing_else(tmp_path: Path) -> None:
     log = _log(tmp_path)
     log.append_message(message_report("c1", "home", "chat", "agent-1", "hello"))
-    log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, datetime.now(timezone.utc))
+    log.append_window_input(
+        "c1", "home", "notes", "w1", WindowInputKind.INPUT, datetime.now(timezone.utc), is_owner=True
+    )
     events = log.read_events()
     (summary,) = summarize_client_activity(events, [])
     assert summary.last_seen == events[1]["timestamp"] and summary.last_seen > events[0]["timestamp"]
@@ -404,7 +448,7 @@ def test_an_oversized_log_is_archived_aside_and_the_readers_read_the_live_stream
     for earlier_archive in earlier_archives:
         earlier_archive.write_bytes(gzip.compress(b"earlier"))
 
-    log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0)
+    log.append_window_input("c1", "home", "notes", "w1", WindowInputKind.INPUT, _T0, is_owner=True)
 
     (event,) = log.read_events()
     assert event["type"] == "window_input"

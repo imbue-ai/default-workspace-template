@@ -10,9 +10,12 @@ or a title), and it records a ``window_input`` once per client, window and minut
 keyboard or pointer input (or, for a page that reports none, focus landing in it), which is how use of an app shows
 in the log.
 
-Every string in an onboarding event (the show-around tour's, the onboarding checklist's, Getting Started's, and
-the AI provider accounts') is a member of a fixed set or a short identifier, never text a person typed, a path, a
-title, or an account's name.
+A ``message``, a ``window_opened``, a ``window_input`` and a ``window_closed`` each say whether the client they
+name is the owner's (``is_owner``), so the owner's use of the workspace can be told from a visitor's.
+
+Every string in an onboarding event (the show-around tour's, the onboarding checklist's, Getting Started's, the AI
+provider accounts', an app the user built, and the owner's first arrival) is a member of a fixed set or a short
+identifier, never text a person typed, a path, a title, or an account's name.
 
 The log is bounded the way the announcement stream is: past its threshold it is staged aside before a write and
 gzipped on a thread of its own, the newest archives kept; the readers read the live stream alone.
@@ -27,6 +30,7 @@ from pathlib import Path
 from typing import Any
 from typing import Final
 
+from app_manifest.primitives import AppName
 from event_streams.archive import compress_staged_streams
 from event_streams.archive import stage_oversized_stream
 from event_streams.archive import staged_streams
@@ -69,6 +73,8 @@ TOUR_PAUSED_EVENT_TYPE: Final[EventType] = EventType("tour_paused")
 TOUR_ENDED_EVENT_TYPE: Final[EventType] = EventType("tour_ended")
 CHECKLIST_ITEM_CLICKED_EVENT_TYPE: Final[EventType] = EventType("checklist_item_clicked")
 CHECKLIST_ITEM_DONE_EVENT_TYPE: Final[EventType] = EventType("checklist_item_done")
+USER_APP_BUILT_EVENT_TYPE: Final[EventType] = EventType("user_app_built")
+OWNER_ARRIVED_EVENT_TYPE: Final[EventType] = EventType("owner_arrived")
 GETTING_STARTED_ACTION_EVENT_TYPE: Final[EventType] = EventType("getting_started_action")
 PROVIDER_STEP_SHOWN_EVENT_TYPE: Final[EventType] = EventType("provider_step_shown")
 PROVIDER_STEP_DONE_EVENT_TYPE: Final[EventType] = EventType("provider_step_done")
@@ -99,6 +105,10 @@ class ClientMessageEvent(EventEnvelope):
     )
     text: str = Field(description="The message text, truncated at write time")
     is_text_truncated: bool = Field(description="Whether the text was cut to the limit")
+    is_owner: bool | None = Field(
+        description="Whether the sender is the workspace's owner, as the app that took the message says; None from "
+        "an app that does not say"
+    )
 
 
 class WindowOpenedEvent(EventEnvelope):
@@ -112,6 +122,10 @@ class WindowOpenedEvent(EventEnvelope):
     requester: str = Field(
         description="The op requester's spelling (an app, or app:marker) when an op opened it; empty for a client's own"
     )
+    is_owner: bool | None = Field(
+        description="Whether the client is the owner's; None when the event names no client, or one the shell has "
+        "no record of"
+    )
 
 
 class WindowInputEvent(EventEnvelope):
@@ -123,6 +137,10 @@ class WindowInputEvent(EventEnvelope):
     app: str = Field(description="The app whose page the window shows; never the path or the title")
     window_id: str = Field(description="The window")
     kind: WindowInputKind = Field(description="The page's own report, or focus landing in a page that reports none")
+    is_owner: bool | None = Field(
+        description="Whether the client is the owner's; None when the event names no client, or one the shell has "
+        "no record of"
+    )
 
 
 class WindowClosedEvent(EventEnvelope):
@@ -134,6 +152,10 @@ class WindowClosedEvent(EventEnvelope):
     window_id: str = Field(description="The window")
     requester: str = Field(
         description="The op requester's spelling (an app, or app:marker) when an op closed it; empty otherwise"
+    )
+    is_owner: bool | None = Field(
+        description="Whether the client is the owner's; None when the event names no client, or one the shell has "
+        "no record of"
     )
 
 
@@ -183,12 +205,24 @@ class ChecklistItemClickedEvent(EventEnvelope):
 
 
 class ChecklistItemDoneEvent(EventEnvelope):
-    """A page showed an entry of the onboarding checklist as done (desktop contracts.md section 6): once per load
-    of the page for each done entry, so the same entry is written again by a later load."""
+    """An onboarding item became done (desktop contracts.md section 6): written once per item, the first time the
+    shell finds it done."""
 
-    client_id: str = Field(description="The client whose page reported")
-    app: str = Field(description="The app whose page showed the entry as done")
-    item_id: OnboardingItem = Field(description="The entry shown as done")
+    item_id: OnboardingItem = Field(description="The item that is done")
+
+
+class UserAppBuiltEvent(EventEnvelope):
+    """An app the user built was registered (desktop contracts.md section 6): written once per app, the first time
+    the shell finds it in the registry as an app a person can open."""
+
+    app: AppName = Field(description="The app's name")
+
+
+class OwnerArrivedEvent(EventEnvelope):
+    """The workspace's owner arrived for the first time (desktop contracts.md section 6): written once, on the
+    first load of the shell's page by a client of the owner's."""
+
+    client_id: str = Field(description="The owner's client that arrived")
 
 
 class GettingStartedActionEvent(EventEnvelope):
@@ -327,6 +361,7 @@ class ClientActivityLog(MutableModel):
                 key=report.key,
                 text=truncated,
                 is_text_truncated=is_truncated,
+                is_owner=report.is_owner,
             )
         )
 
@@ -344,7 +379,14 @@ class ClientActivityLog(MutableModel):
         )
 
     def append_window_opened(
-        self, client_id: str, desktop_id: str, app: str, window_id: str, is_new: bool, requester: str
+        self,
+        client_id: str,
+        desktop_id: str,
+        app: str,
+        window_id: str,
+        is_new: bool,
+        requester: str,
+        is_owner: bool | None,
     ) -> None:
         self._append(
             WindowOpenedEvent(
@@ -358,11 +400,19 @@ class ClientActivityLog(MutableModel):
                 window_id=window_id,
                 is_new=is_new,
                 requester=requester,
+                is_owner=is_owner,
             )
         )
 
     def append_window_input(
-        self, client_id: str, desktop_id: str, app: str, window_id: str, kind: WindowInputKind, now: datetime
+        self,
+        client_id: str,
+        desktop_id: str,
+        app: str,
+        window_id: str,
+        kind: WindowInputKind,
+        now: datetime,
+        is_owner: bool | None,
     ) -> bool:
         """Record input in a window once per client, window and minute of ``now``; answers whether a line was
         written (a second report of the window inside the minute writes nothing, whatever its kind). A write that
@@ -388,12 +438,15 @@ class ClientActivityLog(MutableModel):
                     app=app,
                     window_id=window_id,
                     kind=kind,
+                    is_owner=is_owner,
                 )
             )
             remembered[key] = minute
         return True
 
-    def append_window_closed(self, client_id: str, desktop_id: str, app: str, window_id: str, requester: str) -> None:
+    def append_window_closed(
+        self, client_id: str, desktop_id: str, app: str, window_id: str, requester: str, is_owner: bool | None
+    ) -> None:
         self._append(
             WindowClosedEvent(
                 timestamp=_now_iso(),
@@ -405,6 +458,7 @@ class ClientActivityLog(MutableModel):
                 app=app,
                 window_id=window_id,
                 requester=requester,
+                is_owner=is_owner,
             )
         )
 
@@ -479,16 +533,36 @@ class ClientActivityLog(MutableModel):
             )
         )
 
-    def append_checklist_item_done(self, client_id: str, app: str, item_id: OnboardingItem) -> None:
+    def append_checklist_item_done(self, item_id: OnboardingItem) -> None:
         self._append(
             ChecklistItemDoneEvent(
                 timestamp=_now_iso(),
                 type=CHECKLIST_ITEM_DONE_EVENT_TYPE,
                 event_id=_new_event_id(),
                 source=CLIENT_ACTIVITY_EVENT_SOURCE,
-                client_id=client_id,
-                app=app,
                 item_id=item_id,
+            )
+        )
+
+    def append_user_app_built(self, app: AppName) -> None:
+        self._append(
+            UserAppBuiltEvent(
+                timestamp=_now_iso(),
+                type=USER_APP_BUILT_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                app=app,
+            )
+        )
+
+    def append_owner_arrived(self, client_id: str) -> None:
+        self._append(
+            OwnerArrivedEvent(
+                timestamp=_now_iso(),
+                type=OWNER_ARRIVED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
             )
         )
 
