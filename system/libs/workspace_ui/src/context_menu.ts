@@ -206,6 +206,10 @@ const ROW_COLOR_BY_TONE: Readonly<Record<Exclude<NonNullable<ContextMenuActionRo
   danger: "var(--color-content-danger, #b93839)",
   quiet: "var(--color-content-subtlest, #706c64)",
 };
+/** A submenu row's label sits one colour step back from its value, and its chevron one further, as in the shared
+ *  Menu. */
+const SUBMENU_LABEL_COLOR = "var(--color-content-subtle, #524e46)";
+const SUBMENU_CHEVRON_COLOR = "var(--color-content-subtlest, #706c64)";
 const DIVIDER_STYLE = "margin: 4px 0; border: 0; border-top: 1px solid var(--color-border, #e9e4da)";
 const HOVER_BACKGROUND = "var(--_state-hover-neutral, #f4f0e6)";
 /** The size a row's icon is drawn at, the shared Menu's. */
@@ -342,6 +346,7 @@ export function createDefaultRenderer(ownerDocument: Document): Required<Context
   const rowButtonOf = (
     row: ContextMenuActionRow | ContextMenuCheckRow | ContextMenuSubmenuRow,
     columns: RowColumns,
+    labelColor?: string,
   ): HTMLButtonElement => {
     const button = ownerDocument.createElement("button");
     button.type = "button";
@@ -364,6 +369,7 @@ export function createDefaultRenderer(ownerDocument: Document): Required<Context
     }
     const label = ownerDocument.createElement("span");
     label.setAttribute("style", "flex: 1");
+    if (labelColor !== undefined) label.style.color = labelColor;
     label.textContent = row.label;
     button.appendChild(label);
     // The press must not move focus off the target the edit rows act on, nor collapse the
@@ -417,7 +423,7 @@ export function createDefaultRenderer(ownerDocument: Document): Required<Context
   };
 
   const submenuElementOf = (row: ContextMenuSubmenuRow, columns: RowColumns): HTMLElement => {
-    const button = rowButtonOf(row, columns);
+    const button = rowButtonOf(row, columns, SUBMENU_LABEL_COLOR);
     button.setAttribute("role", "menuitem");
     button.setAttribute("aria-haspopup", "menu");
     if (row.value !== undefined) {
@@ -428,6 +434,7 @@ export function createDefaultRenderer(ownerDocument: Document): Required<Context
     }
     const chevron = ownerDocument.createElement("span");
     chevron.setAttribute("aria-hidden", "true");
+    chevron.style.color = SUBMENU_CHEVRON_COLOR;
     chevron.textContent = "›";
     button.appendChild(chevron);
     button.addEventListener("mouseenter", () => {
