@@ -8,7 +8,7 @@ check from inside targets the local port directly.
 ## Contents
 
 - The one call: `verify_app.py`
-- From a worktree: a private instance
+- Code the app is not serving: a private instance
 - Manual checks
 
 ## The one call: `verify_app.py`
@@ -30,6 +30,9 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
 
 # Full headless browser render and screenshot (~1.3s):
 uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker "<expected-heading-or-text>" --screenshot /tmp/app_mock.png
+
+# Render the page and fail on a script error, or a request to the app that fails, while it loads:
+uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker "<expected-heading-or-text>" --loads-cleanly
 ```
 
 - `--restart` asks supervisord to stop the program and start it again *without*
@@ -39,6 +42,10 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
   once with the last lines of `/var/log/supervisor/<name>-stderr.log`. Leave it
   out right after `scaffold_flask_lib.py --start`, which already started the
   app.
+- `--loads-cleanly` is the check for a page that gets its data from the app's
+  own routes: it waits for the page's requests to go quiet, and looks for the
+  marker in the page as rendered, where text a script draws is too. Without
+  it the marker must be in the page as the server sends it.
 - `--open` opens the window only after the checks pass, beside the chat that
   asked (`workspace-layout open <name> --beside`; with no chat on that desktop
   `--beside` changes nothing). The open waits a few seconds for a freshly
@@ -56,39 +63,13 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
 - When a changed API route needs exercising, append one `curl` of it to the
   same tool call.
 
-## From a worktree: a private instance
+## Code the app is not serving: a private instance
 
-`verify_app.py` checks the app the workspace serves, which runs the live
-checkout's code. From any other checkout (a worker's worktree, an editing
-pass's) check that checkout's own code instead: one call boots the app from it
-on a free port, over a scratch copy of the app's live data, with no window and
-nothing registered, and prints the instance's URL.
-
-```bash
-PREVIEW=.agents/skills/update-app/python/update_app_skill/preview_app.py
-URL=$(uv run --no-sync $PREVIEW up --app <name> --worktree . --private)
-curl -s "$URL/api/..."                              # drive it: curl, or Playwright at "$URL"
-uv run --no-sync $PREVIEW refresh --app <name>      # after a further edit: restarts it on the same port
-uv run --no-sync $PREVIEW down --app <name>         # when you are finished
-```
-
-- Run all three from the root of the checkout whose code you are checking;
-  `--worktree .` names it.
-- `up` and `refresh` return once the instance answers its health path, so the
-  next command needs no retry and no sleep. `up` takes a few seconds: it syncs
-  the app's venv in that checkout first (a user-built app's own, which a
-  worker's worktree starts with empty) and then boots it. `refresh` takes about
-  two.
-- The instance writes to its copy, which `down` deletes, so a check may add,
-  change and remove records freely. Calls the app makes to anything outside
-  the workspace are real.
-- Never hand-roll this (start the app's module on a spare port, then find and
-  kill its process): that is the same instance with the port, the data copy
-  and the teardown left to you, and a teardown that misses the process leaves
-  the call waiting on it.
-
-A preview the user opens, sibling previews and the rules for the data copy are
-in the `update-app` skill.
+`verify_app.py` checks the app the workspace serves, which runs the code the
+live checkout held when the app last started. To check anything else (another
+checkout's code, or routes written here that the running app has not loaded),
+read `verify/private-instance.md` and use the instance it boots. Never
+hand-roll one.
 
 ## Manual checks
 

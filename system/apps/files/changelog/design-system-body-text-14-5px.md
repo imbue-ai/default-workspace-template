@@ -1,1 +1,0 @@
-- The list view's Size column no longer uses tabular figures: Diatype's tabular set widens the period, space and hyphen to a digit's width, which spread out "2.7 KB" and turned the folder dash into "- -". The markdown view's size notes say 14.5/20 and 14.5/17.

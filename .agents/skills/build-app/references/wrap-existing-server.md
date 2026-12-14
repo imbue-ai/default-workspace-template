@@ -1,12 +1,13 @@
 # Wrapping an existing server
 
 The escape hatch from the scaffolder: follow this in place of SKILL.md's
-contract and its steps 3 to 6 when the app is a pre-existing third-party
-server with its own start command (Jupyter, Grafana, an `npx`-installed
-dashboard). No worker starts and there is no sketch. Do not scaffold
-anything, and do not put a Python proxy in front of the tool: it adds a hop,
-costs an extra process, and complicates WebSocket and streaming behaviour. The
-name and the icon are step 2's; steps 7 and 8 apply unchanged.
+launch in step 2 and its steps 3 to 6 when the app is a pre-existing
+third-party server with its own start command (Jupyter, Grafana, an
+`npx`-installed dashboard). No worker starts and there is no sketch. Do not
+scaffold anything, and do not put a Python proxy in front of the tool: it adds
+a hop, costs an extra process, and complicates WebSocket and streaming
+behaviour. The name is step 2's and the icon step 3's; steps 7 and 8 apply
+unchanged.
 
 ## Steps
 

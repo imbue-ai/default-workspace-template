@@ -4,8 +4,11 @@ sketch, and what ``mock_frame.py`` reads to learn which worker that is.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Final, NamedTuple
 
@@ -23,10 +26,18 @@ class BuildRecord(NamedTuple):
     staged_scripts: str | None
     # The current worker's agent id, once its launch has delivered its task.
     worker_agent_id: str | None
+    # The commit holding the scaffolded app, once the lead has scaffolded it and given the build its contract
+    # (``contract.md`` beside the record). The worker may have been created before that commit.
+    scaffold_commit: str | None
+    # Whether the current worker has been sent the contract.
+    is_contract_delivered: bool
     # How many of the recorded contract changes the current worker has been sent.
     changes_delivered: int
-    # The side checkout's commit the lead checked, which is the one ``go-real`` applies.
-    checked_commit: str | None
+    # The terminal report that says the current worker has built everything it was sent: ``done``, or the name
+    # the last contract change it was sent gave it.
+    awaited_report: str
+    # Whether the lead took the build over: the worker is gone, and what it committed is in the live checkout.
+    is_taken_over: bool
 
 
 def build_directory(app_name: str) -> Path:
@@ -57,8 +68,11 @@ def read_record(app_name: str, repo_root: Path) -> BuildRecord | None:
         reference_branches=tuple(recorded["reference_branches"]),
         staged_scripts=recorded["staged_scripts"],
         worker_agent_id=recorded["worker_agent_id"],
+        scaffold_commit=recorded["scaffold_commit"],
+        is_contract_delivered=bool(recorded["is_contract_delivered"]),
         changes_delivered=int(recorded["changes_delivered"]),
-        checked_commit=recorded["checked_commit"],
+        awaited_report=str(recorded["awaited_report"]),
+        is_taken_over=bool(recorded["is_taken_over"]),
     )
 
 
@@ -66,6 +80,35 @@ def write_record(app_name: str, repo_root: Path, record: BuildRecord) -> None:
     write_whole(
         repo_root / record_path(app_name), json.dumps(record._asdict(), indent=2)
     )
+
+
+@contextlib.contextmanager
+def build_locked(app_name: str, repo_root: Path) -> Generator[None]:
+    """Hold the app's build to this process: the background ``wait`` and the lead's own commands each read the
+    record, send the worker what it is owed and write the record back, and two doing so at once would send a
+    thing twice or lose one's write."""
+    lock_path = repo_root / build_directory(app_name) / ".lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def update_record(
+    app_name: str, repo_root: Path, change: Callable[[BuildRecord], BuildRecord]
+) -> BuildRecord | None:
+    """Apply ``change`` to the app's build record, with the build held; the record as written, or None when no
+    build is under way."""
+    with build_locked(app_name, repo_root):
+        record = read_record(app_name, repo_root)
+        if record is None:
+            return None
+        changed = change(record)
+        write_record(app_name, repo_root, changed)
+        return changed
 
 
 def worker_agent_id(app_name: str, repo_root: Path) -> str | None:
