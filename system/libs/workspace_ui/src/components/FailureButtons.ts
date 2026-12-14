@@ -109,9 +109,10 @@ export interface FailureRemediesAttrs extends FailureButtonOptions {
   readonly askLabel?: string;
 }
 
-/** What a failure that owes help offers by default: "Ask an agent to fix this", or "Report a bug" in its place where
- *  no agent can be asked (the surface withholds it, or no shell frames the page). Nothing for a failure that owes
- *  none, whose surface offers its own remedy. */
+/** What a failure that owes help offers by default: "Ask an agent to fix this" while a shell frames the page, or
+ *  "Report a bug" in its place where the surface withholds the agent and the shell's handshake said Imbue Studio opens
+ *  a bug report. Without a shell nothing can carry either, so nothing is offered; nothing either for a failure that
+ *  owes none, whose surface offers its own remedy. */
 export const FailureRemedies: m.Component<FailureRemediesAttrs> = {
   view(vnode) {
     const { connection, failure, isAgentWithheld, request, askLabel, variant, sm, extra } = vnode.attrs;

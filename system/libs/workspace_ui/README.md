@@ -60,11 +60,11 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
 - A failure's remedies, through the shell that frames the page
   (`src/components/FailureButtons.ts`). `FailureRemedies` is what a failure
   that owes help (`isHelpOwed`) offers, so a surface draws it rather than
-  choosing buttons: `AskAgentToFixButton`, or `ReportBugButton` in its place
-  where no agent can be asked (no shell frames the page, or the surface
-  passes `isAgentWithheld` because the ask would go through what failed, such
-  as the chat app's own server not answering); nothing for a failure that
-  owes none. `request` and `askLabel` name a task other than finding and
+  choosing buttons: `AskAgentToFixButton` while a shell frames the page, or
+  `ReportBugButton` in its place where the surface passes `isAgentWithheld`
+  because the ask would go through what failed (such as the chat app's own
+  server not answering); nothing without a shell (no handshake says
+  `canReportBug`), and nothing for a failure that owes none. `request` and `askLabel` name a task other than finding and
   fixing the fault ("Ask an agent to rebuild it").
   `AskAgentToFixButton` calls `askAgentToFix(connection, request, delivery?)`
   (`src/app_contract.ts`), which sends one task text for every caller,
@@ -103,7 +103,7 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   ```ts
   m(FailureState, {
     connection,
-    failure: { message: "The runs couldn't load. Try again.", details, isHelpOwed: true },
+    failure: { message: "The runs couldn't load.", details, isHelpOwed: true },
     action: { label: "Try again", onclick: reload },
     extra: "runs-failed py-10",
   });

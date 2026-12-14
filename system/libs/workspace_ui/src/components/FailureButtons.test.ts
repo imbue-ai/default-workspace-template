@@ -194,6 +194,15 @@ describe("FailureRemedies", () => {
     expect(labels()).toEqual(["Report a bug"]);
   });
 
+  it("offers nothing on a page no shell frames, where no handshake says a bug report can open", () => {
+    root = document.createElement("div");
+    connection = connectToShell({});
+    m.render(root, m(FailureRemedies, { connection, failure: OWES_HELP }));
+    expect(labels()).toEqual([]);
+    m.render(root, m(FailureRemedies, { connection, failure: OWES_HELP, isAgentWithheld: true }));
+    expect(labels()).toEqual([]);
+  });
+
   it("asks the agent what the surface names, under its own words", () => {
     const { parent, live } = greetedPage();
     const request = { whatFailed: "Docs isn't built", details: null, instruction: "Rebuild it." };
@@ -211,7 +220,7 @@ describe("FailureRemedies", () => {
 
 describe("FailureState", () => {
   const FAILED: ShownFailure = {
-    message: "The routines couldn't load. Try again.",
+    message: "The routines couldn't load.",
     details: "HTTP 500\nboom",
     isHelpOwed: true,
   };
@@ -252,7 +261,7 @@ describe("FailureState", () => {
       root,
       m(FailureState, {
         connection: live,
-        failure: { message: "The workspace didn't answer. Try again in a moment.", details: null, isHelpOwed: false },
+        failure: { message: "The workspace didn't answer.", details: null, isHelpOwed: false },
         action: { label: "Try again", onclick: () => undefined },
       }),
     );
