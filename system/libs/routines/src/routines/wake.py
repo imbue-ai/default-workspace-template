@@ -13,6 +13,7 @@ from imbue.imbue_common.pure import pure
 from routines.data_types import RecurrenceFailed
 from routines.data_types import RecurrenceRefused
 from routines.data_types import RecurrenceStarted
+from routines.data_types import WakeInFlight
 from routines.data_types import WakeOutcome
 from routines.errors import ChatAppError
 from routines.errors import ChatAppNoAnswerError
@@ -168,6 +169,26 @@ def _wait_for_turn(
     )
 
 
+def _is_turn_still_there(chat_app: ChatAppInterface, waited_on: WakeInFlight) -> bool:
+    """Whether the chat is still at the turn a paused run waited on, or has answered it since; a chat that is
+    neither (stopped, gone, or idle with no answer) gets a new recurrence instead."""
+    try:
+        status = chat_app.chat_status(waited_on.chat_id)
+    except ChatAppError as e:
+        logger.warning("Could not read the chat {} a paused run waited on; starting afresh: {}", waited_on.chat_id, e)
+        return False
+    if status in _BUSY_STATUSES:
+        return True
+    if status is not ChatStatusWord.IDLE:
+        return False
+    try:
+        answer = chat_app.assistant_text_after(waited_on.chat_id, waited_on.opening_event_id)
+    except ChatAppError as e:
+        logger.warning("Could not read the chat {} a paused run waited on; starting afresh: {}", waited_on.chat_id, e)
+        return False
+    return answer is not None
+
+
 def _wait_for_started_turn(
     chat_app: ChatAppInterface,
     clock: ClockInterface,
@@ -175,10 +196,12 @@ def _wait_for_started_turn(
     deadline: datetime,
     on_blocked: Callable[[], None],
     on_chat_known: Callable[[str], None],
+    on_turn_waited_on: Callable[[str, str | None], None],
 ) -> WakeOutcome:
-    """Tell the run the chat, and wait for the turn of the recurrence the call started, whose reply follows the
-    event that opens it."""
+    """Tell the run the chat and the turn, and wait for the turn of the recurrence the call started, whose reply
+    follows the event that opens it."""
     on_chat_known(started.chat_id)
+    on_turn_waited_on(started.chat_id, started.opening_event_id)
     warnings = (RunWarning.RESTARTED_PREVIOUS_RUN,) if started.is_busy_replaced else ()
     try:
         return _wait_for_turn(
@@ -209,10 +232,25 @@ def wake_skill(
     on_blocked: Callable[[], None],
     # Told the chat id as soon as one is known, so the state keeps it even if the run is cut short.
     on_chat_known: Callable[[str], None],
+    # Told the chat and the event that opens the turn waited on, so a pause can hand the turn to the next run.
+    on_turn_waited_on: Callable[[str, str | None], None],
+    # The turn of this routine's chat the run a pause stopped was waiting on; None for none.
+    resumed_wake: WakeInFlight | None,
 ) -> WakeOutcome:
     """Call newRecurrence under the routine's key with its slash command, asking again while the chat is converging
-    or the chat app gives no answer, until the deadline; then wait for the turn and summarize."""
+    or the chat app gives no answer, until the deadline; then wait for the turn and summarize. A wake that takes
+    over the turn a paused run waited on waits on that turn instead, while the chat is still at it or has answered
+    it: starting another would interrupt the agent the update brought back."""
     deadline = clock.now() + timeout
+    if resumed_wake is not None and _is_turn_still_there(chat_app, resumed_wake):
+        on_chat_known(resumed_wake.chat_id)
+        on_turn_waited_on(resumed_wake.chat_id, resumed_wake.opening_event_id)
+        try:
+            return _wait_for_turn(
+                chat_app, clock, resumed_wake.chat_id, resumed_wake.opening_event_id, deadline, (), on_blocked
+            )
+        except ChatAppError as e:
+            return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=resumed_wake.chat_id, warnings=())
     # What kept the recurrence from starting, which a wake that runs out of time reports, and how such a wake ends.
     hold_up = NOT_STARTED_IN_TIME_SUMMARY
     hold_up_outcome = RunOutcome.TIMED_OUT
@@ -241,7 +279,9 @@ def wake_skill(
             return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=known_chat_id, warnings=())
         match answer:
             case RecurrenceStarted():
-                return _wait_for_started_turn(chat_app, clock, answer, deadline, on_blocked, on_chat_known)
+                return _wait_for_started_turn(
+                    chat_app, clock, answer, deadline, on_blocked, on_chat_known, on_turn_waited_on
+                )
             case RecurrenceRefused(reason=RecurrenceRefusalReason.CONVERGING):
                 hold_up = answer.detail
                 hold_up_outcome = RunOutcome.TIMED_OUT

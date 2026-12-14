@@ -25,6 +25,7 @@ EVENTS_PATH: Final[Path] = Path(LEDGER_DIRNAME) / RUN_EVENTS_SOURCE / "events.js
 TICK_LOCK_FILENAME: Final[str] = "tick.lock"
 LEDGER_LOCK_FILENAME: Final[str] = "ledger.lock"
 HOUSEKEEPING_FILENAME: Final[str] = "housekeeping.json"
+UPDATE_PAUSE_FILENAME: Final[str] = "update-pause.json"
 
 # Names another checkout; absent, the repo root is the current directory, which supervisord, cron (through the
 # env wrapper) and the agents all set to the workspace checkout.
@@ -59,6 +60,10 @@ class RoutinesPaths(FrozenModel):
     @property
     def housekeeping_path(self) -> Path:
         return self.state_dir / HOUSEKEEPING_FILENAME
+
+    @property
+    def update_pause_path(self) -> Path:
+        return self.state_dir / UPDATE_PAUSE_FILENAME
 
     @property
     def apps_dir(self) -> Path:

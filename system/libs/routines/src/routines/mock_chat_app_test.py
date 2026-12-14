@@ -4,9 +4,11 @@ from pydantic import Field
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from routines.data_types import RecurrenceAnswer
+from routines.data_types import WakeInFlight
 from routines.errors import ChatAppError
 from routines.errors import ChatAppNoAnswerError
 from routines.interfaces import ChatAppInterface
+from routines.interfaces import StateStoreInterface
 from routines.primitives import ChatStatusWord
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
@@ -144,3 +146,17 @@ class BrokenChatApp(ScriptedChatApp):
         wait: timedelta,
     ) -> RecurrenceAnswer:
         raise OSError("the socket vanished")
+
+
+class RunWatchingChatApp(ScriptedChatApp):
+    """A scripted chat app that notes, at every status poll, which turn the watched routine's run in flight says it
+    waits on: what a pause would hand to the next run at that moment."""
+
+    states: StateStoreInterface = Field(frozen=True, description="The state the run is recorded in")
+    watched_routine_id: RoutineId = Field(frozen=True, description="The routine whose run is watched")
+    waits_seen: list[WakeInFlight | None] = Field(default_factory=list, description="The turn noted at each poll")
+
+    def chat_status(self, chat_id: str) -> ChatStatusWord | None:
+        current = self.states.read(self.watched_routine_id).current_run
+        self.waits_seen.append(current.wake if current is not None else None)
+        return super().chat_status(chat_id)

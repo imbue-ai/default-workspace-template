@@ -90,6 +90,8 @@ def outcome_text(outcome: RunOutcome | None, is_blocked: bool) -> str:
             return "Took too long"
         case RunOutcome.INTERRUPTED:
             return "Stopped early"
+        case RunOutcome.PAUSED:
+            return "Paused for an update"
         case _ as unreachable:
             assert_never(unreachable)
 

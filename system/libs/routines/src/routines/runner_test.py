@@ -12,10 +12,12 @@ from pathlib import Path
 import pytest
 
 from chat_background_tasks.markers import is_pid_alive
+from chat_background_tasks.markers import is_process_live
 from chat_background_tasks.markers import process_start_time
 from imbue.imbue_common.model_update import to_update
 from routines.data_types import CurrentRun
 from routines.data_types import LastRun
+from routines.data_types import PausedRun
 from routines.data_types import RUN_STARTED_EVENT
 from routines.data_types import RecurrenceRefused
 from routines.data_types import RoutineDefinition
@@ -24,12 +26,16 @@ from routines.data_types import RunFinishedEvent
 from routines.data_types import RunResult
 from routines.data_types import RunStartedEvent
 from routines.data_types import ScheduleOverride
+from routines.data_types import WakeInFlight
 from routines.definitions import FileDefinitionStore
 from routines.errors import DefinitionValidationError
+from routines.errors import RoutinesPausedError
 from routines.errors import RunInFlightError
+from routines.errors import UpdateNotInFlightError
 from routines.ledger import FileLedger
 from routines.locks import held_lock
 from routines.mock_chat_app_test import BrokenChatApp
+from routines.mock_chat_app_test import RunWatchingChatApp
 from routines.mock_chat_app_test import ScriptedChatApp
 from routines.mock_clock_test import FakeClock
 from routines.mock_ledger_test import StateWatchingLedger
@@ -49,16 +55,21 @@ from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import RunWarning
 from routines.runner import INTERRUPTED_SUMMARY
+from routines.runner import RESUMES_RUN_ID_ENV
 from routines.runner import RUNNER_FAILED_SUMMARY
 from routines.runner import Runner
 from routines.runner import read_result
 from routines.runner import reap_in_background
+from routines.runner import spawn_run_process
 from routines.state import FileStateStore
 from routines.testing import started_answer
+from routines.testing import update_watch_of
 from routines.testing import wait_for_last_run
 from routines.testing import write_app_definition
+from routines.testing import write_update_run_record
 
 SYNC = RoutineId("nightly-sync")
+UPDATE_LEAD = "update-lead-48213"
 REQUEST_ID = RecurrenceRequestId("wake-1")
 
 
@@ -522,7 +533,7 @@ def test_a_wake_inside_a_command_run_records_the_waiting_agent_on_that_run(
     )
     _record_current_run(states, run_id, os.getpid(), runner.clock.now(), trigger=RunTrigger.MANUAL)
 
-    outcome = runner.wake(SYNC, REQUEST_ID, run_id, SYNC, "Weekly check-up", "caretaker", timedelta(hours=1))
+    outcome = runner.wake(SYNC, REQUEST_ID, run_id, SYNC, "Weekly check-up", "caretaker", timedelta(hours=1), None)
 
     assert outcome.outcome is RunOutcome.SUCCEEDED
     assert notifier.sent == [(SYNC, "Weekly check-up", "Weekly check-up needs you.")]
@@ -549,7 +560,9 @@ def test_a_wake_of_another_routines_chat_inside_a_run_records_the_block_on_the_r
     run_id = RunId.generate()
     _record_current_run(states, run_id, os.getpid(), runner.clock.now(), trigger=RunTrigger.MANUAL)
 
-    outcome = runner.wake(weekly_check, REQUEST_ID, run_id, SYNC, "Weekly check", "caretaker", timedelta(hours=1))
+    outcome = runner.wake(
+        weekly_check, REQUEST_ID, run_id, SYNC, "Weekly check", "caretaker", timedelta(hours=1), None
+    )
 
     assert outcome.outcome is RunOutcome.SUCCEEDED
     assert notifier.sent == [(SYNC, "Weekly check", "Weekly check needs you.")]
@@ -567,7 +580,7 @@ def test_a_wake_outside_any_run_only_keeps_the_chat(
     chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered.")
 
-    outcome = runner.wake(SYNC, REQUEST_ID, None, None, "Weekly check-up", "caretaker", timedelta(hours=1))
+    outcome = runner.wake(SYNC, REQUEST_ID, None, None, "Weekly check-up", "caretaker", timedelta(hours=1), None)
 
     assert outcome.outcome is RunOutcome.SUCCEEDED
     assert notifier.sent == []
@@ -694,6 +707,7 @@ def test_the_state_names_a_run_before_the_ledger_does(
         chat_app=chat_app,
         notifier=notifier,
         clock=clock,
+        update_watch=update_watch_of(paths),
     )
 
     event = runner.run(SYNC, RunTrigger.MANUAL, None)
@@ -765,3 +779,234 @@ def test_a_command_run_records_its_process_group_while_it_runs(
     recorded = json.loads(seen.read_text())["current_run"]
     assert recorded["command_pgid"] > 0
     assert states.read(SYNC).current_run is None
+
+
+def _start_update_run(paths: RoutinesPaths) -> float:
+    """An update run under way, as its lead records it; answers when it started."""
+    started_at = time.time()
+    write_update_run_record(paths, UPDATE_LEAD, started_at, verdict=None)
+    return started_at
+
+
+def _wait_for_command_group(states: FileStateStore, timeout_seconds: float) -> CurrentRun:
+    """The run in flight once its command has started, polled, since the spawning side never waits on a run."""
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        current = states.read(SYNC).current_run
+        if current is not None and current.command_pgid:
+            return current
+        threading.Event().wait(0.05)
+    raise AssertionError(f"the spawned run of {SYNC} never started its command within {timeout_seconds} seconds")
+
+
+def _is_process_group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_a_pause_for_an_update_stops_a_command_run_in_flight_and_keeps_it_for_the_next_run(
+    runner: Runner,
+    definitions: FileDefinitionStore,
+    states: FileStateStore,
+    ledger: FileLedger,
+    notifier: RecordingNotifier,
+) -> None:
+    _command_routine(definitions, "sleep", "36284")
+    run_id = RunId.generate()
+    spawn_run_process(runner.paths, SYNC, RunTrigger.SCHEDULED, run_id)
+    current = _wait_for_command_group(states, 30)
+    _start_update_run(runner.paths)
+
+    report = runner.pause_for_update()
+
+    assert [paused.run_id for paused in report.paused] == [run_id]
+    assert report.unstopped == ()
+    assert not is_process_live(current.pid, current.pid_start), "the runner was not stopped"
+    assert not _is_process_group_alive(current.command_pgid), "the command was not stopped"
+    state = states.read(SYNC)
+    assert state.current_run is None
+    assert state.last_run is not None and state.last_run.outcome is RunOutcome.PAUSED
+    assert state.consecutive_failures == 0
+    assert state.paused_run == PausedRun(run_id=run_id, wake=None)
+    assert notifier.sent == []
+    finished = [event for event in ledger.events_of_run(SYNC, run_id) if isinstance(event, RunFinishedEvent)]
+    assert [event.outcome for event in finished] == [RunOutcome.PAUSED]
+
+
+def test_no_run_starts_while_routines_are_paused_and_a_paused_run_goes_as_soon_as_they_resume(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, clock: FakeClock
+) -> None:
+    _command_routine(definitions, "true")
+    # By its schedule the routine is not due until tomorrow, and an attempt that started just now would hold a
+    # retry back for two minutes; the run the pause stopped is what makes it due.
+    states.update(
+        SYNC,
+        lambda state: state.model_copy_update(
+            to_update(state.field_ref().last_succeeded_at, clock.now() - timedelta(hours=1)),
+            to_update(state.field_ref().last_started_at, clock.now()),
+            to_update(state.field_ref().paused_run, PausedRun(run_id=RunId.generate())),
+        ),
+    )
+    _start_update_run(runner.paths)
+    runner.pause_for_update()
+
+    held = runner.tick()
+
+    assert held.started == ()
+    assert held.is_paused
+    assert runner.resume_after_update()
+    resumed = runner.tick()
+    assert resumed.started == (SYNC,)
+    assert not resumed.is_paused
+    assert wait_for_last_run(states, SYNC, 30).outcome is RunOutcome.SUCCEEDED
+    assert states.read(SYNC).paused_run is None
+
+
+def test_a_pause_that_outlived_its_update_run_is_lifted_by_the_next_tick(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore
+) -> None:
+    _command_routine(definitions, "true")
+    started_at = _start_update_run(runner.paths)
+    runner.pause_for_update()
+    write_update_run_record(runner.paths, UPDATE_LEAD, started_at, verdict="UPDATED")
+
+    report = runner.tick()
+
+    assert not report.is_paused
+    assert report.started == (SYNC,)
+    assert states.read_update_pause() is None
+    wait_for_last_run(states, SYNC, 30)
+
+
+def test_a_pause_of_a_run_the_update_did_not_start_is_not_held_for_another_run(
+    runner: Runner, definitions: FileDefinitionStore
+) -> None:
+    _command_routine(definitions, "true", enabled=False)
+    _start_update_run(runner.paths)
+    runner.pause_for_update()
+    write_update_run_record(runner.paths, "another-update-lead", time.time() + 60, verdict=None)
+
+    assert not runner.is_paused_for_update()
+
+
+def test_pausing_with_no_update_under_way_is_refused_and_pauses_nothing(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore
+) -> None:
+    _command_routine(definitions, "true")
+
+    with pytest.raises(UpdateNotInFlightError):
+        runner.pause_for_update()
+
+    assert states.read_update_pause() is None
+
+
+def test_a_run_by_hand_is_refused_while_routines_are_paused(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore
+) -> None:
+    _command_routine(definitions, "true")
+    _start_update_run(runner.paths)
+    runner.pause_for_update()
+
+    with pytest.raises(RoutinesPausedError):
+        runner.run(SYNC, RunTrigger.MANUAL, None)
+
+    assert states.read(SYNC).last_started_at is None
+
+
+def test_the_run_that_takes_over_a_paused_run_is_told_which_run_it_replaces(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, ledger: FileLedger
+) -> None:
+    told = runner.paths.repo_root / "resumes.txt"
+    _command_routine(definitions, "sh", "-c", f'printf %s "${RESUMES_RUN_ID_ENV}" > "{told}"')
+    paused_id = RunId.generate()
+    states.update(
+        SYNC,
+        lambda state: state.model_copy_update(to_update(state.field_ref().paused_run, PausedRun(run_id=paused_id))),
+    )
+
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+
+    assert told.read_text() == str(paused_id)
+    assert states.read(SYNC).paused_run is None
+    started = [entry for entry in ledger.events_of_run(SYNC, event.run_id) if isinstance(entry, RunStartedEvent)]
+    assert [entry.resumes_run_id for entry in started] == [paused_id]
+
+
+def test_a_run_that_takes_over_no_paused_run_is_told_none_whatever_its_runner_was_told(
+    runner: Runner, definitions: FileDefinitionStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told = runner.paths.repo_root / "resumes.txt"
+    _command_routine(definitions, "sh", "-c", f'printf %s "${{{RESUMES_RUN_ID_ENV}:-none}}" > "{told}"')
+    monkeypatch.setenv(RESUMES_RUN_ID_ENV, str(RunId.generate()))
+
+    runner.run(SYNC, RunTrigger.SCHEDULED, None)
+
+    assert told.read_text() == "none"
+
+
+def test_a_skill_run_taking_over_a_paused_one_waits_on_the_turn_it_left_instead_of_starting_another(
+    runner: Runner,
+    definitions: FileDefinitionStore,
+    states: FileStateStore,
+    chat_app: ScriptedChatApp,
+    clock: FakeClock,
+) -> None:
+    _skill_routine(definitions)
+    run_id = RunId.generate()
+    _record_current_run(states, run_id, _dead_pid(), clock.now())
+    waited_on = WakeInFlight(routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:3")
+    states.update(
+        SYNC,
+        lambda state: state.model_copy_update(
+            to_update(
+                state.field_ref().current_run,
+                state.current_run.model_copy_update(to_update(state.current_run.field_ref().wake, waited_on))
+                if state.current_run is not None
+                else None,
+            )
+        ),
+    )
+    _start_update_run(runner.paths)
+    runner.pause_for_update()
+    assert states.read(SYNC).paused_run == PausedRun(run_id=run_id, wake=waited_on)
+    runner.resume_after_update()
+    chat_app.script("agent-digest", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Digest done after the update.")
+
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+
+    assert event.outcome is RunOutcome.SUCCEEDED
+    assert event.summary == "Digest done after the update."
+    assert chat_app.calls == []
+
+
+def test_a_skill_run_records_the_turn_it_waits_on_for_a_pause_to_hand_over(
+    paths: RoutinesPaths,
+    definitions: FileDefinitionStore,
+    states: FileStateStore,
+    ledger: FileLedger,
+    notifier: RecordingNotifier,
+    clock: FakeClock,
+) -> None:
+    _skill_routine(definitions)
+    chat_app = RunWatchingChatApp(states=states, watched_routine_id=SYNC)
+    chat_app.recurrence_answers = [started_answer("agent-digest", is_chat_created=False)]
+    chat_app.script("agent-digest", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+    runner = Runner(
+        paths=paths,
+        definitions=definitions,
+        states=states,
+        ledger=ledger,
+        chat_app=chat_app,
+        notifier=notifier,
+        clock=clock,
+        update_watch=update_watch_of(paths),
+    )
+
+    runner.run(SYNC, RunTrigger.SCHEDULED, None)
+
+    assert chat_app.waits_seen[0] == WakeInFlight(
+        routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:1"
+    )
