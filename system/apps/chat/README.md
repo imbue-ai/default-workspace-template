@@ -436,10 +436,10 @@ successor is the chat's own agent; after that only the account it moved to. A
 worker's handoff (an agent labelled `agent_created=true`) keeps it a worker: its
 successor is built from the `worker` template, runs in place in the retiring
 worker's worktree (`--transfer none --source :<worktree>`), carries its
-`agent_created`, `lead_agent`, `lead_agent_id` and `runtime_dir` labels, and is not
-`user_created`. The prompt also names the account the chat left and the workers
-the chat launched that still run on it (`account_switch_note.py`), with the
-launch-task command that moves each. The
+`agent_created`, `lead_agent`, `lead_agent_id` and `runtime_dir` labels, and is
+not `user_created`. The prompt also names the account the chat left and the
+workers the chat launched that still run on it (`account_switch_note.py`), with
+the launch-task command that moves each. The
 event fan-out and the SSE streams are keyed by chat id, so an open page follows
 the chat through the switch and sees the node live. A successor's events reach
 the stream only once the record lists it: the switch's marker, then what the
