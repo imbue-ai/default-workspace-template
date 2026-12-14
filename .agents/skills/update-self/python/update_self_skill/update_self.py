@@ -2047,9 +2047,10 @@ def build_parser() -> argparse.ArgumentParser:
     resume_parser.set_defaults(func=_cmd_run_status_resume)
     stop_chats_parser = run_status_sub.add_parser(
         "stop-chats",
-        help="Pause the other chats and background agents that are busy (or the ones "
-        "named), recording each so resume-chats brings it back. A busy main chat is only "
-        "interrupted: the chat app starts it again as soon as it stops.",
+        help="Pause the workspace's routines and the other chats and background agents "
+        "that are busy (or only the agents named), recording each so resume-chats brings it "
+        "back. A busy main chat is only interrupted: the chat app starts it again as soon as "
+        "it stops.",
         parents=[common],
     )
     stop_chats_parser.add_argument(
@@ -2059,7 +2060,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="Pause this chat or background agent whatever it is doing (to free memory); "
         "repeatable, and refused for the main chat. One idle when paused stays stopped "
-        "through the resume. Without it, every busy one is paused.",
+        "through the resume. Without it, the routines and every busy one are paused.",
     )
     stop_chats_parser.add_argument(
         "--chat",
@@ -2070,7 +2071,8 @@ def build_parser() -> argparse.ArgumentParser:
     resume_chats_parser = run_status_sub.add_parser(
         "resume-chats",
         help="Start every agent stop-chats paused again and send each chat concerned the "
-        "resume note, leaving one that was idle when paused stopped; safe to re-run.",
+        "resume note, leaving one that was idle when paused stopped, then let the routines "
+        "run again; safe to re-run.",
         parents=[common],
     )
     resume_chats_parser.add_argument(
