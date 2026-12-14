@@ -9,6 +9,14 @@ removes the stops that do not earn their keep, and has a background worker
 build the real app while the user is still looking at the sketch. The
 evidence is in `findings.md` beside this file.
 
+**How the build is joined changed after the first live runs.** Where this plan
+has the lead wire the page to the real routes in a side checkout, check the
+joined app itself, and write the contract before the worker is launched, the
+flow as built follows `findings.md` ("The join made mechanical"): the sketch's
+page calls the contract's routes from the start, one command merges, checks
+and swaps, and the worker is launched before the contract is written. The
+`build-app` skill and its references are the current description.
+
 ## Refined prompt
 
 let's spec out the improved flow, i think. assuming there are open questions here.
@@ -931,10 +939,9 @@ Unresolved in this plan:
   run, a brief written without the sketch in view missed a field the sketch
   had. The lead writes both here, but a change it makes while drawing has to
   reach the worker. Watch for drift in live runs 2 and 3.
-- **Prose contract or stub routes.** With prose, the lead rewires the page
-  when the build is joined. Stub routes the sketch's page calls would make
-  that a plain merge, at the cost of a slower first sketch. To be evaluated
-  after this lands.
+- **Prose contract or stub routes.** Settled after the first live runs: the
+  sketch's page calls the contract's routes and a sketch-only script answers
+  them, so the join is a merge (`findings.md`, "The join made mechanical").
 - **Notes ride on milestones.** A milestone today names a commit the lead
   may merge early. A contract departure and a spend estimate are notes with
   nothing to merge. If leads try to merge them, they need a report type of
@@ -956,10 +963,10 @@ Unresolved in this plan:
 - **The record depends on the lead writing it.** A contract change made
   without `app_build.py amend` is invisible to hardening. The command is the
   only sanctioned way to send one, which is the guard.
-- **Joining in a side checkout while other chats commit.** The merge back
-  can meet unrelated commits on the live checkout. Conflicts should be
-  limited to the app's own files, where the side checkout wins; untested
-  with busy neighbours.
+- **Joining while other chats commit.** The worker's branch is merged into
+  the live checkout, which other chats commit to. The page's files and the
+  routes are in different files, so a conflict should be rare; untested with
+  busy neighbours.
 - **The numbers assume the launch gets cheap.** The comparison in the
   Overview holds only once the worker-launch speed work lands.
 - **The worker judges what the user will notice**, **the hold needs the lead
@@ -970,11 +977,15 @@ Unresolved in this plan:
 Follow-ups, to go into one Linear ticket with a section each when the PR goes
 up:
 
-- Stub routes the sketch's page calls, in place of a prose-only contract.
-- The real app taking the sketch window's place, perhaps with an animation.
-- Measuring what workers started for abandoned asks cost.
-- Whether a launch should hold back when memory or usage is short.
+- Stub routes the sketch's page calls, in place of a prose-only contract
+  (done, MIND-967).
+- The real app taking the sketch window's place, perhaps with an animation
+  (MIND-968).
+- Measuring what workers started for abandoned asks cost, and whether a launch
+  should hold back when memory or usage is short (MIND-968).
 - The time the sketch turn itself spends on the icon and on progress calls.
+- Starting a worker from a saved session that has already read its guides
+  (MIND-969).
 
 Already filed:
 

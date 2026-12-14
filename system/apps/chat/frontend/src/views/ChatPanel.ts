@@ -74,7 +74,7 @@ import { AgentTerminalPanel } from "./AgentTerminalPanel";
 import { chatFlipCard } from "./chat-flip";
 import { TerminalViewToggle } from "./TerminalViewToggle";
 import { buildAgentTerminalUrl } from "../models/Chats";
-import { getShellHandshake, reportChatOnScreenOnce } from "../shell";
+import { getShellHandshake, isChatOnScreen, reportChatOnScreenOnce } from "../shell";
 import {
   buildConversationView,
   MESSAGE_LIST_CLASS,
@@ -88,6 +88,7 @@ import { TurnDoneMark } from "./TurnDoneMark";
 import { LastMessageMark } from "./LastMessageMark";
 import type { AssistantMessageEvent, TranscriptEvent } from "../models/Response";
 import { getResentSendsKey, resentTurnsIn } from "../models/ResentSends";
+import { isWelcomeComingIn } from "../models/FirstRunWelcome";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { renderQueuedMessages } from "./QueuedMessageView";
 import { closedPendingRun, renderOutgoingMessages, type PendingBubbleRun } from "./OutgoingMessageView";
@@ -96,6 +97,7 @@ import { HandoffFailedNotice } from "./HandoffFailedNotice";
 import { AgentWorkingReport } from "./AgentWorkingReport";
 import { answeredReplySuggestions } from "./AnsweredReplySuggestions";
 import { ChatSuggestions } from "./ChatSuggestions";
+import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
 import { SuggestionLayer } from "./SuggestionLayer";
 import { InterruptedNotice } from "./InterruptedNotice";
 import { renderHandoffTailNode } from "./handoff-node";
@@ -898,7 +900,10 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 ...renderAgentLiveTail(chatId, false, isReplyDraftInStep),
                 ...stretchStatusNodes(chatId, getEventsForChat(chatId), isRunningCallInline(chatId, cachedRows)),
               ],
-        (eventIds) => answeredReplySuggestions(chatId, eventIds),
+        // Nobody has answered a reply while the welcome comes in, which a page the chat list has not reached cannot
+        // tell from the chat's turn.
+        (eventIds) => (isWelcomeComingIn(chatId) ? null : answeredReplySuggestions(chatId, eventIds)),
+        (anchorEventId) => welcomeStaging(chatId, anchorEventId, isChatOnScreen()),
       );
       cachedRows = view.rows;
       isReplyDraftInStep = view.isReplyDraftInStep;
@@ -981,6 +986,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       // (which read this closure variable) see the current value. Undefined for a
       // mount without a panel api -- treat that as visible.
       panelVisible = vnode.attrs.isVisible ?? true;
+      followFirstRunWelcome(chatId, isChatOnScreen());
 
       const content = isSlotClaimed("conversation-content") ? null : renderMessages(chatId);
 

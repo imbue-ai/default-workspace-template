@@ -4,6 +4,419 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-14
+
+### .agents
+
+The `datalib` skill now installs Datalib v0.62.0, and reads that release's agent guide. For an agent this brings a Google Chat source; search keys with one spelling each (`source:`, while `source_id:` is now refused, and `node:` for a node); and `datalib-pipeline sync --no-follow`, which files a sync and returns at once. A step whose config entry leaves out `network` is no longer held to no internet socket, and every entry Datalib writes says `network = "any"`. A workspace already on v0.61.0 moves to v0.62.0 the next time the install script runs, once no sync is running; its raw stores are migrated the first time v0.62.0 opens them. The skill still adds every source with `--ingest-only`, so an agent answers from the raw store; it no longer gives the workspace's sandbox as the reason, since entries v0.62.0 writes are not held.
+
+### system/apps/chat
+
+Every restart of a chat's agent that a request asks for (an interrupt, a queue flush, Stop, taking a permission card's offer of cloud connections) goes through one guard: it is refused (409) while a switch is in flight on the chat, having changed nothing, a recurrence call on the chat is refused `converging` until it has ended, and it restarts by its id the agent the chat has once it is under way. A queue flush and Stop used to let a recurrence start meanwhile.
+
+A recurrence call refused during such a restart is told "The chat's agent is being restarted. Ask again once it is up.", whichever request asked for the restart.
+
+Taking a permission card's offer of cloud connections on a card that a previous recurrence of a recurring chat left pending turns the connections on and withdraws the request, and restarts and tells no agent: the current recurrence's agent is left as it is, and no refusal is shown.
+
+### system/libs/app_registration
+
+An app whose description is longer than the registry allows now fails to register, with a message saying the limit and the length, instead of registering and then vanishing.
+
+The registry refuses a row whose description is over 200 characters, and the shell skips such a row entirely rather than trimming it: the app loses its launcher tile and no window of it can be opened, with only a line in the shell's log to explain it. An app's manifest is free to hold that description, and this script copied it onto the row without checking, so the mistake was invisible until the app had already disappeared. The display name has been checked here for the same reason; the description now is too.
+
+## 2026-12-13
+
+### system
+
+The Screen spec says how the browser's window comes to fill the Screen: section 7.2 describes the service maximizing the browser's main windows through the window manager after each launch and each applied size change, which windows count as main, and that a Screen of fixed size is left out. Its implementation notes record that `--start-maximized` alone did not do it, and what was and was not established about why.
+
+### system/apps/screen
+
+The browser on the Screen fills it: after every launch of Chromium (a first start, a start after a stop or a crash, a stack's restore) and after every applied Screen size change, the service has the window manager maximize the browser's main windows. Chromium's `--start-maximized` alone left the window at the bounds its profile saved or at its default size, often wider than the Screen, with only its left part in view.
+
+Pop-ups, DevTools windows, dialogs, other programs' windows and a Chromium the service did not launch are left alone, and a window restored or resized by hand stays so until the next launch or size change.
+
+A Screen of fixed size (`SCREEN_FIXED_SIZE`, an auth sandbox's) is unchanged: the service sizes no window there. A window tool that fails is logged and changes nothing else.
+
+### system/services/share_gateway
+
+- The gateway backs off when the connector answers that it no longer recognizes the share's relay token (HTTP 401 from `GET /shares/assignment`): the account was suspended, the share was retired or turned off while the workspace could not be told, or the workspace was restored from a snapshot. Before, a 401 was handled like a network error: a start fell back to the cached assignment and brought the stack up with the dead token, and a running stack stayed up, its frpc logging in to every relay each 10 seconds for as long as the workspace ran.
+
+- At a start the cached assignment no longer stands in for a 401, and on a running stack's re-poll the stack is taken down, which stops frpc. Both are failed attempts on the 15s-to-15m schedule, reported in `status.json` as `retrying` with `the connector no longer recognizes this share's relay token`, and never a halt: one request every 15 minutes at the cap, so a 401 given in error heals by itself, and a re-share is tried at once. A certificate request answered with 401 is retried on the schedule too, where it halted before.
+
+- A timeout, a connection error, a 5xx, a 429 and an answer that is not an assignment are handled as before.
+
+## 2026-12-13
+
+### .agents
+
+A build worker spends less of its time on things that are not building (MIND-967).
+
+- One progress step covers a worker's whole build. `build-worker.md` has the worker declare it while it gets ready, start it when the contract arrives, and close it after its report is delivered, in place of a step each for building, checking and reporting.
+
+- `preview_app.py check` is one command for calling routes the workspace is not serving yet: it boots a private instance from a checkout, makes each `--call '<METHOD> <path> [<json body>]'` in turn, prints its status and body, and takes the instance down. `{2.id}` in a later call stands for a field of what an earlier call answered. `apps/verify/private-instance.md` leads with it, and the build worker and a chat building an app itself use it in place of a script of their own.
+
+A new app's real version now takes its sketch's place sooner, and the chat does less by hand to get it there (MIND-967).
+
+- The sketch's page is the real page. `build-app` has the chat draw the page in the app's own files (`assets/page.html`, `page.css`, `page.js`) against the routes the contract names, and a sketch-only script (`assets/sketch.js`) answers those routes from made-up data until the real ones exist. The page is no longer rewritten when the worker finishes.
+
+- A sketch's copy of the user's fetched sample is no longer committed. It goes under the app's data directory (`data/.apps/<name>/sketch-data/`), is served to the sketch only while the app is a sketch, and is deleted once the sketch comes down, whether the app goes real or the idea is dropped.
+
+- The contract is exact. `the-contract.md` has the chat state each route's status and the shape of what it answers, and `build-worker.md` has the worker build it to the letter and report only what could not be built as written. A crystallize pass may revise an app's routes, with the page's calls, when the quick build left them oddly organised.
+
+- The worker starts sooner. `app_build.py launch` starts it as soon as the app has a name, before the app exists, so it is created and has read its guides by the time `app_build.py start` scaffolds the app and gives the build its contract. A worker whose launch failed partway is destroyed with the build.
+
+- Going real is one command. `app_build.py go-real` merges the worker's branch into the live checkout, deletes the sketch's scripts, restarts the app and checks that its page loads cleanly on the real routes. When that check fails it puts the sketch's scripts back, so the user keeps a working sketch. The side checkout, `side --checked` and the chat's own private-copy check are gone; `take-over` replaces `side --with-worker` for a worker that cannot finish. An app the chat built itself after a design-first yes goes real through the same command, after the chat has called its routes on a private instance. A `done` that arrives before the chat has ended the turn that shows the sketch goes real in that turn. Once the real app is on screen the chat no longer tries it out by writing records to it.
+
+- A contract change after the worker's `done` goes back to the worker. Each change names the report that says it is built (`done-after-change-<n>`), so a `done` that crossed with the change never lets the app go real without it: the chat's wait prints such a `done` and goes on waiting for the named one. A wait whose worker was replaced, or whose build was stopped, ends within a minute saying there is nothing to act on, without handing over a report that landed meanwhile. `app_build.py stop` also removes the build's own directory (its task, contract and reports).
+
+- The worker's task carries how to report, and its `done` report no longer restates the routes. The chat's wait hands a report over within a second of it landing (`create_worker.py await --report-check-interval`).
+
+- Checking code the workspace is not serving yet has one shared guide, `apps/verify/private-instance.md` (split out of `apps/verify.md`), which the build worker and a chat building an app itself both follow. It says an instance is stopped with `preview_app.py down` and never by name (`pkill -f` on an app's name also matches the live app and a chat's wait on the build), and how to call a route over records a fetch wrote, in the app's own process.
+
+- `create_worker.py reply` no longer runs `mngr list` after a message to a worker the chat app's own agent list shows running with no `archived_at` label: only a stopped worker carries one to blank. A reply to a running worker, and with it `app_build.py start` and `amend`, returns several seconds sooner.
+
+- `after-a-sketch.md` is now one file per case under `after-a-sketch/`, so `build-app`, `do-something-new` and `update-app` each read only their own.
+
+- `mock_frame.py up` no longer says to open a window that is already showing the sketch.
+
+The primer a visiting agent with app access reads no longer carries the Skills and Recent changes sections, which describe the whole workspace and name skills it cannot read. The invite's instruction block names the day its code expires, says that a second join adds to the access a machine already has and that the helper signs the join (so the install step is not to be skipped), and lists `wsvisit skills` and `wsvisit changes` only for an invite to the whole workspace.
+
+- **An update starts again a program its restart left stopped.** The apply's restart of the services replaces supervisord, which starts only `autostart=true` programs, so a program started by hand stayed off after an update with nothing saying so. The apply records what was running before the restart and, once the workspace has settled, starts each `autostart=false` program that was running and is stopped, unless an app's manifest lists it as started on demand (the Screen's stack). Its rollback and `recover` do the same from the list on the apply marker; a rollback at boot, which runs before the services, leaves the list for the recovery guard, which starts them once the services are up. A program counts as back once supervisord's own retries bring it up, and one that does not come back is named in the apply's output.
+
+- **`user-package-migration relock` no longer fails on a pin an earlier update left behind.** It ran `uv lock` before aligning pins, so a package whose own `imbue-common` git pin had gone stale failed with "conflicting URLs" (the built-in library it takes by path brings the root's newer source). It now moves a package's own source of the root's repository to the root's first. `relock --all` relocks every user package with libraries before the packages that take them, skipping a package whose library failed, and the worker's validation runs it.
+
+- **A failing test is pre-existing only if it fails the same way, on the workspace's own toolchain.** The worker's attribution rule now says what "the same way" means (the same error and message at the same assertion) and that every run, reruns included, is on the Node and Python the workspace pins.
+
+- **The gate installs and builds the frontends only as far as they are out of date.** The update, harden and critical-app guides, and every frontend line `select-tests` prints, run the new `app-manifest ensure-frontends` in place of `npm ci && npm run build`. An update worker's pass used to install and build up to three times, and again on each catch-up; in its worktree the lead's install is now hard-linked in when the merge left the lockfile alone, so a pass usually runs no `npm ci` at all.
+
+A preview frame's window is titled "Sketch: <app>" for a UI sketch (was "UI Preview · <app>") or "Preview: <app>" for a change (was "Preview · <app>"), and its title bar shows the kind, the outline, then the name. Every preview frame, a sketch's or a change's, registers with `title_bar = "preview"`, so the shell draws its title bar in the frame's pale yellow with a dashed outline where the app's icon would be, on the bar and on the window's taskbar entry. The frame page has 8px of yellow on all four sides, so the window reads as a preview whatever title bar is over it, or with none (on a phone, in fullscreen). It also draws a hairline round the stage and uses small answer buttons, 16px below the stage and 16px from the window's left and bottom edges. The status line that stands in for them (while the sketch rebuilds or the app is finalized, and "Use the real app" once it is ready) takes the same padding and their small size, buttons included, so the stage still does not move. Messages such as "Sending..." are still a toast over the stage. The "Not built yet" callout by a click on a control that is not built stays up for 2 seconds, down from 2.5. The build-app skill and the mock frame reference use the new title and describe the new look.
+
+### system
+
+- `verify_app.py --loads-cleanly` renders the app's page and fails on a script error, or on a request to the app that fails, while the page loads. The marker is then looked for in the page as rendered, where text a script draws is too. `build-app` uses it in place of a hand-written check when a new app's real version takes its sketch's place (MIND-967).
+
+The desktop interface's concepts and contracts and the Screen spec describe the "Exit fullscreen" text control a fullscreen window shows on a client that cannot hover (`data-fullscreen-touch-exit`), beside the hover strip a mouse client leaves fullscreen by.
+
+The contracts and the desktop interface plan say that a page's `shell:focused` raises nothing while another window is the focused one and the report answers a message the shell just posted that page.
+
+Agents on Claude Code in a workspace no longer have their background shell commands terminated by Claude Code under memory pressure: the workspace's `.claude/settings.json` sets `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`, which an existing workspace receives with its update and a chat picks up when its session next starts. The workspace already sheds under memory pressure through earlyoom, most expendable process first, and Claude Code's own reaper (which ends an idle session's background commands when the operating system reports critical pressure) worked beside it by different rules.
+
+- The Screen spec (section 15) describes the share gateway minting its relay credential for a `connect-info?relay=1` request instead of on a running stack's first tick and at half life.
+
+- New `system/test_screen_relay_contract.py` holds the Screen service's broker and the share gateway to one relay query, and to bounds that let a mint end inside the time the service waits.
+
+- The root guard `test_every_convention_doc_the_scope_file_names_exists` checks a convention doc that links into the gitignored `system/vendor/mngr-assets/` (`docs/system/style_guide.md`) against the paths `fetch_mngr_assets.sh` fetches, so it no longer fails in a checkout that never ran the fetch.
+
+- The `workspace-ui` and `workspace-voice` libraries' tests, like every frontend's, run their workers with `--no-experimental-webstorage` (`VITEST_NODE_FLAGS` in `workspace_ui/src/testing/nodeFlags.ts`), so they pass on Node 25 and later.
+
+- The launch rule (`system/test_python_launch_rules.py`) takes a new `# own-process: printed` reason, for a command the code only prints for an agent to run in its shell, such as the `app-manifest ensure-frontends` line `select-tests` prints; `running-python.md` lists it.
+
+The desktop interface and workspace app model contracts list `"preview"` among the `[window] title_bar` values: a preview frame's bar, which the frame's registration writes on its row. The desktop contract also says how that bar is drawn. The critical-app-editing test plan names a change preview's window "Preview: <app>".
+
+### system/apps/chat
+
+- A failed turn renders as a card like a permission request instead of a red banner: what happened in plain words (the account stopped working, usage limit reached, the provider is overloaded, too many requests), the provider's mark, the way forward as buttons, and the provider's own message folded away under "Show the provider's message". Every failed turn offers "Switch to another provider", so a chat whose provider is down or throttling can move elsewhere; outside a sign-in failure the switch goes away once the agent has replied since.
+
+- A turn that failed because the account's plan ran out (Claude's 5-hour, weekly or monthly limit, a spent ChatGPT, Grok or Gemini plan) reads as a usage-limit error offering "Switch to another provider", and for Claude says when the limit resets. Until a Claude limit resets, the card also offers "Retry when the limit resets": the chat app sends the refused message itself a minute after the reset, with or without a page open, unless the user has moved on, and the card says when and offers "Don't retry". Once a Claude limit has reset, the turn reads "Usage limit reset." and offers the refused message again. It used to read as a rate-limit error with no way out (or, for codex and pi, as ordinary agent text).
+
+- codex's error tags are now read as codex writes them, so its overloaded, model-not-found and expired-sign-in failures show as failed turns rather than as ordinary agent text. An overloaded one gets its own wording, and an expired sign-in its own wording and "Sign in again".
+
+The onboarding tour's browser tests press a card's Next once the card stands at the control it is about. A card about a control of the chat's slides to it when the chat's page says where it is, and a press sent as the card left landed in the page under it, so the tour stayed on that card and the test failed now and then.
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/files
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/getting_started
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/onboarding_checklist
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/routines
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/screen
+
+- The Screen service asks the share gateway for relay servers with `GET /connect-info?relay=1` and for candidates without the flag. The gateway mints its relay (TURN) credential only for the flagged request, so a viewer whose direct connection works costs no mint. The viewer and `/api/connect-info` behave as before.
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/style_guide
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/system_interface
+
+- The update-staleness test's list of what scaffolding an app writes names the page files a new app now starts with. Nothing changes for users.
+
+A fullscreen window can be left on a touchscreen. The only way out was the strip at the window's top edge, whose controls show on hover, and a finger cannot hover: on a tablet, an unfolded foldable or a phone in desktop-site mode the window stayed fullscreen, across reloads too. On a touch client, and on any device that reports no hover, a fullscreen window now shows the words "Exit fullscreen" at its top right, over the page: a small, dimmed control with a finger-sized target. A client with a mouse keeps the hover strip and sees nothing new.
+
+A window chosen right after another was raised stays in front. The shell asks a raised window's page to take the keyboard, and asks again a moment later; a page that answered just as the user chose another window reported the focus it took, and the shell raised its window again over the one just chosen. The shell now takes such a report for the answer it is, as it already did for the focus itself, and raises nothing.
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+Windows of an app whose row carries `title_bar = "preview"` (a preview frame's) get the standard title bar in the `surface-warning` colour with `content-on-warning` text, focused or not, and no rule under it. A dashed outline with rounded dash ends stands wherever the window's icon is drawn: on the bar, the taskbar entry, the overview's tiles and desktop thumbnails, the phone's window icon and a person card's "Looking at" row. Where the bar draws an icon, a preview title of the form "Sketch: Book Tracker" is split around it: the kind ("Sketch:") before the outline and the name after, both halves carrying the `window-title` part so a theme's title type reaches the kind too. Everywhere else the outline is drawn, only the name shows beside it ("[outline] Book Tracker"): the outline already says it is a sketch or a preview. The whole title is still read out by a screen reader and shown in the taskbar entry's tooltip. It is drawn inside the size of an app tile, with the tile's 32 percent corner.
+
+### system/apps/system_monitor
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/terminal
+
+- Typing in a terminal on an Android phone or tablet should now send each key as it is pressed: the terminal's page marks the field xterm types into `autocomplete="off"`, which is what Chromium on Android turns into the keyboard's no-suggestions flag, so the keyboard no longer holds a word back to offer suggestions. It applies to the Terminal app and to the chat's terminal view, on every device (it changes nothing on a desktop). Not yet confirmed on a real device.
+
+### system/libs/app_manifest
+
+`select-tests` no longer carries an `# own-process: printed` marker on the `app-manifest ensure-frontends` line it prints. The launch rule stopped counting that line as a launch (a command line with no literal program ahead of it counts only in a module that starts processes), so the marker kept nothing and `test_every_marker_keeps_a_site_for_a_named_reason` failed on `main`.
+
+New `app-manifest ensure-frontends`: keeps an npm install that matches the lockfile, hard-links a worktree's from the checkout it was made from when that one matches (vite's caches left out), otherwise runs `npm ci`, and runs `npm run build` only when a bundle's `postbuild` stamp, an uncommitted change, or a tracked source file written after the stamp (in the bundle's own trees, or in a workspace package it builds from that its stamp leaves out, the chat's `workspace_voice`) says it is stale. `select-tests` prints it in place of its `npm ci` and `npm run build` lines, so a catch-up's selection repeats neither.
+
+`TitleBarStyle` gains `PREVIEW` (`"preview"`), the title bar a preview frame's registration gives its row.
+
+### system/libs/app_registration
+
+`forward_port.register` takes `title_bar`, written on the row as `window = {title_bar = ...}` for a row with no manifest (a preview frame's). Like the other plain flags, each call is authoritative: a registration without it clears the table.
+
+### system/libs/share_grants
+
+`agent_grants` gains what a visiting agent's second join and a list of waiting invites need: `merge_scopes` and `later_expiry` (the access held after a second join is never less than either), an id on every invite (`invite_id`, since the code is stored only hashed), and an invite lifetime of twenty-four hours instead of fifteen minutes.
+
+### system/services/oom_priority
+
+Every Chromium in the workspace is banded above the chats, not only the Screen's: the resource sampler hands every process's name to the new `bands.raise_chromium_into_browser_band` each round, so a browser an agent or a test launches (an update worker's screenshot, say) is the one the memory guard sheds rather than an idle chat. `CHROMIUM_EXECUTABLE_NAMES` moves from the Screen to `oom_priority.bands`.
+
+### system/services/share_gateway
+
+Visiting agents: a second invite adds to an agent's access, a join proves it holds its key, an owner can change an agent's apps, and invites last a day and can be cancelled.
+
+- A join from a machine that had already joined is merged into the access it had, and never takes any away: two lists of apps become their union, and the whole workspace on either side is the whole workspace. The agent keeps its id, its first name and its first granter, and the later of the two expiries. The join answer and the helper say what the agent now holds.
+
+- Every join must prove it holds the private half of the key it presents: the helper signs the workspace's auth origin, the invite code and the key's fingerprint, and the gateway checks the signature before it uses the code or reads a grant. Presenting another agent's public key therefore gains nothing. A copy of `wsvisit` installed before this is refused at its next join, with the code left usable, and is told where the current helper is; agents that have already joined are unaffected.
+
+- `PATCH /_agent/grants/<id>` and `agent-access edit` add apps to and remove apps from an agent that has named apps, in place and with the same token. Removing its last app removes the agent. An agent with the whole workspace can only be removed, and nothing edits an agent into one.
+
+- An invite's code is valid for twenty-four hours instead of fifteen minutes, and the instruction block names the day it expires. `GET /_agent/invites` and `agent-access invites` list the invites still waiting, each under an id of its own, and `DELETE /_agent/invites/<id>` and `agent-access cancel-invite` cancel one.
+
+- The grant list names what the template's agent access can do (`operations`), so a client offers the new controls only where the workspace has them.
+
+- The helper re-reads its access once before it refuses a command its stored access does not cover, so an owner's change takes effect without a new invite, and a request the workspace refuses afterwards is no longer reported as a revoked access.
+
+- An agent with app access is no longer shown the whole workspace's skills and commits: `/_agent/skills` and `/_agent/changes` refuse it, and `wsvisit skills` and `wsvisit changes` say they are not available.
+
+- The gateway mints its relay (TURN) credential only when the Screen service asks for relay servers (`GET /connect-info?relay=1`) and it holds none with half its life left, instead of on a running stack's first tick and every half hour after. A share nobody views through a relay asks the connector for no credential (before: 48 a day per shared workspace, against the account's daily limit). Requests during a mint share its one call, and the five-minute wait after a refusal outlives a rebuilt stack.
+
+- A full or read-only disk no longer ends the gateway: a step the workspace's own disk or ports refuse is a failed attempt on the 15s-to-15m schedule, reported in `status.json`. Before, a Caddyfile that could not be written killed the process, and every supervisord restart, one every few seconds, asked the connector for the assignment again.
+
+- A stack that goes down (caddy exiting) is rebuilt on that schedule, which starts over only once a stack has stayed up five minutes. A stack whose caddy exits at once is no longer rebuilt on every tick.
+
+- The schedule survives a restart of the gateway: each attempt is recorded in `data/.state/share_gateway/start_attempts.json` before the connector is asked for anything, and an attempt that cannot be recorded is not made.
+
+## 2026-12-12
+
+### .agents
+
+`resolve_template_base.py` counts a revert that was made on a branch and merged in, so an update undone that way no longer names the template base, and `migrate-workspace`'s `baseline-diff`, `publish-template` and `update-published-template`, which resolve the base through it, no longer list that update's changes as the user's own edits. Reverting the merge of such a branch puts the update back. `find_template_base` takes a function that runs `git` in the repo, since it reads the merged-in history as well as the first-parent line.
+
+`migrate-workspace`'s `baseline-diff` and `classify-branches` exit 1 with `source_command_failed` when `git` fails in the source's checkout. Its empty output is no longer read as no history, no changes or no branches.
+
+`update-self`'s copy of `run_in_background.py` gets the same fix as the workspace's: a background command's report still reaches its chat after an update apply replaces the venv the runner was started from.
+
+- `publish-template`: the HTTP 413 entry of its push failures names both causes, the body limit of the machine a workspace in the cloud runs on, and an Imbue Studio app older than the raised limit.
+
+- `connect-external-service`: the latchkey reference says that a request body over the gateway's limit is answered an HTTP 413, that the limit of a workspace on a machine in the cloud is tens of megabytes, and to send a larger upload in parts.
+
+### system
+
+The launch-rule test reads a list or tuple that only a command's name marks as a command line (no `-m`, no `uv run` or other program ahead of it) only where a module that starts processes can reach it: the module it is in, or one that spells the name it is bound to. An app's `MODES = ("browser", "standalone", ...)` display modes and a CLI's `choices=[...]` pass `test_prevent_running_the_workspaces_own_code_as_a_process` even though `browser` is a workspace command. A sequence written as a launch counts wherever it is.
+
+A command started with `run_in_background.py` now reports to its chat even when an update apply lands while it runs. The apply deletes the workspace venv it replaces, and the runner used to start the messenger with its own Python from that venv, so every send failed with "No such file or directory" and the chat kept waiting for up to four hours. Each send now uses the runner's own Python while it still exists, and otherwise the `python3` on PATH.
+
+The app contract (`app_contract.js`) gains `avatarHold(isHeld)` and `avatarFlight(box)`, which post `shell:avatar-hold` and `shell:avatar-flight`, and an `onAvatarFlightTaken(isTaken)` handler for the shell's answer, `shell:avatar-flight-taken`. `AVATAR_FLIGHT_MS` is the flight's length (950ms), the flight carries its box as a `PageBox` (`{left, top, width, height}`), as `shell:tour-target` does, and `boxInFramingViewport(box, frame)` puts a box from a framed page's viewport in the framing page's, past the frame's border and scaled as the frame is drawn. The chat root relays the flight with it, and the tour's `tourTargetBox` and the shell's `pageBoxOnScreen` now use it too, so a tour target in a scaled frame is scaled and one behind a frame border is offset past it. The desktop-interface contract documents the three messages (section 7) and the markers tests find the flight and the held avatar by (section 12).
+
+The shared workspace UI library's `ImbueCharacter` can be told to jump (`jumpCount`) or to come to rest with a small squash and no hop (`landingCount`) after it has mounted, which the chat's first-run welcome uses as it carries the character between messages. `src/character/appearance.ts` also gives how much of a still picture's width the resting body spans (`STILL_BODY_SPAN`), so a page can draw the live character lined up with the picture the shell serves.
+
+The desktop interface contracts and the apps index describe the onboarding checklist's desktop shortcut and its launcher rank, 12, right after the chat's, and the workspace app model's contracts list that rank among the built-ins'; the built-in manifest test holds every built-in to seeding its shortcuts.
+
+The Datalib app can be shown inside a shared workspace whose share address is under `imbue.space`, production's new sharing domain. Its launcher lists the domain among the pages allowed to frame it, beside `personal-imbue.com`, which existing shares keep.
+
+Changes outside any one project, for a faster first page in a new workspace.
+
+- `env-converge` waits out the first-page hold of a creation's boot in its own program line, as it starts through no service launch wrapper.
+
+- The desktop interface's contracts describe the new manifest key `first_run_provider_step_path` (section 2) and list it among a registry row's keys, and the workspace app model's contracts list it in the chat app's built-in manifest. Those contracts no longer say the frame of the first run's provider page is created after the chrome has said what it can do: its page may load before or after.
+
+- The Screen spec's share gateway section says the gateway fetches the relay (TURN) credential on a running stack's first tick, which the stack's start does not wait for.
+
+The app contract gains a hand-over of files from the shell to a page: `shell:attach-files` with an id and the files, which a page takes through `onAttachFiles` and answers with `shell:files-attached`.
+The shared Modal takes `scrim: "clear"`, which leaves the page behind it undimmed; a dialog that changes it while up has the dimming fade.
+The Classic Mac and Windows 2000 themes invert or tint the name of a selected desktop icon, as the Finder and Explorer do.
+The shared stylesheet declares ABC Diatype at 500, so the label role draws in Medium rather than falling back to Regular.
+The Windows 2000 theme sets the names under desktop icons at regular weight, as Explorer does.
+The shared Modal's card is padded 20px at the top, down from 24px, so a title's capitals sit as far from the card's top edge as from its sides.
+The sunken surface (code, an unfocused title bar, the other speaker's bubble) is the third neutral step, one step deeper than it was.
+
+### system/apps/chat
+
+- The first run's "Add another AI" dialog shows its lanes as the provider page's compact tiles, two to a row, so every lane, API key included, is in view as it opens on a laptop's window; the long rows it showed before put the last lanes below the fold at every window size.
+
+- The end-to-end test of the tour's last card opening the onboarding checklist is marked flaky: in CI the tour's ring around the model picker once did not appear within ten seconds, on a branch that touches nothing of the chat app.
+
+At the end of a new workspace's first-chat welcome, the agent's character now flies out of the chat into the agent's avatar floating over the desktop, as in the onboarding prototype. The chat asks the desktop to fly it and stops drawing its own the moment the desktop takes it; the chat's own picture of the agent fades in beside the first message as the character lands, and the start suggestions rise 0.7 seconds later. Where the desktop cannot fly it (the avatar docked in the taskbar or drawn as another design, the chat on a phone or in a pulled-out window, or no answer within a second), the character slides back beside the first message instead.
+
+- From the moment the chat is on screen with its welcome still to come, and while the welcome plays, the chat asks the desktop to keep its floating avatar out of sight, so the avatar is never seen in its corner before the character flies into it. The chat's page marks the welcome chat only until its welcome is answered, so a browser that never saw the welcome does not hide the avatar on opening the chat afterwards. The chat root passes each chat page's request on as one of its own, as it does for whether a reply is under way.
+
+A new workspace's first chat now brings its welcome in on the agent's character, once, drawn in the workspace's colour as on the desktop. The character appears large in the middle of the chat, jumps, and lands beside "Hi, I'm your Studio agent.", which fades in; it glides down beside each of the next two messages as they fade in, then slides back up beside the first, where the chat's own picture of the agent takes over. The start suggestions rise once it has gone, about eight seconds in, and the composer can be typed in throughout.
+
+- It starts once the provider page is off the chat, which in Imbue Studio is when that page's exit has finished, and only while the chat can be seen: a chat the workspace is not showing, or one opened at its own address in a background tab, waits until it is.
+
+- It plays only in that first chat, before anything has been sent there. Reloading during it, or coming back later, shows the welcome as it ends without playing it again, and so does a second page of the same browser that was still waiting to play it.
+
+- With reduced motion it does not play: the three messages and the suggestions are there at once. Sending a message while it plays, or turning on reduced motion, ends it at once.
+
+- Nothing of the welcome shows ahead of the character, whichever of the chat's transcript and the chat list reaches the page first: the chat's document now says whether it is the welcome chat, the one a new workspace opened on (a `system-interface-chat-welcome` meta tag), as it says the chat's kind. A viewer the provider page does not cover, such as the chat opened at its own address, sees the welcome whole while it waits on that page; it is hidden when it starts to play.
+
+- Suggestions rising in over the end of any chat no longer make the transcript bob. The pills start their rise 6px low, which lengthened the transcript's scroll for the 200ms of the rise, so a chat kept at its end went up by that much and back down; their layer now clips the rise.
+
+The onboarding checklist's browser test opens the checklist from its desktop shortcut, which it now has, rather than from the launcher.
+
+The chat app says whether the first run's provider page is still owed at a route of its own (`GET /api/first-run/provider-step`, which answers `{"is_pending"}`), and names it in its manifest (`first_run_provider_step_path`). The shell asks there as it serves its own page, so a new workspace shows the provider page as soon as the shell's page is drawn. It used to appear only after the chat window had opened, loaded and said the page was owed, three to seven seconds later.
+
+The chat attaches files the desktop hands it (a picture picked for the desktop's "Add wallpaper...") to the draft of the chat on screen.
+The chat's icon is a filled speech bubble with a rounded tail, in place of the figure.
+Files the shell hands over for a drafted request are refused while that request is still on its way to its chat, so they cannot land in the chat that happened to be on screen; the shell offers them again.
+
+### system/apps/onboarding_checklist
+
+The onboarding checklist has a desktop shortcut, right after the chat's, and the launcher and a phone's home grid list it right after the chat too, ahead of Getting Started (`launcher_rank = 12`). Its manifest no longer sets `seeds_shortcuts = false`, so a new desktop is seeded with the shortcut. An existing workspace's desktops gain it on the update that brings this: one whose shortcuts are still as they were seeded is laid out again with it second, and any other gets it at its first free cell, with nothing the user placed moved.
+
+### system/apps/system_interface
+
+The desktop can fly the agent's character from a page into the avatar floating over its windows. A page's `shell:avatar-flight`, with the box it draws the character in, has the desktop draw the character over the windows in that spot and fly it along a curve into the avatar over 0.95 seconds, its shadow coming in near the ground, the avatar landing with a small squash. The desktop answers `shell:avatar-flight-taken`, saying no when the page is hidden or covered, the avatar is not floating as the agent's character, the spot is off screen, or another flight is under way. A page's `shell:avatar-hold` keeps the floating avatar out of sight in its place while the page draws the character itself; the desktop drops a page's hold when its frame loads again or its window goes.
+
+The generator of the imbue character's still picture reads the room it leaves around the body from the shared library's `STILL_BODY_SPAN`, which the chat's first-run welcome also uses to hand its live character over to that picture, and the avatar chooser to size its live character beside the other designs' stills. The picture itself is unchanged.
+
+A new workspace's owner sees the first run's provider page as soon as the shell's page is drawn. The shell asks the app that serves that page whether it is still owed (the manifest's `first_run_provider_step_path`) as it serves its own page to the owner, and names the app in a meta tag (`system-interface-first-run-provider-app`), from which the page puts the cover up in its first drawing. The ask is given half a second; an app that does not answer in time says so later from a window of its own, as before. Once the owner has left the provider page, it stays down on that page of the shell: a window of the app that was still loading under it, and read the step as owed, does not bring it back.
+
+The names under desktop icons follow the wallpaper: the wallpaper is read once, when it changes, and every name wears one ink (dark or light) with one of five shadows, all one kind, a drop that deepens: none on a near-flat wallpaper, a soft drop on most, a deeper drop where part of the wallpaper is hard to read the names on (a broad bright area, or a busy one), the deepest drop on a busy one that is harder, and the deepest drop under a thin rim on the hardest whose detail is also fine (frost on branches); bold shapes, stark stripes included, stop at the deepest drop. A theme that sets the label's colour or shadow keeps its own.
+The names under desktop icons are set in the same face as a window's title, at bold; window titles and taskbar entries stay at medium.
+Desktop icons cast no shadow of their own by default; a theme can still give them one.
+The wallpaper chooser has nothing to save: the wallpaper pressed is the desktop's from that press on, and the dialog only closes (Done, Escape, or a press outside it). Its tiles are 4:3 images with no caption, the name on hover, four across with four and a half rows on show before the list scrolls.
+The wallpaper chooser ends in an "Add" tile, which closes it, drafts a request into the chat, and opens a file picker; the picture picked is attached to that draft. It is left out on a desktop with no window that takes a draft.
+After it comes a "Generate" tile with a spark, which closes the chooser and drafts "Generate a wallpaper and add it to my wallpapers. Make it a picture of " into the chat, unsent, for the user to finish. It is left out where "Add" is.
+A tile in the wallpaper, avatar and theme choosers grows by 4% under the pointer, down from 8%, the dashed tile that adds another included, and the wallpaper list leaves room for the chosen tile's ring when it grows.
+The avatar chooser matches the wallpaper chooser: its cells are spaced the same, "Design your own..." is the grid's last cell (a dashed tile, as in the theme and wallpaper choosers) in place of a button and a note under the grid.
+The theme chooser no longer carries a "Theme of <desktop>" heading over its tiles; the tiles are still named that for a screen reader.
+The wallpaper, avatar and theme choosers dim the desktop behind them as other dialogs do, until the first choice is pressed: the dimming then fades away and stays away, so each pick shows on the desktop.
+The dashed tile that adds another in the wallpaper, avatar and theme choosers wears the standard plus icon at 20px, in place of a typed plus sign, with its label in the icon's colour.
+A selected desktop icon wears a see-through band around its tile, in place of its shadow, and its name sits on a patch of the same veil with no shadow, and a name that wraps has its box narrowed to its widest line, selected or not, so a patch behind it (a theme's own included) fits the words. The veil follows the wallpaper: the name's own ink at 20% (dark on a light wallpaper, light on a dark one), and on a wallpaper where the name needs a deeper shadow to read, the ink's opposite at 55%, which backs the letters instead; the tinted box around the icon and name together is gone.
+In the theme chooser, a theme that draws no icons of its own is no longer pictured by the Files icon: a built-in one shows the workspace's own mark (the figure that was the chat's icon), and one added to the workspace shows a painter's palette, the shape of the Style Guide's picture with no tile, sand, each dab of paint its own colour.
+The wallpaper, avatar and theme choosers leave 24px between their tiles and their buttons; it was 12px in the wallpaper chooser, none in the avatar chooser, and 8 or 12px in the theme chooser.
+A request a chooser drafts into the chat (Add and Generate in the wallpaper chooser, "Make your own...", "Design your own...") leaves the keyboard in the chat's message box, so it can be finished by typing; Add does so once its file picker has closed.
+The wallpaper is read again on each load (the reading kept from last time is only what the names wear until then), so a picture replaced under the same name is read anew; a gradient wallpaper, which cannot be read, gets the soft drop instead of being read as a flat colour; a picture that fails to load leaves no reading behind; and the reading stops when the desktop gives way to the phone layout.
+Two wallpapers pressed in quick succession end on the second one, also when it is the one the desktop had before; "Add" attaches the picture only when its request was drafted.
+
+### system/libs/ai_integration
+
+Test-only: the library's import checks read only the declared dependencies' RECORD files, instead of listing every installed distribution's files, which stats each one. `test_the_librarys_code_imports_only_its_direct_dependencies` drops from about 2.7 s to 0.1 s in an idle workspace, so a busy workspace no longer pushes it toward its ten-second timeout.
+
+### system/libs/app_manifest
+
+New optional manifest key and registry field `first_run_provider_step_path`: the path under an app's origin that answers (`GET`) whether the workspace still owes its owner the first run's provider page, for the app that serves that page. It follows the launch path rule.
+
+### system/libs/app_registration
+
+`forward_port.py` copies a manifest's `first_run_provider_step_path` onto the app's registry row, and clears it off the row of a manifest that no longer has it.
+
+### system/libs/bootstrap
+
+The boot that finds the initial data a workspace was created with now marks it as one a first page is waited on, so the programs that page does not need start after it has been served.
+
+Changed: The boot runs `caretaker reset-old-switch` after `routines migrate-cron` and before the routines tick is laid down, so a "Nightly check-up" turned off back when it was the old weekly check-up is on again before the routine can next run. Both one-time migrations share one best-effort runner, which logs a failure as a warning and boots on.
+
+### system/libs/github_sync
+
+- The hint for a push the gateway refuses as too large (HTTP 413) no longer says the user's Imbue Studio app is too old in every case: a workspace that runs on a machine in the cloud has that machine's own limit, which updating the app does not raise.
+
+### system/libs/workspace_themes
+
+Themes can set `--desk-shortcut-label-color`, the colour of the names under desktop icons.
+The shell fetches ABC Diatype Medium and Medium Italic as well, from imbue.com's fixed `/fonts/` addresses, which every face now comes from in place of the site's content-hashed build names.
+
+### system/services/caretaker
+
+Fixed: A workspace whose user had turned off the old beta "Weekly check-up" kept the "Nightly check-up" off after updating, because the old switch outranked the routine's new on-by-default. The new `caretaker reset-old-switch`, run once per workspace at boot, puts such a switch back to the default when the nightly Caretaker has never run there (it has no `data/.state/caretaker/state.json`). An off chosen once the nightly Caretaker has run, a "no" to its question included, is kept.
+
+### system/services/oom_priority
+
+On the boot of a workspace's creation, the service launch wrapper now keeps every program but the share gateway, the shell and the chat app back until the shell and the chat app accept connections and ten more seconds have passed, so the first page is served sooner. supervisord reports a waiting program as running for those seconds. No other boot waits, and neither does a program started once the shell and the chat app are up.
+
+### system/services/share_gateway
+
+Four changes that make a new workspace reachable sooner, and keep its share on one TLS key.
+
+- The gateway no longer asks for the relay (TURN) credential before it starts caddy and its tunnels: a running stack's first tick asks for it, within ten seconds of the start. Until the credential arrives `GET /connect-info` answers the Screen no relay servers.
+
+- caddy keeps trying a registered service's backend that refuses the connection for three seconds (`lb_try_duration`) before it answers the loading page, which reloads itself only after three. A request that arrives while an app is still binding its port now waits for the app.
+
+- The gateway fetches the accounts broker's signing keys as the share stack starts, so the first login no longer waits on that fetch. A fetch that fails is left to the first login.
+
+- The gateway never replaces a TLS key that is in place: it writes a new key beside its place and links it in, and always makes its certificate request from the key on disk. A web create's connector makes the key at the same path while the workspace boots, and two keys for one share would leave its certificates bound to a key the workspace does not hold.
+
+## 2026-12-11
+
+### .agents
+
+`running-python.md`'s short version now states that code needing other workspace code imports it rather than starting the workspace's own scripts, modules or commands as a process, and points at "Calling workspace code from Python" for the reasons a process may stay.
+
+A build worker's spend estimate, and the chat's question about it, are worded as the `use-ai-integration` skill's "Cost and usage limits" says: in dollars on an API key, and on a plan in calls and tokens with no dollar figure, as usage of the same limits as the user's own chats (`build-worker.md`, `leading-the-build.md`).
+
+The `use-ai-integration` skill's "Cost and usage limits" now shows one example of each wording for a metered step: on a plan, how many calls and that they use the same limits as the user's own chats, with no dollar figure; on an API key, dollars. The other places that tell an agent how to word spend (`fetch-process-show`'s cost gate, `stopping-for-the-user.md`, and the cost-estimate field of a harden worker's skill outline) point to that rule, and their examples no longer quote dollars.
+
+Published templates include the empty version history their own release expects, so their built-in skills pass validation. When an older template first adds that file, the update keeps the adopting workspace's existing history. The publishing workspace's entries stay private.
+
+### system
+
+- The type roles title, label and body are 14.5px (title and label 14.5/17, body 14.5/20), between the prototype's 14 and the 15 the design system shipped with. Every app picks it up from the shared `workspace_ui` tokens; `docs/system/design-system.md` says the new sizes.
+
+`AGENTS.md` states that code needing other workspace code imports it, that `uv run --no-sync` is for commands an agent runs and not for one program calling another, and to read "Calling workspace code from Python" in `running-python.md` before writing a call that starts one anyway.
+
+- Workspaces, and the sign-in sandbox image, now install latchkey 3.33.1 (previously 3.32.0).
+
+Bump the pinned Antigravity CLI (`agy`) baked into the workspace image from 1.5.8 to 1.5.29, using the 1.5.29 release URLs and sha512 checksums from Google's release manifests so workspaces support `Gemini 4 Neon (Medium)` (`gemini-4-neon`).
+
+Pi logs the child process's exit status and error output when a guard exits before reading its input.
+
+Codex, pi, opencode, Antigravity and Grok chats now read the workspace's shared memory, `/home/user/workspace/data/memories/`, the folder Claude's built-in memory writes: their harness prompts in `.mngr/settings.toml` tell them to read its index, `MEMORY.md`, before their first reply in a chat and before saying they don't know something about the user, and to open the relevant notes. They only read; Claude remains the only writer. Claude's `autoMemoryDirectory` is now the absolute `/home/user/workspace/data/memories`, so its notes land in that folder on every provider, including Lima and Modal workspaces whose chats run with `HOME=/root`, and its own prompt no longer tells it to avoid built-in memory tools. `system/scripts/harness_memory_prompt_test.py` pins that every non-Claude harness carries the same memory paragraph and that its folder is Claude's `autoMemoryDirectory`.
+
+### system/apps/chat
+
+Marked `test_e2e.py::test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour_ends` flaky: in CI the tour card sometimes still shows its providers step when the test expects the connect step, and the same test passes in a workspace every time.
+
+### system/apps/files
+
+- The list view's Size column no longer uses tabular figures: Diatype's tabular set widens the period, space and hyphen to a digit's width, which spread out "2.7 KB" and turned the folder dash into "- -". The markdown view's size notes say 14.5/20 and 14.5/17.
+
+Marked `test_files_markdown.py::test_a_link_within_a_markdown_file_moves_within_it` flaky: in CI its in-page link sometimes does not scroll the heading into view within the wait, and the same run passes on a retry.
+
+### system/apps/style_guide
+
+- The type table shows title and label at 14.5/17 and body at 14.5/20.
+
+### system/libs/ai_integration
+
+Test-only: the library's import checks read the installed distributions' metadata once instead of once for each source file. `test_the_librarys_code_imports_only_its_direct_dependencies` ran past its ten seconds in a busy workspace, which failed the template's suites in the minds 0.11.5 staging rehearsal.
+
+### system/services/oom_priority
+
+The Linux process-environment test waits for its child to signal readiness before reading its environment, fixing an intermittent CI failure.
+
 ## 2026-12-10
 
 ### .agents

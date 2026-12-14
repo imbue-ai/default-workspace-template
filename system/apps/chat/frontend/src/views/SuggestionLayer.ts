@@ -22,8 +22,11 @@ export interface SuggestionLayerAttrs {
   onElement?: (element: HTMLElement | null) => void;
 }
 
-// Pushed to the scroll element's end and stuck to its bottom edge, at most 60% of its height.
-const LAYER_CLASS = "suggestion-layer sticky bottom-0 z-floating mt-auto flex max-h-[60%] w-full flex-col";
+// Pushed to the scroll element's end and stuck to its bottom edge, at most 60% of its height. It clips the pills'
+// rise, which starts them a little low: let out, that would lengthen the transcript's scroll for the rise, and a
+// transcript kept at its end would go up and back down.
+const LAYER_CLASS =
+  "suggestion-layer sticky bottom-0 z-floating mt-auto flex max-h-[60%] w-full flex-col overflow-clip";
 
 // The transcript's own column, so the pills line up with a person's bubbles.
 const GROUP_CLASS = "suggestion-layer-strip mx-auto flex min-h-0 w-full max-w-(--width-message-column) flex-col";

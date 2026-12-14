@@ -1,5 +1,7 @@
 """A recording :class:`CloudConnectionsChatBridge`: a fixed set of chats, every restart and every send kept."""
 
+from collections.abc import Callable
+
 from app_schema.routes import error_response
 from flask import Response
 from pydantic import Field
@@ -27,7 +29,10 @@ class RecordingCloudConnectionsBridge(CloudConnectionsChatBridge):
     def refuse_restart(self, chat_id: str, agent_info: AgentInfo) -> Response | None:
         return error_response("the chat is switching", 409) if self.is_restart_refused else None
 
-    def restart(self, chat_id: str) -> str:
+    def restarting(self, chat_id: str, work: Callable[[AgentInfo, Callable[[], str]], Response]) -> Response:
+        return work(self.agents_by_chat_id[chat_id], lambda: self._restart(chat_id))
+
+    def _restart(self, chat_id: str) -> str:
         if self.is_restart_failing:
             raise AgentRestartError(f"Failed to restart the agent of chat '{chat_id}': it would not start")
         self.restarted.append(chat_id)

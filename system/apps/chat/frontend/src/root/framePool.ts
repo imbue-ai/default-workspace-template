@@ -136,7 +136,8 @@ export class InnerFramePool {
     const held: HeldFrame = { frame, lastShownAt: Date.now(), isLoaded: false };
     frame.addEventListener("load", () => {
       held.isLoaded = true;
-      // Before the handshake, which a page that has an agent working answers by saying so again.
+      // Before the handshake, which a page that has an agent working, or holds the avatar out of sight,
+      // answers by saying so again.
       if (frame.contentWindow !== null) this.onPageGone(frame.contentWindow);
       this.api(chatId)?.setCompact(this.isCompact);
       this.introduce(chatId);
@@ -161,6 +162,15 @@ export class InnerFramePool {
     const api = this.api(chatId);
     if (api === null) return false;
     api.hintComposer(hint);
+    return true;
+  }
+
+  /** Attach ``files`` to what the shown chat's composer holds; false when no loaded chat is shown. */
+  attachToShown(files: readonly File[]): boolean {
+    if (this.shownChatId === null) return false;
+    const api = this.api(this.shownChatId);
+    if (api === null) return false;
+    api.attachFiles(files);
     return true;
   }
 
