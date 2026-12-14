@@ -4,7 +4,7 @@ Files tells a failed request the way the rest of the workspace does: a sentence 
 
 - Every failed action that leaves you unable to do what you meant, whether or not its cause is known (a folder that can't be written, a move onto a name already taken, no permission, a computer that shares read-only), stays until dismissed with "See details" and "Ask an agent to fix this" inside the workspace's desktop. The ask goes to the chat about Files, opened beside the window (the main chat where there is none to take it), and tells the agent what you were doing and where, with the full paths. For a refusal with a known cause the agent is told to do it if it can, or else say why it can't be done and what you can do instead; for a failure nothing explained it is told to find and fix the fault. "Report a bug" takes the agent's place only where none can be asked. A failure whose whole remedy is to try again (nothing answered, something in use, a name too long, a computer that isn't answering) is a note that goes on its own, its details behind "See details", which keeps it up once opened.
 
-- A full disk stays with "Ask an agent to free up space", which asks in the main chat with freeing up space as the agent's task. The button reads "Asking an agent…" until the shell answers and leaves its toast up; the shell tells an ask it could not send.
+- A full disk stays with "Ask an agent to free up space", which asks in the main chat with freeing up space as the agent's task. The button reads "Asking an agent…" until the shell answers, and the toast goes once the ask is delivered; the shell tells an ask it could not send.
 
 - An item that is already gone is no longer told as a refusal. Deleting it is not a failure: the folder is read again and it disappears. Moving, renaming, saving or downloading it says ""todo.md" isn't there anymore. It may have been moved or deleted.", and the folder it was in is read again. This holds for files shared from your computer too.
 
@@ -14,7 +14,7 @@ Files tells a failed request the way the rest of the workspace does: a sentence 
 
 - A request nothing answered says the workspace didn't answer, and for a change that it may not have gone through, rather than the server's or a proxy's text.
 
-- A failed upload's row says why: interrupted, no permission, a read-only folder, shared to read only, out of disk space, or failed, with the whole sentence, what was uploaded into which folder, and the server's text behind its "See details". Once nothing is moving, the uploads panel offers one "Ask an agent to fix this" for every failed upload that owes help, telling the agent each file, its folder and why it failed ("Ask an agent to free up space", in the main chat, for a full disk).
+- A failed upload's row says why: interrupted, no permission, a read-only folder, shared to read only, out of disk space, or failed, with the whole sentence, what was uploaded into which folder, and the server's text behind its "See details". Once nothing is moving, the uploads panel offers one "Ask an agent to fix this" (a primary button) for every failed upload that owes help, telling the agent each file, its folder and why it failed ("Ask an agent to free up space", in the main chat, for a full disk).
 
 - A download that did not start, which before was always a note that went after five seconds, stays with its remedies when the failure owes help: the page asks the server again for the refusal in full.
 

@@ -238,8 +238,8 @@ A full disk leaves a toast that stays with "Ask an agent to free up space" in
 place of the toasts' own ask. It goes to the main chat (the `main-chat`
 delivery: that chat is already running, and one made for the ask would need
 disk) with freeing up space as its task. The button reads "Asking an agent…"
-until the shell answers and leaves its toast up; the shell toasts an ask it
-could not send.
+until the shell answers, and the toast goes once the ask is delivered; the
+shell toasts an ask it could not send.
 
 An item the server says is gone (`not_found`, never the sentence) is not told
 as a refusal. Deleting it is not a failure at all: no note, and the folder is
@@ -264,7 +264,8 @@ toast: its row says why in short (interrupted, no permission, a read-only
 folder, shared to read only, out of disk space, or failed), with the whole
 sentence, what was uploaded into which folder, and the server's text behind its
 "See details". Once nothing is moving, a panel with any failed upload that owes
-help offers one "Ask an agent to fix this" for all of them, telling the agent
+help offers one "Ask an agent to fix this" for all of them (its one failure
+button, so primary), telling the agent
 each file, its folder and why it failed ("Ask an agent to free up space", to the
 main chat, when the disk is full); and a file
 whose location is too long for a window of its own is told rather than asked of
