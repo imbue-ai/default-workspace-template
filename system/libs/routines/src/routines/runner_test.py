@@ -26,6 +26,7 @@ from routines.data_types import RunFinishedEvent
 from routines.data_types import RunResult
 from routines.data_types import RunStartedEvent
 from routines.data_types import ScheduleOverride
+from routines.data_types import UpdatePauseReport
 from routines.data_types import WakeInFlight
 from routines.definitions import FileDefinitionStore
 from routines.errors import DefinitionValidationError
@@ -834,6 +835,35 @@ def test_a_pause_for_an_update_stops_a_command_run_in_flight_and_keeps_it_for_th
     assert notifier.sent == []
     finished = [event for event in ledger.events_of_run(SYNC, run_id) if isinstance(event, RunFinishedEvent)]
     assert [event.outcome for event in finished] == [RunOutcome.PAUSED]
+
+
+def test_a_tick_while_the_pause_stops_a_run_leaves_the_run_to_the_pause(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore
+) -> None:
+    # The command lingers for a while after it is told to stop, so its runner is gone well before the pause has
+    # stopped the whole run: the window a tick would reap the run in.
+    _command_routine(definitions, "sh", "-c", "trap 'sleep 2; exit 0' TERM; sleep 36285 & wait")
+    run_id = RunId.generate()
+    spawn_run_process(runner.paths, SYNC, RunTrigger.SCHEDULED, run_id)
+    current = _wait_for_command_group(states, 30)
+    _start_update_run(runner.paths)
+    reports: list[UpdatePauseReport] = []
+    pausing = threading.Thread(target=lambda: reports.append(runner.pause_for_update()))
+    pausing.start()
+    deadline = time.monotonic() + 30
+    while is_process_live(current.pid, current.pid_start):
+        assert time.monotonic() < deadline, "the pause never stopped the runner"
+        threading.Event().wait(0.02)
+
+    tick = runner.tick()
+    pausing.join(60)
+
+    assert tick.reaped == ()
+    assert [paused.run_id for paused in reports[0].paused] == [run_id]
+    state = states.read(SYNC)
+    assert state.last_run is not None and state.last_run.outcome is RunOutcome.PAUSED
+    assert state.consecutive_failures == 0
+    assert state.paused_run == PausedRun(run_id=run_id, wake=None)
 
 
 def test_no_run_starts_while_routines_are_paused_and_a_paused_run_goes_as_soon_as_they_resume(

@@ -58,6 +58,7 @@ from routines.interfaces import StateStoreInterface
 from routines.interfaces import UpdateWatchInterface
 from routines.locks import held_lock
 from routines.locks import tried_lock
+from routines.locks import waited_lock
 from routines.paths import RUNS_DIRNAME
 from routines.paths import RoutinesPaths
 from routines.primitives import LEDGER_DIRNAME
@@ -570,18 +571,21 @@ class Runner(MutableModel):
         self.states.write_update_pause(UpdatePause(paused_at=self.clock.now(), update_run=update_run))
         paused: list[PausedRoutine] = []
         unstopped: list[PausedRoutine] = []
-        for loaded in self.definitions.list_routines():
-            state = self._state_or_none(loaded.routine_id)
-            if state is None or state.current_run is None:
-                continue
-            current = state.current_run
-            title = str(loaded.definition.title) if loaded.definition is not None else loaded.routine_id.as_title
-            stopped = PausedRoutine(routine_id=loaded.routine_id, title=title, run_id=current.run_id)
-            if not _stop_run(current):
-                unstopped.append(stopped)
-                continue
-            if self._close_off_paused(loaded, current):
-                paused.append(stopped)
+        # Under the tick's lock: a tick would otherwise reap a run whose runner this has stopped and close it as
+        # interrupted before it is closed as paused.
+        with waited_lock(self.paths.tick_lock_path):
+            for loaded in self.definitions.list_routines():
+                state = self._state_or_none(loaded.routine_id)
+                if state is None or state.current_run is None:
+                    continue
+                current = state.current_run
+                title = str(loaded.definition.title) if loaded.definition is not None else loaded.routine_id.as_title
+                stopped = PausedRoutine(routine_id=loaded.routine_id, title=title, run_id=current.run_id)
+                if not _stop_run(current):
+                    unstopped.append(stopped)
+                    continue
+                if self._close_off_paused(loaded, current):
+                    paused.append(stopped)
         return UpdatePauseReport(paused=tuple(paused), unstopped=tuple(unstopped))
 
     def resume_after_update(self) -> bool:
