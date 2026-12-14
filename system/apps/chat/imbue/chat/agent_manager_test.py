@@ -109,6 +109,7 @@ from imbue.chat.chat_handoffs import SuccessorCreateSpec
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
 from imbue.chat.chat_handoffs import create_command_env
 from imbue.chat.chat_rebinds import RebindCancelledError
+from imbue.chat.chat_rebinds import note_message_id
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
@@ -8973,6 +8974,11 @@ def _handoff_manager(
     return manager, store, argv_log
 
 
+def _held_sends(sent: Sequence[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    """The sends a switch delivered for its senders, without the note a rebind tells its agent it moved with."""
+    return [send for send in sent if not send[2].startswith(note_message_id(""))]
+
+
 def _wait_until_settled(store: ChatRecordStore, chat_id: ChatId) -> ChatRecord:
     wait_for(lambda: (record := store.read(chat_id)) is not None and record.handoff is None, timeout=15.0)
     record = store.read(chat_id)
@@ -9383,7 +9389,7 @@ def test_a_rebind_carries_a_model_pick_to_the_restarted_agent_and_a_refused_pick
         wait_for(lambda: manager.get_handoff_state(chat_id) is None, timeout=15.0)
         assert [message for _agent, message in messenger.sent] == ["/model haiku", "/effort low", "/fast off"]
         assert {agent for agent, _message in messenger.sent} == {agent_id}
-        assert sent == [(agent_id, "Carry on here", "m-1")]
+        assert _held_sends(sent) == [(agent_id, "Carry on here", "m-1")]
         assert store.read(chat_id) is None
 
         manager.begin_switch(
@@ -9405,7 +9411,7 @@ def test_a_rebind_carries_a_model_pick_to_the_restarted_agent_and_a_refused_pick
         assert failed.failed_step is HandoffFailedStep.MODEL and failed.error == "Unknown model 'gpt-6-astra'"
         # The restart landed before the pick was tried, and the confirming message waits for the pick.
         assert [line.split(" ")[0] for line in argv_log.read_text().splitlines()] == ["stop", "label", "start"] * 2
-        assert sent == [(agent_id, "Carry on here", "m-1")]
+        assert _held_sends(sent) == [(agent_id, "Carry on here", "m-1")]
 
         assert manager.retry_handoff(chat_id, first_account) is HandoffPhase.RESTARTING
         wait_for(is_failed, timeout=15.0)
@@ -9867,7 +9873,9 @@ def test_a_switch_to_an_account_on_the_chats_own_lane_rebinds_the_agent_in_place
         assert (account_dir(second_account) / "projects" / "-home-user-workspace" / "session-one.jsonl").exists()
         # The confirming message went through the ordinary send path once the agent was back; the
         # one-agent record is gone again, and the target became the most recently used account.
-        assert sent == [(agent_id, "Carry on here", "m-1")]
+        assert _held_sends(sent) == [(agent_id, "Carry on here", "m-1")]
+        # The agent hears it moved before the message the switch carried.
+        assert [message_id for _agent, _text, message_id in sent][0].startswith(note_message_id(""))
         assert store.read(chat_id) is None
         assert read_index().mru == second_account
     finally:
@@ -9877,8 +9885,8 @@ def test_a_switch_to_an_account_on_the_chats_own_lane_rebinds_the_agent_in_place
 def test_a_rebind_made_with_nothing_to_say_sends_nothing_once_the_agent_is_back(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A switch picked from the provider menu carries no message: the restarted agent is sent nothing, rather than
-    an empty message whose delivery could never be confirmed."""
+    """A switch picked from the provider menu carries no message: the restarted agent is told it moved and sent nothing
+    else, rather than an empty message whose delivery could never be confirmed."""
     sent: list[tuple[str, str, str]] = []
     manager, _store, _argv_log, agent_id, _first_account, second_account = _rebind_manager(
         broadcaster, tmp_path, monkeypatch, sent
@@ -9893,7 +9901,7 @@ def test_a_rebind_made_with_nothing_to_say_sends_nothing_once_the_agent_is_back(
 
         snapshot = manager.get_chat_snapshot(agent_id)
         assert snapshot is not None and snapshot.active_agent.account_id == second_account
-        assert sent == []
+        assert _held_sends(sent) == [] and len(sent) == 1
     finally:
         manager.stop()
 
@@ -10016,7 +10024,10 @@ def test_a_rebind_cannot_be_cancelled_holds_sends_and_retries_only_on_its_own_la
         # The agent is seeded running, so the retry stops it before relabelling and starting; both
         # held sends follow once it is back.
         assert [line.split(" ")[0] for line in argv_log.read_text().splitlines()] == ["stop", "label", "start"]
-        assert sent == [(agent_id, "Carry on on the other account", "trigger-1"), (agent_id, "and this", "m-2")]
+        assert _held_sends(sent) == [
+            (agent_id, "Carry on on the other account", "trigger-1"),
+            (agent_id, "and this", "m-2"),
+        ]
         assert store.read(chat_id) is None
     finally:
         manager.stop()
@@ -10058,7 +10069,7 @@ def test_a_failed_rebind_retries_on_its_lane_even_after_the_failed_target_was_si
         assert f"label {agent_id} --label account={third_account}" in argv_log.read_text().splitlines()
         snapshot = manager.get_chat_snapshot(agent_id)
         assert snapshot is not None and snapshot.active_agent.account_id == third_account
-        assert sent == [(agent_id, "Carry on on the other account", "trigger-1")]
+        assert _held_sends(sent) == [(agent_id, "Carry on on the other account", "trigger-1")]
         # The retry launched on the account it named, which made that the most recently used one.
         assert read_index().mru == third_account
     finally:

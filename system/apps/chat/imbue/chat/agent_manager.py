@@ -1430,20 +1430,27 @@ def switch_account_label(account_id: str) -> str:
         return _UNLISTED_ACCOUNT_LABEL
 
 
+class _SuccessorShape(FrozenModel):
+    """What a handoff's successor takes from the agent it replaces beyond the chat itself."""
+
+    create_template: CreateTemplate = Field(description="The role template the successor is built from")
+    labels: tuple[str, ...] = Field(description="``KEY=VALUE`` labels of the retiring agent it carries over")
+    work_dir: str | None = Field(description="Where it runs in place; None for the shared work dir")
+
+
 @pure
-def _successor_shape_of(agent_state: AgentStateItem) -> dict[str, Any]:
-    """What a handoff's successor takes from the agent it replaces beyond the chat itself: nothing for a chat, and
-    for a worker its role template, its launch labels and its own worktree, so it stays the same lead's worker on the
-    same branch."""
+def _successor_shape_of(agent_state: AgentStateItem) -> _SuccessorShape:
+    """A chat's successor is a chat; a worker's is built from the worker template, with the worker's launch labels,
+    in the worker's own worktree, so it stays the same lead's worker on the same branch."""
     if agent_state.labels.get(AGENT_CREATED_LABEL_KEY) != "true":
-        return {}
-    return {
-        "successor_create_template": CreateTemplate.WORKER,
-        "successor_labels": tuple(
+        return _SuccessorShape(create_template=CreateTemplate.CHAT, labels=(), work_dir=None)
+    return _SuccessorShape(
+        create_template=CreateTemplate.WORKER,
+        labels=tuple(
             f"{key}={agent_state.labels[key]}" for key in WORKER_LAUNCH_LABEL_KEYS if key in agent_state.labels
         ),
-        "successor_work_dir": agent_state.work_dir,
-    }
+        work_dir=agent_state.work_dir,
+    )
 
 
 def is_rebind_target(agent_state: AgentStateItem, target: _SwitchTarget) -> bool:
@@ -4029,6 +4036,7 @@ class AgentManager:
         existing = self._chat_record_by_id.get(chat_id)
         record = existing if existing is not None else self._first_record_locked(chat_id, agent_state, now)
         retiring = record.agents[-1]
+        successor_shape = _successor_shape_of(agent_state)
         held_sends = (
             (HeldSend(message_id=message_id, text=message, origin=origin, received_at=now),) if message else ()
         )
@@ -4050,7 +4058,9 @@ class AgentManager:
             held_sends=held_sends,
             model_pick=model_pick,
             is_fresh_start=is_fresh_start,
-            **_successor_shape_of(agent_state),
+            successor_create_template=successor_shape.create_template,
+            successor_labels=successor_shape.labels,
+            successor_work_dir=successor_shape.work_dir,
         )
         self._write_record_locked(record.with_converging(handoff))
         return handoff

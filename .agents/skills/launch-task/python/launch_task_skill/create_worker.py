@@ -2061,14 +2061,22 @@ def _dispatch_subtree(
 
     def _visit(lead_keys: frozenset[str]) -> None:
         for child in workers:
-            if _record_label(child, _LEAD_AGENT_LABEL) not in lead_keys:
+            if (
+                _record_label(child, _LEAD_AGENT_LABEL) not in lead_keys
+                or _record_id(child) in visited
+            ):
                 continue
-            child_id = _record_id(child)
-            if child_id in visited:
-                continue
-            visited.add(child_id)
+            # Every agent of the child's chat goes together, its current one first and the one that owns the
+            # worktree last, after the workers any of them launched.
+            child_chat = _record_chat_id(child)
+            members = [
+                w
+                for w in workers
+                if _record_chat_id(w) == child_chat and _record_id(w) not in visited
+            ]
+            visited.update(_record_id(member) for member in members)
             _visit(_lead_chat_ids(records, child))
-            ordered.append(child)
+            ordered.extend(sorted(members, key=_chat_seq, reverse=True))
 
     _visit(frozenset({root_id}) if root is None else _lead_chat_ids(records, root))
     return tuple(ordered)
@@ -2330,8 +2338,9 @@ def destroy(
     if not recursive:
         _orphan_warning(name, subtree, "destroyed")
     for record in doomed_subtree:
-        _relocate_task_dirs(record, runner, toplevel)
-        _unmerged_work_warning(record, runner)
+        if _is_current_member(record, records):
+            _relocate_task_dirs(record, runner, toplevel)
+            _unmerged_work_warning(record, runner)
         child = _record_name(record)
         outcomes.append(
             _mngr_lifecycle_call("destroy", child, flags, "destroyed", runner)
@@ -2347,6 +2356,16 @@ def destroy(
             )
         )
     return _print_outcomes(outcomes)
+
+
+def _is_current_member(
+    record: Mapping[str, object], records: Sequence[Mapping[str, object]]
+) -> bool:
+    """Whether ``record`` is its chat's current agent, rather than one a switch retired, which shares its worktree."""
+    current = _active_member(records, _record_chat_id(record) or "")
+    return current is None or _record_field(current, "id") == _record_field(
+        record, "id"
+    )
 
 
 def _retired_members(
@@ -2472,7 +2491,21 @@ def switch_account(
         )
         return 1
     print(f"create_worker: moving {name} to account {target}", file=sys.stderr)
-    return _await_switch(name, chat_id, target, runner, clock, sleep)
+    landed_rc = _await_switch(name, chat_id, target, runner, clock, sleep)
+    returned = (
+        answer.body.get("returned_block") if isinstance(answer.body, dict) else None
+    )
+    if landed_rc != 0 or not isinstance(returned, str) or not returned.strip():
+        return landed_rc
+    # The switch took back what was queued for the worker; it goes to the worker again once it runs on the account.
+    if runner.send_message(chat_id, returned) in _MESSENGER_DELIVERED_RCS:
+        return 0
+    print(
+        f"create_worker: {name} moved, but the messages queued for it before the move could not be sent again; "
+        f"send them with `reply`:\n{returned}",
+        file=sys.stderr,
+    )
+    return 1
 
 
 def _await_switch(

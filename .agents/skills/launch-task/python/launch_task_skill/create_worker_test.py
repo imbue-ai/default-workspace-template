@@ -5279,7 +5279,9 @@ class _SwitchingRunner(_RecordingRunner):
         return ({"chat_id": _WORKER_ID, "handoff": switch},)
 
 
-def _switch_runner(answer_status: int, *switches: object) -> _SwitchingRunner:
+def _switch_runner(
+    answer_status: int, *switches: object, returned_block: str = ""
+) -> _SwitchingRunner:
     lead = {
         "resource_type": "agent",
         "id": "agent-lead",
@@ -5290,7 +5292,7 @@ def _switch_runner(answer_status: int, *switches: object) -> _SwitchingRunner:
     runner = _SwitchingRunner(
         switch_answer=create_worker_mod.message_chat.ChatAppAnswer(
             answer_status,
-            {"status": "converging", "kind": "rebind"}
+            {"status": "converging", "kind": "rebind", "returned_block": returned_block}
             if answer_status == 202
             else {"detail": "no such account"},
         ),
@@ -5359,3 +5361,44 @@ def test_switch_account_leaves_a_worker_already_on_the_account_alone(
         == 0
     )
     assert runner.switch_requests == []
+
+
+def test_switch_account_sends_the_worker_again_what_the_switch_took_off_its_queue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A switch drains what was queued for the worker and hands it back; it is not lost with the old agent."""
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    runner = _switch_runner(202, None, returned_block="Also rerun the gate")
+
+    rc = create_worker_mod.switch_account(
+        "demo-worker", None, runner, clock=lambda: 0.0, sleep=lambda s: None
+    )
+
+    assert rc == 0
+    assert [c.argv for c in runner.calls if c.argv[0] == _SEND] == [
+        [_SEND, _WORKER_ID, "Also rerun the gate"]
+    ]
+
+
+def test_destroying_a_lead_takes_a_switched_descendant_current_agent_first_and_pulls_its_dirs_once() -> (
+    None
+):
+    """A descendant a switch moved to a new agent goes as one: its current agent first, then the retired one that owns
+    the worktree, and its workers' runtime dirs are pulled from it once."""
+    lead_records = [_agent_record("demo-lead", "WAITING")]
+    switched = _switched_worker_records()
+    for record in switched:
+        record["labels"] = {**record["labels"], "lead_agent": _agent_id("demo-lead")}
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(*lead_records, *reversed(switched)))
+
+    rc = create_worker_mod.destroy("demo-lead", runner)
+
+    assert rc == 0
+    argvs = _lifecycle_argvs(runner)
+    assert [argv for argv in argvs if argv[1] == "destroy"] == [
+        ["mngr", "destroy", "demo-worker", "--force"],
+        ["mngr", "destroy", f"archived-1-demo-worker-{_WORKER_ID}", "--force"],
+        ["mngr", "destroy", "demo-lead", "--force"],
+    ]
+    assert [argv[2] for argv in argvs if argv[1] == "rsync"] == ["demo-worker:data/.tasks/"]

@@ -106,7 +106,9 @@ class RecurrenceRecipe(FrozenModel):
     """What the chat app needs to create a recurrence's agent."""
 
     title: str = Field(description="The chat's title")
-    template: CreateTemplate = Field(description="The create template the agent is built from")
+    template: Literal[CreateTemplate.CHAT, CreateTemplate.AUTOMATION] = Field(
+        description="The create template the agent is built from; a worker's template is a handoff's alone"
+    )
     labels: dict[str, str] = Field(description="The labels the agent carries beside the ones the chat app sets")
 
 

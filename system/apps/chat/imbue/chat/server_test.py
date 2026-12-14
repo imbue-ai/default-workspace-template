@@ -7295,10 +7295,11 @@ def test_the_switch_route_rebinds_a_chat_to_an_account_on_its_own_lane(tmp_path:
     messenger = manager._messenger
     assert isinstance(messenger, RecordingMngrMessenger)
     wait_for(lambda: (first, "Carry on here") in messenger.sent, timeout=5.0)
-    assert messenger.sent == [
+    assert [(agent, text.split("\n", 1)[0]) for agent, text in messenger.sent] == [
         (first, "/model sonnet[1m]"),
         (first, "/effort medium"),
         (first, "/fast off"),
+        (first, "<account-switch-note>"),
         (first, "Carry on here"),
     ]
     # The chat still reads its transcript, now from the new account's folder.
