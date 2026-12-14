@@ -7,6 +7,7 @@ folder. SKILL.md has the summary table.
 - [Anthropic](#anthropic)
 - [OpenAI](#openai)
 - [Gemini](#gemini)
+- [Grok](#grok)
 - [Opencode Go, OpenRouter, and keys added through the API key option](#opencode-go-openrouter-and-keys-added-through-the-api-key-option)
 
 ## Anthropic
@@ -87,6 +88,36 @@ so `system` (or `instructions`) leads the prompt.
 - Billing on a key: per token to the key's Gemini API project, reported as
   `api_key`. `complete()` reports litellm's price as `result.cost_usd`; agy
   reports no cost, so on `run_task()` it is `None`.
+
+## Grok
+
+A Grok account is a Grok Build sign-in through Cursor: its folder holds grok's
+`auth.json` and the `config.toml` the chat seeds beside it, and an account
+without `auth.json` is signed out. Every call runs `grok -p --output-format json`
+with `GROK_HOME` set to a new temporary folder holding a copy of that
+`config.toml`, and `GROK_AUTH_PATH` naming the account's `auth.json`, which grok
+reads and refreshes in place. grok runs with the isolation pins mngr sets on
+every grok it runs (no Claude, Cursor or Codex config, changelog offline), and
+without the calling process's `XAI_API_KEY`, `GROK_*`, `CURSOR_*` and
+`MNGR_AGENT_STATE_DIR`. The folder is deleted when the call ends, however it
+ends, with the session, logs and agent-host state grok saved under it. The
+prompt goes on standard input.
+
+- `complete()`: one turn with no tools (`--tools` and `--disallowed-tools` leave
+  none, web search off, `--max-turns 1`), `system` as the system prompt
+  (`--system-prompt-override`), the prompt sent as given (`--verbatim`), from an
+  empty directory. grok drops the system prompt on Cursor-managed inference,
+  with a warning on stderr, so `system` also leads the prompt.
+- `run_task()`: grok's default tools, web search included, each approved
+  (`--always-approve`), in `cwd`, with `instructions` leading the prompt.
+- Only a turn that ended on `end_turn` answers: a refusal, a cut-off at the
+  token limit or the turn limit raises `ProviderCallError`.
+- Default model: the account's own; `result.model` is the model grok reports.
+  To choose one, pass an id from
+  `GROK_HOME=/home/user/.minds/accounts/<id> grok models` on a signed-in
+  account.
+- Billing: the plan's usage limits, reported as `subscription`, with token
+  counts and no cost.
 
 ## Opencode Go, OpenRouter, and keys added through the API key option
 

@@ -23,6 +23,8 @@ it shares with the user's own chats.
 | `agy` on a Google sign-in | The Google AI plan's quota (per token at Cloud API prices, on a Cloud project's Pay As You Go) | Yes |
 | Gemini API key (direct or through a proxy; litellm, or `agy` on the key) | Pay-per-token Gemini API account of the key's project; through a proxy, the account the proxy calls Google on | No |
 | Interactive Antigravity chat | The Google AI plan's quota on a sign-in; on a key, the same account as the Gemini API key row | -- |
+| `grok -p` on a Grok Build sign-in | The plan's usage limits | Yes |
+| Interactive Grok chat | The plan's usage limits | -- |
 | `pi` on an Opencode Go key | The Opencode Go subscription (then its pay-as-you-go balance, once Extra Usage is on) | Yes |
 | `pi` on OpenRouter or a per-token key added through the API key option | Pay-per-token account at that provider | No |
 | `pi` on a coding or token plan key (ZAI Coding Plan, Kimi For Coding, Qwen Token Plan, Xiaomi MiMo Token Plan) | That plan's quota | Yes, with pi chats on the same key |
@@ -81,7 +83,8 @@ file the user can, and `codex exec` has no system prompt option, so `system`
 only leads the prompt. Untrusted input therefore goes to an account whose
 completion has no tools. `complete()` on a Google sign-in is likewise an agent
 turn, since it runs agy; on a Gemini API key it calls the Gemini API through
-litellm, with no tools. See [providers.md](providers.md).
+litellm, with no tools. `complete()` on a Grok sign-in runs `grok -p` from an
+empty directory with no tools for one turn. See [providers.md](providers.md).
 
 ## Credential resolution
 
@@ -139,6 +142,12 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
   (`GOOGLE_APPLICATION_CREDENTIALS`, `AGY_ADC_AUTH`, `CLOUDSDK_*`), Vertex and
   Cloud project settings (`GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`,
   ...), and agy's enterprise AI API Gateway (`AGY_LLM_GATEWAY_*`).
+- **Grok.** The account folder holds grok's `auth.json`; without it the
+  account is signed out. `grok -p` runs with `GROK_AUTH_PATH` naming that file,
+  which grok reads and refreshes in place, `GROK_HOME` set to a temporary folder
+  holding a copy of the account's `config.toml`, and without the calling
+  process's `XAI_API_KEY` or any `GROK_*` or `CURSOR_*` variable, any of which
+  would give grok another key, sign-in, endpoint or setting.
 - **Opencode Go, OpenRouter and the API key option.** The account folder is
   pi's config directory, and its `auth.json` holds one key under pi's provider
   id. `pi` runs with `PI_CODING_AGENT_DIR` set to the folder, `--provider` and
@@ -164,7 +173,7 @@ stop/readiness hooks are guarded on that variable. A child `claude -p` that
 inherits it looks like the managed session and trips those hooks. The
 `claude_p.py` helper unsets `MAIN_CLAUDE_SESSION_ID` in the child environment,
 which neutralizes them. The library does the same for `claude -p`, and runs
-`codex exec`, `agy` and `pi` without `MNGR_AGENT_STATE_DIR`, so no child is
+`codex exec`, `agy`, `grok` and `pi` without `MNGR_AGENT_STATE_DIR`, so no child is
 taken for the agent that started it -- one reason to call the library rather
 than shelling out to a CLI yourself.
 
