@@ -1,13 +1,21 @@
 """The ``agent-access`` CLI as the desktop runs it: ``--json`` answers on stdout, JSON refusals on stderr."""
 
 import json
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 
 import pytest
 from share_grants.agent_grants import AGENT_INVITES_FILE
 from share_grants.agent_grants import load_agent_invites
 
+from share_gateway.agent_access import AGENT_ACCESS_OPERATIONS
+from share_gateway.agent_access import default_agent_access_paths
+from share_gateway.agent_access import mint_invite
 from share_gateway.agent_cli import run
+from share_gateway.caddyfile import APPS_TOML_PATH
+from share_gateway.testing import AgentKeyPair
+from share_gateway.testing import join_as_agent
 from share_gateway.testing import make_workspace_repo
 
 _PRIMER = "# {{workspace_name}}\n"
@@ -31,7 +39,7 @@ def test_invite_and_list_answer_json_on_stdout(workspace_cwd: Path, capsys: pyte
     assert len(load_agent_invites(AGENT_INVITES_FILE)) == 1
 
     assert run(["list", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"agents": []}
+    assert json.loads(capsys.readouterr().out) == {"agents": [], "operations": list(AGENT_ACCESS_OPERATIONS)}
     events = (workspace_cwd.parent / "state" / "events" / "agent_access" / "events.jsonl").read_text()
     minted_event = json.loads(events.splitlines()[0])
     assert minted_event["type"] == "invite_minted" and minted_event["via"].startswith("cli")
@@ -57,6 +65,74 @@ def test_a_refusal_is_one_json_object_on_stderr_with_json_and_a_line_without(
     assert run(["invite", "--granter", "user:owner", "--expires-in-days", "0", "--json"]) == 2
     assert "positive number of days" in json.loads(capsys.readouterr().err)["error"]
     assert len(load_agent_invites(AGENT_INVITES_FILE)) == 0
+
+
+def test_waiting_invites_are_listed_and_cancelled(workspace_cwd: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["invites", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"invites": []}
+    assert run(["invite", "--granter", "user:owner", "--name-hint", "Ada", "--json"]) == 0
+    minted = json.loads(capsys.readouterr().out)
+
+    assert run(["invites", "--json"]) == 0
+    listed = json.loads(capsys.readouterr().out)["invites"]
+    assert [invite["invite_id"] for invite in listed] == [minted["invite_id"]]
+    assert listed[0]["scope"] == "workspace" and listed[0]["granter"] == "user:owner"
+    assert listed[0]["name_hint"] == "Ada" and listed[0]["expires_at"] == minted["expires_at"]
+    assert minted["code"] not in json.dumps(listed)
+
+    assert run(["cancel-invite", "vi-" + "0" * 32, "--canceller", "user:owner", "--owner", "--json"]) == 2
+    assert json.loads(capsys.readouterr().err)["kind"] == "refused"
+    assert run(["cancel-invite", minted["invite_id"], "--canceller", "user:owner", "--owner", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"cancelled": minted["invite_id"]}
+    assert load_agent_invites(AGENT_INVITES_FILE) == []
+    assert run(["invites"]) == 0
+    assert capsys.readouterr().out == "No invites are waiting.\n"
+
+
+def test_edit_changes_an_agents_apps_and_removes_it_with_its_last_app(
+    workspace_cwd: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    APPS_TOML_PATH.parent.mkdir(parents=True, exist_ok=True)
+    APPS_TOML_PATH.write_text(
+        '[[apps]]\nname = "chat"\nlabel = "chat-ch111111"\nurl = "http://127.0.0.1:8010"\n\n'
+        '[[apps]]\nname = "files"\nlabel = "files-fi111111"\nurl = "http://127.0.0.1:8300"\n\n'
+        '[[apps]]\nname = "terminal-pty"\nlabel = "terminal-pty-tp111111"\nurl = "http://127.0.0.1:7682"\n'
+        "internal = true\n"
+    )
+    paths = default_agent_access_paths(None)
+    now = datetime.now(timezone.utc)
+    named = join_as_agent(
+        paths,
+        mint_invite(paths, ["chat"], "user:owner", "", None, now, via="test").code,
+        AgentKeyPair(),
+        "Ada",
+        now,
+    ).grant
+    whole = join_as_agent(
+        paths,
+        mint_invite(paths, "workspace", "user:owner", "", None, now, via="test").code,
+        AgentKeyPair(),
+        "Whole",
+        now,
+    ).grant
+
+    edit = ["edit", named.agent_id, "--editor", "user:owner", "--owner", "--json"]
+    assert run([*edit, "--add-apps", "files"]) == 0
+    added = json.loads(capsys.readouterr().out)
+    assert added["revoked"] is None and added["agent"]["scope"] == ["chat", "files"]
+    assert added["agent"]["agent_id"] == named.agent_id and "token_sha256" not in added["agent"]
+
+    assert run([*edit, "--add-apps", "terminal-pty"]) == 2
+    assert "not a grantable app" in json.loads(capsys.readouterr().err)["error"]
+    assert run(edit) == 2
+    assert json.loads(capsys.readouterr().err)["kind"] == "refused"
+    assert run(["edit", whole.agent_id, "--editor", "user:owner", "--owner", "--remove-apps", "chat", "--json"]) == 2
+    assert "whole workspace" in json.loads(capsys.readouterr().err)["error"]
+
+    assert run([*edit, "--remove-apps", "chat, files"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"agent": None, "revoked": named.agent_id}
+    assert run(["list", "--json"]) == 0
+    assert [agent["agent_id"] for agent in json.loads(capsys.readouterr().out)["agents"]] == [whole.agent_id]
 
 
 def test_a_malformed_grants_file_is_reported_as_misconfigured(

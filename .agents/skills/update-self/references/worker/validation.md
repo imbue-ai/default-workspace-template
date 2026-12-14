@@ -39,10 +39,14 @@ names one, first sync the venv if the root check did not
 (`uv sync --all-packages --frozen`): the commands that fix a package run from
 it.
 
-- A lock that is out of date: relock the package with `uv run --no-sync
-  user-package-migration relock <package>`, never by hand-editing its lock,
-  and commit what it changed: the lock, and the package's `pyproject.toml`
-  when it reports a pin it held to the root's.
+- A lock that is out of date: relock every user package with `uv run
+  --no-sync user-package-migration relock --all`, never by hand-editing a
+  lock. It takes the libraries before the packages that use them, since a
+  library's sources reach every package that takes it, and moves a package's
+  own stale pin to the root's before it locks. Commit what it changed: the
+  locks, and each `pyproject.toml` it reports a source held to the root's in.
+  A package it reports `skipped` waits on the library named beside it: fix
+  that one, then run it again.
 - A user package that is not a standalone project, or a failure here or in
   the suites below on the workspace's own skills, apps, services or docs that
   the update's changelog ties to a changed rule: convert or fix it as
@@ -82,8 +86,9 @@ longer maintains, so converting it is part of the update, never a follow-up.
    no other), `uv run --no-sync app-install verify <name> --template
    <target>`, with the version this update brings in
    (`minds-v<major>.<minor>.<patch>`). Before the first one, build the
-   frontends in your worktree (`cd system && npm ci && npm run build`): an
-   app's own tests can read the shell's built bundle, and fail without it.
+   frontends in your worktree (`uv run --no-sync app-manifest
+   ensure-frontends`): an app's own tests can read the shell's built bundle,
+   and fail without it.
    `verify` runs the app's own checks and, on `verified`, writes that
    version to the app's record and commits it. `tests_failed` wrote
    nothing, and its `detail` ends with the failing tests.
@@ -173,7 +178,13 @@ workspace before the update, and `$TARGET_REF`, the release alone. Rerun a
 failing test on each one that holds it (a test absent from `$MERGE^1` arrived
 with the update), the way that reference reruns one on the tree before a
 change. A test that fails the same way on either tree is pre-existing: the
-merge did not cause it, and it does not hold back a `done`. A failure on
+merge did not cause it, and it does not hold back a `done`. The same way
+means the same error and message at the same assertion, not just a failure
+of the same test: one test can fail on one tree for the update's change and
+on the other for something else. Every run, reruns included, is on this
+workspace's own toolchain (the Node and Python its setup pins): a failure
+only another machine's versions produce says nothing about the merge, and
+can hide one that does. A failure on
 `$MERGE^1` does not count when it comes from a package whose version the
 merge changed (a `pyproject.toml` or `uv.lock` in its diff): the rerun keeps
 your branch's venv, and the workspace before the update never ran that
@@ -209,7 +220,7 @@ so it does not exercise a global-dependency bump.
 needed nontrivial merge work there.**
 
 For the shell, build the frontends in your worktree: `uv sync
---all-packages`, then `cd system && npm ci && npm run build`. One npm
+--all-packages`, then `uv run --no-sync app-manifest ensure-frontends`. One npm
 workspace emits all eight bundles: the shell's, the chat app's, the Getting
 Started app's, the Files app's, the Routines app's, the Screen's, the Style
 Guide's, and the Onboarding checklist's. Before you drive it, read
