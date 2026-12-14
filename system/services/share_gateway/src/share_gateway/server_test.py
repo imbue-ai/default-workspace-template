@@ -694,6 +694,13 @@ def _heading_and_sentence(page: str) -> tuple[str, str]:
     return _text(heading.group(1)), _text(paragraph.group(1))
 
 
+def _sentence_less_heading(page: str) -> str:
+    """The heading of a gateway page that says nothing under it."""
+    heading = re.search(r"<h1>(.*?)</h1>", page, re.DOTALL)
+    assert heading is not None and "<p>" not in page, page
+    return _text(heading.group(1))
+
+
 def _buttons(page: str) -> dict[str, str]:
     """The page's buttons in order, each label to its unescaped href."""
     return {
@@ -924,7 +931,7 @@ def _words(text: str) -> list[str]:
 def test_no_gateway_page_opens_its_sentence_with_its_own_heading() -> None:
     headings: set[str] = set()
     for page in _every_page_the_gateway_defines():
-        if "<h1>" not in page:
+        if "<h1>" not in page or "<p>" not in page:
             continue
         heading, sentence = _heading_and_sentence(page)
         heading_words = _words(heading)
@@ -1253,7 +1260,7 @@ def test_an_app_that_stops_answering_is_waited_on_then_reported_as_not_respondin
     assert _heading_and_sentence(first) == (_WAITING, "It will open as soon as it answers.")
     assert 'http-equiv="refresh"' in first
     assert 'class="spinner"' in first
-    assert _heading_and_sentence(last) == (_GAVE_UP, "Let the person who shared it know, then try again.")
+    assert _heading_and_sentence(last) == (_GAVE_UP, "Let the person who shared it know.")
     assert 'http-equiv="refresh"' not in last
     assert 'class="spinner"' not in last
     assert ">Try again</a>" in last
@@ -1503,7 +1510,7 @@ def test_an_unread_registry_answers_every_address_as_unavailable_rather_than_uns
 
     page = resp.get_data(as_text=True)
     assert resp.status_code == 503
-    assert _heading_and_sentence(page) == ("This page isn't available right now", "Try again in a moment.")
+    assert _sentence_less_heading(page) == "This page isn't available right now"
     assert _buttons(page) == {"Try again": ""}
     assert [key[4] for key in _counted_keys(counter)] == [DENIED_REGISTRY_UNAVAILABLE]
 
@@ -1518,7 +1525,7 @@ def test_a_sign_in_that_lands_while_the_registry_is_unread_is_told_to_try_again(
 
     page = resp.get_data(as_text=True)
     assert resp.status_code == 503
-    assert _heading_and_sentence(page) == ("This page isn't available right now", "Try again in a moment.")
+    assert _sentence_less_heading(page) == "This page isn't available right now"
     assert "Set-Cookie" not in resp.headers
 
 
@@ -1578,9 +1585,9 @@ def _given_up_page(
 
 _ASK_AN_AGENT_TO_RESTART = (
     "This app isn't responding",
-    "Ask an agent in the workspace to restart it, then try again.",
+    "Ask an agent in the workspace to restart it.",
 )
-_LET_THE_SHARER_KNOW = (_GAVE_UP, "Let the person who shared it know, then try again.")
+_LET_THE_SHARER_KNOW = (_GAVE_UP, "Let the person who shared it know.")
 
 
 @pytest.mark.parametrize(
@@ -1632,7 +1639,7 @@ def test_the_not_responding_page_sends_whoever_may_open_the_workspace_to_its_age
     [
         (
             _WORKSPACE_VISITOR_IDENTITY,
-            "Ask an agent in the workspace to look into it, then try again.",
+            "Ask an agent in the workspace to look into it.",
             {"Try again": "", "Open the workspace": f"https://{_SHELL_HOST}/"},
         ),
         (

@@ -189,14 +189,14 @@ class _GivenUpPage:
 
 _UNRESPONSIVE = _GivenUpPage(
     member_heading="This app isn't responding",
-    member_sentence="Ask an agent in the workspace to restart it, then try again.",
+    member_sentence="Ask an agent in the workspace to restart it.",
     visitor_heading="This page isn't responding",
-    visitor_sentence="Let the person who shared it know, then try again.",
+    visitor_sentence="Let the person who shared it know.",
 )
 
 _UNRESPONSIVE_NOT_RESTARTED = _GivenUpPage(
     member_heading="This app isn't responding",
-    member_sentence="Ask an agent in the workspace to restart it, then try again.",
+    member_sentence="Ask an agent in the workspace to restart it.",
     visitor_heading="This app isn't responding",
     visitor_sentence="The workspace owner may need to restart it.",
 )
@@ -213,14 +213,14 @@ _WORKSPACE_UNRESPONSIVE = _GivenUpPage(
 
 _STILL_NOT_AVAILABLE = _GivenUpPage(
     member_heading="This page still isn't available",
-    member_sentence="Ask an agent in the workspace to look into it, then try again.",
+    member_sentence="Ask an agent in the workspace to look into it.",
     visitor_heading="This page still isn't available",
     visitor_sentence="Let the person who shared it know.",
 )
 
 _REGISTRY_UNAVAILABLE_PAGE = _render_page(
     "This page isn't available right now",
-    f"<h1>This page isn't available right now</h1>\n<p>Try again in a moment.</p>\n{_TRY_AGAIN_BUTTON}",
+    f"<h1>This page isn't available right now</h1>\n{_TRY_AGAIN_BUTTON}",
 )
 
 _NOTHING_SHARED_HERE_PAGE = _render_page(

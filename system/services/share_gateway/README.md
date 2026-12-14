@@ -41,7 +41,7 @@ three things running:
    The gateway, caddy and the relays share one read of the registry: a
    registry that cannot be read or parsed keeps the last good read, and until
    there has been one every address gets "This page isn't available right
-   now" (503: "Try again in a moment.") with a "Try again" button.
+   now" (503) with a "Try again" button.
    A registered service whose backend caddy cannot reach (crashed, stopped
    and not yet parked by the shell, released by the shell and not yet bound
    by the app, or timing out: any 5xx caddy raises) gets a separate
