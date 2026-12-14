@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from mngr_cli_contract.contract import assert_mngr_argv_valid
 from supervisord_client.testing import fake_supervisord
 
 from workspace_bare_scripts import collect_bug_report_diagnostics as diagnostics
@@ -2713,6 +2714,9 @@ def test_every_chat_and_pane_is_read_in_one_mngr_call(tmp_path: Path) -> None:
     assert [line for line in invocations if line.startswith("capture ")] == [
         f"capture {every_target} --full --no-start --format jsonl"
     ]
+    # The expected argvs above are hand-written, so the live CLI is what says they are well-formed.
+    for invocation in invocations:
+        assert_mngr_argv_valid(["mngr", *invocation.split()])
 
 
 @pytest.mark.timeout(30)
