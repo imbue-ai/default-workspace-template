@@ -163,11 +163,6 @@ function findByClass(node: unknown, className: string): AnyVnode | undefined {
   });
 }
 
-/** A Button by the `extra` class the page marks it with. */
-function findButton(node: unknown, extra: string): AnyVnode | undefined {
-  return flatten(node).find((vnode) => vnode.attrs?.extra === extra);
-}
-
 /** The page's in-page failure state, as the page hands it to the shared ``FailureState``. */
 function failureState(node: unknown):
   | {
