@@ -403,6 +403,34 @@ def test_complete_on_an_openai_key_uses_the_default_openai_model(
     assert result.billing is AIBilling.API_KEY
 
 
+def _openai_key_root_naming_an_endpoint(tmp_path: Path) -> Path:
+    """An accounts root holding one OpenAI key account, ``o1``, whose codex config names a proxy."""
+    root = write_ai_accounts(tmp_path / "accounts", [("o1", "openai", "OpenAI")])
+    (root / "o1" / "auth.json").write_text(
+        json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-openai"})
+    )
+    (root / "o1" / "config.toml").write_text(
+        'openai_base_url = "http://127.0.0.1:4000/v1/"\n'
+    )
+    return root
+
+
+def test_complete_on_an_openai_key_calls_litellm_at_the_endpoint_its_account_names(
+    tmp_path: Path,
+) -> None:
+    account = resolve_ai_account("o1", _openai_key_root_naming_an_endpoint(tmp_path))
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+    requests: list[LiteLLMRequest] = []
+
+    _complete_on(account, credential, litellm_caller=_recording_litellm(requests))
+
+    [request] = requests
+    assert request.api_key.get_secret_value() == "sk-openai"
+    assert request.api_base == "http://127.0.0.1:4000/v1"
+
+
 def test_complete_passes_the_callers_model_through(
     tmp_path: Path, anthropic_snapshot_path: str
 ) -> None:
@@ -753,6 +781,38 @@ def test_run_task_runs_codex_in_the_given_directory_with_instructions_first(
     assert observed["stdin"] == "Only touch notes/.\n\nTidy the notes."
     argv = observed["argv"]
     assert argv[argv.index("--sandbox") + 1] == "danger-full-access"
+
+
+def test_run_task_on_an_openai_key_names_the_endpoint_its_account_names_to_codex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    root = _openai_key_root_naming_an_endpoint(tmp_path)
+    monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
+
+    result = run_task("Tidy the notes.", cwd=tmp_path, timeout_seconds=8.0)
+
+    observed = json.loads(result.text)
+    assert observed["codex_home"] == str(root / "o1")
+    argv = observed["argv"]
+    endpoint_at = argv.index('openai_base_url="http://127.0.0.1:4000/v1"')
+    assert argv[endpoint_at - 1] == "-c"
+    assert endpoint_at < argv.index("--ignore-user-config")
+
+
+def test_run_task_on_an_openai_sign_in_names_no_endpoint_to_codex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    root = _openai_sign_in_root(tmp_path, monkeypatch)
+    (root / "o1" / "config.toml").write_text(
+        'openai_base_url = "http://127.0.0.1:4000/v1"\n'
+    )
+
+    result = run_task("Tidy the notes.", cwd=tmp_path, timeout_seconds=8.0)
+
+    argv = json.loads(result.text)["argv"]
+    assert not any(arg.startswith("openai_base_url=") for arg in argv)
 
 
 def test_codex_that_fails_raises_provider_call_error(
