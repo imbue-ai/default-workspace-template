@@ -101,9 +101,17 @@ def _record_current_run(
     started_at: datetime,
     trigger: RunTrigger = RunTrigger.SCHEDULED,
     pid_start: str = "",
+    requesting_chat_id: str | None = None,
 ) -> None:
     """Write a run in flight into the routine's state, as the runner does when it starts one."""
-    current = CurrentRun(run_id=run_id, pid=pid, pid_start=pid_start, trigger=trigger, started_at=started_at)
+    current = CurrentRun(
+        run_id=run_id,
+        pid=pid,
+        pid_start=pid_start,
+        trigger=trigger,
+        requesting_chat_id=requesting_chat_id,
+        started_at=started_at,
+    )
     states.update(SYNC, lambda state: state.model_copy_update(to_update(state.field_ref().current_run, current)))
 
 
@@ -436,7 +444,9 @@ def test_the_tick_closes_off_a_run_whose_process_is_gone(
 ) -> None:
     _command_routine(definitions, "true", enabled=False)
     run_id = RunId.generate()
-    _record_current_run(states, run_id, _dead_pid(), clock.now())
+    _record_current_run(
+        states, run_id, _dead_pid(), clock.now(), trigger=RunTrigger.MANUAL, requesting_chat_id="fix-chat"
+    )
 
     report = runner.tick()
 
@@ -447,6 +457,7 @@ def test_the_tick_closes_off_a_run_whose_process_is_gone(
     assert state.last_run is not None
     assert state.last_run.outcome is RunOutcome.INTERRUPTED
     assert state.last_run.summary == INTERRUPTED_SUMMARY
+    assert state.last_run.requesting_chat_id == "fix-chat"
     finished = ledger.events_of_run(SYNC, run_id)[-1]
     assert isinstance(finished, RunFinishedEvent)
     assert finished.outcome is RunOutcome.INTERRUPTED
