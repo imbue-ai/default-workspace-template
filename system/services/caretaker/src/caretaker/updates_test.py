@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from caretaker.errors import UpdateNotWantedError
+from caretaker.state import UpdateWait
 from caretaker.updates import DISPATCH_GRACE
 from caretaker.updates import LONGEST_UPDATE_WAIT
 from caretaker.updates import UPDATE_POLL_SECONDS
@@ -17,7 +18,9 @@ from caretaker.updates import UpdateReading
 from caretaker.updates import UpdateStanding
 from caretaker.updates import read_workspace_update
 from caretaker.updates import start_workspace_update
+from caretaker.updates import update_wait_to_go_on_with
 from caretaker.updates import wait_out_update
+from imbue.imbue_common.primitives import NonEmptyStr
 from routines.mock_clock_test import FakeClock
 from workspace_update_control.protocol import OUTCOME_CREATED
 from workspace_update_control.protocol import OUTCOME_STARTING
@@ -203,11 +206,39 @@ def test_the_check_waits_for_the_update_to_start_and_finish_and_gets_that_time_b
     )
     close = datetime(2026, 12, 10, 5, 0, tzinfo=timezone.utc)
 
-    night = wait_out_update(lambda: next(readings), clock, close)
+    night = wait_out_update(lambda: next(readings), clock, close, clock.now(), False)
 
     assert clock.pauses == [UPDATE_POLL_SECONDS] * 4
     assert (night.reading.standing, night.problems, night.is_holding_passes) == (UpdateStanding.NONE, (), False)
     assert night.harden_until == close + timedelta(seconds=4 * UPDATE_POLL_SECONDS)
+
+
+def test_a_check_that_takes_over_one_the_update_paused_counts_the_update_from_when_the_night_began_waiting() -> None:
+    clock = _clock()
+    # The check that began waiting at 02:00 was stopped when the update applied; the one taking over starts at 04:30,
+    # after quiet hours would have left too little time, and finds the update done.
+    began_waiting_at = clock.now()
+    clock.advance(timedelta(hours=2, minutes=30))
+    close = datetime(2026, 12, 10, 5, 0, tzinfo=timezone.utc)
+    readings = _readings(UpdateStanding.NONE)
+
+    night = wait_out_update(lambda: next(readings), clock, close, began_waiting_at, True)
+
+    assert clock.pauses == []
+    assert night.harden_until == close + timedelta(hours=2, minutes=30)
+
+
+def test_only_the_check_that_takes_over_the_one_that_recorded_a_wait_goes_on_with_it() -> None:
+    recorded = UpdateWait(
+        run_id=NonEmptyStr("run-0123456789abcdef0123456789abcdef"),
+        started_at=datetime(2026, 12, 10, 2, 0, tzinfo=timezone.utc),
+        quiet_hours_close=datetime(2026, 12, 10, 5, 0, tzinfo=timezone.utc),
+    )
+
+    assert update_wait_to_go_on_with(recorded, "run-0123456789abcdef0123456789abcdef") == recorded
+    assert update_wait_to_go_on_with(recorded, "") is None
+    assert update_wait_to_go_on_with(recorded, "run-fedcba9876543210fedcba9876543210") is None
+    assert update_wait_to_go_on_with(None, "run-0123456789abcdef0123456789abcdef") is None
 
 
 def test_a_check_that_did_not_wait_or_began_outside_quiet_hours_keeps_quiet_hours_as_they_are() -> None:
@@ -219,16 +250,16 @@ def test_a_check_that_did_not_wait_or_began_outside_quiet_hours_keeps_quiet_hour
         clock.advance(timedelta(seconds=1))
         return next(nothing)
 
-    assert wait_out_update(read_taking_a_second, clock, close).harden_until is None
+    assert wait_out_update(read_taking_a_second, clock, close, clock.now(), False).harden_until is None
     readings = _readings(UpdateStanding.UNDER_WAY, UpdateStanding.NONE)
-    assert wait_out_update(lambda: next(readings), _clock(), None).harden_until is None
+    assert wait_out_update(lambda: next(readings), _clock(), None, _clock().now(), False).harden_until is None
 
 
 def test_an_update_that_never_starts_is_waited_for_only_the_dispatchers_grace_and_then_reported() -> None:
     clock = _clock()
     readings = _readings(UpdateStanding.DUE)
 
-    night = wait_out_update(lambda: next(readings), clock, None)
+    night = wait_out_update(lambda: next(readings), clock, None, clock.now(), False)
 
     assert sum(clock.pauses) == DISPATCH_GRACE.total_seconds()
     assert night.is_holding_passes is False
@@ -243,7 +274,7 @@ def test_an_update_that_missed_an_earlier_window_and_never_starts_tonight_is_one
     staged_update.write_state("schedule.json", _schedule_with_window_open(now, last_skip_reason="LEASE_HELD"))
     clock = _clock()
 
-    night = wait_out_update(lambda: _read(staged_update, now), clock, None)
+    night = wait_out_update(lambda: _read(staged_update, now), clock, None, clock.now(), False)
 
     assert night.reading.standing is UpdateStanding.DUE
     assert [(problem.key, problem.fingerprint) for problem in night.problems] == [("update:schedule", "NOT_STARTED")]
@@ -253,7 +284,7 @@ def test_an_update_that_runs_past_the_longest_wait_is_reported_and_still_holds_p
     clock = _clock()
     readings = _readings(UpdateStanding.UNDER_WAY)
 
-    night = wait_out_update(lambda: next(readings), clock, None)
+    night = wait_out_update(lambda: next(readings), clock, None, clock.now(), False)
 
     assert sum(clock.pauses) == LONGEST_UPDATE_WAIT.total_seconds()
     assert night.is_holding_passes is True
@@ -261,7 +292,7 @@ def test_an_update_that_runs_past_the_longest_wait_is_reported_and_still_holds_p
 
     # Every update runs in the one Updates chat: a later run that also overruns is a problem of its own.
     later_readings = _readings(UpdateStanding.UNDER_WAY, run_started_at=1765332000.0 + 86400)
-    later = wait_out_update(lambda: next(later_readings), _clock(), None)
+    later = wait_out_update(lambda: next(later_readings), _clock(), None, _clock().now(), False)
     assert later.problems[0].fingerprint != night.problems[0].fingerprint
 
 
