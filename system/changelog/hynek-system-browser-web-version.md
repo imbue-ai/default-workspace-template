@@ -1,0 +1,1 @@
+- The template pins mngr to `8857c205b7`, which has `Latchkey.auth_browser_in_own_browser`, the call the sign-in sandbox uses to sign a workspace in through the owner's own browser.
