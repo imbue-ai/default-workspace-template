@@ -22,7 +22,11 @@ from share_gateway.connect_info import RELAY_QUERY_PARAMETER
 from share_gateway.handoff import JwksCache, SingleUseJtiRegistry
 from share_gateway.materials import ShareMaterials
 from share_gateway.runner import ShareStack
-from share_gateway.server import PendingLoginRegistry, UnansweredAddressWaits, build_gateway_app
+from share_gateway.server import (
+    PendingLoginRegistry,
+    UnansweredAddressWaits,
+    build_gateway_app,
+)
 from share_gateway.testing import (
     TURN_MINT_PATH,
     FakeConnector,
