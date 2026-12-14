@@ -552,6 +552,7 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         process_started_marker_filename=PiActivityTracker.marker_filename,
         startup_ready_marker=PI_STARTUP_READY_MARKER,
         binding_class=PiAccountBinding,
+        one_shot_completion_class=AccountDefaultOneShotCompletion,
         resolver_class=PiModelResolver,
         catalog_factory=get_pi_catalog,
         model_state_relative_path=PI_STATE_RELATIVE_PATH,
@@ -605,6 +606,7 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         tracker_class=AntigravityActivityTracker,
         process_started_marker_filename=AntigravityActivityTracker.marker_filename,
         binding_class=AntigravityAccountBinding,
+        one_shot_completion_class=AccountDefaultOneShotCompletion,
         # The models come from the agent's own agy (see antigravity/model_list.py), so the picker
         # is dynamic. A pick is held for the flush worker, which types agy's `/model` between
         # turns (see antigravity/model.py).
