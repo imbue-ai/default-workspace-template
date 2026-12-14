@@ -1113,7 +1113,7 @@ class HandoffRunner:
         self, record: ChatRecord, handoff: ChatHandoffRecord, outcome: SummaryOutcome, trigger_text: str
     ) -> str:
         """Fill the ``continue-chat`` reference in: the summary, the background tasks the chat was waiting on, the
-        predecessors, the lanes, the user's message.
+        predecessors, the lanes, the account the chat left and the workers still running on it, the user's message.
 
         The summary travels inside the prompt when it is no larger than ``INLINE_SUMMARY_MAX_BYTES``,
         so the successor has its context before its first tool call; the path stays beside it for
