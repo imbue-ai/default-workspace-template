@@ -116,7 +116,6 @@ function skillToolCall(ts: string, callId: string): TranscriptEvent {
     api_error_kind: null,
     is_provider_fault: false,
     api_error_message: null,
-    is_error_text_raw: false,
   };
 }
 
@@ -149,21 +148,12 @@ function skillExpansion(ts: string, skillName: string, eventId: string): Transcr
   };
 }
 
-/** What the backend says about a failed turn's text, which the page never reads for itself. */
-interface FailedTurnText {
-  readonly isRaw: boolean;
-  readonly providerMessage?: string;
-}
-const RAW_TEXT: FailedTurnText = { isRaw: true };
-const A_SENTENCE: FailedTurnText = { isRaw: false };
-
 // `isApiError` is separate from `kind`: the backend flags a failure it cannot name, so the
 // two are not in lockstep on the wire.
 function apiErrorEvent(
   text: string,
   kind: string | null,
   providerFault: boolean,
-  failedTurnText: FailedTurnText = A_SENTENCE,
   isApiError: boolean = kind !== null,
 ): AssistantMessageEvent {
   return {
@@ -180,8 +170,7 @@ function apiErrorEvent(
     is_api_error: isApiError,
     api_error_kind: kind,
     is_provider_fault: providerFault,
-    api_error_message: failedTurnText.providerMessage ?? null,
-    is_error_text_raw: failedTurnText.isRaw,
+    api_error_message: null,
   };
 }
 
@@ -197,7 +186,7 @@ describe("renderAssistantMessageChildren API errors", () => {
 
   it("leads a provider fault with what happened and folds the provider's own text away", () => {
     const children = renderAssistantMessageChildren(
-      apiErrorEvent("API Error: 529 Overloaded", "overloaded", true, RAW_TEXT),
+      apiErrorEvent("API Error: 529 Overloaded", "overloaded", true),
       new Map(),
       "agent-1",
     );
@@ -209,7 +198,7 @@ describe("renderAssistantMessageChildren API errors", () => {
 
   it("says a rate limit passes on its own, without blaming the provider's servers", () => {
     const children = renderAssistantMessageChildren(
-      apiErrorEvent("API Error: 429 rate_limit_error", "rate_limit", false, RAW_TEXT),
+      apiErrorEvent("API Error: 429 rate_limit_error", "rate_limit", false),
       new Map(),
       "agent-1",
     );
@@ -222,11 +211,7 @@ describe("renderAssistantMessageChildren API errors", () => {
     // label covers failures that never reached a server, so no kind is claimed. The card
     // hangs off `is_api_error` alone -- gate it on the kind and these render as plain prose.
     const text = "API Error: Your computer went to sleep mid-response.";
-    const children = renderAssistantMessageChildren(
-      apiErrorEvent(text, null, false, RAW_TEXT, true),
-      new Map(),
-      "agent-1",
-    );
+    const children = renderAssistantMessageChildren(apiErrorEvent(text, null, false, true), new Map(), "agent-1");
     expect(allText(children)).toContain("This reply didn't finish");
     expect(providerMessage(children)).toBe(text);
   });
@@ -312,7 +297,6 @@ describe("buildToolResultsWithSkillExpansions", () => {
         api_error_kind: null,
         is_provider_fault: false,
         api_error_message: null,
-        is_error_text_raw: false,
       },
       skillExpansion("2026-04-28T01:00:01Z", "alpha", "u-a"),
       skillExpansion("2026-04-28T01:00:02Z", "beta", "u-b"),
@@ -356,7 +340,6 @@ describe("buildToolResultsWithSkillExpansions", () => {
         api_error_kind: null,
         is_provider_fault: false,
         api_error_message: null,
-        is_error_text_raw: false,
       },
       toolResult("2026-04-28T01:00:01Z", "tc-read", "file contents"),
     ];
@@ -475,7 +458,6 @@ describe("renderAssistantRun", () => {
       api_error_kind: null,
       is_provider_fault: false,
       api_error_message: null,
-      is_error_text_raw: false,
     };
   }
 
@@ -612,7 +594,6 @@ describe("thinking disclosure", () => {
       api_error_kind: null,
       is_provider_fault: false,
       api_error_message: null,
-      is_error_text_raw: false,
       ...(hasThinking ? { has_thinking: true } : {}),
     };
   }
@@ -764,7 +745,7 @@ describe("the failed-turn card's switch button", () => {
   };
 
   function authErrorEvent(): AssistantMessageEvent {
-    return { ...apiErrorEvent("API Error: 401 invalid api key", null, false, RAW_TEXT, true), is_auth_error: true };
+    return { ...apiErrorEvent("API Error: 401 invalid api key", null, false, true), is_auth_error: true };
   }
 
   type FoundButton = { attrs: { onclick: () => void; variant?: string } };
@@ -874,10 +855,7 @@ describe("the failed-turn card's switch button", () => {
     ["an overloaded provider", apiErrorEvent("API Error: 529 Overloaded", "overloaded", true)],
     ["a provider's server error", apiErrorEvent("API Error: 500 Internal server error", "api_error", true)],
     ["a rate limit", apiErrorEvent("API Error: Request rejected (429)", "rate_limit", false)],
-    [
-      "an unnamed failure",
-      apiErrorEvent("API Error: Your computer went to sleep mid-response.", null, false, RAW_TEXT, true),
-    ],
+    ["an unnamed failure", apiErrorEvent("API Error: Your computer went to sleep mid-response.", null, false, true)],
   ])(
     "offers %s the switch as its one way forward, primary, naming the chat's own account current",
     (_name, failure) => {

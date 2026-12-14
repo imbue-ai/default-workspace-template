@@ -30,8 +30,8 @@ sees a status and no text, so it leaves that decision to its caller.
 
 Whether a harness classifies through this module or in its own parser, it stamps the same
 event fields (``is_api_error`` / ``api_error_kind`` / ``is_provider_fault``, and
-:class:`~imbue.chat.harnesses.events.FailedTurnText`'s two), which is the shared contract the
-frontend reads.
+:class:`~imbue.chat.harnesses.events.FailedTurnText`'s ``api_error_message``), which is the shared
+contract the frontend reads.
 """
 
 from __future__ import annotations
@@ -94,11 +94,6 @@ _API_ERROR_STATUS_RE = re.compile(r"API Error:\s*(\d{3})\b", re.IGNORECASE)
 _BARE_STATUS_RE = re.compile(r"^\s*(\d{3})\s*[{\s]", re.IGNORECASE)
 # ``"type": "<x>_error"`` -- the embedded raw-error form.
 _API_ERROR_TYPE_RE = re.compile(r'"type"\s*:\s*"([a-z_]+error)"', re.IGNORECASE)
-# A failure text that is a response body or a status line rather than a sentence written for people: it holds a
-# JSON brace, Claude Code's ``API Error:`` lead, a leading status code, or a status named mid-text.
-_RAW_FAILURE_TEXT_RE: Final[re.Pattern[str]] = re.compile(
-    r"[{}]|\bAPI Error:|^\s*\d{3}\b|\b(?:status|HTTP)\s*\d{3}\b", re.IGNORECASE
-)
 _WHITESPACE_RUN_RE: Final[re.Pattern[str]] = re.compile(r"\s+")
 # Where a response body begins in a failure text: a brace that opens a JSON object, not one in prose.
 _JSON_BODY_START_RE: Final[re.Pattern[str]] = re.compile(r'\{\s*"')
@@ -134,12 +129,6 @@ def is_anthropic_context_too_long_text(text: str) -> bool:
     :func:`classify_api_error` it does not screen the auth family, so the caller settles that first.
     """
     return _ANTHROPIC_CONTEXT_TOO_LONG_RE.search(text) is not None
-
-
-def is_raw_failure_text(text: str) -> bool:
-    """True when a failed turn's ``text`` is a response body or a status line (a 401 body, ``API Error: 500 ...``)
-    rather than a sentence the provider wrote for people, so a page keeps it behind "See details"."""
-    return _RAW_FAILURE_TEXT_RE.search(text) is not None
 
 
 def provider_error_message(text: str) -> str | None:

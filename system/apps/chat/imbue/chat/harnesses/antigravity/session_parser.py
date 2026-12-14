@@ -110,7 +110,6 @@ def _assistant_message(
         "api_error_kind": None,
         "is_provider_fault": False,
         "api_error_message": None,
-        "is_error_text_raw": False,
     }
     # agy records readable reasoning; only the FLAG is resident (the payload-free wire
     # contract) -- the text itself is served by the detail endpoint's row re-query.
@@ -207,9 +206,7 @@ def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
         # is one they can leave for another provider; everything else is just a failed turn.
         event["is_api_error"] = True
         event["is_auth_error"] = is_auth_error_text(step.error_text)
-        event.update(
-            failed_turn_text(step.error_text, is_api_error=True, is_auth_error=event["is_auth_error"]).model_dump()
-        )
+        event.update(failed_turn_text(step.error_text, is_api_error=True).model_dump())
         if not event["is_auth_error"] and _USAGE_LIMIT_ERROR_RE.search(step.error_text):
             event["api_error_kind"] = USAGE_LIMIT_KIND
         return [event]

@@ -191,9 +191,6 @@ export interface AssistantMessageEvent extends BaseTranscriptEvent {
   // backend out of the response body the failure carried. Null when this is not an API error,
   // and when the failure carried no such message.
   api_error_message: string | null;
-  // True when a failed turn's ``text`` is a response body or a status line rather than a
-  // sentence written for people, so it is kept behind "See details".
-  is_error_text_raw: boolean;
   // When a usage-limit error's limit lifts (ISO 8601), on a harness that states it (claude);
   // absent otherwise.
   limit_resets_at?: string;

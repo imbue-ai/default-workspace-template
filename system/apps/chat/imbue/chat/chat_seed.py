@@ -184,7 +184,6 @@ def seed_events(
                         "api_error_kind": None,
                         "is_provider_fault": False,
                         "api_error_message": None,
-                        "is_error_text_raw": False,
                         "agent_id": str(chat_id),
                     }
                 )
