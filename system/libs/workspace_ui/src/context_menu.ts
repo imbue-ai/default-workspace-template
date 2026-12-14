@@ -434,8 +434,8 @@ export function createDefaultRenderer(ownerDocument: Document): Required<Context
     }
     const chevron = ownerDocument.createElement("span");
     chevron.setAttribute("aria-hidden", "true");
-    chevron.style.color = SUBMENU_CHEVRON_COLOR;
-    chevron.textContent = "›";
+    chevron.setAttribute("style", `display: inline-flex; flex: none; color: ${SUBMENU_CHEVRON_COLOR}`);
+    chevron.innerHTML = icon("chevron-right", { size: ROW_ICON_SIZE });
     button.appendChild(chevron);
     button.addEventListener("mouseenter", () => {
       button.style.background = HOVER_BACKGROUND;

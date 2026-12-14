@@ -336,7 +336,7 @@ describe("the framework-free renderer", () => {
     const calls: string[] = [];
     installWithStatusRows(calls);
     expect(row("status").getAttribute("aria-haspopup")).toBe("menu");
-    expect(row("status").textContent).toBe("StatusOpen›");
+    expect(row("status").textContent).toBe("StatusOpen");
     // As in the shared Menu: the label one colour step back from the value, the chevron one further.
     const colorOf = (text: string): string | undefined =>
       Array.from(row("status").children)
@@ -344,7 +344,9 @@ describe("the framework-free renderer", () => {
         ?.getAttribute("style") ?? undefined;
     expect(colorOf("Status")).toContain("color: var(--color-content-subtle, #524e46)");
     expect(colorOf("Open")).not.toContain("color:");
-    expect(colorOf("›")).toContain("color: var(--color-content-subtlest, #706c64)");
+    const chevron = row("status").lastElementChild;
+    expect(chevron?.querySelector("svg")).not.toBeNull();
+    expect(chevron?.getAttribute("style")).toContain("color: var(--color-content-subtlest, #706c64)");
     row("status").dispatchEvent(new MouseEvent("mouseenter"));
     expect(submenuCard()).toBeNull();
     vi.advanceTimersByTime(150);
