@@ -1025,7 +1025,9 @@ def test_a_lead_whose_chat_moved_to_a_new_agent_keeps_its_workers_running() -> N
     assert targets == []
 
 
-def test_a_worker_whose_older_label_names_an_earlier_agent_of_the_leads_chat_keeps_running() -> None:
+def test_a_worker_whose_older_label_names_an_earlier_agent_of_the_leads_chat_keeps_running() -> (
+    None
+):
     """An older launch named the agent it ran from, which may be neither the lead chat's first agent (whose id is the
     chat's) nor its current one; the worker is still the lead's own."""
     worker = _listed_agent(
