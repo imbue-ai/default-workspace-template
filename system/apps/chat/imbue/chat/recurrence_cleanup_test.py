@@ -11,6 +11,7 @@ from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.recurrence_cleanup import prunable_agent_ids
 from imbue.chat.recurrence_cleanup import recurrences_of_agents
 from imbue.chat.recurrence_cleanup import workers_to_stop
+from imbue.chat.worker_labels import CHAT_ID_LABEL_KEY
 
 
 def _agent_id() -> str:
@@ -68,6 +69,26 @@ def test_a_dead_worker_is_left_out_while_its_running_worker_is_stopped() -> None
     )
 
     assert workers_to_stop(agents, lead_ids=(lead_id,)) == (running_worker_id,)
+
+
+def test_a_switched_workers_own_workers_are_reached_through_its_chat_and_a_kept_worker_is_passed_over_whole() -> None:
+    """A worker a switch handed to a new agent is listed only as its successor, whose ``chat_id`` label is the id its
+    own workers name; a kept worker keeps everything below it running."""
+    lead_id, worker_chat_id, successor_id, child_id, kept_id, kept_child_id = (_agent_id() for _ in range(6))
+    agents = (
+        AgentStateItem(
+            id=successor_id,
+            name=f"worker-{successor_id}",
+            state="RUNNING",
+            labels={"lead_agent": lead_id, CHAT_ID_LABEL_KEY: worker_chat_id},
+            work_dir=None,
+        ),
+        _running_agent(child_id, lead_id=worker_chat_id),
+        _running_agent(kept_id, lead_id=lead_id),
+        _running_agent(kept_child_id, lead_id=kept_id),
+    )
+
+    assert workers_to_stop(agents, lead_ids=(lead_id,), kept_worker_ids=(kept_id,)) == (child_id, successor_id)
 
 
 def _labels_of_recurrence(first_agent_id: str, number: int) -> dict[str, str]:
