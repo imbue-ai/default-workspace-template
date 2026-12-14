@@ -94,6 +94,15 @@ function tokenMs(element: Element, token: string, fallbackMs: number): number {
   return raw.endsWith("ms") ? value : value * 1000;
 }
 
+/** How long the tour's bubble takes to travel to what it shows next, in ms: null when it does not travel, with no
+ *  box on screen to set off from or a reader who asks for less motion. What is drawn outside this page for a card
+ *  (the Imbue Studio chrome's ring) waits this long, as the words, the tail and the shell's own ring do. */
+export function tourTravelMs(root: ParentNode = document): number | null {
+  const box = root.querySelector("[data-tour-card], [data-tour-badge], [data-tour-paused], [data-tour-coach]");
+  if (box === null || !isMotionWelcome()) return null;
+  return tokenMs(box, "--duration-gesture", TRAVEL_FALLBACK_MS);
+}
+
 /** The controls of the agent's chat a card can point at: where the chat's page last said one is, on this document's
  *  viewport (null until it says, when it shows none, and when its window is not on screen here), and how to ask it
  *  again (its answer redraws). */

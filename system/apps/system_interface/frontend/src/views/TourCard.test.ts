@@ -10,7 +10,7 @@ import type { Box } from "../model/tourPlacement";
 import { TOUR_GAP } from "../model/tourPlacement";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
 import type { ChromeTargets, PageTargets } from "./TourCard";
-import { TourCard, TourRing, placeCard } from "./TourCard";
+import { TourCard, TourRing, placeCard, tourTravelMs } from "./TourCard";
 import { TOUR_LOGO_SERVICE_COUNT } from "./TourLogoStrip";
 
 afterEach(() => {
@@ -395,6 +395,21 @@ describe("TourCard", () => {
     vi.advanceTimersByTime(1);
     m.redraw.sync();
     expect(words()?.classList.contains("opacity-0")).toBe(false);
+  });
+
+  it("says how long its bubble travels, and that nothing does with no box up or for a reader who asks for less motion", () => {
+    stubMotion(false);
+    const { tour } = controller();
+    // No box on screen: the tour's first card has nowhere to travel from.
+    expect(tourTravelMs()).toBeNull();
+    tour.start();
+    mountCard(tour);
+    // The stylesheet's own length where it gives one, else the fallback.
+    expect(tourTravelMs()).toBe(300);
+    card()?.style.setProperty("--duration-gesture", "0.2s");
+    expect(tourTravelMs()).toBe(200);
+    stubMotion(true);
+    expect(tourTravelMs()).toBeNull();
   });
 
   it("changes cards in place, with nothing away, for a reader who asks for less motion", () => {

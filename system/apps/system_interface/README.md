@@ -226,7 +226,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   code to follow it from a phone. A
   card the avatar says stands beside the avatar. A card
   about a control of the Imbue Studio chrome asks the chrome to ring it
-  (`minds:highlight-chrome`) and stands under it, its arrow at where the
+  (`minds:highlight-chrome`; once the card's bubble has arrived, when it
+  travelled there, `frontend/src/model/chromeRing.ts`) and stands under it,
+  its arrow at where the
   chrome says the control is (`minds:locate-chrome-anchor`, answered with
   `minds:chrome-anchor-box`; the shell asks about every control as the
   tour's box comes up and every 400 ms while it is up). A chrome that does
