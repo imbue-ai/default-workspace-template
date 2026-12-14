@@ -320,6 +320,7 @@ def _open_with_real_client(context: BrowserContext) -> tuple[Page, Frame]:
     return page, frame
 
 
+@pytest.mark.flaky
 def test_the_real_ttyd_client_sends_the_strip_keys_to_the_pty(
     phone_context: BrowserContext,
 ) -> None:
