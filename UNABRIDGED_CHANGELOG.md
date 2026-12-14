@@ -4,6 +4,26 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-14
+
+### .agents
+
+The `datalib` skill now installs Datalib v0.62.0, and reads that release's agent guide. For an agent this brings a Google Chat source; search keys with one spelling each (`source:`, while `source_id:` is now refused, and `node:` for a node); and `datalib-pipeline sync --no-follow`, which files a sync and returns at once. A step whose config entry leaves out `network` is no longer held to no internet socket, and every entry Datalib writes says `network = "any"`. A workspace already on v0.61.0 moves to v0.62.0 the next time the install script runs, once no sync is running; its raw stores are migrated the first time v0.62.0 opens them. The skill still adds every source with `--ingest-only`, so an agent answers from the raw store; it no longer gives the workspace's sandbox as the reason, since entries v0.62.0 writes are not held.
+
+### system/apps/chat
+
+Every restart of a chat's agent that a request asks for (an interrupt, a queue flush, Stop, taking a permission card's offer of cloud connections) goes through one guard: it is refused (409) while a switch is in flight on the chat, having changed nothing, a recurrence call on the chat is refused `converging` until it has ended, and it restarts by its id the agent the chat has once it is under way. A queue flush and Stop used to let a recurrence start meanwhile.
+
+A recurrence call refused during such a restart is told "The chat's agent is being restarted. Ask again once it is up.", whichever request asked for the restart.
+
+Taking a permission card's offer of cloud connections on a card that a previous recurrence of a recurring chat left pending turns the connections on and withdraws the request, and restarts and tells no agent: the current recurrence's agent is left as it is, and no refusal is shown.
+
+### system/libs/app_registration
+
+An app whose description is longer than the registry allows now fails to register, with a message saying the limit and the length, instead of registering and then vanishing.
+
+The registry refuses a row whose description is over 200 characters, and the shell skips such a row entirely rather than trimming it: the app loses its launcher tile and no window of it can be opened, with only a line in the shell's log to explain it. An app's manifest is free to hold that description, and this script copied it onto the row without checking, so the mistake was invisible until the app had already disappeared. The display name has been checked here for the same reason; the description now is too.
+
 ## 2026-12-13
 
 ### system
