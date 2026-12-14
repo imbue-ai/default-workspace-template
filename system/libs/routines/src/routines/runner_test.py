@@ -111,9 +111,19 @@ def _record_current_run(
     started_at: datetime,
     trigger: RunTrigger = RunTrigger.SCHEDULED,
     pid_start: str = "",
+    wake: WakeInFlight | None = None,
+    resumes: PausedRun | None = None,
 ) -> None:
     """Write a run in flight into the routine's state, as the runner does when it starts one."""
-    current = CurrentRun(run_id=run_id, pid=pid, pid_start=pid_start, trigger=trigger, started_at=started_at)
+    current = CurrentRun(
+        run_id=run_id,
+        pid=pid,
+        pid_start=pid_start,
+        trigger=trigger,
+        started_at=started_at,
+        wake=wake,
+        resumes=resumes,
+    )
     states.update(SYNC, lambda state: state.model_copy_update(to_update(state.field_ref().current_run, current)))
 
 
@@ -986,19 +996,8 @@ def test_a_skill_run_taking_over_a_paused_one_waits_on_the_turn_it_left_instead_
 ) -> None:
     _skill_routine(definitions)
     run_id = RunId.generate()
-    _record_current_run(states, run_id, _dead_pid(), clock.now())
     waited_on = WakeInFlight(routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:3")
-    states.update(
-        SYNC,
-        lambda state: state.model_copy_update(
-            to_update(
-                state.field_ref().current_run,
-                state.current_run.model_copy_update(to_update(state.current_run.field_ref().wake, waited_on))
-                if state.current_run is not None
-                else None,
-            )
-        ),
-    )
+    _record_current_run(states, run_id, _dead_pid(), clock.now(), wake=waited_on)
     _start_update_run(runner.paths)
     runner.pause_for_update()
     assert states.read(SYNC).paused_run == PausedRun(run_id=run_id, wake=waited_on)
@@ -1021,18 +1020,7 @@ def test_a_run_paused_before_it_started_its_work_hands_on_the_run_it_took_over(
         wake=WakeInFlight(routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:3"),
     )
     taking_over = RunId.generate()
-    _record_current_run(states, taking_over, _dead_pid(), clock.now())
-    states.update(
-        SYNC,
-        lambda state: state.model_copy_update(
-            to_update(
-                state.field_ref().current_run,
-                state.current_run.model_copy_update(to_update(state.current_run.field_ref().resumes, left))
-                if state.current_run is not None
-                else None,
-            )
-        ),
-    )
+    _record_current_run(states, taking_over, _dead_pid(), clock.now(), resumes=left)
     _start_update_run(runner.paths)
 
     report = runner.pause_for_update()
