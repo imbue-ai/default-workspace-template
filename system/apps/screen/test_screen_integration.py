@@ -50,6 +50,7 @@ from screen.cli_sessions import ProcCliSessions
 from screen.connect_info import ConnectInfoAggregator
 from screen.data_types import Lifecycle
 from screen.data_types import XWindow
+from screen.errors import WindowToolError
 from screen.events import EVENTS_RELATIVE_PATH
 from screen.interfaces import ProgramState
 from screen.launch import DetachedProcessLauncher
@@ -470,8 +471,16 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
     browser = service.fleet.get(BrowserName("browser-1"))
     assert wait_until(lambda: browser.is_running, 120.0), browser.lifecycle
 
+    def listed_windows() -> list[XWindow]:
+        # Until the window manager publishes its client list, wmctrl fails; the service's own fit loop reads that
+        # as no windows yet, and so does this wait.
+        try:
+            return tools.list_windows()
+        except WindowToolError:
+            return []
+
     def main_windows() -> list[XWindow]:
-        listed = [window for window in tools.list_windows() if window.pid == browser.chromium_pid]
+        listed = [window for window in listed_windows() if window.pid == browser.chromium_pid]
         return [window for window in listed if is_browser_main_window(tools.window_hints(window.id))]
 
     def is_filling_a_screen_as_wide_as(width: int) -> bool:
@@ -481,7 +490,7 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
         )
 
     try:
-        assert wait_until(lambda: is_filling_a_screen_as_wide_as(size_at_start["width"]), 60.0), tools.list_windows()
+        assert wait_until(lambda: is_filling_a_screen_as_wide_as(size_at_start["width"]), 60.0), listed_windows()
         # The launch's own wait is over before the window is restored, so nothing but the size change maximizes it.
         wait_for_browser_threads()
         restored = main_windows()[0]
@@ -493,7 +502,7 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
         )
         assert wait_until(lambda: not is_filling_display(tools.window_hints(restored.id)), 10.0)
         assert client.post("/api/screen-size", json=resized_size).get_json()["applied"] is True
-        assert wait_until(lambda: is_filling_a_screen_as_wide_as(resized_size["width"]), 30.0), tools.list_windows()
+        assert wait_until(lambda: is_filling_a_screen_as_wide_as(resized_size["width"]), 30.0), listed_windows()
     finally:
         # The module's stack outlives the test, and other tests read the display at the size it started with.
         client.post("/api/screen-size", json={"width": size_at_start["width"], "height": size_at_start["height"]})
