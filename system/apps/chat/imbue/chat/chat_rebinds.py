@@ -148,7 +148,8 @@ class RebindDeps(FrozenModel):
     deliver: Callable[[AgentInfo, str, str], SendOutcome]
     # Told of a held send that never landed (``HeldSendDelivery.report_undelivered``).
     report_undelivered: Callable[[ChatId, str, str, str], None]
-    # The label the picker shows for an account, or a plain stand-in for one no longer signed in.
+    # The label the picker shows for an account, a plain stand-in for one no longer signed in, or "no account" for
+    # none (a room).
     account_label: Callable[[str], str]
     # The names of the workers the chat launched that still run on an account (``workers_left_behind``).
     workers_left_behind: Callable[[ChatId, str], tuple[str, ...]]

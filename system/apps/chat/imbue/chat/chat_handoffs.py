@@ -871,7 +871,8 @@ class HandoffDeps(ReplacementDeps):
     drain_to_composer: Callable[[AgentInfo], str]
     # The chat's pending background tasks, as the chat app last read them.
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
-    # The label the picker shows for an account, or a plain stand-in for one no longer signed in.
+    # The label the picker shows for an account, a plain stand-in for one no longer signed in, or "no account" for
+    # none (a room).
     account_label: Callable[[str], str]
     # The names of the workers the chat launched that still run on an account (``workers_left_behind``).
     workers_left_behind: Callable[[ChatId, str], tuple[str, ...]]
