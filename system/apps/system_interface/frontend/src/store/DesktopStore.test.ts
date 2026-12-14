@@ -1869,7 +1869,7 @@ describe("a launch into an app that is not running", () => {
     expect(toastsShown(store).map(([message, , actions]) => [message, actions])).toEqual([
       ["Docs couldn't start.", ["Try again", "Ask an agent to look at it"]],
       [spent, ["Ask an agent to look at it"]],
-      ["Docs is still starting. Try again in a moment.", ["Try again"]],
+      ["Docs is still starting.", ["Try again"]],
     ]);
     api.refusal = null;
     store.toasts.current()[0].actions[1].run();

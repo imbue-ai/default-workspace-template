@@ -1115,7 +1115,14 @@ export class DesktopStore {
         if (app === undefined) break;
         return this.couldNotStartNotice(app, told.message, failure.details, []);
       case "app_still_starting":
-        return this.noticeOf(told, tryAgain, { agent: "withheld" });
+        // The shell's sentence ends by saying to try again in a moment, which a Try again beside it says itself.
+        return this.noticeOf(
+          app === undefined || tryAgain.length === 0
+            ? told
+            : { ...told, message: `${app.display_name} is still starting.` },
+          tryAgain,
+          { agent: "withheld" },
+        );
       case "launched_not_opened_out_of_space":
         return this.noticeOf(told, [], { agent: "shell", task: freeSpaceTask(told) });
       case "launched_not_opened":
