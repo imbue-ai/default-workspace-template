@@ -15,6 +15,7 @@ from chat_background_tasks.markers import is_pid_alive
 from chat_background_tasks.markers import is_process_live
 from chat_background_tasks.markers import process_start_time
 from imbue.imbue_common.model_update import to_update
+from routines.cli import resumed_wake_of
 from routines.data_types import CurrentRun
 from routines.data_types import LastRun
 from routines.data_types import PausedRun
@@ -1057,3 +1058,38 @@ def test_a_skill_run_records_the_turn_it_waits_on_for_a_pause_to_hand_over(
     assert chat_app.waits_seen[0] == WakeInFlight(
         routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:1"
     )
+
+
+def test_a_run_takes_over_the_paused_turn_of_a_chat_only_until_it_has_waited_on_that_chat(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    """A command run that took over a paused one and wakes the paused chat, another chat, then the paused chat
+    again: only the first wake of the paused chat takes over its turn."""
+    _command_routine(definitions, "true")
+    weekly_check = RoutineId("weekly-check")
+    left = WakeInFlight(routine_id=SYNC, chat_id="agent-sync", opening_event_id="agent-sync:switch:3")
+    run_id = RunId.generate()
+    _record_current_run(
+        states, run_id, os.getpid(), clock.now(), resumes=PausedRun(run_id=RunId.generate(), wake=left)
+    )
+    chat_app.recurrence_answers = [started_answer("agent-weekly", is_chat_created=False)]
+    chat_app.script("agent-weekly", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Weekly check done.")
+    chat_app.script("agent-sync", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Sync done after the update.")
+
+    def taken_over() -> WakeInFlight | None:
+        return resumed_wake_of(states.read(SYNC).current_run, run_id)
+
+    def wake(routine_id: RoutineId) -> None:
+        outcome = runner.wake(
+            routine_id, REQUEST_ID, run_id, SYNC, "Check", "caretaker", timedelta(hours=1), taken_over()
+        )
+        assert outcome.outcome is RunOutcome.SUCCEEDED
+
+    assert resumed_wake_of(states.read(SYNC).current_run, RunId.generate()) is None
+    wake(weekly_check)
+    assert taken_over() == left
+    wake(SYNC)
+    assert taken_over() is None
+    wake(weekly_check)
+    assert taken_over() is None
+    assert [call.routine_id for call in chat_app.calls] == [weekly_check, weekly_check]

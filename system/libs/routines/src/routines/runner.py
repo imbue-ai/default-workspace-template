@@ -840,12 +840,17 @@ def _paused_run_of(current: CurrentRun | None, run_id: RunId) -> PausedRun:
 
 
 def _recording_wake(run_id: RunId, waited_on: WakeInFlight) -> Callable[[RoutineState], RoutineState]:
-    """Note the chat's turn the run in flight waits on, so a pause can hand it to the next run."""
+    """Note the chat's turn the run in flight waits on, so a pause can hand it to the next run; once the run has
+    waited on a turn of the chat whose turn the paused run it took over left, that turn is no longer its to take."""
 
     def record(state: RoutineState) -> RoutineState:
         if state.current_run is None or state.current_run.run_id != run_id:
             return state
         current = state.current_run.model_copy_update(to_update(state.current_run.field_ref().wake, waited_on))
+        resumes = current.resumes
+        if resumes is not None and resumes.wake is not None and resumes.wake.routine_id == waited_on.routine_id:
+            consumed = resumes.model_copy_update(to_update(resumes.field_ref().wake, None))
+            current = current.model_copy_update(to_update(current.field_ref().resumes, consumed))
         return state.model_copy_update(to_update(state.field_ref().current_run, current))
 
     return record

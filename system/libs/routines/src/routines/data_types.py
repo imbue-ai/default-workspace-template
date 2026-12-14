@@ -214,7 +214,9 @@ class CurrentRun(FrozenModel):
         "on any",
     )
     resumes: PausedRun | None = Field(
-        default=None, description="The run the pause for an update stopped, which this run takes over; None for none"
+        default=None,
+        description="The run the pause for an update stopped, which this run takes over, its turn cleared once this "
+        "run has waited on a turn of that chat; None for none",
     )
 
 

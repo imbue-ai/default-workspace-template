@@ -117,13 +117,10 @@ def wake_run_result(outcome: WakeOutcome, wanted_id: RoutineId, run_routine_id: 
 @pure
 def resumed_wake_of(current: CurrentRun | None, run_id: RunId) -> WakeInFlight | None:
     """The chat's turn the run a pause stopped was waiting on, when ``run_id`` is the run in flight that took it
-    over and has not yet waited on a turn of that chat itself; None otherwise."""
+    over and has not yet waited on a turn of that chat itself (which clears it); None otherwise."""
     if current is None or current.run_id != run_id or current.resumes is None:
         return None
-    left = current.resumes.wake
-    if left is None or (current.wake is not None and current.wake.routine_id == left.routine_id):
-        return None
-    return left
+    return current.resumes.wake
 
 
 @pure
