@@ -934,7 +934,12 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 ),
                 m(
                   Button,
-                  { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
+                  {
+                    variant: "primary",
+                    sm: true,
+                    extra: "message-list-reload",
+                    onclick: () => reloadAfterFailure(chatId),
+                  },
                   "Try again",
                 ),
               ]),
