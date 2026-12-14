@@ -100,13 +100,6 @@ def test_a_record_that_names_its_card_resumes_there_whatever_position_it_also_ho
     assert "resume_index" not in json.loads((tmp_path / TOUR_FILENAME).read_text())
 
 
-def test_a_record_that_names_a_card_dropped_since_resumes_at_the_card_that_followed_it(tmp_path: Path) -> None:
-    store = TourStore(state_directory=tmp_path)
-    (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_card_id": "durable"}))
-
-    assert store.read() == TourProgress(is_seen=True, resume_card_id="done")
-
-
 def test_a_workspace_not_marked_new_reads_as_having_seen_the_tour_unless_a_record_says_otherwise(
     tmp_path: Path,
 ) -> None:

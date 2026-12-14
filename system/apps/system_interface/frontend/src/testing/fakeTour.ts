@@ -58,14 +58,12 @@ export class FakeTourApi implements TourApi {
   constructor(
     options: {
       isSeen?: boolean;
-      resumeCardId?: string | null;
       isFinished?: boolean;
       isChecklistOffered?: boolean;
     } = {},
   ) {
     this.record = {
       isSeen: options.isSeen ?? false,
-      resumeCardId: options.resumeCardId ?? null,
       isFinished: options.isFinished ?? false,
       isChecklistOffered: options.isChecklistOffered ?? false,
     };

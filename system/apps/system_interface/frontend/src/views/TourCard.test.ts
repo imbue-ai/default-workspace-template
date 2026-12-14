@@ -5,7 +5,7 @@ import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TourController } from "../model/tour";
 import type { ChromeAnchor, PageTourTarget, TourCard as TourCardRecord } from "../model/tourCards";
-import { TOUR_EXIT_BADGE_TEXT, TOUR_PAUSED_TEXT, TOUR_PHONE_LINK_MISSING_TEXT } from "../model/tourCards";
+import { TOUR_PHONE_LINK_MISSING_TEXT } from "../model/tourCards";
 import type { Box } from "../model/tourPlacement";
 import { TOUR_GAP } from "../model/tourPlacement";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
@@ -116,7 +116,7 @@ function mountCard(tour: TourController, options: MountOptions = {}): void {
 }
 
 function card(): HTMLElement | null {
-  return document.querySelector("[data-tour-card], [data-tour-badge], [data-tour-paused], [data-tour-coach]");
+  return document.querySelector("[data-tour-card], [data-tour-coach]");
 }
 
 function press(marker: string): void {
@@ -599,33 +599,19 @@ describe("TourCard", () => {
     root.remove();
   });
 
-  it("leaves the exit badge on Exit, which Got it dismisses", () => {
+  it("goes on Exit, leaving nothing in its place, and stays up through the agent's reply", () => {
     const { tour, highlights } = controller();
-    tour.start();
-    tour.next();
-    mountCard(tour);
-    press("data-tour-exit");
-    expect(card()?.hasAttribute("data-tour-badge")).toBe(true);
-    expect(card()?.textContent).toContain(TOUR_EXIT_BADGE_TEXT);
-    expect(highlights).toEqual(["share", null]);
-    press("data-tour-next");
-    expect(card()).toBeNull();
-  });
-
-  it("shows the pause notice after the agent's reply interrupted a card, which OK dismisses", () => {
-    const { tour } = controller();
     tour.start();
     tour.noteAgentWorking(true);
     tour.noteAgentWorking(false);
     mountCard(tour);
-    expect(card()?.getAttribute("data-tour-card")).toBe("a");
+    // The agent answered while the first card was up: Next shows the next card all the same.
     press("data-tour-next");
-    expect(card()?.hasAttribute("data-tour-paused")).toBe(true);
-    for (const paragraph of TOUR_PAUSED_TEXT.split("\n\n")) expect(card()?.textContent).toContain(paragraph);
-    expect(card()?.querySelectorAll("p").length).toBe(2);
-    expect(document.querySelector("[data-tour-exit]")).toBeNull();
-    press("data-tour-next");
+    expect(card()?.getAttribute("data-tour-card")).toBe("b");
+    press("data-tour-exit");
     expect(card()).toBeNull();
+    expect(document.querySelector("[data-tour-ring]")).toBeNull();
+    expect(highlights).toEqual(["share", null]);
   });
 
   it("draws the words a card's text puts between asterisk pairs in bold, and the rest plain", () => {
@@ -755,9 +741,6 @@ describe("placeCard", () => {
       arrow: { side: "below", offset: 1200 - 47 - 112 - (1200 - 360 - 12) },
     });
     expect(placeCard(CARDS[0], CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
-    // The badge stands where a card at the launcher does; the pause notice is said by the avatar.
-    expect(placeCard("badge", CARD_SIZE, lookup, VIEWPORT)).toEqual(placeCard(CARDS[2], CARD_SIZE, lookup, VIEWPORT));
-    expect(placeCard("paused", CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
     // A coach card sits under the control of the title bar it names, wherever the shell's own markers are: in the
     // top-left corner, with no arrow, for the workspace switcher of a chrome that has not said where it is, since its
     // place follows the account's name.

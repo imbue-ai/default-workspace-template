@@ -1,5 +1,6 @@
 """What the workspace's show-around tour has done (the new-onboarding spec, section 3.4): whether it has started, the
-card it resumes at when the agent's reply interrupted it, whether it has nothing left to show, and whether the shell
+card it was to resume at (which only a page from a release whose tour the agent's reply paused writes: this release's
+page reads past it and writes none), whether it has nothing left to show, and whether the shell
 has put the onboarding checklist on screen for the agent's first work, in ``tour.json`` under the shell's state
 directory.
 Absent or unusable means it has not run, nothing waits to resume and the checklist has not been put up in a workspace
@@ -11,7 +12,6 @@ come up by itself.
 Whether a tour is finished is the page's to decide and to write. A write that says so also sets the ``tour_finished``
 marker, which outlives the record and is what the rest of the workspace reads."""
 
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
@@ -46,13 +46,13 @@ class TourProgress(FrozenModel):
     resume_card_id: str | None = Field(
         default=None,
         min_length=1,
-        description="The id of the card the tour resumes at once the agent is working again, after its reply "
-        "interrupted the tour; None when nothing waits to resume",
+        description="The id of the card a tour was to resume at, as a page of a release whose tour the agent's reply "
+        "paused wrote it; None from this release's page, whose tour does not pause",
     )
     is_finished: bool = Field(
         default=False,
         description="Whether the tour has nothing left to show: it was seen to its end or left, or it was seen and "
-        "nothing waits to resume. A tour that waits to resume is not finished",
+        "is on no screen",
     )
     is_checklist_offered: bool = Field(
         default=True,
@@ -65,9 +65,9 @@ class TourProgress(FrozenModel):
 UNSEEN_TOUR: Final[TourProgress] = TourProgress(is_seen=False, resume_card_id=None, is_checklist_offered=False)
 UNOFFERED_TOUR: Final[TourProgress] = TourProgress(is_seen=True, resume_card_id=None)
 
-# CLEANUP: drop ``_LEGACY_RESUME_CARD_IDS``, ``_TourDocument.resume_index`` and ``_resume_card_id`` around late
-# February 2027, once a tour paused before this release has had time to resume (the write as it resumes drops the
-# position; files written since never hold one).
+# CLEANUP: drop ``_LEGACY_RESUME_CARD_IDS``, ``_TourDocument.resume_index``, ``_resume_card_id`` and
+# ``TourProgress.resume_card_id`` around late February 2027: the page no longer pauses or resumes a tour, reads past
+# the card a record names and writes none, so they serve only a page of an earlier release that is still loaded.
 # The card each position of a ``resume_index`` resumes at, counting the cards as they stood before the opening card
 # was folded into the agent's and the chat window's and the apps' cards were dropped. A dropped card's position
 # resumes where this tour goes on after the cards before it, so no card that tour had yet to show is skipped.
@@ -87,11 +87,6 @@ _LEGACY_RESUME_CARD_IDS: Final[tuple[str, ...]] = (
     "done",
 )
 
-# CLEANUP: drop ``_DROPPED_RESUME_CARD_IDS`` with the legacy positions above.
-# A card the tour had and has dropped since its id was stored, and the card a tour paused on it resumes at: the one
-# that followed it, so no card that tour had yet to show is skipped.
-_DROPPED_RESUME_CARD_IDS: Final[Mapping[str, str]] = {"durable": "done"}
-
 
 class _TourDocument(TourProgress):
     """The whole of ``tour.json``: the progress under a format version."""
@@ -106,12 +101,9 @@ class _TourDocument(TourProgress):
 
 
 def _resume_card_id(document: _TourDocument) -> str | None:
-    """The card the stored tour resumes at: its id, or, in an older file, the card at its position; for a card
-    dropped since, the card that followed it."""
-    if document.resume_card_id is not None:
-        return _DROPPED_RESUME_CARD_IDS.get(document.resume_card_id, document.resume_card_id)
-    if document.resume_index is None:
-        return None
+    """The card the stored tour resumes at: its id, or, in an older file, the card at its position."""
+    if document.resume_card_id is not None or document.resume_index is None:
+        return document.resume_card_id
     if document.resume_index >= len(_LEGACY_RESUME_CARD_IDS):
         return None
     return _LEGACY_RESUME_CARD_IDS[document.resume_index]

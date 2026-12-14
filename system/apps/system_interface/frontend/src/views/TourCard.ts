@@ -1,6 +1,5 @@
 /**
- * The show-around tour's card, the badge the tour leaves when exited early, the pause notice it shows when the
- * agent's reply interrupted it (the new-onboarding spec, section 2.6), and the coach card a page asks for
+ * The show-around tour's card (the new-onboarding spec, section 2.6), and the coach card a page asks for
  * (``shell:show-coach-card``): that page's words and one button, under the control of the Imbue Studio chrome it
  * names, or said by the avatar as the tour's own avatar cards are. One fixed box over the desktop, drawn as a speech
  * bubble: the surface in an outline of every hue, turning slowly, with a tail joined to it that points at what the
@@ -17,8 +16,7 @@
  * its size on the way, while the last card's words fade out over it; the next card's words, the tail and the ring
  * come in once it has arrived. ``TourRing`` rings the chat's control, or its window until the page has said where the
  * control is, and the launcher's field on the card about it.
- * Markers the tests use: ``data-tour-card``, ``data-tour-badge``, ``data-tour-paused``, ``data-tour-coach``,
- * ``data-tour-exit``, ``data-tour-count``, ``data-tour-next``, ``data-tour-link``, ``data-tour-arrow``,
+ * Markers the tests use: ``data-tour-card``, ``data-tour-coach``, ``data-tour-exit``, ``data-tour-count``, ``data-tour-next``, ``data-tour-link``, ``data-tour-arrow``,
  * ``data-tour-ring``, ``data-tour-title``, ``data-tour-qr``, ``data-tour-logos``.
  */
 
@@ -38,10 +36,6 @@ import type {
 } from "../model/tourCards";
 import {
   COACH_CARD_BUTTON_LABEL,
-  TOUR_EXIT_BADGE_BUTTON_LABEL,
-  TOUR_EXIT_BADGE_TEXT,
-  TOUR_PAUSED_BUTTON_LABEL,
-  TOUR_PAUSED_TEXT,
   TOUR_PHONE_LINK_MISSING_TEXT,
   avatarWindowSelector,
   isPageTarget,
@@ -98,7 +92,7 @@ function tokenMs(element: Element, token: string, fallbackMs: number): number {
  *  box on screen to set off from or a reader who asks for less motion. What is drawn outside this page for a card
  *  (the Imbue Studio chrome's ring) waits this long, as the words, the tail and the shell's own ring do. */
 export function tourTravelMs(root: ParentNode = document): number | null {
-  const box = root.querySelector("[data-tour-card], [data-tour-badge], [data-tour-paused], [data-tour-coach]");
+  const box = root.querySelector("[data-tour-card], [data-tour-coach]");
   if (box === null || !isMotionWelcome()) return null;
   return tokenMs(box, "--duration-gesture", TRAVEL_FALLBACK_MS);
 }
@@ -229,24 +223,23 @@ export function textParagraphs(text: string, isPageText = false): m.Children[] {
   });
 }
 
-/** What the box shows when it is not a card: the exit badge at the launcher, the pause notice by the avatar, or a
- *  page's coach card at the place it names. */
-export type TourNotice = "badge" | "paused" | { readonly coachPlace: CoachPlace };
+/** What the box shows when it is not a card of the tour's: a page's coach card, at the place it names. */
+export interface TourCoach {
+  readonly coachPlace: CoachPlace;
+}
 
-/** Where the box goes for ``subject`` (a card or a notice), given its own size. */
+/** Where the box goes for ``subject`` (a card of the tour's or a page's coach card), given its own size. */
 export function placeCard(
-  subject: TourCardRecord | TourNotice,
+  subject: TourCardRecord | TourCoach,
   cardSize: Size,
   lookup: TourTargetLookup,
   viewport: Size,
 ): TourPlacement {
-  if (typeof subject === "object" && "coachPlace" in subject && "chromeAnchor" in subject.coachPlace) {
+  if ("coachPlace" in subject && "chromeAnchor" in subject.coachPlace) {
     return placeUnderChromeControl(subject.coachPlace.chromeAnchor, cardSize, lookup.chrome, viewport);
   }
   const avatar = findShellTarget(lookup, "avatar");
-  if (typeof subject === "object" && "coachPlace" in subject) return placeAtAvatar(avatar, cardSize, viewport);
-  if (subject === "paused") return placeAtAvatar(avatar, cardSize, viewport);
-  if (subject === "badge") return placeAtTarget("launcher", avatar, cardSize, lookup, viewport);
+  if ("coachPlace" in subject) return placeAtAvatar(avatar, cardSize, viewport);
   const card = subject;
   if (card.chromeAnchor !== null) return placeUnderChromeControl(card.chromeAnchor, cardSize, lookup.chrome, viewport);
   if (card.target === null || card.target === "avatar") return placeAtAvatar(avatar, cardSize, viewport);
@@ -274,43 +267,9 @@ function placeAtTarget(
     : placeBesideOrOver(chatWindow, cardSize, viewport);
 }
 
-/** What the box shows in place of a card: where it goes, what it says, the label of its one button, and what the
- *  button does. */
-interface NoticeShown {
-  readonly subject: TourNotice;
-  readonly text: string;
-  readonly buttonLabel: string;
-  readonly dismiss: (tour: TourController) => void;
-}
-
-/** The notice ``state`` shows, or null while a card (or nothing) is shown. */
-function noticeShown(state: TourState): NoticeShown | null {
-  switch (state.phase) {
-    case "exit-badge":
-      return {
-        subject: "badge",
-        text: TOUR_EXIT_BADGE_TEXT,
-        buttonLabel: TOUR_EXIT_BADGE_BUTTON_LABEL,
-        dismiss: (tour) => tour.dismissBadge(),
-      };
-    case "paused":
-      return {
-        subject: "paused",
-        text: TOUR_PAUSED_TEXT,
-        buttonLabel: TOUR_PAUSED_BUTTON_LABEL,
-        dismiss: (tour) => tour.dismissPause(),
-      };
-    case "coach":
-      return {
-        subject: { coachPlace: state.place },
-        text: state.text,
-        buttonLabel: COACH_CARD_BUTTON_LABEL,
-        dismiss: (tour) => tour.dismissCoach(),
-      };
-    case "idle":
-    case "card":
-      return null;
-  }
+/** The coach card ``state`` shows, or null while a card of the tour's (or nothing) is shown. */
+function coachShown(state: TourState): (TourCoach & { readonly text: string }) | null {
+  return state.phase === "coach" ? { coachPlace: state.place, text: state.text } : null;
 }
 
 /** A card's footer: Exit at the left, quiet beside the one bold button at the right, Next (or the card's own
@@ -483,18 +442,21 @@ function lookupOf(attrs: TourCardAttrs): TourTargetLookup {
   };
 }
 
+const BY_THE_AVATAR: TourCoach = { coachPlace: { target: "avatar" } };
+
 /** Where the box goes, and how wide it is, for what the tour shows now at ``height``. */
 function boxPlacement(
   attrs: TourCardAttrs,
   height: number,
 ): { readonly placement: TourPlacement; readonly width: number } {
   const card = attrs.tour.shownCard();
-  const notice = noticeShown(attrs.tour.getState());
+  const coach = coachShown(attrs.tour.getState());
   const width =
     card === null ? CARD_WIDTH_PX : (card.width ?? (card.image === null ? CARD_WIDTH_PX : IMAGE_CARD_WIDTH_PX));
   const viewport = attrs.viewport ?? { width: window.innerWidth, height: window.innerHeight };
   return {
-    placement: placeCard(notice?.subject ?? card ?? "badge", { width, height }, lookupOf(attrs), viewport),
+    // With nothing to show the box is not drawn; it is asked of all the same, as the tour puts it away.
+    placement: placeCard(coach ?? card ?? BY_THE_AVATAR, { width, height }, lookupOf(attrs), viewport),
     width,
   };
 }
@@ -635,7 +597,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
       const { tour } = vnode.attrs;
       const state = tour.getState();
       const card = tour.shownCard();
-      const notice = noticeShown(state);
+      const coach = coachShown(state);
       const height = size?.height ?? UNMEASURED_HEIGHT_PX;
       const { placement, width } = boxPlacement(vnode.attrs, height);
       const isArrived = !isTravelling;
@@ -644,9 +606,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
         {
           role: "dialog",
           "aria-live": "polite",
-          "data-tour-card": notice === null ? card?.id : undefined,
-          "data-tour-badge": state.phase === "exit-badge" ? "" : undefined,
-          "data-tour-paused": state.phase === "paused" ? "" : undefined,
+          "data-tour-card": coach === null ? card?.id : undefined,
           "data-tour-coach":
             state.phase === "coach"
               ? "chromeAnchor" in state.place
@@ -668,14 +628,14 @@ export function TourCard(): m.Component<TourCardAttrs> {
               inert: !isArrived,
               class: `relative ${isArrived ? ARRIVED_CLASS : `${TRAVELLING_CLASS} pointer-events-none`}`,
             },
-            notice !== null
+            coach !== null
               ? [
-                  ...textParagraphs(notice.text, state.phase === "coach"),
+                  ...textParagraphs(coach.text, true),
                   m("div", { class: "mt-4 flex justify-end" }, [
                     m(
                       Button,
-                      { variant: "primary", sm: true, "data-tour-next": "", onclick: () => notice.dismiss(tour) },
-                      notice.buttonLabel,
+                      { variant: "primary", sm: true, "data-tour-next": "", onclick: () => tour.dismissCoach() },
+                      COACH_CARD_BUTTON_LABEL,
                     ),
                   ]),
                 ]

@@ -219,7 +219,7 @@
   background: conic-gradient(from var(--tour-angle) at var(--tour-centre-x) var(--tour-centre-y), var(--tour-hues));
 }
 
-/* The card's one bold button (Next, Done, Got it, OK), and its links out, which wear their service's own colour. */
+/* The card's one bold button (Next, Done, Got it), and its links out, which wear their service's own colour. */
 .tour-card [data-tour-next],
 .tour-card [data-tour-link] {
   font-weight: var(--font-weight-bold);

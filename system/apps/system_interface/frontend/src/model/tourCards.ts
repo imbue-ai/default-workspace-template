@@ -188,15 +188,6 @@ export const TOUR_CARDS: readonly TourCard[] = [
  *  phone to open: sharing gives it one. */
 export const TOUR_PHONE_LINK_MISSING_TEXT = "To open this workspace on your phone, turn on sharing under Share.";
 
-/** What the exit badge says, by the launcher, when the tour is left early. */
-export const TOUR_EXIT_BADGE_TEXT =
-  "You can take the tour again any time: open the launcher and choose Show me around.";
-export const TOUR_EXIT_BADGE_BUTTON_LABEL = "Got it";
-
-/** What the card after an interrupted one says: the agent answered while the tour was on, so it waits. */
-export const TOUR_PAUSED_TEXT = "Looks like I’m done.\n\nLet’s go take a look, and we’ll finish the tour later.";
-export const TOUR_PAUSED_BUTTON_LABEL = "OK";
-
 /** The one button of a coach card, whose words come from the page that asked for it. */
 export const COACH_CARD_BUTTON_LABEL = "Got it";
 
