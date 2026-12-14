@@ -1077,7 +1077,7 @@ describe("opening", () => {
     expect(launchCalls()).toEqual([primary, primary, aboutMonitor, aboutDocs, aboutDocs]);
   });
 
-  it("shell:ask-agent answers a failure for the page to show, and leaves no toast of its own", async () => {
+  it("shell:ask-agent answers a failure for its caller to tell, and leaves no toast of its own", async () => {
     const store = await startedStore();
     expect(await store.askAgent("Fix this.", null)).toEqual({
       isOpened: false,
@@ -1100,10 +1100,13 @@ describe("opening", () => {
     const store = await startedStore();
     expect(await store.draftText("Explain this element:")).toBe(false);
     expect(last(notices())).toBe("No app in this workspace can take a draft");
+    // An ask delivered as a draft answers why it could not be made, for its caller to tell: it toasts nothing.
+    for (const toast of store.toasts.current()) store.toasts.dismiss(toast.id);
     expect(await store.askAgent("Fix this.", null, "draft")).toEqual({
       isOpened: false,
-      failure: { message: "The request couldn't be drafted in a chat.", details: null, isHelpOwed: false },
+      failure: { message: "No app in this workspace can take a draft.", details: null, isHelpOwed: false },
     });
+    expect(notices()).toEqual([]);
     offerApps(api, socket, [
       appRecord("docs", {
         launch_paths: [launchPathRecord({ id: "new", path: "/new", params: ["message"], text_param: "message" })],
@@ -6293,7 +6296,7 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     expect(notices()).toEqual([STOP_VIEWING_FIRST_NOTICE]);
   });
 
-  it("answers a page's Ask an agent while viewing with the refusal for the page to show, launching and toasting nothing", async () => {
+  it("answers a page's Ask an agent while viewing with the refusal for its caller to tell, launching and toasting nothing", async () => {
     api.apps = [
       chatLikeAppRecord("chat", {
         launch_paths: [...chatLikeAppRecord("chat").launch_paths, appChatLaunchPathRecord()],
