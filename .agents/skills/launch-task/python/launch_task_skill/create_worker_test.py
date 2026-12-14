@@ -282,7 +282,7 @@ def test_happy_path_no_artifacts(
     ]
     # The worker's id is read back from the create and stamped for ``reply``, and
     # once the task reached it, stamped again as the agent ``await`` may read idle.
-    assert f"worker_agent_id: {_WORKER_ID}" in task.read_text()
+    assert f"worker_chat_id: {_WORKER_ID}" in task.read_text()
     assert f"task_sent_to: {_WORKER_ID}" in task.read_text()
 
 
@@ -305,7 +305,7 @@ def test_launch_sends_no_task_when_the_create_reports_no_id(
 
     assert rc == 2
     assert runner.calls[-1].argv == _create_argv(runtime)
-    assert "worker_agent_id" not in task.read_text()
+    assert "worker_chat_id" not in task.read_text()
     assert "destroy --name demo-worker" in capsys.readouterr().err
 
 
@@ -725,7 +725,9 @@ def test_the_copy_commands_land_each_directory_in_the_worker_worktree(
         "data/.tasks/launch-task/it's a demo/task.md",
     ]
     assert (worker / "data/.tasks/launch-task/it's a demo/reports").is_dir()
-    assert (worker / "data/.tasks/launch-task/it's a demo/task.md").read_text() == task.read_text()
+    assert (
+        worker / "data/.tasks/launch-task/it's a demo/task.md"
+    ).read_text() == task.read_text()
 
 
 def test_relative_runtime_dir_is_copied_from_its_absolute_path(
@@ -3501,7 +3503,9 @@ def test_launch_accepts_a_data_dir_named_absolutely(
 
     assert rc == 0
     create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
-    assert _copied_in(create_argv) == [_copy_in(runtime, "data/.tasks/launch-task/demo")]
+    assert _copied_in(create_argv) == [
+        _copy_in(runtime, "data/.tasks/launch-task/demo")
+    ]
 
 
 def _refused_create(error_class: str) -> subprocess.CalledProcessError:
@@ -3549,7 +3553,7 @@ def test_a_taken_name_is_refused_with_its_holder_and_the_remedy(
         ["mngr", "create"],
         ["mngr", "list"],
     ]
-    assert "worker_agent_id" not in task.read_text()
+    assert "worker_chat_id" not in task.read_text()
     err = capsys.readouterr().err
     assert "refusing to launch demo-worker" in err
     assert "STOPPED" in err
@@ -3581,7 +3585,10 @@ def test_a_taken_name_is_refused_even_when_the_listing_cannot_describe_its_holde
 
 
 def test_the_name_refusal_is_keyed_on_an_error_class_the_pinned_mngr_raises() -> None:
-    assert DuplicateAgentNameError.__name__ == create_worker_mod._DUPLICATE_NAME_ERROR_CLASS
+    assert (
+        DuplicateAgentNameError.__name__
+        == create_worker_mod._DUPLICATE_NAME_ERROR_CLASS
+    )
 
 
 def test_a_create_that_leaves_a_record_behind_names_it(
@@ -5106,3 +5113,249 @@ def test_a_worker_restores_a_reverted_milestone_so_done_brings_it_back_with_its_
     after_done_merge = (lead / _CREATION_FILENAME).read_text().splitlines()
     assert after_done_merge[1] == "line2-fixed"
     assert after_done_merge[7] == "line8-hardened"
+
+
+# A worker chat a switch to another lane handed to a second agent: the retired first agent, whose id is the chat's,
+# and its successor, which took the worker's name.
+_WORKER_SUCCESSOR_ID = "agent-00000000000000000000000000fedcba"
+_LEAD_CHAT_ID = "agent-0000000000000000000000000000lead"
+
+
+def _switched_worker_records(
+    successor_state: str = "WAITING", is_successor_archived: bool = False
+) -> list[dict[str, object]]:
+    worker_labels = {
+        "agent_created": "true",
+        "lead_agent": _LEAD_CHAT_ID,
+        "runtime_dir": "data/.tasks/launch-task/demo",
+    }
+    successor_labels = {
+        **worker_labels,
+        "chat_id": _WORKER_ID,
+        "chat_seq": "2",
+        "account": "acct-new",
+    }
+    if is_successor_archived:
+        successor_labels["archived_at"] = "2026-12-11T21:00:00Z"
+    return [
+        {
+            "resource_type": "agent",
+            "id": _WORKER_ID,
+            "name": f"archived-1-demo-worker-{_WORKER_ID}",
+            "state": "STOPPED",
+            "labels": {
+                **worker_labels,
+                "chat_id": _WORKER_ID,
+                "chat_seq": "1",
+                "account": "acct-old",
+                "archived_at": "2026-12-11T20:31:00Z",
+            },
+        },
+        {
+            "resource_type": "agent",
+            "id": _WORKER_SUCCESSOR_ID,
+            "name": "demo-worker",
+            "state": successor_state,
+            "labels": successor_labels,
+        },
+    ]
+
+
+def _task_naming_the_worker_chat(tmp_path: Path) -> Path:
+    task = tmp_path / "task.md"
+    task.write_text(
+        f"---\nfinish_report_path: r/report.md\nworker_chat_id: {_WORKER_ID}\ntask_sent_to: {_WORKER_ID}\n---\n\nbody\n"
+    )
+    return task
+
+
+def test_launch_names_the_lead_by_its_chat_when_a_switch_gave_the_chat_a_new_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lead whose chat moved to a new agent runs as that agent, but its workers name the chat, which outlives it."""
+    runtime, task, _ = _make_layout(tmp_path)
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-0000000000000000000000successor")
+    monkeypatch.setenv("MINDS_CHAT_ID", _LEAD_CHAT_ID)
+    runner = _RecordingRunner()
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 0
+    assert f"lead_agent: {_LEAD_CHAT_ID}" in task.read_text()
+    (create,) = [c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"]]
+    assert f"lead_agent={_LEAD_CHAT_ID}" in create
+
+
+def test_reply_to_a_switched_worker_unarchives_its_current_agent_not_the_retired_one(
+    tmp_path: Path,
+) -> None:
+    task = _task_naming_the_worker_chat(tmp_path)
+    runner = _RecordingRunner()
+    runner.respond(
+        ("mngr", "list"),
+        _listing(*_switched_worker_records("STOPPED", is_successor_archived=True)),
+    )
+
+    rc = create_worker_mod.reply(
+        task_file=task, message="go on", message_file=None, runner=runner
+    )
+
+    assert rc == 0
+    assert [c.argv for c in runner.calls if c.argv[:2] != ["mngr", "list"]] == [
+        [_SEND, _WORKER_ID, "go on"],
+        ["mngr", "label", _WORKER_SUCCESSOR_ID, "-l", "archived_at="],
+    ]
+
+
+def test_a_switched_worker_reads_as_idle_by_its_chat_and_stays_busy_while_a_child_names_its_chat(
+    tmp_path: Path,
+) -> None:
+    task = _task_naming_the_worker_chat(tmp_path)
+    records = _switched_worker_records("WAITING")
+    busy_checked: list[str] = []
+
+    def chat_is_busy(chat_id: str) -> bool:
+        busy_checked.append(chat_id)
+        return False
+
+    def is_idle(listed: list[dict[str, object]]) -> bool:
+        runner = _RecordingRunner()
+        runner.respond(("mngr", "list"), _listing(*listed))
+        return create_worker_mod._worker_is_idle(
+            "demo-worker",
+            task,
+            runner,
+            pending_shed_check=lambda name: False,
+            chat_busy_check=chat_is_busy,
+        )
+
+    child = _agent_record("demo-child", "RUNNING")
+    child["labels"] = {"agent_created": "true", "lead_agent": _WORKER_ID}
+
+    assert is_idle(records) is True
+    assert is_idle([*records, child]) is False
+    assert busy_checked == [_WORKER_ID, _WORKER_ID]
+
+
+def test_destroying_a_switched_worker_destroys_the_agent_it_retired_after_its_current_one() -> (
+    None
+):
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(*_switched_worker_records()))
+
+    rc = create_worker_mod.destroy("demo-worker", runner)
+
+    assert rc == 0
+    assert [argv for argv in _lifecycle_argvs(runner) if argv[1] == "destroy"] == [
+        ["mngr", "destroy", "demo-worker", "--force"],
+        ["mngr", "destroy", f"archived-1-demo-worker-{_WORKER_ID}", "--force"],
+    ]
+
+
+@dataclass
+class _SwitchingRunner(_RecordingRunner):
+    """A recording runner whose chat app takes a switch and then lists the chat's switch as each poll finds it."""
+
+    switch_answer: Any = None
+    switches_seen: list[object] = field(default_factory=list)
+    switch_requests: list[tuple[str, str, str]] = field(default_factory=list)
+
+    def switch_chat_account(self, chat_id: str, account_id: str, message: str) -> Any:
+        self.switch_requests.append((chat_id, account_id, message))
+        return self.switch_answer
+
+    def chat_snapshots(self) -> tuple[Mapping[str, object], ...] | None:
+        switch = (
+            self.switches_seen.pop(0)
+            if len(self.switches_seen) > 1
+            else self.switches_seen[0]
+        )
+        return ({"chat_id": _WORKER_ID, "handoff": switch},)
+
+
+def _switch_runner(answer_status: int, *switches: object) -> _SwitchingRunner:
+    lead = {
+        "resource_type": "agent",
+        "id": "agent-lead",
+        "name": "lead",
+        "state": "RUNNING",
+        "labels": {"account": "acct-lead"},
+    }
+    runner = _SwitchingRunner(
+        switch_answer=create_worker_mod.message_chat.ChatAppAnswer(
+            answer_status,
+            {"status": "converging", "kind": "rebind"}
+            if answer_status == 202
+            else {"detail": "no such account"},
+        ),
+        switches_seen=list(switches),
+    )
+    records = _switched_worker_records()
+    records[1]["labels"] = {**records[1]["labels"], "account": "acct-old"}
+    runner.respond(("mngr", "list"), _listing(*records, lead))
+    return runner
+
+
+def test_switch_account_moves_the_worker_chat_to_the_leads_account_and_waits_until_it_lands(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    runner = _switch_runner(202, {"phase": "restarting"}, None)
+    slept: list[float] = []
+
+    rc = create_worker_mod.switch_account(
+        "demo-worker", None, runner, clock=lambda: 0.0, sleep=slept.append
+    )
+
+    assert rc == 0
+    ((chat_id, account_id, _message),) = runner.switch_requests
+    assert (chat_id, account_id) == (_WORKER_ID, "acct-lead")
+    assert len(slept) == 1
+    assert "demo-worker now runs on account acct-lead" in capsys.readouterr().err
+
+
+def test_switch_account_reports_a_switch_that_failed_and_one_the_chat_app_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    failed = _switch_runner(202, {"phase": "failed", "error": "mngr start exited 1"})
+    refused = _switch_runner(400)
+
+    assert (
+        create_worker_mod.switch_account(
+            "demo-worker", None, failed, clock=lambda: 0.0, sleep=lambda s: None
+        )
+        == 1
+    )
+    assert "failed: mngr start exited 1" in capsys.readouterr().err
+    assert (
+        create_worker_mod.switch_account(
+            "demo-worker", "acct-x", refused, clock=lambda: 0.0, sleep=lambda s: None
+        )
+        == 1
+    )
+    assert (
+        "refused to move demo-worker to account acct-x (HTTP 400): no such account"
+        in capsys.readouterr().err
+    )
+
+
+def test_switch_account_leaves_a_worker_already_on_the_account_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    runner = _switch_runner(202, None)
+
+    assert (
+        create_worker_mod.switch_account(
+            "demo-worker", "acct-old", runner, clock=lambda: 0.0, sleep=lambda s: None
+        )
+        == 0
+    )
+    assert runner.switch_requests == []
