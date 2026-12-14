@@ -764,6 +764,22 @@ describe("ChatPanel over a failed create, told by its kind and reported as a bug
     },
   );
 
+  it("asks another chat about a refused Codex install in the page's own words", async () => {
+    mocks.chats = [chatSnapshotFixture("chat-main")];
+    mocks.mainChatId = "chat-main";
+    failed("acct-1", CODEX_REFUSAL, "codex_plugin_install_refused");
+    mocks.sendMessage.mockResolvedValueOnce("ok");
+
+    mountPage().querySelector<HTMLButtonElement>(".message-list-create-failed button.ask-agent-to-fix")!.click();
+    await flushAsync();
+
+    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      "chat-main",
+      expect.stringContaining('this failure: The chat "Chat 1" couldn\'t be set up.'),
+      "minted-id",
+    );
+  });
+
   it("says a failed chat that names no account needs a sign-in, which is no bug to report", () => {
     failed("", "No provider account is signed in for this workspace.");
 

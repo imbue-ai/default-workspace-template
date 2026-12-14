@@ -135,9 +135,12 @@ const EMPTY_CONVERSATION_STATUS_CLASS =
  *  failure's kind; its buttons are the ways out. Its "Report a bug" files this sentence with what mngr printed. */
 function failedCreateSentence(provisional: ProvisionalChat): string {
   if (provisional.account_id === "") return "Sign in to a provider to start this chat.";
-  return provisional.failure_kind === "codex_plugin_install_refused"
-    ? "This chat's agent couldn't be set up."
-    : "This chat's agent couldn't be started.";
+  return `This chat's agent couldn't be ${failedCreateVerb(provisional)}.`;
+}
+
+/** What the failed create could not do to the chat's agent, worded by the failure's kind. */
+function failedCreateVerb(provisional: ProvisionalChat): string {
+  return provisional.failure_kind === "codex_plugin_install_refused" ? "set up" : "started";
 }
 
 function getChatTerminalUrl(chatId: string): string {
@@ -651,7 +654,10 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             details: provisional.error,
             isHelpOwed: hasAccount,
           },
-          request: { whatFailed: `The chat "${provisional.name}" couldn't be started`, details: provisional.error },
+          request: {
+            whatFailed: `The chat "${provisional.name}" couldn't be ${failedCreateVerb(provisional)}`,
+            details: provisional.error,
+          },
           isAgentWithheld: chatToAskId === null,
           action: hasAccount
             ? {
