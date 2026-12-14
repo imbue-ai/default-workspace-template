@@ -13,7 +13,7 @@ a bug" modal, and the user reviews and submits it, so the human gates the send.
 **Report only what imbue does not already have.** Leave out:
 
 - A defect an update has fixed since it was noted. Read the code it names as installed here, or rerun what showed it, and check with `git log` that the change that fixed it came in an `update-self:` merge. A defect fixed locally still goes in: the upstream copy still has it.
-- A built-in test marked flaky (`pytest.mark.flaky` on the test, or in its module's `pytestmark`) that passed when rerun. That mark means imbue already knows it is flaky.
+- A built-in test marked flaky (`pytest.mark.flaky` on the test, or in its module's `pytestmark`) that passed when rerun. That mark means imbue already knows it is flaky. A mark added locally does not count: check with `git log` that it came with the template or an `update-self:` merge.
 
 **Send exactly one report, once, covering every built-in issue you found.** Each POST pops a modal over the user's workspace, so a report per issue means a queue of modals to read and submit one at a time, for a single session's work. Collect the issues as you go and send them together at the end of the pass, numbered, each with its own root cause and classification -- they can be split apart upstream, but they cannot be un-popped here. If you have already sent a report this session and then find something else, say so in chat and ask before sending a second one.
 
