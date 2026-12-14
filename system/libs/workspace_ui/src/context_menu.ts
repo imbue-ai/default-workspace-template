@@ -432,9 +432,8 @@ export function createDefaultRenderer(ownerDocument: Document): Required<Context
       value.textContent = row.value;
       button.appendChild(value);
     }
-    const chevron = ownerDocument.createElement("span");
-    chevron.setAttribute("aria-hidden", "true");
-    chevron.setAttribute("style", `display: inline-flex; flex: none; color: ${SUBMENU_CHEVRON_COLOR}`);
+    const chevron = glyphOf();
+    chevron.style.color = SUBMENU_CHEVRON_COLOR;
     chevron.innerHTML = icon("chevron-right", { size: ROW_ICON_SIZE });
     button.appendChild(chevron);
     button.addEventListener("mouseenter", () => {
