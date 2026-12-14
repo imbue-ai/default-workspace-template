@@ -1,0 +1,1 @@
+`use-ai-integration` says that a Gemini API key account can sit behind a proxy, whose address both `complete()` and `run_task()` then use, and `SKILL.md` itself points out that a Gemini key has two kinds of model id.
