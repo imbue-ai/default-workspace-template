@@ -303,6 +303,33 @@ def test_run_with_wait_runs_in_process_and_reports_the_outcome(git_paths: Routin
     assert runs[0]["run_id"] == receipt["run_id"]
 
 
+def test_a_run_a_chats_agent_starts_is_recorded_as_that_chats_and_a_scheduled_one_never_is(
+    git_paths: RoutinesPaths,
+) -> None:
+    """The chat is named as the chat app names it on every agent it creates: MINDS_CHAT_ID."""
+    _add_command_routine(git_paths, "true")
+    states = FileStateStore(paths=git_paths)
+
+    detached = _invoke(git_paths, "run", "x", environ={"MINDS_CHAT_ID": "fix-chat"})
+    assert detached.exit_code == 0, detached.output
+    assert wait_for_last_run(states, RoutineId("x"), 30).requesting_chat_id == "fix-chat"
+    waited = _invoke(git_paths, "run", "x", "--wait", environ={"MINDS_CHAT_ID": "caretaker-chat"})
+    assert waited.exit_code == 0, waited.output
+    last_run = states.read(RoutineId("x")).last_run
+    assert last_run is not None and last_run.requesting_chat_id == "caretaker-chat"
+    # The tick's run is the schedule's even when an agent's shell ran the tick.
+    scheduled = _invoke(
+        git_paths, "run", "x", "--wait", "--trigger", "scheduled", environ={"MINDS_CHAT_ID": "caretaker-chat"}
+    )
+    assert scheduled.exit_code == 0, scheduled.output
+    unattributed = _invoke(git_paths, "run", "x", "--wait", environ={"MINDS_CHAT_ID": ""})
+    assert unattributed.exit_code == 0, unattributed.output
+
+    runs = json.loads(_invoke(git_paths, "runs", "x", "--format", "json").output)
+    assert [run["requesting_chat_id"] for run in runs] == [None, None, "caretaker-chat", "fix-chat"]
+    assert "from chat caretaker-chat" in _invoke(git_paths, "runs", "x").output
+
+
 def test_fix_brief_prints_what_the_fix_button_sends_with_the_failed_runs_output(git_paths: RoutinesPaths) -> None:
     _add_command_routine(git_paths, "sh", "-c", "echo no such table: inbox >&2; exit 3")
     assert _invoke(git_paths, "run", "x", "--wait").exit_code == 1

@@ -96,7 +96,9 @@ run directories older than 90 days.
 
 A run holds the routine's lock for its whole length (a second run, scheduled
 or manual, is refused once a few tries over half a second have found it held),
-records itself in the state, writes `run_started` to the ledger, streams the
+records itself in the state, writes `run_started` to the ledger (a manual
+run started by a chat's agent, whose environment has `MINDS_CHAT_ID`, names
+that chat as its `requesting_chat_id` there and in the state), streams the
 command's output to `data/.state/routines/<id>/runs/<run id>/log`, and writes
 `run_finished` with the outcome (`SUCCEEDED`, `FAILED`, `TIMED_OUT` or
 `INTERRUPTED`). A command runs with `ROUTINES_ROUTINE_ID`, `ROUTINES_RUN_ID`,

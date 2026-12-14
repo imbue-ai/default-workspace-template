@@ -169,8 +169,12 @@ def _row_line(row: RoutineRow) -> str:
 
 
 def _run_line(run: RunRecord) -> str:
+    requester = f"  from chat {run.requesting_chat_id}" if run.requesting_chat_id else ""
     summary = f"  {run.summary}" if run.summary else ""
-    return f"{run.run_id}  {run.started_at:%Y-%m-%d %H:%M}  {run.trigger.lower():9} {run.outcome_text:14} {run.duration_text}{summary}"
+    return (
+        f"{run.run_id}  {run.started_at:%Y-%m-%d %H:%M}  {run.trigger.lower():9} {run.outcome_text:14} "
+        f"{run.duration_text}{requester}{summary}"
+    )
 
 
 def _fail(message: str) -> NoReturn:
@@ -423,19 +427,33 @@ def disable_command(routine_id: str) -> None:
     hidden=True,
     help="The run id the tick or the app minted for this run, so its receipt names what they started",
 )
-def run_command(routine_id: str, is_waited: bool, trigger: str, run_id: str | None) -> None:
-    """Run a routine now. Without --wait the run goes on in the background and its id is printed."""
+@click.option(
+    "--requesting-chat-id",
+    envvar=CHAT_ID_ENV,
+    default=None,
+    hidden=True,
+    help="The chat whose agent asked for this manual run; read from the agent's environment",
+)
+def run_command(
+    routine_id: str, is_waited: bool, trigger: str, run_id: str | None, requesting_chat_id: str | None
+) -> None:
+    """Run a routine now. Without --wait the run goes on in the background and its id is printed. Run from a
+    chat's agent, the run is recorded as that chat's."""
     service = _service()
     run_trigger = RunTrigger(trigger.upper())
+    # A scheduled run is the tick's, even when an agent's shell ran the tick.
+    requester = requesting_chat_id if run_trigger is RunTrigger.MANUAL else None
     if not is_waited and run_trigger is RunTrigger.MANUAL and run_id is None:
         try:
-            receipt = service.start_run_detached(RoutineId(routine_id))
+            receipt = service.start_run_detached(RoutineId(routine_id), requester)
         except RoutinesError as e:
             _fail(str(e))
         click.echo(receipt.model_dump_json())
         return
     try:
-        event = service.runner.run(RoutineId(routine_id), run_trigger, _run_id_of(run_id) if run_id else None)
+        event = service.runner.run(
+            RoutineId(routine_id), run_trigger, _run_id_of(run_id) if run_id else None, requester
+        )
     except RunInFlightError as e:
         # The tick found the lock free a moment ago; a run that started since is the one that counts.
         if run_trigger is RunTrigger.SCHEDULED:

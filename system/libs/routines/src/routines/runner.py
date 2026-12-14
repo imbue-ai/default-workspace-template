@@ -127,7 +127,9 @@ def is_run_process_alive(current: CurrentRun) -> bool:
     return is_process_live(current.pid, current.pid_start)
 
 
-def spawn_run_process(paths: RoutinesPaths, routine_id: RoutineId, trigger: RunTrigger, run_id: RunId) -> None:
+def spawn_run_process(
+    paths: RoutinesPaths, routine_id: RoutineId, trigger: RunTrigger, run_id: RunId, requesting_chat_id: str | None
+) -> None:
     """A detached runner process for one run, its own output going to the run's log: a caller never waits on a run."""
     log_path = paths.run_log_path(routine_id, run_id)
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -142,6 +144,7 @@ def spawn_run_process(paths: RoutinesPaths, routine_id: RoutineId, trigger: RunT
         trigger.lower(),
         "--run-id",
         str(run_id),
+        *(("--requesting-chat-id", requesting_chat_id) if requesting_chat_id is not None else ()),
     ]
     with log_path.open("ab") as log_handle:
         process = subprocess.Popen(
@@ -172,8 +175,11 @@ class Runner(MutableModel):
     notifier: NotifierInterface = Field(frozen=True, description="The feed")
     clock: ClockInterface = Field(frozen=True, description="The time")
 
-    def run(self, routine_id: RoutineId, trigger: RunTrigger, run_id: RunId | None) -> RunFinishedEvent:
-        """One run, start to finish; raises RunInFlightError when one is already going."""
+    def run(
+        self, routine_id: RoutineId, trigger: RunTrigger, run_id: RunId | None, requesting_chat_id: str | None
+    ) -> RunFinishedEvent:
+        """One run, start to finish, recorded as started by ``requesting_chat_id``'s agent when one asked for it;
+        raises RunInFlightError when one is already going."""
         loaded = self.definitions.load(routine_id)
         if loaded.definition is None:
             raise DefinitionValidationError(f"{routine_id} cannot run: {loaded.error}")
@@ -185,7 +191,7 @@ class Runner(MutableModel):
             run_dir = self.paths.run_dir(routine_id, effective_run_id)
             run_dir.mkdir(parents=True, exist_ok=True)
             started_at = self.clock.now()
-            self._record_start(routine_id, effective_run_id, definition, trigger, started_at)
+            self._record_start(routine_id, effective_run_id, definition, trigger, requesting_chat_id, started_at)
             execution: _Execution | None = None
             try:
                 execution = self._execute(routine_id, effective_run_id, trigger, definition, run_dir)
@@ -198,6 +204,7 @@ class Runner(MutableModel):
                         effective_run_id,
                         definition,
                         trigger,
+                        requesting_chat_id,
                         started_at,
                         self.clock.now(),
                         _Execution(
@@ -214,6 +221,7 @@ class Runner(MutableModel):
                 effective_run_id,
                 definition,
                 trigger,
+                requesting_chat_id,
                 started_at,
                 finished_at,
                 execution,
@@ -225,6 +233,7 @@ class Runner(MutableModel):
         run_id: RunId,
         definition: RoutineDefinition,
         trigger: RunTrigger,
+        requesting_chat_id: str | None,
         now: datetime,
     ) -> None:
         command = shlex.join(definition.command) if definition.command else slash_command_of(str(definition.skill))
@@ -233,6 +242,7 @@ class Runner(MutableModel):
             pid=os.getpid(),
             pid_start=process_start_time(os.getpid()),
             trigger=trigger,
+            requesting_chat_id=requesting_chat_id,
             started_at=now,
         )
         # The state first: it is what the reaper reads, so a runner that dies between the two writes leaves a
@@ -250,6 +260,7 @@ class Runner(MutableModel):
                 routine_id=routine_id,
                 run_id=run_id,
                 trigger=trigger,
+                requesting_chat_id=requesting_chat_id,
                 kind=definition.kind,
                 command=command,
             )
@@ -431,6 +442,7 @@ class Runner(MutableModel):
         run_id: RunId,
         definition: RoutineDefinition,
         trigger: RunTrigger,
+        requesting_chat_id: str | None,
         started_at: datetime,
         finished_at: datetime,
         execution: _Execution,
@@ -452,6 +464,7 @@ class Runner(MutableModel):
         last_run = LastRun(
             run_id=run_id,
             trigger=trigger,
+            requesting_chat_id=requesting_chat_id,
             kind=definition.kind,
             outcome=execution.outcome,
             summary=execution.summary,
@@ -532,6 +545,7 @@ class Runner(MutableModel):
             last_run = LastRun(
                 run_id=current.run_id,
                 trigger=current.trigger,
+                requesting_chat_id=current.requesting_chat_id,
                 kind=kind,
                 outcome=RunOutcome.INTERRUPTED,
                 summary=INTERRUPTED_SUMMARY,
@@ -593,7 +607,7 @@ class Runner(MutableModel):
 
     def _spawn_run(self, routine_id: RoutineId) -> None:
         logger.info("Starting a scheduled run of {}", routine_id)
-        spawn_run_process(self.paths, routine_id, RunTrigger.SCHEDULED, RunId.generate())
+        spawn_run_process(self.paths, routine_id, RunTrigger.SCHEDULED, RunId.generate(), None)
 
     def _housekeep(self) -> None:
         now = self.clock.now()

@@ -86,7 +86,7 @@ def add_command_routine(
 
 def run_routine(service: RoutinesService, routine_id: str) -> None:
     """One scheduled run of the routine through the real runner, which runs its command."""
-    service.runner.run(RoutineId(routine_id), RunTrigger.SCHEDULED, None)
+    service.runner.run(RoutineId(routine_id), RunTrigger.SCHEDULED, None, None)
 
 
 def start_run_in_flight(

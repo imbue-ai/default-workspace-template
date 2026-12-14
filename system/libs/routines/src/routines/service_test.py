@@ -159,11 +159,11 @@ def test_a_manual_start_answers_once_the_run_has_taken_hold(
         ),
     )
 
-    receipt = service.start_run_detached(SYNC)
+    receipt = service.start_run_detached(SYNC, None)
 
     assert service.is_running(SYNC)
     with pytest.raises(RunInFlightError):
-        service.start_run_detached(SYNC)
+        service.start_run_detached(SYNC, None)
     last_run = wait_for_last_run(service.states, SYNC, 15)
     assert last_run.run_id == receipt.run_id
     assert last_run.trigger is RunTrigger.MANUAL
@@ -189,7 +189,7 @@ def test_a_manual_start_that_loses_the_routine_to_another_run_is_refused(
     )
 
     with pytest.raises(RunInFlightError):
-        service.start_run_detached(SYNC)
+        service.start_run_detached(SYNC, None)
 
 
 def test_rescheduling_a_routine_an_app_owns_keeps_the_schedule_in_its_state_and_leaves_the_file_alone(

@@ -290,16 +290,17 @@ class RoutinesService(MutableModel):
         current = self.states.read(routine_id).current_run
         return current is not None and is_run_process_alive(current)
 
-    def start_run_detached(self, routine_id: RoutineId) -> RunStartReceipt:
-        """A manual run in a process of its own; raises RunInFlightError when one is already going, including one
-        that took the routine between this check and the spawn (the spawned run then stops at the lock)."""
+    def start_run_detached(self, routine_id: RoutineId, requesting_chat_id: str | None) -> RunStartReceipt:
+        """A manual run in a process of its own, started by ``requesting_chat_id``'s agent when one asked; raises
+        RunInFlightError when one is already going, including one that took the routine between this check and the
+        spawn (the spawned run then stops at the lock)."""
         loaded = self.definitions.load(routine_id)
         if loaded.definition is None:
             raise DefinitionValidationError(f"{routine_id} cannot run: {loaded.error}")
         if self.is_running(routine_id):
             raise RunInFlightError(f"A run of {routine_id} is already going.")
         run_id = RunId.generate()
-        spawn_run_process(self.paths, routine_id, RunTrigger.MANUAL, run_id)
+        spawn_run_process(self.paths, routine_id, RunTrigger.MANUAL, run_id, requesting_chat_id)
         self._wait_for_run_to_take_hold(routine_id, run_id)
         return RunStartReceipt(routine_id=routine_id, run_id=run_id)
 

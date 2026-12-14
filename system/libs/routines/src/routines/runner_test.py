@@ -112,7 +112,7 @@ def test_a_command_run_streams_its_output_records_both_events_and_updates_the_st
 ) -> None:
     _command_routine(definitions, "sh", "-c", 'echo "hello from the run"; echo "stderr too" >&2')
 
-    event = runner.run(SYNC, RunTrigger.MANUAL, None)
+    event = runner.run(SYNC, RunTrigger.MANUAL, None, None)
 
     assert event.outcome is RunOutcome.SUCCEEDED
     assert event.exit_code == 0
@@ -141,7 +141,7 @@ def test_a_command_sees_its_run_directory_and_its_result_file_becomes_the_summar
     script = 'printf \'{"summary": "3 things synced", "links": [{"label": "Note", "url": "/x"}]}\' > "$ROUTINES_RUN_DIR/result.json"'
     _command_routine(definitions, "sh", "-c", script)
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert event.summary == "3 things synced"
     assert runner.paths.result_path(SYNC, event.run_id).is_file()
@@ -154,7 +154,7 @@ def test_a_command_sees_what_started_its_run(
     script = 'printf \'{"summary": "started by %s"}\' "$ROUTINES_TRIGGER" > "$ROUTINES_RUN_DIR/result.json"'
     _command_routine(definitions, "sh", "-c", script)
 
-    event = runner.run(SYNC, trigger, None)
+    event = runner.run(SYNC, trigger, None, None)
 
     assert event.summary == f"started by {spelling}"
 
@@ -166,7 +166,7 @@ def test_a_result_file_can_name_how_a_failed_run_ended_and_what_it_had_to_say(
     result = '{"summary": "Still going", "outcome": "TIMED_OUT", "warnings": ["RESTARTED_PREVIOUS_RUN"]}'
     _command_routine(definitions, "sh", "-c", f"printf '{result}' > \"$ROUTINES_RUN_DIR/result.json\"; exit 1")
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert event.outcome is RunOutcome.TIMED_OUT
     assert event.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
@@ -180,7 +180,7 @@ def test_a_result_file_cannot_turn_a_failed_exit_into_a_success(
         definitions, "sh", "-c", 'printf \'{"outcome": "SUCCEEDED"}\' > "$ROUTINES_RUN_DIR/result.json"; exit 1'
     )
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert event.outcome is RunOutcome.FAILED
 
@@ -194,7 +194,7 @@ def test_a_result_file_reporting_the_work_failed_fails_a_run_that_exited_0_and_n
     result = f'{{"summary": "Kept the last copy: the fetch was refused", "outcome": "{reported}"}}'
     _command_routine(definitions, "sh", "-c", f"printf '%s' '{result}' > \"$ROUTINES_RUN_DIR/result.json\"")
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert (event.outcome, event.exit_code) == (expected, 0)
     assert event.summary == "Kept the last copy: the fetch was refused"
@@ -206,17 +206,17 @@ def test_a_failing_command_counts_toward_the_streak_and_tells_the_feed_at_the_th
 ) -> None:
     _command_routine(definitions, "sh", "-c", "echo boom; exit 3", notify_after_failures=2)
 
-    first = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    first = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
     assert first.outcome is RunOutcome.FAILED
     assert first.exit_code == 3
     assert notifier.sent == []
 
-    second = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    second = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
     assert second.outcome is RunOutcome.FAILED
     assert states.read(SYNC).consecutive_failures == 2
     assert notifier.sent == [(SYNC, "Nightly sync", "Nightly sync has failed 2 times in a row.")]
 
-    runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
     assert len(notifier.sent) == 1, "a streak notifies once"
 
 
@@ -229,8 +229,8 @@ def test_a_success_after_a_notified_streak_says_it_is_working_again(
         definitions, "sh", "-c", f'if [ -e "{marker}" ]; then rm "{marker}"; exit 1; fi', notify_after_failures=1
     )
 
-    runner.run(SYNC, RunTrigger.SCHEDULED, None)
-    runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
+    runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert notifier.sent == [
         (SYNC, "Nightly sync", "Nightly sync has failed once."),
@@ -244,7 +244,7 @@ def test_a_command_whose_executable_is_missing_is_a_failed_run_with_the_reason(
 ) -> None:
     _command_routine(definitions, "/nowhere/no-such-program", "--flag")
 
-    event = runner.run(SYNC, RunTrigger.MANUAL, None)
+    event = runner.run(SYNC, RunTrigger.MANUAL, None, None)
 
     assert event.outcome is RunOutcome.FAILED
     assert event.exit_code == 127
@@ -259,7 +259,7 @@ def test_a_command_past_its_timeout_is_killed_with_its_whole_process_group(
     pid_file = runner.paths.repo_root / "child.pid"
     _command_routine(definitions, "sh", "-c", f'sleep 73841 & echo $! > "{pid_file}"; wait', timeout="1s")
 
-    event = runner.run(SYNC, RunTrigger.MANUAL, None)
+    event = runner.run(SYNC, RunTrigger.MANUAL, None, None)
 
     assert event.outcome is RunOutcome.TIMED_OUT
     child_pid = int(pid_file.read_text())
@@ -283,7 +283,7 @@ def test_an_error_in_the_runner_closes_the_books_as_failed_and_still_surfaces(
     runner = runner.model_copy_update(to_update(runner.field_ref().chat_app, BrokenChatApp()))
 
     with pytest.raises(OSError, match="vanished"):
-        runner.run(SYNC, RunTrigger.MANUAL, None)
+        runner.run(SYNC, RunTrigger.MANUAL, None, None)
 
     state = states.read(SYNC)
     assert state.current_run is None
@@ -300,13 +300,13 @@ def test_a_second_run_is_refused_while_one_holds_the_lock(runner: Runner, defini
     _command_routine(definitions, "true")
     with held_lock(runner.paths.run_lock_path(SYNC), "A run"):
         with pytest.raises(RunInFlightError):
-            runner.run(SYNC, RunTrigger.MANUAL, None)
+            runner.run(SYNC, RunTrigger.MANUAL, None, None)
 
 
 def test_a_broken_definition_cannot_run(runner: Runner, definitions: FileDefinitionStore) -> None:
     (definitions.paths.definitions_dir / f"{SYNC}.toml").write_text('title = "x"\n')
     with pytest.raises(DefinitionValidationError):
-        runner.run(SYNC, RunTrigger.MANUAL, None)
+        runner.run(SYNC, RunTrigger.MANUAL, None, None)
 
 
 def test_a_skill_run_wakes_the_chat_and_records_it(
@@ -318,7 +318,7 @@ def test_a_skill_run_wakes_the_chat_and_records_it(
         "agent-created", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done: 3 messages summarized.\nMore."
     )
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert event.outcome is RunOutcome.SUCCEEDED
     assert event.summary == "Done: 3 messages summarized."
@@ -355,7 +355,7 @@ def test_a_skill_run_whose_agent_reported_its_work_failed_is_a_failed_run_with_i
 
     chat_app.on_reply = report_as_the_agent
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert (event.outcome, event.summary) == (RunOutcome.FAILED, summary)
     assert states.read(SYNC).consecutive_failures == 1
@@ -371,7 +371,7 @@ def test_a_failure_report_left_by_an_earlier_turn_does_not_fail_the_next_run(
     chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done: 3 messages summarized.")
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert (event.outcome, event.summary) == (RunOutcome.SUCCEEDED, "Done: 3 messages summarized.")
 
@@ -389,7 +389,7 @@ def test_a_skill_run_whose_agent_waits_on_the_user_is_recorded_blocked_and_notif
         "agent-created", (ChatStatusWord.WORKING, ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered."
     )
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert event.outcome is RunOutcome.SUCCEEDED
     assert notifier.sent == [(SYNC, "Morning digest", "Morning digest needs you.")]
@@ -410,7 +410,7 @@ def test_a_skill_run_calls_with_its_own_run_id_on_every_attempt(
     ]
     chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert event.outcome is RunOutcome.SUCCEEDED
     assert [call.request_id for call in chat_app.calls] == [event.run_id, event.run_id]
@@ -423,7 +423,7 @@ def test_a_run_that_replaced_a_busy_recurrence_carries_the_warning(
     chat_app.recurrence_answers = [started_answer("agent-old", is_chat_created=False, is_busy_replaced=True)]
     chat_app.script("agent-old", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "ok")
 
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
 
     assert event.outcome is RunOutcome.SUCCEEDED
     assert event.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
@@ -645,12 +645,12 @@ def test_a_notification_the_feed_did_not_take_is_tried_again_after_the_next_run(
     _command_routine(definitions, "false", notify_after_failures=1)
     notifier.is_accepting = False
 
-    first = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    first = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
     assert states.read(SYNC).is_failure_notified is False
     assert "did not go out" in runner.paths.run_log_path(SYNC, first.run_id).read_text()
 
     notifier.is_accepting = True
-    runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
     assert states.read(SYNC).is_failure_notified is True
     assert [message for _, _, message in notifier.sent] == [
         "Nightly sync has failed once.",
@@ -669,18 +669,18 @@ def test_a_new_streak_after_an_unsent_recovery_post_is_still_announced(
         f'if [ -e "{marker}" ]; then rm "{marker}"; exit 0; fi; exit 1',
         notify_after_failures=1,
     )
-    runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
     assert states.read(SYNC).is_failure_notified is True
 
     # The recovery post does not go out, so the flag stays up for a retry...
     notifier.is_accepting = False
     marker.write_text("")
-    runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
     assert states.read(SYNC).is_failure_notified is True
 
     # ...but a new streak starts over: the feed hears about it at the threshold.
     notifier.is_accepting = True
-    runner.run(SYNC, RunTrigger.SCHEDULED, None)
+    runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
     assert [message for _, _, message in notifier.sent] == [
         "Nightly sync has failed once.",
         "Nightly sync is working again.",
@@ -760,7 +760,7 @@ def test_the_state_names_a_run_before_the_ledger_does(
         clock=clock,
     )
 
-    event = runner.run(SYNC, RunTrigger.MANUAL, None)
+    event = runner.run(SYNC, RunTrigger.MANUAL, None, None)
 
     assert ledger.run_in_flight_at_start == [event.run_id]
 
@@ -824,7 +824,7 @@ def test_a_command_run_records_its_process_group_while_it_runs(
         f'cat "{state_path}" > "{seen}"',
     )
 
-    runner.run(SYNC, RunTrigger.MANUAL, None)
+    runner.run(SYNC, RunTrigger.MANUAL, None, None)
 
     recorded = json.loads(seen.read_text())["current_run"]
     assert recorded["command_pgid"] > 0
