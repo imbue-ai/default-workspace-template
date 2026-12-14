@@ -492,6 +492,15 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
         except WindowToolError:
             return False
 
+    read_main_windows: list[XWindow] = []
+
+    def is_a_main_window_read() -> bool:
+        try:
+            read_main_windows[:] = main_windows()
+        except WindowToolError:
+            return False
+        return bool(read_main_windows)
+
     def is_restored(window: XWindow) -> bool:
         try:
             return not is_filling_display(tools.window_hints(window.id))
@@ -502,7 +511,8 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
         assert wait_until(lambda: is_filling_a_screen_as_wide_as(size_at_start["width"]), 60.0), listed_windows()
         # The launch's own wait is over before the window is restored, so nothing but the size change maximizes it.
         wait_for_browser_threads()
-        restored = main_windows()[0]
+        assert wait_until(is_a_main_window_read, 10.0), listed_windows()
+        restored = read_main_windows[0]
         subprocess.run(
             ["wmctrl", "-i", "-r", str(restored.id), "-b", "remove,maximized_vert,maximized_horz"],
             env={**os.environ, "DISPLAY": DISPLAY},
