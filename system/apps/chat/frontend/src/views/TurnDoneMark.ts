@@ -16,6 +16,7 @@
  */
 
 import m from "mithril";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { getChatById } from "../models/Chats";
 import { getOutgoingMessages, sentAtOfArrival } from "../models/OutgoingMessages";
 import { liveArrivalOfAgentWork, type TranscriptEvent } from "../models/Response";
@@ -60,10 +61,14 @@ export function TurnDoneMark(): m.Component<{ chatId: string; events: Transcript
       return m(
         "div",
         {
-          class: `turn-done-mark -mt-3.5 mb-5 ${AGENT_TEXT_EDGE_CLASS} type-caption text-content-subtlest`,
+          class: `turn-done-mark -mt-3.5 mb-5 ${AGENT_TEXT_EDGE_CLASS} flex items-center gap-1 type-caption text-content-subtlest`,
           role: "status",
         },
-        m("span", { class: "turn-done-mark__label" }, label),
+        [
+          // The glyph, gap and type of a tool chip at rest (ToolChipGroup.ts), as on the last-message line under it.
+          m.trust(icon("check", { size: 16, strokeWidth: 1.75, className: "turn-done-mark__icon shrink-0" })),
+          m("span", { class: "turn-done-mark__label min-w-0" }, label),
+        ],
       );
     },
   };

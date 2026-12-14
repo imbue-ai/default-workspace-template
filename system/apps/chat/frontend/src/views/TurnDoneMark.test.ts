@@ -92,6 +92,12 @@ describe("the done mark under the latest reply", () => {
     const mark = root.querySelector(".turn-done-mark");
     expect(mark?.classList.contains("type-caption")).toBe(true);
     expect(mark?.classList.contains("type-literal")).toBe(false);
+    // It leads with a check glyph set like a tool chip's, so its text starts level with the line under it.
+    const glyph = mark?.firstElementChild;
+    expect(glyph?.tagName.toLowerCase()).toBe("svg");
+    expect(glyph?.classList.contains("turn-done-mark__icon")).toBe(true);
+    expect(glyph?.getAttribute("width")).toBe("16");
+    expect(glyph?.getAttribute("stroke-width")).toBe("1.75");
   });
 
   it("says only Done for a wait under a second", () => {
