@@ -36,6 +36,9 @@ from disk_headroom.space import read_disk_space
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
+from oom_priority.ledger import RECORD_TYPE_PROCESS_SHED
+from oom_priority.ledger import parse_timestamp
+from oom_priority.ledger import read_records
 from oom_priority.leftovers import ProcessFacts
 from oom_priority.leftovers import find_leftovers
 from oom_priority.leftovers import find_zombies
@@ -257,8 +260,9 @@ def find_log_findings(survey: LogSurvey, since: datetime) -> tuple[Finding, ...]
 
 
 def find_memory_findings(ledger_path: Path, since: datetime) -> tuple[Finding, ...]:
-    """The memory guard's record of the processes it stopped, when it has grown since ``since``."""
-    if not _was_written_since(ledger_path, since):
+    """The memory guard's record of the processes it stopped, when it recorded a stop since ``since``. The same
+    ledger records the chats and workers stopped on purpose to free memory, which are not the guard's."""
+    if not _was_written_since(ledger_path, since) or not _has_shed_since(ledger_path, since):
         return ()
     return (
         Finding(
@@ -268,6 +272,22 @@ def find_memory_findings(ledger_path: Path, since: datetime) -> tuple[Finding, .
             fingerprint=str(ledger_path.stat().st_size),
         ),
     )
+
+
+def _has_shed_since(ledger_path: Path, since: datetime) -> bool:
+    """Whether the ledger holds a ``process_shed`` record, the memory guard's own, dated at or after ``since``."""
+    for record in read_records(ledger_path):
+        timestamp = record.get("timestamp")
+        if record.get("type") != RECORD_TYPE_PROCESS_SHED or not isinstance(timestamp, str):
+            continue
+        try:
+            moment = parse_timestamp(timestamp)
+        except ValueError as e:
+            logger.debug("Skipping a shed record with an unreadable timestamp {!r}: {}", timestamp, e)
+            continue
+        if moment >= since:
+            return True
+    return False
 
 
 def _read_service_findings(repo_root: Path, supervisor_socket: Path) -> tuple[Finding, ...]:

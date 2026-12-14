@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import datetime
 from datetime import timedelta
@@ -124,15 +125,29 @@ def test_only_hard_errors_written_since_the_last_note_are_gathered(tmp_path: Pat
     assert find_log_findings(survey_live_logs(tmp_path / "quiet"), since) == ()
 
 
-def test_the_memory_guards_ledger_is_gathered_only_when_it_grew_since_the_last_note(tmp_path: Path) -> None:
+def _ledger_line(record_type: str, age: timedelta) -> str:
+    return json.dumps({"timestamp": (TEST_NOW - age).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "type": record_type}) + "\n"
+
+
+def test_the_memory_guards_ledger_is_gathered_only_when_the_guard_stopped_something_since_the_last_note(
+    tmp_path: Path,
+) -> None:
     ledger = tmp_path / "shed.jsonl"
     since = TEST_NOW - timedelta(days=7)
     assert find_memory_findings(ledger, since) == ()
 
-    _write_at(ledger, '{"name": "chromium"}\n', timedelta(days=9))
+    old_shed = _ledger_line("process_shed", timedelta(days=9))
+    _write_at(ledger, old_shed, timedelta(days=9))
     assert find_memory_findings(ledger, since) == ()
 
-    _write_at(ledger, '{"name": "chromium"}\n{"name": "node"}\n', timedelta(hours=2))
+    # A chat stopped on purpose, and the cleanup after it, are not the guard's stops.
+    deliberate = _ledger_line("memory_stop", timedelta(hours=3)) + _ledger_line(
+        "memory_stop_cleaned", timedelta(hours=2)
+    )
+    _write_at(ledger, old_shed + deliberate, timedelta(hours=2))
+    assert find_memory_findings(ledger, since) == ()
+
+    _write_at(ledger, old_shed + deliberate + _ledger_line("process_shed", timedelta(hours=1)), timedelta(hours=1))
     (finding,) = find_memory_findings(ledger, since)
     assert finding.is_for_weekly_note
 
