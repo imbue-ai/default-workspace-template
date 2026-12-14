@@ -17,20 +17,9 @@ import argparse
 import os
 import subprocess
 import tempfile
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import NamedTuple
 
 from app_manifest.errors import AppManifestError
-from app_manifest.hardening import (
-    HardeningStatus,
-    HardenOperation,
-    backfill_markers,
-    compute_hardening_status,
-    list_hardenable_creations,
-    mark_hardened,
-)
-from app_manifest.scope import CreationSpec, find_commit, parse_creation_spec
 
 from migrate_workspace_skill.checkpoints import emit, local_repo_root_value
 from migrate_workspace_skill.data_copy import DataCopyError, run_data_rsync
@@ -64,49 +53,6 @@ _STANDING_RECORDS_FILTER = (
 class HardeningCarryError(Exception):
     """The source's history or its harden records could not be copied, or the commit to mark at is not in this
     checkout."""
-
-
-class CarriedHardening(NamedTuple):
-    """Which creations come over hardened, and why each other one does not."""
-
-    marked: tuple[CreationSpec, ...]
-    owed_on_source: tuple[str, ...]
-    not_here: tuple[str, ...]
-
-
-def find_carried_hardening(
-    source_status: HardeningStatus, here: frozenset[CreationSpec]
-) -> CarriedHardening:
-    """Split the source's creations: the hardened ones this workspace has as creations of its own, which are marked,
-    the ones the source still owed a pass, and the hardened ones that are not creations here."""
-    hardened = {parse_creation_spec(text) for text in source_status.hardened}
-    return CarriedHardening(
-        marked=tuple(
-            sorted(hardened & here, key=lambda spec: (spec.type.value, spec.name))
-        ),
-        owed_on_source=tuple(
-            sorted(
-                creation.creation
-                for harden_pass in source_status.passes
-                for creation in harden_pass.creations
-            )
-        ),
-        not_here=tuple(
-            sorted(
-                f"{spec.type.value}:{spec.name}"
-                for spec in hardened
-                if spec not in here
-            )
-        ),
-    )
-
-
-def read_source_standing(source_clone: Path) -> HardeningStatus:
-    """The hardening standing of the source's clone, once the passes it ran before markers existed are marked in it.
-
-    Raises AppManifestError when its history or its creations cannot be read."""
-    backfill_markers(source_clone, datetime.now(timezone.utc))
-    return compute_hardening_status(source_clone)
 
 
 def _clone_source(
@@ -167,6 +113,13 @@ def _copy_standing_records(
 
 
 def cmd_carry_hardening(args: argparse.Namespace) -> int:
+    from app_manifest.scope import find_commit
+
+    from migrate_workspace_skill.hardening_standing import (
+        mark_carried,
+        read_source_standing,
+    )
+
     target = ssh_target(args)
     local_repo_root = local_repo_root_value(args)
     commit = find_commit(local_repo_root, args.commit)
@@ -196,16 +149,7 @@ def cmd_carry_hardening(args: argparse.Namespace) -> int:
                     ),
                 },
             )
-    carried = find_carried_hardening(
-        source_status, frozenset(list_hardenable_creations(local_repo_root))
-    )
-    mark_hardened(
-        local_repo_root,
-        carried.marked,
-        commit,
-        HardenOperation.MIGRATE,
-        datetime.now(timezone.utc),
-    )
+    carried = mark_carried(local_repo_root, source_status, commit)
     return emit(
         args,
         "hardening.json",
