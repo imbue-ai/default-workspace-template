@@ -247,7 +247,7 @@ interface DrawnRowFields {
   action: "kind" | "key" | "label" | "isDisabled" | "tooltip" | "tone" | "icon" | "onSelect";
   check: "kind" | "key" | "label" | "isChecked" | "tooltip" | "onToggle";
   divider: "kind";
-  submenu: "kind" | "key" | "label" | "tooltip" | "rows";
+  submenu: "kind" | "key" | "label" | "value" | "tooltip" | "rows";
 }
 
 type MustBeNever<Field extends never> = Field;
@@ -420,6 +420,12 @@ export function createDefaultRenderer(ownerDocument: Document): Required<Context
     const button = rowButtonOf(row, columns);
     button.setAttribute("role", "menuitem");
     button.setAttribute("aria-haspopup", "menu");
+    if (row.value !== undefined) {
+      const value = ownerDocument.createElement("span");
+      value.setAttribute("style", "min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap");
+      value.textContent = row.value;
+      button.appendChild(value);
+    }
     const chevron = ownerDocument.createElement("span");
     chevron.setAttribute("aria-hidden", "true");
     chevron.textContent = "›";

@@ -40,14 +40,15 @@ function submenuCard(): HTMLElement | null {
   return document.body.querySelector<HTMLElement>(`[${CONTEXT_MENU_SUBMENU_ATTR}]`);
 }
 
-/** A page's own rows with a submenu ("Status": a check row, a divider, an action), a check row of its own, and
- *  a danger row with an icon. */
+/** A page's own rows with a submenu ("Status", stating its current "Open": a check row, a divider, an action), a
+ *  check row of its own, and a danger row with an icon. */
 function statusRows(calls: string[]): ContextMenuRow[] {
   return [
     {
       kind: "submenu",
       key: "status",
       label: "Status",
+      value: "Open",
       rows: () => [
         { kind: "check", key: "status-open", label: "Open", isChecked: true, onToggle: () => calls.push("open") },
         { kind: "divider" },
@@ -335,6 +336,7 @@ describe("the framework-free renderer", () => {
     const calls: string[] = [];
     installWithStatusRows(calls);
     expect(row("status").getAttribute("aria-haspopup")).toBe("menu");
+    expect(row("status").textContent).toBe("StatusOpen›");
     row("status").dispatchEvent(new MouseEvent("mouseenter"));
     expect(submenuCard()).toBeNull();
     vi.advanceTimersByTime(150);

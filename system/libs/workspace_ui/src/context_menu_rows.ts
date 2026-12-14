@@ -61,6 +61,8 @@ export interface ContextMenuSubmenuRow {
   kind: "submenu";
   key: string;
   label: string;
+  /** The current choice, stated on the row itself. */
+  value?: string;
   tooltip?: string;
   rows: () => readonly ContextMenuSubmenuChildRow[];
 }

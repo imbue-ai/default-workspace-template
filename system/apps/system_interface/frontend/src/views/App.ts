@@ -897,6 +897,7 @@ export function App(): m.Component<AppAttrs> {
         kind: "submenu",
         key: "default-mode",
         label: "Default",
+        value: SHORTCUT_MODE_LABELS[shortcut.mode],
         rows: () =>
           SHORTCUT_MODES.map((mode) => ({
             kind: "check" as const,
