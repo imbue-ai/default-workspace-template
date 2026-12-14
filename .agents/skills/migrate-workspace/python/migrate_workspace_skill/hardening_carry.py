@@ -33,7 +33,7 @@ from app_manifest.hardening import (
 from app_manifest.scope import CreationSpec, find_commit, parse_creation_spec
 
 from migrate_workspace_skill.checkpoints import emit, local_repo_root_value
-from migrate_workspace_skill.data_copy import run_data_rsync
+from migrate_workspace_skill.data_copy import DataCopyError, run_data_rsync
 from migrate_workspace_skill.source_layout import SOURCE_DATA_DIR
 from migrate_workspace_skill.source_ssh import (
     SshTarget,
@@ -62,7 +62,8 @@ _STANDING_RECORDS_FILTER = (
 
 
 class HardeningCarryError(Exception):
-    """The source's history could not be cloned, or the commit to mark at is not in this checkout."""
+    """The source's history or its harden records could not be copied, or the commit to mark at is not in this
+    checkout."""
 
 
 class CarriedHardening(NamedTuple):
@@ -146,20 +147,23 @@ def _clone_source(
 def _copy_standing_records(
     target: SshTarget, source_repo_root: str, source_clone: Path
 ) -> None:
-    run_data_rsync(
-        target,
-        [
-            "--archive",
-            "--rsh",
-            " ".join(
-                shell_quote(part)
-                for part in ssh_command_prefix(target.port, target.key_path)
-            ),
-            *_STANDING_RECORDS_FILTER,
-            f"{target.user}@{target.host}:{source_repo_root.rstrip('/')}/{SOURCE_DATA_DIR}/",
-            f"{source_clone / SOURCE_DATA_DIR}/",
-        ],
-    )
+    try:
+        run_data_rsync(
+            target,
+            [
+                "--archive",
+                "--rsh",
+                " ".join(
+                    shell_quote(part)
+                    for part in ssh_command_prefix(target.port, target.key_path)
+                ),
+                *_STANDING_RECORDS_FILTER,
+                f"{target.user}@{target.host}:{source_repo_root.rstrip('/')}/{SOURCE_DATA_DIR}/",
+                f"{source_clone / SOURCE_DATA_DIR}/",
+            ],
+        )
+    except DataCopyError as e:
+        raise HardeningCarryError(f"the harden records could not be copied: {e}") from e
 
 
 def cmd_carry_hardening(args: argparse.Namespace) -> int:
