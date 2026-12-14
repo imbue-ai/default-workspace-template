@@ -84,7 +84,9 @@ _PAGE_STYLE: Final[str] = (
     "div{text-align:center;max-width:32rem;overflow-wrap:anywhere}\n"
     "h1{font-size:clamp(1rem,5vw,2rem);margin:0 0 0.5em}p{font-size:clamp(0.8125rem,3vw,1rem);margin:0 0 0.75em}\n"
     "code{font-size:0.9em}button{font:inherit;padding:0.4rem 1rem;border:1px solid #cbd5e1;border-radius:6px;"
-    "background:#fff;color:inherit;\ncursor:pointer}button:hover{background:#f1f5f9}details{margin-top:1.5rem;"
+    "background:#fff;color:inherit;\ncursor:pointer}button:hover{background:#f1f5f9}\n"
+    "button[data-variant=primary]{background:#334155;border-color:#334155;color:#fff}\n"
+    "button[data-variant=primary]:hover{background:#1e293b;border-color:#1e293b}details{margin-top:1.5rem;"
     "font-size:0.85em;color:#64748b}\nsummary{cursor:pointer}pre{text-align:left;white-space:pre-wrap;"
     "word-break:break-word;max-height:16rem;overflow:auto;\nbackground:#f8fafc;border:1px solid #e2e8f0;"
     "border-radius:6px;padding:0.5rem}"
@@ -110,14 +112,15 @@ ASKING_AN_AGENT_LABEL: Final[str] = "Asking an agent\u2026"
 # shell that frames the page has greeted it, since only a shell can ask one). While the shell has not answered the
 # ask it reads "Asking an agent...". A refused ask is the shell's to tell, in a toast, so the page draws nothing of
 # it. A handshake from a shell with another ``shellId`` means the shell restarted and forgot the ask, so the button
-# is given back (the same shell greets the page again for ordinary reasons).
-_TRY_AGAIN_BUTTON: Final[str] = '<button type="button" id="try-again">Try again</button> '
+# is given back (the same shell greets the page again for ordinary reasons). As on every failure surface, the first
+# button is primary and the rest secondary: Try again leads where it is offered, and the agent's button otherwise.
+_TRY_AGAIN_BUTTON: Final[str] = '<button type="button" id="try-again" data-variant="primary">Try again</button> '
 _TRY_AGAIN_BINDING: Final[str] = (
     'document.getElementById("try-again").addEventListener("click", function () { location.reload(); });'
 )
 _FAILED_BODY_TEMPLATE: Final[str] = (
     "{sentence}<p>{try_again_button}"
-    '<button type="button" id="ask-agent" hidden>Ask an agent to look at it</button></p>'
+    '<button type="button" id="ask-agent" data-variant="{ask_variant}" hidden>Ask an agent to look at it</button></p>'
     '<details id="page-details"{details_hidden}><summary>See details</summary>'
     "{stderr_tail}</details>"
     "<script>(function () {"
@@ -252,6 +255,7 @@ def parked_page_html(kind: ParkedPageKind, display_name: str, program: str, stde
                 title=name,
                 heading=html.escape(could_not_start_sentence(display_name), quote=False),
                 body=failed_body.replace("{try_again_button}", _TRY_AGAIN_BUTTON)
+                .replace("{ask_variant}", "secondary")
                 .replace("{try_again_binding}", _TRY_AGAIN_BINDING)
                 .replace("{sentence}", "")
                 # The log last, so nothing in it is read as a placeholder.
@@ -264,6 +268,7 @@ def parked_page_html(kind: ParkedPageKind, display_name: str, program: str, stde
                 title=name,
                 heading=html.escape(could_not_start_sentence(display_name), quote=False),
                 body=failed_body.replace("{try_again_button}", "")
+                .replace("{ask_variant}", "primary")
                 .replace("{try_again_binding}", "")
                 .replace("{sentence}", f"<p>{html.escape(START_BUDGET_SPENT_PAGE_SENTENCE, quote=False)}</p>")
                 .replace("{stderr_tail}", _stderr_tail_html(stderr_tail)),

@@ -94,7 +94,9 @@ def test_a_wake_that_fails_is_told_so_and_waits_for_the_persons_try_again(closed
     # The window's title bar names the app; the heading alone says it couldn't start.
     assert b"<title>Docs</title>" in body
     assert b"<h1>Docs couldn't start.</h1>" in body
-    assert b'id="try-again">Try again</button>' in body
+    # Try again leads, primary, and the agent's button follows it, secondary.
+    assert b'id="try-again" data-variant="primary">Try again</button>' in body
+    assert b'id="ask-agent" data-variant="secondary"' in body
     assert b'getElementById("try-again").addEventListener("click", function () { location.reload(); })' in body
     # A reload is a wake, which spends the budget, so the page never reloads itself; a fetch is told to wait.
     assert b"http-equiv" not in body
@@ -112,6 +114,8 @@ def test_a_wake_the_budget_refused_says_the_app_failed_several_times(closed_port
     # The sentence under the heading says only what the heading does not, and asks for no Try again it lacks.
     assert f"<p>{START_BUDGET_SPENT_PAGE_SENTENCE}</p>".encode() in body
     assert b"Try again" not in body
+    # With no Try again, the agent's button leads, primary.
+    assert b'id="ask-agent" data-variant="primary"' in body
     # The budget refuses the next wake too, so the page offers no Try again.
     assert b"http-equiv" not in body
 
