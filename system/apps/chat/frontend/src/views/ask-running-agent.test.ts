@@ -145,6 +145,46 @@ describe("an ask sent to a running chat", () => {
     expect(mocks.toasted[mocks.toasted.length - 1]?.actions).toEqual([]);
   });
 
+  it("does not repeat a send sentence about the message box, which an ask never sat in", async () => {
+    mocks.sendMessage.mockRejectedValueOnce(
+      refusal(500, {
+        detail: "Failed to send message to agent 'Main' (0 successful agents)",
+        user_facing_message: "Your message wasn't delivered. Your text is back in the box.",
+      }),
+    );
+
+    const outcome = await askAgentToFix(askConnectionToChat("chat-main"), FAILURE);
+
+    expect(outcome).toMatchObject({
+      isOpened: false,
+      failure: {
+        message: "Couldn't ask \"Main chat\". The request didn't reach it.",
+        details: expect.stringContaining("(0 successful agents)"),
+        isHelpOwed: true,
+      },
+    });
+  });
+
+  it("says the chat that was asked is gone rather than that the message is still in the box", async () => {
+    mocks.sendMessage.mockRejectedValueOnce(
+      refusal(404, {
+        detail: "Chat 'chat-main' not found",
+        user_facing_message:
+          "This chat is no longer here -- it was deleted. Your message is still in the box, so you can paste it " +
+          "into a new chat.",
+        kind: "chat_gone",
+        routine: true,
+      }),
+    );
+
+    const outcome = await askAgentToFix(askConnectionToChat("chat-main"), FAILURE);
+
+    expect(outcome).toMatchObject({
+      isOpened: false,
+      failure: { message: 'Couldn\'t ask "Main chat". It is no longer here.', isHelpOwed: false },
+    });
+  });
+
   it("names the chat that was asked for a refusal nothing worded, which owes help", async () => {
     mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "mngr message exited 1" }));
 

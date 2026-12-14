@@ -14,7 +14,7 @@ import type { ProvisionalChat } from "../models/Chats";
 import { mintMessageId, sendMessage } from "../models/Response";
 import { openChatPage } from "../shell";
 import { getShellConnection } from "../shellConnection";
-import { plainFailureLinesOf, plainFailureSentence } from "./failure-lines";
+import { joinDetailLines, plainFailureLinesOf, plainFailureSentence } from "./failure-lines";
 import type { FailureLines } from "./failure-lines";
 
 /** The chat an ask about ``failingChatId`` goes to: the main chat when it is an agent chat, else the agent chat
@@ -33,6 +33,27 @@ export function chatToAskAboutFailedCreate(provisional: ProvisionalChat): string
   return provisional.account_id === "" ? null : chatToAskAbout(provisional.chat_id);
 }
 
+// The kinds of refused send whose sentence speaks only of the asked chat's agent or of the workspace, so it reads
+// right after "Couldn't ask <chat>.". The others speak of the message box a typed message came from, which an ask
+// never sat in, so the ask words them itself and keeps the send's sentence behind See details.
+const KINDS_WHOSE_SENTENCE_FITS_AN_ASK: ReadonlySet<string> = new Set([
+  "input_blocked",
+  "not_ready",
+  "state_unknown",
+  "agent_unreachable",
+  "agent_not_found",
+  "not_submitted",
+  "agent_start_failed",
+  "chat_starting",
+  "agent_list_unreadable",
+]);
+
+/** What follows "Couldn't ask <chat>." for a refusal the send route worded as ``sentence``. */
+function askedChatSentence(kind: string | null, sentence: string): string {
+  if (kind !== null && KINDS_WHOSE_SENTENCE_FITS_AN_ASK.has(kind)) return sentence;
+  return kind === "chat_gone" ? "It is no longer here." : "The request didn't reach it.";
+}
+
 /** An ask of ``targetChatId`` that was refused or got no answer. It is told beside another chat's failure, where the
  *  send route's sentence alone ("The agent is waiting on something in its terminal.") would read as being about that
  *  chat, so it leads with the chat that was asked, and its details are headed with that chat to tell them from the
@@ -46,8 +67,10 @@ function describeAskFailure(error: unknown, targetChatId: string): FailureLines 
   const lines: FailureLines =
     failure.cause === "user_facing"
       ? {
-          body: [`${lead}.`, failure.userFacingMessage],
-          details: failure.details,
+          body: [`${lead}.`, askedChatSentence(failure.kind, failure.userFacingMessage)],
+          details: KINDS_WHOSE_SENTENCE_FITS_AN_ASK.has(failure.kind ?? "")
+            ? failure.details
+            : joinDetailLines([failure.userFacingMessage, failure.details]),
           isHelpOwed: !failure.isRoutine,
         }
       : // Its toast offers no Try again.
