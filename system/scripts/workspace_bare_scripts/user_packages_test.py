@@ -195,7 +195,9 @@ def test_a_path_into_neither_checkout_is_a_problem_absolute_or_relative(
     )
     assert user_packages.path_source_problems(live, "system/apps/widget", live) == [
         f"its source for `ai-integration` is `{library}`, {fix}",
-        f"its source for `helpers` is `../../../../elsewhere/helpers`, {fix}",
+        "its source for `helpers` is `../../../../elsewhere/helpers`, which is not in this "
+        "checkout; write a path relative to the package's directory that stays in this "
+        "checkout in its place and run `uv lock` in system/apps/widget",
     ]
 
 
@@ -224,7 +226,9 @@ def test_a_path_into_a_worktree_inside_the_live_checkout_is_a_problem_there(
     )
     assert user_packages.path_source_problems(live, "system/apps/widget", live) == [
         f"its source for `ai-integration` is `{library}`, {fix}",
-        f"its source for `app-schema` is `{relative}`, {fix}",
+        f"its source for `app-schema` is `{relative}`, which is not in this checkout; "
+        "write a path relative to the package's directory that stays in this checkout in "
+        "its place and run `uv lock` in system/apps/widget",
     ]
 
 

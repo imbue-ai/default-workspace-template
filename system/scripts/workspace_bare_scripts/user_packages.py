@@ -283,24 +283,26 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
             if not isinstance(path, str):
                 continue
             target = Path(os.path.realpath(os.path.join(package_dir, path)))
-            if os.path.isabs(path):
-                if is_worktree and target.is_relative_to(checkout):
+            if not os.path.isabs(path):
+                if not _is_in_checkout(target, checkout):
                     problems.append(
-                        f"its source for `{name}` is the absolute path `{path}`, into this "
-                        "worktree, which stops resolving when the worktree is removed; write "
-                        f"`{os.path.relpath(target, package_dir)}` in its place and run "
-                        f"`uv lock` in {relative}"
+                        f"its source for `{name}` is `{path}`, which is not in this "
+                        "checkout; write a path relative to the package's directory that "
+                        f"stays in this checkout in its place and run `uv lock` in {relative}"
                     )
-                    continue
-                if _is_in_checkout(target, live):
-                    continue
-            elif _is_in_checkout(target, checkout):
-                continue
-            problems.append(
-                f"its source for `{name}` is `{path}`, which is in neither this checkout nor "
-                "the workspace's live one; write a path relative to the package's directory "
-                f"in its place and run `uv lock` in {relative}"
-            )
+            elif is_worktree and target.is_relative_to(checkout):
+                problems.append(
+                    f"its source for `{name}` is the absolute path `{path}`, into this "
+                    "worktree, which stops resolving when the worktree is removed; write "
+                    f"`{os.path.relpath(target, package_dir)}` in its place and run "
+                    f"`uv lock` in {relative}"
+                )
+            elif not _is_in_checkout(target, live):
+                problems.append(
+                    f"its source for `{name}` is `{path}`, which is in neither this checkout "
+                    "nor the workspace's live one; write a path relative to the package's "
+                    f"directory in its place and run `uv lock` in {relative}"
+                )
     return problems
 
 
