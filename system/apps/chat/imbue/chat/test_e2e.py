@@ -1721,9 +1721,7 @@ def test_chat_recovers_from_a_failed_transcript_load(tmp_path: Path, page: Page)
 
         error = _chat(page).locator(".message-list-error")
         expect(error).to_be_visible(timeout=15000)
-        expect(error.locator(".failure-state-message")).to_have_text(
-            "The workspace didn't answer. Try again in a moment."
-        )
+        expect(error.locator(".failure-state-message")).to_have_text("The workspace didn't answer.")
 
         page.unroute(events_url)
         error.get_by_role("button", name="Try again").click()
@@ -4322,7 +4320,7 @@ def _expect_window_title_to_follow_a_refused_rename(page: Page, row: Locator, ti
     _refuse_held_verb(page, held, "the name is taken")
     expect(page).to_have_title(title)
     toast = page.locator("[data-toast]")
-    expect(toast).to_contain_text(f'Couldn\'t rename "{title}" to "Typed name". Try again.')
+    expect(toast).to_contain_text(f'Couldn\'t rename "{title}" to "Typed name".')
     expect(toast.locator(".see-details-text")).to_contain_text("the name is taken")
 
 
@@ -4387,7 +4385,7 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
     expect(page.locator(".chat-root-empty")).to_have_count(0)
     assert _selection_of(page.url) == FIXTURE_AGENT_ID
     toast = page.locator("[data-toast]")
-    expect(toast).to_contain_text("It's still here. Try again.")
+    expect(toast).to_contain_text("It's still here.")
     expect(toast.locator(".see-details-text")).to_contain_text("mngr failed")
     expect(page.locator(".modal-card")).to_have_count(0)
     assert dialogs == ["confirm"]
