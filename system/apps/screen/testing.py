@@ -51,6 +51,8 @@ from screen.stack import XORG_CONF_FILENAME
 
 _DEFAULT_WAIT_SECONDS: Final[float] = 10.0
 _POLL_SECONDS: Final[float] = 0.02
+# What the fleet's launch and restore threads and the service's window-fit threads are all named with.
+_BROWSER_THREAD_NAME_PREFIX: Final[str] = "screen-browser-"
 
 
 class ManualClock:
@@ -75,6 +77,14 @@ def wait_until(predicate: Callable[[], bool], timeout_seconds: float = _DEFAULT_
             return True
         pause.wait(_POLL_SECONDS)
     return predicate()
+
+
+def wait_for_browser_threads() -> None:
+    """Wait until every launch, restore and window-fit thread has ended, so that whatever a launch does to the
+    browser's windows has happened (a launch thread starts its fit thread before it ends)."""
+    assert wait_until(
+        lambda: not any(thread.name.startswith(_BROWSER_THREAD_NAME_PREFIX) for thread in threading.enumerate())
+    )
 
 
 def start_service_stack(service: ScreenService) -> None:
