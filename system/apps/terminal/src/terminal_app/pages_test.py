@@ -200,7 +200,7 @@ def test_a_window_while_tmux_cannot_run_asks_to_try_again(
     launch = client.post("/new", json={})
 
     config = _failure_page_config(page.text)
-    assert config["message"] == "Terminals aren't responding in this workspace right now. Try again in a moment."
+    assert config["message"] == "Terminals aren't responding in this workspace right now."
     assert "cannot run" in str(config["details"])
     assert (config["is_retryable"], config["agent_fix"], config["is_help_owed"]) == (True, None, False)
     # A launch is answered to the shell, as JSON.

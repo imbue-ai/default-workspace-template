@@ -175,7 +175,7 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
     fillsWindow: true,
   });
   toast = mountToast(document.getElementById("toasts"), connection);
-  toast.show({ failure: { message: "A new terminal couldn't be opened. Try again.", details, isHelpOwed: true } });
+  toast.show({ failure: { message: "A new terminal couldn't be opened.", details, isHelpOwed: true } });
   ```
 
   `src/element_reference.ts`, `src/context_menu_rows.ts`, and

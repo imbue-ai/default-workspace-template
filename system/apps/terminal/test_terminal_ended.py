@@ -198,7 +198,7 @@ def test_a_terminal_tmux_would_not_start_offers_try_again_and_an_agent_through_t
 
     ending = _ending(wrapper)
     expect(ending.locator(".failure-state-message")).to_have_text(
-        "This terminal couldn't start. Try again."
+        "This terminal couldn't start."
     )
     expect(wrapper.locator("#pty")).to_be_hidden()
     ending.get_by_text("See details").click()
@@ -336,7 +336,7 @@ def test_a_new_terminal_that_could_not_be_opened_raises_a_toast_with_an_agent_an
     )
 
     expect(toast.locator(".toast-message")).to_have_text(
-        "A new terminal couldn't be opened. Try again."
+        "A new terminal couldn't be opened."
     )
     toast.get_by_text("See details").click()
     expect(toast.locator(".see-details-text")).to_have_text(
@@ -440,7 +440,7 @@ def test_an_ending_in_a_window_no_shell_frames_is_drawn_with_its_own_way_out_and
 
     ending = page.locator("#ended .failure-state")
     expect(ending.locator(".failure-state-message")).to_have_text(
-        "This terminal couldn't start. Try again."
+        "This terminal couldn't start."
     )
     expect(ending.locator("button")).to_have_text(["Try again"])
 
@@ -497,7 +497,7 @@ def test_a_failure_page_while_tmux_does_not_answer_offers_only_try_again(
     )
 
     expect(state.locator(".failure-state-message")).to_have_text(
-        "Terminals aren't responding in this workspace right now. Try again in a moment."
+        "Terminals aren't responding in this workspace right now."
     )
     # Every agent runs in the tmux server that is not answering, so none is offered, and no bug report either.
     expect(state.locator("button")).to_have_text(["Try again"])
@@ -524,7 +524,7 @@ def test_a_failure_page_that_owes_help_with_no_agent_to_ask_offers_the_bug_repor
     desktop_context: BrowserContext,
 ) -> None:
     failure = PageFailure(
-        message="This terminal couldn't be opened. Try again.",
+        message="This terminal couldn't be opened.",
         details="unexpected",
         is_retryable=True,
         agent_fix=None,
@@ -542,7 +542,7 @@ def test_a_failure_page_that_owes_help_with_no_agent_to_ask_offers_the_bug_repor
     [reported] = shell_messages(page, "shell:report-bug")
     assert reported == {
         "type": "shell:report-bug",
-        "message": "This terminal couldn't be opened. Try again.",
+        "message": "This terminal couldn't be opened.",
         "details": "unexpected",
     }
 

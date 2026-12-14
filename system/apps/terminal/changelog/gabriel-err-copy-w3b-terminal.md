@@ -1,6 +1,6 @@
 Terminal windows now say why a terminal ended or could not open, instead of "Connection Closed" or a JSON body, in the workspace's shared failure state.
 
-- A terminal tmux cannot start says "This terminal couldn't start. Try again." with Try again, "Ask an agent to fix this" (a message, with tmux's text, to the chat about the terminal, opened beside the window), and tmux's own text behind "See details". One that tmux closed with an error says "This terminal closed." with Start a new terminal and the ask. One whose folder is gone says "This terminal couldn't open because its folder no longer exists." with Start a new terminal alone. Exiting the shell yourself still offers to reconnect.
+- A terminal tmux cannot start says "This terminal couldn't start." with Try again, "Ask an agent to fix this" (a message, with tmux's text, to the chat about the terminal, opened beside the window), and tmux's own text behind "See details". One that tmux closed with an error says "This terminal closed." with Start a new terminal and the ask. One whose folder is gone says "This terminal couldn't open because its folder no longer exists." with Start a new terminal alone. Exiting the shell yourself still offers to reconnect.
 
 - If Start a new terminal fails, a lasting toast says so, with the reason behind "See details" and "Ask an agent to fix this", and the window keeps showing the ending with its button.
 

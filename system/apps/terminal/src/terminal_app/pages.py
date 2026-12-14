@@ -243,7 +243,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   // what failed (``whatFailed``, read when the ending is shown).
   const ENDINGS = {
     "__ENDED_NOT_STARTED__": {
-      message: "This terminal couldn't start. Try again.",
+      message: "This terminal couldn't start.",
       action: "retry",
       isHelpOwed: true,
       whatFailed: () => `The terminal ${current} couldn't start`,
@@ -329,7 +329,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
       }
       if (!response.ok) {
         raiseNewTerminalFailure({
-          message: "A new terminal couldn't be opened. Try again.",
+          message: "A new terminal couldn't be opened.",
           details: `HTTP ${response.status} ${(await response.text()).trim()}`,
           isHelpOwed: true,
         });
@@ -688,7 +688,7 @@ def page_failure(error: TerminalAppError, raw_session: str) -> PageFailure:
             # Every agent runs in this same tmux server, so none could answer while it does not, and Try again is
             # the whole remedy the page offers.
             return PageFailure(
-                message="Terminals aren't responding in this workspace right now. Try again in a moment.",
+                message="Terminals aren't responding in this workspace right now.",
                 details=details,
                 is_retryable=True,
                 agent_fix=None,
@@ -724,7 +724,7 @@ def page_failure(error: TerminalAppError, raw_session: str) -> PageFailure:
             )
         case _:
             return PageFailure(
-                message="This terminal couldn't be opened. Try again.",
+                message="This terminal couldn't be opened.",
                 details=details,
                 is_retryable=True,
                 agent_fix=AgentFix(

@@ -19,7 +19,7 @@ import { drawnIcon } from "./testing/icons";
 const HANDSHAKE = { type: SHELL_HANDSHAKE, clientId: "client-1", windowId: "win-1", shellId: "shell-1" };
 
 const FAILURE: ShownFailure = {
-  message: "A new terminal couldn't be opened. Try again.",
+  message: "A new terminal couldn't be opened.",
   details: "HTTP 500 tmux refused new-session",
   isHelpOwed: true,
 };
