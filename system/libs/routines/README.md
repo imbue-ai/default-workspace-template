@@ -103,8 +103,9 @@ command's output to `data/.state/routines/<id>/runs/<run id>/log`, and writes
 `ROUTINES_RUN_ID`, `ROUTINES_RUN_DIR` and `ROUTINES_TRIGGER` (`scheduled` or
 `manual`) in its environment. A command may leave
 `$ROUTINES_RUN_DIR/result.json` with a one-line `summary`, `links` for the run
-page, the `chat_id` of a chat it used, an `outcome` that says how a failed run ended better than its exit code
-(`TIMED_OUT`; a non-zero exit is never a success), and `warnings`
+page, the `chat_id` of a chat it used, an `outcome` that says how a failed run
+ended better than its exit code (`TIMED_OUT`; a non-zero exit is never a
+success), and `warnings`
 (`routines wake` writes all of these, so a run that wakes a chat keeps the
 chat, a timed-out wake is a timed-out run, and a previous run the wake replaced
 shows as the run's warning).
