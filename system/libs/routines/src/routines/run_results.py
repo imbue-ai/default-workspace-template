@@ -49,15 +49,16 @@ def _write_atomically(path: Path, text: str) -> None:
     temporary.replace(path)
 
 
-def report_run_failure(run_dir: Path, summary: str) -> None:
+def report_run_failure(run_dir: Path, summary: str) -> str:
     """Record in the run's result file that its work failed, keeping what else the file says (its summary too,
-    when ``summary`` is empty)."""
+    when ``summary`` is empty); the summary the run is left with."""
     earlier = read_result(run_dir / RESULT_FILENAME)
     reported = earlier.model_copy_update(
         to_update(earlier.field_ref().outcome, RunOutcome.FAILED),
         to_update(earlier.field_ref().summary, summary or earlier.summary),
     )
     _write_atomically(run_dir / RESULT_FILENAME, reported.model_dump_json())
+    return reported.summary or ""
 
 
 def routine_of_chat(paths: RoutinesPaths, states: StateStoreInterface, chat_id: str) -> RoutineId | None:
@@ -106,12 +107,17 @@ def report_failure(paths: RoutinesPaths, states: StateStoreInterface, summary: s
     Raises NoRunToReportOnError outside both (each empty when the caller is not in one)."""
     summary = summary_of_message(summary)
     if run_dir:
-        report_run_failure(Path(run_dir), summary)
-        return f"This run will be recorded as failed: {summary}"
+        kept = report_run_failure(Path(run_dir), summary)
+        return f"This run will be recorded as failed: {kept}" if kept else "This run will be recorded as failed."
     routine_id = routine_of_chat(paths, states, chat_id) if chat_id else None
     if routine_id is None:
         raise NoRunToReportOnError(
             "There is no routine run to report on: this is neither a routine's command nor a routine's chat."
         )
     report_chat_failure(paths, routine_id, summary)
+    if not summary:
+        return (
+            f"The run of {routine_id} will be recorded as failed when this turn ends, with your last message as its "
+            "summary."
+        )
     return f"The run of {routine_id} will be recorded as failed when this turn ends: {summary}"

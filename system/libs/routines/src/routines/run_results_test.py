@@ -53,13 +53,33 @@ def test_a_command_runs_report_is_cut_to_one_line_and_an_empty_one_keeps_the_sum
     run_dir.mkdir()
     (run_dir / RESULT_FILENAME).write_text(RunResult(summary="Fetched 0 items").model_dump_json())
 
-    report_failure(paths, states, "", run_dir=str(run_dir), chat_id="")
+    said = report_failure(paths, states, "", run_dir=str(run_dir), chat_id="")
 
     assert read_result(run_dir / RESULT_FILENAME) == RunResult(summary="Fetched 0 items", outcome=RunOutcome.FAILED)
+    assert said == "This run will be recorded as failed: Fetched 0 items"
 
     report_failure(paths, states, "\nThe feed refused the fetch.\nHTTP 403 at 07:02", run_dir=str(run_dir), chat_id="")
 
     assert read_result(run_dir / RESULT_FILENAME).summary == "The feed refused the fetch."
+
+
+def test_an_empty_report_says_what_the_run_will_be_summarized_by_rather_than_nothing(
+    paths: RoutinesPaths, states: FileStateStore, tmp_path: Path
+) -> None:
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    states.update(DIGEST, lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "agent-1")))
+
+    from_command = report_failure(paths, states, "", run_dir=str(run_dir), chat_id="")
+    from_chat = report_failure(paths, states, "  ", run_dir="", chat_id="agent-1")
+
+    assert from_command == "This run will be recorded as failed."
+    assert from_chat == (
+        "The run of morning-digest will be recorded as failed when this turn ends, with your last message as its "
+        "summary."
+    )
+    report = take_failure_report(paths, DIGEST)
+    assert report is not None and report.summary == ""
 
 
 def test_a_chats_report_goes_to_the_routine_whose_chat_it_is(paths: RoutinesPaths, states: FileStateStore) -> None:
