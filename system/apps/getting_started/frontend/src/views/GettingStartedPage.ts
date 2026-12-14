@@ -8,8 +8,8 @@
  * out as a grid of cards. Every
  * tile and both detail actions start a chat with a seeded text through the one callback the page
  * is given (``shell:start-with-text``); the page names no app. A tile pressed, a detail page opened,
- * and a detail action taken are each told to ``onAction`` with the tile's key or the catalog's own
- * id of the listing, never the search text or the seeded text.
+ * a detail action taken, and a click on a detail page's repository link are each told to ``onAction``
+ * with the tile's key or the catalog's own id of the listing, never the search text or the seeded text.
  */
 
 import m from "mithril";

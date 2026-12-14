@@ -6,6 +6,11 @@ describe("a page's onboarding report", () => {
     expect(
       pageActivityOf({ kind: "checklist_item_clicked", itemId: "new_chat", isDone: true, app: "chat" }, "checklist"),
     ).toEqual({ kind: "checklist_item_clicked", app: "checklist", itemId: "new_chat", isDone: true });
+    expect(pageActivityOf({ kind: "checklist_item_done", itemId: "build_app", app: "chat" }, "checklist")).toEqual({
+      kind: "checklist_item_done",
+      app: "checklist",
+      itemId: "build_app",
+    });
     expect(
       pageActivityOf({ kind: "getting_started_action", actionKind: "start_tile", actionKey: "routine" }, "start"),
     ).toEqual({ kind: "getting_started_action", app: "start", actionKind: "start_tile", actionKey: "routine" });
@@ -15,6 +20,7 @@ describe("a page's onboarding report", () => {
     expect(pageActivityOf({ kind: "page_scrolled" }, "start")).toBeNull();
     expect(pageActivityOf({ kind: "checklist_item_clicked", itemId: "tour" }, "checklist")).toBeNull();
     expect(pageActivityOf({ kind: "checklist_item_clicked", itemId: 3, isDone: false }, "checklist")).toBeNull();
+    expect(pageActivityOf({ kind: "checklist_item_done" }, "checklist")).toBeNull();
     expect(pageActivityOf({ kind: "getting_started_action", actionKind: "start_tile" }, "start")).toBeNull();
   });
 });
@@ -60,6 +66,12 @@ describe("the body of an onboarding report", () => {
         isDone: false,
       }),
     ).toEqual({ kind: "checklist_item_clicked", client_id: "c1", app: "checklist", item_id: "tour", is_done: false });
+    expect(onboardingActivityBody("c1", { kind: "checklist_item_done", app: "checklist", itemId: "tour" })).toEqual({
+      kind: "checklist_item_done",
+      client_id: "c1",
+      app: "checklist",
+      item_id: "tour",
+    });
     expect(
       onboardingActivityBody("c1", {
         kind: "getting_started_action",

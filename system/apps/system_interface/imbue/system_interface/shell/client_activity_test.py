@@ -180,6 +180,32 @@ def test_a_checklist_click_and_a_getting_started_action_name_the_entry_and_the_r
     ]
 
 
+def test_a_checklist_item_shown_done_names_the_entry_and_the_reporting_app(tmp_path: Path) -> None:
+    log = _log(tmp_path)
+    log.append_checklist_item_done("c1", "onboarding-checklist", OnboardingItem.BUILD_APP)
+
+    assert [_without_envelope(event) for event in log.read_events()] == [
+        {"type": "checklist_item_done", "client_id": "c1", "app": "onboarding-checklist", "item_id": "build_app"}
+    ]
+
+
+def test_the_repository_link_of_a_template_and_of_an_app_are_getting_started_actions_of_their_own(
+    tmp_path: Path,
+) -> None:
+    log = _log(tmp_path)
+    log.append_getting_started_action(
+        "c1", "getting-started", GettingStartedActionKind.TEMPLATE_REPOSITORY_OPENED, "orchard"
+    )
+    log.append_getting_started_action(
+        "c1", "getting-started", GettingStartedActionKind.APP_REPOSITORY_OPENED, "weather-desk"
+    )
+
+    assert [(event["type"], event["action_kind"], event["action_key"]) for event in log.read_events()] == [
+        ("getting_started_action", "template_repository_opened", "orchard"),
+        ("getting_started_action", "app_repository_opened", "weather-desk"),
+    ]
+
+
 def test_the_provider_events_carry_counts_and_a_lane_and_the_page_is_skipped_with_no_account(tmp_path: Path) -> None:
     log = _log(tmp_path)
     log.append_provider_step_shown("c1", 0)

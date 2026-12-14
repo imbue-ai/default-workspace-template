@@ -68,6 +68,7 @@ TOUR_CARD_SHOWN_EVENT_TYPE: Final[EventType] = EventType("tour_card_shown")
 TOUR_PAUSED_EVENT_TYPE: Final[EventType] = EventType("tour_paused")
 TOUR_ENDED_EVENT_TYPE: Final[EventType] = EventType("tour_ended")
 CHECKLIST_ITEM_CLICKED_EVENT_TYPE: Final[EventType] = EventType("checklist_item_clicked")
+CHECKLIST_ITEM_DONE_EVENT_TYPE: Final[EventType] = EventType("checklist_item_done")
 GETTING_STARTED_ACTION_EVENT_TYPE: Final[EventType] = EventType("getting_started_action")
 PROVIDER_STEP_SHOWN_EVENT_TYPE: Final[EventType] = EventType("provider_step_shown")
 PROVIDER_STEP_DONE_EVENT_TYPE: Final[EventType] = EventType("provider_step_done")
@@ -179,6 +180,15 @@ class ChecklistItemClickedEvent(EventEnvelope):
     app: str = Field(description="The app whose page reported the click")
     item_id: OnboardingItem = Field(description="The entry clicked")
     is_done: bool = Field(description="Whether the entry was done when it was clicked")
+
+
+class ChecklistItemDoneEvent(EventEnvelope):
+    """A page showed an entry of the onboarding checklist as done (desktop contracts.md section 6): once per load
+    of the page for each done entry, so the same entry is written again by a later load."""
+
+    client_id: str = Field(description="The client whose page reported")
+    app: str = Field(description="The app whose page showed the entry as done")
+    item_id: OnboardingItem = Field(description="The entry shown as done")
 
 
 class GettingStartedActionEvent(EventEnvelope):
@@ -466,6 +476,19 @@ class ClientActivityLog(MutableModel):
                 app=app,
                 item_id=item_id,
                 is_done=is_done,
+            )
+        )
+
+    def append_checklist_item_done(self, client_id: str, app: str, item_id: OnboardingItem) -> None:
+        self._append(
+            ChecklistItemDoneEvent(
+                timestamp=_now_iso(),
+                type=CHECKLIST_ITEM_DONE_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                app=app,
+                item_id=item_id,
             )
         )
 

@@ -327,6 +327,14 @@ _TOUR_REPORTS: list[dict[str, Any]] = [
         "action_kind": "start_tile",
         "action_key": "build-app",
     },
+    {"kind": "checklist_item_done", "client_id": "c1", "app": "files", "item_id": "build_app"},
+    {
+        "kind": "getting_started_action",
+        "client_id": "c1",
+        "app": "files",
+        "action_kind": "template_repository_opened",
+        "action_key": "pantry",
+    },
 ]
 
 
@@ -363,6 +371,14 @@ def test_each_onboarding_report_is_written_as_an_event_of_its_kind(client: Flask
             id="an item the checklist does not have",
         ),
         pytest.param(
+            {"kind": "checklist_item_done", "client_id": "c1", "app": "files", "item_id": "Build an app"},
+            id="a done item named by its label",
+        ),
+        pytest.param(
+            {"kind": "checklist_item_done", "client_id": "c1", "app": "files", "item_id": "tour", "is_done": True},
+            id="a done item with a field of the click's",
+        ),
+        pytest.param(
             {
                 "kind": "getting_started_action",
                 "client_id": "c1",
@@ -371,6 +387,16 @@ def test_each_onboarding_report_is_written_as_an_event_of_its_kind(client: Flask
                 "action_key": "Help me build an app that tracks my spending",
             },
             id="a prompt as the key",
+        ),
+        pytest.param(
+            {
+                "kind": "getting_started_action",
+                "client_id": "c1",
+                "app": "files",
+                "action_kind": "template_repository_opened",
+                "action_key": "https://github.com/someone/pantry",
+            },
+            id="a repository's address as the key",
         ),
         pytest.param(
             {
@@ -406,8 +432,9 @@ def test_an_onboarding_report_from_a_visitor_an_unknown_client_or_an_unregistere
     # A client the shell has never seen, and an app that is not registered, are dropped rather than refused.
     unknown_client = {**_TOUR_REPORTS[0], "client_id": "a-client-nobody-arrived-as"}
     assert client.post("/api/onboarding-activity", json=unknown_client).status_code == 204
-    unregistered = {**_TOUR_REPORTS[4], "app": "no-such-app"}
-    assert client.post("/api/onboarding-activity", json=unregistered).status_code == 204
+    for page_report in _TOUR_REPORTS[4:]:
+        unregistered = {**page_report, "app": "no-such-app"}
+        assert client.post("/api/onboarding-activity", json=unregistered).status_code == 204
 
     assert _shell(app).activity.read_events() == []
 

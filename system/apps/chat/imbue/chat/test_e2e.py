@@ -6354,6 +6354,52 @@ def test_a_click_on_the_checklists_tour_entry_is_logged_and_so_is_the_tour_it_st
         _assert_the_tour_run_is_logged(server, client_id, "checklist", last_card_index=0, outcome=None)
 
 
+def _checklist_item_done(client_id: str, item_id: str) -> dict[str, Any]:
+    return {
+        "type": "checklist_item_done",
+        "source": "client_activity",
+        "client_id": client_id,
+        "app": _CHECKLIST_APP_NAME,
+        "item_id": item_id,
+    }
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_a_checklist_item_done_as_the_page_loads_and_one_turning_done_while_it_is_open_are_each_logged_once(
+    tmp_path: Path, page: Page
+) -> None:
+    """The checklist writes a ``checklist_item_done`` for the entry it shows done as it opens, and one for an entry
+    that turns done while it is open, each naming the entry and the checklist's app; an entry that is not done
+    writes none, and a later read of the same items writes nothing more."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        mark(Marker.PERMISSION_REQUEST_FILED)
+        _land_on_the_desktop(page, server)
+        client_id = _client_id(page)
+        checklist_id, _tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
+        checklist = _page_of_window(page, checklist_id)
+        expect(checklist.locator('[data-checklist-item="connect_data"]')).to_have_attribute("data-done", "true")
+
+        logged = _wait_for_logged_activity(server, "checklist_item_done")
+        connect_data_done = _checklist_item_done(client_id, "connect_data")
+        assert [_without_the_envelope(event) for event in logged] == [connect_data_done]
+
+        mark(Marker.SECOND_CHAT_STARTED)
+        # Putting the window away and bringing it back has the page read again; its slow timer would too.
+        _taskbar_entry(page, checklist_id).click()
+        expect(page.locator(f'[data-window-id="{checklist_id}"]')).to_have_count(0)
+        _taskbar_entry(page, checklist_id).click()
+
+        expect(checklist.locator('[data-checklist-item="new_chat"]')).to_have_attribute(
+            "data-done", "true", timeout=20000
+        )
+        logged = _wait_for_logged_activity(server, "checklist_item_done", count=2)
+        assert [_without_the_envelope(event) for event in logged] == [
+            connect_data_done,
+            _checklist_item_done(client_id, "new_chat"),
+        ]
+
+
 @contextmanager
 def _running_workspace_with_getting_started(tmp_path: Path) -> Generator[RunningWorkspace, None, None]:
     """The shell and the chat with the Getting Started app served beside them, over a catalog of one template. Its

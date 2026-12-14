@@ -307,8 +307,8 @@ event log (`events/client_activity/events.jsonl`, what `workspace-layout context
 reads). Beside messages and desktop switches the log records every window
 opened and closed, input in a window once a minute, and what was done with the
 onboarding surfaces: how the show-around tour ran, which entry of the
-onboarding checklist was clicked, which tile or catalog entry of Getting
-Started was used, the first run's provider page shown and left, and an AI
+onboarding checklist was clicked and which it showed as done, which tile or
+catalog entry of Getting Started was used, the first run's provider page shown and left, and an AI
 provider connected or removed. Those events hold members of fixed sets and
 short identifiers only (an app, a card's id, a kind of provider, a count),
 never a path, a title, text a person typed, or an account's name

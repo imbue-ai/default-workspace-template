@@ -215,7 +215,7 @@ def provider_activity_route() -> ResponseReturnValue:
 
 def onboarding_activity_route() -> ResponseReturnValue:
     """Record what the owner's shell page reports of the onboarding surfaces (the tour's cards, a click on the
-    onboarding checklist, a tile of Getting Started), for the shell's activity log. The log's onboarding events are
+    onboarding checklist or an entry of it shown done, a tile of Getting Started), for the shell's activity log. The log's onboarding events are
     the owner's, so a visitor's report is refused."""
     if not request_identity().owner:
         return detail_response("only the workspace's owner reports onboarding activity", HTTP_FORBIDDEN)

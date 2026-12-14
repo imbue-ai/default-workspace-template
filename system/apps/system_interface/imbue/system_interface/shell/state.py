@@ -86,6 +86,7 @@ from imbue.system_interface.shell.close_hints import window_closed_hint
 from imbue.system_interface.shell.data_types import AppInventoryEntry
 from imbue.system_interface.shell.data_types import BrowserArrivalOutcome
 from imbue.system_interface.shell.data_types import ChecklistItemClickedReport
+from imbue.system_interface.shell.data_types import ChecklistItemDoneReport
 from imbue.system_interface.shell.data_types import ClientArrivalOutcome
 from imbue.system_interface.shell.data_types import ClientDesktopView
 from imbue.system_interface.shell.data_types import ClientReportOutcome
@@ -890,7 +891,7 @@ class ShellState(MutableModel):
         if not self.is_known_client(client_id):
             logger.warning("Dropped a {} report from unknown client {!r}", report.kind, client_id)
             return
-        if isinstance(report, ChecklistItemClickedReport | GettingStartedActionReport):
+        if isinstance(report, ChecklistItemClickedReport | ChecklistItemDoneReport | GettingStartedActionReport):
             if self.inventory.entry(str(report.app)) is None:
                 logger.warning("Dropped a {} report from unregistered app {!r}", report.kind, report.app)
                 return
@@ -912,6 +913,8 @@ class ShellState(MutableModel):
                     self.activity.append_checklist_item_clicked(
                         client_id, str(report.app), report.item_id, report.is_done
                     )
+                case ChecklistItemDoneReport():
+                    self.activity.append_checklist_item_done(client_id, str(report.app), report.item_id)
                 case GettingStartedActionReport():
                     self.activity.append_getting_started_action(
                         client_id, str(report.app), report.action_kind, report.action_key

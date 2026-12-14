@@ -3,7 +3,8 @@
  * a filled circle holding a check, and its words are crossed off; an item the page has shown not done has its
  * check pop in when it is next shown done (``models/checkPops``; not under reduced motion). A row whose pointer
  * can be shown here is a button, and a click shows the pointer whether or not the item is done; a row whose
- * pointer cannot be shown is listed plain. The page is its own scroller, since the shared base styles pin the body
+ * pointer cannot be shown is listed plain. Each item the page shows done is told to ``onItemShownDone`` once
+ * (``models/doneReports``). The page is its own scroller, since the shared base styles pin the body
  * to the viewport, and its content is a box of its own, whose height the page reports so the shell can fit a
  * window to it.
  * Markers the tests use: ``data-checklist-content``, ``data-checklist-item`` (the item's id), ``data-done``,
@@ -14,6 +15,7 @@ import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ChecklistItem } from "../models/ChecklistItems";
 import { CheckPops } from "../models/checkPops";
+import { DoneReports } from "../models/doneReports";
 import { isPointerAvailable } from "../models/pointers";
 import { LIST_ROW_CLASS } from "@imbue/workspace-ui/src/components/page";
 
@@ -33,6 +35,8 @@ export interface ChecklistPageAttrs {
   readonly showsCoachMarks: boolean;
   /** Take a click on the item's entry. */
   readonly onPick: (item: ChecklistItem) => void;
+  /** Told the id of each item the page shows done, once per load of the page. */
+  readonly onItemShownDone: (itemId: string) => void;
 }
 
 /** The mark at the head of a row: a filled circle holding a check for a done item, an empty circle otherwise. A
@@ -91,10 +95,14 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs, checkPops: Chec
 
 export function ChecklistPage(): m.Component<ChecklistPageAttrs> {
   const checkPops = new CheckPops();
+  const doneReports = new DoneReports();
   return {
     view(vnode) {
       const { items } = vnode.attrs;
-      if (items !== null) checkPops.noteShown(items);
+      if (items !== null) {
+        checkPops.noteShown(items);
+        doneReports.noteShown(items, vnode.attrs.onItemShownDone);
+      }
       const rows = items === null ? null : items.map((item) => itemRow(item, vnode.attrs, checkPops));
       return m(
         "div",

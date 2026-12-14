@@ -16,10 +16,11 @@ dropped, so the page never shows a card it cannot act on. Every tile and every a
 chat through one contract message, `shell:start-with-text`, which the desktop runs as its
 launcher's primary text action; the page names no app, and the Getting Started window stays
 where it is while the chat comes up beside it. A tile pressed, a template's or an app's detail
-page opened, and a detail action taken are each told to the shell too (`shell:onboarding-activity`),
+page opened, a detail action taken, and a click on a detail page's link to the repository are each
+told to the shell too (`shell:onboarding-activity`),
 which keeps them in its client-activity log as `getting_started_action` events (desktop
 contracts.md section 6): which part of the page, and the tile's key or the catalog's own id of the
-template or app, never the search text or the message the action starts. The page wears the workspace's theme: it is built
+template or app, never the search text, the message the action starts, or the repository's address. The page wears the workspace's theme: it is built
 from the shared components and design tokens, and declares one part of its own, `start-glyph`
 (a Start tile's two-tone glyph), which a theme may recolor (`[theming]` in `app.toml`).
 

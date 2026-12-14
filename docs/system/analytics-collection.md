@@ -47,9 +47,12 @@ client-activity log: how the show-around tour ran (`tour_started`,
 `tour_card_shown`, `tour_paused`, `tour_ended`: which card, what started the
 tour, and whether it was finished or left), which entry of the onboarding
 checklist was clicked and whether it was already done
-(`checklist_item_clicked`), which tile, template or app of Getting Started was
-used (`getting_started_action`: the tile's key or the catalog's own id of the
-template or app, never what you searched for or the message it starts), when
+(`checklist_item_clicked`), which entries the checklist showed as done
+(`checklist_item_done`), which tile, template or app of Getting Started was
+used, and whether its link to the repository was clicked
+(`getting_started_action`: the tile's key or the catalog's own id of the
+template or app, never what you searched for, the message it starts, or the
+repository's address), when
 the first run's "connect an AI" page was shown and whether it was left with a
 provider connected (`provider_step_shown`, `provider_step_done`), and when an
 AI provider was connected or removed (`provider_connected`,

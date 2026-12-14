@@ -1,7 +1,7 @@
 /**
  * What this page reports of the onboarding surfaces for the shell's client-activity log (desktop-interface
  * contracts.md sections 5.1 and 6): how the show-around tour ran, and what a page the shell frames said of a click
- * on the onboarding checklist or a use of Getting Started (``shell:onboarding-activity``). A report names members
+ * on the onboarding checklist, an entry of it shown done, or a use of Getting Started (``shell:onboarding-activity``). A report names members
  * of fixed sets and short identifiers only; the shell's server refuses anything else, so what a page sends is read
  * for its shape here and judged there.
  */
@@ -38,6 +38,7 @@ export type PageActivity =
       readonly itemId: string;
       readonly isDone: boolean;
     }
+  | { readonly kind: "checklist_item_done"; readonly app: string; readonly itemId: string }
   | {
       readonly kind: "getting_started_action";
       readonly app: string;
@@ -54,6 +55,11 @@ export function pageActivityOf(payload: Readonly<Record<string, unknown>>, app: 
     const { itemId, isDone } = payload;
     if (typeof itemId !== "string" || typeof isDone !== "boolean") return null;
     return { kind: "checklist_item_clicked", app, itemId, isDone };
+  }
+  if (payload.kind === "checklist_item_done") {
+    const { itemId } = payload;
+    if (typeof itemId !== "string") return null;
+    return { kind: "checklist_item_done", app, itemId };
   }
   if (payload.kind === "getting_started_action") {
     const { actionKind, actionKey } = payload;
@@ -83,6 +89,8 @@ export function onboardingActivityBody(clientId: string, activity: OnboardingAct
       };
     case "checklist_item_clicked":
       return { ...base, app: activity.app, item_id: activity.itemId, is_done: activity.isDone };
+    case "checklist_item_done":
+      return { ...base, app: activity.app, item_id: activity.itemId };
     case "getting_started_action":
       return { ...base, app: activity.app, action_kind: activity.actionKind, action_key: activity.actionKey };
   }

@@ -4,7 +4,8 @@
  * mounts the page, and keeps the shell told how tall the list is once the items are read (the contract's
  * ``reportContentHeight``). A click on an entry asks, through the shell or the Imbue Studio chrome above it, for
  * that item's pointer, the tour, or for connecting data a request for help the shell takes to the main chat, and
- * tells the shell of the click (``models/pointers``); the page names no app.
+ * tells the shell of the click (``models/pointers``); the page names no app. Each item the page shows done is told
+ * to the shell too (``models/doneReports``).
  */
 
 import m from "mithril";
@@ -88,6 +89,7 @@ function bootstrap(): void {
         items: reader.getItems(),
         showsCoachMarks,
         onPick: (item) => pickItem(item, channels),
+        onItemShownDone: (itemId) => connection.reportOnboardingActivity({ kind: "checklist_item_done", itemId }),
       }),
   });
   void reader.read();

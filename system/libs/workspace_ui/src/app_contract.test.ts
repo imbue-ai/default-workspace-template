@@ -310,6 +310,7 @@ describe("connectToShell", () => {
     connection.firstConversationStep(false, true);
     connection.startTour();
     connection.reportOnboardingActivity({ kind: "checklist_item_clicked", itemId: "new_chat", isDone: true });
+    connection.reportOnboardingActivity({ kind: "checklist_item_done", itemId: "new_chat" });
     connection.reportOnboardingActivity({
       kind: "getting_started_action",
       actionKind: "template_adopted",
@@ -334,6 +335,7 @@ describe("connectToShell", () => {
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true }, "*"],
       [{ type: SHELL_START_TOUR }, "*"],
       [{ type: SHELL_ONBOARDING_ACTIVITY, kind: "checklist_item_clicked", itemId: "new_chat", isDone: true }, "*"],
+      [{ type: SHELL_ONBOARDING_ACTIVITY, kind: "checklist_item_done", itemId: "new_chat" }, "*"],
       [
         {
           type: SHELL_ONBOARDING_ACTIVITY,

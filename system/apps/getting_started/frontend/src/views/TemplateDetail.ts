@@ -1,11 +1,11 @@
 /**
  * The detail page behind a catalog card: the picture large, the full write-up (the card shows
  * none of it), what the listing needs connected before it runs, a link to the repository it is
- * published from, and the two ways to take it on. A template is adopted into this workspace, or a
- * new workspace is made from it; a published app is added to this workspace, or a new workspace
- * is made with it installed. All four start a chat; the page owns what the chat is told. A back
- * control returns to the tiles and shelves; there is no dialog, since the page has nothing under
- * it to dim.
+ * published from (a click on it is told to ``onAction``), and the two ways to take it on. A
+ * template is adopted into this workspace, or a new workspace is made from it; a published app is
+ * added to this workspace, or a new workspace is made with it installed. All four start a chat; the
+ * page owns what the chat is told. A back control returns to the tiles and shelves; there is no
+ * dialog, since the page has nothing under it to dim.
  */
 
 import m from "mithril";
@@ -159,7 +159,8 @@ export interface TemplateDetailAttrs {
   onBack: () => void;
   /** Start a chat whose first message is ``text``. */
   onStartWithText: (text: string) => void;
-  /** Told which of the two actions was taken, on which listing (the catalog's own id of it). */
+  /** Told which of the two actions was taken, or that the repository link was clicked, on which listing (the
+   *  catalog's own id of it). */
   onAction: (actionKind: GettingStartedActionKind, actionKey: string) => void;
 }
 
@@ -227,6 +228,12 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
                 href: entry.repository_url,
                 target: "_blank",
                 rel: "noopener noreferrer",
+                "data-repository-link": "",
+                onclick: () =>
+                  onAction(
+                    listing.kind === "template" ? "template_repository_opened" : "app_repository_opened",
+                    listingActionKey(listing),
+                  ),
               },
               [m("span", "View the repository"), m.trust(icon("external-link", { size: REQUIREMENT_GLYPH_SIZE }))],
             ),

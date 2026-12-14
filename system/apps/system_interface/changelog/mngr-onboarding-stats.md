@@ -4,7 +4,7 @@ The shell's client-activity log records how the onboarding surfaces are used, be
 
 - `tour_started`, `tour_card_shown`, `tour_paused` and `tour_ended` for the show-around tour: what started a run, each card shown, and whether it was finished or left.
 
-- `checklist_item_clicked` and `getting_started_action`, which a page reports through the new contract message `shell:onboarding-activity`.
+- `checklist_item_clicked`, `checklist_item_done` (an entry the checklist shows as done) and `getting_started_action` (a tile, a template or app opened, one of its two actions, or its repository link), which a page reports through the new contract message `shell:onboarding-activity`.
 
 - `provider_step_shown`, `provider_step_done`, `provider_connected` and `provider_disconnected`, which the chat app reports.
 

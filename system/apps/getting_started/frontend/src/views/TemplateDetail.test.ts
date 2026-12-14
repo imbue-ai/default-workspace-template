@@ -198,6 +198,20 @@ describe("TemplateDetail", () => {
     expect(forApp.onAction).toHaveBeenNthCalledWith(2, "app_new_workspace", "weather-desk");
   });
 
+  it("says the repository link was clicked on which listing, by the catalog's own id and never by the address", () => {
+    const attrs = mountDetail({});
+    // jsdom follows no link: the click runs the handler and goes nowhere.
+    root.querySelector<HTMLElement>("[data-repository-link]")!.click();
+    m.mount(root, null);
+    const forApp = mountDetail({ listing: appListing(catalogAppRecord("weather-desk")) });
+    root.querySelector<HTMLElement>("[data-repository-link]")!.click();
+
+    expect(attrs.onAction).toHaveBeenCalledTimes(1);
+    expect(attrs.onAction).toHaveBeenCalledWith("template_repository_opened", "plain");
+    expect(forApp.onAction).toHaveBeenCalledTimes(1);
+    expect(forApp.onAction).toHaveBeenCalledWith("app_repository_opened", "weather-desk");
+  });
+
   it("shows an app's icon, description, Needs list and repository, marked with the app's name", () => {
     mountDetail({
       listing: appListing(

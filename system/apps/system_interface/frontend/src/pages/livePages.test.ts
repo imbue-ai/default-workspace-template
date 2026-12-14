@@ -1822,12 +1822,14 @@ describe("the contract", () => {
       actionKind: "app_added",
       actionKey: "weather-desk",
     });
+    messageFromPage("win-1", { type: SHELL_ONBOARDING_ACTIVITY, kind: "checklist_item_done", itemId: "build_app" });
     messageFromPage("win-1", { type: SHELL_ONBOARDING_ACTIVITY, kind: "page_scrolled" });
     messageFromPage("win-1", { type: SHELL_ONBOARDING_ACTIVITY, kind: "checklist_item_clicked", itemId: "tour" });
 
     expect(api.onboardingActivities).toEqual([
       { kind: "checklist_item_clicked", app: "docs", itemId: "connect_data", isDone: false },
       { kind: "getting_started_action", app: "docs", actionKind: "app_added", actionKey: "weather-desk" },
+      { kind: "checklist_item_done", app: "docs", itemId: "build_app" },
     ]);
   });
 

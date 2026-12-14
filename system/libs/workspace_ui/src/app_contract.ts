@@ -389,7 +389,8 @@ export interface ShellConnectionHandlers {
 }
 
 /** Which part of the Getting Started page was used: a "Start something" tile, a template's or an app's detail page
- *  opened, or one of a detail page's two actions. */
+ *  opened, one of a detail page's two actions, or its link to the repository the template or app is published
+ *  from. */
 export type GettingStartedActionKind =
   | "start_tile"
   | "template_opened"
@@ -397,13 +398,17 @@ export type GettingStartedActionKind =
   | "template_new_workspace"
   | "app_opened"
   | "app_added"
-  | "app_new_workspace";
+  | "app_new_workspace"
+  | "template_repository_opened"
+  | "app_repository_opened";
 
 /** What a ``shell:onboarding-activity`` reports: a click on an entry of the onboarding checklist (the item's id, and
- *  whether it was done when clicked), or a use of the Getting Started page (which part, and the tile's key or the
+ *  whether it was done when clicked), an entry the checklist shows as done (the item's id), or a use of the Getting
+ *  Started page (which part, and the tile's key or the
  *  template catalog's own id of the entry: lowercase letters, digits, ``-`` and ``_``, at most 64). */
 export type ShellOnboardingActivity =
   | { readonly kind: "checklist_item_clicked"; readonly itemId: string; readonly isDone: boolean }
+  | { readonly kind: "checklist_item_done"; readonly itemId: string }
   | {
       readonly kind: "getting_started_action";
       readonly actionKind: GettingStartedActionKind;

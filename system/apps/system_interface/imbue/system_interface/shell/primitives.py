@@ -131,6 +131,7 @@ class OnboardingActivityKind(LowerCaseStrEnum):
     TOUR_PAUSED = auto()
     TOUR_ENDED = auto()
     CHECKLIST_ITEM_CLICKED = auto()
+    CHECKLIST_ITEM_DONE = auto()
     GETTING_STARTED_ACTION = auto()
 
 
@@ -153,7 +154,8 @@ class TourOutcome(LowerCaseStrEnum):
 
 class GettingStartedActionKind(LowerCaseStrEnum):
     """Which part of the Getting Started page was used (a wire value): a "Start something" tile, a template's or an
-    app's detail page opened, or one of a detail page's two actions."""
+    app's detail page opened, one of a detail page's two actions, or its link to the repository the template or app
+    is published from."""
 
     START_TILE = auto()
     TEMPLATE_OPENED = auto()
@@ -162,6 +164,8 @@ class GettingStartedActionKind(LowerCaseStrEnum):
     APP_OPENED = auto()
     APP_ADDED = auto()
     APP_NEW_WORKSPACE = auto()
+    TEMPLATE_REPOSITORY_OPENED = auto()
+    APP_REPOSITORY_OPENED = auto()
 
 
 class ProviderStepOutcome(LowerCaseStrEnum):

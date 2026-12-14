@@ -1518,10 +1518,10 @@ export class LivePagesLayer implements PageDriver {
     this.options.startTour();
   }
 
-  /** ``shell:onboarding-activity`` from a page: a click on the onboarding checklist or a use of Getting Started,
-   *  reported for the shell's activity log with the page's app as the shell knows it. The frame has to be one the
-   *  shell created; a payload that is no report this build knows is dropped without a word, since the page that
-   *  sent it may be newer than this shell. */
+  /** ``shell:onboarding-activity`` from a page: a click on the onboarding checklist, an entry of it shown done, or
+   *  a use of Getting Started, reported for the shell's activity log with the page's app as the shell knows it. The
+   *  frame has to be one the shell created; a payload that is no report this build knows is dropped without a word,
+   *  since the page that sent it may be newer than this shell. */
   private takeOnboardingActivity(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     if (page === undefined) return;
