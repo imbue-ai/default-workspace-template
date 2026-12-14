@@ -116,6 +116,15 @@ MAX_SERVICE_NAME_LENGTH = 32
 # drift test in forward_port_test.py keeps the two copies identical.
 MAX_DISPLAY_NAME_LENGTH = 64
 
+# Cap on an app's description, mirroring ``app_manifest.primitives.AppDescription``
+# (this script is stdlib-only and cannot import the library). The same trap as the
+# display name above, and one that has already been fallen into: a description that
+# grows past the cap registers here without complaint, then fails validation on read,
+# so the shell skips the row and the app stops existing -- no launcher tile, no way to
+# open a window -- with only a log line to say why. A drift test in
+# forward_port_test.py keeps the two copies identical.
+MAX_APP_DESCRIPTION_LENGTH = 200
+
 # Service-name rule: lowercase alphanumeric/underscore runs separated by
 # single hyphens (no uppercase, no leading/trailing/consecutive hyphens).
 # The registered name seeds the leading label of the service's origin
@@ -430,6 +439,20 @@ def validate_display_name(value: str) -> str | None:
     return None
 
 
+def validate_description(value: str) -> str | None:
+    """Return an error message when ``value`` cannot be a row's description."""
+    if not value.strip():
+        return "description must not be empty"
+    if "\n" in value or "\r" in value:
+        return "description must be a single line"
+    if len(value) > MAX_APP_DESCRIPTION_LENGTH:
+        return (
+            f"description must be at most {MAX_APP_DESCRIPTION_LENGTH} characters, "
+            f"got {len(value)}"
+        )
+    return None
+
+
 def validate_service_name(name: str) -> str | None:
     """Return an error message when ``name`` cannot be a service origin label.
 
@@ -651,6 +674,11 @@ def _read_manifest(
             if not isinstance(raw[key], str):
                 return {}, None, f"manifest {str(path)!r}: {key} must be a string"
             fields[key] = raw[key]
+    description = fields.get("description")
+    if isinstance(description, str):
+        description_error = validate_description(description)
+        if description_error is not None:
+            return {}, None, f"manifest {str(path)!r}: {description_error}"
     for key in _MANIFEST_BOOL_KEYS:
         if key in raw:
             if not isinstance(raw[key], bool):
