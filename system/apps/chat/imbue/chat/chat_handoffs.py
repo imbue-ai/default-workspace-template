@@ -688,7 +688,7 @@ class ReplacementSteps:
             project_id=creation.project_label,
             account_id=account_id,
             extra_labels=(
-                f"chat_id={chat_id}",
+                f"{CHAT_ID_LABEL_KEY}={chat_id}",
                 f"chat_seq={creation.seq}",
                 self._deps.get_autocompact_state(chat_id).label,
                 *creation.labels,

@@ -7954,7 +7954,7 @@ class AgentManager:
             else RecurrenceMembership(recurrence_id=recurrence_id_of_first_agent(recurring_chat_id), recurrence_seq=1)
         )
         membership_labels = (
-            () if record_entry is None else (f"chat_id={launched_chat_id}", f"chat_seq={record_entry.seq}")
+            () if record_entry is None else (f"{CHAT_ID_LABEL_KEY}={launched_chat_id}", f"chat_seq={record_entry.seq}")
         )
 
         # Launching on an account makes it the most recently used one, which is what the
