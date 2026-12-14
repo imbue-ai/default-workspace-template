@@ -1070,18 +1070,16 @@ export class DesktopStore {
       this.toasts.show(notice.message, { isLasting: false, details: notice.details });
       return;
     }
-    this.toasts.show(notice.message, {
+    const shownId = this.toasts.show(notice.message, {
       isLasting: true,
       details: notice.details,
       actions: notice.actions,
       isHelpOwed: notice.isBugReportOffered,
       isAgentWithheld: true,
     });
-    const toasts = this.toasts.current();
-    const shown = toasts[toasts.length - 1];
-    if (notice.untilRunning !== undefined && shown !== undefined) {
+    if (notice.untilRunning !== undefined) {
       const app = appByName(this.state, notice.untilRunning);
-      this.toastsUntilRunning.set(shown.id, { app: notice.untilRunning, isSeenStopped: app?.is_running === false });
+      this.toastsUntilRunning.set(shownId, { app: notice.untilRunning, isSeenStopped: app?.is_running === false });
     }
   }
 
