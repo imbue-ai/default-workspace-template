@@ -1,7 +1,13 @@
+import socket
+import threading
+
+import pytest
 from inline_snapshot import snapshot
 
 from screen.data_types import XWindowHints
+from screen.errors import WindowToolError
 from screen.primitives import XWindowId
+from screen.windows import DisplayWindowTools
 from screen.windows import NORMAL_WINDOW_TYPE
 from screen.windows import decode_window_role
 from screen.windows import find_window
@@ -94,3 +100,25 @@ def test_a_window_role_is_read_from_either_text_encoding() -> None:
     assert decode_window_role(None) is None
     assert decode_window_role(b"browser") == "browser"
     assert decode_window_role("pop-up") == "pop-up"
+
+
+def test_the_hints_of_a_window_on_a_display_that_is_not_there_are_a_window_tool_error() -> None:
+    with pytest.raises(WindowToolError, match="could not open :4242 to read the hints of 0x04000003"):
+        DisplayWindowTools(display=":4242").window_hints(XWindowId("0x04000003"))
+
+
+def test_a_display_that_drops_the_connection_while_it_is_opened_is_a_window_tool_error() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        listener.settimeout(10.0)
+
+        def drop_the_connection() -> None:
+            connection, _ = listener.accept()
+            connection.close()
+
+        dropping = threading.Thread(target=drop_the_connection, daemon=True)
+        dropping.start()
+        # An X display ``host:N`` is TCP port 6000 + N.
+        display = f"127.0.0.1:{listener.getsockname()[1] - 6000}"
+        with pytest.raises(WindowToolError, match=f"could not open {display} to read the hints of 0x04000003"):
+            DisplayWindowTools(display=display).window_hints(XWindowId("0x04000003"))
+        dropping.join()

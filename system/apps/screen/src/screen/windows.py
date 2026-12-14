@@ -184,7 +184,7 @@ class DisplayWindowTools(WindowToolsInterface):
         threads."""
         try:
             display = Xlib.display.Display(self.display)
-        except (Xlib.error.DisplayError, Xlib.error.XauthError, OSError) as e:
+        except (Xlib.error.DisplayError, Xlib.error.XauthError, Xlib.error.ConnectionClosedError, OSError) as e:
             raise WindowToolError(f"could not open {self.display} to read the hints of {window_id}: {e}") from e
         try:
             return _read_window_hints(display, window_id)
