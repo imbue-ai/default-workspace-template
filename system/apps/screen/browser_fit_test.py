@@ -320,5 +320,5 @@ def test_a_screen_of_fixed_size_has_no_window_sized_by_the_service(
     service.fit_launched_browser_to_screen(BrowserName(name))
     assert tools.maximized == []
     assert tools.hints_read == []
-    # The launch still raises the browser's window, as it did before the service sized any.
+    # Raising a window is not sizing it: the launch brings the fleet's browser to the front on this Screen too.
     assert set(tools.activated) == {_MAIN_WINDOW_ID}
