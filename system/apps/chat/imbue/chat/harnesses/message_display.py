@@ -18,8 +18,8 @@ Order of decision (:func:`classify_user_message`):
    the block were not there: the seed rides the first message delivered after it was left pending, which can be a
    verdict or a notice. Only when what follows is a genuine turn does the context-block detector below decide.
 1. An explicit detector matches (stop hook, fleet, task-notification, background-task report,
-   workspace-update note, skill, /welcome, a seeded chat's context block, model-bar traffic, a latchkey resolution,
-   a secret-card resolution, reports merged into a turn with the user's words)
+   workspace-update note, account-switch note, skill, /welcome, a seeded chat's context block, model-bar traffic,
+   a latchkey resolution, a secret-card resolution, reports merged into a turn with the user's words)
    -> that decision. Explicit detectors WIN over ``is_meta`` -- Stop-hook feedback is
    ``is_meta`` yet deliberately surfaces as a chip.
 2. else ``is_meta`` (a framework-injected, model-only message) -> hidden. One rule hides the
