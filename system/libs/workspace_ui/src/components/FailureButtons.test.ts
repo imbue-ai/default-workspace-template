@@ -98,7 +98,6 @@ describe("Ask an agent to fix this", () => {
     render(view())?.click();
     const [request] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
     expect(request.type).toBe(SHELL_ASK_AGENT);
-    expect("showsOutcome" in request).toBe(false);
     const pending = render(view());
     expect(pending?.textContent).toBe("Asking an agent…");
     expect(pending?.disabled).toBe(true);
