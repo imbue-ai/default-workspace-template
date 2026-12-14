@@ -2,4 +2,4 @@ Workers and their leads are now addressed by chat id: `launch` stamps the lead's
 
 New `create_worker.py switch-account --name <worker>` moves a worker to the lead's own account (or `--account <id>`) through the chat app and waits for the move to land. The launch-task skill and the lead-proxy liveness guide point a lead at it when a worker stops on a usage limit, and it replaces moving a worker's session files by hand, which left the worker's chat no longer showing its conversation.
 
-update-self no longer pauses a lead's own workers when the lead's chat has moved to a new agent, and its worker task template stamps the lead's chat id and `lead_agent_id`. A harden takeover labels the worker with both. build-app reads the new `worker_chat_id` field.
+update-self no longer pauses a lead's own workers when the lead's chat has moved to a new agent, and its worker task template stamps the lead's chat id and `lead_agent_id`. A harden takeover labels the worker with both, and migrate-workspace does not carry `lead_agent_id` onto a recreated agent. build-app reads the new `worker_chat_id` field.
