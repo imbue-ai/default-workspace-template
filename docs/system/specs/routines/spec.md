@@ -149,6 +149,7 @@ The definition these functions are given is the routine as it runs: its definiti
 
 `next_due(definition, state, now)` answers the earliest moment at or after which a scheduled run may start, or `None` for a routine that is done.
 Rules 1 and 2 give the due moment outright and rules 3 to 5 compose it, in order; rule 6 then floors whichever of them answered, so a routine that has never succeeded, or a `once` routine, is retried after `retry_after` too, not on every tick.
+Before all of them, a routine whose state keeps a run the update's pause stopped (`paused_run`, section 6.6) is due now.
 
 1. A routine with `once` is due at that moment while it has never succeeded, and done once it has.
 2. A routine that has never succeeded is due now.
@@ -197,6 +198,7 @@ The first line is the boot's own `MNGR_HOST_DIR`, which cron would otherwise scr
 2. Reaps: for every state whose `current_run` names a pid that is gone, or whose start time (`/proc/<pid>/stat`, recorded beside the pid as `chat_background_tasks` records it for its markers, so a reused pid never passes) is not the one recorded, first stops the command's process group if the state recorded one and it still runs (a dead runner's command must not run beside the next run), then writes a `run_finished` event with outcome `interrupted` and closes the books as for a failed attempt: the streak grows and the notification rules of section 8 apply (section 7.2).
 3. Reads every definition.
    For each that is enabled, not running, and due, spawns `routines run <id> --trigger scheduled` detached (its own session, the run's log as stdout and stderr) and moves on.
+   While routines are paused for the workspace's update (section 6.6) it spawns none.
 4. Once a day, by the stamp in `data/.state/routines/housekeeping.json`, rotates the ledger and prunes old run directories (section 7.2).
 5. Exits.
    A tick never waits on a run.
@@ -211,13 +213,14 @@ The tick's own output is a line per spawned run and a line per reaped run, nothi
    Held past the tries means a run is in flight: a scheduled run exits silently, a manual run exits 1 saying so.
    Nothing else ever takes the lock to ask whether it is free: whether a run is going is read from the state (a `current_run` whose process is alive), since a probe would refuse a run starting at that instant.
    The switch gates scheduled runs only; a manual run of a routine that is off runs, since the user asked for exactly that.
+   While routines are paused for the update (section 6.6) no run starts: a scheduled run exits silently and a manual one exits 1 saying why.
 2. Takes the run id the tick or the app minted (or mints one), creates the run directory `data/.state/routines/<id>/runs/<run_id>/`, records the run as `current_run` in the state with this process's pid and start time, and then writes `run_started` to the ledger (the state first, so a runner that dies between the two leaves a run the tick can close off); a command run adds its process group to `current_run` once the command starts.
 3. Runs the routine (6.3 or 6.4), streaming output to `<run_dir>/log` as it arrives.
 4. Reads `<run_dir>/result.json` if the routine wrote one (6.5).
 5. Writes `run_finished` with the outcome, updates the state, and applies the notification rules (section 8).
 6. Exits with 0 for a success and 1 otherwise, so a caller with `--wait` can read it.
 
-The run directory is passed to the routine as `ROUTINES_RUN_DIR`, with `ROUTINES_ROUTINE_ID`, `ROUTINES_RUN_ID` and `ROUTINES_TRIGGER` (`scheduled` or `manual`) beside it.
+The run directory is passed to the routine as `ROUTINES_RUN_DIR`, with `ROUTINES_ROUTINE_ID`, `ROUTINES_RUN_ID` and `ROUTINES_TRIGGER` (`scheduled` or `manual`) beside it, and `ROUTINES_RESUMES_RUN_ID` for a run that takes over one the update's pause stopped.
 
 ### 6.3 A command run
 
@@ -279,6 +282,19 @@ The summary is the line the row and the history show for the run ("Nothing new",
 Links are shown on the run page.
 A skill run has no result file; its summary is the agent's last message (6.4), which is what the agent would have written anyway.
 
+### 6.6 The pause around an update's apply
+
+Every apply restarts the workspace's services, which stops every process carrying the services agent's id, and every routine run carries it (the env wrapper restores that agent's environment).
+So routines do not run while an update applies.
+`routines pause-for-update`, which update-self's `run-status stop-chats` runs before it stops the chats, writes `data/.state/routines/update-pause.json` naming the update run under way (its run record's lead and start), then stops every run in flight: its runner first, so the run records no ending of its own, then whatever of its command's process group is left, as the reaper does.
+Each such run is closed `paused`: it counts toward no streak, tells the feed nothing, and is kept in the state as `paused_run`, with the chat's turn it was waiting on (`current_run.wake`, which a wake records when its recurrence starts).
+`routines resume-after-update`, which `run-status resume-chats` runs after it brings the chats back, removes the file.
+A pause is in force only while the update run it names is under way: its record still names it, with no verdict, and its lead is still there (`workspace_update_control.dispatcher.is_run_in_flight`); the tick removes one that is not, so a lead that dies leaves no routine paused for good.
+
+The run after a pause is due at once (section 5.1) and takes the paused run over: its `current_run.resumes` holds it, `run_started` names it as `resumes_run_id`, and a command run gets its id as `ROUTINES_RESUMES_RUN_ID`.
+A wake in that run, for the same routine's chat, waits on the turn the paused run was waiting on while the chat is still at it or has answered it since, instead of starting a new recurrence that would interrupt the agent the update brought back; a chat that is neither gets a new recurrence.
+A command that keeps progress of its own can pick up from the run it takes over (the Caretaker goes on with that run's wait for the update); any other starts over, which is why a routine is written to be safe to run again (the `manage-routines` skill).
+
 ## 7. State and run records
 
 ### 7.1 State
@@ -302,7 +318,7 @@ A skill run has no result file; its summary is the agent's last message (6.4), w
 
 `is_enabled` is null until the user flips the switch; the definition's `enabled` applies while it is.
 `schedule_override` is null unless the user has rescheduled a routine an app owns, or a program kept a schedule for a routine through `keep_schedule_in_state`, when it holds the schedule fields (`every`, `at`, `days`, `day_of_month`, `once`) the routine runs on in place of its definition's (section 4.1); a state file written before the field existed reads as null.
-`current_run` carries the run id, the pid, the trigger, and when it started.
+`current_run` carries the run id, the pid, the trigger, and when it started, with the chat's turn it waits on (`wake`) and the paused run it takes over (`resumes`); `paused_run` is the run the update's pause stopped, until the next run takes it over (section 6.6).
 Every write to the file, the switch included, goes through the library under the routine's lock, so the app and a run never race on it.
 Deleting a routine's state directory resets it; deleting `last_succeeded_at` makes it due.
 
@@ -310,9 +326,9 @@ Deleting a routine's state directory resets it; deleting `last_succeeded_at` mak
 
 `data/.state/routines/events/runs/events.jsonl`, append-only, one event per line under the `imbue_common` `EventEnvelope` (`timestamp`, `type`, `event_id`, `source` = `runs`), every event carrying `routine_id` and `run_id`:
 
-- `run_started`: `trigger` (`SCHEDULED` or `MANUAL`), `kind` (`COMMAND` or `SKILL`), `command`.
+- `run_started`: `trigger` (`SCHEDULED` or `MANUAL`), `kind` (`COMMAND` or `SKILL`), `command`, and `resumes_run_id` for a run that takes over a paused one.
 - `run_blocked`: a skill run's agent is waiting on the user.
-- `run_finished`: `outcome` (`SUCCEEDED`, `FAILED`, `TIMED_OUT`, `INTERRUPTED`), `exit_code`, `duration_seconds`, `summary`, `chat_id`, `warnings`, `output_tail` (the log's last 4 KB).
+- `run_finished`: `outcome` (`SUCCEEDED`, `FAILED`, `TIMED_OUT`, `INTERRUPTED`, `PAUSED`), `exit_code`, `duration_seconds`, `summary`, `chat_id`, `warnings`, `output_tail` (the log's last 4 KB).
 
 Every enum value is written in upper case, as the JSON of the state, the ledger, the command and the API all carry it.
 
@@ -378,6 +394,7 @@ The rows `list` and `show` answer in JSON carry the four fields of section 4.1 t
 | `routines remove <id>` | Deletes the definition and the state, keeps the ledger; stops the routine's chat agent if it has one, and never destroys it, since the chat is the user's to read or delete; removes the routine's key from the chat app (`DELETE /api/recurring-chats/routine:<id>`), so the chat stays as an ordinary chat. Each is tried once, a failure is logged, and the removal goes ahead. Refused for a routine an app owns, which is removed by changing the app. |
 | `routines wake <skill> [--routine <id>] [--title] [--timeout]` | Section 6.4; inside a run, the wait never reaches past what is left of the run's own time, whatever `--timeout` says. |
 | `routines tick` | Section 6.1. |
+| `routines pause-for-update`, `routines resume-after-update` | Section 6.6; the update's lead runs them. |
 | `routines migrate-cron` | Section 12. |
 
 `routines add --every 1d --at 07:30 --skill inbox-digest` is the whole of what used to be a skill, a template, a cron line in two copies, and a state directory.
@@ -417,7 +434,7 @@ Typed routes in the app SDK's route table (`imbue.app_sdk.api_schema`), every mo
 | `GET /api/routines` | `RoutineListing`. |
 | `GET /api/routines/<id>` | `RoutineDetail` with recent runs. |
 | `GET /api/routines/<id>/runs/<run_id>` | `RunDetail` with the log tail; `GET .../runs/<run_id>/log` the whole log as text. |
-| `POST /api/routines/<id>/run` | Starts a manual run; 409 while one is in flight, 400 for a broken definition. |
+| `POST /api/routines/<id>/run` | Starts a manual run; 409 while one is in flight or routines are paused for an update, 400 for a broken definition. |
 | `PUT /api/routines/<id>/enabled` | `{"is_enabled": bool}`. |
 | `PUT /api/routines/<id>/schedule` | The schedule fields; 400 with the validation message. For a routine an app owns the schedule is kept in its state (section 4.1). |
 | `DELETE /api/routines/<id>/schedule` | No body. Goes back to the schedule the routine's app gives it, by rescheduling it to its definition's own schedule, which clears the override (section 4.1); answers the `RoutineRow`, the same when there was no override to drop. 409 for a routine no app owns, 400 for one whose definition does not load, 404 for an id there is no routine of. |

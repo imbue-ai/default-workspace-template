@@ -98,8 +98,8 @@ A run holds the routine's lock for its whole length (a second run, scheduled
 or manual, is refused once a few tries over half a second have found it held),
 records itself in the state, writes `run_started` to the ledger, streams the
 command's output to `data/.state/routines/<id>/runs/<run id>/log`, and writes
-`run_finished` with the outcome (`SUCCEEDED`, `FAILED`, `TIMED_OUT` or
-`INTERRUPTED`). A command runs with `ROUTINES_ROUTINE_ID`, `ROUTINES_RUN_ID`,
+`run_finished` with the outcome (`SUCCEEDED`, `FAILED`, `TIMED_OUT`,
+`INTERRUPTED` or `PAUSED`). A command runs with `ROUTINES_ROUTINE_ID`, `ROUTINES_RUN_ID`,
 `ROUTINES_RUN_DIR` and `ROUTINES_TRIGGER` (`scheduled` or `manual`) in its
 environment. A command may leave `$ROUTINES_RUN_DIR/result.json` with a
 one-line `summary`, `links` for the run page, the `chat_id` of a chat it
@@ -131,6 +131,21 @@ is sent, so the agent finds what started it as the newest record of
 `trigger` is `SCHEDULED` or `MANUAL`. Removing a routine stops its chat and
 removes its key; the chat stays as an ordinary chat.
 
+While the workspace's update applies, routines are paused: the update's lead
+runs `routines pause-for-update` (through update-self's `run-status
+stop-chats`) and `routines resume-after-update` once the apply is over. The
+pause is `data/.state/routines/update-pause.json`, naming the update run; it
+stops every run in flight (its runner, then its command's process group) and
+records it `PAUSED`, which is no failure and tells the feed nothing, and keeps
+it as the state's `paused_run`. No run starts while the pause holds, and a run
+by hand is refused. A pause whose update run is no longer under way (its record
+has a verdict, names another run, or its lead is gone) is lifted by the next
+tick. The run after a pause goes as soon as the pause lifts and takes the
+paused run over: a command gets its id in `ROUTINES_RESUMES_RUN_ID`, and a
+wake (a skill run's, or a command's `routines wake`) waits on the chat's turn
+the paused run was waiting on while the chat is still at it, rather than
+starting another recurrence that would interrupt it.
+
 The due moment is the last success plus the cadence, moved to `at` on that day
 (the day the successful run started, so a run that crosses midnight claims no
 second day) and to the next listed weekday; a never-run routine is due now; a
@@ -161,6 +176,8 @@ routines log <id> [<run id>]
 routines remove <id>
 routines wake <skill> [--routine <id>] [--title "..."] [--timeout 1h]
 routines tick
+routines pause-for-update
+routines resume-after-update
 routines migrate-cron
 ```
 

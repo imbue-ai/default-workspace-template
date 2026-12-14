@@ -60,7 +60,10 @@ is about to arm for itself. It stops waiting on an update that has not started
 fifteen minutes on, or that is still running after six hours, and reports
 either. A night it waited moves the end of quiet hours later by as long as it
 waited (`harden_until` in the state and the briefing), so the update does not
-cost that night's passes. While an update runs or waits on the user, no pass
+cost that night's passes. The update pauses routines around its apply, which
+stops a check waiting on it; the check that takes over goes on with that wait
+(`update_wait` in the state, kept under the check's run id), so the time the
+update took still counts from when the night's wait began. While an update runs or waits on the user, no pass
 is started or resumed. What went wrong with an update is a problem like any
 other, of kind `UPDATE`: a window held back or closed without a start, a start
 that made no chat, a run that stalled, ended without updating or waits on the
