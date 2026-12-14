@@ -246,7 +246,6 @@ def up(
     manifest_path, manifest = find_manifest(worktree, app_name)
     project = _standalone_project(worktree, manifest)
     if project is not None:
-        # A worktree's own location, once committed, breaks the app when the worktree is removed.
         doomed = user_packages.path_source_problems(worktree, project, live_root)
         if doomed:
             raise PreviewError(
