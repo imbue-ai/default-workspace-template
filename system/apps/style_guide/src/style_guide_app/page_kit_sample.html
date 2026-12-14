@@ -61,7 +61,24 @@
         <div class="banner" data-tone="warning">The workspace is running low on memory.</div>
         <div class="toast">
           <span style="flex: 1">A toast floats on the inverse surface.</span>
-          <button type="button" data-variant="ghost-inverse">Ghost inverse</button>
+          <button type="button" data-variant="primary-inverse" data-size="sm">Try again</button>
+          <button type="button" data-variant="secondary-inverse" data-size="sm">Report a bug</button>
+          <button type="button" data-variant="ghost-inverse" data-size="sm">Dismiss</button>
+        </div>
+      </div>
+      <div
+        id="dark-cover"
+        style="
+          margin-top: 8px;
+          max-width: 480px;
+          padding: 24px;
+          border-radius: var(--radius-xl);
+          background: var(--color-surface-inverse);
+        "
+      >
+        <div class="toast">
+          <span style="flex: 1">Over a dark cover, its edge sets it apart.</span>
+          <button type="button" data-variant="primary-inverse" data-size="sm">Try again</button>
         </div>
         <!-- What the app contract's mountToast draws for a failed action: a lasting toast. -->
         <div class="toast toast--lasting">
@@ -83,12 +100,23 @@
 
       <h2>The failure state</h2>
       <p>
-        Drawn by the app contract module's <code>mountFailureState</code>: page-sized, and inline in a narrow sidebar.
+        Drawn by the app contract module's <code>mountFailureState</code>: page-sized, inline in a narrow sidebar, and
+        on a dark cover with no way out of its own, where its remedy leads.
       </p>
       <div id="failure-page"></div>
       <div style="display: flex; gap: 16px">
         <div id="failure-narrow" style="width: 208px; flex: none"></div>
         <div style="flex: 1"></div>
+      </div>
+      <div
+        style="
+          margin-top: 16px;
+          padding: 24px;
+          border-radius: var(--radius-xl);
+          background: var(--color-surface-inverse);
+        "
+      >
+        <div id="failure-inverse"></div>
       </div>
     </main>
     <script type="module">
@@ -109,6 +137,7 @@
       const retry = { label: "Try again", onclick: () => undefined };
       mountFailureState(document.getElementById("failure-page"), shell, { failure, action: retry });
       mountFailureState(document.getElementById("failure-narrow"), shell, { failure, action: retry, inline: true });
+      mountFailureState(document.getElementById("failure-inverse"), shell, { failure, onInverse: true });
     </script>
   </body>
 </html>

@@ -852,6 +852,17 @@ export const DRAFT_ASK_LABEL = "Draft it in a chat";
 /** The button a failure that owes help carries where no agent can be asked, and a refused ask's toast. */
 export const REPORT_A_BUG_LABEL = "Report a bug";
 
+/** The variant of a failure surface's button (a toast's, a failure state's): its first button is primary and the rest
+ *  secondary, none bare, in the dark surface's pair on the inverse surface (a toast, a dark cover), where the
+ *  workspace colour may not read. The page kit draws the same names as ``data-variant``. */
+export function failureButtonVariant(
+  isFirst: boolean,
+  isOnInverse: boolean,
+): "primary" | "secondary" | "primary-inverse" | "secondary-inverse" {
+  if (isOnInverse) return isFirst ? "primary-inverse" : "secondary-inverse";
+  return isFirst ? "primary" : "secondary";
+}
+
 /** The surface's own way out of a failure, offered first ("Try again", "Start", "Reload"). */
 export interface FailureStateAction {
   readonly label: string;
@@ -875,8 +886,8 @@ export interface PageFailureState {
   readonly fillsWindow?: boolean;
   /** Offer no agent: the ask would go through what failed (the chat app's own server not answering). */
   readonly isAgentWithheld?: boolean;
-  /** Drawn on the inverse surface (a dark cover): the inverse content colours, and the remedies as controls of a dark
-   *  surface (``ghost-inverse``); the surface's own way out stays the light button that leads. */
+  /** Drawn on the inverse surface (a dark cover): the inverse content colours, and the buttons in the dark surface's
+   *  pair (``failureButtonVariant``). */
   readonly onInverse?: boolean;
 }
 
@@ -889,7 +900,7 @@ function failureStateButton(
   document: Document,
   className: string,
   label: string,
-  variant: "secondary" | "ghost-inverse",
+  variant: ReturnType<typeof failureButtonVariant>,
 ): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
@@ -966,9 +977,12 @@ export function mountFailureState(
   const actions = document.createElement("div");
   actions.className = "failure-state-actions";
 
-  const remedyVariant = onInverse ? "ghost-inverse" : "secondary";
+  // The way out leads where there is one, else the remedy does.
+  const remedyVariant = failureButtonVariant(action === null, onInverse);
   const lead =
-    action === null ? null : failureStateButton(document, "failure-state-action", action.label, "secondary");
+    action === null
+      ? null
+      : failureStateButton(document, "failure-state-action", action.label, failureButtonVariant(true, onInverse));
   lead?.addEventListener("click", () => action?.onclick());
   const ask = failureStateButton(document, "ask-agent-to-fix", askLabel, remedyVariant);
   const report = failureStateButton(document, "report-bug", REPORT_A_BUG_LABEL, remedyVariant);

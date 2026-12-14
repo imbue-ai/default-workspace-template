@@ -47,7 +47,11 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   prefixed with what failed (and never "nothing was changed": Imbue Studio's
   forward proxy can send a gateway status after the request arrived); a refusal
   (4xx) with a reason as "<what failed>."; anything else as the fallback "<what
-  failed>. Try again.". A screen not yet worded
+  failed>. Try again.". Its `retry` option says how the person can retry it:
+  `"redo"` (the default: by doing it again, such as pressing the control they
+  just pressed) keeps "Try again." and "Try again in a moment."; `"button"` (a
+  Try again button beside the sentence, or the open dialog's own button) and
+  `"none"` (nothing can retry it) leave them out. A screen not yet worded
   this way shows `failureText` (an `HttpError`'s `message`, and
   `describeRequestError`): the server's own reason, else our sentence. The status and the
   server's own text go behind "See details" (`src/components/SeeDetails.ts`,
@@ -60,11 +64,11 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
 - A failure's remedies, through the shell that frames the page
   (`src/components/FailureButtons.ts`). `FailureRemedies` is what a failure
   that owes help (`isHelpOwed`) offers, so a surface draws it rather than
-  choosing buttons: `AskAgentToFixButton`, or `ReportBugButton` in its place
-  where no agent can be asked (no shell frames the page, or the surface
-  passes `isAgentWithheld` because the ask would go through what failed, such
-  as the chat app's own server not answering); nothing for a failure that
-  owes none. `request` and `askLabel` name a task other than finding and
+  choosing buttons: `AskAgentToFixButton` while a shell frames the page, or
+  `ReportBugButton` in its place where the surface passes `isAgentWithheld`
+  because the ask would go through what failed (such as the chat app's own
+  server not answering); nothing without a shell (no handshake says
+  `canReportBug`), and nothing for a failure that owes none. `request` and `askLabel` name a task other than finding and
   fixing the fault ("Ask an agent to rebuild it").
   `AskAgentToFixButton` calls `askAgentToFix(connection, request, delivery?)`
   (`src/app_contract.ts`), which sends one task text for every caller,
@@ -95,15 +99,19 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   container under 280px wide its buttons stack full width and their words
   wrap. `fillsWindow: true` is for a page whose only content is the state:
   it is as tall as the window and centred in it.
-  `onInverse: true` draws it on the inverse surface (a dark cover): the
-  sentence in `content-inverse`, See details in the inverse colours, and the
-  remedies as `ghost-inverse` buttons, the surface's own way out staying the
-  secondary button that leads (`mountFailureState` takes the same options):
+  Its first button is primary and the rest secondary, none bare: the
+  surface's own way out leads where there is one, else its remedy does
+  (`failureButtonVariant` in `src/app_contract.ts`, which toasts and the page
+  kit's failure state follow too). `onInverse: true` draws it on the inverse
+  surface (a dark cover): the sentence in `content-inverse`, See details in
+  the inverse colours, and the buttons in the dark surface's pair,
+  `primary-inverse` and `secondary-inverse` (`mountFailureState` takes the
+  same options):
 
   ```ts
   m(FailureState, {
     connection,
-    failure: { message: "The runs couldn't load. Try again.", details, isHelpOwed: true },
+    failure: { message: "The runs couldn't load.", details, isHelpOwed: true },
     action: { label: "Try again", onclick: reload },
     extra: "runs-failed py-10",
   });
@@ -112,7 +120,9 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   the caller of `ToastQueue.show` says which kind it shows. A plain note goes
   after five seconds; a lasting one (`isLasting: true`) stays until
   dismissed, with a close control, its details behind "See details" and its
-  buttons ("Try again", ...), at most three on screen. A toast that says the
+  buttons ("Try again", ...), the first `primary-inverse` and the rest
+  `secondary-inverse`, at most three on screen. Every toast has a hairline
+  edge, so it stands off a dark surface under it. A toast that says the
   same as one already up (message and details) replaces it. A lasting toast
   says whether its failure owes the person help (`isHelpOwed`), and
   `Toasts` draws "Ask an agent to fix this" on it while the page passes
@@ -128,7 +138,11 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   once it does. Pressing a button dismisses
   its toast, except one marked `keepsToast` (a button that hands the failure
   on, "Ask an agent to ...", and "Report a bug"), after which the toast's
-  other buttons still apply. An action with `pending` (`{isPending, label}`)
+  other buttons still apply. Such a button's `run` may answer a promise of
+  how the hand-off went (`HandOffOutcome`), and its toast goes once it is
+  `"delivered"` (the toast's own "Ask an agent to fix this" answers so once
+  the ask's chat opened); `"not-delivered"` leaves it up, the refusal being
+  told on its own. An action with `pending` (`{isPending, label}`)
   is drawn disabled under `label` while `isPending()` holds, read at each
   draw, and an action's `icon` is drawn before its words. A plain toast may carry
   details too: it then takes presses, shows "See details" and a close
