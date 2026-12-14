@@ -34,10 +34,13 @@ _DELIVERY_DEADLINE_SECONDS = 8.0
 
 
 def _runner_argv(
-    description: str, *command: str, options: tuple[str, ...] = ()
+    description: str,
+    *command: str,
+    options: tuple[str, ...] = (),
+    python: str = sys.executable,
 ) -> list[str]:
     return [
-        sys.executable,
+        python,
         str(_SCRIPT),
         "--description",
         description,
@@ -53,10 +56,11 @@ def _start_runner(
     description: str,
     *command: str,
     options: tuple[str, ...] = (),
+    python: str = sys.executable,
 ) -> subprocess.CompletedProcess[str]:
     """Run the script as an agent's tool call does; it returns once the command is detached."""
     return subprocess.run(
-        _runner_argv(description, *command, options=options),
+        _runner_argv(description, *command, options=options, python=python),
         cwd=cwd,
         env=env,
         capture_output=True,
@@ -127,6 +131,42 @@ def test_the_command_runs_detached_and_its_result_is_posted_to_the_callers_chat(
     assert "a note" in report
     assert (task_dir / "exit_code").read_text().strip() == "3"
     assert "the report" in (task_dir / "output.log").read_text()
+
+
+@pytest.mark.usefixtures("fake_mngr")
+def test_the_report_arrives_after_the_command_deletes_the_venv_the_runner_runs_from(
+    fake_chat_app: Any, tmp_path: Path
+) -> None:
+    """An update apply gives the workspace a new venv and deletes the old one, which a runner
+    started by the old venv's ``python3`` (first on the agent's PATH) is still running on."""
+    real_python = os.path.realpath(sys.executable)
+    old_venv_bin = tmp_path / "old-venv" / "bin"
+    old_venv_bin.mkdir(parents=True)
+    (old_venv_bin / "python3").symlink_to(real_python)
+    other_bin = tmp_path / "other-bin"
+    other_bin.mkdir()
+    (other_bin / "python3").symlink_to(real_python)
+    env = _agent_env(
+        MNGR_AGENT_ID=_CHAT_ID,
+        PATH=os.pathsep.join([str(old_venv_bin), str(other_bin), os.environ["PATH"]]),
+    )
+    replace_the_venv = _python_command(
+        f"import shutil; shutil.rmtree({str(old_venv_bin.parent)!r})"
+    )
+
+    started = _start_runner(
+        tmp_path,
+        env,
+        "Apply the update",
+        *replace_the_venv,
+        python=str(old_venv_bin / "python3"),
+    )
+
+    assert started.returncode == 0, started.stderr
+    [(path, body)] = _wait_for_posts(fake_chat_app, 1)
+    assert not old_venv_bin.exists()
+    assert path == f"/api/chats/{_CHAT_ID}/message"
+    assert "<summary>Apply the update (finished)</summary>" in body["message"]
 
 
 @pytest.mark.usefixtures("fake_mngr")
@@ -323,9 +363,28 @@ def _deliver(exit_codes: list[int]) -> tuple[bool, int, _SleepClock]:
         return exit_codes[min(len(attempts), len(exit_codes)) - 1]
 
     is_delivered = run_in_background.deliver_report(
-        ["messenger"], run=run, sleep=clock.sleep, clock=clock
+        lambda: ["messenger"], run=run, sleep=clock.sleep, clock=clock
     )
     return is_delivered, len(attempts), clock
+
+
+def test_each_send_names_the_messenger_afresh() -> None:
+    """A report can wait hours to land, and an update applied meanwhile deletes the interpreter
+    an earlier send named."""
+    clock = _SleepClock()
+    messengers = iter([["the-old-venvs-python3"], ["python3"]])
+    sent: list[list[str]] = []
+
+    def run(argv: list[str]) -> int:
+        sent.append(argv)
+        return run_in_background.EXIT_DELIVERED if argv == ["python3"] else 1
+
+    is_delivered = run_in_background.deliver_report(
+        lambda: next(messengers), run=run, sleep=clock.sleep, clock=clock
+    )
+
+    assert is_delivered
+    assert sent == [["the-old-venvs-python3"], ["python3"]]
 
 
 @pytest.mark.parametrize(

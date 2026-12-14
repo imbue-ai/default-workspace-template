@@ -120,7 +120,7 @@ bundle or to the shared library rebuilds them all:
 ```bash
 git worktree add -b "mngr/update-$SLUG" "data/.tasks/critical-live/update-$SLUG" HEAD
 cd "data/.tasks/critical-live/update-$SLUG" && uv sync --all-packages --frozen \
-  && (cd system && npm ci && npm run build)
+  && uv run --no-sync app-manifest ensure-frontends
 ```
 
 **If `git worktree add -b` fails because `mngr/update-$SLUG` already exists**, an

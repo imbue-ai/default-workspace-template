@@ -136,7 +136,7 @@ without inspecting the process tree:
 | the four programs of the Screen's stack (`screen-xorg`, `screen-session`, `screen-pulse`, `screen-neko`) and its watcher | launch | `SCREEN_STACK` (850), by program name through `_NON_SERVICE_PROGRAM_BANDS` | `system/services/oom_priority/bin/oom_tag_service.py <program name>` (command prefix) |
 | a program started on the Screen by `screen run` | launch | agent subprocess (900) | the Screen service's launcher (`oom_tag_shell_prefix`) |
 | a program started from the Screen itself (the XFCE menu, a terminal on it) | the Screen service's sweep, every 10 s | agent subprocess (900) | the Screen service's band sweep (`screen.band_sweep`) -- see "The Chromium exception" below |
-| Chromium's own processes | the same sweep, with a burst after a launch or a new tab | `[SHARED_BROWSER_FLOOR, SHARED_BROWSER]` (910-960), renderers at the ceiling | the Screen service's band sweep -- see "The Chromium exception" below |
+| Chromium's own processes | the same sweep, with a burst after a launch or a new tab; any other Chromium (an agent's, a test's) within the resource sampler's next round, every 5 s | `[SHARED_BROWSER_FLOOR, SHARED_BROWSER]` (910-960), renderers at the ceiling | the Screen service's band sweep, and `bands.raise_chromium_into_browser_band` from `resource_sampler` -- see "The Chromium exception" below |
 
 Each supervisord service tags itself the same way an agent's main process does:
 its `command` in `system/supervisord.conf.d/<name>.conf` runs `system/services/oom_priority/bin/oom_tag_service.py <key> <the
@@ -146,6 +146,21 @@ every child). Built-in services pass their own name; a **user-created** service
 (added via the `update-app` skill) passes the `user` key so it is shed before
 any built-in service. An unknown key is tagged as `user` too (with a warning):
 an unrecognized service must fail *expendable*, never protected.
+
+The same wrapper is where a program waits on the boot of a workspace's creation.
+Whoever created the workspace is waiting for its first page, which the share
+gateway, the shell and the chat app serve, and every other program starting
+beside those three takes the cores they start on. So the boot that finds the
+creator's initial data marks a hold (`/run/first-page-hold`, written by the
+bootstrap), and the wrapper, once it has tagged itself, keeps a program whose key
+is not one of those three back until the shell and the chat app accept
+connections and ten more seconds have passed (`oom_priority.first_page_hold`).
+A program that finds them accepting already starts at once, so only the boot's
+own start is held, and a mark holds nothing once it is a minute old. supervisord
+reports a waiting program as running. `env-converge`, which starts through no
+wrapper, waits in its own line
+(`system/services/oom_priority/bin/wait_out_first_page_hold.py`). On every other
+boot there is no mark and nothing waits.
 
 A **backstop event listener** (`system/services/oom_priority/bin/oom_tag_backstop.py`, the
 `oom-tag-backstop` supervisord program) covers the one case the prefix cannot: a
@@ -262,6 +277,16 @@ The sweep runs every 10 seconds and in a burst after each event that spawns
 Chromium processes (a launch, a new tab opened by the launch path, the open:url
 handler or a restore), about one sweep a second for six seconds, because the
 processes spawn and self-write their values over the seconds *after* the event.
+
+A Chromium the Screen did not launch is no descendant of anything it sweeps: the
+browser an agent drives with Playwright, or a test's (an update worker's
+screenshot or browser suite). Left at Chrome's own gradation, its renderers sit
+at 300, more protected than every idle chat, so earlyoom sheds a chat to make
+room for a test's browser. The resource sampler's walk already names every
+process each round (`/proc/<pid>/stat`), so it hands those names to
+`bands.raise_chromium_into_browser_band`, which remaps every Chromium below the
+floor the same way, whoever launched it. It is raise-only like the sweep, and a
+browser waits at most one round (5 s) to be banded.
 
 ## Dynamic chat band
 

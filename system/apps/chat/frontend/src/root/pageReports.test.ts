@@ -1,24 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { makeAgentWorkingReports } from "./agentWorkingReports";
+import { makePageReports } from "./pageReports";
 
-function reports(): { told: boolean[] } & ReturnType<typeof makeAgentWorkingReports<string>> {
+function reports(): { told: boolean[] } & ReturnType<typeof makePageReports<string>> {
   const told: boolean[] = [];
-  return { told, ...makeAgentWorkingReports<string>((isAnyWorking) => told.push(isAnyWorking)) };
+  return { told, ...makePageReports<string>((isAnyYes) => told.push(isAnyYes)) };
 }
 
-describe("makeAgentWorkingReports", () => {
-  it("says nothing while no page has had an agent working", () => {
-    const { told, note, forget, isAnyWorking } = reports();
+describe("makePageReports", () => {
+  it("says nothing while no page has said yes", () => {
+    const { told, note, forget, isAnyYes } = reports();
 
     note("chat-a", false);
     forget("chat-b");
 
     expect(told).toEqual([]);
-    expect(isAnyWorking()).toBe(false);
+    expect(isAnyYes()).toBe(false);
   });
 
-  it("says an agent is working from one page's start to its end, each change once", () => {
+  it("says yes from one page's yes to its no, each change once", () => {
     const { told, note } = reports();
 
     note("chat-a", true);
@@ -29,20 +29,20 @@ describe("makeAgentWorkingReports", () => {
     expect(told).toEqual([true, false]);
   });
 
-  it("keeps saying so while another page still has an agent working", () => {
-    const { told, note, isAnyWorking } = reports();
+  it("keeps saying yes while another page still says it", () => {
+    const { told, note, isAnyYes } = reports();
 
     note("chat-a", true);
     note("chat-b", true);
     note("chat-b", false);
     expect(told).toEqual([true]);
-    expect(isAnyWorking()).toBe(true);
+    expect(isAnyYes()).toBe(true);
 
     note("chat-a", false);
     expect(told).toEqual([true, false]);
   });
 
-  it("drops a page's word with the page, and stops saying so once that was the last", () => {
+  it("drops a page's word with the page, and says no once that was the last yes", () => {
     const { told, note, forget } = reports();
 
     note("chat-a", true);

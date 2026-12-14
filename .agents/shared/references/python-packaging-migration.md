@@ -184,7 +184,9 @@ it runs today:
 
 If a shared library it uses or the mngr pin moves later, its lock goes stale
 (`uv lock --check` fails in the standalone test); relock it with the same
-command's `relock system/<kind>/<package>`.
+command's `relock system/<kind>/<package>`. When it takes another user
+package by path, use `relock --all`, which relocks every user package,
+libraries before the packages that take them.
 
 Never add a user package to the root `members` to make it run again: that puts
 it back on the shared lock, which is what this change takes it off.
