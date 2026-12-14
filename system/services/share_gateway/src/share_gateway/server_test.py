@@ -591,6 +591,44 @@ def test_callback_replayed_with_a_session_clamps_a_foreign_next_to_the_shell(tmp
     assert replay.headers["Location"] == f"https://{_SHELL_HOST}/"
 
 
+@pytest.mark.parametrize(
+    "malformed_next",
+    [
+        f"https://{_WEB_HOST}:443@evil.example/panel",
+        f"https://visitor@{_WEB_HOST}/panel",
+        f"https://{_WEB_HOST}\\@evil.example/panel",
+        f"https://{_WEB_HOST}:444/panel",
+    ],
+)
+def test_callback_replayed_with_a_session_rejects_malformed_workspace_authorities(
+    tmp_path: Path, malformed_next: str
+) -> None:
+    harness = _make_harness(tmp_path)
+    _install_session(harness.client, "bob@example.com")
+
+    replay = harness.client.get(
+        "/_auth/callback",
+        query_string={"token": "whatever", "state": "never-minted", "next": malformed_next},
+    )
+
+    assert replay.status_code == 302
+    assert replay.headers["Location"] == f"https://{_SHELL_HOST}/"
+
+
+def test_callback_replayed_with_a_session_keeps_canonical_https_port(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+    _install_session(harness.client, "bob@example.com")
+    next_url = f"https://{_WEB_HOST}:443/panel"
+
+    replay = harness.client.get(
+        "/_auth/callback",
+        query_string={"token": "whatever", "state": "never-minted", "next": next_url},
+    )
+
+    assert replay.status_code == 302
+    assert replay.headers["Location"] == next_url
+
+
 def test_callback_retry_that_fails_again_shows_the_expired_link_page(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
     first = harness.client.get("/_auth/callback?token=whatever&state=never-minted")
