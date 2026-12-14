@@ -865,7 +865,7 @@ def test_a_page_that_fails_to_load_shows_a_sentence_and_a_try_again_and_a_call_k
     page = test_client.get("/", headers={"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
 
     assert page.status_code == 500 and page.mimetype == "text/html"
-    assert "This workspace couldn't load. Try again." in page.text
+    assert "<p>This workspace couldn't load.</p>" in page.text
     assert 'id="try-again">Try again</button>' in page.text
     # Try again is bound from the page's own script, which its policy admits by hash; no inline handler would run.
     script = page.text.split("<script>")[1].split("</script>")[0]

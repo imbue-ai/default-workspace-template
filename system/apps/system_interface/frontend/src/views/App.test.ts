@@ -97,9 +97,12 @@ async function mountApp(
     isDetached?: boolean;
     soloWindowId?: string;
     laterWindowIds?: readonly string[];
+    /** How many of the store's first theme catalog reads fail. */
+    themeReadFailures?: number;
   } = {},
 ): Promise<void> {
   api = new FakeDesktopApi();
+  api.themeReadFailures = options.themeReadFailures ?? 0;
   socket = new FakeDesktopSocket();
   openedOutside = [];
   pagesAgentWorking = [];
@@ -1574,6 +1577,82 @@ describe("the desktop's wallpaper", () => {
   });
 });
 
+describe("a chooser whose list could not be read", () => {
+  /** Answer the backdrop menu row ``key`` and let the dialog it opens (``dialog``) settle. */
+  async function openFromBackdrop(key: string, dialog: string): Promise<HTMLElement> {
+    const row = backdropMenuRow(key) as HTMLElement;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    row.click();
+    await settle();
+    m.redraw.sync();
+    return document.querySelector(dialog) as HTMLElement;
+  }
+
+  function failureState(dialog: HTMLElement, marker: string): HTMLElement | null {
+    return dialog.querySelector(`.${marker}.failure-state`);
+  }
+
+  async function pressTryAgain(state: HTMLElement): Promise<void> {
+    (state.querySelector(".failure-state-action") as HTMLButtonElement).click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  it("shows the wallpapers' failure in the wallpaper chooser, with Try again, which reads them again", async () => {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    const listings = { wallpapers: [{ kind: "bundled", name: "harbour", url: "/wallpapers/bundled/harbour" }] };
+    const answers = [
+      { ok: false, status: 500, text: async () => "boom" },
+      { ok: true, status: 200, json: async () => listings },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answers.shift()),
+    );
+    const dialog = await openFromBackdrop("change-wallpaper", "[data-wallpaper-chooser]");
+    const state = failureState(dialog, "wallpapers-failure") as HTMLElement;
+    expect(state).not.toBeNull();
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
+      "The wallpapers couldn't be loaded. Try again.",
+    );
+    expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nboom");
+    expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Try again",
+      "Ask an agent to fix this",
+    ]);
+    expect(dialog.querySelector("[data-wallpaper]")).toBeNull();
+
+    await pressTryAgain(state);
+    expect(failureState(dialog, "wallpapers-failure")).toBeNull();
+    expect(
+      [...dialog.querySelectorAll("[data-wallpaper]")].map((tile) => tile.getAttribute("data-wallpaper")),
+    ).toEqual(["default", "bundled:harbour"]);
+  });
+
+  it("shows the themes' failure in the theme chooser, with Try again, which reads them again", async () => {
+    unmountViews();
+    await mountApp({ themeReadFailures: 1 });
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    const dialog = await openFromBackdrop("change-theme", "[data-theme-chooser]");
+    const state = failureState(dialog, "themes-failure") as HTMLElement;
+    expect(state).not.toBeNull();
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
+      "The themes couldn't be loaded. Try again.",
+    );
+    expect(state.querySelector(".see-details pre")?.textContent).toBe("the themes could not be read");
+    expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Try again",
+      "Ask an agent to fix this",
+    ]);
+    expect(dialog.querySelector("[data-themes-loading]")).toBeNull();
+
+    api.themeCatalog = themeCatalog(themeRecord("paper"), themeRecord("ink"));
+    await pressTryAgain(state);
+    expect(failureState(dialog, "themes-failure")).toBeNull();
+    expect(dialog.querySelector('[data-theme="ink"]')).not.toBeNull();
+  });
+});
+
 describe("a dialog's failed save", () => {
   /** Answer the backdrop menu row ``key`` and let the dialog it opens settle. */
   async function openFromBackdrop(key: string): Promise<void> {
@@ -1615,11 +1694,15 @@ describe("a dialog's failed save", () => {
       }),
     ]);
     refuseTheNextSave();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ wallpapers: [] }) })),
+    );
     await openFromBackdrop("change-wallpaper");
     // The wallpaper the desktop names is no longer on offer, so Save writes the default over it.
     await press(".wallpaper-chooser-save");
     expect(api.calls).toContain("setDesktopWallpaper:home:null");
-    expectToastedAndNotDrawn("The wallpaper couldn't be changed. Try again.", "[data-wallpaper-chooser]");
+    expectToastedAndNotDrawn("The wallpaper couldn't be saved. Try again.", "[data-wallpaper-chooser]");
   });
 
   it("toasts a refused theme save the same way, drawing nothing in the dialog", async () => {
@@ -1630,7 +1713,7 @@ describe("a dialog's failed save", () => {
     (document.querySelector('[data-theme="ink"]') as HTMLButtonElement).click();
     m.redraw.sync();
     await press(".theme-chooser-save");
-    expectToastedAndNotDrawn("The theme couldn't be changed. Try again.", "[data-theme-chooser]");
+    expectToastedAndNotDrawn("The theme couldn't be saved. Try again.", "[data-theme-chooser]");
   });
 });
 
