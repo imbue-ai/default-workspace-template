@@ -8,13 +8,14 @@ a busy stretch (CPU above 90% for at least two minutes) with the chats and progr
 caused it, records which chats and programs hold the most memory every ten minutes, and
 records a memory stretch (memory above 85% for a minute) with who held it
 (``oom_priority.resource_sampler`` has the policy; ``docs/system/specs/system-monitor.md``
-the design).
+the design). The same walk raises every Chromium process into the browser band
+(``oom_priority.bands.raise_chromium_into_browser_band``), so it also writes ``oom_score_adj``.
 
 Logs only when something changes: the first reading, a stretch opening or closing, a
 walk that starts failing or recovers.
 
-Self-contained beyond the stdlib-only ``oom_priority`` package (imported via a
-``sys.path`` insert), since supervisord runs this under a plain ``python3``.
+Self-contained beyond the stdlib-only ``oom_priority`` and ``supervisord_client`` packages
+(imported via ``sys.path`` inserts), since supervisord runs this under a plain ``python3``.
 """
 
 import argparse
@@ -23,11 +24,17 @@ import sys
 import threading
 from pathlib import Path
 
-# import-path: no-venv -- its only import beyond the standard library is the stdlib-only `oom_priority`
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `supervisord_client`
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `supervisord_client`
+sys.path.insert(
+    0,
+    str(Path(__file__).resolve().parents[3] / "libs" / "supervisord_client" / "src"),
+)
 
-from oom_priority import resource_sampler, supervisor_rpc
+from oom_priority import resource_sampler
 from oom_priority.cgroup_meminfo import HOST_MEMINFO_PATH
+from supervisord_client.rpc import SUPERVISOR_SOCKET
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -38,9 +45,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--proc", type=Path, default=resource_sampler.PROC)
     parser.add_argument("--cgroup-dir", type=Path, default=resource_sampler.CGROUP_DIR)
     parser.add_argument("--host-meminfo", type=Path, default=HOST_MEMINFO_PATH)
-    parser.add_argument(
-        "--supervisor-socket", type=Path, default=supervisor_rpc.SUPERVISOR_SOCKET
-    )
+    parser.add_argument("--supervisor-socket", type=Path, default=SUPERVISOR_SOCKET)
     parser.add_argument(
         "--interval-seconds",
         type=float,

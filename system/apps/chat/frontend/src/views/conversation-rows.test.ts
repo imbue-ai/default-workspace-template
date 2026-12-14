@@ -11,12 +11,14 @@ import type {
 } from "../models/Response";
 import {
   buildConversationRows,
+  buildConversationView,
   isSubagentRunning,
   ESTIMATED_ASSISTANT_HEIGHT_PX,
   ESTIMATED_CHIP_ROW_HEIGHT_PX,
   type RowDescriptor,
 } from "./conversation-rows";
 import { AutocompactNotice } from "./AutocompactNotice";
+import { recurrenceDividerWords } from "./recurrence-divider";
 import { ToolChipGroup, type ChipEntry } from "./ToolChipGroup";
 
 function userMsg(ts: string, content: string, id = `u-${ts}`): UserMessageEvent {
@@ -553,6 +555,64 @@ describe("a stretch of the agent's output", () => {
 
     expect([...rows[rows.length - 1].chipCallIds]).toEqual(["c6", "c4"]);
   });
+
+  it("draws a recurrence's divider as a row of its own ahead of the successor's stretch, and none without one", () => {
+    const start = { recurrence: 3, started_at: "2026-12-01T09:30:00+00:00" };
+    const events: TranscriptEvent[] = [
+      userMsg("t1", "hello"),
+      assistantText("t2", "from claude", "end_turn"),
+      { ...AGENT_SWITCH, recurrence_start: start },
+      assistantText("t4", "from codex", "end_turn"),
+    ];
+    const rows = buildConversationRows("agent-1", events, true);
+
+    expect(layout(rows)).toEqual(["u-t1", ["a-t2", "handoff-sw1"], "recurrence-sw1", ["a-t4"]]);
+    expect(rows[2].anchorEventId).toBe("sw1");
+    const divider = renderRows([rows[2]]).querySelector("#recurrence-sw1");
+    expect(divider?.textContent).toContain("Recurrence 3");
+    const time = divider?.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe(start.started_at);
+    expect(time?.textContent).toBe(recurrenceDividerWords(start).startedAt);
+    expect(time?.textContent).not.toBe("");
+
+    const plain = buildConversationRows("agent-1", [events[0], events[1], AGENT_SWITCH, events[3]], true);
+    expect(layout(plain)).toEqual(["u-t1", ["a-t2", "handoff-sw1"], ["a-t4"]]);
+  });
+
+  // A recurrence's agent is a fresh start, whose handoff node comes off the timeline: the divider is all that marks it.
+  it("shows a fresh start into another recurrence as its divider alone, with no handoff node", () => {
+    const start = { recurrence: 2, started_at: "2026-12-01T09:30:00+00:00" };
+    const rows = buildConversationRows(
+      "agent-1",
+      [
+        userMsg("t1", "run the routine"),
+        assistantText("t2", "done", "end_turn"),
+        { ...AGENT_SWITCH, is_fresh_start: true, recurrence_start: start },
+        userMsg("t4", "run the routine again"),
+        assistantText("t5", "on it", "end_turn"),
+      ],
+      true,
+    );
+
+    expect(layout(rows)).toEqual(["u-t1", ["a-t2"], "recurrence-sw1", "u-t4", ["a-t5"]]);
+    const list = renderRows(rows);
+    expect(list.querySelectorAll(".pv-handoff-rule")).toHaveLength(0);
+    expect(list.querySelector("#recurrence-sw1")?.textContent).toContain("Recurrence 2");
+  });
+
+  it("names the person again below a recurrence's divider rather than carrying on their run from above it", () => {
+    const start = { recurrence: 2, started_at: "2026-12-01T09:30:00+00:00" };
+    const rows = buildConversationRows(
+      "agent-1",
+      [userMsg("t1", "one"), { ...AGENT_SWITCH, is_fresh_start: true, recurrence_start: start }, userMsg("t5", "two")],
+      true,
+    );
+
+    expect(layout(rows)).toEqual(["u-t1", "recurrence-sw1", "u-t5"]);
+    expect(
+      [...renderRows(rows).querySelectorAll(".message-user")].map((row) => row.querySelector(".message-you") !== null),
+    ).toEqual([true, true]);
+  });
 });
 
 describe("what stands under a reply from outside the transcript", () => {
@@ -639,6 +699,53 @@ describe("what stands under a reply from outside the transcript", () => {
     const events: TranscriptEvent[] = [userMsg("t1", "hello"), assistantText("t2", "hi there", "end_turn")];
 
     expect(layout(buildConversationRows("agent-1", events, true))).toEqual(["u-t1", ["a-t2"]]);
+  });
+});
+
+describe("a stretch staged while something introduces it", () => {
+  const events: TranscriptEvent[] = [
+    assistantText("t1", "Hi"),
+    assistantText("t2", "With Studio you can"),
+    assistantText("t3", "How do you want to start?", "end_turn"),
+    userMsg("t4", "hello"),
+    assistantText("t5", "hi there", "end_turn"),
+  ];
+  const classOf = (row: RowDescriptor, eventId: string): unknown =>
+    vnodes(row.render()).find((v) => v.attrs?.id === eventId)?.attrs?.className;
+
+  it("is asked, when each stretch renders, by the event its row starts at, so it changes with no rows rebuilt", () => {
+    const asked: (string | null)[] = [];
+    let shown = 2;
+    const rows = buildConversationView("agent-1", events, true, null, null, null, null, null, (anchorEventId) => {
+      asked.push(anchorEventId);
+      return anchorEventId === "a-t1"
+        ? { partClass: () => (shown > 2 ? "shown" : "unseen"), isNameShown: true, isFaceShown: true, overlay: null }
+        : null;
+    }).rows;
+    for (const row of rows) row.render();
+    expect(asked).toEqual(["a-t1", "a-t5"]);
+
+    expect(classOf(rows[0], "a-t3")).toBe("message message-assistant unseen");
+    shown = 3;
+    expect(classOf(rows[0], "a-t3")).toBe("message message-assistant shown");
+  });
+
+  it("adds its class to the message parts it names, draws its overlay, and leaves other stretches as they are", () => {
+    const rows = buildConversationView("agent-1", events, true, null, null, null, null, null, (anchorEventId) =>
+      anchorEventId === "a-t1"
+        ? {
+            partClass: (eventId) => (eventId === "a-t3" ? "unseen" : ""),
+            isNameShown: false,
+            isFaceShown: false,
+            overlay: m("div", { "data-overlay": "" }),
+          }
+        : null,
+    ).rows;
+    expect(classOf(rows[0], "a-t1")).toBe("message message-assistant");
+    expect(classOf(rows[0], "a-t3")).toBe("message message-assistant unseen");
+    expect(vnodes(rows[0].render()).some((v) => v.attrs?.["data-overlay"] !== undefined)).toBe(true);
+    expect(classOf(rows[2], "a-t5")).toBe("message message-assistant");
+    expect(vnodes(rows[2].render()).some((v) => v.attrs?.["data-overlay"] !== undefined)).toBe(false);
   });
 });
 
