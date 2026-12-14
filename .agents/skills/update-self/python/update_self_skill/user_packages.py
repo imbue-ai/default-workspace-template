@@ -271,13 +271,11 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
     problem. A worktree can sit inside ``live_root`` (``data/.tasks/...``), so an absolute path
     into ``repo_root`` counts as into the worktree before it counts as into ``live_root``. A path
     into another git checkout nested in the one it is judged against counts as into neither."""
-    package_dir = os.path.realpath(repo_root / relative)
-    checkout = os.path.realpath(repo_root)
+    package_dir = Path(os.path.realpath(repo_root / relative))
+    checkout = Path(os.path.realpath(repo_root))
     live = Path(os.path.realpath(live_root))
-    is_worktree = checkout != str(live)
-    uv_table = (
-        _read_toml(Path(package_dir) / "pyproject.toml").get("tool", {}).get("uv", {})
-    )
+    is_worktree = checkout != live
+    uv_table = _read_toml(package_dir / "pyproject.toml").get("tool", {}).get("uv", {})
     problems: list[str] = []
     for name, source in (uv_table.get("sources") or {}).items():
         for entry in source if isinstance(source, list) else [source]:
@@ -297,7 +295,7 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
                     continue
                 if _is_in_checkout(target, live):
                     continue
-            elif _is_in_checkout(target, Path(checkout)):
+            elif _is_in_checkout(target, checkout):
                 continue
             problems.append(
                 f"its source for `{name}` is `{path}`, which is in neither this checkout nor "
