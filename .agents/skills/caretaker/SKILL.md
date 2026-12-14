@@ -33,11 +33,17 @@ it -- so every run starts from that file, never from memory.
 - **Record every outcome through the `caretaker` command**, as each step
   says. Never edit `data/.state/caretaker/state.json`: the check reads it to
   decide whether to wake you tomorrow, and what you leave unrecorded either
-  wakes you again or is lost. A repair you could not make is recorded
-  `failed` and told in your summary, and your run still did its job: never
-  run `routines report-failure`, which would mark the nightly check-up itself
-  as failed, and run a routine's command only through `routines run <id>
-  --wait`, since one run straight from this chat reports its failure as yours.
+  wakes you again or is lost.
+- **A repair you could not make is not a failed run.** Recording it `failed`
+  and telling the user is your run doing its job; so is a pass that failed, a
+  notification that did not go out, or an interruption. Your run fails only
+  when, on a night the check woke you, you could not do what the briefing
+  asked for a reason in your own tools: the briefing was missing or could not
+  be read, or a `caretaker` command you record through kept failing, so what
+  you did could not be recorded. Then, before your last message, run
+  `uv run --no-sync routines report-failure "<one plain line why>"`: the
+  night's check-up is recorded as failed with that line, and when nothing was
+  recorded the check decides the night again tomorrow.
 - **Only what is on disk carries over.** Each run starts with an empty
   conversation: every run is a new agent in your chat. If you are interrupted,
   record what is done and stop: a pass left in flight is resumed by the next

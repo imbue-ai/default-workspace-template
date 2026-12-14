@@ -174,6 +174,13 @@ uv run --no-sync routines enable <id>
 uv run --no-sync routines remove <id>               # delete it (refused while a run is going); its chat stays in the chat list
 ```
 
+To see a routine fail or work, run it with `routines run <id> --wait`, never
+its command directly. That run is recorded, gets the routine's environment,
+and is recorded as your chat's (its run page says so and links the chat), so
+the history tells your test runs from the user's and the schedule's. A
+command run by hand has no run of its own: in a routine's chat, a
+`routines report-failure` it makes lands on that chat's routine.
+
 `--format json` on `list`, `show` and `runs` is for scripts. A routine's
 health is one word: Working, Failing (its last runs failed; the runner retries
 after `retry_after`), Overdue (it should have run and did not, which means the

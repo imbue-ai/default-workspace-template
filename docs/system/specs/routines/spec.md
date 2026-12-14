@@ -62,7 +62,7 @@ Facts this design builds on, as of `main` at `2cf9763de` (2026-10-20).
   Its **id** is the file's stem.
 - **Definition**: `system/routines/<id>.toml`, or `system/apps/<package>/routines/<id>.toml` for a routine an app owns, the tracked record of what the routine is and when it runs.
 - **Schedule**: the part of the definition that says when.
-- **Run**: one execution of the routine, with a **run id**, a **trigger** (`scheduled` or `manual`), an **outcome**, a log, and optionally a chat.
+- **Run**: one execution of the routine, with a **run id**, a **trigger** (`scheduled` or `manual`), an **outcome**, a log, and optionally a chat; a manual run a chat's agent started also names that **requesting chat**.
 - **Command run**: a run that executes a process.
   **Skill run**: a run that starts a new recurrence of the routine's chat with a slash command and waits for the turn.
 - **Recurrence**: one run's part of a routine's chat: a new agent in the same chat, holding none of the earlier runs' context; every run after the first begins below a divider that carries its number and the time it began (the chat app's recurring chats, `system/apps/chat/README.md`).
@@ -305,7 +305,7 @@ A skill run has no result file; its summary is the agent's last message (6.4), w
 
 `is_enabled` is null until the user flips the switch; the definition's `enabled` applies while it is.
 `schedule_override` is null unless the user has rescheduled a routine an app owns, or a program kept a schedule for a routine through `keep_schedule_in_state`, when it holds the schedule fields (`every`, `at`, `days`, `day_of_month`, `once`) the routine runs on in place of its definition's (section 4.1); a state file written before the field existed reads as null.
-`current_run` carries the run id, the pid, the trigger, and when it started.
+`current_run` carries the run id, the pid, the trigger, the requesting chat, and when it started; `last_run` keeps the requesting chat too.
 Every write to the file, the switch included, goes through the library under the routine's lock, so the app and a run never race on it.
 Deleting a routine's state directory resets it; deleting `last_succeeded_at` makes it due.
 
@@ -313,7 +313,7 @@ Deleting a routine's state directory resets it; deleting `last_succeeded_at` mak
 
 `data/.state/routines/events/runs/events.jsonl`, append-only, one event per line under the `imbue_common` `EventEnvelope` (`timestamp`, `type`, `event_id`, `source` = `runs`), every event carrying `routine_id` and `run_id`:
 
-- `run_started`: `trigger` (`SCHEDULED` or `MANUAL`), `kind` (`COMMAND` or `SKILL`), `command`.
+- `run_started`: `trigger` (`SCHEDULED` or `MANUAL`), `requesting_chat_id` (the chat whose agent started a manual run, else null), `kind` (`COMMAND` or `SKILL`), `command`.
 - `run_blocked`: a skill run's agent is waiting on the user.
 - `run_finished`: `outcome` (`SUCCEEDED`, `FAILED`, `TIMED_OUT`, `INTERRUPTED`), `exit_code`, `duration_seconds`, `summary`, `chat_id`, `warnings`, `output_tail` (the log's last 4 KB).
 
@@ -375,7 +375,7 @@ The rows `list` and `show` answer in JSON carry the four fields of section 4.1 t
 | `routines add <id> --title --what (--every \| --once) [--at] [--days] [--day-of-month] (--skill \| -- <command...>) [--app] [--timeout] [--retry-after] [--notify-after-failures] [--disabled]` | Writes the definition after validating it; refuses an id that exists. With `--app` naming a user app, the file goes into that app's `routines/` (section 4.1). |
 | `routines edit <id> [same flags]` | Rewrites the named fields, keeping the rest and the comments. For a routine an app owns, the schedule flags are kept in its state and any other flag is refused (section 4.1). |
 | `routines enable <id>`, `routines disable <id>` | Flips the switch in the state. |
-| `routines run <id> [--wait]` | A manual run; without `--wait` it is detached and the command returns the run id. `--trigger scheduled` is the tick's spelling and nobody else's. |
+| `routines run <id> [--wait]` | A manual run; without `--wait` it is detached and the command returns the run id. Run by a chat's agent (`MINDS_CHAT_ID` set), the run records that chat as its `requesting_chat_id`; a scheduled run never does. `--trigger scheduled` is the tick's spelling and nobody else's. |
 | `routines runs <id> [--limit N]` | The routine's recent runs. |
 | `routines log <id> [<run_id>]` | A run's log, the last run's by default. |
 | `routines remove <id>` | Deletes the definition and the state, keeps the ledger; stops the routine's chat agent if it has one, and never destroys it, since the chat is the user's to read or delete; removes the routine's key from the chat app (`DELETE /api/recurring-chats/routine:<id>`), so the chat stays as an ordinary chat. Each is tried once, a failure is logged, and the removal goes ahead. Refused for a routine an app owns, which is removed by changing the app. |
@@ -405,7 +405,7 @@ One document serves every page; the page routes on its path and reports it throu
 - **`/<id>`, the routine.** The definition in plain words, the controls (Run now, On/Off, Change schedule, Fix it, Remove), and the run history: one row per run with when, trigger, outcome, duration and summary, the whole row a link to the run's page as a routine's row on the list is to the routine's (the chat is linked from the run's page).
   Change schedule opens a dialog with the same fields as the CLI (a number and a unit, a time, weekdays, a day of the month) and previews the sentence it will read as.
   A routine an app owns (`is_schedule_only`) names that app and says that only its schedule and its switch can be changed here, and has no Remove; while the user's schedule is in place of the app's (`has_schedule_override`) the page shows the app's (`app_schedule_text`) and offers "Back to the app's schedule".
-- **`/<id>/runs/<run_id>`, the run.** The finished event's fields and the log, rendered as is and scrolled to its end.
+- **`/<id>/runs/<run_id>`, the run.** The finished event's fields and the log, rendered as is and scrolled to its end. A run a chat's agent started says it was started from a chat, not by the user, and links that chat.
 - **`/<id>/runs/<run_id>/log`, the whole log.** The run's entire log under the same navigation header, where the run page shows only the end of a long one.
 - The phone layout stacks the row's cells; the controls wrap into as many rows as the width takes.
 
@@ -450,6 +450,8 @@ timeout = "12h"
 The check (`system/services/caretaker/`, whose README has its rules) reads five kinds of finding, one of them through the routines library: every other routine whose health is failing, overdue, broken, or waiting on the user at the time of the check.
 It also reads which creations no harden pass has covered (`app-manifest harden-status`), and keeps the routine's `at` at the start of the workspace's quiet hours, in the routine's state (`keep_schedule_in_state`) rather than in its file.
 When there is something for the agent to do it wakes the chat as `routines wake caretaker` does, so the agent's chat is the run's chat (the wake takes the routine from the run's environment) and the run ends when the agent's turn does; an agent waiting on a harden worker keeps the run open, which the timeout allows for.
+The agent reports its run failed (`routines report-failure`, 6.4) only when it could not do what the briefing asked for a reason in its own tools (the briefing unreadable, its records unwritable); a repair it could not make is an outcome it records in its own state, not a failed run. A failed wake fails the check, which puts the night's decision back when the chat recorded nothing, so the next night decides it again.
+The runs it starts to reproduce or verify a repair (`routines run <id> --wait`) are recorded as its chat's.
 The `caretaker` create template goes; the role it carried moves into the `caretaker` skill's opening, and the agent is created from the `automation` template like every other.
 The `enable-caretaker` and `disable-caretaker` skills go; the Routines app's switch and `routines enable caretaker` are the switch.
 The Caretaker's own state stays under `data/.state/caretaker/`, untouched by the switch, as before.
