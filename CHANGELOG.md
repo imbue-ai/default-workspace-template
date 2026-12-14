@@ -6,6 +6,11 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed: The browser on the Screen fills it: the Screen service maximizes Chromium's main windows after each launch and each Screen size change, instead of leaving them wider than the Screen with only the left part visible. Fixed-size Screens are unchanged.
+- Fixed: When the connector rejects a share's relay token (HTTP 401), the share gateway stops using the cached assignment and takes the stack down, then retries on the 15s-to-15m schedule (`status.json` shows `retrying`). Before, frpc kept logging in to every relay every 10 seconds.
+
 ## [minds-v0.11.6] - 2026-12-13
 
 The workspace side of Imbue Studio 0.11.6. A new workspace's first page arrives sooner: its first boot starts the share gateway, the shell and the chat ahead of everything else. A new workspace's first chat plays its welcome on the agent's animated character. Agents you invite can be given or lose apps without a new invite, waiting invites can be listed and cancelled, an invite lasts twenty-four hours, and every agent's join is signed by its own key. A failed chat turn shows as a card with a plain-words reason and a way forward, and a Claude usage-limit failure can be retried when the limit resets. Chats on Codex, Pi, OpenCode, Antigravity and Grok read the workspace's shared memory, and the workspace's machine moves to doorway 0.1.3, which loads latchkey 3.33.1.

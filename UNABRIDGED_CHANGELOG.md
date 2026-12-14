@@ -6,6 +6,28 @@ For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-12-13
 
+### system
+
+The Screen spec says how the browser's window comes to fill the Screen: section 7.2 describes the service maximizing the browser's main windows through the window manager after each launch and each applied size change, which windows count as main, and that a Screen of fixed size is left out. Its implementation notes record that `--start-maximized` alone did not do it, and what was and was not established about why.
+
+### system/apps/screen
+
+The browser on the Screen fills it: after every launch of Chromium (a first start, a start after a stop or a crash, a stack's restore) and after every applied Screen size change, the service has the window manager maximize the browser's main windows. Chromium's `--start-maximized` alone left the window at the bounds its profile saved or at its default size, often wider than the Screen, with only its left part in view.
+
+Pop-ups, DevTools windows, dialogs, other programs' windows and a Chromium the service did not launch are left alone, and a window restored or resized by hand stays so until the next launch or size change.
+
+A Screen of fixed size (`SCREEN_FIXED_SIZE`, an auth sandbox's) is unchanged: the service sizes no window there. A window tool that fails is logged and changes nothing else.
+
+### system/services/share_gateway
+
+- The gateway backs off when the connector answers that it no longer recognizes the share's relay token (HTTP 401 from `GET /shares/assignment`): the account was suspended, the share was retired or turned off while the workspace could not be told, or the workspace was restored from a snapshot. Before, a 401 was handled like a network error: a start fell back to the cached assignment and brought the stack up with the dead token, and a running stack stayed up, its frpc logging in to every relay each 10 seconds for as long as the workspace ran.
+
+- At a start the cached assignment no longer stands in for a 401, and on a running stack's re-poll the stack is taken down, which stops frpc. Both are failed attempts on the 15s-to-15m schedule, reported in `status.json` as `retrying` with `the connector no longer recognizes this share's relay token`, and never a halt: one request every 15 minutes at the cap, so a 401 given in error heals by itself, and a re-share is tried at once. A certificate request answered with 401 is retried on the schedule too, where it halted before.
+
+- A timeout, a connection error, a 5xx, a 429 and an answer that is not an assignment are handled as before.
+
+## 2026-12-13
+
 ### .agents
 
 A build worker spends less of its time on things that are not building (MIND-967).
