@@ -41,7 +41,10 @@ folder. SKILL.md has the summary table.
 
 A Gemini account holds either a Google sign-in or a Gemini API key; when its
 folder holds both, the sign-in is used. On a key, `complete()` calls the Gemini
-API through litellm with the key, with no tools.
+API through litellm with the key, with no tools. A key behind a proxy comes with
+the proxy's address (`gemini_base_url` in the account folder, the host root it
+serves the Gemini API from): litellm is given that address with `/v1beta`, and
+agy gets it in `GOOGLE_GEMINI_BASE_URL`.
 
 Every other call runs `agy` (the Antigravity CLI) in print mode, with its
 self-updater off and `HOME` set to a new temporary folder. On a sign-in, that

@@ -22,6 +22,7 @@ from ai_integration.errors import (
 from ai_integration.testing import (
     UNREADABLE_INDEX_CONTENTS,
     write_agy_gemini_api_key,
+    write_agy_gemini_base_url,
     write_agy_sign_in,
     write_ai_accounts,
     write_pi_key,
@@ -894,6 +895,21 @@ def test_google_account_holding_a_gemini_api_key_is_an_api_key_credential(
     assert credential.api_key.get_secret_value() == "AIza-account-key-7302"
     assert credential.api_base is None
     assert credential.pi_provider_id is None
+
+
+def test_google_account_whose_gemini_api_key_names_an_endpoint_carries_it_as_its_api_base(
+    tmp_path: Path,
+) -> None:
+    account = _account(tmp_path, AIProvider.GOOGLE)
+    write_agy_gemini_api_key(account.account_dir, "sk-proxy-key-7304")
+    write_agy_gemini_base_url(account.account_dir, "http://127.0.0.1:4000")
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.GOOGLE_API_KEY
+    assert credential.api_base == "http://127.0.0.1:4000"
 
 
 def test_google_sign_in_outranks_a_gemini_api_key_in_the_same_account(

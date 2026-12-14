@@ -34,6 +34,7 @@ from ai_integration.errors import (
 from ai_integration.litellm_call import (
     LiteLLMCaller,
     LiteLLMRequest,
+    litellm_api_base,
     litellm_model_name,
 )
 from ai_integration.pi_exec import PiRunOutcome, pi_complete, pi_run_task
@@ -140,7 +141,7 @@ def complete_on_account(
                     system=system,
                     prompt=prompt,
                     api_key=credential.api_key,
-                    api_base=credential.api_base,
+                    api_base=litellm_api_base(account.provider, credential.api_base),
                     timeout_seconds=timeout_seconds,
                 )
             )
@@ -272,6 +273,7 @@ def run_task_on_account(
                 model=model,
                 account_dir=account.account_dir,
                 gemini_api_key=credential.api_key,
+                gemini_base_url=credential.api_base,
                 working_dir=working_dir,
                 timeout_seconds=timeout_seconds,
             )

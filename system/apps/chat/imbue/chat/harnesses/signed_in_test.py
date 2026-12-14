@@ -174,13 +174,13 @@ def _no_cli(**_kwargs: Any) -> _Finished:
 )
 def test_a_gemini_key_is_judged_by_googles_answer(tmp_path: Path, status_code: int, verdict: SignedIn) -> None:
     """Only a refusal is a verdict on the key; a rate limit or an outage says nothing about it."""
-    write_gemini_api_key(tmp_path, _GEMINI_KEY)
+    write_gemini_api_key(tmp_path, _GEMINI_KEY, None)
 
     assert is_signed_in(HarnessType.ANTIGRAVITY, tmp_path, _no_cli, _gemini_answering(status_code)) is verdict
 
 
 def test_a_gemini_key_check_that_cannot_reach_google_is_unknown(tmp_path: Path) -> None:
-    write_gemini_api_key(tmp_path, _GEMINI_KEY)
+    write_gemini_api_key(tmp_path, _GEMINI_KEY, None)
 
     def unreachable(url: str, **_kwargs: Any) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=httpx.Request("GET", url))
@@ -190,7 +190,7 @@ def test_a_gemini_key_check_that_cannot_reach_google_is_unknown(tmp_path: Path) 
 
 def test_a_gemini_key_is_sent_in_its_header_and_never_in_the_url(tmp_path: Path) -> None:
     """A URL ends up in proxy and access logs; the header does not."""
-    write_gemini_api_key(tmp_path, _GEMINI_KEY)
+    write_gemini_api_key(tmp_path, _GEMINI_KEY, None)
     seen: list[tuple[str, dict[str, str]]] = []
 
     is_signed_in(HarnessType.ANTIGRAVITY, tmp_path, _no_cli, _gemini_answering(200, seen))
@@ -201,9 +201,21 @@ def test_a_gemini_key_is_sent_in_its_header_and_never_in_the_url(tmp_path: Path)
     assert headers == {"x-goog-api-key": _GEMINI_KEY}
 
 
+def test_a_gemini_key_with_an_endpoint_is_judged_there_and_not_by_google(tmp_path: Path) -> None:
+    """A key a proxy issued means nothing to Google, which would refuse it."""
+    write_gemini_api_key(tmp_path, _GEMINI_KEY, "http://127.0.0.1:4000")
+    seen: list[tuple[str, dict[str, str]]] = []
+
+    # A proxy that does not serve the listing answers 404, which is no verdict on the key.
+    verdict = is_signed_in(HarnessType.ANTIGRAVITY, tmp_path, _no_cli, _gemini_answering(404, seen))
+
+    assert verdict is SignedIn.UNKNOWN
+    assert seen == [("http://127.0.0.1:4000/v1beta/models", {"x-goog-api-key": _GEMINI_KEY})]
+
+
 def test_an_account_holding_a_google_sign_in_beside_a_key_is_asked_of_agy(tmp_path: Path) -> None:
     """The template runs agy on the sign-in whenever an account holds one, so that is the credential to judge."""
-    write_gemini_api_key(tmp_path, _GEMINI_KEY)
+    write_gemini_api_key(tmp_path, _GEMINI_KEY, None)
     write_agy_sign_in(tmp_path)
     seen: dict[str, Any] = {}
 

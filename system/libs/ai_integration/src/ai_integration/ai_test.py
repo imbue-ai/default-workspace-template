@@ -36,6 +36,7 @@ from ai_integration.errors import (
 from ai_integration.litellm_call import LiteLLMReply, LiteLLMRequest
 from ai_integration.testing import (
     write_agy_gemini_api_key,
+    write_agy_gemini_base_url,
     write_agy_sign_in,
     write_ai_accounts,
     write_pi_key,
@@ -172,6 +173,7 @@ observed = {
     "token_link": os.readlink(token) if token.is_symlink() else None,
     "auto_update": os.environ.get("AGY_CLI_DISABLE_AUTO_UPDATE"),
     "gemini_api_key": os.environ.get("GEMINI_API_KEY"),
+    "gemini_base_url": os.environ.get("GOOGLE_GEMINI_BASE_URL"),
     "leaked": sorted(
         name for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "AGY_ADC_AUTH", "MNGR_AGENT_STATE_DIR")
         if name in os.environ
@@ -1200,6 +1202,29 @@ def test_complete_on_a_gemini_api_key_passes_the_callers_model_to_the_gemini_api
     assert not agy_marker.exists()
 
 
+def test_calls_on_a_gemini_api_key_that_names_an_endpoint_go_to_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    """complete() hands litellm the endpoint with the API version; run_task() exports it to agy as it is."""
+    write_stub_executable(stub_bin_dir, "agy", _STUB_AGY)
+    root = _google_key_root(tmp_path, monkeypatch)
+    write_agy_gemini_base_url(root / "g1", "http://127.0.0.1:4000")
+    monkeypatch.delenv("GOOGLE_GEMINI_BASE_URL", raising=False)
+    account = resolve_ai_account("g1", root)
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+    requests: list[LiteLLMRequest] = []
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+
+    _complete_on(account, credential, litellm_caller=_recording_litellm(requests))
+    task_result = run_task("Tidy the notes.", cwd=work_dir, timeout_seconds=8.0)
+
+    assert requests[0].api_base == "http://127.0.0.1:4000/v1beta"
+    assert json.loads(task_result.text)["gemini_base_url"] == "http://127.0.0.1:4000"
+
+
 def test_run_task_on_a_gemini_api_key_runs_agy_on_the_key_with_every_tool_approved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
@@ -1213,6 +1238,7 @@ def test_run_task_on_a_gemini_api_key_runs_agy_on_the_key_with_every_tool_approv
 
     observed = json.loads(result.text)
     assert observed["gemini_api_key"] == "AIza-account-key-3391"
+    assert observed["gemini_base_url"] is None
     assert observed["home_entries"] == []
     assert observed["token_link"] is None
     assert Path(observed["cwd"]).resolve() == work_dir.resolve()

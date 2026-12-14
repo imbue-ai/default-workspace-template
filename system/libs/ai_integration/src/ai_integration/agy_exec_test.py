@@ -16,10 +16,15 @@ from ai_integration.agy_exec import (
     link_agy_sign_in,
     parse_agy_output,
     read_agy_gemini_api_key,
+    read_agy_gemini_base_url,
 )
 from ai_integration.data_types import AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
-from ai_integration.testing import write_agy_gemini_api_key, write_agy_sign_in
+from ai_integration.testing import (
+    write_agy_gemini_api_key,
+    write_agy_gemini_base_url,
+    write_agy_sign_in,
+)
 
 _SUCCESS_ENVELOPE = {
     "conversation_id": "055a398f-db14-4c5f-abbb-1bf03f8120a7",
@@ -141,6 +146,7 @@ def test_environment_sets_home_disables_auto_update_and_strips_other_google_cred
         Path("/tmp/agy_x/cwd"),
         base_environment,
         gemini_api_key=None,
+        gemini_base_url="https://proxy.example.invalid",
     )
 
     assert environment == {
@@ -165,6 +171,7 @@ def test_environment_on_a_gemini_key_exports_that_key_in_place_of_an_ambient_one
         Path("/tmp/agy_x/cwd"),
         base_environment,
         gemini_api_key=SecretStr("AIza-account-key-4417"),
+        gemini_base_url=None,
     )
 
     assert environment == {
@@ -174,6 +181,26 @@ def test_environment_on_a_gemini_key_exports_that_key_in_place_of_an_ambient_one
         "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
         "GEMINI_API_KEY": "AIza-account-key-4417",
     }
+
+
+def test_environment_on_a_gemini_key_with_an_endpoint_exports_it_in_place_of_an_ambient_one() -> (
+    None
+):
+    base_environment = {
+        "PATH": "/usr/bin",
+        "GOOGLE_GEMINI_BASE_URL": "https://ambient.example.invalid",
+    }
+
+    environment = agy_environment(
+        Path("/tmp/agy_home_x"),
+        Path("/tmp/agy_x/cwd"),
+        base_environment,
+        gemini_api_key=SecretStr("sk-proxy-key-4418"),
+        gemini_base_url="http://127.0.0.1:4000",
+    )
+
+    assert environment["GEMINI_API_KEY"] == "sk-proxy-key-4418"
+    assert environment["GOOGLE_GEMINI_BASE_URL"] == "http://127.0.0.1:4000"
 
 
 def test_gemini_api_key_of_an_account_without_a_key_file_is_none(
@@ -223,6 +250,36 @@ def test_a_google_sign_in_outranks_the_gemini_api_key(tmp_path: Path) -> None:
     write_agy_sign_in(tmp_path)
 
     assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_base_url_is_the_endpoint_file_without_its_trailing_slash(
+    tmp_path: Path,
+) -> None:
+    write_agy_gemini_api_key(tmp_path, "sk-proxy-key-6092")
+    write_agy_gemini_base_url(tmp_path, "http://127.0.0.1:4000/")
+
+    assert read_agy_gemini_base_url(tmp_path) == "http://127.0.0.1:4000"
+
+
+def test_gemini_base_url_of_a_key_account_that_names_none_is_none(
+    tmp_path: Path,
+) -> None:
+    write_agy_gemini_api_key(tmp_path, "AIza-account-key-6093")
+
+    assert read_agy_gemini_base_url(tmp_path) is None
+
+
+@pytest.mark.parametrize("has_sign_in", [False, True], ids=["no-key", "google-sign-in"])
+def test_gemini_base_url_of_an_account_agy_runs_on_no_key_as_is_none(
+    tmp_path: Path, has_sign_in: bool
+) -> None:
+    """An endpoint left beside a sign-in, or with no key, names where nothing is sent."""
+    write_agy_gemini_base_url(tmp_path, "http://127.0.0.1:4000")
+    if has_sign_in:
+        write_agy_gemini_api_key(tmp_path, "sk-proxy-key-6094")
+        write_agy_sign_in(tmp_path)
+
+    assert read_agy_gemini_base_url(tmp_path) is None
 
 
 def test_the_home_holds_only_a_link_to_the_accounts_sign_in(tmp_path: Path) -> None:

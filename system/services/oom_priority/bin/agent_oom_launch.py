@@ -190,10 +190,13 @@ _AGY_OAUTH_TOKEN_RELATIVE_PARTS = (
     "antigravity-cli",
     "antigravity-oauth-token",
 )
-# Kept in sync with AGY_GEMINI_API_KEY_FILENAME, GEMINI_API_KEY_ENV_VAR and AGY_GEMINI_KEY_SETTINGS in
-# ai_integration's agy_exec.py, which this script cannot import: it runs under a plain python3.
+# Kept in sync with AGY_GEMINI_API_KEY_FILENAME, GEMINI_API_KEY_ENV_VAR, AGY_GEMINI_BASE_URL_FILENAME,
+# GEMINI_BASE_URL_ENV_VAR and AGY_GEMINI_KEY_SETTINGS in ai_integration's agy_exec.py, which this
+# script cannot import: it runs under a plain python3.
 _AGY_GEMINI_API_KEY_FILENAME = "gemini_api_key"
 _GEMINI_API_KEY_ENV_VAR = "GEMINI_API_KEY"
+_AGY_GEMINI_BASE_URL_FILENAME = "gemini_base_url"
+_GEMINI_BASE_URL_ENV_VAR = "GOOGLE_GEMINI_BASE_URL"
 _AGY_GEMINI_KEY_SETTINGS = '{"modelProvider":"gemini"}'
 
 
@@ -255,7 +258,8 @@ def _agy_gemini_key_launch(
 ) -> tuple[list[str], dict[str, str]] | None:
     """The arguments, ``args`` with the key setting added, and the environment
     that run agy on its account's Gemini API key; None when the account holds no
-    key, which leaves agy on the account's Google sign-in.
+    key, which leaves agy on the account's Google sign-in. An account that names
+    an endpoint for its key has agy send the key there in place of Google's API.
 
     The account is read at every launch, so a key the account is given later, or
     a Google sign-in that replaces it, takes effect when the agent restarts. The settings
@@ -283,10 +287,23 @@ def _agy_gemini_key_launch(
         return None
     if not api_key:
         return None
-    return (
-        _with_agy_gemini_key_setting(args),
-        {**os.environ, _GEMINI_API_KEY_ENV_VAR: api_key},
-    )
+    env = {**os.environ, _GEMINI_API_KEY_ENV_VAR: api_key}
+    base_url_path = account_home / _AGY_GEMINI_BASE_URL_FILENAME
+    try:
+        base_url = base_url_path.read_text(encoding="utf-8").strip().rstrip("/")
+    except (FileNotFoundError, NotADirectoryError):
+        base_url = ""
+    except (OSError, UnicodeDecodeError) as error:
+        _logger.warning(
+            "agent_oom_launch: could not read the Gemini API key's endpoint at %s (%s);"
+            " launching agy with the key on Google's API",
+            base_url_path,
+            error,
+        )
+        base_url = ""
+    if base_url:
+        env[_GEMINI_BASE_URL_ENV_VAR] = base_url
+    return _with_agy_gemini_key_setting(args), env
 
 
 def main() -> None:

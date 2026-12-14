@@ -41,13 +41,17 @@ from typing import Any
 from typing import Final
 from typing import assert_never
 
+import httpx
 import pexpect
+from ai_integration.agy_exec import GEMINI_API_KEY_ENV_VAR
+from ai_integration.agy_exec import GEMINI_BASE_URL_ENV_VAR
 from loguru import logger as _loguru_logger
 from pydantic import Field
 
 from imbue.chat import accounts
 from imbue.chat.harnesses.antigravity.account_binding import AntigravityAccountBinding
-from imbue.chat.harnesses.antigravity.account_binding import gemini_api_key_path
+from imbue.chat.harnesses.antigravity.account_binding import gemini_base_url_path
+from imbue.chat.harnesses.antigravity.account_binding import remove_gemini_api_key
 from imbue.chat.harnesses.antigravity.account_binding import write_gemini_api_key
 from imbue.chat.harnesses.antigravity.model_list import agy_model_list_path
 from imbue.chat.harnesses.claude.auth import ANTHROPIC_API_KEY_ENV_VAR
@@ -99,6 +103,7 @@ from imbue.chat.harnesses.sign_in_relay import read_sign_in_url
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.harnesses.signed_in import is_signed_in
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.mngr.utils.env_utils import parse_env_file
 from imbue.mngr_codex.app_server_client import CodexAppServerError
 from imbue.mngr_codex.app_server_client import LoginCompleted
 
@@ -620,10 +625,10 @@ class AuthFlowService:
                 known = {k.provider_id for k in session.lane.key_providers}
                 if key_provider not in known:
                     raise FlowError(f"{session.lane.provider_name} has no key provider {key_provider!r}")
-            # Checked before the write: a key refused for its shape never touches a live
+            # Checked before the write: a paste refused for its shape never touches a live
             # account's credential files.
             if method.sink is PasteSink.AGY_GEMINI_KEY_FILE:
-                _check_gemini_api_key_shape(api_key)
+                gemini_credential_from_paste(api_key)
             path = accounts.account_dir(session.account_id, self._home)
             # Write, ask, and put the old credential back if the answer is no. The probe needs
             # the file in place to answer at all, so the write has to happen first -- but on a
@@ -868,7 +873,7 @@ class AuthFlowService:
             _drop_claude_env_credential(accounts.account_dir(session.account_id, self._home))
         if isinstance(method, PtyMethod) and session.lane.harness is HarnessType.ANTIGRAVITY:
             # The sign-in outranks a Gemini API key the account held, which nothing reads any more.
-            gemini_api_key_path(accounts.account_dir(session.account_id, self._home)).unlink(missing_ok=True)
+            remove_gemini_api_key(accounts.account_dir(session.account_id, self._home))
         if session.lane.harness is HarnessType.ANTIGRAVITY:
             # The kept model list belongs to the credential it was fetched on: a Google sign-in's
             # list depends on its plan, a key's is the Gemini API's. The next picker fetches anew.
@@ -1054,6 +1059,9 @@ _OAUTH_TOKEN_PREFIX: Final = "sk-ant-oat01-"
 
 # What a pasted Gemini API key may hold: printable ASCII with no whitespace.
 _GEMINI_API_KEY_PATTERN: Final = re.compile(r"[\x21-\x7e]+")
+# The lines a pasted Gemini credential may hold when it is not a bare key.
+_GEMINI_PASTE_NAMES: Final = frozenset((GEMINI_API_KEY_ENV_VAR, GEMINI_BASE_URL_ENV_VAR))
+_GEMINI_BASE_URL_PATTERN: Final = re.compile(r"https?://[\x21-\x7e]+")
 
 # What an adopted account is called. Distinct from the lane's own provider name on purpose:
 # it is how re-keying finds the row it already owns, and it is the only thing that tells the
@@ -1134,8 +1142,8 @@ def _credential_paths(sink: PasteSink, account_path: Path) -> tuple[Path, ...]:
         case PasteSink.CLAUDE_ENV:
             return (account_path / "settings.json",)
         case PasteSink.AGY_GEMINI_KEY_FILE:
-            # The key it writes, and the Google sign-in it removes.
-            return AntigravityAccountBinding().credential_paths(account_path)
+            # The key and the endpoint it writes, and the Google sign-in it removes.
+            return (*AntigravityAccountBinding().credential_paths(account_path), gemini_base_url_path(account_path))
         case _ as unreachable:
             assert_never(unreachable)
 
@@ -1194,14 +1202,41 @@ def _credentials_restored_on_error(paths: Sequence[Path]) -> Generator[Mapping[P
         raise
 
 
-def _check_gemini_api_key_shape(api_key: str) -> None:
-    """Refuse a pasted Gemini API key that agy could not send.
+def gemini_credential_from_paste(pasted: str) -> tuple[str, str | None]:
+    """The Gemini API key a paste means, and the endpoint it names for that key if it names one.
 
-    The key becomes the value of an environment variable and of an HTTP header, and neither can
-    carry whitespace or a character outside printable ASCII.
+    A bare key is the common case. The same field takes env-file lines, which is how a key behind
+    a proxy arrives: `GEMINI_API_KEY`, and `GOOGLE_GEMINI_BASE_URL` naming the host root the proxy
+    serves the Gemini API from. The field is a single-line input, which turns a paste's line breaks
+    into spaces, so any whitespace separates the lines. A paste agy could not send is refused: the
+    key becomes the value of an environment variable and of an HTTP header, and neither can carry
+    whitespace or a character outside printable ASCII.
     """
+    api_key, base_url = pasted, None
+    if "=" in pasted:
+        lines = {name: value.strip() for name, value in parse_env_file("\n".join(pasted.split())).items()}
+        if not lines.get(GEMINI_API_KEY_ENV_VAR) or set(lines) - _GEMINI_PASTE_NAMES:
+            raise FlowError(
+                f"Paste a Gemini API key, or the lines {GEMINI_API_KEY_ENV_VAR}=... and, "
+                f"for a key behind a proxy, {GEMINI_BASE_URL_ENV_VAR}=..."
+            )
+        api_key = lines[GEMINI_API_KEY_ENV_VAR]
+        base_url = lines.get(GEMINI_BASE_URL_ENV_VAR, "").rstrip("/") or None
     if not _GEMINI_API_KEY_PATTERN.fullmatch(api_key):
         raise FlowError("That is not a Gemini API key: a key is one run of letters, digits and symbols.")
+    if base_url is not None and not _is_http_address(base_url):
+        raise FlowError(f"{GEMINI_BASE_URL_ENV_VAR} is not an http or https address.")
+    return api_key, base_url
+
+
+def _is_http_address(address: str) -> bool:
+    """Whether ``address`` is an http or https URL with a host that httpx, and so the key check, can request."""
+    if not _GEMINI_BASE_URL_PATTERN.fullmatch(address):
+        return False
+    try:
+        return bool(httpx.URL(address).host)
+    except httpx.InvalidURL:
+        return False
 
 
 def _write_paste(sink: PasteSink, account_path: Path, api_key: str, key_provider: str | None, lane: Lane) -> str:
@@ -1229,7 +1264,8 @@ def _write_paste(sink: PasteSink, account_path: Path, api_key: str, key_provider
             write_claude_env(account_path, claude_env_from_paste(api_key))
             return lane.provider_name
         case PasteSink.AGY_GEMINI_KEY_FILE:
-            write_gemini_api_key(account_path, api_key)
+            gemini_api_key, gemini_base_url = gemini_credential_from_paste(api_key)
+            write_gemini_api_key(account_path, gemini_api_key, gemini_base_url)
             return lane.provider_name
         case _ as unreachable:
             assert_never(unreachable)
