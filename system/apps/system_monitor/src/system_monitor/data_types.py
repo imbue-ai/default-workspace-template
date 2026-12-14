@@ -45,14 +45,14 @@ class StopTarget(FrozenModel):
     """What the Stop button beside an item stops (``POST /api/stop`` takes the same two fields)."""
 
     kind: StopKind = Field(
-        description="chat: stop the chat's agent; worker: stop a background agent and the ones under it; "
-        "code-helpers: stop the code helpers (language servers) a chat started; checks: stop the test runs and code checks a "
-        "chat started; app: quit every app a program runs, closing their windows; browser: stop a browser on the "
-        "Screen, keeping its tabs"
+        description="chat: stop the chat's agent; worker: stop a background agent a chat launched, not the ones it "
+        "launched; code-helpers: stop the code helpers (language servers) a chat started; checks: stop the test runs "
+        "and code checks a chat started; app: quit every app a program runs, closing their windows; browser: stop a "
+        "browser on the Screen, keeping its tabs"
     )
     id: str = Field(
-        description="The chat's id, the worker's agent name, the agent id whose code helpers or checks, the app's supervisord "
-        "program, or the browser's name"
+        description="The chat's id, the worker's agent name, the agent id whose code helpers or checks, the app's "
+        "supervisord program, or the browser's name"
     )
 
 
