@@ -56,10 +56,16 @@ const BUTTON_VARIANTS: readonly ButtonVariant[] = [
   "destructive",
   "ghost-destructive",
   "inverse",
+  "primary-inverse",
+  "secondary-inverse",
   "ghost-inverse",
 ];
-/** Variants drawn for a dark overlay (the image viewer's), shown on one so they can be seen. */
-const ON_DARK_VARIANTS: ReadonlySet<ButtonVariant> = new Set(["ghost-inverse"]);
+/** Variants drawn for a dark surface (a toast, the image viewer's overlay), shown on one so they can be seen. */
+const ON_DARK_VARIANTS: ReadonlySet<ButtonVariant> = new Set([
+  "primary-inverse",
+  "secondary-inverse",
+  "ghost-inverse",
+]);
 const TERMINAL_TOKENS = [
   "--term-background",
   "--term-foreground",

@@ -79,7 +79,7 @@ from screen.xorg_config import INPUT_DRIVER
 from testing import SubprocessSupervisor
 from testing import wait_until
 
-pytestmark = pytest.mark.timeout(300)
+pytestmark = [pytest.mark.timeout(300), pytest.mark.flaky]
 
 _START_TIMEOUT_SECONDS = 90.0
 

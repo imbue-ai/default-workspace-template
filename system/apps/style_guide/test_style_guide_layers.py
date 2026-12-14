@@ -27,12 +27,12 @@ def test_a_toast_raised_over_an_open_dialog_takes_presses_and_leaves_the_dialog_
         expect(dialog).to_be_visible()
         # A failed save toasts while its dialog is still open: the demo's button raises one behind the scrim.
         page.locator("#show-lasting-toast").evaluate("button => button.click()")
-        toast = page.locator(".toast--lasting")
+        toast = page.locator(".page-toasts .toast--lasting")
         expect(toast).to_be_visible()
         # The toast rises into place: a press aimed while it moves lands beside its controls.
         toast.evaluate("toast => Promise.all(toast.getAnimations().map((animation) => animation.finished))")
 
-        _press_at_centre_of(page, ".toast--lasting .see-details-toggle")
+        _press_at_centre_of(page, ".page-toasts .toast--lasting .see-details-toggle")
 
         expect(toast.locator("details")).to_have_attribute("open", "")
         expect(dialog).to_be_visible()

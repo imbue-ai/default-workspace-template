@@ -125,7 +125,9 @@ describe("ThemeGallery", () => {
       "ghost-inverse",
       "inverse",
       "primary",
+      "primary-inverse",
       "secondary",
+      "secondary-inverse",
     ]);
   });
 

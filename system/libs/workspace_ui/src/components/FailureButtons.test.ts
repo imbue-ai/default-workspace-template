@@ -194,6 +194,15 @@ describe("FailureRemedies", () => {
     expect(labels()).toEqual(["Report a bug"]);
   });
 
+  it("offers nothing on a page no shell frames, where no handshake says a bug report can open", () => {
+    root = document.createElement("div");
+    connection = connectToShell({});
+    m.render(root, m(FailureRemedies, { connection, failure: OWES_HELP }));
+    expect(labels()).toEqual([]);
+    m.render(root, m(FailureRemedies, { connection, failure: OWES_HELP, isAgentWithheld: true }));
+    expect(labels()).toEqual([]);
+  });
+
   it("asks the agent what the surface names, under its own words", () => {
     const { parent, live } = greetedPage();
     const request = { whatFailed: "Docs isn't built", details: null, instruction: "Rebuild it." };
@@ -211,7 +220,7 @@ describe("FailureRemedies", () => {
 
 describe("FailureState", () => {
   const FAILED: ShownFailure = {
-    message: "The routines couldn't load. Try again.",
+    message: "The routines couldn't load.",
     details: "HTTP 500\nboom",
     isHelpOwed: true,
   };
@@ -252,7 +261,7 @@ describe("FailureState", () => {
       root,
       m(FailureState, {
         connection: live,
-        failure: { message: "The workspace didn't answer. Try again in a moment.", details: null, isHelpOwed: false },
+        failure: { message: "The workspace didn't answer.", details: null, isHelpOwed: false },
         action: { label: "Try again", onclick: () => undefined },
       }),
     );
@@ -260,7 +269,7 @@ describe("FailureState", () => {
     expect(root.querySelector(".see-details")).toBeNull();
   });
 
-  it("reads on the inverse surface with onInverse: the sentence, the details and the remedies take its colours", () => {
+  it("reads on the inverse surface with onInverse: the sentence and the details take its colours", () => {
     const { live } = greetedPage();
     const view = (onInverse: boolean): m.Children =>
       m(FailureState, {
@@ -273,12 +282,23 @@ describe("FailureState", () => {
     expect(root.querySelector(".failure-state-message")?.className).toContain("text-content-inverse");
     expect(root.querySelector(".see-details-toggle")?.className).toContain("text-content-inverse-subtle");
     expect(root.querySelector(".see-details-text")?.className).not.toContain("bg-surface-sunken");
-    expect(root.querySelector(".ask-agent-to-fix")?.className).toContain("btn--ghost-inverse");
-    expect(root.querySelector(".failure-state-action")?.className).toContain("btn--secondary");
 
     m.render(root, view(false));
     expect(root.querySelector(".failure-state-message")?.className).toContain("text-content-subtle");
     expect(root.querySelector(".see-details-text")?.className).toContain("bg-surface-sunken");
-    expect(root.querySelector(".ask-agent-to-fix")?.className).toContain("btn--secondary");
+  });
+
+  it("makes its first button primary and the rest secondary, the way out leading, in the dark pair with onInverse", () => {
+    const { live } = greetedPage({ canReportBug: true });
+    const retry = { label: "Try again", onclick: () => undefined };
+    const variants = (attrs: Partial<m.Attributes>): (string | null)[] => {
+      m.render(root, m(FailureState, { connection: live, failure: FAILED, ...attrs }));
+      return Array.from(root.querySelectorAll("button"), (button) => button.getAttribute("data-variant"));
+    };
+    expect(variants({ action: retry })).toEqual(["primary", "secondary"]);
+    expect(variants({})).toEqual(["primary"]);
+    expect(variants({ action: retry, isAgentWithheld: true, inline: true })).toEqual(["primary", "secondary"]);
+    expect(variants({ action: retry, onInverse: true })).toEqual(["primary-inverse", "secondary-inverse"]);
+    expect(variants({ onInverse: true })).toEqual(["primary-inverse"]);
   });
 });
