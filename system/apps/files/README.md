@@ -45,8 +45,9 @@ A refusal is an `ErrorResponse` (`app_schema`): a `user_facing_message` naming
 only the cause ("It's no longer there.", "Something with that name is already
 there."), since the page's own words name the file; `detail`; and, for the cases
 the page tells apart, a `kind` (`os_refusals.FailureKind`, which the frontend's
-`FILES_FAILURE_KINDS` lists too, and a test holds the two lists together). Each
-sentence is defined once, in `os_refusals.py`, and raised from there. A disk
+`FILES_FAILURE_KINDS` lists too, and a test holds the two lists together). A
+sentence said in more than one place is defined once, in `os_refusals.py`,
+and raised from there. A disk
 error people can act on is classified by its errno: no permission
 (`permission_denied`) or a read-only file system (`read_only`), out of disk
 space (`out_of_space`, 507), gone (`not_found`), already there, a name too
