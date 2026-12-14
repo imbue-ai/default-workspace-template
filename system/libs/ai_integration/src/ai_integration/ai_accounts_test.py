@@ -750,6 +750,94 @@ def test_openai_pasted_key_is_an_api_key_credential(tmp_path: Path) -> None:
     )
 
 
+def _openai_key_account(tmp_path: Path, config_text: str | None) -> AIAccount:
+    account = _account(tmp_path, AIProvider.OPENAI)
+    (account.account_dir / "auth.json").write_text(
+        json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-openai"})
+    )
+    if config_text is not None:
+        (account.account_dir / "config.toml").write_text(config_text)
+    return account
+
+
+def test_openai_key_is_sent_to_openai_when_the_account_names_no_endpoint(
+    tmp_path: Path,
+) -> None:
+    account = _openai_key_account(tmp_path, 'cli_auth_credentials_store = "file"\n')
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.api_base is None
+
+
+def test_openai_key_is_sent_to_the_endpoint_the_accounts_codex_config_names(
+    tmp_path: Path,
+) -> None:
+    account = _openai_key_account(
+        tmp_path,
+        'cli_auth_credentials_store = "file"\n'
+        'openai_base_url = "http://127.0.0.1:4000/v1/"\n',
+    )
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.OPENAI_API_KEY
+    assert credential.api_base == "http://127.0.0.1:4000/v1"
+
+
+@pytest.mark.parametrize(
+    ("config_text", "problem"),
+    [
+        pytest.param("openai_base_url = \n", "cannot be read", id="not-toml"),
+        pytest.param(
+            'openai_base_url = "127.0.0.1:4000"\n',
+            "not an http\\(s\\) URL",
+            id="not-a-url",
+        ),
+    ],
+)
+def test_openai_key_account_whose_codex_config_is_unusable_raises_no_usable_account(
+    tmp_path: Path, config_text: str, problem: str
+) -> None:
+    account = _openai_key_account(tmp_path, config_text)
+
+    with pytest.raises(
+        NoUsableAccountError,
+        match=f"The OpenAI account Mine cannot be called: .*{problem}",
+    ):
+        read_ai_credential(
+            account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+        )
+
+
+@pytest.mark.parametrize(
+    "config_text",
+    [
+        pytest.param('openai_base_url = "http://127.0.0.1:4000/v1"\n', id="names-one"),
+        pytest.param("openai_base_url = \n", id="not-toml"),
+    ],
+)
+def test_openai_sign_in_is_called_without_the_endpoint_its_codex_config_names(
+    tmp_path: Path, config_text: str
+) -> None:
+    account = _account(tmp_path, AIProvider.OPENAI)
+    (account.account_dir / "auth.json").write_text(
+        json.dumps({"auth_mode": "chatgpt", "tokens": {"access_token": "x"}})
+    )
+    (account.account_dir / "config.toml").write_text(config_text)
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.OPENAI_SIGN_IN
+    assert credential.api_base is None
+
+
 def test_openai_key_without_a_mode_is_an_api_key_credential(tmp_path: Path) -> None:
     account = _account(tmp_path, AIProvider.OPENAI)
     (account.account_dir / "auth.json").write_text(

@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app_registration import forward_port
 from loguru import logger
+from oom_priority import first_page_hold
 
 from bootstrap.claude_state_migration import (
     LEGACY_ROOT_HOME,
@@ -559,37 +560,60 @@ def _migrate_cron_entries_to_routines() -> None:
     """Convert the cron entries a workspace wrote before routines existed; a no-op once there are none.
 
     CLEANUP: remove with ``routines.migrate`` once every workspace has booted a release with routines.
+    """
+    # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
+    command = ["uv", "run", "--no-sync", "routines", "migrate-cron"]
+    _run_workspace_migration(
+        command, "ROUTINES_LOG_LEVEL", "cron-to-routines migration"
+    )
 
-    Runs ``routines migrate-cron`` as a subprocess from the root venv rather than importing the
-    library, so a workspace whose venv is mid-rebuild still boots; the migration then happens
-    on the next boot. Best-effort: the boot must reach supervisord either way.
+
+def _reset_old_caretaker_switch() -> None:
+    """Turn the Caretaker's routine back on where it was switched off while it was the old weekly
+    check-up; a no-op after the first time.
+
+    CLEANUP: remove with ``caretaker.old_switch`` once every workspace has booted a release with it.
+    """
+    # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
+    command = ["uv", "run", "--no-sync", "caretaker", "reset-old-switch"]
+    _run_workspace_migration(command, "CARETAKER_LOG_LEVEL", "Caretaker switch reset")
+
+
+def _run_workspace_migration(
+    command: list[str], log_level_variable: str, description: str
+) -> None:
+    """Run a workspace command that migrates state, best-effort: the boot must reach supervisord
+    either way.
+
+    Callers run it as a subprocess from the root venv rather than importing its library, so a
+    workspace whose venv is mid-rebuild still boots; the migration then happens on the next boot.
     """
     try:
-        # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
         completed = subprocess.run(
-            ["uv", "run", "--no-sync", "routines", "migrate-cron"],
+            command,
             cwd=WORKSPACE_ROOT_DIR if WORKSPACE_ROOT_DIR.is_dir() else None,
             # The CLI logs to stderr at INFO by default; only its warnings belong in the boot log.
-            env={**os.environ, "ROUTINES_LOG_LEVEL": "WARNING"},
+            env={**os.environ, log_level_variable: "WARNING"},
             capture_output=True,
             text=True,
             timeout=120,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        logger.warning("Skipped the cron-to-routines migration: {}", e)
+        logger.warning("Skipped the {}: {}", description, e)
         return
     if completed.returncode != 0:
         logger.warning(
-            "The cron-to-routines migration failed: {}",
+            "The {} failed: {}",
+            description,
             (completed.stderr or completed.stdout).strip(),
         )
         return
     for line in completed.stdout.splitlines():
-        logger.info("routines migrate-cron: {}", line)
+        logger.info("{}: {}", description, line)
     for line in completed.stderr.splitlines():
         if line.strip():
-            logger.warning("routines migrate-cron: {}", line)
+            logger.warning("{}: {}", description, line)
 
 
 def _write_update_dispatcher_cron_entry(target_dir: Path = Path("/etc/cron.d")) -> None:
@@ -795,6 +819,36 @@ def _sync_workspace_venv() -> None:
 
 # Bound on applying the initial data: a handful of small files written from one document.
 _INITIAL_DATA_TIMEOUT_SECONDS = 120.0
+# The document whoever creates a workspace leaves in the host directory. ``workspace_initial_data.apply`` names
+# it, and the boot runs that package as a process of its own and does not import it, so the name is written here too.
+INITIAL_DATA_FILE_NAME = "initial_data.json"
+
+
+def _hold_other_programs_on_a_creations_boot(hold_path: Path) -> None:
+    """Mark the boot that finds the creator's initial data as one a first page is waited on, and any other as not.
+
+    Whoever created the workspace is waiting for its first page, so on that boot the programs the page does not
+    need start after it (``oom_priority.first_page_hold``). The document is the sign of that boot, as it is for
+    ``_apply_initial_data``, which deletes it: so this runs first. A document that could not be applied is still
+    there at the next boot, which then holds the same programs back again. Best-effort: a mark that cannot be
+    written or removed must not stop the boot.
+    """
+    host_dir = os.environ.get(_HOST_DIR_ENV_VAR, "")
+    is_creation_boot = (
+        bool(host_dir) and (Path(host_dir) / INITIAL_DATA_FILE_NAME).is_file()
+    )
+    try:
+        if is_creation_boot:
+            first_page_hold.begin_hold(hold_path)
+        else:
+            first_page_hold.end_hold(hold_path)
+    except OSError as e:
+        logger.warning(
+            "The first page's hold at {} could not be {}: {}",
+            hold_path,
+            "set" if is_creation_boot else "cleared",
+            e,
+        )
 
 
 def _apply_initial_data(timeout_seconds: float = _INITIAL_DATA_TIMEOUT_SECONDS) -> None:
@@ -1106,8 +1160,9 @@ def _emit_bootstrap_event(
     """Append one step event. Best effort: the boot must never fail over its own progress log.
 
     The envelope is spelled out by hand rather than through ``imbue_common``'s
-    ``EventEnvelope``: this package deliberately depends on nothing beyond loguru
-    (see its pyproject), so the first boot has nothing to import.
+    ``EventEnvelope``: beyond loguru this package deliberately depends only on
+    workspace packages that need nothing beyond the standard library (see its
+    pyproject), so the first boot has nothing more to import.
     """
     events_path = _bootstrap_events_path()
     if events_path is None:
@@ -1189,6 +1244,7 @@ def main() -> None:
     # finds it. After the venv converge, which the entry needs, and before the
     # clock is set, so the timezone it carries is the one this boot applies.
     with _bootstrap_step("apply_initial_data", "Applying the workspace's settings"):
+        _hold_other_programs_on_a_creations_boot(first_page_hold.HOLD_PATH)
         _apply_initial_data()
 
     # Set the container clock to the user's timezone so cron schedules run in
@@ -1208,14 +1264,16 @@ def main() -> None:
         _wake_update_dri_agent(update_dri_agent)
 
     # Lay down the update-recovery guard, convert any cron entries left from
-    # before routines existed, lay down the routines tick, then reinstall what
-    # the migration left under data/.state/cron.d so it survives container
-    # recreation. All must precede _exec_supervisord so the entries exist
-    # before cron starts; the guard goes first so a deliberate same-named
-    # runtime entry still overrides it.
+    # before routines existed, put back the Caretaker's switch from its weekly
+    # days, lay down the routines tick, then reinstall what the migration left
+    # under data/.state/cron.d so it survives container recreation. All must
+    # precede _exec_supervisord so the entries exist before cron starts, and the
+    # switch is settled before the tick can run the routine; the guard goes
+    # first so a deliberate same-named runtime entry still overrides it.
     with _bootstrap_step("install_cron", "Installing scheduled jobs"):
         _write_update_recovery_cron_entry()
         _migrate_cron_entries_to_routines()
+        _reset_old_caretaker_switch()
         _write_routines_tick_cron_entry()
         _write_update_dispatcher_cron_entry()
         _install_runtime_cron_entries()

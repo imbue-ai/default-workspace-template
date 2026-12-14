@@ -267,3 +267,75 @@ def test_surface_fails_the_call_when_the_shell_refuses(tmp_path: Path) -> None:
     assert str(raised.value.code).startswith(
         "error: workspace-layout open notes --beside exited "
     )
+
+
+# A page as an app's real one is written: its script asks the app's own routes as it loads, and draws what they answer.
+_PAGE_ASKING_ITS_ROUTES = b"""<!doctype html><html><body><h1 id="title"></h1>
+<script type="module">
+const response = await fetch("/api/books");
+const answer = response.ok ? await response.json() : { title: "could not load" };
+document.getElementById("title").textContent = answer.title;
+if (answer.is_broken) throw new Error("the page cannot draw this");
+</script></body></html>"""
+
+
+def _serving_books(status: int, answer: dict[str, object]) -> socketserver.TCPServer:
+    """A server whose page asks ``GET /api/books``, which answers ``status`` and ``answer``."""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            is_page = self.path == "/"
+            self.send_response(200 if is_page else status)
+            self.send_header(
+                "Content-Type", "text/html" if is_page else "application/json"
+            )
+            self.end_headers()
+            self.wfile.write(
+                _PAGE_ASKING_ITS_ROUTES if is_page else json.dumps(answer).encode()
+            )
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = socketserver.TCPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _check_loads_cleanly(server: socketserver.TCPServer, marker: str) -> None:
+    try:
+        verify_app._run_playwright_check(
+            f"http://127.0.0.1:{server.server_address[1]}/",
+            marker,
+            None,
+            5.0,
+            is_checking_load=True,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.browser
+def test_a_page_whose_routes_answer_loads_cleanly_and_is_searched_for_what_its_script_drew() -> (
+    None
+):
+    _check_loads_cleanly(_serving_books(200, {"title": "Dune"}), marker="Dune")
+
+
+@pytest.mark.browser
+def test_a_page_whose_route_fails_as_it_loads_does_not_load_cleanly() -> None:
+    with pytest.raises(SystemExit, match=r"GET /api/books answered 500"):
+        _check_loads_cleanly(
+            _serving_books(500, {"detail": "no"}), marker="could not load"
+        )
+
+
+@pytest.mark.browser
+def test_a_page_whose_script_raises_as_it_loads_does_not_load_cleanly() -> None:
+    with pytest.raises(
+        SystemExit, match=r"a script raised: .*the page cannot draw this"
+    ):
+        _check_loads_cleanly(
+            _serving_books(200, {"title": "Dune", "is_broken": True}), marker="Dune"
+        )

@@ -135,6 +135,13 @@ from update_self_skill.update_probes import (
     refresh_workspace_view,
     wait_settled,
 )
+from update_self_skill.update_program_restore import (
+    clear_programs_to_start_again,
+    read_programs_to_start_again,
+    read_started_programs,
+    record_programs_to_start_again,
+    restore_stopped_programs,
+)
 from update_self_skill.update_runtime import (
     ApplyFailed,
     ApplyPreconditionError,
@@ -662,7 +669,9 @@ def _install_or_build_bundles(
             destination = repo_root / bundle.static_dir
             try:
                 shutil.rmtree(destination, ignore_errors=True)
-                shutil.copytree(source, destination)
+                # A fresh mtime, not the worker's: `app-manifest ensure-frontends` reads a
+                # stamp older than the mngr-assets fetch or the merge above as stale.
+                shutil.copytree(source, destination, copy_function=shutil.copy)
             except OSError as exc:
                 raise ApplyFailed(
                     f"installing the worker's built {bundle.app} bundle from {source} failed "
@@ -865,6 +874,7 @@ def _recover_running_state(
     is_frontend_expected: bool,
     provisioner_ran: bool,
     venv_swap: VenvSwap | None,
+    programs_started_before_restart: Sequence[str] | None,
 ) -> RecoveryOutcome:
     """After the tree is restored to known-good, restore the pre-apply state and
     confirm the workspace is healthy.
@@ -965,6 +975,10 @@ def _recover_running_state(
             sys.stderr.write(
                 f"recovery: the workspace did not settle healthy ({unsettled})\n"
             )
+        elif live_service_restarted:
+            _restart_programs_the_restart_stopped(
+                repo_root, runner, programs_started_before_restart, sleeper
+            )
     except (ApplyFailed, OSError) as exc:
         sys.stderr.write(f"recovery step failed: {exc}\n")
         return _NOT_RECOVERED
@@ -984,6 +998,71 @@ def _recover_running_state(
     return RecoveryOutcome(
         is_recovered=True, is_frontend_confirmed=frontend_failure is None
     )
+
+
+def _restart_programs_the_restart_stopped(
+    repo_root: Path,
+    runner: Runner,
+    started_before: Sequence[str] | None,
+    sleeper: Callable[[float], None],
+) -> None:
+    """Start again what was running before the services restart and is stopped now, and
+    say what came back and what did not: a program left off is otherwise noticed only
+    when something it does goes missing."""
+    if not started_before:
+        return
+    restore = restore_stopped_programs(repo_root, runner, started_before, sleeper)
+    if restore.started:
+        was, does = ("was", "does") if len(restore.started) == 1 else ("were", "do")
+        sys.stderr.write(
+            f"restart: started {', '.join(restore.started)} again, which {was} running "
+            f"before the restart and {does} not start at boot\n"
+        )
+    for problem in restore.problems:
+        sys.stderr.write(
+            f"warning: {problem}; it was running before the restart, so start it by hand "
+            "once the cause is fixed\n"
+        )
+
+
+def _leave_programs_to_start_again(
+    repo_root: Path, started_before: Sequence[str] | None
+) -> None:
+    """On the boot path nothing is running to start: leave what was running before the
+    restart for the recovery guard, which starts it once supervisord is up."""
+    if not started_before:
+        return
+    try:
+        record_programs_to_start_again(repo_root, started_before)
+    except OSError as exc:
+        sys.stderr.write(
+            f"warning: could not leave {', '.join(started_before)} for the recovery guard to "
+            f"start again ({exc}); start any of them that is stopped by hand once the "
+            "workspace is up\n"
+        )
+        return
+    sys.stderr.write(
+        f"recover: left {', '.join(started_before)} for the recovery guard, which starts "
+        "again each of them the restart left stopped once the services are up\n"
+    )
+
+
+def _start_again_what_a_boot_rollback_left(
+    repo_root: Path, runner: Runner, sleeper: Callable[[float], None]
+) -> None:
+    """Start the programs a boot-time rollback left to start, once supervisord answers;
+    until it does, the list stays for the next pass."""
+    programs = read_programs_to_start_again(repo_root)
+    if programs is None:
+        return
+    if read_started_programs(repo_root, runner) is None:
+        sys.stderr.write(
+            "note: supervisord is not answering yet, so the programs a boot-time rollback "
+            "left to start again wait for the next pass\n"
+        )
+        return
+    _restart_programs_the_restart_stopped(repo_root, runner, programs, sleeper)
+    clear_programs_to_start_again(repo_root)
 
 
 def _phase_timing_line(marker: ApplyMarker) -> str:
@@ -1517,6 +1596,22 @@ def apply_update(
         # this line leaves a marker that tells recovery to restart.
         if marker.venv_swap is not None:
             switch_venv(repo_root, marker.venv_swap)
+        # What is running now, before the restart replaces supervisord: a resumed apply
+        # keeps the list its first run took, since its own restart may have stopped them.
+        if marker.programs_started_before_restart is None:
+            started_before = read_started_programs(repo_root, runner)
+            if started_before is None:
+                sys.stderr.write(
+                    "warning: supervisorctl gave no status before the restart, so a program "
+                    "started by hand that does not start at boot may be left stopped; check "
+                    "`supervisorctl status` once the update lands\n"
+                )
+            marker.programs_started_before_restart = (
+                [] if started_before is None else list(started_before)
+            )
+            # A list an earlier boot-time rollback left is superseded by this one; a
+            # rolled-back tree whose guard predates the list never reads or removes it.
+            clear_programs_to_start_again(repo_root)
         marker.live_service_restarted = True
         write_marker(marker, repo_root, now)
         run_checked(
@@ -1643,6 +1738,11 @@ def apply_update(
         if unresolved_frontend_failure is None:
             clear_emergency(repo_root)
         refresh_workspace_view(repo_root, runner)
+        # Last: a start can take minutes, and nothing above waits on these programs. Past
+        # the marker, so a kill during it cannot roll back an update that settled healthy.
+        _restart_programs_the_restart_stopped(
+            repo_root, runner, marker.programs_started_before_restart, sleeper
+        )
     except ApplyFailed as failed:
         failure = failed
     except Exception as unexpected:
@@ -1690,6 +1790,7 @@ def apply_update(
                 is_frontend_expected=is_frontend_expected,
                 provisioner_ran=marker.provisioner_ran,
                 venv_swap=marker.venv_swap,
+                programs_started_before_restart=marker.programs_started_before_restart,
             )
         except (subprocess.CalledProcessError, OSError) as rollback_exc:
             sys.stderr.write(f"the rollback itself failed: {rollback_exc}\n")
@@ -2419,24 +2520,30 @@ def recover(
     ``--if-stale`` is the unattended guard (boot and cron): act only when a
     marker exists, its recorded process is dead, and it has gone ``grace``
     without an update -- and stay silent in every normal state, because the
-    cron runs forever. Bare ``recover`` is the explicit agent-driven rollback.
+    cron runs forever. With no marker it still starts what a boot-time
+    rollback left (below). Bare ``recover`` is the explicit agent-driven
+    rollback.
 
     ``--no-restart`` is the boot path: nothing is running yet, so disk state is
     the whole job (bootstrap starts the services fresh from the restored tree)
     and the health probes would only time out against a server that has not
-    booted. The marker survives a failed *tree restore* (exit 1) so the next
-    pass retries it; a rollback that restored the tree but could not put the
-    pre-apply state back (boot path) or confirm a healthy workspace (live
-    path) clears the marker and records the emergency (exit 3), like the
-    apply's own emergency path -- re-running the same failed rollback from
-    cron would not help, and the record is what makes the state visible once
-    the marker is gone.
+    booted. It leaves the programs the marker found running for a later pass
+    without ``--no-restart`` that finds no marker, which starts any of them
+    left stopped once supervisord answers and then drops the list. The marker
+    survives a failed *tree restore* (exit 1) so the next pass retries it; a
+    rollback that restored the tree but could not put the pre-apply state back
+    (boot path) or confirm a healthy workspace (live path) clears the marker
+    and records the emergency (exit 3), like the apply's own emergency path --
+    re-running the same failed rollback from cron would not help, and the
+    record is what makes the state visible once the marker is gone.
     """
     resolved_base = (
         base_url or os.environ.get(ENV_WORKSPACE_URL, DEFAULT_WORKSPACE_URL)
     ).rstrip("/")
     marker = read_marker(repo_root)
     if marker is None:
+        if not no_restart:
+            _start_again_what_a_boot_rollback_left(repo_root, runner, sleeper)
         if not if_stale:
             sys.stderr.write("no interrupted apply to recover (no marker found).\n")
         return 0
@@ -2506,6 +2613,9 @@ def recover(
                     f"({provisioner_failure}); the globally pinned tools may be left "
                     "ahead of the tree.\n"
                 )
+        _leave_programs_to_start_again(
+            repo_root, marker.programs_started_before_restart
+        )
         clear_marker(repo_root)
         if failed:
             # The copies stay, for the same reason the emergency path keeps
@@ -2552,6 +2662,7 @@ def recover(
         is_frontend_expected=bool(marker.frontend_expected),
         provisioner_ran=marker.provisioner_ran,
         venv_swap=marker.venv_swap,
+        programs_started_before_restart=marker.programs_started_before_restart,
     )
     if outcome.is_recovered:
         clear_marker(repo_root)

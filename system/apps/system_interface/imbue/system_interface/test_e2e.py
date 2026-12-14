@@ -15,12 +15,14 @@ import contextlib
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from collections.abc import Callable
 from datetime import datetime
 from datetime import timezone
@@ -2145,6 +2147,56 @@ def test_on_a_touch_client_a_tap_on_the_maximize_or_restore_control_opens_no_siz
         expect(size_menu).to_have_count(0)
 
 
+@pytest.mark.timeout(120, func_only=False)
+def test_a_touch_client_leaves_fullscreen_by_the_button_over_the_page_and_a_mouse_client_has_none(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A client with a mouse leaves fullscreen by the strip it hovers into view, and sees no other control. A finger
+    cannot hover, so a touch client's fullscreen window shows the words Exit fullscreen over its page, small but with
+    a finger's target around them, and a tap there brings the window and its title bar back."""
+    _land(page, e2e_server)
+    window_id = _open_via_shortcut(page, e2e_server)
+    window = _window(page, window_id)
+    window.locator("[data-drag-handle]").dblclick()
+    expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+    window.locator('[data-window-control="fullscreen"]').click()
+    expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+    expect(window.locator("[data-fullscreen-touch-exit]")).to_be_hidden()
+    window.locator("[data-fullscreen-strip]").hover()
+    window.locator('[data-fullscreen-control="exit-fullscreen"]').click()
+    expect(window).to_have_attribute("data-window-state", "NORMAL")
+
+    with _second_client(page, e2e_server, viewport={"width": 980, "height": 816}, has_touch=True) as tablet:
+        expect(tablet.locator("html")).to_have_attribute("data-touch", "")
+        # The stub is a one-window app: the tap lands on the window the desktop already holds.
+        tablet.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]').tap()
+        window = _window(tablet, window_id)
+        expect(window).to_be_visible(timeout=15000)
+        exit_button = window.locator("[data-fullscreen-touch-exit]")
+        window.locator('[data-window-control="maximize"]').tap()
+        expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+        expect(exit_button).to_have_count(0)
+
+        window.locator('[data-window-control="fullscreen"]').tap()
+        expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+        expect(window.locator("[data-drag-handle]")).to_have_count(0)
+        expect(window.locator("[data-fullscreen-strip-controls]")).to_be_hidden()
+        # The one control a screen reader finds: the strip's own is not displayed.
+        expect(window.get_by_role("button", name="Exit fullscreen")).to_have_count(1)
+        expect(exit_button).to_be_visible()
+        expect(exit_button).to_have_text("Exit fullscreen")
+        button, filled = _box(exit_button), _box(window)
+        _assert_close(filled["height"], 816, "the fullscreen window's height against the viewport's")
+        assert button["y"] < filled["height"] / 4, f"the button is not at the top: {button}"
+        assert button["x"] + button["width"] > filled["width"] * 3 / 4, f"the button is not at the right: {button}"
+
+        # Just under the words' own box, which is smaller than a finger: the target around it still takes the tap.
+        tablet.touchscreen.tap(button["x"] + button["width"] / 2, button["y"] + button["height"] + 5)
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        expect(window.locator("[data-drag-handle]")).to_be_visible()
+        expect(exit_button).to_have_count(0)
+
+
 @pytest.mark.timeout(60, func_only=False)
 def test_the_wheel_over_an_unfocused_window_scrolls_its_page_without_raising_it(
     e2e_server: E2EServer, page: Page
@@ -2695,14 +2747,14 @@ def test_the_overview_reorders_the_viewers_desktops_and_the_backdrop_menu_change
     chooser = page.locator(f'[data-wallpaper-chooser="{created["id"]}"]')
     expect(chooser).to_be_visible(timeout=5000)
     chooser.locator('[data-wallpaper="file:harbour"]').click()
-    chooser.locator(".wallpaper-chooser-save").click()
-    expect(chooser).to_be_hidden(timeout=5000)
     wait_for(
         lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "file", "name": "harbour"},
         timeout=10.0,
         poll_interval=0.1,
         error_message="the wallpaper never landed",
     )
+    chooser.locator(".wallpaper-chooser-done").click()
+    expect(chooser).to_be_hidden(timeout=5000)
 
 
 # Rapid desktop switches (desktop contracts.md section 6)
@@ -4026,6 +4078,136 @@ def test_a_persons_card_lists_their_desktops_and_a_click_views_one_with_the_chro
         expect(visitor.locator('[data-tray-person="user:user-alice"][data-tray-ringed="true"]')).to_have_count(
             0, timeout=15000
         )
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_wallpaper_choosers_add_wallpaper_drafts_the_request_into_the_pinned_window(
+    tmp_path: Path, page: Page
+) -> None:
+    """The wallpaper chooser's "Add wallpaper" tile, after the wallpapers, closes the chooser, opens a picker for one picture,
+    and drafts the request into this client's pinned window, whose app declares a launch path that takes a draft;
+    the desktop's wallpaper is left as it was."""
+    with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
+        _land(page, server)
+        expect(_pinned_entry(page)).to_be_visible(timeout=15000)
+        page.locator(".shortcut-grid").click(button="right", position={"x": 400, "y": 300})
+        page.locator('[data-menu-row="change-wallpaper"]').click()
+        chooser = page.locator(f'[data-wallpaper-chooser="{_HOME_DESKTOP_ID}"]')
+        expect(chooser).to_be_visible(timeout=5000)
+        with page.expect_file_chooser(timeout=5000) as picker:
+            chooser.locator("[data-add-wallpaper]").click()
+        assert picker.value.element.get_attribute("accept") == "image/*"
+        assert not picker.value.is_multiple()
+        expect(chooser).to_have_count(0)
+        pinned_id = _pinned_window(server.base_url)["id"]
+        client_id = _client_id(page)
+        drafted_prefix = _launched_page_path(_PINNED_DRAFT_LAUNCH_ID, {}) + f"&{_PINNED_TEXT_PARAM}="
+
+        def _drafted_path() -> str:
+            return _own_window_path(server.base_url, client_id, pinned_id) or ""
+
+        wait_for(
+            lambda: _drafted_path().startswith(drafted_prefix),
+            timeout=10.0,
+            poll_interval=0.1,
+            error_message="this client's view of the pinned window was never pointed at the draft's page",
+        )
+        (draft,) = urllib.parse.parse_qs(urllib.parse.urlsplit(_drafted_path()).query)[_PINNED_TEXT_PARAM]
+        assert draft == "Add the attached picture to my wallpapers."
+        assert _desktop(server.base_url)["wallpaper"] is None
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_wallpaper_choosers_generate_wallpaper_drafts_the_request_into_the_pinned_window(
+    tmp_path: Path, page: Page
+) -> None:
+    """The wallpaper chooser's last tile, "Generate wallpaper", closes the chooser and drafts the request to make one,
+    unfinished, into this client's pinned window for the user to say what it shows; no picker opens."""
+    with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
+        _land(page, server)
+        expect(_pinned_entry(page)).to_be_visible(timeout=15000)
+        page.locator(".shortcut-grid").click(button="right", position={"x": 400, "y": 300})
+        page.locator('[data-menu-row="change-wallpaper"]').click()
+        chooser = page.locator(f'[data-wallpaper-chooser="{_HOME_DESKTOP_ID}"]')
+        expect(chooser).to_be_visible(timeout=5000)
+        chooser.locator("[data-generate-wallpaper]").click()
+        expect(chooser).to_have_count(0)
+        expect(page.locator("[data-add-wallpaper-picker]")).to_have_count(0)
+        pinned_id = _pinned_window(server.base_url)["id"]
+        client_id = _client_id(page)
+        drafted_prefix = _launched_page_path(_PINNED_DRAFT_LAUNCH_ID, {}) + f"&{_PINNED_TEXT_PARAM}="
+
+        def _drafted_path() -> str:
+            return _own_window_path(server.base_url, client_id, pinned_id) or ""
+
+        wait_for(
+            lambda: _drafted_path().startswith(drafted_prefix),
+            timeout=10.0,
+            poll_interval=0.1,
+            error_message="this client's view of the pinned window was never pointed at the draft's page",
+        )
+        (draft,) = urllib.parse.parse_qs(urllib.parse.urlsplit(_drafted_path()).query)[_PINNED_TEXT_PARAM]
+        assert draft == "Generate a wallpaper and add it to my wallpapers. Make it a picture of "
+        assert _desktop(server.base_url)["wallpaper"] is None
+
+
+def _flat_png(red: int, green: int, blue: int) -> bytes:
+    """A 16 by 16 PNG of one colour."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    row = b"\x00" + bytes((red, green, blue)) * 16
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(row * 16))
+        + chunk(b"IEND", b"")
+    )
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_names_on_a_viewed_desktop_are_read_against_its_own_wallpaper(e2e_server: E2EServer, page: Page) -> None:
+    """The names under the icons take their ink from the wallpaper they sit on. The owner's Home has a pale wallpaper
+    and a visitor's desktop a dark one: on Home the names are dark, while the owner views the visitor's desktop they
+    are light, as the visitor sees them, and they are dark again once the owner stops viewing."""
+    grants_path = e2e_server.repo_root / DEFAULT_SHARE_GRANTS_PATH
+    grants_path.parent.mkdir(parents=True, exist_ok=True)
+    (e2e_server.repo_root / DEFAULT_SHARE_ENV_PATH).write_text("SHARE_BROKER_URL=https://broker.example\n")
+    grants_path.write_text('[workspace]\nusers = ["user-alice"]\n')
+    wallpaper_files = e2e_server.repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY
+    wallpaper_files.mkdir(parents=True, exist_ok=True)
+    (wallpaper_files / "paper.png").write_bytes(_flat_png(240, 236, 224))
+    (wallpaper_files / "night.png").write_bytes(_flat_png(12, 14, 24))
+    _land(page, e2e_server)
+    _post_json(
+        f"{e2e_server.base_url}/api/desktops/{_HOME_DESKTOP_ID}/wallpaper",
+        {"wallpaper": {"kind": "file", "name": "paper"}},
+    )
+    root = page.locator("html")
+    expect(root).to_have_attribute("data-wallpaper-ink", "dark", timeout=15000)
+    with _visiting_client(page, e2e_server, "user-alice", "alice", "alice") as visitor:
+        visitor.evaluate(
+            """() => fetch("/api/desktops/alice/wallpaper", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ wallpaper: { kind: "file", name: "night" } }),
+            }).then((response) => { if (!response.ok) throw new Error(String(response.status)); })"""
+        )
+        expect(visitor.locator("html")).to_have_attribute("data-wallpaper-ink", "light", timeout=15000)
+        expect(root).to_have_attribute("data-wallpaper-ink", "dark")
+        entry = page.locator('[data-tray-person="user:user-alice"]')
+        expect(entry).to_be_visible(timeout=15000)
+        entry.hover()
+        card = page.locator(".tray-card-menu")
+        expect(card).to_be_visible(timeout=5000)
+        card.locator('[data-menu-row="desktop:alice"] button').click()
+        _expect_on_desktop(page, "alice")
+        expect(root).to_have_attribute("data-wallpaper-ink", "light", timeout=15000)
+        page.locator('[data-tray-widget="viewing"] [data-stop-viewing]').click()
+        _expect_on_desktop(page, _HOME_DESKTOP_ID)
+        expect(root).to_have_attribute("data-wallpaper-ink", "dark", timeout=15000)
 
 
 @pytest.mark.timeout(120, func_only=False)

@@ -7,10 +7,12 @@ import "../../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { STANDARD_WINDOW_SETTINGS } from "../../model/records";
 import { INITIAL_AVATAR_STATE } from "../../reducers/desktopState";
 import type { PhoneWindowRow } from "../../reducers/phone";
 import { appRecord, windowRecord } from "../../testing/records";
 import { WINDOW_SEARCH_THRESHOLD, WindowsSheet } from "./WindowsSheet";
+import { shownText } from "../../testing/shownText";
 
 afterEach(unmountViews);
 
@@ -76,6 +78,21 @@ describe("a windows-sheet row from the keyboard", () => {
     kebab.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
     expect(onShow.mock.calls).toEqual([["win-1"], ["win-1"]]);
+  });
+});
+
+describe("the windows sheet's row icon", () => {
+  it("is a preview frame's outline for a preview window, and the app's own glyph otherwise", () => {
+    const sketch = appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "preview" } });
+    const root = mountSheet([{ ...rows(1)[0], app: sketch, title: "Sketch: Inbox" }, rows(2)[1]], "", () => undefined);
+    const outlined = (id: string) =>
+      root.querySelector(`[data-phone-window-row="${id}"]`)?.querySelector("[data-preview-outline]") ?? null;
+    expect(outlined("win-0")).not.toBeNull();
+    expect(outlined("win-1")).toBeNull();
+    // Beside the outline the row shows the name alone; the kind is still read out.
+    const row = root.querySelector('[data-phone-window-row="win-0"]');
+    expect(shownText(row)).toBe("Inbox");
+    expect(row?.textContent).toContain("Sketch: Inbox");
   });
 });
 

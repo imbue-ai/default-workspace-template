@@ -358,3 +358,41 @@ def test_an_armed_ctrl_applies_to_the_next_key_typed_into_the_real_client(
     _wait_for(frame, "sent.length >= 3")
 
     assert frame.evaluate("sent") == ["\x03", "d", "\x18"]
+
+
+def test_the_real_client_turns_keyboard_suggestions_off_on_the_textarea_xterm_types_into(
+    phone_context: BrowserContext,
+) -> None:
+    _page, frame = _open_with_real_client(phone_context)
+    textarea = frame.locator(".xterm-helper-textarea")
+
+    expect(textarea).to_have_attribute("autocomplete", "off")
+    # What xterm sets itself is left as it was.
+    expect(textarea).to_have_attribute("autocorrect", "off")
+    expect(textarea).to_have_attribute("autocapitalize", "off")
+    expect(textarea).to_have_attribute("spellcheck", "false")
+
+    # A terminal opened again later, as ttyd opens its first: named on the window, then opened.
+    frame.evaluate("""
+      window.first = term.textarea;
+      window.term = new term.constructor();
+      term.open(document.body.appendChild(document.createElement("div")));
+    """)
+    _wait_for(
+        frame,
+        'term.textarea !== first && term.textarea.getAttribute("autocomplete") === "off"',
+    )
+
+
+def test_the_pty_page_turns_keyboard_suggestions_off_on_a_desktop_and_under_no_wrapper(
+    desktop_context: BrowserContext,
+) -> None:
+    """The chat's terminal back face frames the pty page itself, with no wrapper page around it."""
+    _serve(desktop_context, _real_client_html())
+    page = desktop_context.new_page()
+
+    page.goto(BROWSER_PTY_URL)
+
+    expect(page.locator(".xterm-helper-textarea")).to_have_attribute(
+        "autocomplete", "off"
+    )

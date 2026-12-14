@@ -63,16 +63,18 @@ Facts this design builds on, as of `main` at `2cf9763de7` (2026-10-20).
 The policy lives in `oom_priority.resource_sampler`, stdlib-only like the rest of the package; the program is the loop and the logging.
 Its band is its own (`resource_sampler`), one past the app's (`system-monitor`), so it is the first built-in service shed: a shed sampler costs a gap in the graphs until supervisord restarts it, and it holds almost no memory.
 
-Every `SAMPLE_INTERVAL_SECONDS` (5) the program takes one sample, updates its rings, rewrites the recent file, appends a minute line when a minute has closed, and steps the stretch state machine.
+Every `SAMPLE_INTERVAL_SECONDS` (5) the program takes one sample, raises every Chromium below the browser band into it, updates its rings, rewrites the recent file, appends a minute line when a minute has closed, and steps the stretch state machine.
 It waits on a `threading.Event` between samples, never `time.sleep`, and logs only when its state changes (the first sample, a stretch opening or closing, a read that starts failing or recovers).
 
 ### 3.2 One sample
 
 - List `/proc`'s numeric entries and read each one's `stat`.
-  Parse after the last `)`: field 1 is the parent pid, fields 11 to 14 are `utime`, `stime`, `cutime`, `cstime` in clock ticks.
+  Parse after the last `)`: field 1 is the parent pid, fields 11 to 14 are `utime`, `stime`, `cutime`, `cstime` in clock ticks; the command name is what lies between the first `(` and the last `)`.
   An entry that cannot be read (it exited mid-walk, or is not ours) is skipped.
 - `ticks(pid) = utime + stime + cutime + cstime`.
-  The sample keeps `{pid: (ticks, ppid)}`.
+  The sample keeps `{pid: (ticks, ppid, name)}`.
+- The names go to `oom_priority.bands.raise_chromium_into_browser_band`, the one write the round makes: every Chromium process below the browser band's floor is remapped into it, whoever launched it, so a browser an agent or a test drives sits less protected than the chats (`system/services/oom_priority/README.md`, "The Chromium exception").
+  It is raise-only, so a later round writes nothing more.
 - Busy ticks since the previous sample are `sum(ticks now) - sum(ticks before)`, clamped at 0.
   A new process contributes its whole counter (it started after the previous sample); a gone process's last counter is dropped while its parent's child counters now carry it in full; a process that started and exited inside the interval is carried by its parent alone.
 - Usage is `busy_ticks / (CLK_TCK * elapsed_seconds * cores)`, clamped to `[0, 1]`, with `CLK_TCK` from `os.sysconf("SC_CLK_TCK")` and `elapsed_seconds` the wall time since the previous sample.
@@ -295,7 +297,7 @@ The workspace's own programs carry no target: nothing on the page can stop the c
 
 ## 6. Tests
 
-- `oom_priority/resource_sampler_test.py`: the stat parser; the busy-ticks sum over a fake `/proc` with a new, a gone and a reaped process; usage and per-pid shares with a fake clock and tick rate; cores from `cpu.max`, `max`, and no file; the recent file written and read back; the minute lines and the rewrite past two days; the stretch state machine (open after 60 s, not after 55 s, close with hysteresis, the 2-minute minimum, attribution with a root that exits mid-stretch); memory rolled up to its roots, largest first; the memory stretch (open after a minute at 85%, the opening event written at once, held through 82%, a dip under 80% it climbed back from counted in its figures, closed with the holders from its peak); the sampler's holders every ten minutes and a memory stretch's opening event over a fake `/proc`.
+- `oom_priority/resource_sampler_test.py`: the stat parser; the busy-ticks sum over a fake `/proc` with a new, a gone and a reaped process; usage and per-pid shares with a fake clock and tick rate; cores from `cpu.max`, `max`, and no file; the recent file written and read back; the minute lines and the rewrite past two days; the stretch state machine (open after 60 s, not after 55 s, close with hysteresis, the 2-minute minimum, attribution with a root that exits mid-stretch); memory rolled up to its roots, largest first; the memory stretch (open after a minute at 85%, the opening event written at once, held through 82%, a dip under 80% it climbed back from counted in its figures, closed with the holders from its peak); the sampler's holders every ten minutes and a memory stretch's opening event over a fake `/proc`; every round handing each process's command name to the browser band's raise.
 - `oom_priority/bin/resource_sampler_test.py`: one `--once` round under a bare `python3` against a fake `/proc`, writing the recent file.
 - `oom_priority/meminfo_test.py`: the reader's cases, moved from the app's `memory_test.py`.
 - The app: `cpu_test.py` (recent file, history spans and downsampling, stretch events into plain words), `disk_test.py` (the buckets over a temporary tree, a missing bucket, the scan state), `backups_test.py` (each state from a written events file), `usage_test.py` (CPU shares rolled up by group, the System row's remainder, the stop targets), `actions_test.py` (a stand-in chat app, a real process to signal, a fake supervisord socket), and `runner_test.py` for the routes and the API document; a chat's code helpers and tests by pid are `oom_priority`'s `processes_test.py`.

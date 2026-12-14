@@ -19,6 +19,7 @@ import m from "mithril";
 import { faceGutterInset } from "./participant-picture";
 import { ensureChatSettings, isSuggestionSwitchOn } from "../models/ChatSettings";
 import { isRoomChat } from "../models/Chats";
+import { isWelcomeComingIn } from "../models/FirstRunWelcome";
 import { isViewerOwner } from "../models/Participants";
 import { SUGGESTION_SWITCHES } from "../models/Suggestions";
 import type { SuggestionPlacement } from "../models/Suggestions";
@@ -40,12 +41,14 @@ function isPlacementEnabled(placement: SuggestionPlacement): boolean {
 }
 
 /** The strip each placement has for the chat now, or null for none: one at most, the next-step strip when both
- *  could be. Each part of the page that draws a strip reads it on its own draw. */
+ *  could be, and none while the welcome chat's welcome comes in (``models/FirstRunWelcome.ts``). Each part of the
+ *  page that draws a strip reads it on its own draw. */
 export function chatStrips(chatId: string): Record<SuggestionPlacement, PlacementStrip | null> {
   void ensureChatSettings();
   const nextStep = nextStepStrip(chatId);
   // Read on every draw, so the chat's first message is seen whichever strip is drawn.
   const newChat = newChatStrip(chatId, isPlacementEnabled("new_chat"));
+  if (isWelcomeComingIn(chatId)) return { new_chat: null, next_step: null };
   return { new_chat: nextStep === null ? newChat : null, next_step: nextStep };
 }
 
