@@ -648,6 +648,9 @@ user approved, and the Caretaker's nightly check runs it too.
 ended by itself (`DONE`: a crash, or the guard) and that nothing stopped since:
 its terminal and activity loop otherwise stay until something stops it. A worker
 gets a plain stop there, not an archive, so its lead may still restart it.
+
+The other kinds are stopped at once:
+
 - **A chat's code helpers, or its test runs and code checks**: `SIGTERM` to
   every process of them, found through the owner walk in `oom_priority.processes`.
   The agent starts its code helpers again when it needs them; a stopped test
