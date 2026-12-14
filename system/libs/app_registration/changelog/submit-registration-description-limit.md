@@ -1,3 +1,0 @@
-An app whose description is longer than the registry allows now fails to register, with a message saying the limit and the length, instead of registering and then vanishing.
-
-The registry refuses a row whose description is over 200 characters, and the shell skips such a row entirely rather than trimming it: the app loses its launcher tile and no window of it can be opened, with only a line in the shell's log to explain it. An app's manifest is free to hold that description, and this script copied it onto the row without checking, so the mistake was invisible until the app had already disappeared. The display name has been checked here for the same reason; the description now is too.

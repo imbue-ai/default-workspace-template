@@ -6,10 +6,23 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.7] - 2026-12-14
+
+The workspace side of Imbue Studio 0.11.7. The browser on a workspace's Screen fills it, instead of running wider than the Screen with only its left part visible. Stopping a recurring chat or flushing its queue no longer lets a recurrence start while the chat's agent restarts, and accepting cloud connections on a permission card left by an earlier recurrence no longer disturbs the current one. A share whose relay token is rejected stops logging in to every relay and retries on a slower schedule. An app whose description is too long fails to register with a clear error. The `datalib` skill installs Datalib 0.62.0, and the workspace's machine moves to doorway 0.1.4, which loads latchkey 3.33.2.
+
+### Changed
+
+- Changed: The `datalib` skill installs Datalib v0.62.0 (was v0.61.0): a Google Chat source, `datalib-pipeline sync --no-follow`, one spelling per search key (`source:`, `node:`; `source_id:` is refused), and a step whose config entry omits `network` is no longer denied internet.
+- Changed: The template names doorway 0.1.4 (`system/config/doorway.toml`), so a workspace's update moves its machine from 0.1.3 to 0.1.4 before it changes anything in the workspace. Doorway 0.1.4 loads latchkey 3.33.2, which streams a request's body instead of holding it in memory.
+- Changed: mngr is pinned to its `minds-v0.11.7` release, the one the 0.11.7 desktop app ships.
+
 ### Fixed
 
 - Fixed: The browser on the Screen fills it: the Screen service maximizes Chromium's main windows after each launch and each Screen size change, instead of leaving them wider than the Screen with only the left part visible. Fixed-size Screens are unchanged.
 - Fixed: When the connector rejects a share's relay token (HTTP 401), the share gateway stops using the cached assignment and takes the stack down, then retries on the 15s-to-15m schedule (`status.json` shows `retrying`). Before, frpc kept logging in to every relay every 10 seconds.
+- Fixed: A queue flush or Stop in a recurring chat no longer lets a recurrence start while it restarts the chat's agent: like an interrupt, it refuses recurrence calls (`converging`, "The chat's agent is being restarted. Ask again once it is up.") until the restart ends.
+- Fixed: Accepting cloud connections on a permission card left by an earlier recurrence turns them on without restarting or messaging the current recurrence's agent.
+- Fixed: An app whose description exceeds the registry's 200-character limit fails to register with an error naming the limit, instead of registering and then losing its launcher tile and windows.
 
 ## [minds-v0.11.6] - 2026-12-13
 
