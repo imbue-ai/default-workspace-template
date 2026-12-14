@@ -103,9 +103,6 @@ _OUTPUT_TAIL_CHARACTERS: Final[int] = 2000
 _PROC_DIR: Final[Path] = Path("/proc")
 # An agent's main process found by its command line when the registry holds none for it.
 _CLAUDE_PROGRAM: Final[str] = "claude"
-# The lifecycle state of an agent whose process ended without a stop.
-_ENDED_STATE: Final[str] = "DONE"
-_STOPPED_STATE: Final[str] = "STOPPED"
 
 
 class StopKind(enum.Enum):
@@ -497,7 +494,7 @@ def _finish_memory_stop(
         if not agent.is_archived:
             stop_worker(agent.name, repo_root, worker_stop_argv)
         return CleanupAction.ARCHIVED
-    if agent.state != _STOPPED_STATE:
+    if agent.state != owners.STOPPED_STATE:
         stop_chat(agent.chat_id, repo_root)
     return CleanupAction.STOPPED
 
@@ -538,7 +535,7 @@ def clean_up(
     last_stop = ledger.last_stop_by_agent(ledger.read_records(), _STOPPED_OUTCOMES)
     for agent in agents:
         if (
-            agent.state != _ENDED_STATE
+            not agent.has_ended
             or agent.agent_id in recorded
             or agent.kind not in (AgentKind.CHAT, AgentKind.WORKER)
             or agent.is_main_chat

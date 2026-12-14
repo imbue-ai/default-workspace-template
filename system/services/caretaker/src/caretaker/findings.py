@@ -67,8 +67,6 @@ _QUOTED_ERROR_LINES: Final[int] = 5
 _DISK_BAND_PERCENT: Final[int] = 5
 # How many processes a process finding names; the repair reads the rest with ``workspace_memory.py show``.
 _NAMED_PROCESSES: Final[int] = 10
-# The lifecycle state of an agent whose process ended without a stop, which the check cleans up itself.
-_ENDED_STATE: Final[str] = "DONE"
 
 
 class Finding(FrozenModel):
@@ -210,7 +208,7 @@ def read_process_findings(repo_root: Path) -> tuple[Finding, ...]:
     return find_process_findings(
         read_process_facts(),
         frozenset(agent.agent_id for agent in agents if agent.may_hold_memory),
-        frozenset(agent.agent_id for agent in agents if agent.state == _ENDED_STATE),
+        frozenset(agent.agent_id for agent in agents if agent.has_ended),
     )
 
 
