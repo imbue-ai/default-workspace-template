@@ -107,6 +107,58 @@ def serve_json(body: object) -> Generator[str, None, None]:
         yield f"{base_url}/share/jwks.json"
 
 
+# The connector's route that signs a share's certificate request.
+CERTIFICATE_PATH = "/shares/cert"
+# The connector's route that mints a relay (TURN) credential, and its answer to a share that asks too often.
+TURN_MINT_PATH = "/turn/ice-servers"
+TURN_RATE_LIMITED_ANSWER: tuple[int, object] = (429, {"detail": {"code": "turn_rate_limited", "message": "slow down"}})
+
+
+def turn_minted_answer(ice_servers: list[object], expires_at: str) -> tuple[int, object]:
+    """The connector's answer to a mint: these ICE servers, which stop working at ``expires_at``."""
+    return (200, {"ice_servers": ice_servers, "expires_at": expires_at})
+
+
+class FakeConnector:
+    """A stand-in for the connector: answers each path from its script of (status, body) answers, the last of
+    which repeats, and 404 for a path with none, recording every request's path and ``Authorization`` in order.
+
+    A request for ``held_path`` is answered only once ``release`` is set, which is how a test keeps a mint in
+    flight.
+    """
+
+    def __init__(self, answers_by_path: dict[str, list[tuple[int, object]]], held_path: str | None = None) -> None:
+        self._answers_by_path = {path: list(answers) for path, answers in answers_by_path.items()}
+        self._held_path = held_path
+        self._lock = threading.Lock()
+        self.requests: list[tuple[str, str]] = []
+        self.is_held_request_received = threading.Event()
+        self.release = threading.Event()
+
+    def requested_paths(self) -> list[str]:
+        with self._lock:
+            return [path for path, _authorization in self.requests]
+
+    def application(self, request: Request) -> Response:
+        with self._lock:
+            self.requests.append((request.path, request.headers.get("Authorization", "")))
+            answers = self._answers_by_path.get(request.path, [])
+            status, body = (404, {"detail": "no such route"}) if not answers else answers[0]
+            if len(answers) > 1:
+                answers.pop(0)
+        if request.path == self._held_path:
+            self.is_held_request_received.set()
+            self.release.wait(timeout=30)
+        return Response(json.dumps(body), status=status, mimetype="application/json")
+
+
+@contextmanager
+def serve_connector(connector: FakeConnector) -> Generator[str, None, None]:
+    """Serve ``connector`` on a loopback port, each request on its own thread; yields its base URL."""
+    with serve_wsgi(Request.application(connector.application), is_threaded=True) as base_url:
+        yield base_url
+
+
 def self_signed_dns_certificate(sans: list[str], days_valid: int) -> str:
     """The PEM of a self-signed certificate for ``sans``, valid from now for ``days_valid`` days."""
     key = ec.generate_private_key(ec.SECP256R1())
@@ -304,7 +356,7 @@ def build_agent_test_app(
         pending_logins=PendingLoginRegistry(),
         auth_label=auth_label,
         get_registered_apps=lambda: apps,
-        get_connect_info=lambda: {"ice_servers": [], "candidates": []},
+        get_connect_info=lambda is_relay: {"ice_servers": [], "candidates": []},
         admit_agent=build_agent_admitter(context, lambda: list(apps)),
     )
     register_agent_routes(

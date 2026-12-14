@@ -23,6 +23,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from share_grants.json_values import is_json_object
 
 _WORKSPACE_KEY_BITS = 2048
+# What is written to try the certificate's directory before a certificate is asked for: more than a chain takes.
+_WRITE_PROBE_NAME = ".write-probe"
+_WRITE_PROBE_BYTES = 16 * 1024
 _CERT_REQUEST_TIMEOUT_SECONDS = 300.0
 RENEWAL_THRESHOLD_DAYS = 30
 
@@ -187,6 +190,15 @@ def cert_needs_renewal(cert_pem_text: str, threshold_days: int = RENEWAL_THRESHO
     return leaf.not_valid_after_utc <= datetime.now(timezone.utc) + timedelta(days=threshold_days)
 
 
+def _verify_directory_takes_a_file(directory: Path) -> None:
+    """Raise OSError unless a file the size of a certificate chain can be written in ``directory``."""
+    probe_path = directory / _WRITE_PROBE_NAME
+    try:
+        probe_path.write_bytes(b"\0" * _WRITE_PROBE_BYTES)
+    finally:
+        probe_path.unlink(missing_ok=True)
+
+
 def ensure_share_certificate(
     key_path: Path,
     cert_path: Path,
@@ -194,7 +206,11 @@ def ensure_share_certificate(
     connector_url: str,
     relay_token: str,
 ) -> None:
-    """Make sure a fresh cert for this share's names is on disk, issuing/renewing via the connector when not."""
+    """Make sure a fresh cert for this share's names is on disk, issuing/renewing via the connector when not.
+
+    Raises OSError, before the connector is asked, when the certificate's directory cannot take the file: an
+    issuance the disk could not keep would be asked for again at every attempt.
+    """
     load_or_create_workspace_key(key_path)
     if cert_path.exists():
         existing = cert_path.read_text()
@@ -202,6 +218,7 @@ def ensure_share_certificate(
             return
     private_key = load_or_create_workspace_key(key_path)
     csr_pem = build_share_csr(private_key, workspace_domain)
-    cert_chain_pem = request_certificate(connector_url, relay_token, csr_pem)
     cert_path.parent.mkdir(parents=True, exist_ok=True)
+    _verify_directory_takes_a_file(cert_path.parent)
+    cert_chain_pem = request_certificate(connector_url, relay_token, csr_pem)
     cert_path.write_text(cert_chain_pem)

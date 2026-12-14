@@ -109,20 +109,39 @@ While the stack is up the gateway also brokers the Screen's stream for visitors
   `media_port` and the workspace has a routable address; a connector or a share without
   one renders none (an older connector's answer still parses, with `media_port` null and
   no `published_endpoints`).
-- On a running stack's first tick, and again at half life (the credential lives one hour),
-  the gateway fetches `GET /turn/ice-servers` from the connector with the relay token and
-  keeps the answer in memory only. The stack's start does not wait for it, so the tunnel
-  comes up first and the first tick, at most the ten seconds between two ticks later, asks
-  for the credential; until it arrives `GET /connect-info` answers no ICE servers. A refusal
-  (plan, quota, rate limit) or an unreachable connector leaves an empty list and the next
-  attempt five minutes away; a credential already held keeps being served until it expires.
-  The share never fails over it.
 - `GET /connect-info` on the loopback port (`127.0.0.1:8791`, beside `/_auth/*`) answers
-  `{"ice_servers": [...], "candidates": [...]}` to the Screen service: the ICE servers as
-  fetched, and as candidates the assignment's `published_endpoints` (the box's own ports,
-  for a cloud workspace) plus one `tcp` candidate per relay address at `media_port`, each
-  with its `guest_port`. caddy routes a visitor to this app only for `/_auth/*`, `/_agent/*`
-  and `/_health`, so the credential is never served on a visitor-facing route.
+  `{"ice_servers": [...], "candidates": [...]}` to the Screen service: as candidates the
+  assignment's `published_endpoints` (the box's own ports, for a cloud workspace) plus one
+  `tcp` candidate per relay address at `media_port`, each with its `guest_port`, and an
+  empty `ice_servers`. It asks the connector for nothing and answers at once, which is what
+  a viewer's first, direct attempt needs. caddy routes a visitor to this app only for
+  `/_auth/*`, `/_agent/*` and `/_health`, so nothing here is served on a visitor-facing
+  route.
+- `GET /connect-info?relay=1`, which the Screen service sends only once a viewer's direct
+  attempt has failed (or for a client that needed a relay last time), answers the same
+  with the relay (TURN) credential as `ice_servers`. The gateway mints that credential
+  then, and only then: when it holds none, or the one it holds is past half its life (it
+  lives one hour), it fetches `GET /turn/ice-servers` from the connector with the relay
+  token before it answers, and keeps the answer in memory only for the relay requests that
+  follow. Nothing is minted when the stack starts or on a timer, so the tunnel never waits
+  on a credential and a share nobody views through a relay never asks the connector for
+  one. Relay requests that arrive while a mint is in flight wait for it and share its one
+  answer. A mint gives the connector two seconds to connect and five to answer (it usually
+  takes about one), which together stay inside the eight the Screen service waits for the
+  gateway. Those are limits on each phase, not one deadline: a connector slow in every
+  phase can outlast the Screen service, which then answers that viewer without relay
+  servers, and the credential, once it arrives, serves the next request.
+- A refusal (plan, quota, rate limit), an unreachable connector or a credential that
+  arrives already expired (the workspace's clock is far ahead) leaves an empty list and
+  the next attempt five minutes away, however many viewers ask meanwhile; a credential
+  already held keeps being served until it expires. The share never fails over it. The
+  credential and that wait belong to the share, not to its stack: a stack that is rebuilt
+  keeps both, and a share with another relay token or connector starts with neither.
+- There is no background refresh. A viewer hands ICE servers to its browser only when it
+  builds a peer or restarts ICE, and asks the Screen service for them again each time, so
+  a credential replaced while a stream runs would reach nobody; reuse stops at half life
+  so that the one a viewer is handed has at least half an hour left, unless the mint that
+  would replace it is refused.
 
 ## The session
 
@@ -166,8 +185,46 @@ relay assignment). A failed attempt is not retried on the next 10-second tick:
 the runner waits 15s, 30s, 1m, 2m, 8m, then 15m between attempts (a longer
 connector `Retry-After` wins), and a refusal the connector marks as permanent
 (any 4xx other than 408/429, e.g. an invalid CSR) halts retries until
-`share.env` changes -- a re-share, by whoever wrote it, starts over. Each outcome is
-written to `data/.state/share_gateway/status.json`:
+`share.env` changes -- a re-share, by whoever wrote it, starts over.
+
+The same schedule covers everything else that keeps a stack from running, so
+that no failure of the workspace's own turns into a stream of connector
+requests:
+
+- **The workspace's own disk or ports.** A step the workspace itself refuses
+  (the disk is full or read-only, a directory cannot be written, a port is
+  still taken, caddy or frpc is missing) is a failed attempt like any other,
+  never the end of the runner. Whatever the attempt had started is stopped.
+- **A stack that does not stay up.** A stack that goes down again (caddy
+  exits, the connector withdraws every relay's certificate) is one more failed
+  attempt, and the schedule starts over only once a stack has stayed up for
+  five minutes. A stack whose caddy exits seconds after every start is
+  therefore rebuilt at 15s, 30s, 1m, ... and not on every tick.
+- **A runner that dies.** Before an attempt asks the connector for anything,
+  the runner records it in `data/.state/share_gateway/start_attempts.json`
+  (which share, which attempt, when). A runner that supervisord restarts
+  finds the record and waits out what is left of the schedule's delay for
+  that attempt, so a runner that keeps dying asks the connector on the
+  schedule and not once per restart. Only the schedule is taken up: a longer
+  `Retry-After` the earlier runner was given, or its halt, is not carried
+  over. An attempt the record cannot be written for is not made at all:
+  with the state directory unwritable the connector is asked for nothing. The
+  record is removed once a stack has stayed up and at unshare, and another
+  share's record is ignored; while it stands, restarting the service does not
+  bring the next attempt forward (remove the file, or re-share, to try at
+  once).
+- **A certificate the disk cannot keep.** Before a certificate is asked for,
+  the runner writes a probe file beside where it will be stored, and asks only
+  if that worked.
+
+While a stack runs, a step its disk refuses (a relay's frpc config to
+re-render, the assignment cache, the status stamp, a renewed certificate, one
+relay's frpc files) is logged and tried again on a later tick: a full disk
+never takes a serving stack down. A Caddyfile the disk refuses is logged, and
+caddy takes the new routes over its admin API all the same: the file is only
+what caddy starts from, and every stack start writes it.
+
+Each outcome is written to `data/.state/share_gateway/status.json`:
 
 ```json
 {"state": "retrying", "workspace_domain": "...", "failed_attempt_count": 2,
@@ -185,8 +242,12 @@ stack is up the runner rewrites the file once a minute, so `updated_at` says
 whether a runner is alive to write it: the Imbue Studio desktop client reads
 this file to explain a share that is not live yet, and disbelieves an `up`
 stamped more than five minutes ago (a container restarted with its services
-down leaves the last `up` behind until the services come back). It is removed
-at unshare.
+down leaves the last `up` behind until the services come back). A stack that
+goes down is reported as `retrying` with what took it down, as is a runner that
+restarted into a wait an earlier one left. A status the disk refuses is logged,
+and the document it would have replaced is removed where the disk still allows
+that, so the file never goes on saying `up` for a stack that is not. It is
+removed at unshare.
 
 The runner also records the share's domain (`SHARE_WORKSPACE_DOMAIN`) in
 `data/.state/share_domain` whenever it reads new materials, and never removes it:
