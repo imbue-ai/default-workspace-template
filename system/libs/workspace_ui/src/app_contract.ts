@@ -61,6 +61,12 @@ export const SHELL_THEME = "shell:theme";
 export const SHELL_KEYBINDINGS_CHANGED = "shell:keybindings-changed";
 /** Shell to app: the window's path changed elsewhere; the page should show that path in place. */
 export const SHELL_NAVIGATE = "shell:navigate";
+/** Shell to app: files for the page to take as attachments of what it is composing (a picture picked in the shell for
+ *  a request the shell drafted into the page). `id` names the hand-over: a page that takes the files answers
+ *  `shell:files-attached` with it, and the shell sends the hand-over again until it hears that. */
+export const SHELL_ATTACH_FILES = "shell:attach-files";
+/** App to shell: the page took the files of the hand-over `id`. */
+export const SHELL_FILES_ATTACHED = "shell:files-attached";
 /** Shell to app: the shell raised this page's window and asks it to take the keyboard (posted by `terminalFocus.ts`). */
 export const FRAME_FOCUS_REQUEST = "ttyd-focus";
 /** App to shell: what this page can do, sent once on connect. */
@@ -113,14 +119,28 @@ export const SHELL_REPORT_BUG = "shell:report-bug";
  *  shell covers the desktop with that page, and takes the cover down when it stops being owed. */
 export const SHELL_FIRST_RUN_PROVIDER_STEP = "shell:first-run-provider-step";
 
-/** App to shell: whether the workspace's first conversation is still following its script (the chat app's word for
- *  it), sent once the page knows and when that changes. The shell keeps each page's last report and drops it when the
- *  page goes away or loads again, so a page that is greeted says it again; while any page says yes, the shell's
- *  show-around tour neither begins nor resumes by itself. */
+/** App to shell: whether the workspace's first conversation is still following its script, and whether it ended
+ *  asking to see what Studio can do (the chat app's word for both), sent once the page knows and when either
+ *  changes. The shell keeps each page's last report and drops it when the page goes away or loads again, so a page
+ *  that is greeted says it again; while any page says the conversation is under way, the shell shows nothing by
+ *  itself on the agent's work (neither the onboarding checklist nor its show-around tour), and once it is over, a
+ *  conversation that asked to see what Studio can do has the shell run its tour where it would otherwise put the
+ *  checklist on screen. */
 export const SHELL_FIRST_CONVERSATION_STEP = "shell:first-conversation-step";
 
+/** App to shell: run the show-around tour from its first card, whether or not it has run before, as the launcher's
+ *  "Show me around" does. */
+export const SHELL_START_TOUR = "shell:start-tour";
+
+/** App to shell: the height in CSS pixels the page's content needs and the width it measured that height at
+ *  (``{height, width}``), sent by ``reportContentHeight`` once greeted and whenever either changes. The shell draws
+ *  the window that tall, its chrome added, when the app's manifest declares ``fits_content_height``, and ignores the
+ *  report for any other window. The width tells the content changing (a new height at the same width) from the same
+ *  content rewrapped (a new height at a new width): only the first undoes a height a person set. */
+export const SHELL_CONTENT_HEIGHT = "shell:content-height";
+
 /** App to shell: show a one-button card with the page's words in one place (``ShellCoachCardPlace``): under a
- *  control of the Imbue Studio chrome, which is ringed while the card is up, or popping out of the agent's avatar,
+ *  control of the Imbue Studio chrome, which is ringed while the card is up, or said by the agent's avatar,
  *  whose window the shell brings forward. The shell shows it while its tour shows nothing, in place of a coach card
  *  that is up, and in place of the end of its tour (the last card, or the badge an early exit leaves); during any
  *  other tour card, or the tour's pause notice, the request is dropped. It also drops a text that is empty or
@@ -132,12 +152,106 @@ export const SHELL_SHOW_COACH_CARD = "shell:show-coach-card";
  *  that is greeted while it has said yes says so again. */
 export const SHELL_AGENT_WORKING = "shell:agent-working";
 
+/** App to shell: whether the page holds the workspace's avatar out of sight (``{isHeld}``), because it draws the
+ *  agent's character itself (the chat's first-run welcome) and two must never show at once. The shell keeps each
+ *  page's last report and drops it when the page goes away or loads again, so a page that is greeted while it holds the
+ *  avatar says so again; while any page holds it, the avatar floating over the desktop is laid out but unseen. */
+export const SHELL_AVATAR_HOLD = "shell:avatar-hold";
+
+/** App to shell: ``{box}``, fly the agent's character the page draws in ``box`` (a ``PageBox``: the resting body's
+ *  box in the page's viewport) into the workspace's avatar. The shell answers ``shell:avatar-flight-taken``. A shell
+ *  that takes the flight draws the character in the box before it answers, flies it into the avatar floating over
+ *  the desktop over ``AVATAR_FLIGHT_MS``, and keeps the avatar out of sight until it lands there; a shell with no such
+ *  avatar, or that cannot see the box, answers no. A relay that forwards the message (the chat root) puts the box in
+ *  its own viewport first (``boxInFramingViewport``). */
+export const SHELL_AVATAR_FLIGHT = "shell:avatar-flight";
+
+/** Shell to app: whether the shell took the page's ``shell:avatar-flight`` (``{isTaken}``). Yes: the shell draws the
+ *  character now, so the page stops drawing its own. No: the character stays the page's to draw. */
+export const SHELL_AVATAR_FLIGHT_TAKEN = "shell:avatar-flight-taken";
+
+/** How long the shell's flight of the agent's character into the avatar takes, from its answer to the landing. */
+export const AVATAR_FLIGHT_MS = 950;
+
+/** Shell to app: ``{target}``, where the page's control marked ``data-tour-target="<target>"`` (one of
+ *  ``SHELL_TOUR_TARGETS``) is, so a tour card can point at it. ``connectToShell`` answers it for every page with
+ *  ``shell:tour-target``; a page that marks no such control answers with no box. */
+export const SHELL_LOCATE_TOUR_TARGET = "shell:locate-tour-target";
+
+/** App to shell: ``{target, box}``, the answer to ``shell:locate-tour-target``: the marked control's box in the page's
+ *  viewport, in CSS pixels (``{left, top, width, height}``), or null when the page shows none. */
+export const SHELL_TOUR_TARGET = "shell:tour-target";
+
+/** The attribute a page marks a control the shell's tour points at with, and the controls a tour card can name. */
+export const TOUR_TARGET_ATTRIBUTE = "data-tour-target";
+export const SHELL_TOUR_TARGETS = ["model-picker", "composer-plus"] as const;
+export type ShellTourTarget = (typeof SHELL_TOUR_TARGETS)[number];
+
+/** The attribute that marks a page's control as tour ``target``, to spread into the control's attributes. */
+export function tourTargetAttrs(target: ShellTourTarget): { readonly [TOUR_TARGET_ATTRIBUTE]: ShellTourTarget } {
+  return { [TOUR_TARGET_ATTRIBUTE]: target };
+}
+
+/** A box in a page's viewport, in CSS pixels, as ``shell:tour-target`` and ``shell:avatar-flight`` carry it. */
+export interface PageBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** ``box``, in the viewport of the page ``frame`` shows, put in the viewport of the document ``frame`` is in: offset by
+ *  where the frame is drawn and its border, and scaled as the frame is drawn (an overview tile draws a page smaller
+ *  than it lays it out). */
+export function boxInFramingViewport(box: PageBox, frame: HTMLIFrameElement): PageBox {
+  const drawn = frame.getBoundingClientRect();
+  const scaleX = frame.offsetWidth > 0 ? drawn.width / frame.offsetWidth : 1;
+  const scaleY = frame.offsetHeight > 0 ? drawn.height / frame.offsetHeight : 1;
+  return {
+    left: drawn.left + (frame.clientLeft + box.left) * scaleX,
+    top: drawn.top + (frame.clientTop + box.top) * scaleY,
+    width: box.width * scaleX,
+    height: box.height * scaleY,
+  };
+}
+
+/** The box, in ``doc``'s viewport, of the first of its controls marked as tour ``target`` that is laid out, or null
+ *  when none is. A page can hold its controls in frames of its own origin (the chat's list frames each chat it
+ *  shows), so the frames it lays out are searched too, after its own controls; a frame of another origin is not
+ *  readable, and is passed over. */
+export function tourTargetBox(doc: Document, target: ShellTourTarget): PageBox | null {
+  for (const element of doc.querySelectorAll(`[${TOUR_TARGET_ATTRIBUTE}="${target}"]`)) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
+  }
+  for (const frame of doc.querySelectorAll("iframe")) {
+    const frameRect = frame.getBoundingClientRect();
+    const inner = frame.contentDocument;
+    if (frameRect.width === 0 || frameRect.height === 0 || inner === null) continue;
+    const box = tourTargetBox(inner, target);
+    if (box !== null) return boxInFramingViewport(box, frame);
+  }
+  return null;
+}
+
+/** The box a ``shell:tour-target`` payload carries (or the embedder's ``minds:chrome-anchor-box``), or null when it
+ *  carries none or one that is not a box. */
+export function pageBoxOf(value: unknown): PageBox | null {
+  if (value === null || typeof value !== "object") return null;
+  const { left, top, width, height } = value as Record<string, unknown>;
+  const isFiniteNumber = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+  if (!isFiniteNumber(left) || !isFiniteNumber(top) || !isFiniteNumber(width) || !isFiniteNumber(height)) return null;
+  return width > 0 && height > 0 ? { left, top, width, height } : null;
+}
+
 /** The controls of the Imbue Studio chrome a coach card can sit under, as the embed contract names them
  *  (``minds:highlight-chrome``). */
 export const SHELL_CHROME_ANCHORS = ["workspace-switcher", "permissions", "settings", "share", "help"] as const;
 export type ShellChromeAnchor = (typeof SHELL_CHROME_ANCHORS)[number];
 
-/** What the shell draws that a coach card can pop out of: the agent's avatar. */
+/** What the shell draws that can say a coach card: the agent's avatar. */
 export const SHELL_COACH_CARD_TARGETS = ["avatar"] as const;
 export type ShellCoachCardTarget = (typeof SHELL_COACH_CARD_TARGETS)[number];
 
@@ -282,9 +396,14 @@ export interface ShellConnectionHandlers {
   onTheme?: (theme: string, revision: string, isPreview: boolean, workspaceColor: string | null) => void;
   /** Somebody changed a keybinding; re-fetch the resolved chords from this app's own backend. */
   onKeybindingsChanged?: () => void;
+  /** The shell hands over files to attach to what the page is composing. Answer whether they were taken: the shell
+   *  is told so, and sends a hand-over that was not taken again (the page may not be ready for it yet). */
+  onAttachFiles?: (files: readonly File[]) => boolean;
   /** The shell raised this page's window and asks it to take the keyboard (``terminalFocus.ts``'s request, posted
    *  again a beat later in case the page was still loading); put it where typing belongs. */
   onFocusRequest?: () => void;
+  /** The shell's answer to ``avatarFlight``: whether it took the flight, and draws the character from now on. */
+  onAvatarFlightTaken?: (isTaken: boolean) => void;
   capabilities?: ShellCapabilities;
 }
 
@@ -317,14 +436,27 @@ export interface ShellConnection {
   /** Ask the shell to draft ``text`` into a chat's composer, unsent (the chat on screen on a stock machine). */
   draftText(text: string): void;
   /** Ask the shell to show ``text`` as a one-button card at ``place``: under a control of the Imbue Studio chrome,
-   *  ringed while the card is up, or popping out of the agent's avatar. */
+   *  ringed while the card is up, or said by the agent's avatar. */
   showCoachCard(text: string, place: ShellCoachCardPlace): void;
   /** Say whether an agent is working in what this page shows. */
   agentWorking(isWorking: boolean): void;
+  /** Say whether this page holds the workspace's avatar out of sight, drawing the agent's character itself. */
+  avatarHold(isHeld: boolean): void;
+  /** Ask the shell to fly the agent's character this page draws in ``box`` into the workspace's avatar; the shell's
+   *  answer comes to ``onAvatarFlightTaken``. */
+  avatarFlight(box: PageBox): void;
   /** Say whether the first run's provider page is still owed to this workspace's owner. */
   firstRunProviderStep(isPending: boolean): void;
-  /** Say whether the workspace's first conversation is still following its script. */
-  firstConversationStep(isPending: boolean): void;
+  /** Say whether the workspace's first conversation is still following its script, and whether it ended asking to
+   *  see what Studio can do. */
+  firstConversationStep(isPending: boolean, isTourAsked: boolean): void;
+  /** Ask the shell to run its show-around tour from the first card. */
+  startTour(): void;
+  /** Keep the shell told how tall ``content`` is (``SHELL_CONTENT_HEIGHT``) until the page disconnects, so the page of
+   *  a window whose app declares ``fits_content_height`` is drawn as tall as its content, the window's chrome added.
+   *  ``content`` holds all of the page's content at its own height: never an element sized to the window, whose
+   *  height would follow the window's. A later call watches its own element instead. */
+  reportContentHeight(content: Element): void;
   /** Send the shell a message for the apps registered for ``type``, with ``fields`` as its own fields. */
   sendMessage(type: string, fields: Readonly<Record<string, unknown>>): void;
   /** Ask the shell to open a local URL (as the window of the app on its ``<label>.localhost`` host or at its port, else
@@ -564,6 +696,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     send(type, { text, requestId, ...(delivery === "app-chat" ? {} : { delivery }) });
     return outcome;
   }
+  const takenHandOvers = new Set<string>();
 
   function onMessage(event: MessageEvent): void {
     if (!isFramed || event.source !== boundWindow.parent) return;
@@ -578,6 +711,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         canReportBug = handshake.canReportBug;
         if (shellId !== null && handshake.shellId !== shellId) settlePendingStartsAsNotAnswered();
         shellId = handshake.shellId;
+        sendContentSize();
         handlers.onHandshake?.(handshake);
         return;
       }
@@ -615,6 +749,30 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         settle?.(readStartOutcome(message));
         return;
       }
+      case SHELL_AVATAR_FLIGHT_TAKEN: {
+        const isTaken = message.isTaken;
+        if (typeof isTaken === "boolean") handlers.onAvatarFlightTaken?.(isTaken);
+        return;
+      }
+      case SHELL_ATTACH_FILES: {
+        const { id, files } = message;
+        if (typeof id !== "string" || !Array.isArray(files) || handlers.onAttachFiles === undefined) return;
+        // A hand-over sent again because its answer was slow is taken once.
+        if (!takenHandOvers.has(id)) {
+          const taken = files.filter((file): file is File => file instanceof File);
+          if (taken.length === 0 || !handlers.onAttachFiles(taken)) return;
+          takenHandOvers.add(id);
+        }
+        send(SHELL_FILES_ATTACHED, { id });
+        return;
+      }
+      case SHELL_LOCATE_TOUR_TARGET: {
+        const target = SHELL_TOUR_TARGETS.find((known) => known === message.target);
+        if (target !== undefined) {
+          send(SHELL_TOUR_TARGET, { target, box: tourTargetBox(boundWindow.document, target) });
+        }
+        return;
+      }
       default:
         return;
     }
@@ -634,6 +792,27 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     lastInputReportAt = now;
     send(SHELL_INPUT, {});
   };
+
+  // Every handshake is answered with the watched element's last measured size: a shell that greets the page again
+  // may have come since that size last changed.
+  let contentObserver: ResizeObserver | null = null;
+  let contentSize: { height: number; width: number } | null = null;
+  function sendContentSize(): void {
+    if (hasShell && contentSize !== null) send(SHELL_CONTENT_HEIGHT, contentSize);
+  }
+  function reportContentHeight(content: Element): void {
+    if (!isFramed) return;
+    contentObserver?.disconnect();
+    contentSize = null;
+    contentObserver = new ResizeObserver(() => {
+      const { height, width } = content.getBoundingClientRect();
+      if (height <= 0 || width <= 0) return;
+      contentSize = { height, width };
+      sendContentSize();
+    });
+    // The border box, which getBoundingClientRect measures: a padding or border that changes alone changes it.
+    contentObserver.observe(content, { box: "border-box" });
+  }
 
   // On the window, the last stop of a click's bubbling, so the page's own handlers see it first.
   const onLinkClick = (event: MouseEvent): void => {
@@ -673,8 +852,14 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     draftText: (text: string) => send(SHELL_DRAFT_TEXT, { text }),
     showCoachCard: (text: string, place: ShellCoachCardPlace) => send(SHELL_SHOW_COACH_CARD, { text, ...place }),
     agentWorking: (isWorking: boolean) => send(SHELL_AGENT_WORKING, { isWorking }),
+    avatarHold: (isHeld: boolean) => send(SHELL_AVATAR_HOLD, { isHeld }),
+    avatarFlight: (box: PageBox) =>
+      send(SHELL_AVATAR_FLIGHT, { box: { left: box.left, top: box.top, width: box.width, height: box.height } }),
     firstRunProviderStep: (isPending: boolean) => send(SHELL_FIRST_RUN_PROVIDER_STEP, { isPending }),
-    firstConversationStep: (isPending: boolean) => send(SHELL_FIRST_CONVERSATION_STEP, { isPending }),
+    firstConversationStep: (isPending: boolean, isTourAsked: boolean) =>
+      send(SHELL_FIRST_CONVERSATION_STEP, { isPending, isTourAsked }),
+    startTour: () => send(SHELL_START_TOUR, {}),
+    reportContentHeight,
     sendMessage: (type: string, fields: Readonly<Record<string, unknown>>) =>
       send(SHELL_MESSAGE, { message: { ...fields, type } }),
     openLink: (url: string) => send(SHELL_OPEN_LINK, { url }),
@@ -686,6 +871,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         boundWindow.removeEventListener(type, onInput, { capture: true });
       }
       if (boundWindow.open === routedOpen) boundWindow.open = nativeOpen;
+      contentObserver?.disconnect();
       isDisconnected = true;
       settlePendingStartsAsNotAnswered();
     },
@@ -878,6 +1064,9 @@ export interface PageFailureState {
   /** The ask button's words where the request names what the agent is to do ("Ask an agent to rebuild it"). */
   readonly askLabel?: string;
   readonly action?: FailureStateAction | null;
+  /** Further ways out of the surface's own ("Switch provider", "Remove this chat"), drawn after ``action`` and before
+   *  the remedies, in the order given. */
+  readonly moreActions?: readonly FailureStateAction[];
   /** Inside a section, a sidebar, a column or a dialog body: left-aligned, at caption size. Otherwise the state is
    *  centred in the space it fills, as an empty page's is. */
   readonly inline?: boolean;
@@ -931,6 +1120,7 @@ export function mountFailureState(
     fillsWindow = false,
     isAgentWithheld = false,
     onInverse = false,
+    moreActions = [],
   } = state;
   const request = state.request ?? { whatFailed: failure.message, details: failure.details };
   const askLabel = state.askLabel ?? ASK_AGENT_TO_FIX_LABEL;
@@ -961,13 +1151,19 @@ export function mountFailureState(
   const actions = document.createElement("div");
   actions.className = "failure-state-actions";
 
-  // The way out leads where there is one, else the remedy does.
-  const remedyVariant = failureButtonVariant(action === null, onInverse);
-  const lead =
-    action === null
-      ? null
-      : failureStateButton(document, "failure-state-action", action.label, failureButtonVariant(true, onInverse));
-  lead?.addEventListener("click", () => action?.onclick());
+  // The surface's own ways out lead where there are any, the first primary; else the remedy does.
+  const waysOut = [...(action === null ? [] : [action]), ...moreActions];
+  const remedyVariant = failureButtonVariant(waysOut.length === 0, onInverse);
+  const wayOutButtons = waysOut.map((wayOut, index) => {
+    const button = failureStateButton(
+      document,
+      "failure-state-action",
+      wayOut.label,
+      failureButtonVariant(index === 0, onInverse),
+    );
+    button.addEventListener("click", () => wayOut.onclick());
+    return button;
+  });
   const ask = failureStateButton(document, "ask-agent-to-fix", askLabel, remedyVariant);
   const report = failureStateButton(document, "report-bug", REPORT_A_BUG_LABEL, remedyVariant);
   report.insertAdjacentHTML("afterbegin", icon("bug", { size: 16 }));
@@ -978,7 +1174,7 @@ export function mountFailureState(
     const canReport = failure.isHelpOwed && !canAsk && connection.canReportBug();
     ask.disabled = isAsking;
     ask.textContent = isAsking ? ASKING_AN_AGENT_LABEL : askLabel;
-    const shown = [lead, canAsk ? ask : null, canReport ? report : null].filter(
+    const shown = [...wayOutButtons, canAsk ? ask : null, canReport ? report : null].filter(
       (button): button is HTMLButtonElement => button !== null,
     );
     actions.replaceChildren(...shown);

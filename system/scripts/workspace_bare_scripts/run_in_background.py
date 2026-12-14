@@ -75,6 +75,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -299,12 +300,24 @@ def keep_host_awake(
         stopped.wait(interval_seconds)
 
 
+def messenger_python() -> str:
+    """This runner's own Python while it still exists, else the ``python3`` on PATH.
+
+    An update apply deletes the workspace venv it replaces, which a runner started by that
+    venv's ``python3`` is still running on. The messenger is standard library only, so any
+    ``python3`` runs it.
+    """
+    if os.path.exists(sys.executable):
+        return sys.executable
+    return shutil.which("python3") or sys.executable
+
+
 def messenger_argv(repo_root: Path, chat_id: str, message_file: Path) -> list[str]:
     """The command that sends ``message_file`` to the chat: the chat messenger, else ``mngr message``."""
     messenger = repo_root / MESSAGE_CHAT_REL
     if messenger.is_file():
         return [
-            sys.executable,
+            messenger_python(),
             str(messenger),
             chat_id,
             "--message-file",
@@ -367,19 +380,19 @@ def compose_report(
 
 
 def deliver_report(
-    messenger: Sequence[str],
+    messenger: Callable[[], Sequence[str]],
     run: Callable[[list[str]], int],
     sleep: Callable[[float], None],
     clock: Callable[[], float],
 ) -> bool:
     """Send the report, retrying a failed send with backoff until it lands, the chat is gone, or
-    the retry budget runs out; whether it was delivered."""
+    the retry budget runs out; whether it was delivered. ``messenger`` gives each send's command."""
     started_at = clock()
     interval = DELIVERY_RETRY_INITIAL_SECONDS
     attempt = 0
     while True:
         attempt += 1
-        returncode = run(list(messenger))
+        returncode = run(list(messenger()))
         if returncode in (EXIT_DELIVERED, EXIT_DELIVERED_BUT_BLOCKED):
             return True
         if returncode == EXIT_CHAT_GONE:
@@ -591,9 +604,11 @@ def _run_and_deliver(
         ),
         encoding="utf-8",
     )
-    messenger = messenger_argv(script_repo_root(), chat_id, message_file)
     if deliver_report(
-        messenger, run=_run_messenger, sleep=time.sleep, clock=time.monotonic
+        lambda: messenger_argv(script_repo_root(), chat_id, message_file),
+        run=_run_messenger,
+        sleep=time.sleep,
+        clock=time.monotonic,
     ):
         _log(f"Delivered the report to chat {chat_id}")
         return 0

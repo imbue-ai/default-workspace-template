@@ -136,9 +136,13 @@ _SCREEN_ARGS: Final[tuple[str, ...]] = (
     # geolocates the egress IP); the lever there is hl=en in the URL.
     "--lang=en-US",
     "--accept-lang=en-US,en",
-    # Chromium's window fills the Screen: the Screen is sized to the controller's window (spec section 7.2), often
-    # smaller than Chromium's default or the bounds its profile remembers, and xfwm4 never shrinks a window that is
-    # larger than the display. A maximized window also follows the Screen's later size changes.
+    # A first hint only. The Screen is sized to the controller's window (spec section 7.2), often smaller than
+    # Chromium's default or the bounds its profile remembers, and xfwm4 never shrinks a window that is larger than
+    # the display, so the window has to be maximized to fill it and to follow its later sizes. Chromium on the
+    # Screen does not reliably come up that way with this flag alone, so the service maximizes the main windows
+    # through the window manager after every launch and every applied size change
+    # (``ScreenService.fit_launched_browser_to_screen`` and ``fit_browser_to_screen``); a launch that does honour
+    # the flag is maximized from its first frame, before the service has seen its window.
     "--start-maximized",
 )
 
@@ -152,8 +156,8 @@ def launch_args(
 ) -> list[str]:
     """The full Chromium argv (excluding the executable and the start URL).
 
-    No viewport emulation: the page fills the real X window, maximized to the Screen, so a resize of the Screen
-    reflows it.
+    No viewport emulation: the page fills the real X window, which the window manager holds at the Screen's size
+    while it is maximized, so a resize of the Screen reflows it.
     """
     arguments = [
         *_BASE_ARGS,

@@ -1,6 +1,6 @@
-/* Popover: the floating card that points at something (a coach mark, a tour card, a bubble over the tray), its
- * arrow, and where the two go. The card is the overlay surface with the default edge, the xl corner and the overlay
- * shadow; positioning, padding and the layer are the caller's.
+/* Popover: the floating card that points at something (a coach mark, a bubble over the tray), its arrow, and where
+ * the two go. The card is the overlay surface with the default edge, the xl corner and the overlay shadow;
+ * positioning, padding and the layer are the caller's.
  *
  * The arrow is a square turned on its corner, half out of the card's edge, bordered on the two sides that show.
  * Keep every utility name a contiguous literal. */

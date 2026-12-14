@@ -32,6 +32,8 @@ dependencies = [
     # The two grants documents the roster is computed from, parsed as the gateway parses them.
     "share-grants",
     "simple-websocket>=1.0",
+    # App liveness, and starting and stopping an app's program, over supervisord's control socket.
+    "supervisord-client",
     "watchdog>=4.0",
     "werkzeug>=3.0",
     # Serves the workspace's themes from this app's own origin (docs/system/blueprint/workspace-themes/).
@@ -48,9 +50,6 @@ dependencies = [
     "workspace-update-control",
 ]
 license = {text = "FCL-1.0-MIT"}
-license-files = [
-    "LICENSE",
-]
 
 [dependency-groups]
 dev = [
@@ -89,16 +88,8 @@ dev = [
 system-interface = "imbue.system_interface.main:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build]
-artifacts = [
-    "imbue/system_interface/static/**",
-]
-
-[tool.hatch.build.targets.wheel]
-packages = ["imbue"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 required_plugins = ["pytest-workspace-env"]
@@ -194,3 +185,7 @@ source = [
     ".",
     "/mngr-vol/home/workspace/system/apps/system_interface/",
 ]
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "imbue.system_interface"

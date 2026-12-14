@@ -286,9 +286,15 @@ def read_user_packages(repo_root: Path, members: Sequence[PythonMember]) -> tupl
 
 
 def package_import_names(pyproject: Mapping[str, object], package_directory: Path) -> tuple[str, ...]:
-    """The top-level modules a package installs: its hatch wheel's ``packages``, else every
-    ``src/<name>/`` (or ``<name>/``) with an ``__init__.py``."""
-    wheel = _table(_table(_table(_table(pyproject.get("tool")).get("hatch")).get("build")).get("targets")).get("wheel")
+    """The modules a package installs: the ones its build backend is told to build (uv's
+    ``module-name``, a hatch wheel's ``packages``), else every ``src/<name>/`` (or
+    ``<name>/``) with an ``__init__.py``."""
+    tool = _table(pyproject.get("tool"))
+    module_name = _table(_table(tool.get("uv")).get("build-backend")).get("module-name")
+    named = (module_name,) if isinstance(module_name, str) else tuple(_string_list(module_name))
+    if named:
+        return named
+    wheel = _table(_table(_table(tool.get("hatch")).get("build")).get("targets")).get("wheel")
     declared = _string_list(_table(wheel).get("packages"))
     if declared:
         return tuple(entry.removeprefix("src/").strip("/").replace("/", ".") for entry in declared)

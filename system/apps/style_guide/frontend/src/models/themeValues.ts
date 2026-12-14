@@ -6,8 +6,7 @@
 
 import { THEME_LINK_ATTRIBUTE } from "@imbue/workspace-ui/src/themes/themeClient";
 
-/** The stylesheets a theme brought, in the page's order. Read from the document's short list of sheets rather than by
- *  a selector over the whole page, since every caption of a redraw asks. */
+/** The stylesheets a theme brought, in the page's order. */
 function themeSheets(doc: Document): CSSStyleSheet[] {
   return Array.from(doc.styleSheets).filter((sheet) => {
     const owner = sheet.ownerNode;
@@ -42,7 +41,7 @@ function themeRootValues(sheets: readonly CSSStyleSheet[]): Map<string, string> 
   return values;
 }
 
-/** The last walk, kept while the same theme stylesheets are on the page. */
+/** The last walk, kept while the same theme stylesheets are on the page: every caption of a redraw asks. */
 let cached: { sheets: readonly CSSStyleSheet[]; values: Map<string, string> } | null = null;
 
 function isSameSheets(left: readonly CSSStyleSheet[], right: readonly CSSStyleSheet[]): boolean {

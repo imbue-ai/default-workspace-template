@@ -169,6 +169,8 @@ describe("mountFailureState", () => {
       [{}, ["primary"]],
       [{ action: reload, onInverse: true }, ["primary-inverse", "secondary-inverse"]],
       [{ onInverse: true }, ["primary-inverse"]],
+      [{ action: reload, moreActions: [reload, reload] }, ["primary", "secondary", "secondary", "secondary"]],
+      [{ moreActions: [reload], onInverse: true }, ["primary-inverse", "secondary-inverse"]],
     ];
     for (const [options, variants] of cases) {
       const { parent, root } = mounted({ failure: PAGE_FAILURE, ...options });

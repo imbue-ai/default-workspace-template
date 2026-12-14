@@ -23,7 +23,11 @@ Signals, and where each comes from:
   ``mngr message`` or by another agent), and staying in one marks the chat
   mid-turn, which suspends its staleness climb until the turn ends. The chat app
   also reports a chat waiting on one of its harness's own background tasks as
-  mid-turn, but not one waiting only on ``run_in_background`` commands.
+  mid-turn, but not one waiting only on ``run_in_background`` commands,
+- **idle recurring** -- a chat a key points at whose status is ``idle``, named by the
+  caller's ``list_idle_recurring_chat_ids`` on every pass. The workspace's own
+  programs start a recurring chat, never a user directly, so while it is idle it is
+  placed at ``bands.IDLE_RECURRING_CHAT`` and none of the signals above protects it.
 
 Idle time is measured against the most recent message, input, or running edge, wall-clock, with
 the agent's own process-start time as a floor so a freshly revived chat counts as
@@ -89,6 +93,10 @@ MIN_PASS_INTERVAL_SECONDS: Final[float] = 2.0
 _SLOW_PASS_WARN_SECONDS: Final[float] = 5.0
 
 
+def _no_idle_recurring_chats() -> tuple[ChatId, ...]:
+    return ()
+
+
 class ChatOomPrioritizer:
     """Holds chat activity state and re-tags each chat's ``oom_score_adj``.
 
@@ -106,6 +114,11 @@ class ChatOomPrioritizer:
     time is compared against filesystem mtimes and seeded log timestamps.
     ``presence`` holds the per-instance presence reports the open and visible
     signals are read from; one on the same clock is built when none is given.
+    ``list_idle_recurring_chat_ids`` returns the chats a key points at whose status
+    word is ``idle``, as the chat app answers every chat's status, and trusted as it is.
+    Each pass places those chats at ``bands.IDLE_RECURRING_CHAT`` whatever their other
+    signals, and every other chat by its signals; a chat that turns idle with no event to ask
+    for a pass gets there at the next sweep. The default names no chat.
     """
 
     def __init__(
@@ -119,8 +132,10 @@ class ChatOomPrioritizer:
         sweep_interval_seconds: float = SWEEP_INTERVAL_SECONDS,
         min_pass_interval_seconds: float = MIN_PASS_INTERVAL_SECONDS,
         presence: PresenceTracker | None = None,
+        list_idle_recurring_chat_ids: Callable[[], Iterable[ChatId]] = _no_idle_recurring_chats,
     ) -> None:
         self._list_chat_ids = list_chat_ids
+        self._list_idle_recurring_chat_ids = list_idle_recurring_chat_ids
         self._resolve_pids_by_chat_id = resolve_pids_by_chat_id
         self._set_adj = set_adj
         self._resolve_process_started_at = resolve_process_started_at
@@ -311,6 +326,7 @@ class ChatOomPrioritizer:
         open_ids = self._presence.open_chat_ids()
         visible_ids = self._presence.visible_chat_ids()
         chat_ids = list(self._list_chat_ids())
+        idle_recurring_ids = set(self._list_idle_recurring_chat_ids())
 
         # Rank the chats that have been messaged, newest first (rank 0 = most
         # recent). A chat never messaged this session is absent from this map, so
@@ -336,6 +352,7 @@ class ChatOomPrioritizer:
                 recency_rank=rank_by_id.get(chat_id),
                 idle_seconds=self._idle_seconds(chat_id, last_engaged_at, now),
                 is_mid_turn=chat_id in running_ids,
+                is_idle_recurring=chat_id in idle_recurring_ids,
             )
             for pid in pids:
                 set_adj(pid, adj)

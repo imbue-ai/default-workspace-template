@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from share_grants.agent_grants import (
+    INVITE_LIFETIME,
     WORKSPACE_SCOPE,
     AgentGrant,
     AgentGrantsError,
@@ -17,9 +18,13 @@ from share_grants.agent_grants import (
     hash_admission_token,
     hash_invite_code,
     is_agent_id,
+    is_invite_id,
+    later_expiry,
+    merge_scopes,
     mint_admission_token,
     mint_agent_id,
     mint_invite_code,
+    mint_invite_id,
     normalize_invite_code,
     parse_agent_grants,
     parse_agent_invites,
@@ -153,23 +158,59 @@ def test_parse_agent_grants_fails_closed_on_malformation() -> None:
 
 def test_invites_render_and_parse_round_trip() -> None:
     invite = AgentInvite(
+        invite_id=mint_invite_id(),
         code_sha256=hash_invite_code("7K3M-QX9A-2PFH"),
         scope=WORKSPACE_SCOPE,
         granter="agent:va-" + "2" * 32,
         name_hint="Ada's Codex",
         created_at=_NOW,
-        expires_at=_NOW + timedelta(minutes=15),
+        expires_at=_NOW + INVITE_LIFETIME,
         failed_attempts=2,
         grant_expires_at=_NOW + timedelta(days=1),
     )
+    assert is_invite_id(invite.invite_id) and not is_invite_id(invite.code_sha256)
+    assert INVITE_LIFETIME == timedelta(hours=24)
     text = render_agent_invites([invite])
     assert parse_agent_invites(text) == [invite]
+    with pytest.raises(AgentGrantsError, match="duplicate invite id"):
+        parse_agent_invites(text + "\n" + text)
     assert find_invite_by_code([invite], "7k3mqx9a2pfh") is invite
     assert find_invite_by_code([invite], "7K3M-QX9A-2PFX") is None
     with pytest.raises(AgentGrantsError):
         parse_agent_invites(
             "[[invites]]\ncode_sha256 = 'x'\nscope = 'workspace'\ngranter = 'g'\ncreated_at = 'yesterday'\n"
         )
+
+
+def test_an_invite_stored_without_an_id_reads_with_a_stable_one_that_is_not_its_code_hash() -> None:
+    code_sha256 = hash_invite_code("7K3M-QX9A-2PFH")
+    stored = (
+        f"[[invites]]\ncode_sha256 = '{code_sha256}'\nscope = 'workspace'\ngranter = 'user:owner'\n"
+        "created_at = '2026-10-15T18:00:00Z'\nexpires_at = '2026-10-15T18:15:00Z'\n"
+    )
+    first, second = parse_agent_invites(stored)[0], parse_agent_invites(stored)[0]
+    assert is_invite_id(first.invite_id) and first.invite_id == second.invite_id
+    assert code_sha256[:32] not in first.invite_id
+    assert parse_agent_invites(render_agent_invites([first])) == [first]
+    with pytest.raises(AgentGrantsError, match="not an invite id"):
+        parse_agent_invites(stored + "invite_id = 'vi-short'\n")
+
+
+def test_merging_scopes_never_shrinks_either_side() -> None:
+    assert merge_scopes(["chat"], ["files"]) == ["chat", "files"]
+    assert merge_scopes(["files", "chat"], ["chat"]) == ["chat", "files"]
+    assert merge_scopes(["chat"], WORKSPACE_SCOPE) == WORKSPACE_SCOPE
+    assert merge_scopes(WORKSPACE_SCOPE, ["chat"]) == WORKSPACE_SCOPE
+    assert merge_scopes(WORKSPACE_SCOPE, WORKSPACE_SCOPE) == WORKSPACE_SCOPE
+
+
+def test_the_later_expiry_wins_and_no_expiry_beats_any_date() -> None:
+    sooner, later = _NOW + timedelta(days=1), _NOW + timedelta(days=9)
+    assert later_expiry(sooner, later) == later
+    assert later_expiry(later, sooner) == later
+    assert later_expiry(None, later) is None
+    assert later_expiry(sooner, None) is None
+    assert later_expiry(None, None) is None
 
 
 def test_admits_service_follows_the_scope_and_the_registry() -> None:
