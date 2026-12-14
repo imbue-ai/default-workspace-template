@@ -492,6 +492,12 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
         except WindowToolError:
             return False
 
+    def is_restored(window: XWindow) -> bool:
+        try:
+            return not is_filling_display(tools.window_hints(window.id))
+        except WindowToolError:
+            return False
+
     try:
         assert wait_until(lambda: is_filling_a_screen_as_wide_as(size_at_start["width"]), 60.0), listed_windows()
         # The launch's own wait is over before the window is restored, so nothing but the size change maximizes it.
@@ -503,7 +509,7 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
             timeout=10,
             check=True,
         )
-        assert wait_until(lambda: not is_filling_display(tools.window_hints(restored.id)), 10.0)
+        assert wait_until(lambda: is_restored(restored), 10.0)
         assert client.post("/api/screen-size", json=resized_size).get_json()["applied"] is True
         assert wait_until(lambda: is_filling_a_screen_as_wide_as(resized_size["width"]), 30.0), listed_windows()
     finally:
