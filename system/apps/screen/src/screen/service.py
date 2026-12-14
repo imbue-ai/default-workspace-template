@@ -894,6 +894,7 @@ class ScreenService(MutableModel):
             try:
                 fit = self._fit_browser_windows_once({chromium_pid})
             except WindowToolError as e:
+                logger.debug("A pass over browser {}'s windows after its launch failed: {}", name, e)
                 obstacle = f"the window tools failed ({e})"
             else:
                 if fit.is_settled:
