@@ -67,7 +67,8 @@ Read it (`tk show <id>`) and decide what it is:
 - **Already resolved**: show it concretely (the test now passes, the error is
   gone from the logs, the file it names was fixed) before you close it with
   what showed it: `tk close <id> "Resolved: <evidence>"`. A guess is not
-  evidence; leave the ticket instead.
+  evidence; leave the ticket instead. A defect in built-in code goes by its
+  own item below, even when it is resolved.
 - **A duplicate** of an older ticket about the same thing:
   `tk close <id> "Same as <older id>."`, leaving the older one as it is.
 - **A defect in built-in code** (the `assist` skill's "Classify the cause"
