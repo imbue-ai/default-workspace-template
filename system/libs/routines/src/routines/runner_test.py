@@ -811,14 +811,6 @@ def _wait_for_command_group(states: FileStateStore, timeout_seconds: float) -> C
     raise AssertionError(f"the spawned run of {SYNC} never started its command within {timeout_seconds} seconds")
 
 
-def _is_process_group_alive(pgid: int) -> bool:
-    try:
-        os.killpg(pgid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
 def test_a_pause_for_an_update_stops_a_command_run_in_flight_and_keeps_it_for_the_next_run(
     runner: Runner,
     definitions: FileDefinitionStore,
@@ -837,7 +829,8 @@ def test_a_pause_for_an_update_stops_a_command_run_in_flight_and_keeps_it_for_th
     assert [paused.run_id for paused in report.paused] == [run_id]
     assert report.unstopped == ()
     assert not is_process_live(current.pid, current.pid_start), "the runner was not stopped"
-    assert not _is_process_group_alive(current.command_pgid), "the command was not stopped"
+    # The command leads the session it was started in, so its pid is the group's.
+    assert not is_pid_alive(current.command_pgid), "the command was not stopped"
     state = states.read(SYNC)
     assert state.current_run is None
     assert state.last_run is not None and state.last_run.outcome is RunOutcome.PAUSED
