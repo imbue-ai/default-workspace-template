@@ -12,9 +12,14 @@
 
 import { ASKING_AN_AGENT_LABEL, askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
 import type { AgentFixRequest, ReportedFailure, ShellConnection } from "@imbue/workspace-ui/src/app_contract";
-import { failureSentence, type Failure, type FailureMessage } from "@imbue/workspace-ui/src/models/failure";
+import {
+  failureSentence,
+  type Failure,
+  type FailureMessage,
+  type RetryMeans,
+} from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
-import type { ToastAction, ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
+import type { HandOffOutcome, ToastAction, ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
 
 /** What a failure's buttons reach through the shell: an agent, and the bug report. */
 export type FailureHost = Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug">;
@@ -47,6 +52,9 @@ export interface Attempt {
   /** The name of the item it was on, which a refusal that the item is gone names; null when it was on none of its
    *  own (a create, a listing). */
   readonly item: string | null;
+  /** How the person tries again: by doing it again themselves (an action, told in a toast), or with the Try again
+   *  beside the sentence (a listing or a file that could not be loaded), which the sentence then leaves unsaid. */
+  readonly retry: RetryMeans;
 }
 
 /** The kinds of refusal the Files server sends (its `os_refusals.FailureKind`, which a test holds this list to). */
@@ -58,6 +66,7 @@ export const FILES_FAILURE_KINDS = [
   "destination_not_writable",
   "source_not_writable",
   "shared_read_only",
+  "in_use",
 ] as const;
 
 export type FilesFailureKind = (typeof FILES_FAILURE_KINDS)[number];
@@ -99,11 +108,16 @@ function goneSentence(name: string): string {
   return `"${name}" isn't there anymore. It may have been moved or deleted.`;
 }
 
-/** Why the server refused: in Files' words where they depend on what the person was doing, else in the server's. */
-function causeOf(failure: Failure & { cause: "user_facing" }, operation: FailedOperation): string {
+/** What an item in use is told where nothing beside the sentence tries again: the person waits, then does it again. */
+const IN_USE_ADVICE = "Try again in a moment.";
+
+/** Why the server refused: in Files' words where they depend on what the person was doing, else in the server's,
+ *  with the advice to wait for an item in use where the person tries again by doing it again. */
+function causeOf(failure: Failure & { cause: "user_facing" }, attempt: Attempt): string {
   const kind = filesFailureKindOf(failure.kind);
   const byOperation = kind === null ? undefined : ACCESS_REFUSAL_BY_OPERATION[kind];
-  return byOperation?.[operation] ?? failure.userFacingMessage;
+  const cause = byOperation?.[attempt.operation] ?? failure.userFacingMessage;
+  return kind === "in_use" && attempt.retry === "redo" ? `${cause} ${IN_USE_ADVICE}` : cause;
 }
 
 function detailsOf(tried: string | null, details: string | null): string | null {
@@ -127,11 +141,11 @@ export function toldFailure(error: unknown, attempt: Attempt): FilesFailure {
     };
   }
   if (failure.cause !== "user_facing") {
-    const told = failureSentence(failure, attempt.whatFailed);
+    const told = failureSentence(failure, attempt.whatFailed, { retry: attempt.retry });
     return { ...told, details, isOutOfSpace: false, isGone: false, isUnexplained: told.isHelpOwed };
   }
   return {
-    message: `${attempt.whatFailed}. ${causeOf(failure, attempt.operation)}`,
+    message: `${attempt.whatFailed}. ${causeOf(failure, attempt)}`,
     details,
     isHelpOwed: !failure.isRoutine,
     isOutOfSpace: kind === "out_of_space",
@@ -238,20 +252,22 @@ export function reportBugAction(host: FailureHost): ((failure: ReportedFailure) 
 }
 
 /** The toast button that asks an agent to free up space: "Asking an agent…" until the shell answers, which toasts a
- *  refused ask itself. It goes to the main chat, which is already running: a chat made for the ask would need disk. */
+ *  refused ask itself, and the toast goes once the ask is delivered. It goes to the main chat, which is already
+ *  running: a chat made for the ask would need disk. */
 function freeUpSpaceAction(host: FailureHost, redraw: () => void, request: AgentFixRequest): ToastAction {
   let isAsking = false;
-  const ask = async (): Promise<void> => {
-    if (isAsking) return;
+  const ask = async (): Promise<HandOffOutcome> => {
+    if (isAsking) return "not-delivered";
     isAsking = true;
     redraw();
-    await askAgentToFix(host, request, "main-chat");
+    const outcome = await askAgentToFix(host, request, "main-chat");
     isAsking = false;
     redraw();
+    return outcome.isOpened ? "delivered" : "not-delivered";
   };
   return {
     label: FREE_SPACE_LABEL,
-    run: () => void ask(),
+    run: ask,
     keepsToast: true,
     pending: { isPending: () => isAsking, label: ASKING_AN_AGENT_LABEL },
   };

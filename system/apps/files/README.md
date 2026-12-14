@@ -50,8 +50,8 @@ sentence is defined once, in `os_refusals.py`, and raised from there. A disk
 error people can act on is classified by its errno: no permission
 (`permission_denied`) or a read-only file system (`read_only`), out of disk
 space (`out_of_space`, 507), gone (`not_found`), already there, a name too
-long, a file where a folder should be or a folder already there, in use, too
-large, or a link loop. A MOVE refused for want of write access says which end
+long, a file where a folder should be or a folder already there, in use
+(`in_use`), too large, or a link loop. A MOVE refused for want of write access says which end
 refused (`destination_not_writable`, `source_not_writable`) without saying
 read-only, since either end may lack permission or be on a read-only file
 system. Any other disk error carries a `detail` only, so the page can say no
@@ -208,6 +208,11 @@ person was doing: no permission and the side of a move that refused are worded
 by kind and then operation (making something in the folder on show, changing
 an item in place, moving it), so a rename, which the server sees as a move,
 speaks of the folder the item is in. A request nothing answered says only that.
+A sentence says to try again only where the person does so by doing it again
+(an action, told in a toast), never beside a Try again of its own (a folder or
+file that could not be loaded): an unexplained failure ends "Try again." in a
+toast, and an item in use adds "Try again in a moment." to the server's cause
+there and nowhere else.
 
 A failure that owes the person help leaves a toast that stays, on which the
 page's `Toasts` draws "Ask an agent to fix this" where a shell frames the page,

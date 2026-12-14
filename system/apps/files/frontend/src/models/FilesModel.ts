@@ -144,7 +144,7 @@ export async function renameOnServer(path: string, target: string, name: string)
   } catch (error) {
     const whatFailed = `Couldn't rename "${nameOf(path)}" to "${name}"`;
     const tried = `rename ${path} to ${target}`;
-    return toldFailure(error, { whatFailed, operation: "in-place", tried, item: nameOf(path) });
+    return toldFailure(error, { whatFailed, operation: "in-place", tried, item: nameOf(path), retry: "redo" });
   }
 }
 
@@ -158,6 +158,7 @@ export async function downloadFailure(path: string, isFolder: boolean): Promise<
     operation: "open",
     tried: `download ${path}`,
     item: name,
+    retry: "redo",
   });
 }
 
@@ -503,7 +504,13 @@ export class FilesModel {
       } catch (error) {
         const whatFailed = `Couldn't delete "${entry.name}"`;
         const tried = `delete ${entry.path}`;
-        const failure = toldFailure(error, { whatFailed, operation: "in-place", tried, item: entry.name });
+        const failure = toldFailure(error, {
+          whatFailed,
+          operation: "in-place",
+          tried,
+          item: entry.name,
+          retry: "redo",
+        });
         // Already gone is what was asked for.
         if (failure.isGone) deleted.add(entry.path);
         else failures.push(failure);
@@ -570,6 +577,7 @@ export class FilesModel {
         operation: "into-folder",
         tried: `create the ${isFolder ? "folder" : "file"} ${path}`,
         item: null,
+        retry: "redo",
       });
     }
   }
@@ -605,7 +613,7 @@ export class FilesModel {
       return null;
     } catch (error) {
       const whatFailed = `Couldn't move "${nameOf(path)}" into "${nameOf(folder) || folder}"`;
-      return toldFailure(error, { whatFailed, operation: "move", tried, item: nameOf(path) });
+      return toldFailure(error, { whatFailed, operation: "move", tried, item: nameOf(path), retry: "redo" });
     }
   }
 
@@ -686,6 +694,7 @@ export class FilesModel {
           operation: "open",
           tried: `open the folder ${folder}`,
           item: null,
+          retry: "button",
         }),
       });
     } finally {
@@ -776,6 +785,7 @@ export class FilesModel {
         operation: "open",
         tried: null,
         item: null,
+        retry: "button",
       });
     }
     this.host.redraw();

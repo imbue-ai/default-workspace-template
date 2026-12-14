@@ -51,6 +51,7 @@ function loadFailureOf(error: unknown, path: string): FilesFailure {
     operation: "open",
     tried: `open the file ${path}`,
     item: nameOf(path),
+    retry: "button",
   });
   // The page shows this one file, so it needs no name.
   return told.isGone ? { ...told, message: "This file is no longer there. It may have been moved or deleted." } : told;
@@ -117,6 +118,7 @@ export class FilePageModel {
         operation: "in-place",
         tried: `save ${path}`,
         item: name,
+        retry: "redo",
       });
       toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
     }
@@ -170,6 +172,7 @@ export class FilePageModel {
         operation: "in-place",
         tried: `delete ${path}`,
         item: nameOf(path),
+        retry: "redo",
       });
       // Already gone is what was asked for.
       if (!failure.isGone) {

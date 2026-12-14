@@ -83,7 +83,7 @@ describe("a file whose text could not be loaded", () => {
     vi.mocked(server.readText).mockRejectedValueOnce(httpFailure(500, { detail: "Input/output error" }, "read"));
     const { page, root } = await openedPage(true);
 
-    expect(failureText(root)).toBe("This file couldn't be opened. Try again.");
+    expect(failureText(root)).toBe("This file couldn't be opened.");
     // The page shows the file in its title rather than says it in its sentence.
     expect(root.querySelector(".see-details pre")?.textContent).toBe(
       `Tried to open the file ${PATH}\nHTTP 500\nInput/output error`,
@@ -101,7 +101,7 @@ describe("a file whose text could not be loaded", () => {
     vi.mocked(server.readText).mockRejectedValueOnce(httpFailure(500, null, "read"));
     const { root } = await openedPage(false);
 
-    expect(failureText(root)).toBe("This file couldn't be opened. Try again.");
+    expect(failureText(root)).toBe("This file couldn't be opened.");
     expect(root.querySelector(".report-bug")).toBeNull();
     expect(root.querySelector(".files-load-failure .failure-state-action")?.textContent).toBe("Try again");
   });
@@ -128,16 +128,26 @@ describe("a file whose text could not be loaded", () => {
     vi.mocked(server.readText).mockRejectedValueOnce(httpFailure(500, { detail: "Input/output error" }, "read"));
     const { root } = await openedPage(true, true, "view");
 
-    expect(failureText(root)).toBe("This file couldn't be opened. Try again.");
+    expect(failureText(root)).toBe("This file couldn't be opened.");
     const buttons = Array.from(root.querySelectorAll(".files-load-failure button"), (button) => button.textContent);
     expect(buttons).toEqual(["Try again", "Ask an agent to fix this"]);
+  });
+
+  it("says a file in use is in use, with no advice to wait beside its own Try again", async () => {
+    vi.mocked(server.readText).mockRejectedValueOnce(
+      httpFailure(409, { user_facing_message: "It's in use right now.", kind: "in_use", routine: true }, "read"),
+    );
+    const { root } = await openedPage(true);
+
+    expect(failureText(root)).toBe("This file couldn't be opened. It's in use right now.");
+    expect(root.querySelector(".files-load-failure .failure-state-action")?.textContent).toBe("Try again");
   });
 
   it("offers no agent on a page no shell frames", async () => {
     vi.mocked(server.readText).mockRejectedValueOnce(httpFailure(500, null, "read"));
     const { root } = await openedPage(false, false);
 
-    expect(failureText(root)).toBe("This file couldn't be opened. Try again.");
+    expect(failureText(root)).toBe("This file couldn't be opened.");
     expect(root.querySelector(".ask-agent-to-fix")).toBeNull();
   });
 });
@@ -147,11 +157,11 @@ describe("a file that could not be saved", () => {
     vi.mocked(server.readText).mockResolvedValueOnce("draft");
     const { page, root } = await openedPage(true);
     page.draft = "draft, changed";
-    const said = "It's in use right now. Try again in a moment.";
     vi.mocked(server.writeFile).mockRejectedValueOnce(
       httpFailure(409, {
         detail: "PUT /home/user/workspace/notes.md",
-        user_facing_message: said,
+        user_facing_message: "It's in use right now.",
+        kind: "in_use",
         routine: true,
       }),
     );
@@ -161,7 +171,11 @@ describe("a file that could not be saved", () => {
     m.redraw.sync();
 
     const [toast] = page.toasts.current();
-    expect([toast.message, toast.isLasting]).toEqual([`Couldn't save "notes.md". ${said}`, false]);
+    // Nothing beside the note tries again, so it says to wait and save again.
+    expect([toast.message, toast.isLasting]).toEqual([
+      `Couldn't save "notes.md". It's in use right now. Try again in a moment.`,
+      false,
+    ]);
     const disclosure = root.querySelector<HTMLDetailsElement>(".toast details.see-details");
     expect(disclosure?.querySelector("pre")?.textContent).toBe(
       `Tried to save ${PATH}\nHTTP 409\nPUT /home/user/workspace/notes.md`,
@@ -189,7 +203,7 @@ describe("a file that could not be saved", () => {
     expect(page.reporter.reportBug).toHaveBeenCalledWith({ message: toast.message, details: toast.details });
   });
 
-  it("asks an agent to save what a folder without permission refused, from its toast, which stays up", async () => {
+  it("asks an agent to save what a folder without permission refused, from its toast, which goes once delivered", async () => {
     vi.mocked(server.readText).mockResolvedValueOnce("draft");
     const { page, root, host } = await openedPage(true);
     page.draft = "draft, changed";
@@ -217,7 +231,7 @@ describe("a file that could not be saved", () => {
     );
     expect(task).toContain(`Tried to save ${PATH}\nHTTP 403\nPUT: [Errno 13]`);
     expect(task).toMatch(/\n\nDo what the user was trying to do if you can; otherwise [^\n]*$/);
-    expect(actions()).toEqual(["Ask an agent to fix this"]);
+    await vi.waitFor(() => expect(page.toasts.current()).toEqual([]));
   });
 });
 

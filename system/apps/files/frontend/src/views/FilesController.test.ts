@@ -121,15 +121,17 @@ describe("asking an agent to free up space", () => {
     const app = new FilesController(HOME, { exists: true, entries: [] }, connection);
     await app.model.createFolder();
 
-    app.model.toasts.current()[0].actions[0].run();
+    const handOff = app.model.toasts.current()[0].actions[0].run();
 
     await vi.waitFor(() => expect(askAgent).toHaveBeenCalledTimes(1));
     expect(askAgent.mock.calls[0]).toEqual([expect.stringContaining("Free up disk space"), "main-chat"]);
+    // Delivered, so the toasts take this one down.
+    await expect(handOff).resolves.toBe("delivered");
   });
 });
 
 describe("a folder that cannot be listed", () => {
-  const LISTING_FAILED = "Couldn't open this folder. Try again.";
+  const LISTING_FAILED = "Couldn't open this folder.";
 
   const LISTING_REASON = "GET /home/: [Errno 5] Input/output error";
 
@@ -283,7 +285,7 @@ describe("what your computers share, when it cannot be read", () => {
     const app = new FilesController(HOME, undefined, connection);
     app.model.start();
     const root = mountView(() => m(FilesApp, { app }));
-    const said = "Couldn't read what your computers share. Try again.";
+    const said = "Couldn't read what your computers share.";
 
     await vi.waitFor(() => {
       m.redraw.sync();
@@ -452,9 +454,12 @@ describe("the uploads panel, when uploads failed", () => {
       askAgent,
     );
 
-    const asks = root.querySelectorAll(".files-uploads .ask-agent-to-fix");
-    expect(Array.from(asks, (ask) => ask.textContent)).toEqual(["Ask an agent to fix this"]);
-    (asks[0] as HTMLButtonElement).click();
+    const asks = root.querySelectorAll<HTMLButtonElement>(".files-uploads .ask-agent-to-fix");
+    // The panel's one failure button is its first, so primary.
+    expect(Array.from(asks, (ask) => [ask.textContent, ask.dataset.variant])).toEqual([
+      ["Ask an agent to fix this", "primary"],
+    ]);
+    asks[0].click();
 
     const [task, delivery] = askAgent.mock.calls[0];
     expect(task).toMatch(/^Imbue Studio showed the user this failure: 2 uploads failed\./);

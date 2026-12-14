@@ -10,8 +10,8 @@ from typing import Literal
 from typing import NamedTuple
 
 # The kinds of refusal the frontend reads (its ``FILES_FAILURE_KINDS`` in ``models/failures.ts``): one it words per
-# operation, one it tells as an item gone, one it offers a different remedy for. A refusal of any other cause carries
-# its sentence alone.
+# operation, one it tells as an item gone, one it offers a different remedy for, one it advises waiting on. A refusal
+# of any other cause carries its sentence alone.
 FailureKind = Literal[
     "not_found",
     "permission_denied",
@@ -20,6 +20,7 @@ FailureKind = Literal[
     "destination_not_writable",
     "source_not_writable",
     "shared_read_only",
+    "in_use",
 ]
 
 # Which end of a move: the folder the item is in, or the folder it goes into.
@@ -56,7 +57,8 @@ _PERMISSION_DENIED: Final[OsRefusal] = OsRefusal(403, "You don't have permission
 _PERMISSION_DENIED_TO_READ: Final[OsRefusal] = _PERMISSION_DENIED._replace(
     sentence="You don't have permission to open this."
 )
-_IN_USE: Final[OsRefusal] = OsRefusal(409, "It's in use right now. Try again in a moment.", is_routine=True)
+# The cause alone: the page says to wait and try again only where no Try again of its own sits beside the sentence.
+_IN_USE: Final[OsRefusal] = OsRefusal(409, "It's in use right now.", "in_use", is_routine=True)
 _OUT_OF_SPACE: Final[OsRefusal] = OsRefusal(507, "This workspace is out of disk space.", "out_of_space")
 
 _REFUSAL_BY_ERRNO: Final[dict[int, OsRefusal]] = {

@@ -722,15 +722,19 @@ describe("telling a failed change", () => {
 
   it("offers no agent for a refusal the server calls routine, which passes on its own", async () => {
     const { model } = harness();
-    const said = "It's in use right now. Try again in a moment.";
     vi.mocked(server.movePath).mockRejectedValueOnce(
-      httpFailure(409, { detail: "MOVE /home/b.txt", user_facing_message: said, routine: true }),
+      httpFailure(409, {
+        detail: "MOVE /home/b.txt",
+        user_facing_message: "It's in use right now.",
+        kind: "in_use",
+        routine: true,
+      }),
     );
 
     await model.moveInto(["/home/b.txt"], "/home/zeta/");
 
     expect(model.toasts.current().map((toast) => [toast.message, toast.isLasting, toast.isAgentOffered])).toEqual([
-      [`Couldn't move "b.txt" into "zeta". ${said}`, false, false],
+      [`Couldn't move "b.txt" into "zeta". It's in use right now. Try again in a moment.`, false, false],
     ]);
   });
 

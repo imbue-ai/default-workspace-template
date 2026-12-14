@@ -53,6 +53,7 @@ export function uploadFailureOf(error: unknown, item: Pick<UploadItem, "name" | 
     operation: "into-folder",
     tried: `upload ${item.name} into ${item.folder}`,
     item: null,
+    retry: "redo",
   });
   const known = filesFailureKindOf(kind);
   const line = status === 0 ? "Interrupted" : ((known === null ? undefined : UPLOAD_LINE_BY_KIND[known]) ?? "Failed");

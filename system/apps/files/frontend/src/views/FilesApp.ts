@@ -7,6 +7,7 @@
 
 import m from "mithril";
 
+import { failureButtonVariant } from "@imbue/workspace-ui/src/app_contract";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { FailureRemedies, FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
@@ -580,11 +581,13 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
             : m(
                 "div.files-uploads-help",
                 { class: "flex justify-end border-t border-border-subtle px-3 py-2 empty:hidden" },
+                // The panel's only failure button, so its first: primary.
                 m(FailureRemedies, {
                   connection: help.host,
                   failure: help.failure,
                   request: help.request,
                   askLabel: help.askLabel,
+                  variant: failureButtonVariant(true, false),
                   sm: true,
                 }),
               ),
