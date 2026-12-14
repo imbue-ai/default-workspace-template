@@ -863,7 +863,7 @@ an agent to ..." and "Report a bug" leave their toast up; Try again takes it
 down. Pressed, an "Ask an agent to ..." button reads "Asking an agent…" and
 takes no second press until the agent's chat is on the desktop, and its toast
 goes then (`askOnce` answers the hand-off as delivered). An ask that
-fails is told in a toast of its own, and leaves the toast it was pressed in, which offers no second ask: where the
+fails leaves the toast it was pressed in up and is told in a toast of its own, which offers no second ask: where the
 failure owes help it offers "Draft it in a chat", which leaves the same request
 unsent in a chat's message box for the person to send, beside "Report a bug".
 
