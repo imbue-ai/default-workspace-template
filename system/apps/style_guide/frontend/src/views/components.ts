@@ -833,7 +833,7 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
               demos.toasts.show("Couldn't load the routines.", {
                 isLasting: true,
                 details: "HTTP 503: the routines app is not running",
-                actions: [{ label: "Try again", run: () => demos.toasts.show("Loaded the routines.") }],
+                actions: [{ label: "Try again", run: () => void demos.toasts.show("Loaded the routines.") }],
               }),
           },
           "Show a lasting one",

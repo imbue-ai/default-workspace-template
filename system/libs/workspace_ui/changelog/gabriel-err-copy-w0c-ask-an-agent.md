@@ -8,7 +8,7 @@ A failure can offer "Ask an agent to fix this", which sends the failure to an ag
 
 - The connection's `startWithText(text)` (`shell:start-with-text`, the main chat) now answers the same way, through `shell:start-with-text-result`, so its button can show it pending too.
 
-- A toast button marked `keepsToast` (one that hands the failure on, such as "Ask an agent to ...") leaves its toast up once pressed, after which the toast's other buttons still apply. An action may say it is `pending`: while its `isPending()` holds, its button is drawn disabled under its pending label ("Asking an agent…").
+- A toast button marked `keepsToast` (one that hands the failure on, such as "Ask an agent to ...") leaves its toast up once pressed, after which the toast's other buttons still apply, until it is delivered: its `run` may answer a promise of how the hand-off went (`"delivered"` or `"not-delivered"`), and the toast goes once it was delivered, as the toast's own "Ask an agent to fix this" does once the ask's chat opened (`onAskAgent` answers the ask's `StartOutcome`). An action may say it is `pending`: while its `isPending()` holds, its button is drawn disabled under its pending label ("Asking an agent…").
 
 - Every ask runs the workspace's assist flow (`/assist`, which also reports a fault in built-in code to Imbue). `assistRequest(text, origin?)` writes the message an agent reads: the command first, then the app and the window the ask was pressed in. The shell calls it for every ask that passes through it, so a page never does.
 

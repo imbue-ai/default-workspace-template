@@ -128,7 +128,11 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   once it does. Pressing a button dismisses
   its toast, except one marked `keepsToast` (a button that hands the failure
   on, "Ask an agent to ...", and "Report a bug"), after which the toast's
-  other buttons still apply. An action with `pending` (`{isPending, label}`)
+  other buttons still apply. Such a button's `run` may answer a promise of
+  how the hand-off went (`HandOffOutcome`), and its toast goes once it is
+  `"delivered"` (the toast's own "Ask an agent to fix this" answers so once
+  the ask's chat opened); `"not-delivered"` leaves it up, the refusal being
+  told on its own. An action with `pending` (`{isPending, label}`)
   is drawn disabled under `label` while `isPending()` holds, read at each
   draw, and an action's `icon` is drawn before its words. A plain toast may carry
   details too: it then takes presses, shows "See details" and a close

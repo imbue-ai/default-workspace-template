@@ -19,8 +19,8 @@
 import m from "mithril";
 
 import { ASK_AGENT_TO_FIX_LABEL, ASKING_AN_AGENT_LABEL, REPORT_A_BUG_LABEL, askAgentToFix } from "../app_contract";
-import type { AgentFixRequest, ReportedFailure, ShellConnection } from "../app_contract";
-import type { Toast, ToastAction } from "../models/toasts";
+import type { AgentFixRequest, ReportedFailure, ShellConnection, StartOutcome } from "../app_contract";
+import type { HandOffOutcome, Toast, ToastAction } from "../models/toasts";
 import { Button } from "./Button";
 import { SeeDetails } from "./SeeDetails";
 import { icon } from "./icons";
@@ -38,16 +38,16 @@ export interface ToastsAttrs {
   readonly onHold?: (id: number) => void;
   /** Open the bug report about a toast's failure that owes help; absent or null where none can be opened now. */
   readonly onReportBug?: ((failure: ReportedFailure) => void) | null;
-  /** Ask an agent what a toast that owes help asks (its ``agentRequest``), settling once the ask has; absent or null
-   *  where no agent can be asked now (``askAgentFromToasts``). */
-  readonly onAskAgent?: ((request: AgentFixRequest) => Promise<unknown>) | null;
+  /** Ask an agent what a toast that owes help asks (its ``agentRequest``), settling with how the ask went (the toast
+   *  goes once it opened); absent or null where no agent can be asked now (``askAgentFromToasts``). */
+  readonly onAskAgent?: ((request: AgentFixRequest) => Promise<StartOutcome>) | null;
 }
 
 /** The ``onAskAgent`` of a framed page's toasts: the toast's request sent to an agent through the shell, which shows
  *  the chat beside the page's window and toasts a refused ask itself; null where no shell frames the page. */
 export function askAgentFromToasts(
   connection: Pick<ShellConnection, "hasShell" | "askAgent"> | null,
-): ((request: AgentFixRequest) => Promise<unknown>) | null {
+): ((request: AgentFixRequest) => Promise<StartOutcome>) | null {
   if (connection === null || !connection.hasShell()) return null;
   return (request) => askAgentToFix(connection, request);
 }
@@ -108,7 +108,7 @@ function lastingToast(
   toast: Toast,
   onDismiss: ((id: number) => void) | null,
   onReportBug: ((failure: ReportedFailure) => void) | null,
-  onAskAgent: ((request: AgentFixRequest) => Promise<unknown>) | null,
+  onAskAgent: ((request: AgentFixRequest) => Promise<StartOutcome>) | null,
   asking: AskingToasts,
 ): m.Vnode {
   const askAgent: ToastAction | null =
@@ -118,10 +118,12 @@ function lastingToast(
           run: () => {
             if (asking.has(toast.id)) return;
             asking.add(toast.id);
-            void onAskAgent(toast.agentRequest).finally(() => {
-              asking.delete(toast.id);
-              m.redraw();
-            });
+            return onAskAgent(toast.agentRequest)
+              .then((outcome): HandOffOutcome => (outcome.isOpened ? "delivered" : "not-delivered"))
+              .finally(() => {
+                asking.delete(toast.id);
+                m.redraw();
+              });
           },
           keepsToast: true,
           pending: { isPending: () => asking.has(toast.id), label: ASKING_AN_AGENT_LABEL },
@@ -171,10 +173,15 @@ function lastingToast(
                         : "toast-action",
                   disabled: isPending,
                   // A retry or a resolving button has done the note's job, and a retry that fails again leaves a new
-                  // one; a button that hands the failure on leaves it up for its other buttons.
+                  // one; a button that hands the failure on leaves it up for its other buttons until it is delivered.
                   onclick: () => {
                     if (action.keepsToast !== true) onDismiss?.(toast.id);
-                    action.run();
+                    const handOff = action.run();
+                    if (handOff instanceof Promise) {
+                      void handOff.then((outcome) => {
+                        if (outcome === "delivered") onDismiss?.(toast.id);
+                      });
+                    }
                   },
                 },
                 isPending ? action.pending?.label : action.label,
