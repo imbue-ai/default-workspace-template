@@ -8,6 +8,7 @@
 import { CHANGE_NOT_ANSWERED_SENTENCE, DRAFT_ASK_LABEL, assistRequest } from "@imbue/workspace-ui/src/app_contract";
 import type { ShellConnection, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 import { toastChatFailure } from "../chatToasts";
+import type { HandOffOutcome } from "@imbue/workspace-ui/src/models/toasts";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { getChatById, getChats, getMainChatId } from "../models/Chats";
 import type { ProvisionalChat } from "../models/Chats";
@@ -91,7 +92,17 @@ async function sendAsk(targetChatId: string, request: string): Promise<StartOutc
     toastChatFailure(lines, {
       isAgentWithheld: true,
       actions: lines.isHelpOwed
-        ? [{ label: DRAFT_ASK_LABEL, run: () => void draftThroughShell(request), keepsToast: true }]
+        ? [
+            {
+              label: DRAFT_ASK_LABEL,
+              // The toast goes once the draft is in a chat's box, and stays for its other buttons while it is not.
+              run: () =>
+                draftThroughShell(request).then((drafted): HandOffOutcome =>
+                  drafted.isOpened ? "delivered" : "not-delivered",
+                ),
+              keepsToast: true,
+            },
+          ]
         : [],
     });
     return {

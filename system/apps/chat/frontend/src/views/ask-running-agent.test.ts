@@ -6,7 +6,10 @@ const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(async (_chatId: string, _text: string, _messageId: string): Promise<string | null> => "ok"),
   openChatPage: vi.fn(),
   shellConnection: null as unknown,
-  toasted: [] as { lines: { body: (string | null)[]; isHelpOwed: boolean }; actions: { label: string }[] }[],
+  toasted: [] as {
+    lines: { body: (string | null)[]; isHelpOwed: boolean };
+    actions: { label: string; run: () => unknown }[];
+  }[],
 }));
 
 vi.mock("../models/Chats", () => ({
@@ -27,7 +30,7 @@ vi.mock("../chatToasts", () => ({
   ) => mocks.toasted.push({ lines, actions: options.actions ?? [] }),
 }));
 
-import { askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
+import { DRAFT_ASK_LABEL, askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
 import type { ChatSnapshot } from "../models/Chats";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { askConnectionToChat, chatToAskAbout } from "./ask-running-agent";
@@ -247,6 +250,19 @@ describe("an ask sent to a running chat", () => {
       expect.stringMatching(/^Imbue Studio showed the user this failure: The chat "Chat 3" couldn't be started\./),
       "draft",
     );
+  });
+
+  it("takes the refused ask's toast down once its draft is in a chat, and keeps it while it is not", async () => {
+    const askAgent = vi.fn(async () => ({ isOpened: true }));
+    mocks.shellConnection = { askAgent };
+    mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "mngr message exited 1" }));
+    await askAgentToFix(askConnectionToChat("chat-main"), FAILURE);
+    const draft = mocks.toasted[mocks.toasted.length - 1]?.actions.find((action) => action.label === DRAFT_ASK_LABEL);
+
+    // The toast takes itself down on "delivered" (the shared Toasts), and stays for its other buttons otherwise.
+    expect(await draft?.run()).toBe("delivered");
+    askAgent.mockResolvedValueOnce({ isOpened: false });
+    expect(await draft?.run()).toBe("not-delivered");
   });
 
   it("drafts nothing, and sends nothing, where no shell frames the page", async () => {
