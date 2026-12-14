@@ -5127,7 +5127,7 @@ describe("MessageInput tells each way a send can fail", () => {
   });
 
   it("offers Report a bug, and no agent, for a send refused because the chat app can't read its agent list, which an ask would meet too", async () => {
-    const sentence = "Chat couldn't load this workspace's chats. Restart the workspace.";
+    const sentence = "Chat couldn't load this workspace's chats.";
     const unreadable = (): unknown =>
       refusal(503, { detail: "mngr observe is down", user_facing_message: sentence, kind: "agent_list_unreadable" });
     const connection = stubShellConnection(true);
