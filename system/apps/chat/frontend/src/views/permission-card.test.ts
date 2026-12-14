@@ -20,6 +20,8 @@ import {
 import type { CloudConnectionsOffer } from "./cloud-connections-offer";
 import {
   PermissionCard,
+  REVIEW_ELSEWHERE_TEXT,
+  canOpenRequestReview,
   isFiledPermissionRequest,
   initShellPermissionResolutions,
   notePermissionResolutions,
@@ -513,6 +515,37 @@ describe("renderPermissionCard", () => {
     const button = findReviewButton(vnode);
     expect(button).not.toBeNull();
     expect(textOf(button)).toBe("Review & respond");
+  });
+
+  it("says where to respond, with no review button, where no chrome can open the review", () => {
+    const toolCall = makeToolCall(PERMISSION_INPUT.length, "permission_request");
+    const toolResult = makeResult(PERMISSION_OUTPUT);
+    const details = parsePermissionRequest(toolCall, toolResult);
+    const vnode = renderPermissionCard(details, null, null, "", true, false, () => {}, null, null, false);
+    expect(findReviewButton(vnode)).toBeNull();
+    expect(textOf(findByClass(vnode, "permission-request-elsewhere"))).toBe(REVIEW_ELSEWHERE_TEXT);
+    // The request itself still reads as it does under a chrome.
+    expect(textOf(findByClass(vnode, "permission-request-reason"))).toBe(
+      "I need to read #eng-releases to summarize the deploy thread.",
+    );
+  });
+
+  it("keeps a review of the page's own where no chrome can open the modal", () => {
+    const toolCall = makeToolCall(PERMISSION_INPUT.length, "permission_request");
+    const toolResult = makeResult(PERMISSION_OUTPUT);
+    const details = parsePermissionRequest(toolCall, toolResult);
+    const onReview = vi.fn();
+    const vnode = renderPermissionCard(details, null, null, "", true, false, () => {}, onReview, null, false);
+    const button = findReviewButton(vnode) as { attrs?: { onclick?: (e: Event) => void } } | null;
+    expect(textOf(button)).toBe("Review & respond");
+    expect(findByClass(vnode, "permission-request-elsewhere")).toBeNull();
+    button?.attrs?.onclick?.({ preventDefault: () => undefined, stopPropagation: () => undefined } as unknown as Event);
+    expect(onReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the review until a shell says no chrome frames it", () => {
+    // No handshake has arrived on this page: a chrome may well be above it, so the button stays.
+    expect(canOpenRequestReview()).toBe(true);
   });
 
   it("shows an Approved receipt and no review button once granted", () => {

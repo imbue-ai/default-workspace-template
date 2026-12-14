@@ -38,6 +38,7 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { IconName, IconSize } from "@imbue/workspace-ui/src/components/icons";
 import { serviceMarkUrl } from "./service-marks";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { getShellHandshake } from "../shell";
 
 /** The rich fields a created permission request echoes back on stdout, parsed
  *  from the tool result. `requestId` is always present (it's what the modal
@@ -148,6 +149,17 @@ export function isFiledPermissionRequest(toolCall: ToolCall, toolResult: ToolRes
 export function openPermissionRequest(requestId: string): void {
   sendToEmbedder(OPEN_REQUEST_MODAL, { requestId });
 }
+
+/** Whether a chrome above this page can open a request's review modal, as far as this page knows. The modal is
+ *  the Imbue Studio chrome's, and the chrome is the only place a request is answered; on a direct share visit (as on
+ *  a phone) the shell says no chrome frames it (`isChromeless`), and a card then says where to answer instead of
+ *  offering a button that asks nobody. True before a handshake and from a shell that predates the flag. */
+export function canOpenRequestReview(): boolean {
+  return getShellHandshake()?.isChromeless !== true;
+}
+
+/** What a card says in place of the review button where no chrome can open the review. */
+export const REVIEW_ELSEWHERE_TEXT = "To respond, open Imbue Studio on your computer. Requests can't be answered from a browser yet.";
 
 // Shell-reported verdicts
 //
@@ -445,7 +457,10 @@ function renderCloudConnectionsRestart(restart: CloudConnectionsRestartView): m.
  *   - Resolved (`resolution` non-null): a compact one-line receipt -- badge,
  *     title, and the Approved / Denied / Couldn't-complete verdict.
  *   - Pending and parsed (`details` non-null): badge, title, the agent's
- *     rationale, and a solid "Review & respond" button that opens the modal.
+ *     rationale, and a solid "Review & respond" button that opens the modal --
+ *     or, where no chrome can open it (`canReview` false, a direct share visit)
+ *     and the page has no dialog of its own to offer, a line saying where to
+ *     respond.
  *   - Pending and unparsed (`details` null): `hasResult` picks between the two
  *     buttonless status lines -- the result hasn't arrived yet (still
  *     waiting), or it arrived but no request id could be read from it (so the
@@ -461,6 +476,7 @@ export function renderPermissionCard(
   onToggleRaw: () => void,
   onReview: (() => void) | null = null,
   restart: CloudConnectionsRestartView | null = null,
+  canReview = true,
 ): m.Vnode {
   const title = permissionTitle(details, scopeInfo);
   const rawToggle = renderRawToggle(rawText, rawOpen, onToggleRaw);
@@ -523,7 +539,11 @@ export function renderPermissionCard(
     m("div", { class: "permission-request-actions mt-3 flex items-center justify-between gap-2.5" }, [
       // The two ways to go on sit side by side, and wrap on a card too narrow for both.
       m("div", { class: "permission-request-choices flex min-w-0 flex-wrap items-center gap-2" }, [
-        m(
+        // A review that only the chrome can open is offered only where a chrome can; a dialog of this page's own
+        // (`onReview`) works anywhere.
+        !canReview && onReview === null
+          ? m("div", { class: "permission-request-elsewhere type-caption text-content-subtle" }, REVIEW_ELSEWHERE_TEXT)
+          : m(
           Button,
           {
             variant: "primary",
@@ -655,6 +675,7 @@ export function PermissionCard(): m.Component<{
         details !== null && offer !== null && offer.is_restart_only
           ? restartView(chatId, details.requestId, offer)
           : null,
+        canOpenRequestReview(),
       );
     },
   };
