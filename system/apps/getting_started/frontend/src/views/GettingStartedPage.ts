@@ -17,7 +17,6 @@ import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/compo
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShellConnection } from "@imbue/workspace-ui/src/app_contract";
 import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
-import { fallbackSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
 import { listingKey, resolveShelves, searchListings } from "../models/TemplateCatalog";
 import { TemplateDetail } from "./TemplateDetail";
@@ -44,7 +43,7 @@ const SEARCH_TEMPLATES_TITLE = "Templates";
 const SEARCH_TEMPLATES_AND_APPS_TITLE = "Templates and apps";
 const SEE_MORE_LABEL = "See more";
 const TEMPLATES_LOADING_MESSAGE = "Loading templates…";
-const TEMPLATES_FAILED_MESSAGE = fallbackSentence("Templates couldn't be loaded");
+const TEMPLATES_FAILED_MESSAGE = "Templates couldn't be loaded.";
 
 const START_GLYPH_SIZE = 24;
 const FIELD_GLYPH_SIZE = 16;
