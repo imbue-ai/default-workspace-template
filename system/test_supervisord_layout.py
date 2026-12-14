@@ -27,7 +27,7 @@ from pathlib import Path
 
 from app_install.paths import supervisord_conf_files
 from app_manifest import scope
-from migrate_workspace_skill import migrate_workspace
+from migrate_workspace_skill import app_ports
 from oom_priority.supervisord_testing import supervisord_commands
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -106,10 +106,7 @@ def test_every_reader_sees_every_program_the_include_glob_reaches() -> None:
     assert _declared_in(supervisord_conf_files(_REPO_ROOT)) == canonical
     # migrate-workspace's REMOTE reader lists the directory over SSH, in shell, so its own suite
     # runs that shell against a local workspace instead.
-    assert (
-        _declared_in(migrate_workspace._local_supervisord_configs(_REPO_ROOT))
-        == canonical
-    )
+    assert _declared_in(app_ports.local_supervisord_configs(_REPO_ROOT)) == canonical
     # An empty read is this reader's ordinary answer ("the app is not registered yet"), so a
     # drift here is silent wherever else it would be loud.
     scope_files = [

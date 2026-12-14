@@ -74,7 +74,7 @@ export const HomeGrid: m.Component<HomeGridAttrs> = {
                 {
                   class:
                     "phone-app-name line-clamp-2 max-w-(--desk-phone-cell-width) type-caption " +
-                    "font-bold wrap-anywhere text-content-inverse [filter:var(--desk-shortcut-label-shadow)]",
+                    "font-bold wrap-anywhere text-(--desk-shortcut-label-color) [filter:var(--desk-shortcut-label-shadow)]",
                 },
                 app.display_name,
               ),

@@ -65,6 +65,10 @@ SEED_AGENT_NAME: Final[str] = "welcome"
 INLINE_SEED_MAX_BYTES: Final[int] = 64 * 1024
 # The file that marks a chat as the one a first-run workspace opened on. Only its presence is read.
 FIRST_RUN_MARK_FILENAME: Final[str] = "first_run_context.txt"
+# Left beside the seed when a slash command the user sent reached the chat's first agent while the seed was still
+# pending (not the seed's own first message, such as the installer's ``/install-app``). A file rather than a field
+# of the chat's record, which an earlier chat app reads strictly.
+COMMAND_AHEAD_MARK_FILENAME: Final[str] = "command_ahead_of_seed"
 # The skill a first-run chat's first agent is told to follow: it holds the reply to each suggestion of the tree.
 FIRST_RUN_SKILL_PATH: Final[str] = ".agents/skills/first-run-onboarding/SKILL.md"
 
@@ -86,8 +90,7 @@ class SeedTurn(FrozenModel):
 # The Main chat a first-run workspace opens on (specs/chat-suggestions in mngr): the agent introducing itself and
 # Studio, then asking how the user wants to start, over the start suggestions.
 FIRST_RUN_WELCOME: Final[tuple[SeedTurn, ...]] = (
-    SeedTurn(role=SeedRole.ASSISTANT, text="Hi, I'm your Studio agent. I'll be with you from here on."),
-    SeedTurn(role=SeedRole.ASSISTANT, text="You can chat with me any time by clicking my avatar on the desktop."),
+    SeedTurn(role=SeedRole.ASSISTANT, text="Hi, I'm your Studio agent."),
     SeedTurn(
         role=SeedRole.ASSISTANT,
         text="With Studio you can:\n\n- Build apps\n- Run agents\n- Automate workflows\n- Consolidate your data",
@@ -119,6 +122,12 @@ def mark_first_run_seed(chat_dir: Path) -> None:
 def is_first_run_seed(chat_dir: Path) -> bool:
     """Whether the chat is the one a first-run workspace opened on."""
     return (chat_dir / FIRST_RUN_MARK_FILENAME).is_file()
+
+
+def mark_command_ahead_of_seed(chat_dir: Path) -> None:
+    """Mark that a slash command the user sent reached the chat's first agent before its seeded conversation did."""
+    chat_dir.mkdir(parents=True, exist_ok=True)
+    (chat_dir / COMMAND_AHEAD_MARK_FILENAME).touch()
 
 
 @pure
@@ -287,6 +296,10 @@ def seed_context_message(chat_dir: Path, message: str) -> str:
     which is the behaviour of a chat that never had one, and for a slash command: a harness runs a
     message as a command only when it begins with the slash, so a block ahead of it would turn the
     command into prose.
+
+    A first-run chat's conversation carries the instruction to start onboarding, unless the user
+    sent a slash command first (``mark_command_ahead_of_seed``): their own work began with it, and
+    this send answers that work.
     """
     if is_slash_command(message):
         return message
@@ -305,7 +318,7 @@ def seed_context_message(chat_dir: Path, message: str) -> str:
         )
     else:
         conversation = f"<conversation>\n{transcript}\n</conversation>"
-    if is_first_run_seed(chat_dir):
+    if is_first_run_seed(chat_dir) and not (chat_dir / COMMAND_AHEAD_MARK_FILENAME).is_file():
         conversation += (
             "\n\nThis is the user's first conversation in a new workspace. Before replying, read "
             f"{FIRST_RUN_SKILL_PATH} and follow it."

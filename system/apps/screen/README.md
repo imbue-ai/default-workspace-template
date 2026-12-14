@@ -68,9 +68,11 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
   `session_id` is not the controlling human's answers `{"applied": false, "reason":
   "not the controller"}`; a report with no session is the `screen size` command's and
   is applied. Added modes are recorded in `data/.state/screen/modes.json` for the
-  stack's life and forgotten when it ends. While the size is fixed (`SCREEN_FIXED_SIZE`,
-  below) every report answers `{"applied": false, "reason": "fixed size"}` and nothing is
-  resized, and `screen size WxH` exits 1 naming the size that stands.
+  stack's life and forgotten when it ends. After an applied change the service has the
+  window manager maximize the browser's main windows (see "The browser"). While the size is
+  fixed (`SCREEN_FIXED_SIZE`, below) every report answers `{"applied": false, "reason":
+  "fixed size"}` and nothing is resized, and `screen size WxH` exits 1 naming the size that
+  stands.
 - `POST /api/input-seen`, body `{"session_id"}`: the viewer's input relay reporting
   activity (throttled to one per two seconds client-side), the profile chooser's clock.
 - `POST /api/clipboard/image`, multipart `session_id` and `image` (an `image/...` part; the whole
@@ -147,7 +149,8 @@ stops it at start.
   width is a multiple of 8 (CVT's cell) and whose height is even (the encoders' I420), not only
   one a report could produce. `xorg.conf` lists it first, so the X server starts at it,
   `neko.yaml` names it as neko's screen, and `POST /api/screen-size` no longer resizes; the
-  viewer scales the picture to its frame. A sandbox sets `1288x806`, latchkey's login window.
+  viewer scales the picture to its frame. The service sizes no browser window on such a Screen
+  (see "The browser"). A sandbox sets `1288x806`, latchkey's login window.
 - `SCREEN_VIDEO_PROFILE`: unset (the default) or a profile's id, `idle`, `watch` or `control`, in
   any case. Set, every viewer is held on that profile whatever the lease and the input clock, from
   before the first stack start on; unset, the service chooses it (see "Profiles, visibility and
@@ -240,9 +243,7 @@ owner's here); the press itself is not sent, input flows once the lease is this 
 The browser is a launch path of the Screen, not an app (spec section 16): one Fortress
 Chromium with one profile, started by the `browser` launch path, `screen run`, or an
 agent's `browser new`, its windows ordinary X windows the window manager
-places (the user opens as many as they like; nothing pins or closes them; Chromium starts
-maximized, so its window fills whatever size the controller's window gave the Screen and
-follows the Screen's later sizes), and never
+places (the user opens as many as they like; nothing pins or closes them), and never
 stopped when its windows close (the user quits it from inside, `POST
 /browsers/<name>/stop` ends it, or Quit ends the stack). The fleet keeps the browser
 app's shape: browsers by name (`browser-1`, minted as the first free `browser-<N>`), a
@@ -257,6 +258,24 @@ it on its saved tabs unless the user had stopped it on purpose (the manifest's `
 flag), and a workspace whose manifest is lost registers the profiles on disk as stopped
 browsers rather than launching a Chromium nobody asked for. Chromium's processes are
 remapped into the shared-browser band by the band sweep (below).
+
+The browser's main windows fill the Screen because the service has the window manager maximize
+them (spec section 7.2): after every launch of a Chromium by the fleet (a first start, a start
+after a stop or a crash, a stack's restore) and after every applied size change. Chromium is
+passed `--start-maximized` as a first hint, which it does not reliably honour here. After a
+launch `ScreenService.fit_launched_browser_to_screen` waits up to 20 seconds, looking every 0.2,
+for the first main window to appear and for every one to read as maximized; after a size change
+`fit_browser_to_screen` makes one pass. Nothing looks at the windows between those moments, so a
+window restored or resized by hand stays so until the next launch or size change. A main window
+is one with the pid of a Chromium the fleet launched and a Chromium class, whose
+`WM_WINDOW_ROLE` is `browser` (pop-ups, app windows and DevTools windows carry `pop-up`, dialogs
+another role or none), whose `_NET_WM_WINDOW_TYPE` is unset or normal, and which sets no
+`WM_TRANSIENT_FOR`; every other window, a Chromium the fleet did not launch included, is left as
+it is, and so is a main window already maximized or fullscreen. `windows.py` maximizes with
+`wmctrl -b add,maximized_vert,maximized_horz` and reads the hints from the display with
+python-xlib (the env.d unit installs no `xprop`). A window tool that fails is logged and nothing
+else changes. On a Screen of fixed size (`SCREEN_FIXED_SIZE`, an auth sandbox's) the service
+sizes no window at all.
 
 Opening a browser from the Screen itself lands in the same Chromium. XFCE's "Web Browser"
 launcher and `exo-open --launch WebBrowser` resolve through `~/.config/xfce4/helpers.rc` to a
@@ -554,9 +573,9 @@ Neko itself is told nothing about any of this: its candidates carry the containe
 address, and the viewer rewrites them.
 
 `GET /api/connect-info` asks its brokers in parallel, each bounded (two seconds for candidates,
-eight for relay servers: they are asked for only once the direct path has failed, and the
-desktop's first answer mints a credential through the connector and Cloudflare, which has taken
-longer than two seconds), and answers the union:
+eight for relay servers: they are asked for only once the direct path has failed, and a broker
+that holds no credential mints one through the connector and Cloudflare before it answers, which
+has taken longer than two seconds), and answers the union:
 
 - The desktop, through the latchkey gateway's `minds-api-proxy`
   (`$LATCHKEY_GATEWAY/minds-api-proxy/api/v1/agents/$MNGR_AGENT_ID/media-endpoints`, and
@@ -565,8 +584,11 @@ longer than two seconds), and answers the union:
   in the environment the desktop is not asked.
 - The share gateway's loopback `GET http://127.0.0.1:8791/connect-info`
   (`system/services/share_gateway/README.md`), which answers only while the workspace is
-  shared: the box's own published endpoints, one tcp candidate per relay at the share's
-  media port, and the relay credential the gateway holds.
+  shared: the box's own published endpoints and one tcp candidate per relay at the share's
+  media port. Its relay credential is asked for as `GET .../connect-info?relay=1`, and only
+  with `?relay=1` here: the gateway mints the credential for such a request when it holds
+  none, so the candidates request never costs a mint, and a mint (two seconds to connect,
+  five for the connector's answer) fits inside the eight this service waits.
 - When `SCREEN_CONNECT_INFO_PATH` names a file (an auth sandbox's
   `/run/auth-sandbox-connect-info.json`, which the connector writes with the sandbox's raw TCP
   tunnel to port 59000), that file, read on every request: a connect-info document

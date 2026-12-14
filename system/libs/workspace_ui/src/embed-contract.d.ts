@@ -9,7 +9,7 @@ declare module "@minds/embed-contract" {
 
   export const OPEN_REQUEST_MODAL: "minds:open-request-modal";
   export const OPEN_HELP: "minds:open-help";
-  // The longest errorDetails OPEN_HELP takes (contract v21). Probed like PERMISSION_RESOLUTIONS below.
+  // The longest errorDetails OPEN_HELP takes (contract v22). Probed like PERMISSION_RESOLUTIONS below.
   export const MAX_HELP_ERROR_DETAILS_LENGTH: number;
   export const OPEN_AI_KEYS_PAGE: "minds:open-ai-keys-page";
   export const BRING_APP_TO_FRONT: "minds:bring-app-to-front";
@@ -57,6 +57,9 @@ declare module "@minds/embed-contract" {
   export const MAX_IMMERSIVE_ERROR_LENGTH: number;
   // The chrome ring a workspace's tour asks for (contract v9). Probed like the ones above.
   export const HIGHLIGHT_CHROME: "minds:highlight-chrome";
+  // Where one of the chrome's controls is drawn, and the ask for it (contract v21). Probed like the ones above.
+  export const LOCATE_CHROME_ANCHOR: "minds:locate-chrome-anchor";
+  export const CHROME_ANCHOR_BOX: "minds:chrome-anchor-box";
   // Opening the chrome's settings for files shared from the user's computer (contract v11). Probed like the ones above.
   export const OPEN_LOCAL_FILES: "minds:open-local-files";
   // Opening the chrome's workspace settings at a group (contract v18). Probed like the ones above.
