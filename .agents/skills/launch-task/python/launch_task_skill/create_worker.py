@@ -227,7 +227,7 @@ from pathlib import Path
 from typing import Callable, Mapping, NamedTuple, Sequence, TextIO
 
 import yaml
-from chat_background_tasks import markers
+from chat_background_tasks import listing, markers
 from workspace_bare_scripts import message_chat
 
 _COMMON_TRANSCRIPT_REL = Path("commands/common_transcript.sh")
@@ -245,7 +245,11 @@ _DEFAULT_POLL_INTERVAL = "5s"
 # Distinct exit code for an await that timed out without the report appearing,
 # matching coreutils ``timeout``'s convention so the prose's mental model
 # carries over.
-_AWAIT_TIMEOUT_RC = 124
+AWAIT_TIMEOUT_RC = 124
+# Distinct exit code for an await its own caller ended, through ``should_stop``:
+# nothing waits on the worker any more, so there is no report and nothing to
+# diagnose.
+AWAIT_STOPPED_RC = 77
 # Distinct exit code for an await that stopped early because the worker's own
 # agent was shed by the OOM daemon (so it will never report until revived).
 # Separate from the timeout code so the lead can tell "paused for memory" apart
@@ -646,6 +650,23 @@ class Runner:
     def send_message(self, chat_id: str, text: str) -> int:
         """Send ``text`` to the chat; returns the messenger's exit code (``mngr message``'s codes)."""
         return message_chat.send(chat_id, text)
+
+    def tracked_agents(self) -> tuple[Mapping[str, object], ...] | None:
+        """Every agent as the chat app already lists it, with no discovery of its own; None when it cannot say.
+
+        The app follows that list from mngr's own stream, so it answers in milliseconds where an ``mngr list``
+        takes seconds.
+        """
+        try:
+            answer = message_chat.get_json(
+                message_chat.chat_app_url(os.environ, Path.cwd()), listing.AGENTS_PATH
+            )
+        except message_chat.ChatAppUnreachableError:
+            return None
+        agents = answer.body.get("agents") if isinstance(answer.body, dict) else None
+        if answer.status != 200 or not isinstance(agents, list):
+            return None
+        return tuple(agent for agent in agents if isinstance(agent, dict))
 
 
 def _flush_common_transcript(state_dir: Path | None, runner: Runner) -> None:
@@ -1247,9 +1268,13 @@ def reply(
             file=sys.stderr,
         )
         return 2
+    # Read before the send, which revives a worker that is not running.
+    was_running_unarchived = _is_running_unarchived(worker_agent_id, runner)
     returncode = runner.send_message(worker_agent_id, text)
-    if returncode in _MESSENGER_DELIVERED_RCS and _may_be_archived(
-        worker_agent_id, runner
+    if (
+        returncode in _MESSENGER_DELIVERED_RCS
+        and not was_running_unarchived
+        and _may_be_archived(worker_agent_id, runner)
     ):
         unarchived = _mngr_lifecycle_call(
             "label", worker_agent_id, ["-l", "archived_at="], "unarchived", runner
@@ -1274,6 +1299,22 @@ def _may_be_archived(agent_id: str, runner: Runner) -> bool:
     """
     record = _record_with_id(_agent_records(runner), agent_id)
     return record is None or _record_label(record, "archived_at") is not None
+
+
+def _is_running_unarchived(agent_id: str, runner: Runner) -> bool:
+    """Whether the chat app's own agent list shows the agent in a turn or waiting for one, with no
+    ``archived_at`` label.
+
+    The label is set only on an agent that was stopped, so one still running has none to blank and needs no
+    ``mngr list`` to say so. The app learns of a stop at once and of the label later, so its word is taken
+    for a running agent only.
+    """
+    tracked = _record_with_id(runner.tracked_agents() or (), agent_id)
+    return (
+        tracked is not None
+        and tracked.get("is_archived") is False
+        and tracked.get("state") in _LIVE_CHILD_STATES
+    )
 
 
 def _worker_has_pending_shed(worker_name: str) -> bool:
@@ -1682,11 +1723,24 @@ def await_report(
     idle_check: Callable[[str], bool] | None = None,
     archive_timestamp: Callable[[], str] = _utc_timestamp,
     watch_milestones: bool = True,
+    report_check_interval_seconds: float | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> int:
     """Block until ``report_path`` exists, print its contents, and consume it.
 
+    ``poll_interval_seconds`` is how often everything is checked: the report, and
+    with it the worker's own state, which costs an ``mngr list``. With
+    ``report_check_interval_seconds`` the wait between two such polls is spent
+    looking for the report alone (a file's existence) that often, so a report is
+    handed over that soon after it lands and the listing runs no more often.
+
+    ``should_stop`` is asked first at each poll: when it says so, the wait ends
+    with ``AWAIT_STOPPED_RC`` and says nothing, leaving any report unread, for
+    a caller that knows when nothing waits on this worker any more (it was
+    replaced, or its work dropped).
+
     Returns 0 after writing the report contents to ``out`` (default stdout);
-    returns ``_AWAIT_TIMEOUT_RC`` if the deadline passes first, leaving a note
+    returns ``AWAIT_TIMEOUT_RC`` if the deadline passes first, leaving a note
     on stderr so the caller diagnoses worker liveness per lead-proxy/liveness.md rather
     than treating the timeout as a terminal failure.
 
@@ -1738,6 +1792,8 @@ def await_report(
     deadline = clock() + timeout_seconds
     consecutive_idle_count = 0
     while True:
+        if should_stop is not None and should_stop():
+            return AWAIT_STOPPED_RC
         if report_path.is_file():
             text = report_path.read_text(encoding="utf-8")
             stream.write(text)
@@ -1812,8 +1868,18 @@ def await_report(
                 f"per lead-proxy/liveness.md before invoking the failure flow",
                 file=sys.stderr,
             )
-            return _AWAIT_TIMEOUT_RC
-        sleeper(poll_interval_seconds)
+            return AWAIT_TIMEOUT_RC
+        if report_check_interval_seconds is None:
+            sleeper(poll_interval_seconds)
+            continue
+        waited = 0.0
+        while waited < poll_interval_seconds:
+            sleeper(report_check_interval_seconds)
+            waited += report_check_interval_seconds
+            if report_path.is_file() or (
+                watch_milestones and _unconsumed_milestones(report_path)
+            ):
+                break
 
 
 def _dispatch_subtree(
@@ -2483,11 +2549,21 @@ def _run_launch(args: argparse.Namespace, runner: Runner | None) -> int:
     )
 
 
-def _run_await(args: argparse.Namespace) -> int:
+def await_worker(
+    name: str,
+    task_file: Path,
+    *,
+    timeout_seconds: float = _parse_duration(_DEFAULT_TIMEOUT),
+    poll_interval_seconds: float = _parse_duration(_DEFAULT_POLL_INTERVAL),
+    report_check_interval_seconds: float | None = None,
+    should_stop: Callable[[], bool] | None = None,
+) -> int:
+    """What the ``await`` subcommand does: block on the next report of the worker ``name``, print it, and
+    archive it. ``await_report`` has what each exit code means and what the intervals and ``should_stop`` do."""
     # A missing/malformed ``finish_report_path`` is an authoring bug in the task
     # file; let the ValueError raise for a full traceback rather than swallowing
     # it into a terse exit-2 message (matches ``launch``'s handling above).
-    report_path = _read_finish_report_path(args.task_file)
+    report_path = _read_finish_report_path(task_file)
     buffer = io.StringIO()
     # Watch the shed ledger so a worker paused for memory pressure surfaces
     # promptly (and actionably) instead of as a silent 30-minute timeout. The
@@ -2497,13 +2573,15 @@ def _run_await(args: argparse.Namespace) -> int:
     try:
         await_rc = await_report(
             report_path=report_path,
-            timeout_seconds=args.timeout,
-            poll_interval_seconds=args.poll_interval,
+            timeout_seconds=timeout_seconds,
+            poll_interval_seconds=poll_interval_seconds,
+            report_check_interval_seconds=report_check_interval_seconds,
+            should_stop=should_stop,
             out=buffer,
-            worker_name=args.name,
+            worker_name=name,
             pending_shed_check=_worker_has_pending_shed,
             idle_check=functools.partial(
-                _worker_is_idle, task_file=args.task_file, runner=Runner()
+                _worker_is_idle, task_file=task_file, runner=Runner()
             ),
         )
     finally:
@@ -2525,6 +2603,26 @@ def _run_await(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     return await_rc
+
+
+def consumed_report_exists(
+    task_file: Path, report_type: str, name: str, lead_work_dir: Path = Path(".")
+) -> bool:
+    """Whether an await has handed over a report of this type and name from the worker ``task_file`` was
+    given to, whichever await it was. ``lead_work_dir`` is the checkout the task's report path is relative to."""
+    report_path = lead_work_dir / _read_finish_report_path(task_file)
+    archived_as = f"*-{report_type}-{name}{report_path.suffix}"
+    return any(_consumed_dir(report_path).glob(archived_as))
+
+
+def _run_await(args: argparse.Namespace) -> int:
+    return await_worker(
+        args.name,
+        args.task_file,
+        timeout_seconds=args.timeout,
+        poll_interval_seconds=args.poll_interval,
+        report_check_interval_seconds=args.report_check_interval,
+    )
 
 
 def _run_launch_sync(args: argparse.Namespace, runner: Runner | None) -> int:
@@ -2673,6 +2771,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=_DEFAULT_POLL_INTERVAL,
         type=_parse_duration,
         help=f"How often to check for the report (default {_DEFAULT_POLL_INTERVAL}).",
+    )
+    await_parser.add_argument(
+        "--report-check-interval",
+        default=None,
+        type=_parse_duration,
+        help="Between polls, look for the report alone this often, so it is handed over "
+        "sooner without the worker's state being listed more often (default: only at each poll).",
     )
 
     launch_sync_parser = subparsers.add_parser(
