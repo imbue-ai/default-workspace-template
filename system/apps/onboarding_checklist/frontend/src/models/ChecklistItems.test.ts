@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChecklistReader, parseChecklistItems } from "./ChecklistItems";
 import type { ChecklistItem } from "./ChecklistItems";
 
-const NEW_CHAT: ChecklistItem = { id: "new_chat", label: "Work in parallel by starting a new chat", isDone: false };
+const NEW_CHAT: ChecklistItem = { id: "new_chat", label: "Work in parallel", isDone: false };
 const NEW_CHAT_DONE: ChecklistItem = { ...NEW_CHAT, isDone: true };
 
 afterEach(() => {
@@ -41,7 +41,7 @@ describe("the items an answer carries", () => {
     expect(
       parseChecklistItems({
         items: [
-          { id: "new_chat", label: "Work in parallel by starting a new chat", is_done: true },
+          { id: "new_chat", label: "Work in parallel", is_done: true },
           { id: "build_app", label: "Build an app", is_done: false },
         ],
       }),

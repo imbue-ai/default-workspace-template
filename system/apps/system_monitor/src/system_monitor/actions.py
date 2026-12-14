@@ -6,6 +6,7 @@ one of the apps the user built through supervisord (the shell starts it again wh
 The workspace's own programs cannot be stopped from here: the breakdown gives them no target.
 """
 
+import logging
 import os
 import signal
 from collections.abc import Mapping
@@ -21,13 +22,15 @@ from oom_priority.processes import (
     role_pids_of_agent,
 )
 from oom_priority.registry import agent_ids_by_pid
-from oom_priority.supervisor_rpc import SUPERVISOR_SOCKET, stop_program
+from supervisord_client.errors import SupervisorError
+from supervisord_client.rpc import SUPERVISOR_SOCKET, stop_program
 
 from system_monitor import programs
 
 CHAT_PROGRAM: Final[str] = "chat"
 # The chat app stops an agent with mngr, which can take a few seconds.
 _CHAT_STOP_TIMEOUT_SECONDS: Final[float] = 30.0
+_logger = logging.getLogger(__name__)
 
 
 class StopRefusedError(Exception):
@@ -111,8 +114,13 @@ def stop_app(
     user_apps = apps if apps is not None else programs.user_apps()
     if program not in user_apps:
         raise StopRefusedError(403, "Only the apps you built can be quit from here")
-    if not stop_program(program, sock):
-        raise StopRefusedError(502, f"The workspace did not stop {user_apps[program]}")
+    try:
+        stop_program(program, wait=False, socket_path=sock)
+    except SupervisorError as error:
+        _logger.debug("supervisord at %s did not stop %s: %s", sock, program, error)
+        raise StopRefusedError(
+            502, f"The workspace did not stop {user_apps[program]}"
+        ) from error
 
 
 def stop(kind: str, target_id: str) -> None:

@@ -10,7 +10,8 @@
 
 This holds for every update. When something of theirs does not work on the
 landed tree (a user program not RUNNING after the restart, per `supervisorctl
-status`; a user app that fails its health route; a user skill that no longer
+status`, which includes each one the apply's output says it could not start
+again; a user app that fails its health route; a user skill that no longer
 imports; a consumer the report names that the update broke; an app the
 report's **App follow-ups** name, below):
 

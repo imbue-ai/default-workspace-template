@@ -90,7 +90,7 @@ row, and always on a touch screen) that asks before it acts. A chat is stopped
 through the chat app's own stop route (the reversible `mngr stop`; the next
 message starts it again), a chat's code helpers by signal (the chat starts them
 again when it needs them), and one of the user's apps through supervisord's
-control socket (`oom_priority.supervisor_rpc.stop_program`; opening the app
+control socket (`supervisord_client.rpc.stop_program`; opening the app
 starts it again). Tests and checks, browsers and the workspace's own programs
 have no button: nothing here can stop the chat app, the desktop, or a service.
 
@@ -112,7 +112,7 @@ the shed ledger with the guard's own log line for it; a stop the log no
 longer has keeps a plainer description and no Details.
 
 The data comes from `/proc`, supervisord's control socket (through
-`oom_priority.supervisor_rpc`), the app registry, the chat records under
+`supervisord_client`), the app registry, the chat records under
 `~/.mngr/agents/`, oom_priority's agent-pid registry and shed ledger,
 earlyoom's log (`programs` and `stops`), the sampler's files, and the backup
 service's events (`backups`).
