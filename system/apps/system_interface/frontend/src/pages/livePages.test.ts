@@ -1703,7 +1703,10 @@ describe("the contract", () => {
     messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "d-1", delivery: "draft" });
     await settle();
     const failure = { message: "No app in this workspace can take a draft.", details: null, isHelpOwed: false };
-    expect(spy).toHaveBeenCalledWith({ type: SHELL_ASK_AGENT_RESULT, requestId: "d-1", isOpened: false, failure }, "*");
+    expect(spy).toHaveBeenCalledWith(
+      { type: SHELL_ASK_AGENT_RESULT, requestId: "d-1", isOpened: false, failure },
+      "*",
+    );
     expect(store.toasts.current()).toMatchObject([{ message: failure.message, isLasting: false }]);
   });
 
