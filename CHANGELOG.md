@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.6] - 2026-12-13
+
+The workspace side of Imbue Studio 0.11.6. A new workspace's first page arrives sooner: its first boot starts the share gateway, the shell and the chat ahead of everything else. A new workspace's first chat plays its welcome on the agent's animated character. Agents you invite can be given or lose apps without a new invite, waiting invites can be listed and cancelled, an invite lasts twenty-four hours, and every agent's join is signed by its own key. A failed chat turn shows as a card with a plain-words reason and a way forward, and a Claude usage-limit failure can be retried when the limit resets. Chats on Codex, Pi, OpenCode, Antigravity and Grok read the workspace's shared memory, and the workspace's machine moves to doorway 0.1.3, which loads latchkey 3.33.1.
+
 ### Added
 
 - Added: Codex, Pi, OpenCode, Antigravity and Grok chats read the workspace's shared memory (`data/memories/`, which Claude writes) before their first reply and before saying they don't know something about the user.
@@ -37,6 +41,8 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: Claude Code's own memory-pressure reaper of background shell commands is turned off (`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` in `.claude/settings.json`), leaving shedding to earlyoom.
 - Changed: Every Chromium in the workspace, not only the Screen's, is in the OOM browser band above the chats (`oom_priority.bands.raise_chromium_into_browser_band`; `CHROMIUM_EXECUTABLE_NAMES` moves to `oom_priority.bands`).
 - Changed: Agent invites last twenty-four hours instead of fifteen minutes. The primer for a visiting agent with app access drops the workspace-wide Skills and Recent changes sections.
+- Changed: The template names doorway 0.1.3 (`system/config/doorway.toml`), so a workspace's update moves its machine from 0.1.2 to 0.1.3 before it changes anything in the workspace. Doorway 0.1.3 loads latchkey 3.33.1 and takes request bodies of up to 32 MiB.
+- Changed: mngr is pinned to its `minds-v0.11.6` release, the one the 0.11.6 desktop app ships.
 
 ### Fixed
 
