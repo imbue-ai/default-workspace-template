@@ -1516,10 +1516,10 @@ class Collector:
         far more chats than a report keeps, so the selection
         ``collect_transcript_members`` makes is applied here first, by when mngr
         last saw each chat's agents working: every chat inside the recency window,
-        and the newest up to the floor. That clock is refreshed on a poll while an agent works, so it can
-        trail a chat's newest event by an interval and miss a turn shorter than
-        one; a chat whose recent turns were all that short can be left out. That
-        is accepted: this only narrows what is fetched.
+        and the newest up to the floor. That clock is refreshed on a poll while an
+        agent works, so it can trail a chat's newest event by an interval and miss
+        a turn shorter than one; a chat whose recent turns were all that short can
+        be left out. That is accepted: this only narrows what is fetched.
 
         A chat any of whose segments mngr reports no activity time for is always
         fetched: its recency is unknown, and ``mngr transcript`` is the authority on
