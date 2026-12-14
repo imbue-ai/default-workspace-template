@@ -58,7 +58,7 @@ export interface ThemeChoice {
 
 export const THEME_PREVIEW_APP = "files";
 
-const THEME_NOT_SAVED = "The theme couldn't be changed";
+const THEME_NOT_SAVED = "The theme couldn't be saved";
 
 /** The prompt "Make your own..." drafts, unsent, into the pinned window's chat. */
 export const THEME_DESIGN_PROMPT =

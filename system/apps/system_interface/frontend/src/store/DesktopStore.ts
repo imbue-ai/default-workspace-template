@@ -1069,7 +1069,8 @@ export class DesktopStore {
       case "out_of_space":
         return this.noticeOf(told, tryAgain, { agent: "shell", task: freeSpaceTask(told) });
       case "not_saved":
-        return this.noticeOf(told, tryAgain, { agent: "shell" });
+        // The shell's sentence says only that a change was not saved; what failed names which one.
+        return this.noticeOf({ ...told, message: `${whatFailed}.` }, tryAgain, { agent: "shell" });
       case "launched_not_opened_out_of_space":
         return this.noticeOf(told, [], { agent: "shell", task: freeSpaceTask(told) });
       case "launched_not_opened":

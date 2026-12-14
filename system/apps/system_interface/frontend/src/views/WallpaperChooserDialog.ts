@@ -14,7 +14,7 @@ import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons"
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
 import type { FailureConnection } from "../store/DesktopStore";
 
-const WALLPAPER_NOT_SAVED = "The wallpaper couldn't be changed";
+const WALLPAPER_NOT_SAVED = "The wallpaper couldn't be saved";
 
 export interface WallpaperChooserDialogAttrs {
   readonly desktop: Desktop;

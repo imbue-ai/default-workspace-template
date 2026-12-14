@@ -70,7 +70,7 @@ describe("WallpaperChooserDialog", () => {
     const attrs = render({ onSave: vi.fn(async () => Promise.reject(refusal)) });
     save();
     await settled();
-    expect(attrs.onFailure).toHaveBeenCalledWith("The wallpaper couldn't be changed", refusal);
+    expect(attrs.onFailure).toHaveBeenCalledWith("The wallpaper couldn't be saved", refusal);
     expect(card().querySelector("[role=alert], .see-details")).toBeNull();
     expect(card().textContent).not.toContain("couldn't");
     const saveButton = card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement;

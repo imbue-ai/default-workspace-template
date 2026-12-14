@@ -1685,7 +1685,7 @@ describe("a dialog's failed save", () => {
     // The wallpaper the desktop names is no longer on offer, so Save writes the default over it.
     await press(".wallpaper-chooser-save");
     expect(api.calls).toContain("setDesktopWallpaper:home:null");
-    expectToastedAndNotDrawn("The wallpaper couldn't be changed. Try again.", "[data-wallpaper-chooser]");
+    expectToastedAndNotDrawn("The wallpaper couldn't be saved. Try again.", "[data-wallpaper-chooser]");
   });
 
   it("toasts a refused theme save the same way, drawing nothing in the dialog", async () => {
@@ -1696,7 +1696,7 @@ describe("a dialog's failed save", () => {
     (document.querySelector('[data-theme="ink"]') as HTMLButtonElement).click();
     m.redraw.sync();
     await press(".theme-chooser-save");
-    expectToastedAndNotDrawn("The theme couldn't be changed. Try again.", "[data-theme-chooser]");
+    expectToastedAndNotDrawn("The theme couldn't be saved. Try again.", "[data-theme-chooser]");
   });
 });
 

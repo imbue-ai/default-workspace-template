@@ -151,7 +151,7 @@ describe("ThemeChooserDialog", () => {
     const attrs = render({ onSave: vi.fn(async () => Promise.reject(refusal)) });
     (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
     await settled();
-    expect(attrs.onFailure).toHaveBeenCalledWith("The theme couldn't be changed", refusal);
+    expect(attrs.onFailure).toHaveBeenCalledWith("The theme couldn't be saved", refusal);
     expect(card().querySelector("[role=alert], .see-details")).toBeNull();
     expect(card().textContent).not.toContain("couldn't");
     (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
