@@ -1899,7 +1899,7 @@ describe("MessageInput send failure notice", () => {
     const notice = findByClass(after, "composer-notice");
     expect(notice).toBeDefined();
     expect(renderedText(findByClass(after, "composer-notice-message")).trim()).toBe(
-      "Your message wasn't delivered. Your text is back in the box. Try again.",
+      "Your message wasn't delivered. Your text is back in the box.",
     );
     expect(renderedText(findByClass(notice, "see-details"))).toContain("mngr exited with code 1");
     expect(findButton(notice, "Try again")).toBeDefined();
@@ -5100,7 +5100,7 @@ describe("MessageInput tells each way a send can fail", () => {
 
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
 
-    expect(renderedText(after)).toContain("Your message wasn't delivered. Your text is back in the box. Try again.");
+    expect(renderedText(after)).toContain("Your message wasn't delivered. Your text is back in the box.");
     expect(renderedText(findByClass(after, "see-details"))).toContain("HTTP 500");
     expect(findButton(after, "Ask an agent to fix this")).toBeDefined();
     expect(findButton(after, "Report a bug")).toBeUndefined();
@@ -5120,7 +5120,7 @@ describe("MessageInput tells each way a send can fail", () => {
     (findButton(after, "Ask an agent to fix this")!.attrs!.onclick as () => void)();
     const [text, delivery] = vi.mocked(connection.askAgent).mock.calls[0]!;
     expect(text).toMatch(
-      /^Imbue Studio showed the user this failure: Your message wasn't delivered\. Your text is back in the box\. Try again\.\n\n/,
+      /^Imbue Studio showed the user this failure: Your message wasn't delivered\. Your text is back in the box\.\n\n/,
     );
     expect(text).toContain('HTTP 500\n{"oops":true}');
     expect(delivery).toBeUndefined();
@@ -5195,9 +5195,7 @@ describe("MessageInput tells each way a send can fail", () => {
     await (findByAttr(render(), "aria-label", "Interrupt agent")!.attrs!.onclick as () => Promise<void>)();
 
     const failed = render();
-    expect(renderedText(findByClass(failed, "composer-notice-message"))).toContain(
-      "Couldn't interrupt the agent. Try again.",
-    );
+    expect(renderedText(findByClass(failed, "composer-notice-message"))).toContain("Couldn't interrupt the agent.");
     expect(findButton(failed, "Ask an agent to fix this")).toBeDefined();
     (findButton(failed, "Try again")!.attrs!.onclick as () => void)();
     await flushAsync();

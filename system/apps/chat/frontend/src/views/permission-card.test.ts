@@ -572,8 +572,10 @@ describe("renderPermissionCard", () => {
     );
     expect(note).not.toBeNull();
     const button = findByClass(vnode, "permission-request-ask-again") as {
-      attrs: { onclick: () => void };
+      attrs: { onclick: () => void; "data-variant"?: string };
     } | null;
+    // The note's one way out, so primary.
+    expect(button!.attrs["data-variant"]).toBe("primary");
     button!.attrs.onclick();
     expect(askAgain).toHaveBeenCalledTimes(1);
   });

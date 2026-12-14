@@ -233,9 +233,10 @@ describe("renderSecretCard", () => {
       }),
       handlers,
     );
-    Array.from(root.querySelectorAll("button"))
-      .find((b) => b.textContent === "Ask the agent again")!
-      .click();
+    const askAgain = Array.from(root.querySelectorAll("button")).find((b) => b.textContent === "Ask the agent again")!;
+    // The only way forward for a request that is gone, so it leads.
+    expect(askAgain.getAttribute("data-variant")).toBe("primary");
+    askAgain.click();
     expect(handlers.calls).toEqual(["ask-again"]);
   });
 

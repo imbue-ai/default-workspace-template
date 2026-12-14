@@ -853,7 +853,7 @@ describe("the auth-error note's switch link", () => {
   }
 
   function findButton(node: unknown, label: string): { attrs: { onclick: () => void } } | null {
-    const found = findVnode(node, (v) => v.tag === "button" && allText(v).trim() === label);
+    const found = findVnode(node, (v) => (v.tag === "button" || v.tag === Button) && allText(v).trim() === label);
     return found === null ? null : (found as { attrs: { onclick: () => void } });
   }
 
@@ -867,6 +867,16 @@ describe("the auth-error note's switch link", () => {
     switching.areAccountsLoaded = true;
     switching.reauthTab = null;
     switching.prepareReauthTab.mockClear();
+  });
+
+  it("offers its ways out as buttons, Sign in again primary and Switch provider secondary", () => {
+    const children = renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
+    const variantOf = (label: string): unknown =>
+      (findButton(children, label) as { tag?: unknown; attrs: { variant?: unknown } } | null)?.attrs.variant;
+
+    expect(findButton(children, "Sign in again")).toMatchObject({ tag: Button });
+    expect(variantOf("Sign in again")).toBe("primary");
+    expect(variantOf("Switch provider")).toBe("secondary");
   });
 
   it('prepares the tab of its "Sign in again" when the note is drawn, ahead of the click', () => {
@@ -922,7 +932,7 @@ describe("the auth-error note's switch link", () => {
 
   it("switches the failed chat to the account picked, rather than starting a new chat", () => {
     const children = renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
-    findButton(children, "switch to another provider")!.attrs.onclick();
+    findButton(children, "Switch provider")!.attrs.onclick();
 
     expect(isProviderChooserOpen()).toBe(true);
     expect(isPickingAccount()).toBe(true);
@@ -1166,7 +1176,7 @@ describe("the auth-error note's switch link", () => {
     switching.chat = undefined;
     const children = renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
 
-    expect(findButton(children, "switch to another provider")).toBeNull();
+    expect(findButton(children, "Switch provider")).toBeNull();
     expect(findButton(children, "Sign in again")).not.toBeNull();
   });
 });
@@ -1265,14 +1275,30 @@ describe("the ways out under a failed turn", () => {
       expect(findRemedy(render(event), "Switch provider")).toBeNull();
     });
 
-    it("leaves a sign-in failure to its own note, which already offers the switch", () => {
+    it("makes a failed turn's first way out primary and the rest secondary", () => {
+      const tooLong = render(apiErrorEvent(TOO_LONG, "context_too_long", false, RAW_TEXT));
+      const variantOf = (node: unknown, label: string): unknown =>
+        (findRemedy(node, label) as { attrs: { variant?: unknown } } | null)?.attrs.variant;
+
+      expect(variantOf(tooLong, "Start a new chat")).toBe("primary");
+      expect(variantOf(tooLong, "Compact")).toBe("secondary");
+      expect(
+        variantOf(
+          render(apiErrorEvent("API Error: 429 rate limited", "rate_limit", false, RAW_TEXT)),
+          "Switch provider",
+        ),
+      ).toBe("primary");
+    });
+
+    it("leaves a sign-in failure to its own buttons, which already offer the switch", () => {
       const children = render({
         ...apiErrorEvent("API Error: 429 You're out of extra usage", "rate_limit", false, RAW_TEXT),
         is_auth_error: true,
       });
 
-      expect(findRemedy(children, "Switch provider")).toBeNull();
-      expect(allText(children)).toContain("switch to another provider");
+      // One Switch provider, the sign-in note's own, beside its Sign in again.
+      expect(findRemedy(children, "Switch provider")?.attrs).toMatchObject({ extra: "message-api-error-action" });
+      expect(findRemedy(children, "Sign in again")).not.toBeNull();
     });
 
     it("waits for the chat, which the switch moves", () => {

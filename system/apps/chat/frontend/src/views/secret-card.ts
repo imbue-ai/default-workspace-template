@@ -176,7 +176,8 @@ async function postAnswer(path: string, body: unknown, whatFailed: string): Prom
     return { ok: true };
   } catch (error) {
     const failure = describeRequestFailure(error);
-    return { ok: false, lines: plainFailureLinesOf(failure, whatFailed), kind: failure.kind };
+    // The card's own Submit and Decline stay beside the failure, and are how it is tried again.
+    return { ok: false, lines: plainFailureLinesOf(failure, whatFailed, { retry: "button" }), kind: failure.kind };
   }
 }
 
@@ -426,10 +427,12 @@ export function renderSecretCard(
           m("div", { class: `secret-request-error ${FIELD_ERROR_CLASS}` }, plainFailureSentence(state.error)),
           m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: state.error.details })),
           m("div", { class: "flex flex-wrap items-center gap-2" }, [
+            // A request that is gone is answered by asking for it again, which leads; otherwise the card's own
+            // Submit is the way to try again, and the remedies follow it.
             state.isRequestGone
               ? m(
                   Button,
-                  { variant: "secondary", sm: true, onclick: () => handlers.onAskAgain() },
+                  { variant: "primary", sm: true, onclick: () => handlers.onAskAgain() },
                   "Ask the agent again",
                 )
               : null,
@@ -437,6 +440,7 @@ export function renderSecretCard(
               connection: getShellConnection(),
               failure: shownFailureOfLines(state.error),
               sm: true,
+              variant: "secondary",
             }),
           ]),
         ])

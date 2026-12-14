@@ -1653,7 +1653,11 @@ provider").
 
 A send that was refused leaves the user where they were. Its sentence is
 shown beside another chat's failure, so it leads with the chat that was asked
-(`Couldn't ask "<chat>".`, then the send route's own sentence), and its
+(`Couldn't ask "<chat>".`, then the send route's own sentence where it speaks
+only of that chat's agent or the workspace; a sentence about the message box,
+which an ask never sat in, gives way to "It is no longer here." for a chat that
+is gone and "The request didn't reach it." otherwise, and goes behind See
+details), and its
 details are headed `Asking "<chat>":`. The shell never sees this ask, so the
 page tells a refused one itself, as the shell tells its own: in a lasting toast
 (`ask-running-agent.ts`). One refused with a failure that owes help offers

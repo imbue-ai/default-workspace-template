@@ -49,7 +49,7 @@ export function describeRunVerbFailure(error: unknown, title: string, verb: RunV
       isHelpOwed: !failure.isRoutine,
     };
   }
-  const told = failureSentence(failure, lead);
+  const told = failureSentence(failure, lead, { retry: "button" });
   return { body: [told.message], details: told.details, isHelpOwed: told.isHelpOwed };
 }
 
@@ -78,7 +78,7 @@ export function describeDeleteFailure(error: unknown, title: string): FailureLin
       isHelpOwed: !failure.isRoutine,
     };
   }
-  const told = failureSentence(failure, `Couldn't delete ${named}. It's still here`);
+  const told = failureSentence(failure, `Couldn't delete ${named}. It's still here`, { retry: "button" });
   return { body: [told.message], details: told.details, isHelpOwed: told.isHelpOwed };
 }
 
@@ -123,7 +123,7 @@ export function describeRenameFailure(error: unknown, title: string, typed: stri
       isHelpOwed: false,
     };
   }
-  const told = failureSentence(failure, `Couldn't rename ${named} to "${typed}"`);
+  const told = failureSentence(failure, `Couldn't rename ${named} to "${typed}"`, { retry: "button" });
   return { body: [told.message], details: told.details, isHelpOwed: told.isHelpOwed };
 }
 
@@ -138,6 +138,6 @@ export function describeMakeMainFailure(error: unknown, title: string): FailureL
       isHelpOwed: false,
     };
   }
-  const told = failureSentence(failure, `Couldn't make ${named} the main chat`);
+  const told = failureSentence(failure, `Couldn't make ${named} the main chat`, { retry: "button" });
   return { body: [told.message], details: told.details, isHelpOwed: told.isHelpOwed };
 }

@@ -7811,15 +7811,57 @@ def test_a_failed_first_listing_with_no_observer_is_told_apart_from_the_start_up
     assert "routine" not in response.get_json()
 
 
-def test_an_intake_before_the_agent_list_is_read_says_chat_is_still_starting() -> None:
+def test_an_intake_before_the_agent_list_is_read_says_chat_is_still_starting_and_to_send_it_again_soon() -> None:
+    """The sentence leaves when to send it again to ``retry_advice``, so a caller whose own Try again is beside it
+    does not say it twice."""
     manager = AgentManager.build(WebSocketBroadcaster())
     test_client = create_application(build_test_state(agent_manager=manager)).test_client()
 
     response = test_client.post("/api/chats/intake", json={"message": "hi", "target": "new_chat"})
 
-    assert response.get_json()["user_facing_message"] == (
-        "Chat is still starting in this workspace. Try again in a few seconds."
-    )
+    assert response.status_code == 503
+    assert response.get_json() == {
+        "detail": "The chat app has not read its agent list from mngr yet; try again shortly.",
+        "user_facing_message": "Chat is still starting in this workspace.",
+        "routine": True,
+        "kind": "chat_starting",
+        "retry_advice": "soon",
+    }
+
+
+def test_an_intake_whose_agent_list_cannot_be_read_advises_no_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    manager = AgentManager.build(WebSocketBroadcaster(), messenger=RecordingMngrMessenger())
+    with patch("imbue.chat.agent_manager.discover_agents", side_effect=MngrError("mngr list failed")):
+        manager.start_without_observe()
+    test_client = create_application(build_test_state(agent_manager=manager)).test_client()
+
+    response = test_client.post("/api/chats/intake", json={"message": "hi", "target": "new_chat"})
+
+    assert response.status_code == 503
+    assert response.get_json()["kind"] == "agent_list_unreadable"
+    assert "retry_advice" not in response.get_json()
+
+
+def test_an_intake_its_chat_would_not_take_advises_sending_it_again_now(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    agent_id = "agent-00000000000000000000000000000750"
+    messenger = RecordingMngrMessenger(succeeds=False, failure_reason="mngr's own words", failure_kind="not_submitted")
+    client = _client_with_a_tracked_chat(messenger, agent_id)
+
+    response = _intake(client, message="hi", target="chat", chat_id=agent_id, is_delivery_awaited=True)
+
+    assert response.status_code == 500
+    assert response.get_json() == {
+        "detail": "mngr's own words",
+        "user_facing_message": "Chat couldn't take this.",
+        "kind": "not_submitted",
+        "retry_advice": "now",
+    }
 
 
 def test_an_intake_for_a_chat_that_is_gone_asks_for_another_chat(client: FlaskClient) -> None:
@@ -7846,6 +7888,7 @@ def test_an_intake_sent_to_a_chat_whose_account_was_signed_out_says_so_rather_th
         "You signed out of the account this chat runs on. Choose a provider to continue it on."
     )
     assert body["routine"] is True
+    assert "retry_advice" not in body
     assert messenger.sent == []
 
 

@@ -84,13 +84,23 @@ export function renderFailedTurnRemedies(event: AssistantMessageEvent, chatId: s
   return m(
     "div",
     { class: "message-api-error-remedies mt-2 flex flex-wrap gap-2" },
+    // The first way out primary, the rest secondary.
     remedy === "switch_provider"
-      ? m(Button, { sm: true, onclick: () => chooseProviderToSwitchChat(chatId) }, SWITCH_PROVIDER_LABEL)
+      ? m(
+          Button,
+          { variant: "primary", sm: true, onclick: () => chooseProviderToSwitchChat(chatId) },
+          SWITCH_PROVIDER_LABEL,
+        )
       : [
-          m(Button, { sm: true, onclick: () => startReplacementChat() }, "Start a new chat"),
+          m(Button, { variant: "primary", sm: true, onclick: () => startReplacementChat() }, "Start a new chat"),
           m(
             Button,
-            { sm: true, disabled: isCompactOnItsWay, onclick: () => void compactConversation(chatId) },
+            {
+              variant: "secondary",
+              sm: true,
+              disabled: isCompactOnItsWay,
+              onclick: () => void compactConversation(chatId),
+            },
             isCompactOnItsWay ? "Sending /compact…" : "Compact",
           ),
         ],

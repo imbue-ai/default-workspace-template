@@ -455,6 +455,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       toastChatFailure(
         plainFailureLines(e, `Couldn't remove "${account.label}"`, {
           notAnswered: `The workspace didn't answer, so "${account.label}" may not have been removed.`,
+          retry: "button",
         }),
       );
     } finally {
@@ -574,7 +575,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     try {
       await loadLanesAndAccountsWithRetry();
     } catch (e) {
-      const lines = plainFailureLines(e, "Couldn't load the list of providers", { requestKind: "read" });
+      const lines = plainFailureLines(e, "Couldn't load the list of providers", {
+        requestKind: "read",
+        retry: "button",
+      });
       loadError = { message: plainFailureSentence(lines), details: lines.details, isHelpOwed: lines.isHelpOwed };
     } finally {
       busy = false;
@@ -1181,20 +1185,8 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           failure?.message ?? null,
           m(SeeDetails, { details: failure?.details ?? null }),
         );
+        // Try again first and primary, then the other ways out, secondary.
         footer = [
-          failureRemedies(failure),
-          hasOtherWays(current)
-            ? m(
-                Button,
-                {
-                  variant: "secondary",
-                  disabled: busy,
-                  "data-e2e": "sign-in-another-way",
-                  onclick: () => signInAnotherWay(current, { isFromClick: true }),
-                },
-                "Try another way",
-              )
-            : null,
           m(
             Button,
             {
@@ -1209,6 +1201,19 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             },
             "Try again",
           ),
+          hasOtherWays(current)
+            ? m(
+                Button,
+                {
+                  variant: "secondary",
+                  disabled: busy,
+                  "data-e2e": "sign-in-another-way",
+                  onclick: () => signInAnotherWay(current, { isFromClick: true }),
+                },
+                "Try another way",
+              )
+            : null,
+          failureRemedies(failure),
         ];
       } else if (isPending) {
         body = statusScreen(
@@ -1355,7 +1360,7 @@ const SIGN_IN_FAILED_WITH_NO_REASON = "The sign-in didn't complete.";
 /** A refused or unanswered sign-in request: the server's own sentence where it wrote one, else ours. */
 function signInFailure(e: unknown): ChooserFailure {
   const failure = describeRequestFailure(e);
-  const told = failureSentence(failure, "The sign-in didn't complete");
+  const told = failureSentence(failure, "The sign-in didn't complete", { retry: "button" });
   if (failure.cause !== "user_facing" && told.isHelpOwed) {
     return { message: SIGN_IN_FAILED_WITH_NO_REASON, details: told.details, isHelpOwed: true };
   }

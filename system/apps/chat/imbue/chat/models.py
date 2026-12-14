@@ -806,6 +806,27 @@ class SendFailureResponse(ErrorResponse):
     kind: str = Field(description="The failure's kind: what trying again can and cannot help with")
 
 
+class IntakeRetryAdvice(LowerCaseStrEnum):
+    """When text the intake refused can be sent again: what a caller with no retry control of its own tells the
+    person, since the intake's sentence leaves it out for a caller whose own Try again is beside it."""
+
+    # Sending it again may go through now.
+    NOW = auto()
+    # The chat app is still starting; sending it again a few seconds from now may go through.
+    SOON = auto()
+
+
+class IntakeRefusalResponse(ErrorResponse):
+    """A refused intake (text sent to a chat from outside a chat page), with when sending it again can help."""
+
+    retry_advice: IntakeRetryAdvice | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="When sending the text again can go through (now, or soon once the chat app has started); "
+        "absent when sending it again cannot help",
+    )
+
+
 class RenameRefusalResponse(ErrorResponse):
     """A rename the chat would not take, with its kind, so the list can keep the name field open for a taken name."""
 

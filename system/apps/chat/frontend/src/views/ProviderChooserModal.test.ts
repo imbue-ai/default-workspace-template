@@ -357,7 +357,7 @@ describe("a provider list that cannot be loaded", () => {
 
     const retry = root.querySelector(".provider-load-failed .failure-state-action");
     expect(root.querySelector(".provider-load-failed .failure-state-message")?.textContent).toBe(
-      "Couldn't load the list of providers. Try again.",
+      "Couldn't load the list of providers.",
     );
     expect(retry?.textContent).toBe("Try again");
 
@@ -1258,13 +1258,13 @@ describe("a failure on the chooser's screens", () => {
 
     const { root } = await mounted();
 
-    expect(root.textContent).toContain("Couldn't load the list of providers. Try again.");
+    expect(root.textContent).toContain("Couldn't load the list of providers.");
     expect(root.querySelector(".see-details-text")?.textContent).toBe("HTTP 500");
     (root.querySelector(".report-bug") as HTMLElement).click();
     expect(shell.posted("shell:report-bug")).toEqual([
       {
         type: "shell:report-bug",
-        message: "Couldn't load the list of providers. Try again.",
+        message: "Couldn't load the list of providers.",
         details: "HTTP 500",
       },
     ]);
@@ -1278,7 +1278,7 @@ describe("a failure on the chooser's screens", () => {
 
     const { root, draw } = await mounted();
 
-    expect(root.textContent).toContain("Couldn't load the list of providers. Try again.");
+    expect(root.textContent).toContain("Couldn't load the list of providers.");
     expect(root.querySelector(".see-details-text")?.textContent).toContain("Internal server error: boom");
     (root.querySelector(".report-bug") as HTMLElement).click();
     expect(shell.posted("shell:report-bug")).toHaveLength(1);
@@ -1309,7 +1309,7 @@ describe("a failure on the chooser's screens", () => {
 
     const { root } = await mounted();
 
-    expect(root.textContent).toContain("The workspace didn't answer. Try again in a moment.");
+    expect(root.textContent).toContain("The workspace didn't answer.");
     expect(root.textContent).not.toContain("Report a bug");
   });
 
@@ -1375,6 +1375,26 @@ describe("a failure on the chooser's screens", () => {
 
     expect(root.textContent).toContain("The sign-in didn't complete.");
     expect(root.querySelector("[data-e2e='status-error'] p")?.textContent).not.toBe("null");
+  });
+
+  it("leads a failed sign-in's buttons with Try again, the only primary, then the ask", async () => {
+    startFlow.mockRejectedValue(rejection(500, null));
+    const shell = framePageInShell(true);
+    state.accounts = [account("a1", "openai", "OpenAI (Codex)")];
+    const { root, draw } = await mounted();
+
+    (root.querySelector('[data-e2e="lane-anthropic"]') as HTMLElement).click();
+    await settled();
+    draw();
+
+    const footer = [...root.querySelectorAll("button")].filter((button) =>
+      ["Try again", "Ask an agent to fix this"].includes(button.textContent ?? ""),
+    );
+    expect(footer.map((button) => [button.textContent, button.getAttribute("data-variant")])).toEqual([
+      ["Try again", "primary"],
+      ["Ask an agent to fix this", "secondary"],
+    ]);
+    shell.release();
   });
 
   it("keeps a failed flow's provider words behind See details", async () => {

@@ -24,7 +24,7 @@ describe("a message from outside a chat that the chat would not take", () => {
     const { describeIntakeApplyFailure } = await import("./rootFailures");
     const failed = httpError(500, {
       detail: "mngr failed",
-      user_facing_message: "Chat couldn't take this. Try again.",
+      user_facing_message: "Chat couldn't take this.",
     });
     expect(describeIntakeApplyFailure(failed, { kind: "here" }).isHelpOwed).toBe(true);
     const gone = httpError(404, {

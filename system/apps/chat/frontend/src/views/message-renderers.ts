@@ -3,9 +3,10 @@
  * Used by both ChatPanel and SubagentView.
  */
 
-import { LINK_CLASS, LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
-import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { failureButtonVariant } from "@imbue/workspace-ui/src/app_contract";
 import m from "mithril";
 import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
@@ -18,7 +19,7 @@ import { openSubagentView } from "../shell";
 import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
 import { beginSwitchToAccountId } from "./SwitchDialog";
 import { failedTurnRemediesSignature, renderFailedTurnRemedies } from "./failed-turn-remedies";
-import { chooseProviderToSwitchChat } from "./provider-switch";
+import { SWITCH_PROVIDER_LABEL, chooseProviderToSwitchChat } from "./provider-switch";
 import {
   isResendingAfterSignIn,
   isSignedInSince,
@@ -456,7 +457,14 @@ export function renderSubagentCard(
   );
 }
 
-/** The two ways out under an auth failure: "Sign in again", and the switch link beside it.
+/** A note under an API error: why, and what to do about it. */
+const API_ERROR_NOTE_CLASS = "message-api-error-note mt-1.5 type-caption text-content-subtle";
+
+/** The row of a failed turn's buttons, the first primary and the rest secondary. */
+const FAILED_TURN_ACTIONS_CLASS = "message-api-error-actions mt-2 flex flex-wrap gap-2";
+
+/** The two ways out under an auth failure, as the turn's buttons: "Sign in again", the first and so the primary, and
+ *  "Switch provider" beside it.
  *
  * "Sign in again" resolves the chat's own account from its `account` label, so the chooser opens
  * ON that account and re-authenticates it in place -- every chat bound to it recovers. When the
@@ -464,54 +472,53 @@ export function renderSubagentCard(
  * out and signed in again as a new one), there is nothing to re-authenticate: the account signed
  * in, or picked, is what this chat moves to.
  */
-const REAUTH_ACTION_CLASS = `message-api-error-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`;
-
-/** A note under an API error: why, and what to do about it. */
-const API_ERROR_NOTE_CLASS = "message-api-error-note mt-1.5 type-caption text-content-subtle";
-
 function renderReauthAction(chatId: string): m.Children {
   const chat = getChatById(chatId);
   const accountId = chat?.active_agent.account_id ?? "";
   prepareReauthTab();
-  return m("div", { class: API_ERROR_NOTE_CLASS }, [
-    "This provider is no longer working. ",
-    m(
-      "button",
-      {
-        type: "button",
-        class: REAUTH_ACTION_CLASS,
-        onclick: () => {
-          // Before the account list has loaded no account reads as signed in, which says nothing
-          // about whether this chat's is gone.
-          const isOwnAccountSignedIn =
-            accountId !== "" && (!areAccountsLoaded() || accountForAgent(accountId) !== null);
-          openProviderChooser(
-            isOwnAccountSignedIn
-              ? { accountId, signInTab: openReauthTab(accountId) }
-              : chat === undefined
-                ? {}
-                : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) },
-          );
+  return [
+    m("div", { class: API_ERROR_NOTE_CLASS }, "This provider is no longer working."),
+    m("div", { class: FAILED_TURN_ACTIONS_CLASS }, [
+      m(
+        Button,
+        {
+          variant: failureButtonVariant(true, false),
+          sm: true,
+          extra: "message-api-error-action",
+          onclick: () => {
+            // Before the account list has loaded no account reads as signed in, which says nothing
+            // about whether this chat's is gone.
+            const isOwnAccountSignedIn =
+              accountId !== "" && (!areAccountsLoaded() || accountForAgent(accountId) !== null);
+            openProviderChooser(
+              isOwnAccountSignedIn
+                ? { accountId, signInTab: openReauthTab(accountId) }
+                : chat === undefined
+                  ? {}
+                  : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) },
+            );
+          },
         },
-      },
-      "Sign in again",
-    ),
-    // Two ways out, because the right one depends on whether the credential is fixable, which
-    // the user knows and we do not: an expired login is, a spent quota mostly is not. The second
-    // moves this chat to the account picked. It waits for the chat list, which can land after the
-    // transcript: the move needs the chat.
-    chat === undefined
-      ? null
-      : [
-          " or ",
-          m(
-            "button",
-            { type: "button", class: REAUTH_ACTION_CLASS, onclick: () => chooseProviderToSwitchChat(chatId) },
-            "switch to another provider",
+        "Sign in again",
+      ),
+      // Two ways out, because the right one depends on whether the credential is fixable, which
+      // the user knows and we do not: an expired login is, a spent quota mostly is not. The second
+      // moves this chat to the account picked. It waits for the chat list, which can land after the
+      // transcript: the move needs the chat.
+      chat === undefined
+        ? null
+        : m(
+            Button,
+            {
+              variant: failureButtonVariant(false, false),
+              sm: true,
+              extra: "message-api-error-action",
+              onclick: () => chooseProviderToSwitchChat(chatId),
+            },
+            SWITCH_PROVIDER_LABEL,
           ),
-        ],
-    ".",
-  ]);
+    ]),
+  ];
 }
 
 /** A failed sign-in turn whose account has since been signed in again, wherever that happened: one
@@ -531,26 +538,31 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
       : state === "failed"
         ? { lead: " That didn't send. ", label: "Try again" }
         : { lead: " ", label: "Send your message again" };
-  const action =
-    prompts === null || state === "sent"
-      ? null
-      : isResendingAfterSignIn(chatId)
-        ? " Sending your message again\u2026"
-        : [
-            offer.lead,
-            m(
-              "button",
-              {
-                type: "button",
-                class: REAUTH_ACTION_CLASS,
-                disabled: state === "sending",
-                onclick: () => void sendAgain(chatId, event.event_id, prompts),
-              },
-              offer.label,
-            ),
-          ];
+  // The messages a press sends again, while there are any to send.
+  const resend = state === "sent" ? null : prompts;
+  const isResending = resend !== null && isResendingAfterSignIn(chatId);
   return m("div", { class: bannerClass("message-auth-recovered", "neutral", { block: true }) }, [
-    m("p", { class: "message-auth-recovered-lead" }, ["Signed in again.", action]),
+    m("p", { class: "message-auth-recovered-lead" }, [
+      "Signed in again.",
+      isResending ? " Sending your message again\u2026" : resend !== null ? offer.lead.trimEnd() : null,
+    ]),
+    resend !== null && !isResending
+      ? m(
+          "div",
+          { class: FAILED_TURN_ACTIONS_CLASS },
+          m(
+            Button,
+            {
+              variant: failureButtonVariant(true, false),
+              sm: true,
+              extra: "message-auth-recovered-action",
+              disabled: state === "sending",
+              onclick: () => void sendAgain(chatId, event.event_id, resend),
+            },
+            offer.label,
+          ),
+        )
+      : null,
     m("details", { class: "message-auth-recovered-details mt-1.5 type-caption text-content-subtle" }, [
       m("summary", { class: "cursor-pointer" }, "See details"),
       m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),

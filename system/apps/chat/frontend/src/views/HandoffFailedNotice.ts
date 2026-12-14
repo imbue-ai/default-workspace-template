@@ -73,6 +73,7 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
         } catch (error) {
           retryError = plainFailureLines(error, "Couldn't try the move again", {
             notAnswered: "The workspace didn't answer. The move may not have been tried again.",
+            retry: "button",
           });
         } finally {
           isRetrying = false;

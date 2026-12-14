@@ -188,25 +188,23 @@ function findByClass(node: unknown, className: string): AnyVnode | undefined {
   });
 }
 
-/** A Button by the `extra` class the page marks it with. */
-function findButton(node: unknown, extra: string): AnyVnode | undefined {
-  return flatten(node).find((vnode) => vnode.attrs?.extra === extra);
-}
-
 /** The page's in-page failure state, as the page hands it to the shared ``FailureState``. */
 function failureState(node: unknown):
   | {
       failure: { message: string; details: string | null; isHelpOwed: boolean };
       action?: { label: string; onclick: () => void } | null;
+      moreActions?: readonly { label: string; onclick: () => void }[];
     }
   | undefined {
   return flatten(node).find((vnode) => vnode.tag === FailureState)?.attrs as never;
 }
 
-/** The failure state's own action, when it reads ``label``, as a button the tests can press. */
+/** The failure state's way out (its action, or one of its more actions) that reads ``label``, as a button the tests
+ *  can press. */
 function pageAction(node: unknown, label: string): AnyVnode | undefined {
-  const action = failureState(node)?.action;
-  return action?.label === label ? { attrs: { onclick: action.onclick } } : undefined;
+  const state = failureState(node);
+  const action = [state?.action, ...(state?.moreActions ?? [])].find((candidate) => candidate?.label === label);
+  return action === undefined || action === null ? undefined : { attrs: { onclick: action.onclick } };
 }
 
 /** What each "See details" in the tree holds, the failure state's included. */
@@ -458,11 +456,17 @@ describe("ChatPanel over a provisional chat", () => {
     expect(mocks.launchChat).toHaveBeenCalledWith(AGENT_ID, "acct-1");
   });
 
-  it("removes a chat whose create failed", async () => {
+  it("removes a chat whose create failed, from the failure state's own row after Try again", async () => {
     failed("acct-1", "mngr create exited with code 1");
     const render = mountPanel();
 
-    click(findButton(render(), "message-list-remove-chat"));
+    // One row: the shared state draws Try again primary and the rest secondary.
+    expect(failureState(render())?.action?.label).toBe("Try again");
+    expect(failureState(render())?.moreActions?.map((action) => action.label)).toEqual([
+      "Switch provider",
+      "Remove this chat",
+    ]);
+    click(pageAction(render(), "Remove this chat"));
     await flushAsync();
 
     expect(mocks.destroyChat).toHaveBeenCalledWith(AGENT_ID);
@@ -517,7 +521,7 @@ describe("ChatPanel over a provisional chat", () => {
     expect(renderedText(refused)).not.toContain("Couldn't start");
     expect(detailsShown(refused)).not.toContain("is on a lane this build does not have");
     const [toast] = chatToasts.current();
-    expect(toast!.message).toBe(`Couldn't start "Chat 1". Try again.`);
+    expect(toast!.message).toBe(`Couldn't start "Chat 1".`);
     expect(toast!.isLasting).toBe(true);
     expect(toast!.details).toContain("account acct-1 is on a lane this build does not have");
     expect(toast!.actions.map((action) => action.label)).toEqual(["Try again"]);
@@ -557,7 +561,7 @@ describe("ChatPanel over a provisional chat", () => {
     it("relaunches the chat on the provider picked in place of the one it failed on", async () => {
       failed("acct-1", "mngr create exited with code 1");
 
-      click(findButton(mountPanel()(), "message-list-switch-provider"));
+      click(pageAction(mountPanel()(), "Switch provider"));
 
       expect(mocks.launchChat).not.toHaveBeenCalled();
       expect(mocks.openProviderChooser).toHaveBeenCalledOnce();
@@ -575,7 +579,7 @@ describe("ChatPanel over a provisional chat", () => {
 
       const tree = mountPanel()();
 
-      expect(findButton(tree, "message-list-switch-provider")).toBeUndefined();
+      expect(pageAction(tree, "Switch provider")).toBeUndefined();
       expect(mountAskButton(tree)).toBeNull();
       expect(pageRemedies(tree)).toBeUndefined();
     });
@@ -642,7 +646,7 @@ describe("ChatPanel over a provisional chat", () => {
           isHelpOwed: true,
         },
       });
-      expect(findButton(tree, "message-list-switch-provider")).toBeTruthy();
+      expect(pageAction(tree, "Switch provider")).toBeTruthy();
     });
 
     it("tells a refused ask of the other chat in a toast naming that chat, with the reason behind See details", async () => {
@@ -975,7 +979,7 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
 
     const state = flatten(tree).find((vnode) => vnode.tag === FailureState);
     expect(state?.attrs?.failure).toEqual({
-      message: "The workspace didn't answer. Try again in a moment.",
+      message: "The workspace didn't answer.",
       details: expect.any(String),
       isHelpOwed: false,
     });
@@ -994,7 +998,7 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
 
     const tree = mountPanel()();
 
-    expect(failureState(tree)?.failure.message).toBe("This conversation couldn't be loaded. Try again.");
+    expect(failureState(tree)?.failure.message).toBe("This conversation couldn't be loaded.");
     expect(detailsShown(tree)).toContain("transcript file is unreadable");
   });
 });

@@ -6,7 +6,10 @@ const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(async (_chatId: string, _text: string, _messageId: string): Promise<string | null> => "ok"),
   openChatPage: vi.fn(),
   shellConnection: null as unknown,
-  toasted: [] as { lines: { body: (string | null)[]; isHelpOwed: boolean }; actions: { label: string }[] }[],
+  toasted: [] as {
+    lines: { body: (string | null)[]; isHelpOwed: boolean };
+    actions: { label: string; run: () => unknown }[];
+  }[],
 }));
 
 vi.mock("../models/Chats", () => ({
@@ -27,7 +30,7 @@ vi.mock("../chatToasts", () => ({
   ) => mocks.toasted.push({ lines, actions: options.actions ?? [] }),
 }));
 
-import { askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
+import { DRAFT_ASK_LABEL, askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
 import type { ChatSnapshot } from "../models/Chats";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { askConnectionToChat, chatToAskAbout } from "./ask-running-agent";
@@ -145,6 +148,46 @@ describe("an ask sent to a running chat", () => {
     expect(mocks.toasted[mocks.toasted.length - 1]?.actions).toEqual([]);
   });
 
+  it("does not repeat a send sentence about the message box, which an ask never sat in", async () => {
+    mocks.sendMessage.mockRejectedValueOnce(
+      refusal(500, {
+        detail: "Failed to send message to agent 'Main' (0 successful agents)",
+        user_facing_message: "Your message wasn't delivered. Your text is back in the box.",
+      }),
+    );
+
+    const outcome = await askAgentToFix(askConnectionToChat("chat-main"), FAILURE);
+
+    expect(outcome).toMatchObject({
+      isOpened: false,
+      failure: {
+        message: "Couldn't ask \"Main chat\". The request didn't reach it.",
+        details: expect.stringContaining("(0 successful agents)"),
+        isHelpOwed: true,
+      },
+    });
+  });
+
+  it("says the chat that was asked is gone rather than that the message is still in the box", async () => {
+    mocks.sendMessage.mockRejectedValueOnce(
+      refusal(404, {
+        detail: "Chat 'chat-main' not found",
+        user_facing_message:
+          "This chat is no longer here -- it was deleted. Your message is still in the box, so you can paste it " +
+          "into a new chat.",
+        kind: "chat_gone",
+        routine: true,
+      }),
+    );
+
+    const outcome = await askAgentToFix(askConnectionToChat("chat-main"), FAILURE);
+
+    expect(outcome).toMatchObject({
+      isOpened: false,
+      failure: { message: 'Couldn\'t ask "Main chat". It is no longer here.', isHelpOwed: false },
+    });
+  });
+
   it("names the chat that was asked for a refusal nothing worded, which owes help", async () => {
     mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "mngr message exited 1" }));
 
@@ -153,7 +196,7 @@ describe("an ask sent to a running chat", () => {
     expect(outcome).toMatchObject({
       isOpened: false,
       failure: {
-        message: 'Couldn\'t ask "Main chat". Try again.',
+        message: 'Couldn\'t ask "Main chat".',
         details: expect.stringContaining("mngr message exited 1"),
         isHelpOwed: true,
       },
@@ -207,6 +250,19 @@ describe("an ask sent to a running chat", () => {
       expect.stringMatching(/^Imbue Studio showed the user this failure: The chat "Chat 3" couldn't be started\./),
       "draft",
     );
+  });
+
+  it("takes the refused ask's toast down once its draft is in a chat, and keeps it while it is not", async () => {
+    const askAgent = vi.fn(async () => ({ isOpened: true }));
+    mocks.shellConnection = { askAgent };
+    mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "mngr message exited 1" }));
+    await askAgentToFix(askConnectionToChat("chat-main"), FAILURE);
+    const draft = mocks.toasted[mocks.toasted.length - 1]?.actions.find((action) => action.label === DRAFT_ASK_LABEL);
+
+    // The toast takes itself down on "delivered" (the shared Toasts), and stays for its other buttons otherwise.
+    expect(await draft?.run()).toBe("delivered");
+    askAgent.mockResolvedValueOnce({ isOpened: false });
+    expect(await draft?.run()).toBe("not-delivered");
   });
 
   it("drafts nothing, and sends nothing, where no shell frames the page", async () => {
