@@ -277,7 +277,7 @@ export function accountOfChat(chatId: string): ProviderAccount | null {
 
 /** Whether the chat's agent can compact its conversation: false until the chat page's model menu has loaded the
  *  harness catalogs, whose landing redraws the card. */
-function canChatCompact(chatId: string): boolean {
+export function canChatCompact(chatId: string): boolean {
   return getHarnessCatalog(getChatById(chatId)?.active_agent.harness)?.supports_compaction === true;
 }
 

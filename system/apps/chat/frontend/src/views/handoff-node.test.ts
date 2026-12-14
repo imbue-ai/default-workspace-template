@@ -61,7 +61,6 @@ const WRITE: AssistantMessageEvent = {
   api_error_kind: null,
   is_provider_fault: false,
   api_error_message: null,
-  is_error_text_raw: false,
 };
 
 const PROMPT: UserMessageEvent = {

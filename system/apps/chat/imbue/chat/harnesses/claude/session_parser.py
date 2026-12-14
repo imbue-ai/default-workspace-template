@@ -442,9 +442,7 @@ def _parse_assistant_message(
         "is_api_error": notice.is_api_error,
         "api_error_kind": notice.api_error_kind,
         "is_provider_fault": is_provider_fault(notice.api_error_kind),
-        **failed_turn_text(
-            joined_text, is_api_error=notice.is_api_error, is_auth_error=notice.is_auth_error
-        ).model_dump(),
+        **failed_turn_text(joined_text, is_api_error=notice.is_api_error).model_dump(),
     }
     if notice.limit_resets_at is not None:
         event["limit_resets_at"] = notice.limit_resets_at.isoformat()

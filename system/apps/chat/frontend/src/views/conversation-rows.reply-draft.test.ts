@@ -25,7 +25,6 @@ function assistant(ts: string, id: string, text: string, toolCalls: AssistantMes
     api_error_kind: null,
     is_provider_fault: false,
     api_error_message: null,
-    is_error_text_raw: false,
   };
   return event;
 }

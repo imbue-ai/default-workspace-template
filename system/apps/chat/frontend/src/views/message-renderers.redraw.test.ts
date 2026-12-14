@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A failed turn's card must catch up when the chat lands after the transcript, when its
+ * A failed turn's card must catch up when the chat or the harness catalogs land after the transcript, when its
  * account is renamed, when a usage limit's reset time passes, and when the agent replies after it.
  *
  * `message-renderers.test.ts` calls the render functions directly, which is exactly the
@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const store = vi.hoisted(() => ({
   chat: undefined as unknown,
   account: null as unknown,
+  areCatalogsLoaded: true,
   sendMessage: vi.fn(async (_chatId: string, _text: string, _messageId: string): Promise<string> => "ok"),
 }));
 vi.mock("../models/Chats", async (importOriginal) => ({
@@ -32,19 +33,23 @@ vi.mock("../models/Providers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Providers")>()),
   accountForAgent: () => store.account,
 }));
+vi.mock("../models/HarnessCatalog", async (importOriginal) => {
+  const { harnessCatalogFixture } = await import("../models/harnessCatalogFixture");
+  return {
+    ...(await importOriginal<typeof import("../models/HarnessCatalog")>()),
+    getHarnessCatalog: (harness: string | undefined) =>
+      store.areCatalogsLoaded ? harnessCatalogFixture(harness) : null,
+  };
+});
 vi.mock("../shell", () => ({ openSubagentView: vi.fn(), startChatOnAccount: vi.fn() }));
 // A mounted tree instantiates its components, so this stand-in has to be a real one
 // (the direct-render tests get away with a bare function).
 vi.mock("../markdown", () => ({ MarkdownContent: { view: () => null } }));
 vi.mock("./SwitchDialog", () => ({ beginSwitchToAccountId: vi.fn() }));
-vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../models/HarnessCatalog")>()),
-  getHarnessCatalog: (await import("../models/harnessCatalogFixture")).harnessCatalogFixture,
-}));
 
 import m from "mithril";
 
-import { USAGE_LIMIT_KIND, appendEvents } from "../models/Response";
+import { CONTEXT_TOO_LONG_KIND, USAGE_LIMIT_KIND, appendEvents } from "../models/Response";
 import type { AssistantMessageEvent, ToolResultEvent } from "../models/Response";
 import type { ProviderAccount } from "../models/Providers";
 import type { ChatSnapshot } from "../models/Chats";
@@ -73,7 +78,6 @@ function authErrorEvent(): AssistantMessageEvent {
     api_error_kind: null,
     is_provider_fault: false,
     api_error_message: null,
-    is_error_text_raw: false,
   };
 }
 
@@ -136,6 +140,7 @@ function accountNamed(provider: string): ProviderAccount {
 
 beforeEach(() => {
   store.account = null;
+  store.areCatalogsLoaded = true;
   closeProviderChooser();
   const previous = document.getElementById("root");
   if (previous !== null) m.mount(previous, null);
@@ -227,6 +232,30 @@ describe("an overloaded provider's card without a hand-cranked render", () => {
 
     expect(document.querySelector(".provider-error")).not.toBeNull();
     expect(switchLink()).toBeNull();
+  });
+});
+
+describe("a too-long conversation's card without a hand-cranked render", () => {
+  it("names /compact once the harness catalogs land after the transcript", async () => {
+    const event = {
+      ...overloadedEvent(),
+      text: "Prompt is too long",
+      api_error_kind: CONTEXT_TOO_LONG_KIND,
+      is_provider_fault: false,
+    };
+    store.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "claude", account_id: ACCOUNT_ID } });
+    store.areCatalogsLoaded = false;
+    const toolResults = new Map<string, ToolResultEvent>();
+    m.mount(document.getElementById("root") as HTMLElement, {
+      view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1", isStretchHead: false }),
+    });
+    expect(document.querySelector(".provider-error")?.textContent).not.toContain("/compact");
+
+    store.areCatalogsLoaded = true;
+    m.redraw();
+    await settle();
+
+    expect(document.querySelector(".provider-error")?.textContent).toContain("send /compact to shorten it");
   });
 });
 
