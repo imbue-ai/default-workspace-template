@@ -560,6 +560,11 @@ def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
     the environment names it; a worker without it falls back to the repo's main
     worktree, which is the lead's work dir for every chat agent.
 
+    ``lead_agent_id`` (``MNGR_AGENT_ID``, the launching agent itself) is stamped
+    beside the chat whenever the environment names it: the agent whose
+    transcript holds the dispatch, and which of the chat's agents the worker
+    belongs to.
+
     When neither ``MINDS_CHAT_ID`` nor ``MNGR_AGENT_ID`` is set -- i.e. ``launch``
     is running outside an mngr agent, as in a manual invocation or a test -- the file's existing value
     is used as a fallback; an unresolved value (missing, blank, or an unexpanded
@@ -568,7 +573,8 @@ def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
 
     Returns the resolved lead's id, which launch also attaches to the worker as
     a ``lead_agent`` label -- the launcher resolves it once, and the task file,
-    the label and the dispatch tree all key on the same durable value. On
+    the label and the dispatch tree all key on the same durable value -- and the
+    ``lead_agent_id`` it stamped, which launch labels beside it. On
     unrecoverable misconfiguration the returned ``exit_code`` is ``2`` instead.
     """
     text = task_file.read_text(encoding="utf-8")
