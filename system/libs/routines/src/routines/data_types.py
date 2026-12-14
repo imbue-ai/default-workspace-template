@@ -209,7 +209,9 @@ class CurrentRun(FrozenModel):
         "left running; 0 before the command starts and for a skill run",
     )
     wake: WakeInFlight | None = Field(
-        default=None, description="The chat's turn the run is waiting on; None while it waits on none"
+        default=None,
+        description="The last chat turn the run waited on, kept for the rest of the run; None before it has waited "
+        "on any",
     )
     resumes: PausedRun | None = Field(
         default=None, description="The run the pause for an update stopped, which this run takes over; None for none"
