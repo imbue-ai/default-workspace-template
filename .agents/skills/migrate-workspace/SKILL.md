@@ -251,6 +251,21 @@ names. Whatever goes back to the worker goes by `create_worker.py reply` as
 in Step 7; then re-arm the poll and end your turn: its next `done` brings you
 back here.
 
+Once the apply exits `0`, and before anything else changes this checkout,
+mark what the old workspace had already hardened, so the harden passes owed
+here are only for the rest:
+
+```bash
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py carry-hardening \
+    --ssh-host <host> --ssh-port <port> --ssh-user <user> \
+    --repo-root <repo_root>
+```
+
+It reads the old workspace's standing from a clone of its history and marks,
+at this checkout's `HEAD`, each creation hardened there and unchanged since.
+An `unreadable` result marks nothing, and each creation then gets a full pass
+here, which needs nothing from you.
+
 Then read `references/verifying.md` and work through it: the checklist (each
 app opens on the user's own data, each skill is stamped and loads, the data
 is present, each chat renders its history, nothing shifted on the source,

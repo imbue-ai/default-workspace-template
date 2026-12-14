@@ -44,6 +44,11 @@ and what their routines have run:
   `routines migrate-cron` reads);
 - what the owner allowed the caretaker to do, with its logs (`caretaker/`).
 
+Its harden markers (`hardening/`) name commits of the old workspace's
+history, which this one does not share, so they stay too. Once the migration
+lands, the lead marks here afresh each creation the old workspace had hardened
+and not changed since (SKILL.md Step 8).
+
 The lead sorted the old workspace's entries (`state-entries.json`) and
 settled each one nobody had sorted with the user (`decisions.md`): the copy
 leaves those behind too, and the worker brings the ones the user chose.

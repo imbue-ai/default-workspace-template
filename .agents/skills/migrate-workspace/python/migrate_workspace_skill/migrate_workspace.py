@@ -62,6 +62,12 @@ Copying from the source (over the same SSH session, so it takes the
     already here, and reports the ones it kept whose contents differ on the
     source.
 
+``carry-hardening``
+    Read which of the source's creations a harden pass covers, from a scratch
+    clone of its history with its markers (marking there first the passes it
+    ran before markers existed), and mark each one hardened there that came
+    over at the commit the migration landed here.
+
 Local (no SSH):
 
 ``recreate-agents``
@@ -70,6 +76,10 @@ Local (no SSH):
     and in the folder it worked in, and stop it, so its full history renders in
     a tab and a message revives it. Idempotent: already-recreated agents are
     skipped.
+
+``scan-old-ids``
+    List the files of the copied data tree that name the source or one of its
+    chats by id, beside the id each recreated chat has here. Changes nothing.
 
 Deliberately NOT scripted: judging whether a migrated skill still means what it
 meant, semantic porting of template-file edits, and the verification
@@ -90,6 +100,8 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
+from app_manifest.errors import AppManifestError
+
 from migrate_workspace_skill.agent_recreation import cmd_recreate_agents
 from migrate_workspace_skill.app_ports import cmd_list_ports
 from migrate_workspace_skill.audit_scan import AUDIT_PATTERNS, cmd_audit_scan
@@ -98,7 +110,12 @@ from migrate_workspace_skill.checkpoints import (
     DEFAULT_CHECKPOINT_DIR,
 )
 from migrate_workspace_skill.data_copy import DataCopyError, cmd_copy_data
+from migrate_workspace_skill.hardening_carry import (
+    HardeningCarryError,
+    cmd_carry_hardening,
+)
 from migrate_workspace_skill.machine_state import cmd_state_entries
+from migrate_workspace_skill.old_ids import cmd_scan_old_ids
 from migrate_workspace_skill.package_conversion import cmd_convert_packages
 from migrate_workspace_skill.scheduled_jobs import cmd_list_jobs
 from migrate_workspace_skill.source_agents import DEFAULT_ACCOUNTS_DIR, cmd_list_agents
@@ -303,6 +320,41 @@ def build_parser() -> argparse.ArgumentParser:
     )
     recreate_parser.set_defaults(func=cmd_recreate_agents)
 
+    hardening_parser = sub.add_parser(
+        "carry-hardening",
+        help="Mark each creation the source had hardened, and that came over, as hardened here.",
+        parents=[common],
+    )
+    _add_ssh_options(hardening_parser, required=True)
+    hardening_parser.add_argument(
+        "--repo-root",
+        required=True,
+        help="The source's repo root (from detect-layout).",
+    )
+    hardening_parser.add_argument(
+        "--commit",
+        default="HEAD",
+        help="The commit of this checkout the migration landed at, which the markers name.",
+    )
+    hardening_parser.add_argument(
+        "--scratch-dir",
+        default="/var/tmp",
+        help="Where the scratch clone of the source's history goes, and is removed from.",
+    )
+    hardening_parser.set_defaults(func=cmd_carry_hardening)
+
+    old_ids_parser = sub.add_parser(
+        "scan-old-ids",
+        help="List the copied data's files that name the source or one of its chats by id.",
+        parents=[common],
+    )
+    old_ids_parser.add_argument(
+        "--source-workspace-id",
+        required=True,
+        help="The source workspace's own id.",
+    )
+    old_ids_parser.set_defaults(func=cmd_scan_old_ids)
+
     convert_parser = sub.add_parser(
         "convert-packages",
         help="Convert every landed user app, service and lib to a standalone uv project.",
@@ -330,6 +382,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except DataCopyError as exc:
         print(
             json.dumps({"error": "data_copy_failed", "detail": str(exc)}),
+            file=sys.stderr,
+        )
+        return 1
+    except (HardeningCarryError, AppManifestError) as exc:
+        print(
+            json.dumps({"error": "hardening_carry_failed", "detail": str(exc)}),
             file=sys.stderr,
         )
         return 1

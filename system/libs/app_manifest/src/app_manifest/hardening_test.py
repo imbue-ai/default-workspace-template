@@ -240,6 +240,19 @@ def test_a_built_in_is_listed_only_once_the_workspace_has_changed_it(tmp_path: P
     assert files.diff_base == compute_hardening_status(tmp_path).template_base
 
 
+def test_an_app_built_before_records_existed_is_the_workspaces_own(tmp_path: Path) -> None:
+    _build_workspace(tmp_path)
+    write_app_manifest(tmp_path, "news", _manifest("news"), is_icon_written=True)
+    write_repo_file(tmp_path, "system/apps/news/server.py", "PORT = 2\n")
+    commit_everything(tmp_path, "Build news, with no record")
+
+    news = compute_hardening(tmp_path, _NEWS)
+
+    assert list_hardenable_creations(tmp_path) == (_NEWS,)
+    assert not news.is_built_in
+    assert news.state is HardeningState.UNMARKED
+
+
 def test_a_created_skill_and_service_are_listed_and_a_third_party_skill_is_not(tmp_path: Path) -> None:
     _build_workspace(tmp_path)
     write_repo_file(tmp_path, ".agents/skills/weekly-digest/SKILL.md", "# digest\n")

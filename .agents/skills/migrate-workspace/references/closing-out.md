@@ -7,7 +7,9 @@ conversation, and tell the user the same thing in plain language. It names
 four things:
 
 - **What came over**, including which account was the old workspace's
-  default (the worker's report names it).
+  default (the worker's report names it), and which of the user's apps and
+  skills came over already tested and checked (`hardening.json`'s `marked`);
+  the Caretaker, when the user has let it, does the rest in the background.
 - **What's new** to the user's work in the release it moved to: the update
   checks' "what's new" digest, and each app setting a conversion dropped,
   such as an app that was switched off and now runs while its window is

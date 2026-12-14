@@ -311,6 +311,21 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 It skips an agent whose account folder or work folder is not here yet and
 says so: Step 3 and Step 2's outside-the-checkout directories come first.
 
+Then list what the copied data still says about the old workspace and its
+chats by id, since every recreated chat has a new one:
+
+```bash
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py scan-old-ids \
+    --source-workspace-id <source_workspace_id>
+```
+
+It changes nothing. Text that only mentions an id (a note, a ticket, a
+transcript) needs nothing. For each file a program reads (an app's stored
+data, a desktop's layout, a routine's state), decide whether its id has to
+point at something here, where `old_ids` names the chat recreated from it.
+Say in your report which files point at an old chat and what you did about
+each.
+
 ## 10. Branches
 
 Fetch every `mngr/<name>` branch regardless of state, so no commits are lost,

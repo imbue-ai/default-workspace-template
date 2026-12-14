@@ -89,15 +89,18 @@ _UPDATE_ROLLBACK_SUBJECT_PREFIXES: Final[tuple[str, ...]] = (
 
 
 class HardenOperation(LowerCaseStrEnum):
-    """What wrote a marker: one of the three harden operations, or the backfill of a pass from before markers."""
+    """What wrote a marker: one of the three harden operations, the backfill of a pass from before markers, or a
+    migration that brought over a creation its old workspace had hardened."""
 
     CRYSTALLIZE = auto()
     UPDATE = auto()
     HEAL = auto()
     BACKFILL = auto()
+    MIGRATE = auto()
 
 
-# The operations a harden pass marks its creations with; BACKFILL is written only by ``backfill_markers``.
+# The operations a harden pass marks its creations with; BACKFILL is written only by ``backfill_markers``, and
+# MIGRATE only by the migrate-workspace skill.
 PASS_OPERATIONS: Final[tuple[HardenOperation, ...]] = (
     HardenOperation.CRYSTALLIZE,
     HardenOperation.UPDATE,
@@ -384,7 +387,8 @@ def _list_hardenable(repo_root: Path, history: _WorkspaceHistory) -> dict[Creati
     )
     is_built_in_by_creation: dict[CreationSpec, bool] = {}
 
-    # Apps: a record makes one the workspace's own; without one the template came with it.
+    # Apps: the template's tree says which it came with. An app with no record that the template did not bring is
+    # the workspace's own all the same: it was built before records existed.
     package_by_record = {record.package: record for record in load_all_records(repo_root)}
     built_in_apps = list_tree_entries(repo_root, base, _APPS_DIRECTORY)
     for loaded in load_app_manifests(repo_root):
@@ -392,8 +396,7 @@ def _list_hardenable(repo_root: Path, history: _WorkspaceHistory) -> dict[Creati
         record = package_by_record.get(package)
         spec = CreationSpec(type=CreationSpecType.APP, name=NonEmptyStr(loaded.manifest.name))
         if record is None:
-            if package in built_in_apps:
-                is_built_in_by_creation[spec] = True
+            is_built_in_by_creation[spec] = package in built_in_apps
         elif record.origin is AppOrigin.LOCAL or _is_installed_app_modified(repo_root, record, uncommitted):
             is_built_in_by_creation[spec] = False
 
@@ -679,8 +682,9 @@ def describe_hardening_status(status: HardeningStatus) -> str:
 
 
 # CLEANUP: remove backfill_markers and everything below it, its call in the Caretaker's check
-# (caretaker.cli.backfill_markers_once) and CaretakerState.markers_backfilled_at, once workspaces whose harden
-# passes ran before markers existed no longer matter. A workspace that has not run the backfill by then gets a
+# (caretaker.cli.backfill_markers_once), its call in the migrate-workspace skill (hardening_carry.py) and
+# CaretakerState.markers_backfilled_at, once workspaces whose harden passes ran before markers existed no longer
+# matter, as workspaces to migrate from too. A workspace that has not run the backfill by then gets a
 # full pass again for each creation those passes covered. Keep HardenOperation.BACKFILL: the markers the backfill
 # wrote name it, and a marker that fails to read is no marker.
 _TICKETS_DIRECTORY: Final[str] = "data/.tickets"

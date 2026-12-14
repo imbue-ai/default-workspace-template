@@ -472,7 +472,8 @@ written.
 prints the passes the workspace still owes, oldest unhardened change first.
 
 - **What is covered.** The apps the workspace built (a record whose origin is
-  `local`), the installed apps it has modified outside their regenerable
+  `local`, or no record at all on an app the template did not bring, as an app
+  built before records existed has), the installed apps it has modified outside their regenerable
   files, the services and skills it created, and whatever the template came
   with whose footprint the workspace has changed. A skill an app carries is
   part of that app; a skill listed in `.agents/third-party-skills.toml` is left
@@ -500,6 +501,9 @@ prints the passes the workspace still owes, oldest unhardened change first.
   `data/.tickets/` or a done report under `data/.tasks/harden/` names it, and
   otherwise at the newest such merge that added test files under its folder.
   It is marked `CLEANUP:` for removal once such workspaces no longer matter.
+- **Migrated creations.** The `migrate-workspace` skill marks each creation it
+  brought over that the old workspace had hardened and not changed since, at
+  the commit its apply landed, with the operation `migrate`.
 
 The command fails when the checked-out history has no `Initial workspace
 commit`, since nothing then says which creations the template came with.

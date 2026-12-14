@@ -113,7 +113,7 @@ class DataCopyError(Exception):
 _RSYNC_EXIT_VANISHED = 24
 
 
-def _run_data_rsync(
+def run_data_rsync(
     target: SshTarget, arguments: Sequence[str], files_from: Sequence[str] = ()
 ) -> str:
     """Run one rsync of the data copy and return its stdout.
@@ -188,7 +188,7 @@ def cmd_copy_data(args: argparse.Namespace) -> int:
     endpoints = [source, f"{destination}/"]
     with routine_ticks_held_off(local_repo_root):
         copied = _itemized_files_to_transfer(
-            _run_data_rsync(target, [*shared, "--ignore-existing", *endpoints])
+            run_data_rsync(target, [*shared, "--ignore-existing", *endpoints])
         )
         clear_runs_in_flight(local_repo_root, copied)
     # A file kept here differs from the source's by more than its timestamp only
@@ -201,13 +201,13 @@ def cmd_copy_data(args: argparse.Namespace) -> int:
     candidates = [
         path
         for path in _itemized_files_to_transfer(
-            _run_data_rsync(target, [*compare, *endpoints])
+            run_data_rsync(target, [*compare, *endpoints])
         )
         if path not in brought
     ]
     kept_here = (
         _itemized_files_to_transfer(
-            _run_data_rsync(target, [*compare, "--checksum", *endpoints], candidates)
+            run_data_rsync(target, [*compare, "--checksum", *endpoints], candidates)
         )
         if candidates
         else []
