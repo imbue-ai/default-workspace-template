@@ -72,12 +72,10 @@ workspace's gateway.
 
 **For now, a source here gets its download alone.** datalib also renders each
 source into documents of one shape and indexes every source into one search,
-but those steps do not start in this workspace: its sandbox refuses the hold
-datalib puts on a step that needs no network, so a render or index step fails
-at its start. Add every source with `--ingest-only` (step 2 below), answer from
-the raw store, and do not promise the user search over the copy or rendered
-documents from it; the Datalib app's grid and search show nothing of a source
-added this way.
+but this workspace does not run those steps yet. Add every source with
+`--ingest-only` (step 2 below), answer from the raw store, and do not promise
+the user search over the copy or rendered documents from it; the Datalib app's
+grid and search show nothing of a source added this way.
 
 When building an app or automation on such data, plan it on datalib's copy,
 and read `datalib-step help apps` before designing the data layer (who starts
@@ -114,7 +112,7 @@ under. Start all datalib shell work with:
 export PATH="/home/user/.local/bin:$PATH"
 DATA_ROOT="/home/user/workspace/data/.mirrored-data"
 DATALIB_CONFIG="$DATA_ROOT/config.toml"
-# Installs the binaries (pinned to datalib v0.61.0), the agent guide and the
+# Installs the binaries (pinned to datalib v0.62.0), the agent guide and the
 # Node runtime a sync shells out to (about 160 MB) on the first run, then adds
 # the Datalib app to the workspace and starts it. Later runs check all of it
 # is in place and running, and move a workspace on an older datalib to the

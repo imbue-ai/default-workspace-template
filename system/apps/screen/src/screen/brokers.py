@@ -33,11 +33,16 @@ _HEADER_PERMISSIONS_OVERRIDE: Final[str] = "X-Latchkey-Gateway-Permissions-Overr
 
 # The share gateway's loopback port (system/services/share_gateway/README.md) and its route to the Screen service.
 SHARE_GATEWAY_CONNECT_INFO_URL: Final[str] = "http://127.0.0.1:8791/connect-info"
+# The query that asks the gateway for its relay credential too, which it mints for the request when it holds none.
+# Without it the gateway answers candidates alone and asks its connector for nothing.
+SHARE_GATEWAY_RELAY_QUERY: Final[str] = "relay=1"
 
 # Names a file holding a connect-info document (an auth sandbox's, which the connector writes).
 ENV_CONNECT_INFO_PATH: Final[str] = "SCREEN_CONNECT_INFO_PATH"
 
-# A request is bounded as the aggregator bounds the answer: two seconds for candidates, longer for relay servers.
+# A request is bounded as the aggregator bounds the answer: two seconds for candidates, longer for relay servers,
+# whose answer may wait on a mint (the share gateway keeps its own, ``MINT_TIMEOUT_SECONDS`` in its ``turn.py``,
+# inside this).
 BROKER_TIMEOUT_SECONDS: Final[float] = 2.0
 ICE_SERVERS_TIMEOUT_SECONDS: Final[float] = 8.0
 
@@ -154,23 +159,26 @@ class DesktopBroker(ConnectivityBrokerInterface):
 
 
 class ShareGatewayBroker(ConnectivityBrokerInterface):
-    """The share gateway's loopback ``GET /connect-info`` (spec section 15), which answers candidates and ICE servers
-    at once; an unshared workspace has no gateway listening, which reads as the broker being absent."""
+    """The share gateway's loopback ``GET /connect-info`` (spec section 15), which answers candidates and, asked
+    with the relay query, ICE servers; an unshared workspace has no gateway listening, which reads as the broker
+    being absent."""
 
     name: str = Field(default="share gateway", frozen=True, description="What the broker is called in logs")
     url: str = Field(default=SHARE_GATEWAY_CONNECT_INFO_URL, frozen=True, description="The loopback route")
 
-    def _fetch(self, timeout_seconds: float) -> dict[str, Any]:
-        document = _get_json(self.url, {}, self.name, timeout_seconds)
+    def _fetch(self, url: str, timeout_seconds: float) -> dict[str, Any]:
+        document = _get_json(url, {}, self.name, timeout_seconds)
         if not isinstance(document, dict):
             raise ConnectivityBrokerError("the share gateway answered no connect-info document")
         return document
 
     def fetch_candidates(self) -> tuple[MediaCandidate, ...]:
-        return parse_candidates(self._fetch(BROKER_TIMEOUT_SECONDS).get("candidates"))
+        return parse_candidates(self._fetch(self.url, BROKER_TIMEOUT_SECONDS).get("candidates"))
 
     def fetch_ice_servers(self) -> IceServersAnswer:
-        return parse_ice_servers_answer(self._fetch(ICE_SERVERS_TIMEOUT_SECONDS))
+        return parse_ice_servers_answer(
+            self._fetch(f"{self.url}?{SHARE_GATEWAY_RELAY_QUERY}", ICE_SERVERS_TIMEOUT_SECONDS)
+        )
 
 
 class ConnectInfoFileBroker(ConnectivityBrokerInterface):

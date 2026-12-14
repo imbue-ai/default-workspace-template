@@ -34,6 +34,7 @@ from chat_background_tasks.listing import chats_from_agents_payload
 from disk_headroom.full import DISK_FULL_MESSAGE
 from flask import Flask
 from flask import Request
+from flask import Response
 from flask.testing import FlaskClient
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
@@ -1944,6 +1945,11 @@ def test_the_cloud_connections_bridge_restarts_the_agent_and_hands_back_what_was
     fake_watcher = _fake_queue_watcher("queued text")
     bridge = state_of(client.application).cloud_connections_bridge
     assert bridge is not None
+    blocks: list[str] = []
+
+    def restart_it(current_agent: AgentInfo, restart: Callable[[], str]) -> Response:
+        blocks.append(restart())
+        return Response(status=204)
 
     with (
         patch.object(ChatAppState, "get_or_create_watcher", return_value=fake_watcher),
@@ -1952,9 +1958,9 @@ def test_the_cloud_connections_bridge_restarts_the_agent_and_hands_back_what_was
         client.application.app_context(),
     ):
         assert bridge.refuse_restart(agent_info.id, agent_info) is None
-        block = bridge.restart(agent_info.id)
+        answer = bridge.restarting(agent_info.id, restart_it)
 
-    assert block == "queued text"
+    assert (answer.status_code, blocks) == (204, ["queued text"])
     assert mock_run.call_args.kwargs["command"] == ["mngr", "start", agent_info.id, "--restart", "--no-resume"]
     assert fake_watcher.clear_calls == [True]
 
@@ -4780,6 +4786,7 @@ def test_a_first_run_chat_owes_the_provider_page_until_the_owner_leaves_it(tmp_p
 
     assert client.post("/api/first-run/provider-step/done").status_code == 200
     assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
+    assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": False}
     # Finished for good: a manager built over the same files, as after a restart, still reads it finished.
     assert (
         AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path).is_first_run_provider_step_pending()
@@ -8209,6 +8216,25 @@ def test_the_path_the_manifest_names_reads_and_changes_the_suggestion_switches_a
     assert client.get(path).get_json() == changed.get_json()
 
 
+def test_the_path_the_manifest_names_says_whether_the_first_runs_provider_page_is_owed_as_the_shell_asks(
+    tmp_path: Path,
+) -> None:
+    """The shell asks the manifest's ``first_run_provider_step_path`` as it serves its own page, and reads
+    ``is_pending`` out of what comes back."""
+    path = load_manifest(Path(__file__).resolve().parents[2] / "app.toml").first_run_provider_step_path
+    assert path is not None
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
+    agent_manager.note_agent_list_known()
+    client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
+
+    before = client.get(path)
+    _first_run_chat_id(agent_manager)
+    owed = client.get(path)
+
+    assert (before.status_code, before.get_json()) == (200, {"is_pending": False})
+    assert (owed.status_code, owed.get_json()) == (200, {"is_pending": True})
+
+
 def test_the_path_the_manifest_names_reads_and_changes_the_cloud_connections_setting_as_the_shell_asks(
     client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -9031,6 +9057,20 @@ def test_a_secondary_chat_app_takes_a_notification_and_raises_no_bubble(tmp_path
     assert _fake_shell_of(app).bubbles == []
 
 
+def test_the_limit_retry_route_refuses_a_failure_it_cannot_answer_with_its_reason(tmp_path: Path) -> None:
+    """The failed turn's card shows the refusal's detail, so it has to come back as a 409 carrying it."""
+    app = _peopled_app(tmp_path, RecordingMngrMessenger())
+    client = app.test_client()
+
+    armed = client.put(f"/api/chats/{_MAIN_ID}/limit-retry", json={"failed_event_id": "failure-1"})
+
+    assert armed.status_code == 409
+    assert armed.get_json()["detail"] == f"Chat '{_MAIN_ID}' has no usage-limit failure 'failure-1'"
+    snapshot = state_of(app).agent_manager.get_chat_snapshot(ChatId(_MAIN_ID))
+    assert snapshot is not None and snapshot.active_agent.limit_retry is None
+    assert client.delete(f"/api/chats/{_MAIN_ID}/limit-retry").status_code == 200
+
+
 def test_every_chat_list_push_tells_the_shell_what_each_chat_is_doing(tmp_path: Path) -> None:
     app = _peopled_app(tmp_path, RecordingMngrMessenger())
     shell = _fake_shell_of(app)
@@ -9662,10 +9702,15 @@ class _KeyedIdleChat(FrozenModel):
 
 
 def _keyed_idle_chat(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr_binary: str, account_id: str, **build_arguments: Any
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr_binary: str,
+    account_id: str,
+    abandoned_requests: tuple[str, ...] = (),
+    **build_arguments: Any,
 ) -> _KeyedIdleChat:
     chat_id = ChatId(f"agent-{uuid4().hex}")
-    store = _store_pointing_at(chat_id)
+    store = _store_pointing_at(chat_id, abandoned_requests=abandoned_requests)
     records = InMemoryChatRecordStore()
     client, manager, _store = _recurrence_client(
         tmp_path, monkeypatch, mngr_binary, store=store, chat_record_store=records, **build_arguments
@@ -9712,7 +9757,7 @@ def test_a_recurrence_call_while_an_interrupt_restarts_the_chats_agent_is_refuse
     assert response.get_json() == {
         "outcome": "refused",
         "reason": "converging",
-        "detail": "An interrupt is restarting the chat's agent; try again once it has restarted.",
+        "detail": "The chat's agent is being restarted. Ask again once it is up.",
     }
     assert response.status_code == 409
     assert chat.store.read() == pointer_file_before
@@ -9769,6 +9814,137 @@ def test_a_recurrence_call_while_taking_the_cloud_connections_offer_restarts_the
     assert chat.store.read() == pointer_file_before
     assert mngr.lines() == []
     assert enable_statuses == [200]
+
+
+def test_taking_the_cloud_connections_offer_during_a_switch_is_refused_converging_and_leaves_everything_as_it_was(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A restart the chat cannot take now is refused before anything is done: the connections stay off and the card's
+    request stays with the gateway."""
+    monkeypatch.setenv("LATCHKEY_GATEWAY", "http://gateway.invalid")
+    monkeypatch.setenv("LATCHKEY_GATEWAY_PASSWORD", "secret")
+    gateway_requests: list[httpx.Request] = []
+
+    def gateway(request: httpx.Request) -> httpx.Response:
+        gateway_requests.append(request)
+        return httpx.Response(200, json={})
+
+    manager = AgentManager.build(
+        WebSocketBroadcaster(), messenger=RecordingMngrMessenger(), chat_files_root=tmp_path / "chats"
+    )
+    manager.note_agent_list_known()
+    client = create_application(
+        build_test_state(
+            agent_manager=manager, latchkey_http_client=httpx.Client(transport=httpx.MockTransport(gateway))
+        )
+    ).test_client()
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    seed_agent_state(manager, chat_id, name="Chat-1", labels={"account": signed_in_account})
+    manager._chat_record_store.write(
+        ChatRecord(
+            chat_id=chat_id,
+            agents=(make_chat_agent_entry(1, chat_id, is_archived=False),),
+            handoff=make_chat_handoff_record(retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}"),
+        )
+    )
+    manager.refresh_chat_records()
+    host_dir = get_host_dir()
+    (host_dir / "env").write_text("ENABLE_CLAUDEAI_MCP_SERVERS=false\n")
+    state_dir = agent_state_dir(host_dir, chat_id)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "env").write_text(f"MNGR_HOST_DIR={host_dir}\n")
+    try:
+        with patch("imbue.chat.server.run_local_command_modern_version", return_value=_restart_ok()) as restart:
+            response = client.post(f"/api/chats/{chat_id}/cloud-connections/enable", json={"request_id": "req-7"})
+    finally:
+        manager.stop()
+
+    assert (response.status_code, response.get_json()["phase"]) == (409, "summarizing")
+    assert (host_dir / "env").read_text() == "ENABLE_CLAUDEAI_MCP_SERVERS=false\n"
+    assert [request.method for request in gateway_requests] == []
+    assert restart.call_args_list == []
+
+
+def test_taking_the_cloud_connections_offer_on_a_previous_recurrences_card_turns_them_on_and_leaves_the_agent_alone(
+    signed_in_account: str, messenger: RecordingMngrMessenger, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card a previous recurrence's agent put up is a late answer: what the user enables is enabled, and the
+    current recurrence's agent is neither restarted nor told on that card's account."""
+    monkeypatch.delenv("LATCHKEY_GATEWAY", raising=False)
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _keyed_idle_chat(
+        tmp_path, monkeypatch, mngr.binary, signed_in_account, abandoned_requests=("req-7",), messenger=messenger
+    )
+    host_dir = get_host_dir()
+    (host_dir / "env").write_text("ENABLE_CLAUDEAI_MCP_SERVERS=false\n")
+    state_dir = agent_state_dir(host_dir, chat.chat_id)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "env").write_text(f"MNGR_HOST_DIR={host_dir}\n")
+    try:
+        with patch("imbue.chat.server.run_local_command_modern_version", return_value=_restart_ok()) as restart:
+            response = chat.client.post(
+                f"/api/chats/{chat.chat_id}/cloud-connections/enable", json={"request_id": "req-7"}
+            )
+    finally:
+        chat.manager.stop()
+
+    assert response.status_code == 200
+    assert (host_dir / "env").read_text() == "ENABLE_CLAUDEAI_MCP_SERVERS=true\n"
+    assert restart.call_args_list == []
+    assert messenger.sent == []
+    assert mngr.lines() == []
+
+
+def test_a_recurrence_call_while_a_queue_flush_restarts_the_chats_agent_is_refused_converging_and_retires_nothing(
+    signed_in_account: str, messenger: RecordingMngrMessenger, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A queue flush restarts the chat's agent, and that restart and a recurrence exclude each other as an
+    interrupt's does: the call is refused, so no agent is retired, and the one restart is of the chat's agent. A call
+    let through would end at the refused create."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    mngr.refuse("create", "create ")
+    chat = _keyed_idle_chat(tmp_path, monkeypatch, mngr.binary, signed_in_account, messenger=messenger)
+    restart_begun = threading.Event()
+    restart_may_end = threading.Event()
+    restarted: list[list[str]] = []
+
+    def held_restart(**kwargs: Any) -> FinishedProcess:
+        restarted.append(list(kwargs["command"]))
+        restart_begun.set()
+        restart_may_end.wait(timeout=10)
+        return _restart_ok()
+
+    flush_statuses: list[int] = []
+    flusher = ObservableThread(
+        target=lambda: flush_statuses.append(
+            chat.client.application.test_client().post(f"/api/chats/{chat.chat_id}/flush-queue").status_code
+        ),
+        name="flusher",
+    )
+    pointer_file_before = chat.store.read()
+    with (
+        patch.object(ChatAppState, "get_or_create_watcher", return_value=_fake_queue_watcher("queued text")),
+        patch("imbue.chat.server.run_local_command_modern_version", side_effect=held_restart),
+    ):
+        flusher.start()
+        try:
+            assert restart_begun.wait(timeout=10)
+            response = chat.client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+        finally:
+            restart_may_end.set()
+            flusher.join(timeout=10)
+            chat.manager.stop()
+
+    assert response.get_json() == {
+        "outcome": "refused",
+        "reason": "converging",
+        "detail": "The chat's agent is being restarted. Ask again once it is up.",
+    }
+    assert response.status_code == 409
+    assert chat.store.read() == pointer_file_before
+    assert mngr.lines() == []
+    assert restarted == [["mngr", "start", chat.chat_id, "--restart", "--no-resume"]]
+    assert flush_statuses == [200]
 
 
 @pytest.mark.parametrize(
@@ -10151,15 +10327,18 @@ def test_a_chat_taken_up_on_its_first_recurrence_whose_agent_carries_no_id_is_an
     assert response.get_json() == {"chat_id": chat_id, "recurrence": 1, "recurrence_id": f"recurrence-{chat_id}"}
 
 
-def _store_pointing_at(chat_id: ChatId, recurrence: int = 1) -> InMemoryRecurringChatsStore:
-    """The pointer file with the key's entry on the chat, its last call finished."""
+def _store_pointing_at(
+    chat_id: ChatId, recurrence: int = 1, abandoned_requests: tuple[str, ...] = ()
+) -> InMemoryRecurringChatsStore:
+    """The pointer file with the key's entry on the chat, its last call finished, with the requests an earlier
+    recurrence left pending."""
     entry = RecurringChatEntry(
         chat_id=chat_id,
         recurrence=recurrence,
         started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
         last_request=None,
         in_flight=None,
-        abandoned_requests=(),
+        abandoned_requests=abandoned_requests,
     )
     return InMemoryRecurringChatsStore(
         recurring_chats=RecurringChatsFile(chats={RecurringChatKey(_RECURRING_KEY): entry})

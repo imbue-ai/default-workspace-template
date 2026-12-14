@@ -178,6 +178,7 @@ def complete_on_account(
                     sandbox_mode=CodexSandboxMode.READ_ONLY,
                     working_dir=Path(isolated_dir),
                     timeout_seconds=timeout_seconds,
+                    base_url=credential.api_base,
                 )
             return ai_result_from_codex(
                 outcome, account=account, model=model, billing=credential.billing
@@ -259,6 +260,7 @@ def run_task_on_account(
                 sandbox_mode=CODEX_TASK_SANDBOX,
                 working_dir=working_dir,
                 timeout_seconds=timeout_seconds,
+                base_url=credential.api_base,
             )
             return ai_result_from_codex(
                 outcome, account=account, model=model, billing=credential.billing
