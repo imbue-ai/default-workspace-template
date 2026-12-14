@@ -60,6 +60,7 @@ from routines.errors import DefinitionValidationError
 from routines.errors import DuplicateRoutineError
 from routines.errors import InvalidRoutineIdError
 from routines.errors import RoutineNotFoundError
+from routines.errors import RoutinesPausedError
 from routines.errors import RunInFlightError
 from routines.errors import RunNotFoundError
 from routines.errors import StateRemovalError
@@ -261,7 +262,8 @@ def create_app(
 
     @app.post("/api/routines/<routine_id>/run")
     def run_now(routine_id: str) -> ResponseReturnValue:
-        """Start a manual run in a process of its own; 409 while one is already going, 400 for a broken definition."""
+        """Start a manual run in a process of its own; 409 while one is already going or routines are paused for the
+        workspace's update, 400 for a broken definition."""
         wanted = _routine_id(routine_id)
         if wanted is None:
             return not_found(routine_id)
@@ -271,7 +273,7 @@ def create_app(
             return model_response(service.start_run_detached(wanted))
         except RoutineNotFoundError:
             return not_found(routine_id)
-        except RunInFlightError as e:
+        except (RunInFlightError, RoutinesPausedError) as e:
             return error_response(str(e), HTTP_CONFLICT)
         except DefinitionValidationError as e:
             return error_response(str(e), HTTP_BAD_REQUEST)

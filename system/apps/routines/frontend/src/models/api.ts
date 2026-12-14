@@ -8,7 +8,7 @@ import { HttpError, errorDetailFromResponse, requestJson } from "@imbue/workspac
 export type Health = "BROKEN" | "OFF" | "DONE" | "NEEDS_USER" | "FAILING" | "OVERDUE" | "NOT_RUN_YET" | "WORKING";
 export type Trigger = "SCHEDULED" | "MANUAL";
 export type Kind = "COMMAND" | "SKILL";
-export type Outcome = "SUCCEEDED" | "FAILED" | "TIMED_OUT" | "INTERRUPTED";
+export type Outcome = "SUCCEEDED" | "FAILED" | "TIMED_OUT" | "INTERRUPTED" | "PAUSED";
 export type RunWarning = "RESTARTED_PREVIOUS_RUN";
 
 export interface RunRecord {

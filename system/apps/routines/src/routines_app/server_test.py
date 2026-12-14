@@ -1,4 +1,5 @@
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from routines.testing import build_test_service
 from routines.testing import make_user_app
 from routines.testing import wait_for_last_run
 from routines.testing import write_app_definition
+from routines.testing import write_update_run_record
 from routines_app.mock_fix_chat_test import RecordingFixChatStarter
 from routines_app.server import create_app
 
@@ -165,6 +167,19 @@ def test_run_now_answers_a_receipt_and_refuses_a_second_run_while_one_is_going(
     assert str(last_run.run_id) == receipt["run_id"]
     assert last_run.trigger == "MANUAL"
     assert client.post("/api/routines/nothing/run", json={}).status_code == 404
+
+
+def test_run_now_is_refused_while_routines_are_paused_for_the_workspaces_update(
+    client: FlaskClient, service: RoutinesService, sync_routine: RoutineId
+) -> None:
+    write_update_run_record(service.paths, "update-lead-90417", time.time(), verdict=None)
+    service.runner.pause_for_update()
+
+    refused = client.post(f"/api/routines/{sync_routine}/run", json={})
+
+    assert refused.status_code == 409
+    assert "paused while the workspace's update applies" in refused.get_json()["detail"]
+    assert service.states.read(sync_routine).last_started_at is None
 
 
 def test_the_switch_and_the_schedule_of_an_unknown_routine_are_not_found(client: FlaskClient) -> None:
