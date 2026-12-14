@@ -389,7 +389,7 @@ def _find_active_agent(chat_id: str) -> AgentInfo | None:
 
 
 # What a refused create says when its reason has no wording of its own.
-CHAT_NOT_STARTED_SENTENCE: Final[str] = "This chat couldn't be started. Try again."
+CHAT_NOT_STARTED_SENTENCE: Final[str] = "This chat couldn't be started."
 # The kind a refusal for a chat the app does not know carries, so a page can offer a new chat in place of a retry.
 CHAT_GONE_KIND: Final[str] = "chat_gone"
 # What an intake (text sent from outside a chat page) says for a chat the app does not know.
@@ -398,7 +398,7 @@ INTAKE_CHAT_GONE_SENTENCE: Final[str] = "That chat is no longer here. Pick anoth
 CHAT_STARTING_KIND: Final[str] = "chat_starting"
 AGENT_LIST_UNREADABLE_KIND: Final[str] = "agent_list_unreadable"
 # The composer's sentence while the chat app has not read its agent list yet.
-WORKSPACE_STARTING_SENTENCE: Final[str] = "This workspace is still starting up. Try again in a few seconds."
+WORKSPACE_STARTING_SENTENCE: Final[str] = "This workspace is still starting up."
 AGENT_LIST_UNREADABLE_SENTENCE: Final[str] = "Chat couldn't load this workspace's chats. Restart the workspace."
 
 
@@ -1118,13 +1118,13 @@ ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND: Final[str] = "account_signed_out"
 # reason, which is written for its own command line and goes behind the page's details. An unclassified refusal
 # (``unknown``) has no sentence of its own, and an unconfirmed one is worded by the page, which offers Send again.
 _SEND_FAILURE_SENTENCES: Final[dict[str, str]] = {
-    SendFailureKind.INPUT_BLOCKED: "The agent is waiting on something in its terminal. Answer it there and try again.",
+    SendFailureKind.INPUT_BLOCKED: "The agent is waiting on something in its terminal. Answer it there.",
     SendFailureKind.AGENT_UNREACHABLE: "The agent isn't running and didn't start.",
-    SendFailureKind.NOT_READY: "The agent isn't ready for messages yet. Try again in a moment.",
-    SendFailureKind.STATE_UNKNOWN: "Couldn't reach the agent just now. Try again in a moment.",
-    SendFailureKind.AGENT_NOT_FOUND: "Couldn't find the agent. Try again in a moment.",
-    SendFailureKind.NOT_SUBMITTED: "The agent didn't take your message. Try again.",
-    AGENT_START_FAILED_SEND_FAILURE_KIND: "This chat's agent couldn't be started. Try again.",
+    SendFailureKind.NOT_READY: "The agent isn't ready for messages yet.",
+    SendFailureKind.STATE_UNKNOWN: "Couldn't reach the agent just now.",
+    SendFailureKind.AGENT_NOT_FOUND: "Couldn't find the agent.",
+    SendFailureKind.NOT_SUBMITTED: "The agent didn't take your message.",
+    AGENT_START_FAILED_SEND_FAILURE_KIND: "This chat's agent couldn't be started.",
 }
 
 
@@ -1238,7 +1238,7 @@ def _send_to_chat(
             return _SendRefused(
                 answer=refusal_answer(
                     f"Agent '{agent_info.name}' is not ready to receive messages yet (its daemon is starting).",
-                    user_facing_message="This chat is still waking up. Try again in a moment.",
+                    user_facing_message="This chat is still waking up.",
                     kind=str(SendFailureKind.NOT_READY),
                     is_routine=True,
                 ),
@@ -1248,9 +1248,7 @@ def _send_to_chat(
             return _SendRefused(
                 answer=refusal_answer(
                     f"Failed to send message to agent '{agent_info.name}' (0 successful agents)",
-                    user_facing_message=(
-                        "Your message could not be delivered to this chat. It is back in the message box -- try again."
-                    ),
+                    user_facing_message=("Your message wasn't delivered. Your text is back in the box."),
                 ),
                 status=500,
             )
@@ -2041,9 +2039,7 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
         return refusal_response(
             f"Failed to interrupt agent '{agent_name}': {output}",
             500,
-            user_facing_message=(
-                "This chat's agent could not be restarted, so your message was not resent. Try again in a moment."
-            ),
+            user_facing_message=("This chat's agent couldn't be restarted, so your message wasn't resent."),
         )
 
     _settle_after_interrupt(agent_info)
@@ -2369,10 +2365,10 @@ def _shoulder_tap_atomic_endpoint(chat_id: str) -> Response:
     return model_response(ShoulderTapAtomicResponse(status=outcome.status, block=outcome.block))
 
 
-_TAP_NOT_SENT_SENTENCE: Final[str] = "Your queued messages weren't sent. They're still queued -- try again."
+_TAP_NOT_SENT_SENTENCE: Final[str] = "Your queued messages weren't sent. They're still queued."
 # What a refused shoulder tap says, by the harness's tap status: the cases differ in whether the messages went at all.
 _TAP_FAILURE_SENTENCES: Final[Mapping[str, str]] = {
-    "permissions_waiting": "This chat is waiting on a permission request. Answer it, then try again.",
+    "permissions_waiting": "This chat is waiting on a permission request. Answer it first.",
     "binding_not_active": "This chat's agent has to restart before queued messages can be sent this way.",
     "recovery_send_failed": "Your queued messages went through, but the agent may not have noticed them.",
 }

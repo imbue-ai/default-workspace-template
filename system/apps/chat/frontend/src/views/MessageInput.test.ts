@@ -1977,7 +1977,7 @@ describe("MessageInput send failure notice", () => {
     ]);
     const component = MessageInput();
     raiseFailureNotice("agent-1", {
-      describe: () => linesOf("This chat is still waking up. Try again in a moment."),
+      describe: () => linesOf("This chat is still waking up."),
       error: null,
       kind: "not_ready",
     });
@@ -2022,8 +2022,8 @@ describe("MessageInput send failure notice", () => {
     // Only the chat app knows which case it met (a start that failed, an agent still waking up), so its sentence
     // stands as written.
     for (const [kind, sentence] of [
-      ["not_ready", "This chat is still waking up. Try again in a moment."],
-      ["agent_start_failed", "This chat's agent couldn't be started. Try again."],
+      ["not_ready", "This chat is still waking up."],
+      ["agent_start_failed", "This chat's agent couldn't be started."],
       ["chat_gone", "This chat is no longer here -- it was deleted."],
     ]) {
       mocks.sendMessage.mockRejectedValueOnce(
@@ -5011,7 +5011,7 @@ describe("MessageInput tells each way a send can fail", () => {
   });
 
   it("says what a blocked input means in the chat app's words, with the agent's words behind See details", async () => {
-    const sentence = "The agent is waiting on something in its terminal. Answer it there and try again.";
+    const sentence = "The agent is waiting on something in its terminal. Answer it there.";
     mocks.sendMessage.mockRejectedValueOnce(
       refusal(500, {
         detail: "The agent is in shell mode with an unsubmitted command.",
@@ -5040,7 +5040,7 @@ describe("MessageInput tells each way a send can fail", () => {
     mocks.sendMessage.mockRejectedValueOnce(
       refusal(500, {
         detail: "Could not start agent 'Chat-1' for a send: mngr start exited 1",
-        user_facing_message: "This chat's agent couldn't be started. Try again.",
+        user_facing_message: "This chat's agent couldn't be started.",
         kind: "agent_start_failed",
       }),
     );
@@ -5049,7 +5049,7 @@ describe("MessageInput tells each way a send can fail", () => {
     const after = await typeAndSend(component, "agent-1", "hello");
 
     expect(renderedText(findByClass(after, "composer-notice-message")).trim()).toBe(
-      "This chat's agent couldn't be started. Try again.",
+      "This chat's agent couldn't be started.",
     );
     expect(findButton(after, "Try again")).toBeDefined();
     // A new chat, which an ask through the shell may make, would meet what stopped this one.
@@ -5063,7 +5063,7 @@ describe("MessageInput tells each way a send can fail", () => {
     mocks.sendMessage.mockRejectedValueOnce(
       refusal(503, {
         detail: "The chat app has not read its agent list from mngr yet; try again shortly.",
-        user_facing_message: "This workspace is still starting up. Try again in a few seconds.",
+        user_facing_message: "This workspace is still starting up.",
         kind: "chat_starting",
         routine: true,
       }),
@@ -5195,13 +5195,13 @@ describe("MessageInput tells each way a send can fail", () => {
 
     const failed = render();
     expect(renderedText(findByClass(failed, "composer-notice-message"))).toContain(
-      "Couldn't stop the agent. Try again.",
+      "Couldn't interrupt the agent. Try again.",
     );
     expect(findButton(failed, "Ask an agent to fix this")).toBeDefined();
     (findButton(failed, "Try again")!.attrs!.onclick as () => void)();
     await flushAsync();
     expect(mocks.drainToComposer).toHaveBeenCalledTimes(2);
-    expect(renderedText(render())).not.toContain("Couldn't stop the agent");
+    expect(renderedText(render())).not.toContain("Couldn't interrupt the agent");
   });
 
   it("does not call a switch that already finished a failure to cancel it", async () => {
@@ -5280,13 +5280,13 @@ describe("MessageInput first send whose launch fails", () => {
   it("shows the chat app's sentence for a refused launch, with an agent to ask about it", async () => {
     stubShellConnection(true);
     mocks.launchChat.mockRejectedValueOnce(
-      refusal(400, { detail: "bad template", user_facing_message: "This chat couldn't be started. Try again." }),
+      refusal(400, { detail: "bad template", user_facing_message: "This chat couldn't be started." }),
     );
 
     const after = await typeAndSend(MessageInput(), "agent-1", "Let's build something");
 
     const text = renderedText(after);
-    expect(text).toContain("This chat couldn't be started. Try again.");
+    expect(text).toContain("This chat couldn't be started.");
     expect(text).toContain("Your message is back in the box.");
     expect(findButton(after, "Ask an agent to fix this")).toBeDefined();
   });

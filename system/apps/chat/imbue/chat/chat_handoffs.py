@@ -153,7 +153,7 @@ def converging_detail(phase: HandoffPhase, target_label: str) -> str:
     """
     match phase:
         case HandoffPhase.DRAINING | HandoffPhase.SUMMARIZING | HandoffPhase.SWITCHING | HandoffPhase.RESTARTING:
-            return f"This chat is still moving to {target_label}. Wait for it to finish, then try again."
+            return f"This chat is still moving to {target_label}. Wait for it to finish."
         case HandoffPhase.FAILED:
             return (
                 f"This chat did not finish moving to {target_label}. "

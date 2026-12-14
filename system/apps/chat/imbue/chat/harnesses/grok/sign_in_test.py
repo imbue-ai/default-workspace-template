@@ -137,7 +137,7 @@ def test_grok_saying_its_sign_in_failed_fails_the_flow_with_its_reason(tmp_path:
 
     assert (status.state, status.detail) == (
         FlowState.FAILED,
-        "Grok didn't accept that sign-in. Try again, or use a different provider.",
+        "Grok didn't accept that sign-in. If it fails again, use a different provider.",
     )
     assert "couldn't reach the sign-in server. Check your connection and try again." in (status.details or "")
     assert read_index(tmp_path).accounts == ()

@@ -2275,7 +2275,7 @@ def test_a_send_whose_agent_cannot_be_started_is_not_called_not_ready(tmp_path: 
     body = response.get_json()
     # Its own kind, apart from mngr's agent_unreachable (a pane that is gone), so the page offers Try again for it.
     assert body["kind"] == "agent_start_failed"
-    assert body["user_facing_message"] == "This chat's agent couldn't be started. Try again."
+    assert body["user_facing_message"] == "This chat's agent couldn't be started."
     # A start that failed is no ordinary refusal: the page offers help for it.
     assert "routine" not in body
     assert "no such agent" in body["detail"]
@@ -2294,7 +2294,7 @@ def test_a_send_whose_daemon_never_comes_up_after_a_start_is_still_waking_up(tmp
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi"})
     assert response.status_code == 503
     assert response.get_json()["kind"] == "not_ready"
-    assert response.get_json()["user_facing_message"] == "This chat is still waking up. Try again in a moment."
+    assert response.get_json()["user_facing_message"] == "This chat is still waking up."
 
 
 def test_send_message_codex_revives_a_stopped_agent_then_sends(tmp_path: Path) -> None:
@@ -6927,7 +6927,7 @@ def test_a_converging_chat_holds_sends_answers_409_to_the_verbs_and_can_be_cance
     for suffix in ("stop", "start", "interrupt", "flush-queue", "drain-to-composer", "model"):
         refused = client.post(f"/api/chats/{first}/{suffix}", json={})
         assert refused.status_code == 409, suffix
-        sentence = "This chat is still moving to Codex. Wait for it to finish, then try again."
+        sentence = "This chat is still moving to Codex. Wait for it to finish."
         assert refused.get_json() == {
             "detail": sentence,
             "user_facing_message": sentence,
@@ -7114,7 +7114,7 @@ def test_a_chat_restarting_on_another_account_holds_sends_refuses_the_verbs_and_
     for suffix in ("stop", "start", "interrupt", "drain-to-composer", "model"):
         refused = client.post(f"/api/chats/{first}/{suffix}", json={})
         assert refused.status_code == 409, suffix
-        sentence = "This chat is still moving to Anthropic 2 (Claude Code). Wait for it to finish, then try again."
+        sentence = "This chat is still moving to Anthropic 2 (Claude Code). Wait for it to finish."
         assert refused.get_json() == {
             "detail": sentence,
             "user_facing_message": sentence,
@@ -7705,12 +7705,12 @@ def test_a_refused_send_with_no_reason_keeps_mngrs_words_as_details_for_the_page
 @pytest.mark.parametrize(
     ("kind", "sentence", "is_routine"),
     [
-        ("input_blocked", "The agent is waiting on something in its terminal. Answer it there and try again.", True),
+        ("input_blocked", "The agent is waiting on something in its terminal. Answer it there.", True),
         ("agent_unreachable", "The agent isn't running and didn't start.", False),
-        ("not_ready", "The agent isn't ready for messages yet. Try again in a moment.", True),
-        ("state_unknown", "Couldn't reach the agent just now. Try again in a moment.", False),
-        ("agent_not_found", "Couldn't find the agent. Try again in a moment.", False),
-        ("not_submitted", "The agent didn't take your message. Try again.", False),
+        ("not_ready", "The agent isn't ready for messages yet.", True),
+        ("state_unknown", "Couldn't reach the agent just now.", False),
+        ("agent_not_found", "Couldn't find the agent.", False),
+        ("not_submitted", "The agent didn't take your message.", False),
     ],
 )
 def test_a_send_mngr_refused_says_what_its_kind_means_with_mngrs_words_as_details(
@@ -7788,7 +7788,7 @@ def test_before_the_agent_list_is_read_a_send_is_told_the_workspace_is_still_sta
     body = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello"}).get_json()
 
     assert body["kind"] == "chat_starting"
-    assert body["user_facing_message"] == "This workspace is still starting up. Try again in a few seconds."
+    assert body["user_facing_message"] == "This workspace is still starting up."
     assert body["routine"] is True
 
 
@@ -7882,7 +7882,7 @@ def test_a_refused_create_says_what_to_do_for_its_cause(
     )
     assert gone_account.get_json()["kind"] == "account_signed_out"
     assert relaunch_renamed.status_code == 400
-    assert relaunch_renamed.get_json()["user_facing_message"] == "This chat couldn't be started. Try again."
+    assert relaunch_renamed.get_json()["user_facing_message"] == "This chat couldn't be started."
     assert "routine" not in relaunch_renamed.get_json()
     assert "a launch cannot rename" in relaunch_renamed.get_json()["detail"]
 
@@ -7920,7 +7920,7 @@ def test_a_tap_refused_while_a_permission_request_waits_says_to_answer_it(client
     assert response.status_code == 409
     assert response.get_json()["kind"] == "permissions_waiting"
     assert response.get_json()["user_facing_message"] == (
-        "This chat is waiting on a permission request. Answer it, then try again."
+        "This chat is waiting on a permission request. Answer it first."
     )
     assert response.get_json()["routine"] is True
 

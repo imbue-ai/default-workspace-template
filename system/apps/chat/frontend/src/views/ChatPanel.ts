@@ -635,7 +635,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
           connection: chatToAskId === null ? getShellConnection() : askConnectionToChat(chatToAskId),
           failure: {
             message: hasAccount
-              ? "This chat's agent couldn't be started. Try again, or switch to another provider."
+              ? "This chat's agent couldn't be started."
               : "Sign in to a provider to start this chat.",
             details: provisional.error,
             isHelpOwed: hasAccount,

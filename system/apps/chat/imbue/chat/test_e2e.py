@@ -3345,7 +3345,7 @@ def test_a_create_that_fails_keeps_the_window_with_the_reason_and_a_retry(
         chat = _start_new_chat(page, server)
         failed = chat.locator(".message-list-create-failed")
         expect(failed.locator(".failure-state-message")).to_have_text(
-            "This chat's agent couldn't be started. Try again, or switch to another provider.",
+            "This chat's agent couldn't be started.",
             timeout=45000,
         )
         expect(failed.locator(".see-details-text")).to_contain_text("exited with code 3")
@@ -3383,7 +3383,7 @@ def test_a_create_that_fails_can_ask_an_agent_that_is_already_running_to_fix_it(
         failed = chat.locator(".message-list-create-failed")
         # Outlasts the chat page's socket taking its time to connect, as the test above does.
         expect(failed.locator(".failure-state-message")).to_have_text(
-            "This chat's agent couldn't be started. Try again, or switch to another provider.", timeout=45000
+            "This chat's agent couldn't be started.", timeout=45000
         )
         expect(failed.locator(".message-list-switch-provider")).to_be_visible()
 
@@ -3927,8 +3927,8 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
 
         notice = chat.locator(".handoff-failed-notice")
         expect(notice).to_be_visible(timeout=30000)
-        expect(notice.locator(".handoff-failed-title")).to_have_text("Could not start Codex")
-        expect(notice.locator(".handoff-failed-reason")).to_have_text("Try again, or start a new chat instead.")
+        expect(notice.locator(".handoff-failed-title")).to_have_text("Couldn't start Codex")
+        expect(notice.locator(".handoff-failed-reason")).to_have_count(0)
         expect(notice.locator(".see-details-text")).to_contain_text("mngr create exited with code 3")
         expect(chat.locator(".held-send", has_text="Carry on in Codex")).to_be_visible()
         snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)

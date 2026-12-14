@@ -102,7 +102,7 @@ describe("the handoff node's words", () => {
       status: "active",
     });
     expect(handoffNodeText(open, chatWith(handoffStateFixture({ phase: "failed", error: "x" })))).toEqual({
-      title: "Could not hand off to Codex",
+      title: "Couldn't hand off to Codex",
       status: "failed",
     });
     expect(handoffNodeText(open, chatWith(null))).toEqual({ title: "Handoff called off", status: "cancelled" });

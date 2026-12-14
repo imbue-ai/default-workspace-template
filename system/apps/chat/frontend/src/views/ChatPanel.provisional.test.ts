@@ -447,9 +447,7 @@ describe("ChatPanel over a provisional chat", () => {
     const tree = render();
 
     expect(findByClass(tree, "message-list-create-failed")).toBeTruthy();
-    expect(failureState(tree)?.failure.message).toBe(
-      "This chat's agent couldn't be started. Try again, or switch to another provider.",
-    );
+    expect(failureState(tree)?.failure.message).toBe("This chat's agent couldn't be started.");
     expect(renderedText(tree)).not.toContain("mngr create exited with code 1");
     expect(detailsShown(tree)).toContain("mngr create exited with code 1");
     click(pageAction(tree, "Try again"));

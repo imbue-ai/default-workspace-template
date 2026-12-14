@@ -118,7 +118,7 @@ class AccountSignedOutError(AccountError):
 class AccountIndexUnreadableError(AccountError):
     """The account index could not be read, so nothing can be said about any account."""
 
-    user_facing_message = "Imbue Studio couldn't read this workspace's accounts. Try again."
+    user_facing_message = "Imbue Studio couldn't read this workspace's accounts."
 
 
 class Account(FrozenModel):

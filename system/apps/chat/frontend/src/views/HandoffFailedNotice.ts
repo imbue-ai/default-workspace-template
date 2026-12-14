@@ -57,10 +57,10 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
       const harness = harnessLabel(handoff.kind === "rebind" ? chat.active_agent.harness : handoff.target_harness);
       const title =
         handoff.failed_step === "model"
-          ? `Could not set the model on ${harness}`
+          ? `Couldn't set the model on ${harness}`
           : handoff.kind === "rebind"
-            ? `Could not restart ${harness}`
-            : `Could not start ${harness}`;
+            ? `Couldn't restart ${harness}`
+            : `Couldn't start ${harness}`;
 
       async function retry(): Promise<void> {
         if (isRetrying) return;
@@ -88,13 +88,13 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
         },
         m("div", { class: "flex flex-col gap-2 py-1" }, [
           m("p", { class: "handoff-failed-title type-label" }, title),
-          m(
-            "p",
-            { class: "handoff-failed-reason type-caption" },
-            handoff.failed_step === "model"
-              ? `${harness} is running, on another model than the one you picked. Try again, or start a new chat instead.`
-              : "Try again, or start a new chat instead.",
-          ),
+          handoff.failed_step === "model"
+            ? m(
+                "p",
+                { class: "handoff-failed-reason type-caption" },
+                `${harness} is running, on another model than the one you picked.`,
+              )
+            : null,
           m("div", { class: "type-caption" }, m(SeeDetails, { details: handoff.error })),
           m("div", { class: "flex flex-wrap items-center gap-2" }, [
             m(Dropdown<string>, {
