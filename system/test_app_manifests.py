@@ -9,6 +9,7 @@ name.
 
 import ast
 import fnmatch
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -21,6 +22,8 @@ from app_manifest.manifest import (
     AppManifest,
     ManifestReadMode,
     TitleBarStyle,
+    WindowOpensAt,
+    WindowSettings,
     load_manifest,
 )
 from app_manifest.primitives import RESERVED_APP_NAMES
@@ -48,6 +51,8 @@ from workspace_profile.manifest import find_off_grammar_default_chords
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _APPS_DIR = _REPO_ROOT / "system" / "apps"
 _SUPERVISORD_CONF = _REPO_ROOT / "system" / "supervisord.conf"
+_MNGR_ASSETS_DIR = _REPO_ROOT / "system" / "vendor" / "mngr-assets"
+_FETCH_MNGR_ASSETS = _REPO_ROOT / "system" / "scripts" / "fetch_mngr_assets.sh"
 
 _MANIFEST_FLAG = re.compile(r"--manifest\s+(\S+)")
 
@@ -460,8 +465,35 @@ def test_a_tree_with_no_app_records_has_no_installed_app(tmp_path: Path) -> None
 )
 def test_every_convention_doc_the_scope_file_names_exists(convention_path: str) -> None:
     # The scope file points every review pass at these; a renamed doc would otherwise
-    # send them to nothing without a test noticing.
-    assert (_REPO_ROOT / convention_path).is_file(), convention_path
+    # send them to nothing without a test noticing. A doc that links into mngr assets this
+    # checkout never fetched (an npm build or test, or the apply, fetches them) is checked
+    # against what the fetch brings instead.
+    path = _REPO_ROOT / convention_path
+    if path.is_symlink() and not path.exists():
+        target = Path(os.path.normpath(path.parent / os.readlink(path)))
+        if target.is_relative_to(_MNGR_ASSETS_DIR):
+            asset = target.relative_to(_MNGR_ASSETS_DIR).as_posix()
+            fetched = _fetched_mngr_asset_paths()
+            assert any(
+                asset == fetched_path or asset.startswith(f"{fetched_path}/")
+                for fetched_path in fetched
+            ), (
+                f"{convention_path} links to {asset} in the mngr assets, which "
+                f"{_FETCH_MNGR_ASSETS.relative_to(_REPO_ROOT)} does not fetch"
+            )
+            return
+    assert path.is_file(), convention_path
+
+
+def _fetched_mngr_asset_paths() -> tuple[str, ...]:
+    """The mngr-relative paths ``fetch_mngr_assets.sh`` fetches into the assets dir."""
+    match = re.search(
+        r"^ASSET_PATHS=\(\n(.*?)^\)",
+        _FETCH_MNGR_ASSETS.read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, f"{_FETCH_MNGR_ASSETS} names no ASSET_PATHS"
+    return tuple(line.strip() for line in match.group(1).splitlines() if line.strip())
 
 
 @pytest.mark.parametrize(
@@ -850,12 +882,17 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
     assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
-    # The onboarding checklist is the one built-in drawn as a small panel: the compact title bar, never maximized.
-    assert {
-        name: (manifest.window.title_bar, manifest.window.can_maximize)
-        for name, manifest in by_name.items()
-        if manifest.window.title_bar is not TitleBarStyle.STANDARD or not manifest.window.can_maximize
-    } == {"onboarding-checklist": (TitleBarStyle.COMPACT, False)}
+    # The onboarding checklist is the one built-in drawn as a small panel.
+    assert {name: manifest.window for name, manifest in by_name.items() if manifest.window != WindowSettings()} == {
+        "onboarding-checklist": WindowSettings(
+            title_bar=TitleBarStyle.COMPACT,
+            can_maximize=False,
+            fits_content_height=True,
+            opens_at=WindowOpensAt.BOTTOM_LEFT,
+            open_width=260,
+            open_height=220,
+        )
+    }
     # Where the minds Share tab lists each built-in: never for an internal one, under its System group for the
     # interfaces the workspace is built out of, and up front for the rest.
     assert {
@@ -894,25 +931,24 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         "getting-started",
         "--no-register",
     )
-    # The Onboarding checklist: one window, in the launcher right after Getting Started, which no desktop is
-    # seeded with a shortcut of; the desktop's tour opens it by the one message type it registers.
+    # The Onboarding checklist: one window, its shortcut seeded and its launcher row listed right after the chat's
+    # (the order below); the desktop's tour opens it by the one message type it registers.
     assert by_name["onboarding-checklist"].critical is False
     assert by_name["onboarding-checklist"].program == "onboarding-checklist"
     assert by_name["onboarding-checklist"].priority == "onboarding-checklist"
     assert by_name["onboarding-checklist"].launch_paths == ()
-    assert by_name["onboarding-checklist"].seeds_shortcuts is False
     assert [
         (shortcut.launch, shortcut.mode)
         for shortcut in by_name["onboarding-checklist"].default_shortcuts
     ] == [("open", "focus")]
     assert [
-        (handler.type, handler.show)
+        (handler.type, handler.show, handler.reload_when_raised)
         for handler in by_name["onboarding-checklist"].message_handlers
-    ] == [("onboarding:show-checklist", "/")]
-    # Every other built-in leaves its shortcuts to be seeded.
-    assert {
+    ] == [("onboarding:show-checklist", "/", True)]
+    # Every built-in leaves its shortcuts to be seeded.
+    assert [
         name for name, manifest in by_name.items() if not manifest.seeds_shortcuts
-    } == {"onboarding-checklist"}
+    ] == []
     # System Monitor: one polling page (its views are paths of it, reached inside the app), focused like Getting
     # Started, with its own band so it is shed after every user service.
     assert by_name["system-monitor"].critical is False
@@ -944,8 +980,8 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         if manifest.launcher_rank is not None
     ) == [
         (10, "chat"),
+        (12, "onboarding-checklist"),
         (15, "getting-started"),
-        (16, "onboarding-checklist"),
         (20, "files"),
         (30, "screen"),
         (40, "terminal"),

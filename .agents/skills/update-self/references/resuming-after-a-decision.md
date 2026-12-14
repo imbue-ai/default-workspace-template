@@ -7,11 +7,18 @@ still holds the validated merge, so the decision is one more round of the
 SKILL.md Step 4 cycle, not a new pass.
 
 1. Check that the kept pass is still this chat's. If
-   `data/.state/update-apply/run.json` names another chat, or `git rev-parse
+   `data/.state/update-apply/run.json` is another run's, or `git rev-parse
    --verify --quiet refs/heads/mngr/update-self` prints nothing, a later
    update has started since and set this one aside (its launch archives the
    branch): tell the user so, and that the newer update's own chat is where
-   it stands. Do nothing else.
+   it stands. Do nothing else. The record is another run's when its
+   `recurrence_id` is not your `$MINDS_RECURRENCE_ID`, or, when either is
+   absent, when it names another chat: every update in the Updates chat has
+   the same name, so there only the recurrence tells one from the next.
+   <!-- CLEANUP: once the oldest release the app updates in place writes
+   recurrence_id in the run record, an id on one side alone means another
+   run's record, and the chat's name decides only when neither side has one
+   (a run outside a recurring chat). -->
 2. If they choose to skip the update, record `run-status verdict REFUSED
    --detail "<what the update could not keep, and that they chose to keep
    it>"` with the staged script and end; the worker stays stopped, and the

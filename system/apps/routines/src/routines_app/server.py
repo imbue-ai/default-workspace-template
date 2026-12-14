@@ -63,7 +63,6 @@ from routines.errors import RoutineNotFoundError
 from routines.errors import RunInFlightError
 from routines.errors import RunNotFoundError
 from routines.errors import StateRemovalError
-from routines.fix_brief import build_fix_brief
 from routines.fix_brief import fix_chat_name
 from routines.paths import RoutinesPaths
 from routines.paths import paths_from_environment
@@ -352,11 +351,8 @@ def create_app(
             routine_detail = service.detail(wanted)
         except RoutineNotFoundError:
             return not_found(routine_id)
-        last_finished = next((run for run in routine_detail.runs if run.outcome is not None), None)
-        last_run_log = service.log_tail(wanted, last_finished.run_id)[0] if last_finished is not None else ""
-        brief = build_fix_brief(routine_detail, f"/{wanted}", last_run_log)
         try:
-            chat_id = fix_chat_starter.start(brief, fix_chat_name(routine_detail.row.title))
+            chat_id = fix_chat_starter.start(service.fix_brief(wanted), fix_chat_name(routine_detail.row.title))
         except FixChatError as e:
             return error_response(str(e), HTTP_BAD_GATEWAY)
         return model_response(FixChatResponse(chat_id=chat_id))
