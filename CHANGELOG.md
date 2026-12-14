@@ -6,9 +6,15 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.7] - 2026-12-14
+
+The workspace side of Imbue Studio 0.11.7. The browser on a workspace's Screen fills it, instead of running wider than the Screen with only its left part visible. Stopping a recurring chat or flushing its queue no longer lets a recurrence start while the chat's agent restarts, and accepting cloud connections on a permission card left by an earlier recurrence no longer disturbs the current one. A share whose relay token is rejected stops logging in to every relay and retries on a slower schedule. An app whose description is too long fails to register with a clear error. The `datalib` skill installs Datalib 0.62.0, and the workspace's machine moves to doorway 0.1.4, which loads latchkey 3.33.2.
+
 ### Changed
 
 - Changed: The `datalib` skill installs Datalib v0.62.0 (was v0.61.0): a Google Chat source, `datalib-pipeline sync --no-follow`, one spelling per search key (`source:`, `node:`; `source_id:` is refused), and a step whose config entry omits `network` is no longer denied internet.
+- Changed: The template names doorway 0.1.4 (`system/config/doorway.toml`), so a workspace's update moves its machine from 0.1.3 to 0.1.4 before it changes anything in the workspace. Doorway 0.1.4 loads latchkey 3.33.2, which streams a request's body instead of holding it in memory.
+- Changed: mngr is pinned to its `minds-v0.11.7` release, the one the 0.11.7 desktop app ships.
 
 ### Fixed
 
