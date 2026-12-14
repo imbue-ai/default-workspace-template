@@ -640,20 +640,6 @@ def test_relock_writes_its_pins_above_the_comment_that_heads_the_next_table(
     )
 
 
-def test_a_dev_group_added_to_existing_dependency_groups_goes_above_the_next_tables_comment() -> (
-    None
-):
-    text = (
-        '[dependency-groups]\ndocs = ["mkdocs"]\n\n'
-        "# The test server.\n[tool.widget]\nport = 9\n"
-    )
-
-    assert migration._add_dev_requirement(text, "pytest") == (
-        '[dependency-groups]\ndocs = ["mkdocs"]\ndev = [\n    "pytest",\n]\n\n'
-        "# The test server.\n[tool.widget]\nport = 9\n"
-    )
-
-
 def _git(*argv: str, cwd: Path) -> str:
     return subprocess.run(
         ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *argv],
@@ -1003,6 +989,20 @@ def test_a_dev_group_written_on_one_line_comes_out_one_requirement_per_line(
         '    "responses>=0.25",\n'
         "]\n"
     ) in plan.package_text
+
+
+def test_a_dev_group_added_to_existing_dependency_groups_goes_above_the_next_tables_comment() -> (
+    None
+):
+    text = (
+        '[dependency-groups]\ndocs = ["mkdocs"]\n\n'
+        "# The test server.\n[tool.widget]\nport = 9\n"
+    )
+
+    assert migration._add_dev_requirement(text, "pytest") == (
+        '[dependency-groups]\ndocs = ["mkdocs"]\ndev = [\n    "pytest",\n]\n\n'
+        "# The test server.\n[tool.widget]\nport = 9\n"
+    )
 
 
 def test_a_package_whose_tests_do_not_type_check_it_gets_no_ty(workspace: Path) -> None:
