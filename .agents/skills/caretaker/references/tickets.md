@@ -108,10 +108,14 @@ Only when the user asks. Read the pending issues:
 uv run --no-sync caretaker report show
 ```
 
-Send them as one report, numbered, exactly as
-`.agents/shared/references/report-built-in-issues.md` says: it opens a
-pre-filled form in Imbue Studio for the user to review and submit. When the
-call answers `{"ok": true}`, record it, which prints what went:
+An update may have fixed one since it was added, so check each again against
+"Report only what imbue does not already have" in
+`.agents/shared/references/report-built-in-issues.md`, and leave out what it
+leaves out. Send the rest as one report, numbered, exactly as that file says:
+it opens a pre-filled form in Imbue Studio for the user to review and submit.
+When the call answers `{"ok": true}` (or when every issue was left out, with
+nothing sent), record it, which empties the pending report and prints what it
+held:
 
 ```bash
 uv run --no-sync caretaker report sent
@@ -119,5 +123,7 @@ uv run --no-sync caretaker report sent
 
 Then, for each issue it prints: on each of its tickets,
 `tk add-note <id> "Reported to Imbue on $(date +%F) in the Caretaker's report."`
-and `tk close <id> "Reported to Imbue."`; remove each of its files. Tell the
+and `tk close <id> "Reported to Imbue."`, or for one you left out,
+`tk close <id> "Left out of the report: <what showed it is fixed>."`; remove
+each of its files. Tell the
 user the form is open for them to review and submit, and name what it covers.
