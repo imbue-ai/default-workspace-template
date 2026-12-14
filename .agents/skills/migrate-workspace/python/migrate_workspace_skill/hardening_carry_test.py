@@ -129,7 +129,11 @@ def test_what_the_old_workspace_had_hardened_and_kept_unchanged_comes_over_harde
     # The Caretaker's own reading of this workspace now owes a pass only for what the old one did not harden.
     status = compute_hardening_status(checkout)
     assert status.hardened == ("app:news", "app:weather")
-    owed = sorted(creation.creation for harden_pass in status.passes for creation in harden_pass.creations)
+    owed = sorted(
+        creation.creation
+        for harden_pass in status.passes
+        for creation in harden_pass.creations
+    )
     assert owed == ["app:draft", "app:notes"]
     marker = read_marker(checkout, parse_creation_spec("app:weather"))
     assert marker is not None

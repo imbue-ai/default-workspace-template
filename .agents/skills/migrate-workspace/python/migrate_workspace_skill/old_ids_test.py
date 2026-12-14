@@ -30,20 +30,38 @@ def test_the_scan_lists_each_text_file_naming_an_old_id_beside_what_it_maps_to(
     _write(
         checkout,
         f"{checkpoints}/agents.json",
-        json.dumps({"agents": [{"agent_id": _RECREATED_CHAT}, {"agent_id": _DELETED_CHAT}]}),
+        json.dumps(
+            {"agents": [{"agent_id": _RECREATED_CHAT}, {"agent_id": _DELETED_CHAT}]}
+        ),
     )
     _write(
         checkout,
         f"{checkpoints}/recreated-agents.jsonl",
-        json.dumps({"source_agent_id": _RECREATED_CHAT, "created_agent_id": _NEW_CHAT}) + "\n",
+        json.dumps({"source_agent_id": _RECREATED_CHAT, "created_agent_id": _NEW_CHAT})
+        + "\n",
     )
     _write(
         checkout,
         "data/.state/system_interface/window_paths/desktop.json",
-        json.dumps({"windows": {"a": {"path": f"/?chat={_RECREATED_CHAT}"}, "b": {"path": f"/?chat={_RECREATED_CHAT}"}}}),
+        json.dumps(
+            {
+                "windows": {
+                    "a": {"path": f"/?chat={_RECREATED_CHAT}"},
+                    "b": {"path": f"/?chat={_RECREATED_CHAT}"},
+                }
+            }
+        ),
     )
-    _write(checkout, "data/.tickets/wor-1.md", f"Ran on {_WORKSPACE_ID}, in {_DELETED_CHAT}\n")
-    _write(checkout, "data/.apps/files/cache.bin", b"\x00\x01" + _RECREATED_CHAT.encode() + b"\x00")
+    _write(
+        checkout,
+        "data/.tickets/wor-1.md",
+        f"Ran on {_WORKSPACE_ID}, in {_DELETED_CHAT}\n",
+    )
+    _write(
+        checkout,
+        "data/.apps/files/cache.bin",
+        b"\x00\x01" + _RECREATED_CHAT.encode() + b"\x00",
+    )
     _write(checkout, "data/documents/notes.md", "Nothing about any chat\n")
 
     assert (
@@ -60,12 +78,19 @@ def test_the_scan_lists_each_text_file_naming_an_old_id_beside_what_it_maps_to(
     )
 
     result = json.loads(capfd.readouterr().out)
-    assert result["old_ids"] == {_RECREATED_CHAT: _NEW_CHAT, _DELETED_CHAT: None, _WORKSPACE_ID: None}
+    assert result["old_ids"] == {
+        _RECREATED_CHAT: _NEW_CHAT,
+        _DELETED_CHAT: None,
+        _WORKSPACE_ID: None,
+    }
     # A binary file and the migration's own records are not listed.
     assert result["files"] == [
         {
             "path": "data/.state/system_interface/window_paths/desktop.json",
             "counts": {_RECREATED_CHAT: 2},
         },
-        {"path": "data/.tickets/wor-1.md", "counts": {_DELETED_CHAT: 1, _WORKSPACE_ID: 1}},
+        {
+            "path": "data/.tickets/wor-1.md",
+            "counts": {_DELETED_CHAT: 1, _WORKSPACE_ID: 1},
+        },
     ]

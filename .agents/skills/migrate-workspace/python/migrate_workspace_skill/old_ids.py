@@ -77,7 +77,9 @@ def find_files_naming(
             if (count := content.count(old_id.encode("utf-8")))
         }
         if counts:
-            found.append(OldIdFile(path=str(path.relative_to(data_root.parent)), counts=counts))
+            found.append(
+                OldIdFile(path=str(path.relative_to(data_root.parent)), counts=counts)
+            )
     return sorted(found, key=lambda entry: entry.path)
 
 

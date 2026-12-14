@@ -167,7 +167,9 @@ def cmd_carry_hardening(args: argparse.Namespace) -> int:
     local_repo_root = local_repo_root_value(args)
     commit = find_commit(local_repo_root, args.commit)
     if commit is None:
-        raise HardeningCarryError(f"{args.commit!r} names no commit in {local_repo_root}")
+        raise HardeningCarryError(
+            f"{args.commit!r} names no commit in {local_repo_root}"
+        )
     with tempfile.TemporaryDirectory(
         dir=args.scratch_dir, prefix="migrate-hardening-"
     ) as scratch:
