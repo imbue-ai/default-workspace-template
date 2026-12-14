@@ -581,7 +581,7 @@ class Runner(MutableModel):
                 current = state.current_run
                 title = str(loaded.definition.title) if loaded.definition is not None else loaded.routine_id.as_title
                 stopped = PausedRoutine(routine_id=loaded.routine_id, title=title, run_id=current.run_id)
-                if not _stop_run(current):
+                if not self._stop_run(loaded.routine_id, current):
                     unstopped.append(stopped)
                     continue
                 if self._close_off_paused(loaded, current):
@@ -594,6 +594,28 @@ class Runner(MutableModel):
         is_paused = self.states.read_update_pause() is not None
         self.states.clear_update_pause()
         return is_paused
+
+    def _stop_run(self, routine_id: RoutineId, current: CurrentRun) -> bool:
+        """Stop a run in flight for the pause: its runner first, so it records no ending of its own, then whatever of
+        its command is left. Answers whether nothing of the run still runs."""
+        if is_run_process_alive(current):
+            if not _signal_and_wait_gone(current, signal.SIGTERM) and not _signal_and_wait_gone(
+                current, signal.SIGKILL
+            ):
+                logger.warning("The runner {} of the run {} is still alive after SIGKILL", current.pid, current.run_id)
+                return False
+        # Read again now that the runner is gone: it may have started its command after ``current`` was read.
+        state = self._state_or_none(routine_id)
+        recorded = state.current_run if state is not None else None
+        pgid = (
+            recorded.command_pgid
+            if recorded is not None and recorded.run_id == current.run_id
+            else current.command_pgid
+        )
+        if pgid:
+            _kill_process_group(pgid)
+            return not _is_process_group_alive(pgid)
+        return True
 
     def _close_off_paused(self, loaded: LoadedRoutine, current: CurrentRun) -> bool:
         """Close the books on a run the pause stopped, unless it finished on its own meanwhile; answers whether
@@ -858,19 +880,6 @@ def _recording_wake(run_id: RunId, waited_on: WakeInFlight) -> Callable[[Routine
 
 def _paused_execution() -> _Execution:
     return _Execution(outcome=RunOutcome.PAUSED, exit_code=None, summary=PAUSED_SUMMARY, chat_id=None, warnings=())
-
-
-def _stop_run(current: CurrentRun) -> bool:
-    """Stop a run in flight for the pause: its runner first, so it records no ending of its own, then whatever of its
-    command is left. Answers whether nothing of the run still runs."""
-    if is_run_process_alive(current):
-        if not _signal_and_wait_gone(current, signal.SIGTERM) and not _signal_and_wait_gone(current, signal.SIGKILL):
-            logger.warning("The runner {} of the run {} is still alive after SIGKILL", current.pid, current.run_id)
-            return False
-    if current.command_pgid:
-        _kill_process_group(current.command_pgid)
-        return not _is_process_group_alive(current.command_pgid)
-    return True
 
 
 def _signal_and_wait_gone(current: CurrentRun, signal_number: signal.Signals) -> bool:

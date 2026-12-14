@@ -848,6 +848,33 @@ def test_a_pause_for_an_update_stops_a_command_run_in_flight_and_keeps_it_for_th
     assert [event.outcome for event in finished] == [RunOutcome.PAUSED]
 
 
+def test_a_pause_stops_the_command_a_run_started_after_the_pause_read_it(
+    runner: Runner, definitions: FileDefinitionStore, clock: FakeClock
+) -> None:
+    _command_routine(definitions, "true", enabled=False)
+    command = subprocess.Popen(["sleep", "73843"], start_new_session=True)
+    # In the workspace the command's parent is the stopped runner, so init reaps it; here this process is its parent.
+    reap_in_background(command)
+    try:
+        states = StaleReadStateStore(paths=runner.paths)
+        run_id = RunId.generate()
+        _record_current_run(states, run_id, _dead_pid(), clock.now())
+        # The pause reads the run before its runner records the command it has just started.
+        states.stale = states.read(SYNC)
+        states.update(SYNC, _with_command_group(run_id, command.pid))
+        runner = runner.model_copy_update(to_update(runner.field_ref().states, states))
+        _start_update_run(runner.paths)
+
+        report = runner.pause_for_update()
+
+        assert [paused.run_id for paused in report.paused] == [run_id]
+        assert command.wait(timeout=10) != 0, "the command the runner started was not stopped"
+    finally:
+        if command.poll() is None:
+            command.kill()
+            command.wait()
+
+
 def test_a_tick_while_the_pause_stops_a_run_leaves_the_run_to_the_pause(
     runner: Runner, definitions: FileDefinitionStore, states: FileStateStore
 ) -> None:
