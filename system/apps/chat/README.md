@@ -1052,7 +1052,8 @@ rename as the name its first agent will be created with (a seeded one keeps it o
 while its create runs. It never sleeps: whenever a chat-list push finds its agent stopped (a stop
 from elsewhere, a routine, the memory guard shedding it), the app starts it again with
 `mngr start --no-resume`, trying again no sooner than a minute after a start that did not
-take, and its menu offers no stop.
+take, and its menu offers no stop. A stop the app itself is running (`POST /api/chats/<chat-id>/stop`)
+is let end first: a start made while it runs starts nothing.
 
 Every chat whose agent is running, the main chat included, has "Restart chat" in its menu (the
 list's, and the header's where the list is a drawer). It is `POST /api/chats/<chat-id>/interrupt`
