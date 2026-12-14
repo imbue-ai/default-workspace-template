@@ -5384,6 +5384,32 @@ def test_switch_account_sends_the_worker_again_what_the_switch_took_off_its_queu
     ]
 
 
+def test_switch_account_gives_up_on_a_move_still_under_way_at_its_deadline(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A switch the chat app keeps listing is waited on until the deadline, then reported as not landed, with nothing
+    sent to the worker on the strength of a move that may never land."""
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    runner = _switch_runner(
+        202, {"phase": "summarizing"}, returned_block="Also rerun the gate"
+    )
+    now = [0.0]
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    rc = create_worker_mod.switch_account(
+        "demo-worker", None, runner, clock=lambda: now[0], sleep=sleep
+    )
+
+    assert rc == 1
+    assert sum(slept) == create_worker_mod._SWITCH_TIMEOUT_SECONDS
+    assert "had not landed after 600s" in capsys.readouterr().err
+    assert [c.argv for c in runner.calls if c.argv[0] == _SEND] == []
+
+
 def test_destroying_a_lead_takes_a_switched_descendant_current_agent_first_and_pulls_its_dirs_once() -> (
     None
 ):
