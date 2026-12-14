@@ -128,6 +128,14 @@ export function chipText(call: ToolCall): ChipText {
   return { kind: "note", text: header || call.tool_name };
 }
 
+/** The tool a call came from, for the chip's tooltip, when the phrase does not already say it: a connected
+ *  service's tool (``mcp__<server>__<tool>``, the one naming every harness uses), whose phrase names the tool but
+ *  not the service. A built-in tool's phrase restates it ("edited" is Edit), and a tool with no verb of its own
+ *  reads as its name, so neither gets a second line. */
+function outsideToolName(call: ToolCall): string | null {
+  return call.tool_name.startsWith("mcp__") ? call.tool_name : null;
+}
+
 /** The whole phrase as one string -- the hover tooltip, where the row's truncation
  *  does not apply and the reader wants all of it. */
 function chipTitle(text: ChipText): string {
@@ -383,7 +391,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
       "span",
       {
         class: "tool-chip-detail-title min-w-0 text-content-subtle",
-        ...hoverTooltipAttrs(entry.kind === "tool" ? entry.call.tool_name : null, "above"),
+        ...hoverTooltipAttrs(entry.kind === "tool" ? outsideToolName(entry.call) : null, "above"),
       },
       entry.kind === "tool" ? chipTitle(chipText(entry.call)) : entry.label,
     ),
@@ -568,10 +576,9 @@ export const ToolChipGroup: m.Component<ToolChipGroupAttrs> = {
                   ? `${CHIP_BASE}${isRunning ? " tool-chip--running" : ""} ${tone} ${fill}`
                   : `${CHIP_BASE} ${chip.chipClass} ${tone} ${fill}`,
               "aria-pressed": isOpen ? "true" : "false",
-              // The untruncated phrase, plus the tool it came from, which the
-              // chip itself does not say anywhere.
+              // The untruncated phrase, plus an outside tool's own name, which the chip does not say.
               ...(chip.kind === "tool"
-                ? hoverTooltipAttrs(chipTitle(chipText(chip.call)), "above", { detail: chip.call.tool_name })
+                ? hoverTooltipAttrs(chipTitle(chipText(chip.call)), "above", { detail: outsideToolName(chip.call) })
                 : hoverTooltipAttrs(chip.label, "above")),
               key: id,
               onclick: () => {
