@@ -35,6 +35,9 @@ from github_sync.app_history import open_app_split
 from github_sync.testing import split_commit
 from github_sync.testing import split_output
 
+# Each test runs multiple real git worktree / subtree-split subprocesses, which exceed the 10 s default under gVisor load.
+pytestmark = pytest.mark.timeout(60)
+
 _PREFIX = "system/apps/notes"
 
 

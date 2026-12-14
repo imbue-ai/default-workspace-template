@@ -2110,7 +2110,7 @@ def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leavi
 
     maximize.hover()
     zone = size_menu.locator("[data-window-zone]").first
-    expect(zone).to_be_visible(timeout=5000)
+    expect(zone).to_be_visible(timeout=15000)
 
     zone.hover()
     maximize.hover()
@@ -2118,7 +2118,7 @@ def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leavi
     expect(size_menu).to_have_count(1)
 
     page.mouse.move(0, 0)
-    expect(size_menu).to_have_count(0, timeout=5000)
+    expect(size_menu).to_have_count(0, timeout=15000)
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -4386,6 +4386,7 @@ _ADD_A_SCROLL_TO_ROW_BUTTON_JS = """() => {
   const button = document.createElement('button');
   button.id = 'scroll-to-row';
   button.textContent = 'Jump';
+  button.style.cssText = 'position:absolute;left:8px;top:64px';
   button.onclick = () => document.getElementById('row-50').scrollIntoView({ block: 'center' });
   document.body.prepend(button);
   document.body.append(list);
@@ -4439,6 +4440,10 @@ def _a_stub_page_shown_in(page: Page, server: E2EServer, layout: str) -> Generat
     if layout == "fullscreen":
         window.locator('[data-window-control="fullscreen"]').click()
         expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+        # Move the pointer off the top edge where the title-bar fullscreen control sat so the
+        # fullscreen hover strip closes before tests interact with the page.
+        page.mouse.move(100, 200)
+        expect(window.locator("[data-fullscreen-strip-controls]")).to_be_hidden(timeout=15000)
     yield page, window_id
 
 

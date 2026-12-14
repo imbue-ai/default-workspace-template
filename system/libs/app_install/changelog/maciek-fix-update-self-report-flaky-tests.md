@@ -1,0 +1,1 @@
+- Test-only: set a 60 s pytest timeout on `linking_test.py`, `test_dev_repositories.py`, and `test_publishing.py`, whose real `git subtree split` and worktree operations can exceed the 10 s default under gVisor load.

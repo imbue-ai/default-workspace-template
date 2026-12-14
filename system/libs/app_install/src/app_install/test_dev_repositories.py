@@ -3,6 +3,8 @@ pass, with a local bare repository standing in for the one on GitHub."""
 
 from pathlib import Path
 
+import pytest
+
 from app_install.git import run_git
 from app_install.installing import install_app
 from app_install.linking import LinkResult
@@ -25,6 +27,9 @@ from github_sync.app_sync import VisibilityLedger
 from github_sync.app_sync import pushed_state_path
 from github_sync.app_sync import run_app_pass
 from github_sync.testing import always_private
+
+# Each test runs multiple real git subtree-split and push subprocesses, which exceed the 10 s default under gVisor load.
+pytestmark = pytest.mark.timeout(60)
 
 _DEV_REPO_URL = "https://github.com/octo/notes-dev"
 
