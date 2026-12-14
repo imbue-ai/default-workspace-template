@@ -9,7 +9,7 @@ turns.
 `.agents/shared/references/worker-reporting.md`); it is the lead's chat id, which `mngr transcript`
 takes directly and which a rename of the lead's chat does not change. If the
 anchors are not there, the lead's chat moved to a later agent before it
-dispatched you: that section of `worker-reporting.md` says how to list it. To
+dispatched you: `worker-reporting.md` ("Task-file inputs") says how to list it. To
 explore:
 
 1. Run `mngr transcript $LEAD_AGENT --role user --role agent` to read
