@@ -208,9 +208,9 @@ const ROW_COLOR_BY_TONE: Readonly<Record<Exclude<NonNullable<ContextMenuActionRo
 };
 const DIVIDER_STYLE = "margin: 4px 0; border: 0; border-top: 1px solid var(--color-border, #e9e4da)";
 const HOVER_BACKGROUND = "var(--_state-hover-neutral, #f4f0e6)";
-const GLYPH_STYLE = "display: inline-flex; flex: none; width: 1em; justify-content: center";
 /** The size a row's icon is drawn at, the shared Menu's. */
 const ROW_ICON_SIZE = 16;
+const GLYPH_STYLE = `display: inline-flex; flex: none; width: ${ROW_ICON_SIZE}px; justify-content: center`;
 /** The theme contract's parts (``themes/parts.ts``), which a theme's own rules select. */
 const THEME_PART_ATTR = "data-part";
 /** Gap kept between the card and each viewport edge. */
