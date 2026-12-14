@@ -193,14 +193,14 @@ def create_app(
 
     def refused_page(sentence: str | None, status: int, detail: str | None, is_routine: bool) -> Response:
         """Files' page for a window opened on a path it refuses (``refused.html``): what could not be opened and why
-        (``sentence``, else to try again), what was tried and the status behind "See details", Try again, and the
+        (``sentence``, when there is one), what was tried and the status behind "See details", Try again, and the
         remedies of a refusal that is not routine."""
         path = _requested_path()
         noun = "folder" if path.endswith("/") else "file"
         stem = "Couldn't open this folder" if noun == "folder" else "This file couldn't be opened"
         shown = {
             "title": PurePosixPath(path).name or path,
-            "message": f"{stem}. {sentence or 'Try again.'}",
+            "message": f"{stem}. {sentence}" if sentence else f"{stem}.",
             "details": "\n".join(
                 part
                 for part in (f"Tried to open the {noun} {path}", f"HTTP {status}", detail)

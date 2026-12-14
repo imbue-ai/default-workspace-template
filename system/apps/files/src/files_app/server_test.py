@@ -413,7 +413,7 @@ def test_a_window_opened_on_a_folder_that_cannot_be_listed_is_a_refusal_page_whi
     assert fetched.get_json()["kind"] == "permission_denied"
 
 
-def test_a_window_on_a_file_that_failed_for_no_reason_it_can_explain_says_to_try_again(tmp_path: Path) -> None:
+def test_a_window_on_a_file_that_failed_for_no_reason_it_gave_names_only_what_failed(tmp_path: Path) -> None:
     client = _refusing_app(tmp_path, set(), {"/notes.txt"}, read_error_number=errno.EIO)
     (tmp_path / "root" / "notes.txt").write_text("a")
 
@@ -421,7 +421,7 @@ def test_a_window_on_a_file_that_failed_for_no_reason_it_can_explain_says_to_try
 
     assert page.status_code == 500
     shown = _refusal_shown(page)
-    assert shown["message"] == "This file couldn't be opened. Try again."
+    assert shown["message"] == "This file couldn't be opened."
     assert shown["details"].startswith("Tried to open the file /notes.txt\nHTTP 500\nGET /notes.txt: ")
     assert shown["isHelpOwed"] is True
 
