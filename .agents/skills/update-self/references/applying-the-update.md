@@ -120,9 +120,10 @@ apply's restart of the services. A workspace from before routines could pause
 says its routines were left running, which is not a problem to act on.
 
 A non-zero exit names what it could not pause and why. A listing that failed
-paused nothing, so run it once more. An agent that would not stop keeps
+paused no chat, so run it once more. An agent that would not stop keeps
 running, which only means its edits may land beside the apply, as they always
-could. Neither holds the apply back.
+could, and a routine's run that would not pause may be cut off by it. None of
+these holds the apply back.
 
 ## 3. Save what the chats left uncommitted
 
