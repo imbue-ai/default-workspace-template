@@ -12,7 +12,7 @@ a bug" modal, and the user reviews and submits it, so the human gates the send.
 
 **Report only what imbue does not already have.** Leave out:
 
-- A defect the built-in code this workspace runs no longer has. An issue noted before the workspace's last update may be fixed already: read the code it names as installed here, or rerun what showed it.
+- A defect an update has fixed since it was noted. Read the code it names as installed here, or rerun what showed it. A defect you fixed locally still goes in: the upstream copy still has it.
 - A built-in test marked `@pytest.mark.flaky` that passed when rerun. That mark means imbue already knows it is flaky.
 
 **Send exactly one report, once, covering every built-in issue you found.** Each POST pops a modal over the user's workspace, so a report per issue means a queue of modals to read and submit one at a time, for a single session's work. Collect the issues as you go and send them together at the end of the pass, numbered, each with its own root cause and classification -- they can be split apart upstream, but they cannot be un-popped here. If you have already sent a report this session and then find something else, say so in chat and ask before sending a second one.

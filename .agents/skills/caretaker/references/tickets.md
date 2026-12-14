@@ -73,8 +73,9 @@ Read it (`tk show <id>`) and decide what it is:
 - **A defect in built-in code** (the `assist` skill's "Classify the cause"
   has the test). Never fix it here. When
   `.agents/shared/references/report-built-in-issues.md` ("Report only what
-  imbue does not already have") leaves it out of a report, close it as
-  resolved, as above. Otherwise check it was not already reported:
+  imbue does not already have") leaves it out of a report, close it:
+  `tk close <id> "Left out of the report: <what showed it is fixed, or where
+  the test is marked flaky>."` Otherwise check it was not already reported:
   the ticket's notes ("reported", "escalated", "report sent"), other tickets'
   notes, and `uv run --no-sync caretaker report show`. If it was, close it:
   `tk close <id> "Already reported to Imbue: <where that says so>."`
@@ -92,10 +93,11 @@ Read it (`tk show <id>`) and decide what it is:
 ## Leftover report files
 
 A report file is a flow's scratch, not the user's. Read it. Add each built-in
-issue in it that was not already reported, and not since resolved, to the
-pending report with `--file <path>` (and `--ticket` for a ticket it names).
-When nothing in it is waiting (it says it was sent, or every issue in it is
-reported or resolved), remove it: `rm <path>`.
+issue in it that was not already reported, and that
+`report-built-in-issues.md` does not leave out, to the pending report with
+`--file <path>` (and `--ticket` for a ticket it names). When nothing in it is
+waiting (it says it was sent, or every issue in it is reported or left out),
+remove it: `rm <path>`.
 
 ## Sending the report
 

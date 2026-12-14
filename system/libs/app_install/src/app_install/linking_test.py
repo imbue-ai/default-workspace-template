@@ -35,7 +35,7 @@ from github_sync.app_history import open_app_split
 from github_sync.testing import split_commit
 from github_sync.testing import split_output
 
-# Each test runs git clones and subtree splits, which take several times longer in a workspace than on a laptop.
+# Most tests here run git clones and subtree splits, which take several times longer in a workspace than on a laptop.
 pytestmark = pytest.mark.timeout(60)
 
 _PREFIX = "system/apps/notes"
