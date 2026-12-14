@@ -315,6 +315,13 @@ def render_compression(indent: str) -> str:
     return "\n".join(f"{indent}{line}" for line in lines)
 
 
+# How long caddy keeps trying a service's backend that refuses the connection, and how often, before it answers
+# the loading page. That page reloads itself only after three seconds, so a request that arrives while an app is
+# still binding its port is better held this long than answered that page.
+_BACKEND_DIAL_RETRY_SECONDS = 3
+_BACKEND_DIAL_RETRY_INTERVAL_MILLISECONDS = 250
+
+
 def render_service_route(app: RegisteredApp, workspace_domain: str) -> str:
     """The route of one registered service: its unguessable label host, proxied to its local backend.
 
@@ -333,6 +340,8 @@ def render_service_route(app: RegisteredApp, workspace_domain: str) -> str:
             # sees the session cookie. No app reads an inbound Authorization
             # header over the share.
             header_up -Authorization
+            lb_try_duration {_BACKEND_DIAL_RETRY_SECONDS}s
+            lb_try_interval {_BACKEND_DIAL_RETRY_INTERVAL_MILLISECONDS}ms
         }}
     }}
 """

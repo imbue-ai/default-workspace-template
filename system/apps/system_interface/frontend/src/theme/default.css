@@ -56,11 +56,22 @@
   --desk-icon-size: 48px;
   /* The icon tile's corner, a fraction of the tile: an icon shown larger or smaller keeps the same silhouette. */
   --desk-icon-radius: var(--radius-squircle);
-  /* The icon tile's own elevation: raised, like anything you press. A theme hook. */
-  --desk-icon-shadow: var(--shadow-raised);
-  /* Drop shadows rather than a text-shadow: the name is clamped to two lines, so its own box
-     clips anything painted inside it, and a filter draws the same silhouette from outside. */
-  --desk-shortcut-label-shadow: var(--shadow-legible);
+  /* The icon tile's own elevation: none, so a tile lies on the wallpaper as its name does. A theme hook. */
+  --desk-icon-shadow: none;
+  /* A shortcut's name follows the wallpaper under it (theme/wallpaperReading.ts): one ink for every name, and a cast
+     in the ink's opposite. Until the wallpaper is read, and on most wallpapers, light ink over a soft drop. Drop
+     shadows rather than a text-shadow: the name is clamped to two lines, so its own box clips anything painted
+     inside it, and a filter draws the same silhouette from outside. Theme hooks: a theme that sets the colour or the
+     shadow keeps its own whatever the wallpaper. */
+  --desk-shortcut-label-color: var(--color-content-inverse);
+  --desk-shortcut-label-cast: var(--color-content);
+  --desk-shortcut-label-shadow: drop-shadow(
+    0 1px 2px color-mix(in srgb, var(--desk-shortcut-label-cast) 45%, transparent)
+  );
+  /* What marks a selected shortcut: a see-through veil, drawn as a band around the tile and a patch behind the name,
+     which casts nothing while it wears one. On most wallpapers the name already reads, so the veil is a little of its
+     own ink: it darkens a light wallpaper and lightens a dark one. */
+  --desk-shortcut-selected-veil: color-mix(in srgb, var(--desk-shortcut-label-color) 20%, transparent);
   /* The tile's elevation while a drag holds it: the overlay's, so the icon in the hand reads as lifted off the
      desktop rather than as a bigger icon. */
   --desk-icon-shadow-lifted: var(--shadow-overlay);
@@ -133,6 +144,45 @@
   --desk-toast-gap: 16px;
   /* A toast's corner: a theme hook, the system's control radius unless a theme says otherwise. */
   --desk-toast-radius: var(--radius-lg);
+}
+
+/* What the wallpaper's reading asks of the names over it. :where() keeps these at the weight of the tokens above, so
+   a theme's own :root tokens, which load later, still win. */
+:root:where([data-wallpaper-ink="dark"]) {
+  --desk-shortcut-label-color: var(--color-content);
+  --desk-shortcut-label-cast: var(--color-content-inverse);
+}
+/* All but flat, and the ink already reads: no cast. */
+:root:where([data-wallpaper-cast="none"]) {
+  --desk-shortcut-label-shadow: none;
+}
+/* The ink is hard to read somewhere: the name leans on its cast, and a selected name has none, so its patch does the
+     cast's work, in the ink's opposite and strong enough to back the letters. */
+:root:where([data-wallpaper-cast="deeper"], [data-wallpaper-cast="deepest"], [data-wallpaper-cast="edged"]) {
+  --desk-shortcut-selected-veil: color-mix(in srgb, var(--desk-shortcut-label-cast) 55%, transparent);
+}
+/* Hard to read on part of the wallpaper: the drop, darker and with a wider layer under it. */
+:root:where([data-wallpaper-cast="deeper"]) {
+  --desk-shortcut-label-shadow: drop-shadow(
+      0 1px 2px color-mix(in srgb, var(--desk-shortcut-label-cast) 60%, transparent)
+    )
+    drop-shadow(0 1px 5px color-mix(in srgb, var(--desk-shortcut-label-cast) 35%, transparent));
+}
+/* Busy, and hard to read: deeper again. */
+:root:where([data-wallpaper-cast="deepest"]) {
+  --desk-shortcut-label-shadow: drop-shadow(
+      0 1px 2px color-mix(in srgb, var(--desk-shortcut-label-cast) 75%, transparent)
+    )
+    drop-shadow(0 1px 6px color-mix(in srgb, var(--desk-shortcut-label-cast) 55%, transparent));
+}
+/* Busy, and hardest to read: the deepest drop under a thin rim on every side, which holds the tops of the letters
+   against fine bright detail. */
+:root:where([data-wallpaper-cast="edged"]) {
+  --desk-shortcut-label-shadow: drop-shadow(
+      0 0 1px color-mix(in srgb, var(--desk-shortcut-label-cast) 60%, transparent)
+    )
+    drop-shadow(0 1px 2px color-mix(in srgb, var(--desk-shortcut-label-cast) 75%, transparent))
+    drop-shadow(0 1px 6px color-mix(in srgb, var(--desk-shortcut-label-cast) 55%, transparent));
 }
 
 [data-touch] {

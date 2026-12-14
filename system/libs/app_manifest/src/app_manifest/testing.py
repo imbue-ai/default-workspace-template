@@ -1,12 +1,14 @@
 import base64
 import hashlib
 import json
+import os
 import re
 import subprocess
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Final
 
@@ -148,11 +150,36 @@ def commit_everything(repo_root: Path, message: str) -> str:
     return run_git(repo_root, ("rev-parse", "HEAD")).strip()
 
 
+def commit_everything_at(repo_root: Path, message: str, committed_at: datetime) -> str:
+    """Stage and commit the whole tree as if at ``committed_at``, returning the new commit's full sha."""
+    run_git(repo_root, ("add", "-A"))
+    stamp = committed_at.isoformat()
+    subprocess.run(
+        ["git", "-C", str(repo_root), "commit", "-q", "-m", message],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=_GIT_TIMEOUT_SECONDS,
+        env={**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
+    )
+    return run_git(repo_root, ("rev-parse", "HEAD")).strip()
+
+
 def commit_changes(repo_root: Path, changes: Mapping[str, str], message: str) -> str:
     """Write each repo-relative file with its content and commit them, returning the new sha."""
     for relative_path, content in changes.items():
         write_repo_file(repo_root, relative_path, content)
     return commit_everything(repo_root, message)
+
+
+def merge_branch(repo_root: Path, branch: str, changes: Mapping[str, str], merge_message: str) -> str:
+    """Commit ``changes`` on a new ``branch`` and merge it into ``main`` with ``merge_message``, as a lead merges a
+    worker's branch; returns the merge's full sha."""
+    run_git(repo_root, ("checkout", "-q", "-b", branch))
+    commit_changes(repo_root, changes, f"Work on {branch}")
+    run_git(repo_root, ("checkout", "-q", "main"))
+    run_git(repo_root, ("merge", "-q", "--no-ff", "-m", merge_message, branch))
+    return run_git(repo_root, ("rev-parse", "HEAD")).strip()
 
 
 def build_news_workspace(repo_root: Path) -> Path:
