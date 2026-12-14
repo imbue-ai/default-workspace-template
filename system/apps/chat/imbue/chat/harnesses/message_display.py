@@ -101,6 +101,14 @@ _WORKSPACE_UPDATE_LABELS = {
     WORKSPACE_UPDATE_OUTCOME_LANDED: "Workspace updated",
     WORKSPACE_UPDATE_OUTCOME_NOT_LANDED: "Workspace update not applied",
 }
+
+# The wrapper around the note the chat app sends an agent it moved to another account in place
+# (``account_switch_note.py``, delivered by the rebind). Only the ``<summary>`` line is for the user.
+ACCOUNT_SWITCH_NOTE_TAG = "account-switch-note"
+_ACCOUNT_SWITCH_NOTE_RE = re.compile(
+    rf"^\s*<{ACCOUNT_SWITCH_NOTE_TAG}>\s*<summary>([^\n]*?)</summary>[\s\S]*</{ACCOUNT_SWITCH_NOTE_TAG}>\s*$"
+)
+_ACCOUNT_SWITCH_NOTE_LABEL = "Moved to another account"
 # One report in a text that newline-joins several messages (a queue handed back on Stop). A
 # report is a whole message, so its tags sit on lines of their own; its output is the command's
 # raw text and may carry the tag mid-line.
@@ -400,6 +408,16 @@ def _match_workspace_update_note(content: str) -> MessageDisplay | None:
     )
 
 
+def _match_account_switch_note(content: str) -> MessageDisplay | None:
+    """The note an agent gets once the chat app has moved it to another account; a NOTICE showing only its summary."""
+    match = _ACCOUNT_SWITCH_NOTE_RE.match(content)
+    if match is None:
+        return None
+    return MessageDisplay(
+        display=DisplayKind.NOTICE, display_label=_ACCOUNT_SWITCH_NOTE_LABEL, display_body=match.group(1).strip()
+    )
+
+
 def _match_merged_background_task_reports(content: str) -> MessageDisplay | None:
     """The user's words merged into one turn with reports that were queued beside them (a harness
     that flushes its queue as one message); the page shows only the words."""
@@ -524,6 +542,7 @@ _DETECTORS = (
     _match_task_notification,
     _match_background_task_report,
     _match_workspace_update_note,
+    _match_account_switch_note,
     _match_browser_fleet,
     _match_composer_command,
     _match_handoff_summary_request,

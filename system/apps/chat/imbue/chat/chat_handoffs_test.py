@@ -158,6 +158,8 @@ def _runner(workspace: FakeHandoffWorkspace, **overrides: Any) -> HandoffRunner:
         drain_to_composer=workspace.drain_to_composer,
         ensure_watcher=workspace.ensure_watcher,
         get_background_tasks=lambda chat_id: (),
+        account_label=lambda account_id: f"label of {account_id}",
+        workers_left_behind=lambda chat_id, account_id: (),
         stop_agent=workspace.stop_agent,
         destroy_agent=workspace.destroy_agent,
         note_agent_renamed=workspace.note_agent_renamed,
@@ -1686,3 +1688,27 @@ def test_the_delivery_step_hands_the_successor_the_held_sends_in_order_and_then_
     assert watched == [successor]
     assert workspace.record() == mid_delivery.model_copy_update(to_update(mid_delivery.field_ref().handoff, None))
     assert workspace.argv_lines() == [] and workspace.published_switches == []
+
+
+def test_the_prompt_names_the_account_left_and_the_workers_still_running_on_it(tmp_path: Path) -> None:
+    """A successor on another lane learns which account the chat left and which of its workers stayed there, with the
+    command that moves each, as a rebound agent does from its note."""
+    workspace, _, _ = _workspace(tmp_path, phase=HandoffPhase.SUMMARIZING)
+    asked: list[tuple[str, str]] = []
+
+    def workers_left_behind(chat_id: ChatId, account_id: str) -> tuple[str, ...]:
+        asked.append((str(chat_id), account_id))
+        return ("update-self",)
+
+    _runner(
+        workspace,
+        account_label=lambda account_id: {"acct-anthropic": "Anthropic"}[account_id],
+        workers_left_behind=workers_left_behind,
+    ).run(workspace.chat_id, "h-1")
+
+    prompt = workspace.delivered_prompt()
+    assert asked == [(str(workspace.chat_id), "acct-anthropic")]
+    assert "This chat moved from the anthropic lane (Anthropic) to the openai lane (account acct-openai)." in prompt
+    assert "still run on Anthropic: update-self." in prompt
+    assert "create_worker.py switch-account --name <name>" in prompt
+    assert "${" not in prompt

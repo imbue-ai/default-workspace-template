@@ -42,6 +42,7 @@ from loguru import logger as _loguru_logger
 from pydantic import Field
 
 from imbue.chat.account_labels import ACCOUNT_LABEL_KEY
+from imbue.chat.account_switch_note import workers_left_behind_section
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import AccountError
 from imbue.chat.activity_state import ActivityState
@@ -478,6 +479,9 @@ class SuccessorCreateSpec(FrozenModel):
     recurrence: RecurrenceMembership | None = Field(
         default=None, description="The recurrence the successor is an agent of, or None outside any recurrence"
     )
+    work_dir: Path | None = Field(
+        default=None, description="Where the successor runs in place; None for the shared work dir every chat runs in"
+    )
 
 
 class SuccessorCreation(FrozenModel):
@@ -507,6 +511,9 @@ class SuccessorCreation(FrozenModel):
     )
     recurrence: RecurrenceMembership | None = Field(
         default=None, description="The recurrence the successor is an agent of, or None outside any recurrence"
+    )
+    work_dir: Path | None = Field(
+        default=None, description="Where the successor runs in place; None for the shared work dir every chat runs in"
     )
 
 
@@ -687,6 +694,7 @@ class ReplacementSteps:
             ),
             create_template=creation.create_template,
             recurrence=creation.recurrence,
+            work_dir=creation.work_dir,
         )
         command = self._deps.build_create_command(spec)
         first_error = self._run_create(chat_id, command, spec.harness)
@@ -697,7 +705,7 @@ class ReplacementSteps:
         )
         if error is not None:
             raise SuccessorCreateError(error)
-        return _successor_state(creation.chat_name, spec, self._deps.work_dir)
+        return _successor_state(creation.chat_name, spec, spec.work_dir or self._deps.work_dir)
 
     def _resolved_account_id(self, creation: SuccessorCreation) -> str:
         """The id of the account the successor is created on, once it is known to be there still; '' for a room,
@@ -862,6 +870,10 @@ class HandoffDeps(ReplacementDeps):
     drain_to_composer: Callable[[AgentInfo], str]
     # The chat's pending background tasks, as the chat app last read them.
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
+    # The label the picker shows for an account, or a plain stand-in for one no longer signed in.
+    account_label: Callable[[str], str]
+    # The names of the workers the chat launched that still run on an account (``workers_left_behind``).
+    workers_left_behind: Callable[[ChatId, str], tuple[str, ...]]
     monotonic: Callable[[], float]
     summary_timeout_seconds: float = _SUMMARY_TIMEOUT_SECONDS
     summary_idle_grace_seconds: float = _SUMMARY_IDLE_GRACE_SECONDS
@@ -1136,8 +1148,13 @@ class HandoffRunner:
                 background_tasks=background_tasks_section(self._deps.get_background_tasks(record.chat_id)),
                 predecessors=predecessors,
                 source_lane=retiring.lane,
+                source_account=self._deps.account_label(retiring.account_id),
                 target_lane=handoff.target_lane,
                 target_account=handoff.target_account_id,
+                workers_left_behind=workers_left_behind_section(
+                    self._deps.account_label(retiring.account_id),
+                    self._deps.workers_left_behind(record.chat_id, retiring.account_id),
+                ),
                 message=trigger_text,
             )
         except (KeyError, ValueError) as e:
@@ -1236,7 +1253,10 @@ class HandoffRunner:
             harness=handoff.target_harness,
             account_id=handoff.target_account_id,
             project_label=handoff.project_label,
+            create_template=handoff.successor_create_template,
+            labels=handoff.successor_labels,
             recurrence=self._recurrence_of(retiring.agent_id),
+            work_dir=None if handoff.successor_work_dir is None else Path(handoff.successor_work_dir),
         )
         try:
             return self._replacement.create_successor(
@@ -1417,10 +1437,13 @@ def created_chat_agent_labels(
     project_label: str,
     extra_labels: Iterable[str],
     recurrence: RecurrenceMembership | None,
+    create_template: CreateTemplate = CreateTemplate.CHAT,
 ) -> dict[str, str]:
     """The labels a chat agent's ``mngr create`` gives it, for its tracked state before the observe stream lists it;
-    a room, which runs on no account, carries no account label."""
-    labels = {"user_created": "true", "display_name": display_name}
+    a room, which runs on no account, carries no account label, and a worker's successor is not ``user_created``."""
+    labels = {"display_name": display_name}
+    if create_template is not CreateTemplate.WORKER:
+        labels["user_created"] = "true"
     if account_id:
         labels[ACCOUNT_LABEL_KEY] = account_id
     if project_label:
@@ -1442,7 +1465,7 @@ def _successor_state(chat_name: str, spec: SuccessorCreateSpec, work_dir: Path) 
         name=chat_name,
         state="RUNNING",
         labels=created_chat_agent_labels(
-            spec.name, spec.account_id, spec.project_id, spec.extra_labels, spec.recurrence
+            spec.name, spec.account_id, spec.project_id, spec.extra_labels, spec.recurrence, spec.create_template
         ),
         work_dir=str(work_dir),
         harness=spec.harness,

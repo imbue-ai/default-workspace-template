@@ -11,6 +11,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
+from collections.abc import Mapping
 from collections.abc import Sequence
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
@@ -18752,3 +18753,124 @@ def test_a_restart_that_undoes_a_call_whose_commit_closed_the_previous_agents_en
     assert record.active_entry is not None and record.active_entry.agent_id == left.chat_id
     assert archivals == []
     assert (answer.chat_id, answer.answer.recurrence) == (left.chat_id, 2)
+
+
+def _seed_worker_in(
+    manager: AgentManager, worker_id: str, name: str, labels: Mapping[str, str], work_dir: str
+) -> None:
+    """A tracked worker with its own worktree, as the launch-task skill creates one."""
+    seed_agent_state(manager, worker_id, name=name, labels={"agent_created": "true", **labels})
+    with manager._lock:
+        state = manager._agents[worker_id]
+        manager._agents[worker_id] = state.model_copy_update(to_update(state.field_ref().work_dir, work_dir))
+
+
+def test_a_handoff_of_a_worker_creates_its_successor_in_the_workers_worktree_as_the_same_leads_worker(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A worker moved to another lane keeps being a worker: its successor is built from the worker template, runs in
+    place in the retiring worker's worktree, and carries its lead and runtime dir, without the user-created mark."""
+    sent: list[tuple[str, str, str]] = []
+    manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    worker_id = f"agent-{uuid4().hex}"
+    lead_chat_id = f"agent-{uuid4().hex}"
+    worktree = tmp_path / "worktrees" / "update-self"
+    _seed_worker_in(
+        manager,
+        worker_id,
+        "update-self",
+        {"account": "acct-anthropic", "lead_agent": lead_chat_id, "runtime_dir": "data/.tasks/update-self"},
+        str(worktree),
+    )
+    try:
+        manager.begin_handoff(ChatId(worker_id), _openai_account(), "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        record = _wait_until_settled(store, ChatId(worker_id))
+    finally:
+        manager.stop()
+
+    (create,) = [line for line in argv_log.read_text().splitlines() if line.startswith("create ")]
+    assert "--template worker" in create and "--template chat" not in create
+    assert f"--source :{worktree}" in create
+    assert f"--label lead_agent={lead_chat_id}" in create
+    assert "--label agent_created=true" in create and "--label runtime_dir=data/.tasks/update-self" in create
+    assert "user_created" not in create
+    successor = manager.get_agent_by_id(record.agents[-1].agent_id)
+    assert successor is not None and successor.work_dir == str(worktree)
+    assert "user_created" not in successor.labels and successor.labels["lead_agent"] == lead_chat_id
+
+
+def test_worker_successor_create_argv_accepted_by_live_cli(tmp_path: Path) -> None:
+    assert_mngr_argv_valid(
+        _chat_create_argv(
+            create_template=CreateTemplate.WORKER,
+            work_dir=tmp_path,
+            extra_labels=("agent_created=true", "lead_agent=agent-123", "runtime_dir=data/.tasks/demo"),
+        )
+    )
+
+
+def test_the_workers_left_behind_are_the_chats_own_live_workers_on_the_account_it_left(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A worker counts when its ``lead_agent`` names the chat by its id or by any of its agents (labels from before
+    launches stamped the chat name the launching agent), it runs on the account, and nothing archived it."""
+    sent: list[tuple[str, str, str]] = []
+    manager, store, _argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    first = f"agent-{uuid4().hex}"
+    seed_agent_state(manager, first, name="Chat-1", labels={"display_name": "Chat 1", "account": "acct-anthropic"})
+    try:
+        manager.begin_handoff(ChatId(first), _openai_account(), "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        successor = _wait_until_settled(store, ChatId(first)).agents[-1].agent_id
+        on_old = {"account": "acct-anthropic"}
+        _seed_worker_in(manager, f"agent-{uuid4().hex}", "by-chat-id", {**on_old, "lead_agent": first}, "/w/1")
+        _seed_worker_in(manager, f"agent-{uuid4().hex}", "by-successor", {**on_old, "lead_agent": successor}, "/w/2")
+        other_lead = f"agent-{uuid4().hex}"
+        _seed_worker_in(manager, f"agent-{uuid4().hex}", "another-chats", {**on_old, "lead_agent": other_lead}, "/w/3")
+        _seed_worker_in(
+            manager,
+            f"agent-{uuid4().hex}",
+            "already-moved",
+            {"account": "acct-anthropic-2", "lead_agent": first},
+            "/w/4",
+        )
+        _seed_worker_in(
+            manager,
+            f"agent-{uuid4().hex}",
+            "stopped-on-purpose",
+            {**on_old, "lead_agent": first, "archived_at": "2026-12-10T03:00:00+00:00"},
+            "/w/5",
+        )
+
+        left_behind = manager.workers_left_behind(ChatId(first), "acct-anthropic")
+    finally:
+        manager.stop()
+
+    assert left_behind == ("by-chat-id", "by-successor")
+
+
+def test_after_a_recurrence_a_worker_created_once_the_new_agent_began_is_kept(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Workers name their lead by the chat, so an ended recurrence's workers and the new one's carry the same label:
+    the ones mngr created before the new agent began are stopped, the rest are the new agent's and run on."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
+    old_worker_id, old_worker = _seed_worker(chat.manager, chat.chat_id)
+    new_worker_id, new_worker = _seed_worker(chat.manager, chat.chat_id)
+    now = datetime.now(timezone.utc)
+    with chat.manager._lock:
+        chat.manager._agent_details_by_id[old_worker_id] = _agent_details(
+            old_worker, agent_id=MngrAgentId(old_worker_id), create_time=now - timedelta(hours=1)
+        )
+        chat.manager._agent_details_by_id[new_worker_id] = _agent_details(
+            new_worker, agent_id=MngrAgentId(new_worker_id), create_time=now + timedelta(hours=1)
+        )
+    try:
+        chat.manager.new_recurrence(_DIGEST_KEY, _digest_call())
+        _wait_until_logged(mngr, "destroy ")
+    finally:
+        chat.manager.stop()
+
+    lines = mngr.lines()
+    assert f"stop {old_worker}" in lines
+    assert f"stop {new_worker}" not in lines

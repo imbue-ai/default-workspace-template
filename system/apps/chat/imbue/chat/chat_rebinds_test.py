@@ -23,6 +23,7 @@ from imbue.chat.chat_autocompact import ChatAutocompactState
 from imbue.chat.chat_rebinds import RebindCancelledError
 from imbue.chat.chat_rebinds import RebindDeps
 from imbue.chat.chat_rebinds import RebindRunner
+from imbue.chat.chat_rebinds import note_message_id
 from imbue.chat.chat_rebinds import rebind_cancel_refused_detail
 from imbue.chat.chat_rebinds import relabel_account_command
 from imbue.chat.chat_rebinds import relabel_autocompact_command
@@ -30,7 +31,9 @@ from imbue.chat.chat_rebinds import start_command
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import InMemoryChatRecordStore
+from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.message_display import classify_user_message
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.models import AgentStateItem
 from imbue.chat.models import HandoffFailedStep
@@ -64,6 +67,8 @@ class _FakeWorkspace(MutableModel):
     store: InMemoryChatRecordStore = Field(default_factory=InMemoryChatRecordStore)
     agents: dict[str, AgentStateItem] = Field(default_factory=dict)
     delivered: list[tuple[str, str, str]] = Field(default_factory=list)
+    # The notes of the move the agent received, apart from the held sends.
+    notes: list[tuple[str, str, str]] = Field(default_factory=list)
     # The message ids the rebind lists as delivered at each delivery, the one being delivered last.
     delivered_lists_seen: list[list[str]] = Field(default_factory=list)
     drained: list[str] = Field(default_factory=list)
@@ -84,6 +89,9 @@ class _FakeWorkspace(MutableModel):
     undelivered: list[tuple[str, str, str, str]] = Field(default_factory=list)
     slept: list[float] = Field(default_factory=list)
     drain_block: str = ""
+    # The workers ``workers_left_behind`` names for the account the chat moves off, and each account it was asked about.
+    workers_on_old_account: tuple[str, ...] = ()
+    workers_asked_about: list[str] = Field(default_factory=list)
     is_delivery_refused: bool = False
     is_target_account_gone: bool = False
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
@@ -156,6 +164,12 @@ class _FakeWorkspace(MutableModel):
         return self.tmp_path / "accounts" / account_id
 
     def deliver(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        if message_id.startswith(note_message_id("")):
+            if self.is_delivery_refused:
+                raise SendFailedError("the agent is in shell mode", kind="INPUT_BLOCKED")
+            self.notes.append((agent_info.id, text, message_id))
+            self.agent_steps.append("note")
+            return SendOutcome.OK
         record = self.record()
         if record is not None and record.rebind is not None:
             self.delivered_lists_seen.append([held.message_id for held in record.rebind.delivered_sends])
@@ -195,6 +209,10 @@ class _FakeWorkspace(MutableModel):
 
     def evict_watcher(self, agent_id: str) -> None:
         self.evicted.append(agent_id)
+
+    def workers_left_behind(self, chat_id: ChatId, account_id: str) -> tuple[str, ...]:
+        self.workers_asked_about.append(account_id)
+        return self.workers_on_old_account if account_id == _OLD_ACCOUNT.id else ()
 
     def note_agent_relabeled(self, agent_id: str, labels: Mapping[str, str]) -> None:
         self.relabeled.append((agent_id, dict(labels)))
@@ -296,6 +314,10 @@ def _runner(workspace: _FakeWorkspace, **overrides: Any) -> RebindRunner:
         get_agent_info=workspace.get_agent_info,
         resolve_account=workspace.resolve_account,
         account_dir=workspace.account_dir,
+        account_label=lambda account_id: {_OLD_ACCOUNT.id: "Anthropic", _NEW_ACCOUNT.id: "Anthropic 2"}.get(
+            account_id, "an account no longer signed in"
+        ),
+        workers_left_behind=workspace.workers_left_behind,
         deliver=workspace.deliver,
         apply_model=workspace.apply_model,
         drain_to_composer=workspace.drain_to_composer,
@@ -702,7 +724,7 @@ def test_a_rebinds_model_pick_lands_after_the_restart_and_before_the_held_sends(
 
     _runner(workspace).run(workspace.chat_id, "rebind-1")
 
-    assert workspace.agent_steps == ["start", "model claude-opus-4-6", "deliver Carry on on the other account"]
+    assert workspace.agent_steps == ["start", "model claude-opus-4-6", "note", "deliver Carry on on the other account"]
     assert workspace.applied_picks == [(agent_id, _PICK)]
     assert workspace.record() is None
 
@@ -760,7 +782,7 @@ def test_a_rejected_pick_fails_at_once_and_a_retry_reruns_only_the_pick(tmp_path
 
     assert [line.split(" ")[0] for line in workspace.argv_lines()] == ["label", "start"]
     assert workspace.stopped == [agent_id]
-    assert workspace.agent_steps == ["start", "model claude-opus-4-6", "deliver Carry on on the other account"]
+    assert workspace.agent_steps == ["start", "model claude-opus-4-6", "note", "deliver Carry on on the other account"]
     assert workspace.record() is None
 
 
@@ -771,7 +793,7 @@ def test_a_resume_after_the_start_landed_applies_a_pending_pick_without_restarti
     _runner(workspace).run(workspace.chat_id, "rebind-1")
 
     assert workspace.argv_lines() == [] and workspace.stopped == []
-    assert workspace.agent_steps == ["model claude-opus-4-6", "deliver Carry on on the other account"]
+    assert workspace.agent_steps == ["model claude-opus-4-6", "note", "deliver Carry on on the other account"]
     assert workspace.record() is None
 
 
@@ -783,7 +805,7 @@ def test_a_resume_after_the_pick_landed_does_not_apply_it_again(tmp_path: Path) 
     _runner(workspace).run(workspace.chat_id, "rebind-1")
 
     assert workspace.pick_attempt_count == 0
-    assert workspace.agent_steps == ["deliver Carry on on the other account"]
+    assert workspace.agent_steps == ["note", "deliver Carry on on the other account"]
     assert workspace.record() is None
 
 
@@ -802,4 +824,53 @@ def test_a_pick_recorded_as_applied_survives_a_retry_on_another_account(tmp_path
 
     assert workspace.argv_lines()[-1] == "start Chat-1 --no-resume"
     assert workspace.pick_attempt_count == 0
-    assert workspace.agent_steps == ["start", "deliver Carry on on the other account"]
+    assert workspace.agent_steps == ["start", "note", "deliver Carry on on the other account"]
+
+
+def test_a_rebound_agent_is_told_where_it_runs_now_before_the_held_sends_with_the_workers_left_behind(
+    tmp_path: Path,
+) -> None:
+    """The note names both accounts and the workers still on the one the chat left, with the command that moves each,
+    and the page shows it as a notice of the move rather than as the user's words."""
+    workspace, agent_id = _workspace(tmp_path)
+    workspace.workers_on_old_account = ("update-self",)
+    runner = _runner(workspace)
+
+    runner.drain(workspace.chat_id, "rebind-1")
+    runner.run(workspace.chat_id, "rebind-1")
+
+    assert workspace.agent_steps == ["start", "note", "deliver Carry on on the other account"]
+    assert workspace.workers_asked_about == [_OLD_ACCOUNT.id]
+    ((noted_agent_id, note, message_id),) = workspace.notes
+    assert noted_agent_id == agent_id and message_id == note_message_id("rebind-1")
+    assert "from Anthropic to Anthropic 2 (Claude Code)" in note
+    assert "still run on Anthropic: update-self." in note
+    assert "create_worker.py switch-account --name <name>" in note
+    display = classify_user_message(note)
+    assert display is not None and display.display is DisplayKind.NOTICE
+    assert (display.display_label, display.display_body) == (
+        "Moved to another account",
+        "Moved from Anthropic to Anthropic 2 (Claude Code)",
+    )
+
+
+def test_a_resume_after_the_note_landed_does_not_tell_the_agent_again(tmp_path: Path) -> None:
+    workspace, agent_id = _workspace(tmp_path, phase=HandoffPhase.RESTARTING)
+    record = workspace.record()
+    assert record is not None and record.rebind is not None
+    workspace.store.write(
+        record.model_copy_update(
+            to_update(
+                record.field_ref().rebind,
+                record.rebind.model_copy_update(
+                    to_update(record.rebind.field_ref().restarted_account_id, _NEW_ACCOUNT.id),
+                    to_update(record.rebind.field_ref().is_note_delivered, True),
+                ),
+            )
+        )
+    )
+
+    _runner(workspace).run(workspace.chat_id, "rebind-1")
+
+    assert workspace.notes == []
+    assert workspace.delivered == [(agent_id, "Carry on on the other account", "trigger-1")]

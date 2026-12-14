@@ -1,6 +1,7 @@
 """What the chat app clears away once a recurring chat's next recurrence has started: the agents of the
 recurrences it no longer keeps, and the workers the chat's archived agents launched."""
 
+from collections.abc import Collection
 from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -11,13 +12,12 @@ from imbue.chat.chat_transcript import carried_recurrence_ids
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.errors import ChatAppError
 from imbue.chat.models import AgentStateItem
+from imbue.chat.worker_labels import CHAT_ID_LABEL_KEY
+from imbue.chat.worker_labels import LEAD_AGENT_LABEL
 from imbue.imbue_common.pure import pure
 
 # How many ended recurrences a chat keeps; None keeps every one.
 KEPT_RECURRENCES: Final[int | None] = None
-
-# The label the launch-task skill gives a worker: the id of the agent that launched it.
-LEAD_AGENT_LABEL: Final[str] = "lead_agent"
 
 
 class NegativeKeptRecurrencesError(ChatAppError, ValueError):
@@ -67,22 +67,27 @@ def prunable_agent_ids(
 
 
 @pure
-def workers_to_stop(agents: Sequence[AgentStateItem], lead_ids: Iterable[str]) -> tuple[str, ...]:
+def workers_to_stop(
+    agents: Sequence[AgentStateItem], lead_ids: Iterable[str], kept_worker_ids: Collection[str] = ()
+) -> tuple[str, ...]:
     """Every agent whose ``lead_agent`` chain reaches one of ``lead_ids``, each after all of its own workers.
 
-    Each is named once, the leads never, and a dead agent not at all, though its running workers are.
+    Each is named once, the leads never, and a dead agent not at all, though its running workers are. A worker in
+    ``kept_worker_ids`` is passed over with everything below it. A worker's own workers name it by its chat: its
+    ``chat_id`` label once a switch made it a successor, else its own id.
     """
     worker_ids_by_lead_id: dict[str, list[str]] = {}
     for agent in agents:
         lead_id = agent.labels.get(LEAD_AGENT_LABEL)
         if lead_id is not None:
             worker_ids_by_lead_id.setdefault(lead_id, []).append(agent.id)
+    chat_id_by_agent_id = {agent.id: agent.labels.get(CHAT_ID_LABEL_KEY) or agent.id for agent in agents}
     lead_id_tuple = tuple(lead_ids)
     # Seeded with the leads, so that no lead is named, even one that another lead launched.
-    seen_ids = set(lead_id_tuple)
+    seen_ids = {*lead_id_tuple, *kept_worker_ids}
     ordered_ids: list[str] = []
     for lead_id in lead_id_tuple:
-        _append_workers_deepest_first(lead_id, worker_ids_by_lead_id, seen_ids, ordered_ids)
+        _append_workers_deepest_first(lead_id, worker_ids_by_lead_id, chat_id_by_agent_id, seen_ids, ordered_ids)
     # A dead worker has nothing left to stop, but the workers it launched may still run.
     dead_ids = frozenset(agent.id for agent in agents if is_lifecycle_dead(agent.state))
     return tuple(agent_id for agent_id in ordered_ids if agent_id not in dead_ids)
@@ -91,6 +96,7 @@ def workers_to_stop(agents: Sequence[AgentStateItem], lead_ids: Iterable[str]) -
 def _append_workers_deepest_first(
     lead_id: str,
     worker_ids_by_lead_id: Mapping[str, Sequence[str]],
+    chat_id_by_agent_id: Mapping[str, str],
     seen_ids: set[str],
     ordered_ids: list[str],
 ) -> None:
@@ -99,5 +105,8 @@ def _append_workers_deepest_first(
         if worker_id in seen_ids:
             continue
         seen_ids.add(worker_id)
-        _append_workers_deepest_first(worker_id, worker_ids_by_lead_id, seen_ids, ordered_ids)
+        for worker_key in dict.fromkeys((worker_id, chat_id_by_agent_id.get(worker_id, worker_id))):
+            _append_workers_deepest_first(
+                worker_key, worker_ids_by_lead_id, chat_id_by_agent_id, seen_ids, ordered_ids
+            )
         ordered_ids.append(worker_id)
