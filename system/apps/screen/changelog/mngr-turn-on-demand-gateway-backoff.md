@@ -1,1 +1,0 @@
-- The Screen service asks the share gateway for relay servers with `GET /connect-info?relay=1` and for candidates without the flag. The gateway mints its relay (TURN) credential only for the flagged request, so a viewer whose direct connection works costs no mint. The viewer and `/api/connect-info` behave as before.

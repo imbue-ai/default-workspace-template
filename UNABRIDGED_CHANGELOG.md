@@ -4,6 +4,178 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-13
+
+### .agents
+
+A build worker spends less of its time on things that are not building (MIND-967).
+
+- One progress step covers a worker's whole build. `build-worker.md` has the worker declare it while it gets ready, start it when the contract arrives, and close it after its report is delivered, in place of a step each for building, checking and reporting.
+
+- `preview_app.py check` is one command for calling routes the workspace is not serving yet: it boots a private instance from a checkout, makes each `--call '<METHOD> <path> [<json body>]'` in turn, prints its status and body, and takes the instance down. `{2.id}` in a later call stands for a field of what an earlier call answered. `apps/verify/private-instance.md` leads with it, and the build worker and a chat building an app itself use it in place of a script of their own.
+
+A new app's real version now takes its sketch's place sooner, and the chat does less by hand to get it there (MIND-967).
+
+- The sketch's page is the real page. `build-app` has the chat draw the page in the app's own files (`assets/page.html`, `page.css`, `page.js`) against the routes the contract names, and a sketch-only script (`assets/sketch.js`) answers those routes from made-up data until the real ones exist. The page is no longer rewritten when the worker finishes.
+
+- A sketch's copy of the user's fetched sample is no longer committed. It goes under the app's data directory (`data/.apps/<name>/sketch-data/`), is served to the sketch only while the app is a sketch, and is deleted once the sketch comes down, whether the app goes real or the idea is dropped.
+
+- The contract is exact. `the-contract.md` has the chat state each route's status and the shape of what it answers, and `build-worker.md` has the worker build it to the letter and report only what could not be built as written. A crystallize pass may revise an app's routes, with the page's calls, when the quick build left them oddly organised.
+
+- The worker starts sooner. `app_build.py launch` starts it as soon as the app has a name, before the app exists, so it is created and has read its guides by the time `app_build.py start` scaffolds the app and gives the build its contract. A worker whose launch failed partway is destroyed with the build.
+
+- Going real is one command. `app_build.py go-real` merges the worker's branch into the live checkout, deletes the sketch's scripts, restarts the app and checks that its page loads cleanly on the real routes. When that check fails it puts the sketch's scripts back, so the user keeps a working sketch. The side checkout, `side --checked` and the chat's own private-copy check are gone; `take-over` replaces `side --with-worker` for a worker that cannot finish. An app the chat built itself after a design-first yes goes real through the same command, after the chat has called its routes on a private instance. A `done` that arrives before the chat has ended the turn that shows the sketch goes real in that turn. Once the real app is on screen the chat no longer tries it out by writing records to it.
+
+- A contract change after the worker's `done` goes back to the worker. Each change names the report that says it is built (`done-after-change-<n>`), so a `done` that crossed with the change never lets the app go real without it: the chat's wait prints such a `done` and goes on waiting for the named one. A wait whose worker was replaced, or whose build was stopped, ends within a minute saying there is nothing to act on, without handing over a report that landed meanwhile. `app_build.py stop` also removes the build's own directory (its task, contract and reports).
+
+- The worker's task carries how to report, and its `done` report no longer restates the routes. The chat's wait hands a report over within a second of it landing (`create_worker.py await --report-check-interval`).
+
+- Checking code the workspace is not serving yet has one shared guide, `apps/verify/private-instance.md` (split out of `apps/verify.md`), which the build worker and a chat building an app itself both follow. It says an instance is stopped with `preview_app.py down` and never by name (`pkill -f` on an app's name also matches the live app and a chat's wait on the build), and how to call a route over records a fetch wrote, in the app's own process.
+
+- `create_worker.py reply` no longer runs `mngr list` after a message to a worker the chat app's own agent list shows running with no `archived_at` label: only a stopped worker carries one to blank. A reply to a running worker, and with it `app_build.py start` and `amend`, returns several seconds sooner.
+
+- `after-a-sketch.md` is now one file per case under `after-a-sketch/`, so `build-app`, `do-something-new` and `update-app` each read only their own.
+
+- `mock_frame.py up` no longer says to open a window that is already showing the sketch.
+
+The primer a visiting agent with app access reads no longer carries the Skills and Recent changes sections, which describe the whole workspace and name skills it cannot read. The invite's instruction block names the day its code expires, says that a second join adds to the access a machine already has and that the helper signs the join (so the install step is not to be skipped), and lists `wsvisit skills` and `wsvisit changes` only for an invite to the whole workspace.
+
+- **An update starts again a program its restart left stopped.** The apply's restart of the services replaces supervisord, which starts only `autostart=true` programs, so a program started by hand stayed off after an update with nothing saying so. The apply records what was running before the restart and, once the workspace has settled, starts each `autostart=false` program that was running and is stopped, unless an app's manifest lists it as started on demand (the Screen's stack). Its rollback and `recover` do the same from the list on the apply marker; a rollback at boot, which runs before the services, leaves the list for the recovery guard, which starts them once the services are up. A program counts as back once supervisord's own retries bring it up, and one that does not come back is named in the apply's output.
+
+- **`user-package-migration relock` no longer fails on a pin an earlier update left behind.** It ran `uv lock` before aligning pins, so a package whose own `imbue-common` git pin had gone stale failed with "conflicting URLs" (the built-in library it takes by path brings the root's newer source). It now moves a package's own source of the root's repository to the root's first. `relock --all` relocks every user package with libraries before the packages that take them, skipping a package whose library failed, and the worker's validation runs it.
+
+- **A failing test is pre-existing only if it fails the same way, on the workspace's own toolchain.** The worker's attribution rule now says what "the same way" means (the same error and message at the same assertion) and that every run, reruns included, is on the Node and Python the workspace pins.
+
+- **The gate installs and builds the frontends only as far as they are out of date.** The update, harden and critical-app guides, and every frontend line `select-tests` prints, run the new `app-manifest ensure-frontends` in place of `npm ci && npm run build`. An update worker's pass used to install and build up to three times, and again on each catch-up; in its worktree the lead's install is now hard-linked in when the merge left the lockfile alone, so a pass usually runs no `npm ci` at all.
+
+A preview frame's window is titled "Sketch: <app>" for a UI sketch (was "UI Preview · <app>") or "Preview: <app>" for a change (was "Preview · <app>"), and its title bar shows the kind, the outline, then the name. Every preview frame, a sketch's or a change's, registers with `title_bar = "preview"`, so the shell draws its title bar in the frame's pale yellow with a dashed outline where the app's icon would be, on the bar and on the window's taskbar entry. The frame page has 8px of yellow on all four sides, so the window reads as a preview whatever title bar is over it, or with none (on a phone, in fullscreen). It also draws a hairline round the stage and uses small answer buttons, 16px below the stage and 16px from the window's left and bottom edges. The status line that stands in for them (while the sketch rebuilds or the app is finalized, and "Use the real app" once it is ready) takes the same padding and their small size, buttons included, so the stage still does not move. Messages such as "Sending..." are still a toast over the stage. The "Not built yet" callout by a click on a control that is not built stays up for 2 seconds, down from 2.5. The build-app skill and the mock frame reference use the new title and describe the new look.
+
+### system
+
+- `verify_app.py --loads-cleanly` renders the app's page and fails on a script error, or on a request to the app that fails, while the page loads. The marker is then looked for in the page as rendered, where text a script draws is too. `build-app` uses it in place of a hand-written check when a new app's real version takes its sketch's place (MIND-967).
+
+The desktop interface's concepts and contracts and the Screen spec describe the "Exit fullscreen" text control a fullscreen window shows on a client that cannot hover (`data-fullscreen-touch-exit`), beside the hover strip a mouse client leaves fullscreen by.
+
+The contracts and the desktop interface plan say that a page's `shell:focused` raises nothing while another window is the focused one and the report answers a message the shell just posted that page.
+
+Agents on Claude Code in a workspace no longer have their background shell commands terminated by Claude Code under memory pressure: the workspace's `.claude/settings.json` sets `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`, which an existing workspace receives with its update and a chat picks up when its session next starts. The workspace already sheds under memory pressure through earlyoom, most expendable process first, and Claude Code's own reaper (which ends an idle session's background commands when the operating system reports critical pressure) worked beside it by different rules.
+
+- The Screen spec (section 15) describes the share gateway minting its relay credential for a `connect-info?relay=1` request instead of on a running stack's first tick and at half life.
+
+- New `system/test_screen_relay_contract.py` holds the Screen service's broker and the share gateway to one relay query, and to bounds that let a mint end inside the time the service waits.
+
+- The root guard `test_every_convention_doc_the_scope_file_names_exists` checks a convention doc that links into the gitignored `system/vendor/mngr-assets/` (`docs/system/style_guide.md`) against the paths `fetch_mngr_assets.sh` fetches, so it no longer fails in a checkout that never ran the fetch.
+
+- The `workspace-ui` and `workspace-voice` libraries' tests, like every frontend's, run their workers with `--no-experimental-webstorage` (`VITEST_NODE_FLAGS` in `workspace_ui/src/testing/nodeFlags.ts`), so they pass on Node 25 and later.
+
+- The launch rule (`system/test_python_launch_rules.py`) takes a new `# own-process: printed` reason, for a command the code only prints for an agent to run in its shell, such as the `app-manifest ensure-frontends` line `select-tests` prints; `running-python.md` lists it.
+
+The desktop interface and workspace app model contracts list `"preview"` among the `[window] title_bar` values: a preview frame's bar, which the frame's registration writes on its row. The desktop contract also says how that bar is drawn. The critical-app-editing test plan names a change preview's window "Preview: <app>".
+
+### system/apps/chat
+
+- A failed turn renders as a card like a permission request instead of a red banner: what happened in plain words (the account stopped working, usage limit reached, the provider is overloaded, too many requests), the provider's mark, the way forward as buttons, and the provider's own message folded away under "Show the provider's message". Every failed turn offers "Switch to another provider", so a chat whose provider is down or throttling can move elsewhere; outside a sign-in failure the switch goes away once the agent has replied since.
+
+- A turn that failed because the account's plan ran out (Claude's 5-hour, weekly or monthly limit, a spent ChatGPT, Grok or Gemini plan) reads as a usage-limit error offering "Switch to another provider", and for Claude says when the limit resets. Until a Claude limit resets, the card also offers "Retry when the limit resets": the chat app sends the refused message itself a minute after the reset, with or without a page open, unless the user has moved on, and the card says when and offers "Don't retry". Once a Claude limit has reset, the turn reads "Usage limit reset." and offers the refused message again. It used to read as a rate-limit error with no way out (or, for codex and pi, as ordinary agent text).
+
+- codex's error tags are now read as codex writes them, so its overloaded, model-not-found and expired-sign-in failures show as failed turns rather than as ordinary agent text. An overloaded one gets its own wording, and an expired sign-in its own wording and "Sign in again".
+
+The onboarding tour's browser tests press a card's Next once the card stands at the control it is about. A card about a control of the chat's slides to it when the chat's page says where it is, and a press sent as the card left landed in the page under it, so the tour stayed on that card and the test failed now and then.
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/files
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/getting_started
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/onboarding_checklist
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/routines
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/screen
+
+- The Screen service asks the share gateway for relay servers with `GET /connect-info?relay=1` and for candidates without the flag. The gateway mints its relay (TURN) credential only for the flagged request, so a viewer whose direct connection works costs no mint. The viewer and `/api/connect-info` behave as before.
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/style_guide
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/system_interface
+
+- The update-staleness test's list of what scaffolding an app writes names the page files a new app now starts with. Nothing changes for users.
+
+A fullscreen window can be left on a touchscreen. The only way out was the strip at the window's top edge, whose controls show on hover, and a finger cannot hover: on a tablet, an unfolded foldable or a phone in desktop-site mode the window stayed fullscreen, across reloads too. On a touch client, and on any device that reports no hover, a fullscreen window now shows the words "Exit fullscreen" at its top right, over the page: a small, dimmed control with a finger-sized target. A client with a mouse keeps the hover strip and sees nothing new.
+
+A window chosen right after another was raised stays in front. The shell asks a raised window's page to take the keyboard, and asks again a moment later; a page that answered just as the user chose another window reported the focus it took, and the shell raised its window again over the one just chosen. The shell now takes such a report for the answer it is, as it already did for the focus itself, and raises nothing.
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+Windows of an app whose row carries `title_bar = "preview"` (a preview frame's) get the standard title bar in the `surface-warning` colour with `content-on-warning` text, focused or not, and no rule under it. A dashed outline with rounded dash ends stands wherever the window's icon is drawn: on the bar, the taskbar entry, the overview's tiles and desktop thumbnails, the phone's window icon and a person card's "Looking at" row. Where the bar draws an icon, a preview title of the form "Sketch: Book Tracker" is split around it: the kind ("Sketch:") before the outline and the name after, both halves carrying the `window-title` part so a theme's title type reaches the kind too. Everywhere else the outline is drawn, only the name shows beside it ("[outline] Book Tracker"): the outline already says it is a sketch or a preview. The whole title is still read out by a screen reader and shown in the taskbar entry's tooltip. It is drawn inside the size of an app tile, with the tile's 32 percent corner.
+
+### system/apps/system_monitor
+
+The frontend's tests run with Node's own Web Storage turned off, so they pass on Node 25 and later as on the workspace's Node 24: Node's built-in `localStorage` stood in for jsdom's and read as undefined.
+
+### system/apps/terminal
+
+- Typing in a terminal on an Android phone or tablet should now send each key as it is pressed: the terminal's page marks the field xterm types into `autocomplete="off"`, which is what Chromium on Android turns into the keyboard's no-suggestions flag, so the keyboard no longer holds a word back to offer suggestions. It applies to the Terminal app and to the chat's terminal view, on every device (it changes nothing on a desktop). Not yet confirmed on a real device.
+
+### system/libs/app_manifest
+
+`select-tests` no longer carries an `# own-process: printed` marker on the `app-manifest ensure-frontends` line it prints. The launch rule stopped counting that line as a launch (a command line with no literal program ahead of it counts only in a module that starts processes), so the marker kept nothing and `test_every_marker_keeps_a_site_for_a_named_reason` failed on `main`.
+
+New `app-manifest ensure-frontends`: keeps an npm install that matches the lockfile, hard-links a worktree's from the checkout it was made from when that one matches (vite's caches left out), otherwise runs `npm ci`, and runs `npm run build` only when a bundle's `postbuild` stamp, an uncommitted change, or a tracked source file written after the stamp (in the bundle's own trees, or in a workspace package it builds from that its stamp leaves out, the chat's `workspace_voice`) says it is stale. `select-tests` prints it in place of its `npm ci` and `npm run build` lines, so a catch-up's selection repeats neither.
+
+`TitleBarStyle` gains `PREVIEW` (`"preview"`), the title bar a preview frame's registration gives its row.
+
+### system/libs/app_registration
+
+`forward_port.register` takes `title_bar`, written on the row as `window = {title_bar = ...}` for a row with no manifest (a preview frame's). Like the other plain flags, each call is authoritative: a registration without it clears the table.
+
+### system/libs/share_grants
+
+`agent_grants` gains what a visiting agent's second join and a list of waiting invites need: `merge_scopes` and `later_expiry` (the access held after a second join is never less than either), an id on every invite (`invite_id`, since the code is stored only hashed), and an invite lifetime of twenty-four hours instead of fifteen minutes.
+
+### system/services/oom_priority
+
+Every Chromium in the workspace is banded above the chats, not only the Screen's: the resource sampler hands every process's name to the new `bands.raise_chromium_into_browser_band` each round, so a browser an agent or a test launches (an update worker's screenshot, say) is the one the memory guard sheds rather than an idle chat. `CHROMIUM_EXECUTABLE_NAMES` moves from the Screen to `oom_priority.bands`.
+
+### system/services/share_gateway
+
+Visiting agents: a second invite adds to an agent's access, a join proves it holds its key, an owner can change an agent's apps, and invites last a day and can be cancelled.
+
+- A join from a machine that had already joined is merged into the access it had, and never takes any away: two lists of apps become their union, and the whole workspace on either side is the whole workspace. The agent keeps its id, its first name and its first granter, and the later of the two expiries. The join answer and the helper say what the agent now holds.
+
+- Every join must prove it holds the private half of the key it presents: the helper signs the workspace's auth origin, the invite code and the key's fingerprint, and the gateway checks the signature before it uses the code or reads a grant. Presenting another agent's public key therefore gains nothing. A copy of `wsvisit` installed before this is refused at its next join, with the code left usable, and is told where the current helper is; agents that have already joined are unaffected.
+
+- `PATCH /_agent/grants/<id>` and `agent-access edit` add apps to and remove apps from an agent that has named apps, in place and with the same token. Removing its last app removes the agent. An agent with the whole workspace can only be removed, and nothing edits an agent into one.
+
+- An invite's code is valid for twenty-four hours instead of fifteen minutes, and the instruction block names the day it expires. `GET /_agent/invites` and `agent-access invites` list the invites still waiting, each under an id of its own, and `DELETE /_agent/invites/<id>` and `agent-access cancel-invite` cancel one.
+
+- The grant list names what the template's agent access can do (`operations`), so a client offers the new controls only where the workspace has them.
+
+- The helper re-reads its access once before it refuses a command its stored access does not cover, so an owner's change takes effect without a new invite, and a request the workspace refuses afterwards is no longer reported as a revoked access.
+
+- An agent with app access is no longer shown the whole workspace's skills and commits: `/_agent/skills` and `/_agent/changes` refuse it, and `wsvisit skills` and `wsvisit changes` say they are not available.
+
+- The gateway mints its relay (TURN) credential only when the Screen service asks for relay servers (`GET /connect-info?relay=1`) and it holds none with half its life left, instead of on a running stack's first tick and every half hour after. A share nobody views through a relay asks the connector for no credential (before: 48 a day per shared workspace, against the account's daily limit). Requests during a mint share its one call, and the five-minute wait after a refusal outlives a rebuilt stack.
+
+- A full or read-only disk no longer ends the gateway: a step the workspace's own disk or ports refuse is a failed attempt on the 15s-to-15m schedule, reported in `status.json`. Before, a Caddyfile that could not be written killed the process, and every supervisord restart, one every few seconds, asked the connector for the assignment again.
+
+- A stack that goes down (caddy exiting) is rebuilt on that schedule, which starts over only once a stack has stayed up five minutes. A stack whose caddy exits at once is no longer rebuilt on every tick.
+
+- The schedule survives a restart of the gateway: each attempt is recorded in `data/.state/share_gateway/start_attempts.json` before the connector is asked for anything, and an attempt that cannot be recorded is not made.
+
 ## 2026-12-12
 
 ### .agents
