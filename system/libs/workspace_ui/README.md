@@ -170,7 +170,9 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   toast at a time in a live region at the foot of the page (`show` replaces
   the one up, `dismiss` takes it down), its sentence beside a close button,
   its "See details", an optional `action` (pressing it dismisses the toast),
-  and the remedies by `mountFailureState`'s rule; the ask leaves the toast up.
+  and the remedies by `mountFailureState`'s rule, the first button primary and
+  the rest secondary in the dark surface's pair; a delivered ask takes the
+  toast down, a refused one leaves it up.
 
   ```js
   import { connectToShell, mountFailureState, mountToast } from "/_static/app_contract.js";

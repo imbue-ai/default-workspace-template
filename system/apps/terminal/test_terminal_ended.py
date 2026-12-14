@@ -357,7 +357,7 @@ def test_a_new_terminal_that_could_not_be_opened_raises_a_toast_with_an_agent_an
     assert "HTTP 500 tmux refused new-session" in task
     expect(toast.get_by_role("button", name="Asking an agent…")).to_be_disabled()
     _refuse_ask(page)
-    # The ask hands the failure on and leaves the toast up; its close button takes it down.
+    # A refused ask leaves the toast up; its close button takes it down.
     expect(toast.get_by_role("button", name="Ask an agent to fix this")).to_be_enabled()
     toast.get_by_role("button", name="Dismiss").click()
     expect(wrapper.locator("#toasts .toast")).to_have_count(0)

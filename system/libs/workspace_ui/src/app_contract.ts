@@ -1042,8 +1042,9 @@ export interface MountedToast {
  * The lasting toast of a page without Mithril, the plain-DOM sibling of the library's ``Toasts``, drawn in ``root`` (a
  * live region at the foot of the page, kept mounted while empty) as the page kit's ``.toasts`` and ``.toast``: one
  * toast at a time, its sentence beside a close button, its "See details", the page's action, and the remedies of a
- * failure that owes help, by ``mountFailureState``'s rule. The ask reads "Asking an agent…", disabled, until the shell
- * answers, and leaves the toast up; the shell toasts a refused ask.
+ * failure that owes help, by ``mountFailureState``'s rule, the first of them primary and the rest secondary in the dark
+ * surface's pair. The ask reads "Asking an agent…", disabled, until the shell answers; a delivered ask takes the toast
+ * down, and a refused one leaves it up (the shell toasts the refusal).
  */
 export function mountToast(
   root: HTMLElement,
@@ -1086,13 +1087,15 @@ export function mountToast(
     const actions = document.createElement("div");
     actions.className = "toast-actions";
 
-    const lead = action === null ? null : failureStateButton(document, "toast-action", action.label, "ghost-inverse");
+    // Each button's weight is set by where it stands, as the toast redraws.
+    const unplaced = failureButtonVariant(false, true);
+    const lead = action === null ? null : failureStateButton(document, "toast-action", action.label, unplaced);
     lead?.addEventListener("click", () => {
       dismiss();
       action?.onclick();
     });
-    const ask = failureStateButton(document, "toast-action ask-agent-to-fix", ASK_AGENT_TO_FIX_LABEL, "ghost-inverse");
-    const report = failureStateButton(document, "toast-action report-bug", REPORT_A_BUG_LABEL, "ghost-inverse");
+    const ask = failureStateButton(document, "toast-action ask-agent-to-fix", ASK_AGENT_TO_FIX_LABEL, unplaced);
+    const report = failureStateButton(document, "toast-action report-bug", REPORT_A_BUG_LABEL, unplaced);
     report.insertAdjacentHTML("afterbegin", icon("bug", { size: 16 }));
     let isAsking = false;
 
@@ -1103,6 +1106,8 @@ export function mountToast(
       const shown = [lead, canAsk ? ask : null, canReport ? report : null].filter(
         (button): button is HTMLButtonElement => button !== null,
       );
+      // A toast is the inverse surface: whichever button comes first is its primary.
+      shown.forEach((button, index) => (button.dataset.variant = failureButtonVariant(index === 0, true)));
       actions.replaceChildren(...shown);
       if (shown.length === 0) actions.remove();
       else if (actions.parentNode !== element) element.append(actions);
@@ -1112,9 +1117,11 @@ export function mountToast(
       if (isAsking || !connection.hasShell()) return;
       isAsking = true;
       redraw();
-      void askAgentToFix(connection, request).then(() => {
+      void askAgentToFix(connection, request).then((outcome) => {
         isAsking = false;
-        redraw();
+        // A delivered ask has done the toast's job; a later toast in its place stays.
+        if (outcome.isOpened && element.parentNode === root) dismiss();
+        else redraw();
       });
     });
     report.addEventListener("click", () =>

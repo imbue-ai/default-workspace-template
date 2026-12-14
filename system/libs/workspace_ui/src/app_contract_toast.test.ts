@@ -159,6 +159,43 @@ describe("mountToast", () => {
     expect(root.children).toHaveLength(0);
   });
 
+  it("draws its first button primary and the rest secondary, in the dark surface's pair, none bare", () => {
+    const { parent, root, toast } = mounted();
+    const variants = (): (string | undefined)[] =>
+      Array.from(root.querySelectorAll<HTMLButtonElement>(".toast-actions button"), (drawn) => drawn.dataset.variant);
+    toast.show({ failure: FAILURE, request: REQUEST, action: { label: "Try again", onclick: () => undefined } });
+    greet(parent);
+    expect([actionLabels(root), variants()]).toEqual([
+      ["Try again", "Ask an agent to fix this"],
+      ["primary-inverse", "secondary-inverse"],
+    ]);
+
+    // With no way out of its own, the remedy leads.
+    toast.show({ failure: FAILURE, request: REQUEST });
+    expect([actionLabels(root), variants()]).toEqual([["Ask an agent to fix this"], ["primary-inverse"]]);
+  });
+
+  it("goes once the shell has delivered its ask", async () => {
+    const { parent, root, toast } = mounted();
+    toast.show({ failure: FAILURE, request: REQUEST });
+    greet(parent);
+    button(root, "Ask an agent to fix this").click();
+
+    await answerLastAsk(parent, { isOpened: true });
+    expect(root.children).toHaveLength(0);
+  });
+
+  it("leaves a later toast up when an earlier one's ask is delivered", async () => {
+    const { parent, root, toast } = mounted();
+    toast.show({ failure: FAILURE, request: REQUEST });
+    greet(parent);
+    button(root, "Ask an agent to fix this").click();
+    toast.show({ failure: { ...FAILURE, message: "Another failure." } });
+
+    await answerLastAsk(parent, { isOpened: true });
+    expect(root.querySelector(".toast-message")?.textContent).toBe("Another failure.");
+  });
+
   it("replaces the toast up with the next one", () => {
     const { root, toast } = mounted();
     toast.show({ failure: FAILURE });
