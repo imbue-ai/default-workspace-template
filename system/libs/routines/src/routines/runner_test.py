@@ -1061,7 +1061,11 @@ def test_a_skill_run_records_the_turn_it_waits_on_for_a_pause_to_hand_over(
 
 
 def test_a_run_takes_over_the_paused_turn_of_a_chat_only_until_it_has_waited_on_that_chat(
-    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, chat_app: ScriptedChatApp, clock: FakeClock
+    runner: Runner,
+    definitions: FileDefinitionStore,
+    states: FileStateStore,
+    chat_app: ScriptedChatApp,
+    clock: FakeClock,
 ) -> None:
     """A command run that took over a paused one and wakes the paused chat, another chat, then the paused chat
     again: only the first wake of the paused chat takes over its turn."""
