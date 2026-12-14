@@ -212,7 +212,8 @@ def cmd_carry_hardening(args: argparse.Namespace) -> int:
             "not_here": list(carried.not_here),
             "caveat": (
                 "marked: hardened in the old workspace and unchanged since, so no harden pass is owed here. "
-                "owed_on_source: never hardened there, or changed since their last pass; each gets a pass here. "
+                "owed_on_source: never hardened there, or changed since their last pass; each of them that is a "
+                "creation here gets a pass here. "
                 "not_here: hardened there, but not a creation of this workspace's own (left behind, or the same "
                 "as what this release came with)."
             ),
