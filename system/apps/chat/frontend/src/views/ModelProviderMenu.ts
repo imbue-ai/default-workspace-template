@@ -614,9 +614,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                 ]),
                 m("span", { class: css.FAST_ROW_DETAIL }, fastModeDetail(mode, limit)),
               ]),
-              isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16 })))
-                : null,
+              isCurrent ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16 }))) : null,
             ],
           );
         }),
@@ -748,9 +746,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             },
             [
               m("span", { class: css.SUBMENU_ROW_NAME }, autocompactLabel(isEnabled)),
-              isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16 })))
-                : null,
+              isCurrent ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16 }))) : null,
             ],
           );
         }),
@@ -1066,9 +1062,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                   [
                     // Front-truncated: an openrouter id is a path whose tail tells rows apart.
                     startTruncated(option.label),
-                    isCurrent
-                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16 })))
-                      : null,
+                    isCurrent ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16 }))) : null,
                   ],
                 );
               }),
