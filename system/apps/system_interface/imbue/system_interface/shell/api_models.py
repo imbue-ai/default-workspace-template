@@ -10,12 +10,26 @@ from workspace_layout.records import DesktopView
 from workspace_layout.records import Viewport
 from workspace_layout.records import WindowView
 
+from imbue.app_sdk.api_schema import ErrorResponse
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.system_interface.shell.errors import RetryAdvice
 from imbue.system_interface.shell.update_notice import UpdateNotice
 
 
 class LayoutOpRequest(RootModel[OpBody]):
     """The body of the op route: one op's body, chosen by its ``op`` (desktop contracts.md section 8)."""
+
+
+class LaunchRefusalResponse(ErrorResponse):
+    """A launch the app refused or could not take, with the app's word on when asking again can help."""
+
+    retry_advice: RetryAdvice | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="When asking again can go through (now, or soon once the app has started), as the app said; its "
+        "user_facing_message leaves that out, for a frontend with no Try again of its own to add; absent when the app "
+        "said nothing of it",
+    )
 
 
 class AppRunningState(FrozenModel):

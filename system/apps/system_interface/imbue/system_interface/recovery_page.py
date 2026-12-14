@@ -263,9 +263,13 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
               border-radius: 6px; background: #000; }
   #agent-chat { width: 100%; height: 24rem; border: 1px solid #2a2f37;
                 border-radius: 6px; background: #fff; }
-  .action { font: inherit; padding: 0.4rem 1rem; color: #e6e8eb; background: #2a2f37;
-            border: 1px solid #3a414b; border-radius: 6px; cursor: pointer; }
-  .action:hover { background: #333a44; }
+  /* A failure's buttons on this dark page, as the design system draws them on the inverse surface: the first filled
+     in light (primary-inverse), the rest edged in light (secondary-inverse). */
+  .action { font: inherit; padding: 0.4rem 1rem; border: 1px solid; border-radius: 6px; cursor: pointer; }
+  .action[data-variant="primary-inverse"] { color: #14161a; background: #e6e8eb; border-color: #e6e8eb; }
+  .action[data-variant="primary-inverse"]:hover { background: #ffffff; border-color: #ffffff; }
+  .action[data-variant="secondary-inverse"] { color: #e6e8eb; background: transparent; border-color: #8a929c; }
+  .action[data-variant="secondary-inverse"]:hover { background: #2a2f37; }
   .action:disabled { cursor: default; opacity: 0.6; }
   #page-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   details { margin-top: 1.5rem; color: #8a929c; }
@@ -284,7 +288,7 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
   <div id="ask-agent">
     __ASK_LEAD__
     <!-- The agent button is shown only when the workspace has an app to ask an agent through. -->
-    <p id="page-actions"><button id="ask-agent-button" class="action" type="button" hidden>__ASK_LABEL__</button>__RELOAD_BUTTON__</p>
+    <p id="page-actions"><button id="ask-agent-button" class="action" data-variant="primary-inverse" type="button" hidden>__ASK_LABEL__</button>__RELOAD_BUTTON__</p>
     <p id="ask-agent-failure-message" hidden></p>
     <!-- Once an ask failed, the way out the reader is left with: the command, and the terminal to run it in. -->
     <div id="ask-agent-fallback" hidden></div>
@@ -321,7 +325,7 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
          in this workspace's terminal, below.</p>
       <div id="terminal-failure" hidden>
         <p id="terminal-failure-sentence"></p>
-        <p><button type="button" class="action" id="terminal-try-again" hidden>Try again</button></p>
+        <p><button type="button" class="action" data-variant="primary-inverse" id="terminal-try-again" hidden>Try again</button></p>
         <details><summary>See details</summary><pre id="terminal-failure-details"></pre></details>
       </div>
       <div id="terminal-slot" hidden>
@@ -540,7 +544,12 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
 
 _PLACEHOLDER_PATTERN: Final[re.Pattern[str]] = re.compile(r"__([A-Z_]+)__")
 
-_RELOAD_BUTTON: Final[str] = '<button id="reload" class="action" type="button">Reload</button>'
+
+@pure
+def _reload_button(is_agent_offered: bool) -> str:
+    """Reload, which follows the agent's button where there is one and leads the row where there is not."""
+    variant = "secondary-inverse" if is_agent_offered else "primary-inverse"
+    return f'<button id="reload" class="action" data-variant="{variant}" type="button">Reload</button>'
 
 
 @pure
@@ -596,7 +605,7 @@ def render_recovery_page(
         "EXPLANATION": html.escape(content.explanation, quote=False),
         "ASK_LEAD": ask_lead,
         "ASK_LABEL": html.escape(content.ask_label),
-        "RELOAD_BUTTON": _RELOAD_BUTTON if content.is_reload_offered else "",
+        "RELOAD_BUTTON": _reload_button(is_agent_offered) if content.is_reload_offered else "",
         "REPAIR_COMMAND": html.escape(content.repair_command, quote=False),
         "FAILURE_DETAILS": _failure_details_html(content.failure_details),
     }

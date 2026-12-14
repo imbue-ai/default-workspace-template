@@ -178,7 +178,7 @@ describe("UpdateNoticeBanner", () => {
     await settled();
 
     const [toast] = store.toasts.current();
-    expect(toast).toMatchObject({ message: "Couldn't close this notice. Try again.", isLasting: true });
+    expect(toast).toMatchObject({ message: "Couldn't close this notice.", isLasting: true });
     expect(toast.actions.map((action) => action.label)).toEqual(["Try again"]);
     toast.actions[0].run();
     await settled();
@@ -298,6 +298,16 @@ describe("UpdateNoticeBanner", () => {
     const text = root.querySelector(".update-notice-banner-text");
     expect(text?.firstChild?.textContent).toBe(restored);
     expect(text?.querySelector("details")?.textContent).toContain("mngr start --restart system-services");
+    // The way out leads, primary; Close follows, secondary.
+    expect(
+      [...root.querySelectorAll(".update-notice-banner button")].map((button) => [
+        button.textContent,
+        button.getAttribute("data-variant"),
+      ]),
+    ).toEqual([
+      ["Ask an agent to finish it", "primary"],
+      ["Close", "secondary"],
+    ]);
     click(root, ".update-notice-finish");
     // While the chat's window is not up yet the button says so and takes no second press.
     m.redraw.sync();

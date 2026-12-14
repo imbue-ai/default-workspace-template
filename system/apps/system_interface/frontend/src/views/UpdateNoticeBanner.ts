@@ -10,7 +10,7 @@
  */
 
 import m from "mithril";
-import { ASKING_AN_AGENT_LABEL, agentFixTask } from "@imbue/workspace-ui/src/app_contract";
+import { ASKING_AN_AGENT_LABEL, agentFixTask, failureButtonVariant } from "@imbue/workspace-ui/src/app_contract";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
@@ -116,13 +116,15 @@ export interface UpdateNoticeBannerAttrs {
   readonly store: DesktopStore;
 }
 
-/** "Ask an agent to finish it": it reads "Asking an agent…" and takes no press until the agent's chat is up. */
+/** "Ask an agent to finish it": it reads "Asking an agent…" and takes no press until the agent's chat is up. The way
+ *  out of a rollback left unfinished, it leads the notice's buttons (``failureButtonVariant``). */
 function finishButton(store: DesktopStore, request: string): m.Children {
   const isAsking = store.isAskingAgent(request);
   return m(
     Button,
     {
       sm: true,
+      variant: failureButtonVariant(true, false),
       extra: "update-notice-finish",
       disabled: isAsking,
       onclick: () => void store.askAgentFromShell(request),
