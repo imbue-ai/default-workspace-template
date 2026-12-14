@@ -9,7 +9,10 @@ import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
+import type { FailureConnection } from "../store/DesktopStore";
 
 const WALLPAPER_NOT_SAVED = "The wallpaper couldn't be changed";
 
@@ -17,6 +20,12 @@ export interface WallpaperChooserDialogAttrs {
   readonly desktop: Desktop;
   /** The wallpapers on offer, bundled first; null while they load. */
   readonly wallpapers: readonly WallpaperListing[] | null;
+  /** Why the wallpapers could not be read, in place of them; null while they load or once they have. */
+  readonly loadError: ShownFailure | null;
+  /** What that failure's remedies ask through (the store's ``failureConnection``). */
+  readonly failureConnection: FailureConnection;
+  /** Read the wallpapers again. */
+  readonly onRetry: () => void;
   /** Tell a save that failed, named by what failed (a sentence stem): the shell toasts it. */
   readonly onFailure: (whatFailed: string, error: unknown) => void;
   readonly onSave: (wallpaper: Wallpaper | null) => Promise<void>;
@@ -93,6 +102,15 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
   }
 
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
+    if (attrs.loadError !== null) {
+      return m(FailureState, {
+        connection: attrs.failureConnection,
+        failure: attrs.loadError,
+        action: { label: "Try again", onclick: attrs.onRetry },
+        inline: true,
+        extra: "wallpapers-failure",
+      });
+    }
     if (attrs.wallpapers === null)
       return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
     const selected = resolvedWallpaper(attrs.wallpapers);

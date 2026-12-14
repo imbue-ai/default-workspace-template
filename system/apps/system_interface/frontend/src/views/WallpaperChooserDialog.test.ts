@@ -3,7 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refusedWith } from "../testing/failures";
+import { recordingFailureConnection, refusedWith } from "../testing/failures";
 import { desktopRecord } from "../testing/records";
 import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
 import type { WallpaperChooserDialogAttrs } from "./WallpaperChooserDialog";
@@ -17,6 +17,9 @@ function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): Wallpaper
   const attrs: WallpaperChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
     wallpapers: [HARBOUR, DAWN],
+    loadError: null,
+    failureConnection: recordingFailureConnection(),
+    onRetry: vi.fn(),
     onFailure: vi.fn(),
     onSave: vi.fn(async () => undefined),
     onCancel: vi.fn(),

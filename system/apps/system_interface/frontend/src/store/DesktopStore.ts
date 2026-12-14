@@ -458,6 +458,9 @@ function outcomeOf(asked: AskedFor): string {
   return asked.isOpen === true ? NOTHING_OPENED : NOTHING_CHANGED;
 }
 
+/** What failed when the workspace's themes could not be read, which the theme chooser says in place of them. */
+const THEMES_NOT_LOADED = "The themes couldn't be loaded";
+
 /** What a page's draft into the pinned window was for, which its failure names. */
 export type DraftPurpose = "page-draft" | "avatar-request" | "theme-request";
 /** Why a click on a person's tray entry went nowhere: no app takes a mention of them. */
@@ -738,6 +741,8 @@ export class DesktopStore {
    *  each time. */
   private readonly themeReadBackoff = new ReconnectBackoff();
   private themeReadRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Why the catalog could not be read, while none has arrived: the theme chooser shows it in place of its themes. */
+  private themeReadFailure: ShownFailure | null = null;
   private readonly shownThemeListeners = new Set<ShownThemeListener>();
   /** The shown theme the listeners last heard. */
   private lastShownTheme: ShownTheme | null = null;
@@ -3222,6 +3227,8 @@ export class DesktopStore {
     } catch (error) {
       console.warn("[si] could not read the themes", error);
       if (!this.hasThemeCatalog && change === this.themeCatalogChanges) {
+        this.themeReadFailure = failureSentence(describeRequestFailure(error, "read"), THEMES_NOT_LOADED);
+        this.redraw();
         this.themeReadRetryTimer = setTimeout(() => {
           this.themeReadRetryTimer = null;
           if (!this.hasThemeCatalog) void this.loadThemes();
@@ -3230,9 +3237,22 @@ export class DesktopStore {
     }
   }
 
+  /** The theme chooser's Try again: the catalog read again now, its failure set aside while the read is out. */
+  readThemesAgain(): void {
+    this.themeReadFailure = null;
+    this.redraw();
+    void this.loadThemes();
+  }
+
+  /** Why the workspace's themes could not be read, while none have been; null otherwise. */
+  getThemeReadFailure(): ShownFailure | null {
+    return this.themeReadFailure;
+  }
+
   private takeThemeCatalog(catalog: ThemeCatalog): void {
     this.themeCatalog = catalog;
     this.hasThemeCatalog = true;
+    this.themeReadFailure = null;
     this.redraw();
   }
 

@@ -3,7 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refusedWith } from "../testing/failures";
+import { recordingFailureConnection, refusedWith } from "../testing/failures";
 import { appRecord, desktopRecord, themeCatalog, themeRecord } from "../testing/records";
 import { MAKE_THEME_IN_CHAT_HINT, THEME_PREVIEW_ELSEWHERE_HINT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import type { ThemeChooserDialogAttrs } from "./ThemeChooserDialog";
@@ -21,6 +21,9 @@ function render(overrides: Partial<ThemeChooserDialogAttrs> = {}): ThemeChooserD
     onClearPreview: vi.fn(),
     previewApp: null,
     onMakeTheme: null,
+    themesLoadError: null,
+    failureConnection: recordingFailureConnection(),
+    onRetryThemes: vi.fn(),
     themes: themeCatalog(
       themeRecord("mac-classic", { name: "Classic Mac" }),
       themeRecord("windows-2000", { name: "Windows 2000" }),

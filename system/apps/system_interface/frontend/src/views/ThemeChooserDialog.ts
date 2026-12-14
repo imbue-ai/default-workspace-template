@@ -12,7 +12,10 @@ import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import type { AppRecord, Desktop } from "../model/records";
+import type { FailureConnection } from "../store/DesktopStore";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
 import { appIconMarkupForApp } from "./components/appIcon";
 import { glyph as genericGlyph } from "./glyphs";
@@ -28,6 +31,12 @@ export interface ThemeChooserDialogAttrs {
   readonly onCancel: () => void;
   /** The workspace's themes; null until they have been read. */
   readonly themes: ThemeCatalog | null;
+  /** Why the themes could not be read, in place of them; null while they load or once they have. */
+  readonly themesLoadError: ShownFailure | null;
+  /** What that failure's remedies ask through (the store's ``failureConnection``). */
+  readonly failureConnection: FailureConnection;
+  /** Read the themes again. */
+  readonly onRetryThemes: () => void;
   /** Draft the theme prompt into the chat and close the dialog; null when no window on this desktop takes a draft. */
   readonly onMakeTheme: (() => void) | null;
   /** The app whose icon pictures each theme, as that theme draws it (null when absent). */
@@ -190,6 +199,15 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
 
   function themeRow(attrs: ThemeChooserDialogAttrs): m.Children {
     const catalog = attrs.themes;
+    if (catalog === null && attrs.themesLoadError !== null) {
+      return m(FailureState, {
+        connection: attrs.failureConnection,
+        failure: attrs.themesLoadError,
+        action: { label: "Try again", onclick: attrs.onRetryThemes },
+        inline: true,
+        extra: "themes-failure",
+      });
+    }
     if (catalog === null) {
       return m(
         "p",
