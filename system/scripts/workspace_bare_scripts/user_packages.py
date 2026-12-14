@@ -245,15 +245,15 @@ def standalone_problems(repo_root: Path, relative: str) -> list[str]:
     return problems
 
 
-def _is_in_live_checkout(target: Path, live: Path) -> bool:
-    """Whether ``target`` is in the live checkout ``live`` and not in a git checkout nested in it
+def _is_in_checkout(target: Path, root: Path) -> bool:
+    """Whether ``target`` is in the checkout ``root`` and not in a git checkout nested in it
     (a worker's worktree under ``data/.tasks/``, a clone under ``.external_worktrees/``)."""
-    if not target.is_relative_to(live):
+    if not target.is_relative_to(root):
         return False
     return not any(
         (parent / ".git").exists()
         for parent in [target, *target.parents]
-        if parent != live and parent.is_relative_to(live)
+        if parent != root and parent.is_relative_to(root)
     )
 
 
@@ -269,8 +269,8 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
     A relative path that stays in ``repo_root`` follows the code into every checkout, and an
     absolute one into ``live_root`` names a checkout that is never removed, so neither is a
     problem. A worktree can sit inside ``live_root`` (``data/.tasks/...``), so an absolute path
-    into ``repo_root`` counts as into the worktree before it counts as into ``live_root``, and
-    one into another checkout inside ``live_root`` counts as into neither."""
+    into ``repo_root`` counts as into the worktree before it counts as into ``live_root``. A path
+    into another git checkout nested in the one it is judged against counts as into neither."""
     package_dir = os.path.realpath(repo_root / relative)
     checkout = os.path.realpath(repo_root)
     live = Path(os.path.realpath(live_root))
@@ -295,9 +295,9 @@ def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> lis
                         f"`uv lock` in {relative}"
                     )
                     continue
-                if _is_in_live_checkout(target, live):
+                if _is_in_checkout(target, live):
                     continue
-            elif is_in_checkout:
+            elif _is_in_checkout(target, Path(checkout)):
                 continue
             problems.append(
                 f"its source for `{name}` is `{path}`, which is in neither this checkout nor "
