@@ -6,8 +6,10 @@ with verbatim quotes under `## Anchors`. Use those quotes to find the real
 turns.
 
 `$LEAD_AGENT` comes from the task frontmatter (parsed per
-`.agents/shared/references/worker-reporting.md`); it is the lead's agent id, which `mngr transcript`
-takes directly and which a rename of the lead's chat does not change. To
+`.agents/shared/references/worker-reporting.md`); it is the lead's chat id, which `mngr transcript`
+takes directly and which a rename of the lead's chat does not change. If the
+anchors are not there, the lead's chat moved to a later agent before it
+dispatched you: that section of `worker-reporting.md` says how to list it. To
 explore:
 
 1. Run `mngr transcript $LEAD_AGENT --role user --role agent` to read

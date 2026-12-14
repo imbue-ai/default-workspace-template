@@ -986,3 +986,48 @@ def test_a_run_record_from_before_the_additions_still_reads(tmp_path: Path) -> N
     assert [(entry.id, entry.is_restarted) for entry in status.stopped_agents] == [
         ("agent-a", False)
     ]
+
+
+def test_a_lead_whose_chat_moved_to_a_new_agent_keeps_its_workers_running() -> None:
+    """A worker names its lead's chat. Once a switch has handed that chat to a new agent, the lead runs as the new
+    agent, and a busy worker naming the chat is still the lead's own, so the pause leaves it alone."""
+
+    def listed(
+        agent_id: str, *, is_worker: bool, lead_agent_id: str = "", chat_label: str = ""
+    ) -> update_chat_pause.ListedAgent:
+        return update_chat_pause.ListedAgent(
+            id=agent_id,
+            name=agent_id,
+            state="WAITING",
+            is_primary=False,
+            is_chat=not is_worker,
+            is_worker=is_worker,
+            lead_agent_id=lead_agent_id,
+            chat_label=chat_label,
+            is_archived=False,
+            recurrence_id="",
+        )
+
+    worker = listed("agent-worker", is_worker=True, lead_agent_id="agent-lead-chat")
+    lead = update_chat_pause.LeadIdentity(
+        "agent-lead-successor", _LEAD, "agent-lead-chat"
+    )
+
+    targets = update_chat_pause.select_pause_targets(
+        [
+            listed(
+                "agent-lead-successor", is_worker=False, chat_label="agent-lead-chat"
+            ),
+            worker,
+        ],
+        [
+            update_chat_pause.BackgroundRunner(
+                4242, "agent-worker", "Run the test suite"
+            )
+        ],
+        lead,
+        [],
+        None,
+    )
+
+    assert targets == []

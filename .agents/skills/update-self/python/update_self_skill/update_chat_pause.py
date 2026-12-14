@@ -365,7 +365,8 @@ def _is_the_leads_own(
         and current.lead_agent_id
         and current.lead_agent_id not in seen
     ):
-        if current.lead_agent_id == lead.agent_id:
+        # A launch names its lead's chat, an older one the launching agent itself.
+        if current.lead_agent_id in (lead.agent_id, lead.chat_id):
             return True
         seen.add(current.lead_agent_id)
         parent = by_id.get(current.lead_agent_id)

@@ -185,8 +185,10 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py reply \
     --task-file <TASK_FILE> -m "<reply, in the user's voice>"
 ```
 
-`reply` addresses the worker by the agent id `launch` stamped into the task
-file's frontmatter (`worker_agent_id`) and sends through the chat app
+`reply` addresses the worker by the chat id `launch` stamped into the task
+file's frontmatter (`worker_chat_id`; an older launch stamped
+`worker_agent_id`), which still reaches it after a switch to another account
+has moved its chat to a new agent, and sends through the chat app
 (`system/scripts/message_chat.py`, which falls back to `mngr message` on its
 own when the chat app cannot take the message); never message a worker by its
 mngr name.

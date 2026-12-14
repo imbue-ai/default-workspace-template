@@ -34,7 +34,7 @@ still there. `lead-proxy.md` below is
    list files the worker under the chat leading it:
 
    ```bash
-   mngr label <worker-name> -l lead_agent=$MNGR_AGENT_ID
+   mngr label <worker-name> -l lead_agent=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}
    ```
 
    From here you follow the dispatching skill's steps with the pass's names
