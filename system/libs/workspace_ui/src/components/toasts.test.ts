@@ -4,11 +4,18 @@ import "../testing/dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
-import type { AgentFixRequest, ReportedFailure } from "../app_contract";
+import type { AgentFixRequest, ReportedFailure, StartOutcome } from "../app_contract";
 import { ToastQueue } from "../models/toasts";
+import type { HandOffOutcome } from "../models/toasts";
 import { drawnIcon } from "../testing/icons";
 import { mountView, unmountViews } from "../testing/mount";
 import { Toasts } from "./toasts";
+
+const OPENED: StartOutcome = { isOpened: true };
+const REFUSED: StartOutcome = {
+  isOpened: false,
+  failure: { message: "Chat couldn't open that.", details: "HTTP 500", isHelpOwed: true },
+};
 
 const TOASTS = [
   {
@@ -42,7 +49,7 @@ afterEach(() => {
 function mountQueue(
   queue: ToastQueue,
   onReportBug: () => ((failure: ReportedFailure) => void) | null = () => null,
-  onAskAgent: () => ((request: AgentFixRequest) => Promise<unknown>) | null = () => null,
+  onAskAgent: () => ((request: AgentFixRequest) => Promise<StartOutcome>) | null = () => null,
 ): HTMLElement {
   return mountView(() =>
     m(Toasts, {
@@ -106,6 +113,40 @@ describe("Toasts", () => {
     expect(queue.current()).toEqual([]);
   });
 
+  it("draws a lasting note's first button primary and the rest secondary, in the dark surface's pair, none bare", () => {
+    const queue = new ToastQueue(() => m.redraw.sync());
+    queue.show("Docs couldn't open that.", {
+      isLasting: true,
+      details: "HTTP 500",
+      isHelpOwed: true,
+      actions: [
+        { label: "Try again", run: vi.fn() },
+        { label: "Open Docs", run: vi.fn() },
+      ],
+    });
+    const root = mountQueue(
+      queue,
+      () => null,
+      () => () => Promise.resolve(OPENED),
+    );
+    const drawn = Array.from(root.querySelectorAll<HTMLButtonElement>(".toast-action"), (button) => [
+      button.textContent,
+      button.dataset.variant,
+    ]);
+    expect(drawn).toEqual([
+      ["Try again", "primary-inverse"],
+      ["Open Docs", "secondary-inverse"],
+      ["Ask an agent to fix this", "secondary-inverse"],
+    ]);
+    // A note whose only button is a remedy leads with it.
+    queue.show("Notes couldn't open that.", { isLasting: true, details: "HTTP 500", isHelpOwed: true });
+    m.redraw.sync();
+    const second = root.querySelectorAll<HTMLElement>("[data-toast]")[1];
+    expect(second.querySelector<HTMLButtonElement>(".ask-agent-to-fix")?.dataset.variant).toBe("primary-inverse");
+    // Its close stays the bare control it is.
+    expect(second.querySelector<HTMLButtonElement>(".toast-close")?.dataset.variant).toBe("ghost-inverse");
+  });
+
   it("keeps a lasting note up when the button pressed hands the failure on", () => {
     const queue = new ToastQueue(() => m.redraw.sync());
     const ask = vi.fn();
@@ -167,8 +208,8 @@ describe("Toasts", () => {
     });
     queue.show("Docs couldn't open that.", { isLasting: true, details: "HTTP 400" });
     const asked: AgentFixRequest[] = [];
-    let settle: () => void = () => undefined;
-    let askAgent: ((request: AgentFixRequest) => Promise<unknown>) | null = null;
+    let settle: (outcome: StartOutcome) => void = () => undefined;
+    let askAgent: ((request: AgentFixRequest) => Promise<StartOutcome>) | null = null;
     const root = mountQueue(
       queue,
       () => () => undefined,
@@ -179,7 +220,7 @@ describe("Toasts", () => {
 
     askAgent = (failure) => {
       asked.push(failure);
-      return new Promise<void>((resolve) => {
+      return new Promise<StartOutcome>((resolve) => {
         settle = resolve;
       });
     };
@@ -197,12 +238,48 @@ describe("Toasts", () => {
     expect(asked).toEqual([{ whatFailed: "This window couldn't be closed. Try again.", details: "HTTP 500" }]);
     expect(queue.current()).toHaveLength(2);
 
-    settle();
-    await Promise.resolve();
-    await Promise.resolve();
+    // A refused ask is the shell's to toast: the note stays, its ask offered again.
+    settle(REFUSED);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     m.redraw.sync();
     expect(ask().textContent).toBe("Ask an agent to fix this");
     expect(ask().disabled).toBe(false);
+    expect(queue.current()).toHaveLength(2);
+
+    // An ask the agent took goes, the failure being in its hands; the other note stays.
+    ask().click();
+    m.redraw.sync();
+    expect(ask().textContent).toBe("Asking an agent…");
+    settle(OPENED);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(queue.current().map((toast) => toast.message)).toEqual(["Docs couldn't open that."]);
+  });
+
+  it("takes a note down once the button that handed its failure on says it was delivered, and not before", async () => {
+    const queue = new ToastQueue(() => m.redraw.sync());
+    let deliver: (outcome: HandOffOutcome) => void = () => undefined;
+    const handOff = (): Promise<HandOffOutcome> =>
+      new Promise<HandOffOutcome>((resolve) => {
+        deliver = resolve;
+      });
+    queue.show("Docs is not running right now.", {
+      isLasting: true,
+      actions: [{ label: "Ask an agent to start it", run: handOff, keepsToast: true }],
+    });
+    const root = mountQueue(queue);
+    const button = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>(".toast-action")!;
+
+    button().click();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(queue.current()).toHaveLength(1);
+    deliver("not-delivered");
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(queue.current()).toHaveLength(1);
+
+    button().click();
+    deliver("delivered");
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(queue.current()).toEqual([]);
   });
 
   it("asks the agent what the note says to ask, where that is more than its message and details", () => {
@@ -219,7 +296,7 @@ describe("Toasts", () => {
       () => null,
       () => (request) => {
         asked.push(request);
-        return Promise.resolve();
+        return Promise.resolve(OPENED);
       },
     );
     root.querySelector<HTMLButtonElement>(".ask-agent-to-fix")!.click();
@@ -236,7 +313,7 @@ describe("Toasts", () => {
     const root = mountQueue(
       queue,
       () => () => undefined,
-      () => () => Promise.resolve(),
+      () => () => Promise.resolve(OPENED),
     );
     const labels = Array.from(root.querySelectorAll<HTMLButtonElement>(".toast-action")).map(
       (button) => button.textContent,
