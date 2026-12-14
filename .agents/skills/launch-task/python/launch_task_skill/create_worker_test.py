@@ -5122,18 +5122,21 @@ _LEAD_CHAT_ID = "agent-0000000000000000000000000000lead"
 
 
 def _switched_worker_records(
-    successor_state: str = "WAITING", is_successor_archived: bool = False
+    successor_state: str = "WAITING",
+    is_successor_archived: bool = False,
+    successor_account: str = "acct-new",
+    lead_chat_id: str = _LEAD_CHAT_ID,
 ) -> list[dict[str, object]]:
     worker_labels = {
         "agent_created": "true",
-        "lead_agent": _LEAD_CHAT_ID,
+        "lead_agent": lead_chat_id,
         "runtime_dir": "data/.tasks/launch-task/demo",
     }
     successor_labels = {
         **worker_labels,
         "chat_id": _WORKER_ID,
         "chat_seq": "2",
-        "account": "acct-new",
+        "account": successor_account,
     }
     if is_successor_archived:
         successor_labels["archived_at"] = "2026-12-11T21:00:00Z"
@@ -5298,9 +5301,10 @@ def _switch_runner(
         ),
         switches_seen=list(switches),
     )
-    records = _switched_worker_records()
-    records[1]["labels"] = {**records[1]["labels"], "account": "acct-old"}
-    runner.respond(("mngr", "list"), _listing(*records, lead))
+    runner.respond(
+        ("mngr", "list"),
+        _listing(*_switched_worker_records(successor_account="acct-old"), lead),
+    )
     return runner
 
 
@@ -5386,9 +5390,7 @@ def test_destroying_a_lead_takes_a_switched_descendant_current_agent_first_and_p
     """A descendant a switch moved to a new agent goes as one: its current agent first, then the retired one that owns
     the worktree, and its workers' runtime dirs are pulled from it once."""
     lead_records = [_agent_record("demo-lead", "WAITING")]
-    switched = _switched_worker_records()
-    for record in switched:
-        record["labels"] = {**record["labels"], "lead_agent": _agent_id("demo-lead")}
+    switched = _switched_worker_records(lead_chat_id=_agent_id("demo-lead"))
     runner = _RecordingRunner()
     runner.respond(("mngr", "list"), _listing(*lead_records, *reversed(switched)))
 
@@ -5401,4 +5403,6 @@ def test_destroying_a_lead_takes_a_switched_descendant_current_agent_first_and_p
         ["mngr", "destroy", f"archived-1-demo-worker-{_WORKER_ID}", "--force"],
         ["mngr", "destroy", "demo-lead", "--force"],
     ]
-    assert [argv[2] for argv in argvs if argv[1] == "rsync"] == ["demo-worker:data/.tasks/"]
+    assert [argv[2] for argv in argvs if argv[1] == "rsync"] == [
+        "demo-worker:data/.tasks/"
+    ]

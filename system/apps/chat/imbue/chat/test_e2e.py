@@ -4201,11 +4201,13 @@ def test_a_chat_changes_account_in_place_from_the_page(tmp_path: Path, page: Pag
         messenger = server.chat_state.agent_manager._messenger
         assert isinstance(messenger, RecordingMngrMessenger)
         wait_for(lambda: (FIXTURE_AGENT_ID, "Carry on on the other account") in messenger.sent, timeout=10.0)
-        # The pick reached the agent through the model bar's own commands before the message did.
-        assert messenger.sent[-4:] == [
+        # The pick reached the agent through the model bar's own commands, then the note of the move, then the
+        # message.
+        assert [(agent, text.split("\n", 1)[0]) for agent, text in messenger.sent[-5:]] == [
             (FIXTURE_AGENT_ID, "/model haiku"),
             (FIXTURE_AGENT_ID, "/effort high"),
             (FIXTURE_AGENT_ID, "/fast off"),
+            (FIXTURE_AGENT_ID, "<account-switch-note>"),
             (FIXTURE_AGENT_ID, "Carry on on the other account"),
         ]
         # The page keeps the transcript, no handoff node remains (the agent did not change), the held
