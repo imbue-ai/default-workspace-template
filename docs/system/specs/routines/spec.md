@@ -203,7 +203,7 @@ The first line is the boot's own `MNGR_HOST_DIR`, which cron would otherwise scr
 5. Exits.
    A tick never waits on a run.
 
-The tick's own output is a line per spawned run and a line per reaped run, nothing while idle.
+The tick's own output is a line per spawned run, a line per reaped run, and a line saying so while routines are paused for the update (section 6.6); nothing while idle.
 
 ### 6.2 A run
 
