@@ -6,7 +6,7 @@ is the app's own to name, stop, or end:
 
 | Goal | Where it lives |
 |---|---|
-| Retitle a chat / a terminal | the chat's own route: `POST <chat url>/api/chats/<id>/rename`; the terminal offers no rename route |
+| Retitle a chat / a terminal | `python3 system/scripts/rename_chat.py --new-title <name>` (or `--chat <id>`, or `--title <title>`); the terminal offers no rename route |
 | Stop or start what backs a page | the app's own route (the chat's stop route; the Screen service's `POST /browsers/<name>/stop` and `.../start` for the browser) |
 | End a chat | the chat's own destroy route; closing a chat window ends nothing |
 | End a terminal | `close` its last window: the terminal deletes a session no window shows |
