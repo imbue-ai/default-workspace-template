@@ -1,1 +1,0 @@
-The avatar designs guide says the shell draws every picture of the imbue character in the workspace colour, and the desktop interface contract says the workspace agent's picture address carries that colour's revision and that a change to the colour announces the roster.

@@ -57,6 +57,7 @@ STATE_LEFT_BEHIND = frozenset(
         "datalib-app",
         "disk_ballast",
         "getting-started",
+        "hardening",
         "initial_chat_created",
         "initial_data",
         "isolated-instances",

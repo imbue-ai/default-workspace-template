@@ -52,6 +52,7 @@ from imbue.chat.cloud_connections import offer_for
 from imbue.chat.cloud_connections import provider_name_of
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
+from imbue.chat.cloud_connections_bridge import RestartRefusedError
 from imbue.chat.harnesses.agent_env import host_env_path_in
 from imbue.chat.harnesses.cloud_connections import CloudConnectionsError
 from imbue.chat.harnesses.cloud_connections import is_switch_on
@@ -257,7 +258,9 @@ def enable(chat_id: str) -> Response:
     logger.info("Turned on the {} cloud connections of chat {} (agent {})", provider_name, chat_id, agent_info.name)
     is_request_withdrawn = _withdraw_permission_request(body.request_id)
     try:
-        queued_block = bridge.restart(chat_id, agent_info)
+        queued_block = bridge.restart(chat_id)
+    except RestartRefusedError as e:
+        return e.refusal
     except AgentRestartError as e:
         return error_response(str(e), 500)
     notice = format_cloud_connections_notice(provider_name, body.request_id)

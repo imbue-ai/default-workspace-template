@@ -3,10 +3,9 @@
  * chat nobody has said anything in. Each is an action suggestion: a click does something other than send its label
  * (``views/suggestion-actions.ts``).
  *
- * The chat app decides which are offered (``GET /api/suggestions/new-chat``, the backend's
- * ``new_chat_suggestions.py``); it answers nothing to anyone but the workspace's owner, before the tour has
- * finished, or with new-chat suggestions switched off. This module reads the answer per chat, and keeps, per chat,
- * the strip the page draws: the first few suggestions the page can act on.
+ * The chat app decides which are offered, and whether any are at all (``GET /api/suggestions/new-chat``, the
+ * backend's ``new_chat_suggestions.py``). This module reads the answer per chat, and keeps, per chat, the strip the
+ * page draws: the first few suggestions the page can act on.
  *
  * The strip is there on a chat that had no user message when the page first looked, and goes for good on the
  * chat's first message.

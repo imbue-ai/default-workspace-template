@@ -10,6 +10,7 @@ import {
 } from "./message-renderers";
 import { isSkillExpansionUserMessage } from "./message-classification";
 import { setBlockExpanded } from "./expansion-state";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { resetResendStatesForTesting } from "./auth-recovery";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
@@ -30,7 +31,7 @@ import { startChatOnAccount } from "../shell";
 vi.mock("../shell", () => ({ openSubagentView: vi.fn(), startChatOnAccount: vi.fn() }));
 vi.mock("../markdown", () => ({ MarkdownContent: () => null }));
 
-// The auth-error note moves the chat through the switch dialog's entry point and reads the chat
+// The auth-error card moves the chat through the switch dialog's entry point and reads the chat
 // from its model; the chooser's open/pick state is the real module's.
 const switching = vi.hoisted(() => {
   // Opening the chooser redraws, and mithril schedules a redraw on an animation frame.
@@ -62,6 +63,13 @@ vi.mock("../models/Providers", async (importOriginal) => ({
       ? { id: accountId, signed_in_at: switching.signedInAtById.get(accountId) ?? null }
       : null,
   areAccountsLoaded: () => switching.areAccountsLoaded,
+}));
+// The retry's requests go to the chat app; whether one is armed comes back on the chat's snapshot.
+const limitRetries = vi.hoisted(() => ({ arm: vi.fn(async () => {}), disarm: vi.fn(async () => {}) }));
+vi.mock("../models/LimitRetry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/LimitRetry")>()),
+  armLimitRetry: limitRetries.arm,
+  disarmLimitRetry: limitRetries.disarm,
 }));
 vi.mock("../models/Chats", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Chats")>()),
@@ -160,44 +168,46 @@ function apiErrorEvent(
   };
 }
 
-// Uses allText + collectClasses (defined lower in this file) to read the rendered tree.
+// Uses allText + collectClasses + findVnode (defined lower in this file) to read the rendered tree.
 describe("renderAssistantMessageChildren API errors", () => {
-  it("wraps a provider-fault error in the red block with a not-our-fault note", () => {
+  function providerMessage(children: unknown): unknown {
+    const folded = findVnode(children, (v) => {
+      const className = v.attrs?.className;
+      return typeof className === "string" && className.split(" ").includes("provider-error-message");
+    });
+    return findVnode(folded, (v) => typeof v.attrs?.content === "string")?.attrs?.content;
+  }
+
+  it("leads a provider fault with what happened and folds the provider's own text away", () => {
     const children = renderAssistantMessageChildren(
       apiErrorEvent("API Error: 529 Overloaded", "overloaded", true),
       new Map(),
       "agent-1",
     );
-    const classes = collectClasses(children);
-    expect(classes).toContain("message-api-error");
-    expect(classes).toContain("message-api-error-note");
-    expect(allText(children)).toContain("isn't Imbue Studio's fault");
-    expect(allText(children)).toContain("overloaded");
+    expect(collectClasses(children)).toContain("provider-error");
+    expect(allText(children)).toContain("The model provider is overloaded");
+    expect(allText(children)).toContain("isn't an Imbue Studio problem");
+    expect(providerMessage(children)).toBe("API Error: 529 Overloaded");
   });
 
-  it("styles a client-side error red but adds no not-our-fault note", () => {
+  it("says a rate limit passes on its own, without blaming the provider's servers", () => {
     const children = renderAssistantMessageChildren(
       apiErrorEvent("API Error: 429 rate_limit_error", "rate_limit", false),
       new Map(),
       "agent-1",
     );
-    const classes = collectClasses(children);
-    expect(classes).toContain("message-api-error");
-    expect(classes).not.toContain("message-api-error-note");
+    expect(allText(children)).toContain("Too many requests right now");
+    expect(allText(children)).not.toContain("Imbue Studio problem");
   });
 
-  it("styles a failure whose kind is unnamed red, with no not-our-fault note", () => {
+  it("renders a failure whose kind is unnamed as a card too, pointing at the provider's text", () => {
     // The largest family of Claude Code failures: stamped as a failure, but its `server_error`
-    // label covers failures that never reached a server, so no kind is claimed. The red block
+    // label covers failures that never reached a server, so no kind is claimed. The card
     // hangs off `is_api_error` alone -- gate it on the kind and these render as plain prose.
-    const children = renderAssistantMessageChildren(
-      apiErrorEvent("API Error: Your computer went to sleep mid-response.", null, false, true),
-      new Map(),
-      "agent-1",
-    );
-    const classes = collectClasses(children);
-    expect(classes).toContain("message-api-error");
-    expect(classes).not.toContain("message-api-error-note");
+    const text = "API Error: Your computer went to sleep mid-response.";
+    const children = renderAssistantMessageChildren(apiErrorEvent(text, null, false, true), new Map(), "agent-1");
+    expect(allText(children)).toContain("This reply didn't finish");
+    expect(providerMessage(children)).toBe(text);
   });
 
   it("leaves an ordinary assistant message unstyled", () => {
@@ -206,7 +216,7 @@ describe("renderAssistantMessageChildren API errors", () => {
       new Map(),
       "agent-1",
     );
-    expect(collectClasses(children)).not.toContain("message-api-error");
+    expect(collectClasses(children)).not.toContain("provider-error");
   });
 });
 
@@ -713,17 +723,26 @@ function findByClass(node: unknown, name: string): { attrs?: Record<string, unkn
   });
 }
 
-describe("the auth-error note's switch link", () => {
+describe("the failed-turn card's switch button", () => {
   const OPENAI_ID = "acct-openai";
   const ANTHROPIC_ID = "acct-anthropic";
+  const PROMPT = {
+    timestamp: "2026-08-05T23:59:59.000Z",
+    type: "user_message",
+    event_id: "prompt-1",
+    source: "test",
+    content: "Summarize the deploy thread",
+  };
 
   function authErrorEvent(): AssistantMessageEvent {
     return { ...apiErrorEvent("API Error: 401 invalid api key", null, false, true), is_auth_error: true };
   }
 
-  function findButton(node: unknown, label: string): { attrs: { onclick: () => void } } | null {
-    const found = findVnode(node, (v) => v.tag === "button" && allText(v).trim() === label);
-    return found === null ? null : (found as { attrs: { onclick: () => void } });
+  type FoundButton = { attrs: { onclick: () => void; variant?: string } };
+
+  function findButton(node: unknown, label: string): FoundButton | null {
+    const found = findVnode(node, (v) => (v.tag === "button" || v.tag === Button) && allText(v).trim() === label);
+    return found === null ? null : (found as FoundButton);
   }
 
   beforeEach(() => {
@@ -738,7 +757,7 @@ describe("the auth-error note's switch link", () => {
     switching.prepareReauthTab.mockClear();
   });
 
-  it('prepares the tab of its "Sign in again" when the note is drawn, ahead of the click', () => {
+  it('prepares the tab of its "Sign in again" when the card is drawn, ahead of the click', () => {
     renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
 
     expect(switching.prepareReauthTab).toHaveBeenCalledOnce();
@@ -791,7 +810,7 @@ describe("the auth-error note's switch link", () => {
 
   it("switches the failed chat to the account picked, rather than starting a new chat", () => {
     const children = renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
-    findButton(children, "switch to another provider")!.attrs.onclick();
+    findButton(children, "Switch to another provider")!.attrs.onclick();
 
     expect(isProviderChooserOpen()).toBe(true);
     expect(isPickingAccount()).toBe(true);
@@ -804,15 +823,178 @@ describe("the auth-error note's switch link", () => {
     expect(isProviderChooserOpen()).toBe(false);
   });
 
-  describe("once the account has signed in again", () => {
-    const PROMPT = {
-      timestamp: "2026-08-05T23:59:59.000Z",
-      type: "user_message",
-      event_id: "prompt-1",
-      source: "test",
-      content: "Summarize the deploy thread",
+  it("offers a chat whose plan ran out the switch alone, refusing its own account as at its limit", () => {
+    const limitText = "You've hit your 5-hour limit · resets 7:30pm (America/Los_Angeles)";
+    const children = renderAssistantMessageChildren(
+      apiErrorEvent(limitText, "usage_limit", false),
+      new Map(),
+      "chat-1",
+    );
+
+    expect(findButton(children, "Sign in again")).toBeNull();
+    findButton(children, "Switch to another provider")!.attrs.onclick();
+
+    expect(isPickingAccount()).toBe(true);
+    expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "limited" });
+    pickAccount(ANTHROPIC_ID);
+
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+  });
+
+  it.each([
+    ["an overloaded provider", apiErrorEvent("API Error: 529 Overloaded", "overloaded", true)],
+    ["a provider's server error", apiErrorEvent("API Error: 500 Internal server error", "api_error", true)],
+    ["a rate limit", apiErrorEvent("API Error: Request rejected (429)", "rate_limit", false)],
+    ["an unnamed failure", apiErrorEvent("API Error: Your computer went to sleep mid-response.", null, false, true)],
+  ])("offers %s the switch as a secondary way forward, naming the chat's own account current", (_name, failure) => {
+    transcript.events = [PROMPT, failure];
+    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+    expect(findButton(children, "Sign in again")).toBeNull();
+    const switchButton = findButton(children, "Switch to another provider")!;
+    expect(switchButton.attrs.variant).toBe("secondary");
+    switchButton.attrs.onclick();
+
+    expect(isPickingAccount()).toBe(true);
+    expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "current" });
+    pickAccount(ANTHROPIC_ID);
+
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+  });
+
+  it.each([
+    ["a usage limit that gave no reset time", apiErrorEvent("You've hit your 5-hour limit", "usage_limit", false)],
+    ["an overloaded provider", apiErrorEvent("API Error: 529 Overloaded", "overloaded", true)],
+  ])("stops offering the switch on %s once the agent has replied since", (_name, failure) => {
+    const laterFailure = { ...failure, event_id: "err-2", timestamp: "2026-08-06T00:30:00.000Z" };
+    const answer = {
+      ...apiErrorEvent("Done.", null, false),
+      event_id: "answer",
+      timestamp: "2026-08-06T01:00:00.000Z",
     };
 
+    // Another failure is not an answer: the provider is still not replying.
+    transcript.events = [PROMPT, failure, laterFailure];
+    expect(
+      findButton(renderAssistantMessageChildren(failure, new Map(), "chat-1"), "Switch to another provider"),
+    ).not.toBeNull();
+
+    transcript.events = [PROMPT, failure, laterFailure, answer];
+    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+    expect(collectClasses(children)).toContain("provider-error");
+    expect(findButton(children, "Switch to another provider")).toBeNull();
+  });
+
+  describe("a usage limit", () => {
+    function usageLimit(resetsAt: string | null): AssistantMessageEvent {
+      return {
+        ...apiErrorEvent("You've hit your 5-hour limit", "usage_limit", false),
+        ...(resetsAt === null ? {} : { limit_resets_at: resetsAt }),
+      };
+    }
+
+    beforeEach(() => {
+      resetResendStatesForTesting();
+      transcript.sendMessage.mockClear();
+      limitRetries.arm.mockClear();
+      limitRetries.disarm.mockClear();
+    });
+
+    function inAnHour(): string {
+      return new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    }
+
+    function armedOn(failure: AssistantMessageEvent): void {
+      switching.chat = chatSnapshotFixture("chat-1", {
+        active_agent: {
+          harness: "codex",
+          account_id: OPENAI_ID,
+          limit_retry: { agent_id: "chat-1", failed_event_id: failure.event_id, resets_at: failure.limit_resets_at! },
+        },
+      });
+    }
+
+    it("offers to retry the refused message once the limit resets, beside the switch", () => {
+      const failure = usageLimit(inAnHour());
+      transcript.events = [PROMPT, failure];
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(findButton(children, "Switch to another provider")).not.toBeNull();
+      findButton(children, "Retry when the limit resets")!.attrs.onclick();
+      expect(limitRetries.arm).toHaveBeenCalledExactlyOnceWith("chat-1", failure.event_id);
+    });
+
+    it("says the message will be sent once it resets while a retry is armed, and offers to call it off", () => {
+      const failure = usageLimit(inAnHour());
+      transcript.events = [PROMPT, failure];
+      armedOn(failure);
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(allText(children)).toContain("Your message will be sent again when it resets ");
+      expect(findButton(children, "Retry when the limit resets")).toBeNull();
+      findButton(children, "Don't retry")!.attrs.onclick();
+      expect(limitRetries.disarm).toHaveBeenCalledExactlyOnceWith("chat-1", failure.event_id);
+    });
+
+    it("promises no send from a retry the chat has moved on from, which the chat app would not send", () => {
+      const failure = usageLimit(inAnHour());
+      const later = { ...PROMPT, event_id: "prompt-2", timestamp: "2026-08-06T00:01:00.000Z", content: "never mind" };
+      const laterFailure = { ...failure, event_id: "err-2", timestamp: "2026-08-06T00:01:01.000Z" };
+      transcript.events = [PROMPT, failure, later, laterFailure];
+      armedOn(failure);
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(allText(children)).not.toContain("Your message will be sent again");
+      expect(findButton(children, "Don't retry")).toBeNull();
+    });
+
+    it("offers no retry of a limit that does not say when it resets, or once the user wrote again", () => {
+      const unannounced = usageLimit(null);
+      transcript.events = [PROMPT, unannounced];
+      expect(
+        findButton(renderAssistantMessageChildren(unannounced, new Map(), "chat-1"), "Retry when the limit resets"),
+      ).toBeNull();
+
+      const failure = usageLimit(inAnHour());
+      transcript.events = [
+        PROMPT,
+        failure,
+        { ...PROMPT, event_id: "prompt-2", timestamp: "2026-08-06T00:01:00.000Z", content: "never mind" },
+      ];
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+      expect(findButton(children, "Switch to another provider")).not.toBeNull();
+      expect(findButton(children, "Retry when the limit resets")).toBeNull();
+    });
+
+    it("says the message is on its way, rather than offering it, once an armed retry's limit has reset", () => {
+      const failure = usageLimit("2026-08-06T05:00:00.000Z");
+      transcript.events = [PROMPT, failure];
+      armedOn(failure);
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(allText(children)).toContain("Sending your message again");
+      expect(findButton(children, "Send your message again")).toBeNull();
+    });
+
+    it("stops offering the switch once it has reset, and offers the refused message again", async () => {
+      const failure = usageLimit("2026-08-06T05:00:00.000Z");
+      transcript.events = [PROMPT, failure];
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(allText(children)).toContain("Usage limit reset.");
+      expect(collectClasses(children)).not.toContain("provider-error");
+      expect(findButton(children, "Switch to another provider")).toBeNull();
+      findButton(children, "Send your message again")!.attrs.onclick();
+      await Promise.resolve();
+      expect(transcript.sendMessage).toHaveBeenCalledExactlyOnceWith(
+        "chat-1",
+        "Summarize the deploy thread",
+        expect.any(String),
+      );
+    });
+  });
+
+  describe("once the account has signed in again", () => {
     beforeEach(() => {
       resetResendStatesForTesting();
       transcript.sendMessage.mockClear();
@@ -825,7 +1007,7 @@ describe("the auth-error note's switch link", () => {
 
       expect(allText(children)).toContain("Signed in again.");
       expect(findButton(children, "Sign in again")).toBeNull();
-      expect(collectClasses(children)).not.toContain("message-api-error");
+      expect(collectClasses(children)).not.toContain("provider-error");
       findButton(children, "Send your message again")!.attrs.onclick();
       await Promise.resolve();
       expect(transcript.sendMessage).toHaveBeenCalledExactlyOnceWith(
@@ -1030,7 +1212,7 @@ describe("the auth-error note's switch link", () => {
     switching.chat = undefined;
     const children = renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
 
-    expect(findButton(children, "switch to another provider")).toBeNull();
+    expect(findButton(children, "Switch to another provider")).toBeNull();
     expect(findButton(children, "Sign in again")).not.toBeNull();
   });
 });
