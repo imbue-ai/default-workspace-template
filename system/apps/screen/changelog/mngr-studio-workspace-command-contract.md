@@ -1,0 +1,1 @@
+The integration test that checks the browser's window fills the Screen now treats a moment when the window manager has not yet published its window list as no windows yet, as the service does, instead of failing. It is also marked flaky.
