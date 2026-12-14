@@ -4598,7 +4598,7 @@ class AgentManager:
             close_replacement_started=self._close_replacement_started,
             leave_commit_unfinished=self._leave_recurrence_commit_unfinished,
             request_window=self._request_recurrence_window,
-            stop_workers=self._stop_workers_of_archived_agents,
+            stop_workers=self._stop_workers_of_ended_recurrences,
             prune=self._prune_recurrences,
             pending_permission_requests_before=self._pending_permission_requests_before,
             pending_secret_requests=self._pending_secret_request_ids,
@@ -4803,7 +4803,7 @@ class AgentManager:
             self._evict_watcher(agent_id)
         return pending
 
-    def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
+    def _stop_workers_of_ended_recurrences(self, chat_id: ChatId) -> None:
         """Stop every worker an ended recurrence of the chat launched, each after the workers it launched. Run after a
         commit, so that no worker of the chat's ended recurrences runs on. A stop that fails is logged, a stop mngr
         could not even be started included, and the next is still tried. Lock not held.
