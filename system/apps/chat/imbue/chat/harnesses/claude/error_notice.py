@@ -38,7 +38,7 @@ from imbue.chat.harnesses.auth_errors import is_auth_error_text
 from imbue.chat.harnesses.error_patterns import CONTEXT_TOO_LONG_KIND
 from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
-from imbue.chat.harnesses.error_patterns import is_context_too_long_text
+from imbue.chat.harnesses.error_patterns import is_anthropic_context_too_long_text
 from imbue.chat.harnesses.error_patterns import kind_for_status
 from imbue.imbue_common.frozen_model import FrozenModel
 
@@ -131,7 +131,7 @@ def classify_error_notice(raw: dict[str, Any], text: str) -> ErrorNotice:
     if raw.get("apiError") == _USAGE_LIMIT_API_ERROR:
         return ErrorNotice(is_api_error=True, api_error_kind=USAGE_LIMIT_KIND, limit_resets_at=_limit_resets_at(raw))
     # A prompt too long for the model is stamped as an ordinary 400, so its wording is read before the status.
-    if is_context_too_long_text(text):
+    if is_anthropic_context_too_long_text(text):
         return ErrorNotice(is_api_error=True, api_error_kind=CONTEXT_TOO_LONG_KIND)
     kind = kind_for_status(status) or _KIND_BY_CLAUDE_ERROR.get(claude_kind) or classify_api_error(text)
     if kind is None and raw.get("isApiErrorMessage") is not True:

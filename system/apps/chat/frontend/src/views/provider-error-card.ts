@@ -13,6 +13,7 @@ import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { MarkdownContent } from "../markdown";
 import { getChatById } from "../models/Chats";
+import { getHarnessCatalog } from "../models/HarnessCatalog";
 import { accountForAgent, areAccountsLoaded, openProviderChooser } from "../models/Providers";
 import type { ProviderAccount, UnpickableReason } from "../models/Providers";
 import type { AssistantMessageEvent } from "../models/Response";
@@ -100,13 +101,14 @@ export function isRetryArmed(event: AssistantMessageEvent, chatId: string): bool
   );
 }
 
-/** What the card says, from the failure's kind, where known the provider the chat runs on, and whether a retry is
- *  armed on it. */
+/** What the card says, from the failure's kind, where known the provider the chat runs on, whether a retry is armed
+ *  on it, and whether the chat's agent can compact its conversation. */
 export function describeFailure(
   event: AssistantMessageEvent,
   provider: string | null,
   now: Date,
   isArmed: boolean,
+  canCompact: boolean,
 ): FailureCopy {
   const who = provider ?? "The model provider";
   if (event.is_auth_error) {
@@ -141,7 +143,9 @@ export function describeFailure(
     case CONTEXT_TOO_LONG_KIND:
       return {
         title: "This conversation is too long",
-        detail: "It's too long for the model to take in. Start a new chat, or send /compact to shorten it.",
+        detail: canCompact
+          ? "It's too long for the model to take in. Start a new chat, or send /compact to shorten it."
+          : "It's too long for the model to take in. Start a new chat.",
       };
     case "request_too_large":
       return {
@@ -270,9 +274,21 @@ export function accountOfChat(chatId: string): ProviderAccount | null {
   return accountId ? accountForAgent(accountId) : null;
 }
 
+/** Whether the chat's agent can compact its conversation: false until the chat page's model menu has loaded the
+ *  harness catalogs, whose landing redraws the card. */
+function canChatCompact(chatId: string): boolean {
+  return getHarnessCatalog(getChatById(chatId)?.active_agent.harness)?.supports_compaction === true;
+}
+
 export function renderProviderErrorCard(event: AssistantMessageEvent, chatId: string, text: string): m.Vnode {
   const account = accountOfChat(chatId);
-  const copy = describeFailure(event, account?.provider ?? null, new Date(), isRetryArmed(event, chatId));
+  const copy = describeFailure(
+    event,
+    account?.provider ?? null,
+    new Date(),
+    isRetryArmed(event, chatId),
+    canChatCompact(chatId),
+  );
   const actions = renderActions(event, chatId);
   const retryError = limitRetryRequestError(event.event_id);
   if (event.api_error_kind === USAGE_LIMIT_KIND) redrawWhenLimitLifts(event);

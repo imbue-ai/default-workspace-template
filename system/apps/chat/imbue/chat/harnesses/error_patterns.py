@@ -16,7 +16,9 @@ harness-agnostic; only the surface-form regexes differ, and both live below. The
 no status names is the usage limit: a 429 that the provider says is a spent plan rather
 than a throttle. Claude and codex say so in a structured field their parsers read (codex's
 falls back to its wording when the field names no kind); the others only in their own
-wording. Each harness's parser reads its own wording itself.
+wording. Each harness's parser reads its own wording itself. So does a provider's wording that
+some harnesses relay: :func:`is_anthropic_context_too_long_text` is called by the parsers that
+pass Anthropic's text through, never by :func:`classify_api_error`.
 
 Auth-family failures are handled by :mod:`auth_errors`, which has its own recovery surface --
 so they are deliberately NOT classified here. That is enforced rather than left to the tables:
@@ -28,14 +30,14 @@ sees a status and no text, so it leaves that decision to its caller.
 
 Whether a harness classifies through this module or in its own parser, it stamps the same
 event fields (``is_api_error`` / ``api_error_kind`` / ``is_provider_fault``, and
-``failed_turn_text_fields``'s two), which is the shared contract the frontend reads.
+:class:`~imbue.chat.harnesses.events.FailedTurnText`'s two), which is the shared contract the
+frontend reads.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Any
 from typing import Final
 
 from loguru import logger
@@ -77,12 +79,13 @@ _TYPE_KINDS: dict[str, str] = {
 # say on the frontend that it isn't an Imbue Studio problem.
 _PROVIDER_FAULT_KINDS: frozenset[str] = frozenset({"api_error", "overloaded"})
 
-# A conversation too long for the model's context. Anthropic refuses it as an ordinary 400
-# ``invalid_request_error`` ("prompt is too long: 214332 tokens > 200000 maximum"), and Claude
-# Code's own notice for it reads "Prompt is too long"; telling it apart matters because trying
-# again fails the same way, while a new chat or a compaction gets past it.
+# A conversation too long for the model's context. Telling it apart matters because trying again
+# fails the same way, while a new chat or a compaction gets past it.
 CONTEXT_TOO_LONG_KIND: Final[str] = "context_too_long"
-_CONTEXT_TOO_LONG_RE: Final[re.Pattern[str]] = re.compile(r"\bprompt is too long\b", re.IGNORECASE)
+# Anthropic's wording for it: the API refuses it as an ordinary 400 ``invalid_request_error``
+# ("prompt is too long: 214332 tokens > 200000 maximum"), and Claude Code's own notice reads
+# "Prompt is too long".
+_ANTHROPIC_CONTEXT_TOO_LONG_RE: Final[re.Pattern[str]] = re.compile(r"\bprompt is too long\b", re.IGNORECASE)
 
 # ``API Error: <code> ...`` -- the surface form Claude Code writes for a failed request.
 _API_ERROR_STATUS_RE = re.compile(r"API Error:\s*(\d{3})\b", re.IGNORECASE)
@@ -111,8 +114,6 @@ def classify_api_error(text: str) -> str | None:
     """
     if not text or is_auth_error_text(text):
         return None
-    if is_context_too_long_text(text):
-        return CONTEXT_TOO_LONG_KIND
     status_match = _API_ERROR_STATUS_RE.search(text) or _BARE_STATUS_RE.match(text)
     if status_match is not None:
         status_kind = _STATUS_KINDS.get(status_match.group(1))
@@ -126,9 +127,13 @@ def classify_api_error(text: str) -> str | None:
     return None
 
 
-def is_context_too_long_text(text: str) -> bool:
-    """True when ``text`` is a model refusing a conversation too long for its context."""
-    return _CONTEXT_TOO_LONG_RE.search(text) is not None
+def is_anthropic_context_too_long_text(text: str) -> bool:
+    """True when ``text`` is Anthropic, or Claude Code, refusing a conversation too long for the model's context.
+
+    Only a harness that relays Anthropic's text calls this, since other providers word it differently. Unlike
+    :func:`classify_api_error` it does not screen the auth family, so the caller settles that first.
+    """
+    return _ANTHROPIC_CONTEXT_TOO_LONG_RE.search(text) is not None
 
 
 def is_raw_failure_text(text: str) -> bool:
@@ -159,17 +164,6 @@ def provider_error_message(text: str) -> str | None:
     if not isinstance(message, str):
         return None
     return _WHITESPACE_RUN_RE.sub(" ", message).strip() or None
-
-
-def failed_turn_text_fields(text: str, *, is_api_error: bool, is_auth_error: bool) -> dict[str, Any]:
-    """What an ``assistant_message`` says about its own text when the turn failed, so no page has to read the text:
-    ``api_error_message`` is the provider's own message for a failed request (``None`` when the text carries none),
-    and ``is_error_text_raw`` whether the failed turn's text is a response body or a status line rather than a
-    sentence for people. Both are off for a turn that did not fail."""
-    return {
-        "api_error_message": provider_error_message(text) if is_api_error else None,
-        "is_error_text_raw": (is_api_error or is_auth_error) and is_raw_failure_text(text),
-    }
 
 
 def kind_for_status(status: int | None) -> str | None:
