@@ -33,7 +33,7 @@ def _listed_agent(
     agent_id: str,
     *,
     is_worker: bool = False,
-    lead_agent_id: str = "",
+    lead_agent: str = "",
     chat_label: str = "",
 ) -> update_chat_pause.ListedAgent:
     """A WAITING chat, or a worker, as the listing reads it: unarchived and outside any recurrence."""
@@ -44,7 +44,7 @@ def _listed_agent(
         is_primary=False,
         is_chat=not is_worker,
         is_worker=is_worker,
-        lead_agent_id=lead_agent_id,
+        lead_agent=lead_agent,
         chat_label=chat_label,
         is_archived=False,
         recurrence_id="",
@@ -1000,9 +1000,7 @@ def test_a_lead_whose_chat_moved_to_a_new_agent_keeps_its_workers_running() -> N
     """A worker names its lead's chat. Once a switch has handed that chat to a new agent, the lead runs as the new
     agent, and a busy worker naming the chat is still the lead's own, so the pause leaves it alone."""
 
-    worker = _listed_agent(
-        "agent-worker", is_worker=True, lead_agent_id="agent-lead-chat"
-    )
+    worker = _listed_agent("agent-worker", is_worker=True, lead_agent="agent-lead-chat")
     lead = update_chat_pause.LeadIdentity(
         "agent-lead-successor", _LEAD, "agent-lead-chat"
     )
@@ -1031,7 +1029,7 @@ def test_a_worker_whose_older_label_names_an_earlier_agent_of_the_leads_chat_kee
     """An older launch named the agent it ran from, which may be neither the lead chat's first agent (whose id is the
     chat's) nor its current one; the worker is still the lead's own."""
     worker = _listed_agent(
-        "agent-worker", is_worker=True, lead_agent_id="agent-lead-second"
+        "agent-worker", is_worker=True, lead_agent="agent-lead-second"
     )
     lead = update_chat_pause.LeadIdentity(
         "agent-lead-successor", _LEAD, "agent-lead-chat"
