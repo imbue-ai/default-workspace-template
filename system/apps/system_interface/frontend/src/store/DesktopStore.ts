@@ -113,7 +113,7 @@ import type {
   WindowState,
 } from "../model/records";
 import { isSameCell, isSameWindowPaths, shortcutKey } from "../model/records";
-import { ToastQueue, type ToastAction } from "@imbue/workspace-ui/src/models/toasts";
+import { ToastQueue, type HandOffOutcome, type ToastAction } from "@imbue/workspace-ui/src/models/toasts";
 import { OwnIdMinter, PAGE_ID_PREFIX, REPORT_ID_PREFIX, SAVE_ID_PREFIX, mintHex } from "../model/ownIds";
 import { isPreviewShell } from "../model/PreviewShell";
 import { noticeFromWire } from "../model/UpdateNotice";
@@ -1135,11 +1135,11 @@ export class DesktopStore {
   }
 
   /** An "Ask an agent to ..." button: it reads "Asking an agent…" and takes no press while its ask is out, and its
-   *  toast stays up. */
+   *  toast stays up until the ask is delivered. */
   private askAgentAction(label: string, ask: ShellAsk): ToastAction {
     return {
       label,
-      run: () => void this.askOnce(ask),
+      run: () => this.askOnce(ask),
       keepsToast: true,
       pending: { isPending: () => this.isAskingAgent(ask.task), label: ASKING_AN_AGENT_LABEL },
     };
@@ -1153,13 +1153,13 @@ export class DesktopStore {
   /** Ask an agent ``request`` from a button of the shell's own that is about no app (an update left unfinished):
    *  in the main chat, as ``askAgent`` sends an ask with no window. */
   async askAgentFromShell(request: string): Promise<void> {
-    return this.askOnce({ task: request, about: null, windowId: null, delivery: "app-chat" });
+    await this.askOnce({ task: request, about: null, windowId: null, delivery: "app-chat" });
   }
 
-  /** Send ``ask`` from one of the shell's own buttons, once at a time per task; a failure is toasted here, since
-   *  ``askAgentAbout`` leaves that to its caller. */
-  private async askOnce(ask: ShellAsk): Promise<void> {
-    if (this.agentAsks.has(ask.task) || this.refuseWhileViewing("ask an agent")) return;
+  /** Send ``ask`` from one of the shell's own buttons, once at a time per task, answering whether it was delivered (its
+   *  chat opened); a failure is toasted here, since ``askAgentAbout`` leaves that to its caller. */
+  private async askOnce(ask: ShellAsk): Promise<HandOffOutcome> {
+    if (this.agentAsks.has(ask.task) || this.refuseWhileViewing("ask an agent")) return "not-delivered";
     this.agentAsks.add(ask.task);
     this.notifyListeners();
     try {
@@ -1169,6 +1169,7 @@ export class DesktopStore {
         const actions = outcome.failure.isHelpOwed ? [draft] : [];
         this.toastNotice(this.refusedStartNotice(outcome.failure, actions), { isLasting: true });
       }
+      return outcome.isOpened ? "delivered" : "not-delivered";
     } finally {
       this.agentAsks.delete(ask.task);
       this.notifyListeners();

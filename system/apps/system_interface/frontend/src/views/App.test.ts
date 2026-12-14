@@ -1636,6 +1636,61 @@ describe("a chooser whose list could not be read", () => {
   });
 });
 
+describe("a toast's Ask an agent to fix this", () => {
+  const FAILED = "The wallpaper couldn't be saved.";
+
+  /** A lasting toast of the shell's own that owes help, with an app an agent can be asked through. */
+  function toastAFailureThatOwesHelp(): void {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    store.toastChangeFailure(
+      "The wallpaper couldn't be saved",
+      new HttpError(readFailure({ status: 500, body: null, rawText: "boom", requestKind: "change" })),
+    );
+    m.redraw.sync();
+  }
+
+  function toastMessages(): string[] {
+    return [...document.querySelectorAll("[data-toast]")].map(
+      (toast) => toast.querySelector(".toast-head")?.textContent ?? "",
+    );
+  }
+
+  async function pressAsk(): Promise<void> {
+    const toast = [...document.querySelectorAll("[data-toast]")].find((candidate) =>
+      candidate.textContent?.includes(FAILED),
+    ) as HTMLElement;
+    const ask = [...toast.querySelectorAll("button")].find(
+      (button) => button.textContent === "Ask an agent to fix this",
+    ) as HTMLButtonElement;
+    ask.click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  it("goes once its ask is delivered, the agent's chat open", async () => {
+    toastAFailureThatOwesHelp();
+    expect(toastMessages().some((message) => message.includes(FAILED))).toBe(true);
+    await pressAsk();
+    expect(api.calls.some((call) => call.startsWith("launch:home:chat:"))).toBe(true);
+    expect(toastMessages().some((message) => message.includes(FAILED))).toBe(false);
+  });
+
+  it("stays when its ask was refused, beside the toast that tells the refusal", async () => {
+    toastAFailureThatOwesHelp();
+    api.refusal = new HttpError(
+      readFailure({
+        status: 502,
+        body: { detail: "chat answered the launch with 500: boom" },
+        rawText: null,
+        requestKind: "change",
+      }),
+    );
+    await pressAsk();
+    expect(toastMessages().some((message) => message.includes(FAILED))).toBe(true);
+    expect(store.toasts.current().map((toast) => toast.message)).toHaveLength(2);
+  });
+});
+
 describe("a dialog's failed save", () => {
   /** Answer the backdrop menu row ``key`` and let the dialog it opens settle. */
   async function openFromBackdrop(key: string): Promise<void> {
