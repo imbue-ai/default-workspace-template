@@ -1,0 +1,3 @@
+`migrate-workspace` brings over which creations the old workspace had already hardened. Right after the apply lands, the lead runs `carry-hardening`: it reads the old workspace's standing from a scratch clone of its history (marking there first the passes it ran before markers existed) and marks each creation hardened there and unchanged since, so the Caretaker owes passes only for the rest. The migration summary names what came over hardened.
+
+After recreating the chats, the worker runs `scan-old-ids`, which lists the copied data's files that still name the old workspace or one of its chats by id, beside each recreated chat's new id. It changes nothing; the worker decides which files a program reads and reports them.

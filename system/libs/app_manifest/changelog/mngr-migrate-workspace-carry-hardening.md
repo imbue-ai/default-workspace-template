@@ -1,0 +1,1 @@
+A harden marker can name the new operation `migrate`, written by `migrate-workspace` for a creation the old workspace had hardened. An app with no record that the template did not bring now counts as the workspace's own (an app built before records existed has none), so `harden-status` and the backfill of passes from before markers cover it.
