@@ -174,7 +174,7 @@ async function switchFreshChat(chatId: string, target: ProviderAccount): Promise
     await switchChat(chatId, target.id, "", mintMessageId());
   } catch (error) {
     raiseFailureNotice(chatId, {
-      describe: (failure) => describeSwitchFailure(failure, target.label, false),
+      describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
       error,
       ...(isRefusedForNewChat(error)
         ? { action: { label: "Start a new chat", onclick: () => void startNewChatWithDraft(chatId, target.id, null) } }
