@@ -88,6 +88,10 @@ describe("the done mark under the latest reply", () => {
     const root = document.createElement("div");
     m.render(root, m(TurnDoneMark, { chatId: CHAT_ID, events }));
     expect(root.querySelector(".turn-done-mark .turn-done-mark__label")?.textContent).toBe("Done in 23s");
+    // Set in the caption face like the last-message line under it, not the literal (mono) face: it is a sentence.
+    const mark = root.querySelector(".turn-done-mark");
+    expect(mark?.classList.contains("type-caption")).toBe(true);
+    expect(mark?.classList.contains("type-literal")).toBe(false);
   });
 
   it("says only Done for a wait under a second", () => {
