@@ -100,9 +100,7 @@ describe("AvatarChooserDialog", () => {
       onRetry,
     });
     const state = failed.querySelector(".avatar-designs-failure.failure-state") as HTMLElement;
-    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
-      "Avatar designs couldn't be loaded.",
-    );
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("Avatar designs couldn't be loaded.");
     expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500");
     expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
       "Try again",

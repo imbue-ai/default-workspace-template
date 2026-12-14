@@ -1595,9 +1595,7 @@ describe("a chooser whose list could not be read", () => {
     const dialog = await openFromBackdrop("change-wallpaper", "[data-wallpaper-chooser]");
     const state = failureState(dialog, "wallpapers-failure") as HTMLElement;
     expect(state).not.toBeNull();
-    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
-      "The wallpapers couldn't be loaded.",
-    );
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("The wallpapers couldn't be loaded.");
     expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nboom");
     expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
       "Try again",
@@ -1619,9 +1617,7 @@ describe("a chooser whose list could not be read", () => {
     const dialog = await openFromBackdrop("change-theme", "[data-theme-chooser]");
     const state = failureState(dialog, "themes-failure") as HTMLElement;
     expect(state).not.toBeNull();
-    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
-      "The themes couldn't be loaded.",
-    );
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("The themes couldn't be loaded.");
     expect(state.querySelector(".see-details pre")?.textContent).toBe("the themes could not be read");
     expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
       "Try again",
