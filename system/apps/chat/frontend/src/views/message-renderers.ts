@@ -3,9 +3,9 @@
  * Used by both ChatPanel and SubagentView.
  */
 
-import { LINK_CLASS, LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
-import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import m from "mithril";
 import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
@@ -532,26 +532,32 @@ function renderRecovered(event: AssistantMessageEvent, chatId: string, text: str
       : state === "failed"
         ? { lead: " That didn't send. ", label: "Try again" }
         : { lead: " ", label: "Send your message again" };
-  const action =
-    prompts === null || state === "sent"
-      ? null
-      : recovery.isResendingBySystem(event, chatId)
-        ? " Sending your message again\u2026"
-        : [
-            offer.lead,
-            m(
-              "button",
-              {
-                type: "button",
-                class: `${recovery.marker}-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`,
-                disabled: state === "sending",
-                onclick: () => void sendAgain(chatId, event.event_id, prompts),
-              },
-              offer.label,
-            ),
-          ];
+  // The messages a press sends again, while there are any to send.
+  const resend = state === "sent" ? null : prompts;
+  const isResending = resend !== null && recovery.isResendingBySystem(event, chatId);
   return m("div", { class: bannerClass(recovery.marker, "neutral", { block: true }) }, [
-    m("p", { class: `${recovery.marker}-lead` }, [recovery.lead, action]),
+    m("p", { class: `${recovery.marker}-lead` }, [
+      recovery.lead,
+      isResending ? " Sending your message again\u2026" : resend !== null ? offer.lead.trimEnd() : null,
+    ]),
+    // The line's one way forward, so a primary button rather than a link in its sentence.
+    resend !== null && !isResending
+      ? m(
+          "div",
+          { class: `${recovery.marker}-actions mt-2 flex flex-wrap gap-2` },
+          m(
+            Button,
+            {
+              variant: "primary",
+              sm: true,
+              extra: `${recovery.marker}-action`,
+              disabled: state === "sending",
+              onclick: () => void sendAgain(chatId, event.event_id, resend),
+            },
+            offer.label,
+          ),
+        )
+      : null,
     m("details", { class: `${recovery.marker}-details mt-1.5 type-caption text-content-subtle` }, [
       m("summary", { class: "cursor-pointer" }, "See details"),
       m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),

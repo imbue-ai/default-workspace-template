@@ -874,20 +874,32 @@ describe("the failed-turn card's switch button", () => {
       "an unnamed failure",
       apiErrorEvent("API Error: Your computer went to sleep mid-response.", null, false, RAW_TEXT, true),
     ],
-  ])("offers %s the switch as a secondary way forward, naming the chat's own account current", (_name, failure) => {
+  ])(
+    "offers %s the switch as its one way forward, primary, naming the chat's own account current",
+    (_name, failure) => {
+      transcript.events = [PROMPT, failure];
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(findButton(children, "Sign in again")).toBeNull();
+      const switchButton = findButton(children, "Switch to another provider")!;
+      expect(switchButton.attrs.variant).toBe("primary");
+      switchButton.attrs.onclick();
+
+      expect(isPickingAccount()).toBe(true);
+      expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "current" });
+      pickAccount(ANTHROPIC_ID);
+
+      expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+    },
+  );
+
+  it("offers no switch for a conversation too long for the model, which another provider meets too", () => {
+    const failure = apiErrorEvent("Prompt is too long", "context_too_long", false);
     transcript.events = [PROMPT, failure];
     const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
 
-    expect(findButton(children, "Sign in again")).toBeNull();
-    const switchButton = findButton(children, "Switch to another provider")!;
-    expect(switchButton.attrs.variant).toBe("secondary");
-    switchButton.attrs.onclick();
-
-    expect(isPickingAccount()).toBe(true);
-    expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "current" });
-    pickAccount(ANTHROPIC_ID);
-
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+    expect(allText(children)).toContain("Start a new chat, or send /compact to shorten it.");
+    expect(findButton(children, "Switch to another provider")).toBeNull();
   });
 
   it.each([
@@ -1012,6 +1024,8 @@ describe("the failed-turn card's switch button", () => {
       expect(allText(children)).toContain("Usage limit reset.");
       expect(collectClasses(children)).not.toContain("provider-error");
       expect(findButton(children, "Switch to another provider")).toBeNull();
+      // The line's one way forward, a primary button rather than a link in its sentence.
+      expect(findButton(children, "Send your message again")!.attrs.variant).toBe("primary");
       findButton(children, "Send your message again")!.attrs.onclick();
       await Promise.resolve();
       expect(transcript.sendMessage).toHaveBeenCalledExactlyOnceWith(

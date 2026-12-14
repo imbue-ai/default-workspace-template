@@ -151,6 +151,10 @@ export type CompactionCause = "idle" | "manual" | "native";
  *  rate limit it does not pass in a moment, so its card leads with the move to another provider. */
 export const USAGE_LIMIT_KIND = "usage_limit";
 
+/** The API-error kind of a conversation too long for the model to take in: another provider meets the same limit, so
+ *  its card offers a new chat and a compaction instead. */
+export const CONTEXT_TOO_LONG_KIND = "context_too_long";
+
 /**
  * A model turn: prose text and/or tool calls. Every field below is always
  * present in the backend's emit (`session_parser._parse_assistant_message`);

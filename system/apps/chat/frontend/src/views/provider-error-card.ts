@@ -16,7 +16,7 @@ import { getChatById } from "../models/Chats";
 import { accountForAgent, areAccountsLoaded, openProviderChooser } from "../models/Providers";
 import type { ProviderAccount, UnpickableReason } from "../models/Providers";
 import type { AssistantMessageEvent } from "../models/Response";
-import { USAGE_LIMIT_KIND, getEventsForChat } from "../models/Response";
+import { CONTEXT_TOO_LONG_KIND, USAGE_LIMIT_KIND, getEventsForChat } from "../models/Response";
 import {
   armLimitRetry,
   disarmLimitRetry,
@@ -138,9 +138,30 @@ export function describeFailure(
     }
     case "rate_limit":
       return { title: "Too many requests right now", detail: `${who} is limiting requests. Try again in a moment.` };
+    case CONTEXT_TOO_LONG_KIND:
+      return {
+        title: "This conversation is too long",
+        detail: "It's too long for the model to take in. Start a new chat, or send /compact to shorten it.",
+      };
+    case "request_too_large":
+      return {
+        title: "This message is too large",
+        detail: `${who} can't take this much at once. Try sending less.`,
+      };
+    case "permission":
+      return { title: "Request not allowed", detail: `${who} says this account isn't allowed to make this request.` };
+    case "not_found":
+      return { title: "Model not found", detail: `${who} couldn't find the model this chat uses.` };
     default:
-      return { title: "This reply didn't finish", detail: "The provider's message below says what went wrong." };
+      return { title: "This reply didn't finish", detail: refusedRequestDetail(event.api_error_message) };
   }
+}
+
+/** What a refused request's card says under its title: the provider's own message for it, which is the one part of
+ *  the refusal a person can act on, when the failure carried one. */
+function refusedRequestDetail(providerMessage: string | null): string {
+  if (providerMessage === null) return "The provider's message below says what went wrong.";
+  return `The provider said: ${/[.!?]$/.test(providerMessage) ? providerMessage : `${providerMessage}.`}`;
 }
 
 /** Moves this chat to the account picked: a rebind for another account on the same harness and lane, a handoff
@@ -210,9 +231,10 @@ function renderRetryButton(event: AssistantMessageEvent, chatId: string): m.Vnod
   );
 }
 
-/** The ways forward: a sign-in failure offers signing in again (an expired login is fixable) and the switch (a spent
- *  balance mostly is not); a spent plan offers the switch and a retry once it resets, since signing in would not
- *  lift it; any other failure offers the switch as a secondary way forward, its account named current rather than
+/** The ways forward, the first primary and the rest secondary: a sign-in failure offers signing in again (an expired
+ *  login is fixable) and the switch (a spent balance mostly is not); a spent plan offers the switch and a retry once it
+ *  resets, since signing in would not lift it; a conversation too long for the model offers none here, since another
+ *  provider meets the same limit; any other failure offers the switch, its account named current rather than
  *  failing. Every switch but the sign-in's lasts only until the agent replies again, which says the provider answers.
  *  All wait for the chat list, which can land after the transcript: the move needs the chat, and the retry is
  *  reported on it. */
@@ -231,7 +253,10 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
     const retry = renderRetryButton(event, chatId);
     return [renderSwitchButton(chatId, accountId, "limited", true), ...(retry === null ? [] : [retry])];
   }
-  return [renderSwitchButton(chatId, accountId, "current", false)];
+  // Another provider meets the same limit on how much a conversation can hold.
+  if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) return [];
+  // The card's one way forward, so its primary.
+  return [renderSwitchButton(chatId, accountId, "current", true)];
 }
 
 function renderBadge(account: ProviderAccount | null): m.Vnode {

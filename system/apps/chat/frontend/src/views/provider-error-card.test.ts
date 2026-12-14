@@ -43,4 +43,20 @@ describe("describeFailure", () => {
       `This account has used up its plan for now. Your message will be sent again when it resets at ${time}.`,
     );
   });
+
+  it("leads a refused request with the provider's own message for it, when the failure carried one", () => {
+    const refused = (message: string | null): AssistantMessageEvent => ({
+      ...(assistantMessageFixture("err-1", "API Error: 400") as AssistantMessageEvent),
+      is_api_error: true,
+      api_error_kind: "invalid_request",
+      api_error_message: message,
+    });
+
+    expect(describeFailure(refused("max_tokens: too large"), null, NOW, false).detail).toBe(
+      "The provider said: max_tokens: too large.",
+    );
+    expect(describeFailure(refused(null), null, NOW, false).detail).toBe(
+      "The provider's message below says what went wrong.",
+    );
+  });
 });
