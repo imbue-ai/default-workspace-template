@@ -5,7 +5,10 @@ them, so the answers must not be able to differ between them -- the same reason
 ``tool_output_test`` holds the shared tool-output rules.
 """
 
+import pytest
+
 from imbue.chat.harnesses.tool_labels import basename
+from imbue.chat.harnesses.tool_labels import past_tense
 
 
 def test_a_path_is_named_by_its_last_segment_however_deep_it_is() -> None:
@@ -30,3 +33,18 @@ def test_a_directory_written_without_a_slash_is_left_alone() -> None:
 
 def test_the_root_names_itself_rather_than_doubling_its_slash() -> None:
     assert basename("/") == "/"
+
+
+@pytest.mark.parametrize(
+    "participle, expected",
+    [
+        ("Creating", "created"),
+        ("Deleting", "deleted"),
+        ("Running code", "ran code"),
+        ("Viewing image", "viewed image"),
+        ("Generating an image", "generated an image"),
+        ("Waiting for code", "waited for code"),
+    ],
+)
+def test_past_tense_converts_known_participles(participle: str, expected: str) -> None:
+    assert past_tense(participle) == expected

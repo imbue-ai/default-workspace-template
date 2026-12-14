@@ -67,25 +67,44 @@ function entryId(entry: ChipEntry): string {
   return entry.kind === "tool" ? entry.call.tool_call_id : entry.id;
 }
 
-/** The glyph for a tool. The names an agent's tools go by are the harness's, so
- *  this maps the ones we see; anything unrecognised gets the wrench rather than
- *  nothing, so an unfamiliar tool still reads as a tool. */
+/** The normalized tool noun for a call: its parser's `header_label` without
+ *  the `Tool: ` prefix, falling back to `tool_name` for unlabelled events.
+ *  Non-Claude harnesses put the real operation in `header_label` (codex's
+ *  `tool_name` is `exec`, antigravity's is snake_case), so icons key off this. */
+function normalizedToolNoun(call: ToolCall): string {
+  const header = (call.header_label ?? "").replace(/^Tool:\s*/, "").trim();
+  return header || call.tool_name;
+}
+
+/** The glyph for a tool, keyed on its normalized noun (see
+ *  {@link normalizedToolNoun}); anything unrecognised gets the wrench so an
+ *  unfamiliar tool still reads as a tool. */
 function toolIcon(toolName: string): IconName {
   switch (toolName) {
     case "Read":
     case "NotebookRead":
+    case "ViewImage":
       return "file";
     case "Bash":
     case "BashOutput":
+    case "Shell":
+    case "WriteStdin":
       return "terminal";
     case "Edit":
+    case "MultiEdit":
     case "Write":
     case "NotebookEdit":
+    case "EditNotebook":
+    case "StrReplace":
       return "edit";
+    case "Delete":
+      return "trash";
     case "Skill":
       return "sparkle";
     case "Grep":
     case "Glob":
+    case "Find":
+    case "List":
       return "search";
     case "Agent":
     case "Task":
@@ -123,8 +142,7 @@ export function chipText(call: ToolCall): ChipText {
   if (call.action_verb) return { kind: "action", verb: call.action_verb, target: call.action_target ?? "" };
   const caption = (call.caption_label ?? "").trim();
   if (caption) return { kind: "note", text: caption };
-  const header = (call.header_label ?? "").replace(/^Tool:\s*/, "").trim();
-  return { kind: "note", text: header || call.tool_name };
+  return { kind: "note", text: normalizedToolNoun(call) };
 }
 
 /** The whole phrase as one string -- the hover title, where the row's truncation
@@ -361,7 +379,7 @@ function renderOutput(entry: ChipEntry, marker: string, text: string): m.Vnode {
 }
 
 function entryIcon(entry: ChipEntry): IconName {
-  return entry.kind === "tool" ? toolIcon(entry.call.tool_name) : entry.icon;
+  return entry.kind === "tool" ? toolIcon(normalizedToolNoun(entry.call)) : entry.icon;
 }
 
 /** The panel's own title bar: which call this is, and the way out of it. */

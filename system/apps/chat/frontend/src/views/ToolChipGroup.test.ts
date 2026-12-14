@@ -28,6 +28,7 @@ vi.mock("../models/Chats", async (importOriginal) => ({
 }));
 
 import m from "mithril";
+import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
 import { setBlockExpanded } from "./expansion-state";
 import { ToolChipGroup, formatToolInput, type ChipCall, type ChipEntry, type StatusChip } from "./ToolChipGroup";
@@ -696,5 +697,59 @@ describe("the input a panel shows", () => {
 
   it("renders nothing when the chip already said everything the input held", () => {
     expect(formatToolInput(JSON.stringify({ description: "Only a note" }), "Only a note")).toBe("");
+  });
+});
+
+describe("tool chip icons", () => {
+  function renderedIconHtml(call: ToolCall): string {
+    mount([chip(call)]);
+    return root.querySelector(".tool-chip-icon")?.innerHTML ?? "";
+  }
+
+  function expectedIconHtml(name: IconName): string {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = icon(name);
+    return tmp.querySelector("svg")?.innerHTML ?? "";
+  }
+
+  it.each<[string, ToolCall, IconName]>([
+    [
+      "codex exec_command uses terminal via header_label",
+      { tool_call_id: "i1", tool_name: "exec", input_chars: 10, header_label: "Tool: Bash" },
+      "terminal",
+    ],
+    [
+      "codex apply_patch update uses edit via header_label",
+      { tool_call_id: "i2", tool_name: "exec", input_chars: 10, header_label: "Tool: Edit" },
+      "edit",
+    ],
+    [
+      "codex apply_patch delete uses trash via header_label",
+      { tool_call_id: "i3", tool_name: "exec", input_chars: 10, header_label: "Tool: Delete" },
+      "trash",
+    ],
+    [
+      "codex web search uses globe via header_label",
+      { tool_call_id: "i4", tool_name: "exec", input_chars: 10, header_label: "Tool: WebSearch" },
+      "globe",
+    ],
+    [
+      "codex view_image uses file via header_label",
+      { tool_call_id: "i5", tool_name: "exec", input_chars: 10, header_label: "Tool: ViewImage" },
+      "file",
+    ],
+    [
+      "snake_case tool_name uses normalized header_label",
+      { tool_call_id: "i6", tool_name: "read_file", input_chars: 10, header_label: "Tool: Read" },
+      "file",
+    ],
+    ["unlabelled call falls back to tool_name", { tool_call_id: "i7", tool_name: "Grep", input_chars: 10 }, "search"],
+    [
+      "unrecognised tool falls back to wrench",
+      { tool_call_id: "i8", tool_name: "wait", input_chars: 0, header_label: "Tool: Wait" },
+      "wrench",
+    ],
+  ])("%s", (_label, call, expectedIcon) => {
+    expect(renderedIconHtml(call)).toBe(expectedIconHtml(expectedIcon));
   });
 });
