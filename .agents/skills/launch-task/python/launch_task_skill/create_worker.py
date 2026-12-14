@@ -523,9 +523,10 @@ def _set_frontmatter_field(text: str, key: str, value: str) -> str:
 class _LeadResolution(NamedTuple):
     """The outcome of resolving (and stamping) the lead in a task file.
 
-    Exactly one of the two fields carries the answer: ``exit_code`` is set when
-    the lead could not be resolved at all (launch must abort with it), and
-    ``lead_id`` is set when it could. Both are ``None`` in the one benign case
+    Exactly one of ``lead_id`` and ``exit_code`` carries the answer:
+    ``exit_code`` is set when the lead could not be resolved at all (launch must
+    abort with it), and ``lead_id`` is set when it could, with ``lead_agent_id``
+    beside it. Both are ``None`` in the one benign case
     where there is nothing to stamp and nothing to fail on -- a task file with
     no frontmatter block at all, which launch tolerates (schema validation is
     the worker's job) and which simply yields no lead label.
