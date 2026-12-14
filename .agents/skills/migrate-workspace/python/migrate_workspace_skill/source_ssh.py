@@ -68,13 +68,20 @@ class SshError(Exception):
     """The source workspace could not be reached (offline host, or expired grant)."""
 
 
-def run_remote(target: SshTarget, remote_command: str) -> str:
+class RemoteCommandError(Exception):
+    """A command that has to succeed on the source workspace exited non-zero."""
+
+
+def run_remote(
+    target: SshTarget, remote_command: str, *, is_checked: bool = False
+) -> str:
     """Run one shell command on the source and return its stdout.
 
     Raises :class:`SshError` when ssh itself fails to connect. A non-zero exit
     from the *remote command* is not an error here: several probes (a missing
     file, an empty glob) legitimately exit non-zero, and the callers read the
-    stdout they got.
+    stdout they got. A command whose empty output would be read as an answer
+    passes ``is_checked`` and gets :class:`RemoteCommandError` instead.
 
     stdout is decoded with ``errors="replace"`` rather than ``text=True``: some
     commands ``cat`` files the caller named without knowing their type (the audit
@@ -96,6 +103,11 @@ def run_remote(target: SshTarget, remote_command: str) -> str:
         raise SshError(
             result.stderr.decode("utf-8", "replace").strip()
             or "ssh failed to connect to the source workspace"
+        )
+    if is_checked and result.returncode != 0:
+        raise RemoteCommandError(
+            f"`{remote_command}` exited {result.returncode} on the source workspace: "
+            + result.stderr.decode("utf-8", "replace").strip()
         )
     return result.stdout.decode("utf-8", "replace")
 

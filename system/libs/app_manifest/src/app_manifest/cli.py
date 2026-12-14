@@ -2,11 +2,14 @@ import json
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
+from typing import assert_never
 
 import click
 from pydantic import Field
 
 from app_manifest.errors import AppManifestError
+from app_manifest.frontends import InstallAction
+from app_manifest.frontends import ensure_frontends
 from app_manifest.hardening import HardenOperation
 from app_manifest.hardening import PASS_OPERATIONS
 from app_manifest.hardening import compute_hardening_status
@@ -342,6 +345,35 @@ def select_tests(
         raise click.ClickException(str(e)) from e
     rendered = render_selection_json(selection) if output_format == "json" else render_selection(selection)
     click.echo(rendered, nl=False)
+
+
+@app_manifest_cli.command("ensure-frontends")
+@_repo_root_option
+def ensure_frontends_command(repo_root: Path | None) -> None:
+    """Install the npm workspace and build its bundles, doing only what is out of date.
+
+    An install that matches the lockfile is kept; in a worktree whose own does not, the install of the
+    checkout it was made from is linked in when that one matches, and otherwise ``npm ci`` runs. The build
+    runs when any bundle was built from other sources than the tree holds.
+    """
+    resolved_repo_root = _resolved_repo_root(repo_root)
+    try:
+        preparation = ensure_frontends(resolved_repo_root)
+    except AppManifestError as e:
+        raise click.ClickException(str(e)) from e
+    match preparation.install:
+        case InstallAction.ALREADY_CURRENT:
+            click.echo("install: already matches the lockfile")
+        case InstallAction.LINKED:
+            click.echo(f"install: linked from {preparation.linked_from}, whose install matches the lockfile")
+        case InstallAction.INSTALLED:
+            click.echo("install: ran npm ci")
+        case _ as unreachable:
+            assert_never(unreachable)
+    if preparation.rebuilt_packages:
+        click.echo(f"build: ran npm run build, for {', '.join(preparation.rebuilt_packages)}")
+    else:
+        click.echo("build: every bundle is built from the tree's sources")
 
 
 @app_manifest_cli.command("harden-status")

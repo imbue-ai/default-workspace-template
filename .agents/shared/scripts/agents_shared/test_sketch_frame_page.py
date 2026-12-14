@@ -106,11 +106,11 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
 ) -> None:
     with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
         expect(page.locator("#confirm")).to_have_text("Looks good")
-        # The kit's stylesheet loaded: the confirming answer is the workspace's primary button.
+        # The kit's stylesheet loaded: the confirming answer is the workspace's small primary button.
         expect(page.locator("#confirm")).to_have_css(
             "height",
             page.evaluate(
-                "getComputedStyle(document.documentElement).getPropertyValue('--control-md').trim()"
+                "getComputedStyle(document.documentElement).getPropertyValue('--control-sm').trim()"
             ),
         )
         assert page.locator("body").inner_text().split() == [
@@ -123,7 +123,20 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
         answers = page.locator("#confirm").bounding_box()
         assert stage is not None and answers is not None
         assert answers["y"] >= stage["y"] + stage["height"]
-        assert page.title() == "UI Preview · Inbox"
+        assert page.title() == "Sketch: Inbox"
+
+        # The pale frame is 8px on all four sides, whatever title bar is over the window, and the answers sit
+        # 8px inside it: 16px from the stage above and the window's left and bottom edges.
+        viewport = page.viewport_size
+        assert viewport is not None
+        held = box_of(page.locator(".stage"))
+        assert (held["x"], held["y"]) == (8, 8)
+        assert held["x"] + held["width"] == viewport["width"] - 8
+        expect(page.locator(".stage")).to_have_css("border-top-width", "1px")
+        confirm = box_of(page.locator("#confirm"))
+        assert confirm["x"] == 16
+        assert confirm["y"] == held["y"] + held["height"] + 16
+        assert confirm["y"] + confirm["height"] == viewport["height"] - 16
 
 
 def test_a_control_that_is_not_built_is_labelled_above_it_while_the_pointer_rests_on_it(
@@ -179,7 +192,17 @@ def test_using_a_control_that_is_not_built_says_so_by_the_click_and_the_callout_
         assert abs(callout["y"] - (click_y + 12)) <= 1
         expect(page.locator("#frame-toast")).to_be_hidden()
 
-        expect(page.locator("#not-built-callout")).to_be_hidden(timeout=10_000)
+        # The callout stays for 2 seconds from the click. The page times it, so a slow test run cannot stretch it.
+        shown_for = page.evaluate(
+            """() => new Promise((resolve) => {
+              const callout = document.getElementById("not-built-callout");
+              const shownAt = performance.now();
+              new MutationObserver(() => {
+                if (callout.hidden) resolve(performance.now() - shownAt);
+              }).observe(callout, { attributes: true, attributeFilter: ["hidden"] });
+            })"""
+        )
+        assert 1000 <= shown_for <= 2100
 
 
 def test_a_callout_by_the_windows_edge_stays_inside_the_window(
@@ -391,10 +414,13 @@ def test_a_rebuild_shows_the_loading_animation_in_place_and_the_next_round_loads
         expect(_sketch_heading(page)).to_have_text("Version 1")
         # Gone if the window's own page is ever loaded again: the rebuild happens inside it.
         page.evaluate("window.sameFramePage = true")
+        stage = box_of(page.locator(".stage"))
 
         _start_rebuild(tmp_path, _CHAT_ID)
 
         expect(page.locator("#phase-text")).to_have_text(_REBUILDING)
+        # The status line stands in for the answers at their height, so the stage does not move.
+        assert box_of(page.locator(".stage")) == stage
         expect(page.locator("#working-panel")).to_be_visible()
         expect(page.locator("#confirm")).to_be_hidden()
         expect(page.locator("#request-changes")).to_be_hidden()

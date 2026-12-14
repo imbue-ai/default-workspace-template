@@ -1,4 +1,4 @@
-"""The agent-access audit events: one JSONL line per invite, join, revoke, and expiry.
+"""The agent-access audit events: one JSONL line each time an invite or a grant is made, changed or removed.
 
 They land at ``$MNGR_AGENT_STATE_DIR/events/agent_access/events.jsonl`` under
 the standard event envelope (``timestamp``, ``type``, ``event_id``,

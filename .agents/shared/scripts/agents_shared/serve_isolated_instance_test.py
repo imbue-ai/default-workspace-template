@@ -42,6 +42,7 @@ from agents_shared import preview_wrapper_app
 from agents_shared import preview_wrapper_server as wrapper_mod
 from agents_shared import serve_isolated_instance as mod
 from agents_shared.preview_frame import (
+    FRAME_TITLE_BAR,
     FrameKind,
     PhaseRecord,
     RecordedPhase,
@@ -121,6 +122,7 @@ class _Registration:
     url: str
     internal: bool
     display_name: str | None
+    title_bar: str | None = None
 
 
 @dataclass
@@ -140,10 +142,13 @@ class _RecordingRegistry(mod.Registry):
         internal: bool,
         display_name: str | None,
         theming_mode: str | None = None,
+        title_bar: str | None = None,
     ) -> None:
         if service_name in self.refused:
             raise forward_port.RegistrationError(f"refusing {service_name}")
-        self.registered.append(_Registration(service_name, url, internal, display_name))
+        self.registered.append(
+            _Registration(service_name, url, internal, display_name, title_bar)
+        )
 
     def remove(self, repo_root: Path, service_name: str) -> None:
         self.removed.append(service_name)
@@ -622,14 +627,17 @@ def test_up_preview_labels_the_frame_as_a_change_unless_told_it_is_a_mock(
     assert not change_registry.by_name()["demo-preview"].internal
     assert (
         change_registry.by_name()["demo-preview"].display_name
-        == "Preview \u00b7 my change"
+        == "Preview: my change"
     )
     assert _wrapper_arg(mock.detached_spawns[1], "--kind") == "mock"
     assert mock_registry.by_name()["demo-preview"].internal
     assert (
         mock_registry.by_name()["demo-preview"].display_name
-        == "UI Preview \u00b7 my change"
+        == "Sketch: my change"
     )
+    # Either kind's window wears the preview title bar.
+    assert change_registry.by_name()["demo-preview"].title_bar == FRAME_TITLE_BAR
+    assert mock_registry.by_name()["demo-preview"].title_bar == FRAME_TITLE_BAR
 
 
 @pytest.mark.parametrize("kind", list(FrameKind))
@@ -679,7 +687,7 @@ def test_up_preview_surfaces_only_the_frame_and_titles_it(tmp_path: Path) -> Non
     assert by_name["demo-app"].internal
     assert by_name["demo-app"].display_name is None
     assert not by_name["demo-preview"].internal
-    assert by_name["demo-preview"].display_name == "Preview \u00b7 my change"
+    assert by_name["demo-preview"].display_name == "Preview: my change"
 
 
 def test_up_preview_requires_service_name(tmp_path: Path) -> None:
@@ -1748,7 +1756,7 @@ def test_wrapper_page_is_titled_as_its_window_with_the_title_escaped() -> None:
     )
     assert "<b>x</b>" not in html
     assert (
-        "<title>UI Preview \u00b7 &lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;</title>"
+        "<title>Sketch: &lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;</title>"
         in html
     )
 
@@ -2244,7 +2252,8 @@ def test_frame_boots_only_a_mock_wrapper_and_registers_only_the_frame(
             _FRAME_NAME,
             f"http://localhost:{_wrapper_arg(wrapper_argv, '--port')}",
             internal=True,
-            display_name="UI Preview \u00b7 Inbox",
+            display_name="Sketch: Inbox",
+            title_bar=FRAME_TITLE_BAR,
         )
     ]
     state = json.loads(mod._state_path(tmp_path, _FRAME_NAME).read_text())
@@ -2531,7 +2540,8 @@ def test_a_failed_reframe_deregisters_the_frame_but_keeps_its_record_for_a_retry
         _FRAME_NAME,
         f"http://localhost:{_wrapper_arg(retry_argv, '--port')}",
         internal=True,
-        display_name="UI Preview \u00b7 Inbox",
+        display_name="Sketch: Inbox",
+        title_bar=FRAME_TITLE_BAR,
     )
     assert _wrapper_arg(retry_argv, "--inner-path") == recorded.inner_path
     assert _down(tmp_path, name=_FRAME_NAME, registry=registry) == 0

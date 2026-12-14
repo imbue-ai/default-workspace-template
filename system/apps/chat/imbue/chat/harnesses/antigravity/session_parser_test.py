@@ -119,6 +119,17 @@ def test_error_message_step_becomes_flagged_assistant_message() -> None:
     assert events[0]["is_api_error"] is True
 
 
+def test_an_exhausted_quota_is_a_usage_limit() -> None:
+    """agy's own wording for a model whose quota ran out, from its binary."""
+    error_text = "You have exhausted your quota on this model."
+    events = parse_step(_step(idx=9, step_type_name="ERROR_MESSAGE", status_name="ERROR", error_text=error_text))
+    assert (events[0]["is_api_error"], events[0]["api_error_kind"], events[0]["is_auth_error"]) == (
+        True,
+        "usage_limit",
+        False,
+    )
+
+
 def test_conversation_history_step_is_skipped() -> None:
     assert parse_step(_step(step_type_name="CONVERSATION_HISTORY", source_name="SYSTEM")) == []
 

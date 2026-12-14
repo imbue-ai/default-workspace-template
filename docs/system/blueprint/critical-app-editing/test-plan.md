@@ -329,8 +329,8 @@ A `down` below run while a preview's tab is still open passes `--close-windows`.
   refresh --app <name>`, `layout.py refresh <name>-preview`. Pass: the tab shows the change,
   the ports and wrapper are unchanged, and the live app is untouched. For the chat, a
   backend edit (a log line in `server.py`) is picked up by `refresh` alone.
-- **C12 Title.** `--title "custom"` titles the preview's window `Preview · custom`;
-  without it the window reads `Preview · <display name>`.
+- **C12 Title.** `--title "custom"` titles the preview's window `Preview: custom`;
+  without it the window reads `Preview: <display name>`.
 - **C13 Bad worktree.** `--worktree /tmp`: "is not a directory; is --worktree a workspace
   checkout?"; `--app nope`: "no app named 'nope'".
 

@@ -9,8 +9,10 @@ vi.mock("../models/Chats", async (importOriginal) => ({
 
 import type { ChatSnapshot } from "../models/Chats";
 import { chatSnapshotFixture, handoffStateFixture } from "../models/chatSnapshotFixture";
+import { endWelcome, holdWelcome, playWelcome, resetFirstRunWelcomeForTests } from "../models/FirstRunWelcome";
 import { addOutgoing, clearOutgoing, getOutgoingMessages } from "../models/OutgoingMessages";
 import type { AssistantMessageEvent, UserMessageEvent } from "../models/Response";
+import { welcomeCueAtMs } from "../models/welcomeTimelineFixture";
 import { LastMessageMark, lastMessageAtMs } from "./LastMessageMark";
 
 const CHAT_ID = "agent-1";
@@ -61,6 +63,7 @@ describe("the last-message line under the latest message", () => {
   });
 
   afterEach(() => {
+    resetFirstRunWelcomeForTests();
     vi.useRealTimers();
     vi.restoreAllMocks();
     clearOutgoing(
@@ -115,6 +118,27 @@ describe("the last-message line under the latest message", () => {
     setChat();
     addOutgoing(CHAT_ID, "again");
     expect(lastMessageAtMs(CHAT_ID, events)).toBeNull();
+  });
+
+  it("hides while the first-run welcome comes in, until it is over", () => {
+    const welcome = [reply("2026-10-27T11:59:00Z")];
+    holdWelcome(CHAT_ID);
+    expect(lastMessageAtMs(CHAT_ID, welcome)).toBeNull();
+
+    playWelcome(
+      CHAT_ID,
+      welcome.map((event) => event.event_id),
+    );
+    vi.advanceTimersByTime(welcomeCueAtMs(welcome.length, "end") - 1);
+    expect(lastMessageAtMs(CHAT_ID, welcome)).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(lastMessageAtMs(CHAT_ID, welcome)).toBe(Date.parse("2026-10-27T11:59:00Z"));
+  });
+
+  it("shows under a welcome that ended before it came in", () => {
+    holdWelcome(CHAT_ID);
+    endWelcome(CHAT_ID);
+    expect(lastMessageAtMs(CHAT_ID, [reply("2026-10-27T11:59:00Z")])).toBe(Date.parse("2026-10-27T11:59:00Z"));
   });
 
   it("shows nothing for a transcript with no message", () => {
