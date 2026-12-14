@@ -51,14 +51,15 @@ Exit codes:
     1  The manifest could not be read, the table could not be resolved, another
        pass's preview is up, a preview with a window was asked for from a git
        worktree, ``--private`` was given with ``--with`` or over a preview that has
-       a window, or the shared boot failed (which quotes the boot log); or, for
-       ``down``, a window still shows the preview or one of its siblings (without
-       ``--close-windows``, or one could not be closed), or a process survived
-       SIGKILL. A re-run reaches the siblings not yet torn down. For
-       ``rebuilding``, no preview with a frame is up (a ``--private`` one has none).
-       For ``check``, also a call that is malformed, names a field no earlier call
-       answered, or got no answer; a call the app answered with an error status is
-       printed like any other.
+       a window, a user-built app depends on a path that will stop resolving
+       (``user_packages.path_source_problems``), or the shared boot failed (which
+       quotes the boot log); or, for ``down``, a window still shows the preview or
+       one of its siblings (without ``--close-windows``, or one could not be
+       closed), or a process survived SIGKILL. A re-run reaches the siblings not
+       yet torn down. For ``rebuilding``, no preview with a frame is up (a
+       ``--private`` one has none). For ``check``, also a call that is malformed,
+       names a field no earlier call answered, or got no answer; a call the app
+       answered with an error status is printed like any other.
 """
 
 from __future__ import annotations
