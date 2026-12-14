@@ -3899,7 +3899,7 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
         notice = chat.locator(".handoff-failed-notice")
         expect(notice).to_be_visible(timeout=30000)
         expect(notice.locator(".handoff-failed-title")).to_have_text("Couldn't start Codex")
-        expect(notice.locator(".handoff-failed-reason")).to_have_text("Try again, or start a new chat instead.")
+        expect(notice.locator(".handoff-failed-reason")).to_have_count(0)
         expect(notice.locator(".see-details-text")).to_contain_text("mngr create exited with code 3")
         expect(chat.locator(".held-send", has_text="Carry on in Codex")).to_be_visible()
         snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)
