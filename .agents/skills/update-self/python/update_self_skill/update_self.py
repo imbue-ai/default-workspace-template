@@ -281,6 +281,11 @@ from update_self_skill.update_classification import (
     classify_merge,
 )
 from update_self_skill.update_environment import default_sweep_homes
+from update_self_skill.update_git import (
+    UpstreamFetchError,
+    fetch_upstream,
+    run_git_with_public_fallback,
+)
 from update_self_skill.update_history_bridge import (
     DEFAULT_STATE_PATH,
     HistoryBridgeError,
@@ -437,12 +442,20 @@ def _desktop_template_ref(repo_root: Path) -> str | None:
     return fetch_desktop_template_ref()
 
 
+def _cmd_fetch_upstream(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args)
+    fetch_upstream(repo_root, remote=args.remote, unshallow=not args.no_unshallow)
+    return 0
+
+
 def _cmd_resolve_target(args: argparse.Namespace) -> int:
     repo_root = _repo_root(args)
     tags = _list_names(
         _git(["tag", "--list", "minds-v*"], repo_root)
         if args.local_tags
-        else _git(["ls-remote", "--tags", "--refs", args.remote, "minds-v*"], repo_root)
+        else run_git_with_public_fallback(
+            ["ls-remote", "--tags", "--refs", args.remote, "minds-v*"], repo_root
+        )
     )
     if not args.local_tags:
         # ``ls-remote`` lines are ``<sha>\trefs/tags/<tag>``; take the tag.
@@ -466,6 +479,7 @@ def _cmd_resolve_target(args: argparse.Namespace) -> int:
         remote=args.remote,
         ceiling=ceiling,
         remote_branches=remote_branches,
+        is_local_tags=args.local_tags,
     )
     # Only the default path: an override was asked for by name, and the rule that
     # it is never silently blocked outranks saving a no-op merge.
@@ -1573,6 +1587,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, parents=[common])
     sub = parser.add_subparsers(dest="command", required=True)
 
+    fetch_parser = sub.add_parser(
+        "fetch-upstream",
+        help="Ensure the template upstream remote exists, unshallow if needed, and fetch "
+        "tags forced -- falling back past a broken latchkey gateway rewrite for public upstreams.",
+        parents=[common],
+    )
+    fetch_parser.add_argument(
+        "--remote", default="upstream", help="Remote to fetch from (default: upstream)."
+    )
+    fetch_parser.add_argument(
+        "--no-unshallow",
+        action="store_true",
+        help="Skip unshallowing a shallow clone before fetching tags.",
+    )
+    fetch_parser.set_defaults(func=_cmd_fetch_upstream)
+
     resolve_parser = sub.add_parser(
         "resolve-target", help="Resolve the update target ref.", parents=[common]
     )
@@ -2128,6 +2158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         NoUpdateTargetError,
         ApplyPreconditionError,
         HistoryBridgeError,
+        UpstreamFetchError,
     ) as e:
         # These carry the "why you cannot update right now" explanation the lead
         # relays to the user, so print the message alone: a traceback would bury it

@@ -1,0 +1,1 @@
+- `system/scripts/fetch_mngr_assets.sh` now retries once with `GIT_CONFIG_GLOBAL=/dev/null` when a fetch fails while global git config routes `https://github.com/` through a latchkey gateway, so public `mngr` asset fetches succeed even when the workspace's GitHub credential is invalid.

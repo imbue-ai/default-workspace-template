@@ -144,16 +144,7 @@ user chose that version. For an override the user gives in chat, set
 ```bash
 PINNED_CEILING=""
 PINNED_OVERRIDE=""
-git remote get-url upstream 2>/dev/null || git remote add upstream "$(python3 -c "
-import tomllib
-with open('system/config/parent.toml', 'rb') as f:
-    print(tomllib.load(f)['url'])
-")"
-# Complete a shallow clone's history (references/older-workspaces.md).
-if [ -f "$(git rev-parse --git-common-dir)/shallow" ]; then
-    git fetch --unshallow upstream
-fi
-git fetch upstream --tags --force
+python3 .agents/skills/update-self/scripts/update_self.py fetch-upstream || exit 1
 
 python3 .agents/skills/update-self/scripts/update_self.py resolve-target --local-tags \
     ${PINNED_CEILING:+--app-version "$PINNED_CEILING"} \
@@ -233,7 +224,8 @@ before anything else: follow `references/asking-the-machine.md`.
 again first, forced:
 
 ```bash
-git fetch upstream --tags --force
+python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
+    fetch-upstream || exit 1
 python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
     bridge-history --ref "$REF" || exit 1
 ```

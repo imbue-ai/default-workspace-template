@@ -59,10 +59,13 @@ not take its update").
 
 - **Already on the release it may take.** Nothing is wrong with the
   workspace: `run-status verdict ALREADY_CURRENT`.
-- **A fault.** Three things leave the ceiling's release out of reach, and
+- **A fault.** Four things leave the ceiling's release out of reach, and
   what to do next is your call with the user, never a version the script
   picks. Record `run-status verdict STUCK --detail "<the error line, in plain
   terms>"` and say so plainly.
+  - `fetch-upstream` could not fetch from the template upstream (network,
+    remote configuration, or authentication failure): relay the fetch error
+    rather than reporting the release itself as broken.
   - The workspace has read no version for its channel: it holds no update
     settings yet (Imbue Studio writes them when it opens the workspace), its
     settings name no release feed (so it never reads one, and only a named

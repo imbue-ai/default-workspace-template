@@ -23,6 +23,7 @@ from update_self_skill.update_apply_contract import (
 )
 from update_self_skill.update_banding import ExpendWrapper
 from update_self_skill.update_classification import ApplyPlan
+from update_self_skill.update_git import without_gateway_git_config
 from update_self_skill.update_layout import (
     FRONTEND_BUNDLES,
     MNGR_ASSETS_SCRIPT,
@@ -723,6 +724,45 @@ def _canonical(name: str) -> str:
     return name.replace("_", "-").lower()
 
 
+def _run_with_public_git_fallback(
+    runner: Runner,
+    argv: Sequence[str],
+    repo_root: Path,
+    label: str,
+    *,
+    env: Mapping[str, str] | None = None,
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess:
+    """Run ``run_checked`` and, on failure while global git config rewrites ``https://github.com/``
+    through a latchkey gateway, retry once with the gateway sections stripped so public pins
+    (``imbue-ai/mngr``) succeed even when the user's GitHub credential is invalid."""
+    try:
+        return run_checked(
+            runner,
+            argv,
+            repo_root,
+            label,
+            env=dict(env) if env is not None else None,
+            timeout=timeout,
+        )
+    except ApplyFailed as first_error:
+        with without_gateway_git_config(env) as direct_env:
+            if direct_env is None:
+                raise
+            sys.stderr.write(
+                f"note: `{label}` failed while a latchkey gateway git rewrite is active "
+                f"({first_error.headline()}); retrying directly without the gateway rewrite.\n"
+            )
+            return run_checked(
+                runner,
+                argv,
+                repo_root,
+                label,
+                env=direct_env,
+                timeout=timeout,
+            )
+
+
 def _reinstall_tool(
     tool_name: str,
     base: list[str],
@@ -769,7 +809,7 @@ def _reinstall_tool(
         ),
         "--reinstall",
     ]
-    run_checked(
+    _run_with_public_git_fallback(
         runner,
         expend(argv),
         repo_root,
@@ -795,7 +835,7 @@ def _fetch_mngr_assets(
     script = repo_root / MNGR_ASSETS_SCRIPT
     if not script.is_file():
         return
-    run_checked(
+    _run_with_public_git_fallback(
         runner,
         expend(["bash", str(script)]),
         repo_root,
@@ -892,7 +932,7 @@ def sync_changed_user_packages(
                 venv_links.PROJECT_SYNC,
                 _link_runner(runner),
             )
-            run_checked(
+            _run_with_public_git_fallback(
                 runner,
                 expend(["uv", "sync", "--locked", "--project", package]),
                 repo_root,
@@ -1019,7 +1059,7 @@ def sync_workspace_venv(
             venv_links.ROOT_SYNC,
             _link_runner(runner),
         )
-    run_checked(
+    _run_with_public_git_fallback(
         runner,
         expend(["uv", "sync", "--all-packages", "--frozen"]),
         repo_root,

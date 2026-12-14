@@ -144,6 +144,7 @@ def resolve_target(
     remote: str = "upstream",
     ceiling: str | None = None,
     remote_branches: Collection[str] = (),
+    is_local_tags: bool = False,
 ) -> ResolvedTarget:
     """Resolve the update target ref.
 
@@ -178,6 +179,13 @@ def resolve_target(
                 f"workspace should take and pass it as --override."
             )
         if ceiling not in set(tags):
+            if is_local_tags:
+                raise CeilingNotReleasedError(
+                    f"this workspace is to update to {ceiling}, but the local tags have no "
+                    f"such tag (either the upstream fetch did not succeed or that release was "
+                    f"never published). Check the fetch error before reporting a bad release, "
+                    f"rather than updating to a different version, unless the user names one."
+                )
             raise CeilingNotReleasedError(
                 f"this workspace is to update to {ceiling}, but the template upstream has no "
                 f"such tag, so that release cannot be fetched. "

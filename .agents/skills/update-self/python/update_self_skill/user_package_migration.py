@@ -56,6 +56,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from update_self_skill import user_packages, venv_links
+from update_self_skill.update_git import without_gateway_git_config
 
 # What a package's tests need in its own venv: pytest, or, for tests that use the
 # workspace's ratchet helpers (as build-app's scaffold writes them), imbue-common's testing
@@ -104,6 +105,18 @@ def run_subprocess(command: Sequence[str], cwd: Path) -> Completed:
     result = subprocess.run(
         list(command), cwd=cwd, capture_output=True, text=True, check=False
     )
+    if result.returncode != 0:
+        with without_gateway_git_config() as direct_env:
+            if direct_env is not None:
+                retried = subprocess.run(
+                    list(command),
+                    cwd=cwd,
+                    env=direct_env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                return Completed(retried.returncode, retried.stdout, retried.stderr)
     return Completed(result.returncode, result.stdout, result.stderr)
 
 
