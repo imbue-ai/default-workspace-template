@@ -31,6 +31,7 @@ from ai_integration.errors import (
     ProviderCallError,
     ProviderTimeoutError,
 )
+from ai_integration.grok_exec import GrokRunOutcome, grok_complete, grok_run_task
 from ai_integration.litellm_call import (
     LiteLLMCaller,
     LiteLLMRequest,
@@ -86,7 +87,12 @@ def _default_api_model(provider: AIProvider) -> str:
             return DEFAULT_OPENAI_API_MODEL
         case AIProvider.GOOGLE:
             return DEFAULT_GEMINI_API_MODEL
-        case AIProvider.OPENCODE_GO | AIProvider.OPENROUTER | AIProvider.API_KEY:
+        case (
+            AIProvider.GROK
+            | AIProvider.OPENCODE_GO
+            | AIProvider.OPENROUTER
+            | AIProvider.API_KEY
+        ):
             raise ProviderCallError(f"{provider} has no litellm default model")
         case _ as unreachable:
             assert_never(unreachable)
@@ -197,6 +203,17 @@ def complete_on_account(
             return ai_result_from_agy(
                 agy_outcome, account=account, model=model, billing=credential.billing
             )
+        case AICredentialKind.GROK_SIGN_IN:
+            grok_outcome = grok_complete(
+                prompt,
+                system=system,
+                model=model,
+                account_dir=account.account_dir,
+                timeout_seconds=timeout_seconds,
+            )
+            return ai_result_from_grok(
+                grok_outcome, account=account, model=model, billing=credential.billing
+            )
         case AICredentialKind.PI_KEY:
             provider_id = _pi_provider_id(account, credential)
             chosen_model = model or _default_pi_model(provider_id)
@@ -281,6 +298,18 @@ def run_task_on_account(
             )
             return ai_result_from_agy(
                 agy_outcome, account=account, model=model, billing=credential.billing
+            )
+        case AICredentialKind.GROK_SIGN_IN:
+            grok_outcome = grok_run_task(
+                prompt,
+                instructions=instructions,
+                model=model,
+                account_dir=account.account_dir,
+                working_dir=working_dir,
+                timeout_seconds=timeout_seconds,
+            )
+            return ai_result_from_grok(
+                grok_outcome, account=account, model=model, billing=credential.billing
             )
         case AICredentialKind.PI_KEY:
             provider_id = _pi_provider_id(account, credential)
@@ -369,6 +398,26 @@ def ai_result_from_agy(
         provider=account.provider,
         account_id=account.account_id,
         model=model,
+        usage=outcome.usage,
+        billing=billing,
+        cost_usd=None,
+        raw=outcome.envelope,
+    )
+
+
+def ai_result_from_grok(
+    outcome: GrokRunOutcome,
+    *,
+    account: AIAccount,
+    model: str | None,
+    billing: AIBilling,
+) -> AIResult:
+    """The result of a ``grok -p`` run on a sign-in, which has no dollar cost; the model is the one grok reports when the call named none."""
+    return AIResult(
+        text=outcome.text,
+        provider=account.provider,
+        account_id=account.account_id,
+        model=model or outcome.model,
         usage=outcome.usage,
         billing=billing,
         cost_usd=None,

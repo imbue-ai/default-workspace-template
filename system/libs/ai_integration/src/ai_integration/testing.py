@@ -8,6 +8,7 @@ from ai_integration.agy_exec import (
     AGY_GEMINI_API_KEY_FILENAME,
     AGY_GEMINI_BASE_URL_FILENAME,
 )
+from ai_integration.grok_exec import GROK_AUTH_FILENAME, GROK_CONFIG_FILENAME
 
 _ROW: Final[Mapping[str, object]] = {
     "id": "a1",
@@ -113,5 +114,15 @@ def write_agy_gemini_base_url(account_dir: Path, base_url: str) -> Path:
     path = account_dir / AGY_GEMINI_BASE_URL_FILENAME
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"{base_url}\n")
+    path.chmod(0o600)
+    return path
+
+
+def write_grok_sign_in(account_dir: Path) -> Path:
+    """Write a placeholder grok sign-in, and the ``config.toml`` the chat seeds beside it, into the account folder ``account_dir``."""
+    account_dir.mkdir(parents=True, exist_ok=True)
+    (account_dir / GROK_CONFIG_FILENAME).write_text("[cli]\nauto_update = false\n")
+    path = account_dir / GROK_AUTH_FILENAME
+    path.write_text(json.dumps({"cursor::session": {"key": "placeholder-token"}}))
     path.chmod(0o600)
     return path

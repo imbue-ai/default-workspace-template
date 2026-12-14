@@ -39,6 +39,7 @@ from ai_integration.testing import (
     write_agy_gemini_base_url,
     write_agy_sign_in,
     write_ai_accounts,
+    write_grok_sign_in,
     write_pi_key,
     write_stub_executable,
 )
@@ -221,6 +222,56 @@ print(json.dumps({
 sys.exit(exit_code)
 """
 
+# Stands in for grok -p --output-format json: reports what it was run with as its answer, after
+# writing in its home as grok does; records that home in the file STUB_HOME_RECORD names, refreshes
+# the sign-in in place when STUB_REFRESH is set, hangs when STUB_HANG is set, and exits STUB_EXIT
+# with grok's error object.
+_STUB_GROK = """
+import json, os, pathlib, signal, sys
+home = pathlib.Path(os.environ["GROK_HOME"])
+pathlib.Path(os.environ["STUB_HOME_RECORD"]).write_text(str(home))
+config = home / "config.toml"
+observed = {
+    "argv": sys.argv[1:],
+    "cwd": os.getcwd(),
+    "cwd_entries": sorted(os.listdir(".")),
+    "home_entries": sorted(str(path.relative_to(home)) for path in home.rglob("*")),
+    "config": config.read_text() if config.exists() else None,
+    "config_is_link": config.is_symlink(),
+    "auth_path": os.environ.get("GROK_AUTH_PATH"),
+    "leaked": sorted(
+        name for name in ("XAI_API_KEY", "GROK_SANDBOX", "CURSOR_API_KEY", "MNGR_AGENT_STATE_DIR")
+        if name in os.environ
+    ),
+    "pins": {
+        name: os.environ.get(name)
+        for name in ("GROK_CHANGELOG_OFFLINE", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED",
+                     "GROK_CODEX_SESSIONS_ENABLED", "NO_OPEN_BROWSER")
+    },
+    "stdin": sys.stdin.read(),
+}
+(home / "sessions" / "s1").mkdir(parents=True)
+(home / "sessions" / "s1" / "session.sqlite").write_text("turns")
+(home / "agent_id").write_text("agent-1")
+if os.environ.get("STUB_REFRESH"):
+    pathlib.Path(os.environ["GROK_AUTH_PATH"]).write_text('{"cursor::session": {"key": "refreshed-token"}}')
+if os.environ.get("STUB_HANG"):
+    signal.pause()
+exit_code = int(os.environ.get("STUB_EXIT", "0"))
+error = {"type": "error", "message": "Couldn't start session: not signed in"}
+answer = {
+    "stopReason": os.environ.get("STUB_STOP_REASON", "end_turn"),
+    "type": "result",
+    "subtype": "success",
+    "is_error": False,
+    "result": json.dumps(observed),
+    "usage": {"input_tokens": 20, "output_tokens": 5, "cache_read_input_tokens": 8, "cache_creation_input_tokens": 2},
+    "modelUsage": {"grok-4.7": {"modelCalls": 1}},
+}
+print(json.dumps(error if exit_code else answer))
+sys.exit(exit_code)
+"""
+
 _MARKING_STUB = """
 import os
 with open(os.environ["STUB_MARKER"], "w") as f:
@@ -321,6 +372,18 @@ def _google_key_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An accounts root holding one Google account on a Gemini API key, ``g1``, that the public functions read."""
     root = write_ai_accounts(tmp_path / "accounts", [("g1", "google", "Google")])
     write_agy_gemini_api_key(root / "g1", "AIza-account-key-3391")
+    monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
+    return root
+
+
+def _grok_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> Path:
+    """An accounts root holding one signed-in Grok account, ``x1``, that the public functions read, with the grok stub on PATH."""
+    write_stub_executable(stub_bin_dir, "grok", _STUB_GROK)
+    monkeypatch.setenv("STUB_HOME_RECORD", str(tmp_path / "grok-home"))
+    root = write_ai_accounts(tmp_path / "accounts", [("x1", "grok", "Grok")])
+    write_grok_sign_in(root / "x1")
     monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
     return root
 
@@ -889,6 +952,13 @@ def _complete_through(
         return complete(
             "hello", system="Answer briefly.", timeout_seconds=timeout_seconds
         )
+    elif cli == "grok":
+        root = write_ai_accounts(tmp_path / "accounts", [("x1", "grok", "Grok")])
+        write_grok_sign_in(root / "x1")
+        monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
+        return complete(
+            "hello", system="Answer briefly.", timeout_seconds=timeout_seconds
+        )
     else:
         account = _anthropic_account(tmp_path)
         credential = read_ai_credential(
@@ -911,7 +981,7 @@ def _read_until_closed(fd: int, *, timeout_seconds: float) -> tuple[bytes, bool]
         received += chunk
 
 
-@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy"])
+@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy", "grok"])
 def test_a_call_that_times_out_ends_every_process_its_cli_started(
     cli: str,
     tmp_path: Path,
@@ -939,7 +1009,7 @@ def test_a_call_that_times_out_ends_every_process_its_cli_started(
     assert is_closed
 
 
-@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy"])
+@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy", "grok"])
 def test_a_cli_printing_bytes_that_are_not_utf8_raises_provider_call_error(
     cli: str,
     tmp_path: Path,
@@ -955,7 +1025,7 @@ def test_a_cli_printing_bytes_that_are_not_utf8_raises_provider_call_error(
         )
 
 
-@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy"])
+@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy", "grok"])
 def test_a_cli_that_cannot_be_run_raises_provider_call_error(
     cli: str,
     tmp_path: Path,
@@ -1548,6 +1618,167 @@ def test_an_agy_call_that_fails_deletes_its_home(
     _assert_the_call_left_nothing_but_the_refreshed_token(
         account_dir, account_files, home_record
     )
+
+
+def _contents_under(directory: Path) -> dict[Path, bytes]:
+    return {
+        path.relative_to(directory): path.read_bytes()
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_complete_runs_grok_with_no_tools_on_a_home_it_deletes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    root = _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+    account_dir = root / "x1"
+    account_contents = _contents_under(account_dir)
+    for name in ("XAI_API_KEY", "GROK_SANDBOX", "CURSOR_API_KEY"):
+        monkeypatch.setenv(name, "ambient")
+    monkeypatch.setenv("MNGR_AGENT_STATE_DIR", str(tmp_path / "agent-state"))
+
+    result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    observed = json.loads(result.text)
+    home = Path((tmp_path / "grok-home").read_text())
+    assert not home.is_relative_to(account_dir)
+    assert not home.exists()
+    assert observed["home_entries"] == ["config.toml"]
+    assert observed["config"] == (account_dir / "config.toml").read_text()
+    assert observed["config_is_link"] is False
+    assert observed["auth_path"] == str(account_dir / "auth.json")
+    assert _contents_under(account_dir) == account_contents
+    assert observed["leaked"] == []
+    assert set(observed["pins"].values()) <= {"0", "1"}
+    assert observed["stdin"] == "Answer briefly.\n\nhello"
+    assert observed["cwd_entries"] == []
+    assert not Path(observed["cwd"]).resolve().is_relative_to(Path.cwd().resolve())
+    argv = observed["argv"]
+    assert argv[argv.index("--system-prompt-override") + 1] == "Answer briefly."
+    assert argv[argv.index("--max-turns") + 1] == "1"
+    assert "--always-approve" not in argv
+    assert "--model" not in argv
+    assert result.provider is AIProvider.GROK
+    assert result.account_id == "x1"
+    assert result.billing is AIBilling.SUBSCRIPTION
+    assert result.cost_usd is None
+    assert result.model == "grok-4.7"
+    assert result.usage == AIUsage(
+        input_tokens=20, output_tokens=5, cache_read_tokens=8, cache_write_tokens=2
+    )
+    assert result.raw["stopReason"] == "end_turn"
+
+
+def test_complete_passes_the_callers_model_to_grok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+
+    result = complete(
+        "hello", system="Answer briefly.", model="grok-4.6", timeout_seconds=8.0
+    )
+
+    argv = json.loads(result.text)["argv"]
+    assert argv[argv.index("--model") + 1] == "grok-4.6"
+    assert result.model == "grok-4.6"
+
+
+def test_run_task_runs_grok_with_every_tool_approved_in_the_given_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    root = _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    (work_dir / "notes.md").write_text("notes")
+
+    result = run_task(
+        "Tidy the notes.",
+        instructions="Only touch notes.md.",
+        provider="grok",
+        cwd=work_dir,
+        timeout_seconds=8.0,
+    )
+
+    observed = json.loads(result.text)
+    assert Path(observed["cwd"]).resolve() == work_dir.resolve()
+    assert observed["cwd_entries"] == ["notes.md"]
+    assert "--always-approve" in observed["argv"]
+    assert "--system-prompt-override" not in observed["argv"]
+    assert observed["stdin"] == "Only touch notes.md.\n\nTidy the notes."
+    assert observed["auth_path"] == str(root / "x1" / "auth.json")
+    assert not Path((tmp_path / "grok-home").read_text()).exists()
+    assert result.provider is AIProvider.GROK
+
+
+def test_a_grok_call_that_refreshes_the_sign_in_leaves_the_refreshed_one_in_the_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    account_dir = _grok_root(tmp_path, monkeypatch, stub_bin_dir) / "x1"
+    account_files = _files_under(account_dir)
+    monkeypatch.setenv("STUB_REFRESH", "1")
+
+    run_task("Tidy the notes.", cwd=tmp_path, timeout_seconds=8.0)
+
+    assert _files_under(account_dir) == account_files
+    assert "refreshed-token" in (account_dir / "auth.json").read_text()
+
+
+@pytest.mark.parametrize(
+    ("environment", "raised", "message"),
+    [
+        pytest.param(
+            {"STUB_EXIT": "1"},
+            ProviderCallError,
+            "grok exited 1: Couldn't start session: not signed in",
+            id="error",
+        ),
+        pytest.param(
+            {"STUB_STOP_REASON": "max_tokens"},
+            ProviderCallError,
+            "grok gave no answer \\(stopReason='max_tokens'\\)",
+            id="cut-off",
+        ),
+        pytest.param(
+            {"STUB_HANG": "1"},
+            ProviderTimeoutError,
+            "grok did not finish within 3s",
+            id="timeout",
+        ),
+    ],
+)
+def test_a_grok_call_that_fails_deletes_its_home_and_leaves_the_account_as_it_was(
+    environment: dict[str, str],
+    raised: type[Exception],
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+) -> None:
+    account_dir = _grok_root(tmp_path, monkeypatch, stub_bin_dir) / "x1"
+    account_contents = _contents_under(account_dir)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(raised, match=message):
+        complete("hello", system="Answer briefly.", timeout_seconds=3.0)
+
+    assert not Path((tmp_path / "grok-home").read_text()).exists()
+    assert _contents_under(account_dir) == account_contents
+
+
+def test_complete_on_a_signed_out_grok_account_raises_before_running_grok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    root = _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+    (root / "x1" / "auth.json").unlink()
+
+    with pytest.raises(
+        NoUsableAccountError, match=r"Grok account Grok \(Grok Build\) is signed out"
+    ):
+        complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert not (tmp_path / "grok-home").exists()
 
 
 @pytest.mark.parametrize("system", ["", " \n"])

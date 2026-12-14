@@ -103,6 +103,7 @@ _FROZEN_ENUMS: Final[Mapping[ModuleType, Mapping[str, Mapping[str, str]]]] = {
             "ANTHROPIC": "anthropic",
             "OPENAI": "openai",
             "GOOGLE": "google",
+            "GROK": "grok",
             "OPENCODE_GO": "opencode-go",
             "OPENROUTER": "openrouter",
             "API_KEY": "api-key",

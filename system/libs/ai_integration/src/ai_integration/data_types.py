@@ -10,6 +10,7 @@ class AIProvider(StrEnum):
     ANTHROPIC = "anthropic"
     OPENAI = "openai"
     GOOGLE = "google"
+    GROK = "grok"
     OPENCODE_GO = "opencode-go"
     OPENROUTER = "openrouter"
     API_KEY = "api-key"
