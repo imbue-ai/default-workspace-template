@@ -1,7 +1,7 @@
 """The shed ledger: an append-only JSON-lines record of earlyoom kills, the
 revival notices delivered for them, and the agents stopped on purpose to free memory.
 
-Four record types share the file:
+Five record types share the file:
 
 - ``process_shed`` -- one per earlyoom kill, written by the kill hook. Carries
   ``agent_name`` only when an agent's *own* main process was shed (looked up in
@@ -19,6 +19,10 @@ Four record types share the file:
   no longer competes for the memory just freed.
 - ``memory_stop_cleaned`` -- written when that later stop is done, naming the
   ``memory_stop`` it finishes by its agent and timestamp.
+- ``ended_agent_stopped`` -- written when that cleanup stops an agent whose
+  process ended by itself. The chat app's listing can keep calling such an
+  agent ``DONE`` after it is stopped, so this record, not the listing, is what
+  says it was already stopped.
 
 "Pending" for an agent means: a ``process_shed`` for that agent newer than the
 latest ``notice_delivered`` for it. The revival hook uses this to decide whether
@@ -40,6 +44,7 @@ RECORD_TYPE_PROCESS_SHED: Final[str] = "process_shed"
 RECORD_TYPE_NOTICE_DELIVERED: Final[str] = "notice_delivered"
 RECORD_TYPE_MEMORY_STOP: Final[str] = "memory_stop"
 RECORD_TYPE_MEMORY_STOP_CLEANED: Final[str] = "memory_stop_cleaned"
+RECORD_TYPE_ENDED_AGENT_STOPPED: Final[str] = "ended_agent_stopped"
 
 
 class MemoryStop(NamedTuple):
@@ -52,9 +57,12 @@ class MemoryStop(NamedTuple):
     chat_id: str
 
 
+_TIMESTAMP_FORMAT: Final[str] = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+
 def now_timestamp() -> str:
     """Current UTC time as a sortable ISO 8601 string (microsecond precision)."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return datetime.now(timezone.utc).strftime(_TIMESTAMP_FORMAT)
 
 
 def _append(record: dict) -> None:
@@ -141,6 +149,45 @@ def append_memory_stop_cleaned(stop: MemoryStop, outcome: str) -> None:
             "outcome": outcome,
         }
     )
+
+
+def append_ended_agent_stopped(agent_id: str, agent_name: str) -> None:
+    """Record that the cleanup stopped ``agent_id``, whose process had ended by itself."""
+    _append(
+        {
+            "timestamp": now_timestamp(),
+            "type": RECORD_TYPE_ENDED_AGENT_STOPPED,
+            "agent_id": agent_id,
+            "agent_name": agent_name,
+        }
+    )
+
+
+def parse_timestamp(timestamp: str) -> datetime:
+    """A ledger timestamp (``now_timestamp``'s format) as an aware datetime."""
+    return datetime.strptime(timestamp, _TIMESTAMP_FORMAT).replace(tzinfo=timezone.utc)
+
+
+def last_cleanup_by_agent(records: list[dict]) -> dict[str, datetime]:
+    """When the cleanup last finished a stop of each agent (a ``memory_stop_cleaned`` or an
+    ``ended_agent_stopped``), by agent id. A line whose timestamp does not parse is left out."""
+    last: dict[str, datetime] = {}
+    for record in records:
+        if record.get("type") not in (
+            RECORD_TYPE_MEMORY_STOP_CLEANED,
+            RECORD_TYPE_ENDED_AGENT_STOPPED,
+        ):
+            continue
+        agent_id = record.get("agent_id")
+        timestamp = record.get("timestamp")
+        if not isinstance(agent_id, str) or not isinstance(timestamp, str):
+            continue
+        try:
+            moment = parse_timestamp(timestamp)
+        except ValueError:
+            continue
+        last[agent_id] = max(moment, last.get(agent_id, moment))
+    return last
 
 
 def pending_memory_stops(records: list[dict]) -> list[MemoryStop]:

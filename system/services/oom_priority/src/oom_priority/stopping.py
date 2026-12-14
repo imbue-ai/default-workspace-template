@@ -54,6 +54,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Final, NamedTuple
 from urllib.parse import quote
@@ -528,12 +529,14 @@ def clean_up(
         ledger.append_memory_stop_cleaned(stop, action.value)
         outcomes.append(CleanupOutcome(stop.kind, stop.agent_name, action, True, None))
     recorded = {stop.agent_id for stop in pending}
+    last_cleanup = ledger.last_cleanup_by_agent(ledger.read_records())
     for agent in agents:
         if (
             agent.state != _ENDED_STATE
             or agent.agent_id in recorded
             or agent.kind not in (AgentKind.CHAT, AgentKind.WORKER)
             or agent.is_main_chat
+            or _is_stopped_since_last_use(agent, last_cleanup)
             or agent_main_pids(agent.agent_id, proc_dir)
         ):
             continue
@@ -550,12 +553,25 @@ def clean_up(
                 )
             )
             continue
+        ledger.append_ended_agent_stopped(agent.agent_id, agent.name)
         outcomes.append(
             CleanupOutcome(
                 agent.kind.value, agent.name, CleanupAction.STOPPED, False, None
             )
         )
     return outcomes
+
+
+def _is_stopped_since_last_use(
+    agent: AgentFacts, last_cleanup: Mapping[str, datetime]
+) -> bool:
+    """Whether the cleanup already stopped ``agent`` and nothing has engaged it since. The chat app can keep listing
+    a stopped agent ``DONE`` (its listing learns of the stop only when it next rereads the agents), so the ledger
+    says whether it was stopped; an agent a message ran again has been engaged since, and is judged afresh."""
+    stopped_at = last_cleanup.get(agent.agent_id)
+    if stopped_at is None:
+        return False
+    return agent.last_engaged_at is None or agent.last_engaged_at <= stopped_at
 
 
 def verdict_for(

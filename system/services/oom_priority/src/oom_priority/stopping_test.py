@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -205,6 +206,8 @@ def test_clean_up_finishes_each_stop_through_its_owner_and_only_once(
     }
 
     first = _clean_up(tmp_path, proc_dir)
+    # Run again while the chat app still lists them as it did before the stops.
+    stale = _clean_up(tmp_path, proc_dir)
     owners.documents[owner_facts.AGENTS_ROUTE] = {
         "agents": [
             chat_app_agent(
@@ -229,6 +232,7 @@ def test_clean_up_finishes_each_stop_through_its_owner_and_only_once(
     assert owners.asked == ["/api/chats/chat-trip/stop"]
     assert (tmp_path / "asked").read_text() == f"fix-login {tmp_path}\n"
     # Each agent with a recorded stop is finished as that stop, not stopped a second time as one that ended.
+    assert stale == []
     assert second == []
     assert ledger.pending_memory_stops(ledger.read_records()) == []
 
@@ -343,6 +347,43 @@ def test_clean_up_stops_a_chat_or_worker_whose_process_ended_by_itself_but_not_t
         "/api/chats/agent-crashed/stop",
     ]
     assert not (tmp_path / "asked").exists()
+
+
+def test_an_agent_the_cleanup_stopped_is_not_stopped_again_until_something_uses_it(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    engaged_long_ago = time.time() - 3600
+    # The chat app keeps listing a stopped agent DONE until it next rereads the agents.
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent(
+                "agent-shed",
+                name="trip",
+                state="DONE",
+                last_engaged_at=engaged_long_ago,
+            )
+        ]
+    }
+
+    first = _clean_up(tmp_path, proc_dir)
+    stale = _clean_up(tmp_path, proc_dir)
+    # A message ran it again, and its process ended again.
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent(
+                "agent-shed",
+                name="trip",
+                state="DONE",
+                last_engaged_at=time.time() + 60,
+            )
+        ]
+    }
+    after_use = _clean_up(tmp_path, proc_dir)
+
+    assert [outcome.action for outcome in first] == [CleanupAction.STOPPED]
+    assert stale == []
+    assert [outcome.action for outcome in after_use] == [CleanupAction.STOPPED]
+    assert owners.asked == ["/api/chats/agent-shed/stop"] * 2
 
 
 def test_clean_up_without_the_chat_app_finishes_nothing(
