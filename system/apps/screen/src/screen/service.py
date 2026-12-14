@@ -889,7 +889,7 @@ class ScreenService(MutableModel):
         deadline = time.monotonic() + self.browser_fit_wait_seconds
         while not self._stop.is_set():
             chromium_pid = self._running_chromium_pid(name)
-            if chromium_pid is None or self.stack.lifecycle != Lifecycle.RUNNING:
+            if chromium_pid is None:
                 return
             try:
                 fit = self._fit_browser_windows_once({chromium_pid})

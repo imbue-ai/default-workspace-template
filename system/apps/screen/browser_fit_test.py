@@ -143,6 +143,19 @@ def test_a_launch_gives_up_on_a_main_window_that_never_appears_and_does_not_keep
     assert tools.maximized == []
 
 
+@pytest.mark.parametrize("browser_fit_wait_seconds", [0.3])
+def test_a_main_window_the_window_manager_does_not_maximize_is_asked_for_again_until_the_wait_ends(
+    client: FlaskClient, service: ScreenService, warning_messages: list[str]
+) -> None:
+    tools = _tools(service)
+    tools.is_maximize_ignored = True
+    name = _start_browser_with_main_window(client, service)
+    assert len(tools.maximized) > 1 and set(tools.maximized) == {_MAIN_WINDOW_ID}
+    expected = f"the window manager has not maximized {_MAIN_WINDOW_ID}"
+    assert any(expected in message for message in warning_messages), warning_messages
+    assert service.fleet.get(BrowserName(name)).is_running
+
+
 @pytest.mark.parametrize("browser_fit_wait_seconds", [60.0])
 def test_a_wait_for_the_main_window_ends_when_the_browser_stops(client: FlaskClient, service: ScreenService) -> None:
     name = start_browser(client, service)

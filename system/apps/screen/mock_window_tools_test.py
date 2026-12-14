@@ -16,7 +16,7 @@ _PLAIN_HINTS: Final[XWindowHints] = XWindowHints(role=None, window_types=(), is_
 
 class FakeWindowTools(WindowToolsInterface):
     """A display whose windows, hints and active title the test sets, with a window manager that maximizes on
-    request; any call can be made to fail."""
+    request unless told to ignore it; any call can be made to fail."""
 
     windows: list[XWindow] = Field(default_factory=list, description="What the list answers")
     active_window_id: str | None = Field(default=None, description="The id of the window the title poll finds active")
@@ -26,6 +26,9 @@ class FakeWindowTools(WindowToolsInterface):
     )
     hints_read: list[str] = Field(default_factory=list, description="Every window id whose hints were read, in order")
     maximized: list[str] = Field(default_factory=list, description="Every window id maximized, in order")
+    is_maximize_ignored: bool = Field(
+        default=False, description="Whether the window manager leaves a window it is asked to maximize as it is"
+    )
     failing_calls: set[str] = Field(default_factory=set, description="The methods that raise WindowToolError")
 
     def _check(self, call: str) -> None:
@@ -52,6 +55,8 @@ class FakeWindowTools(WindowToolsInterface):
     def maximize_window(self, window_id: XWindowId) -> None:
         self._check("maximize_window")
         self.maximized.append(str(window_id))
+        if self.is_maximize_ignored:
+            return
         hints = self.hints.get(str(window_id), _PLAIN_HINTS)
         states = (*hints.states, *sorted(MAXIMIZED_STATES - set(hints.states)))
         self.hints[str(window_id)] = hints.model_copy_update(to_update(hints.field_ref().states, states))
