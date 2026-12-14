@@ -33,7 +33,7 @@ export function createRootDictation(deps: RootDictationDeps = defaultRootDictati
 
   // The frame pool says a page went on every load of its frame, the page's own first load included, so only a
   // detector made for a document the frame no longer shows (or a frame that is gone) belongs to a gone page.
-  const isGone = (page: Window, document: Document): boolean => page.closed || page.document !== document;
+  const isGone = (page: Window, pageDocument: Document): boolean => page.closed || page.document !== pageDocument;
 
   const forget = (page: Window, detector: SpeechDetector): void => {
     const held = detectorsByPage.get(page);
@@ -45,14 +45,14 @@ export function createRootDictation(deps: RootDictationDeps = defaultRootDictati
   return {
     openMicrophone: (constraints) => deps.getUserMedia(constraints),
     async createSpeechDetector(options, page) {
-      const document = page.document;
+      const pageDocument = page.document;
       const detector = await deps.createDetector(options);
-      if (isGone(page, document)) {
+      if (isGone(page, pageDocument)) {
         await detector.release();
         throw new Error("The chat page went while its voice detector loaded.");
       }
       const held = detectorsByPage.get(page) ?? new Map<SpeechDetector, Document>();
-      held.set(detector, document);
+      held.set(detector, pageDocument);
       detectorsByPage.set(page, held);
       return {
         start: () => detector.start(),
@@ -65,8 +65,8 @@ export function createRootDictation(deps: RootDictationDeps = defaultRootDictati
     releasePage(page) {
       const held = detectorsByPage.get(page);
       if (held === undefined) return;
-      for (const [detector, document] of held) {
-        if (!isGone(page, document)) continue;
+      for (const [detector, pageDocument] of held) {
+        if (!isGone(page, pageDocument)) continue;
         forget(page, detector);
         detector.release().catch((error: unknown) => {
           console.warn(`A gone chat page's voice detector could not be released: ${String(error)}`);
