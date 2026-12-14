@@ -806,8 +806,7 @@ def _close_books(state: RoutineState, last_run: LastRun, chat_id: str | None, fi
             updates.append(to_update(state.field_ref().last_succeeded_at, finished_at))
             updates.append(to_update(state.field_ref().last_success_started_at, last_run.started_at))
         case RunOutcome.PAUSED:
-            wake = state.current_run.wake if state.current_run is not None else None
-            updates.append(to_update(state.field_ref().paused_run, PausedRun(run_id=last_run.run_id, wake=wake)))
+            updates.append(to_update(state.field_ref().paused_run, _paused_run_of(state.current_run, last_run.run_id)))
         case RunOutcome.FAILED | RunOutcome.TIMED_OUT | RunOutcome.INTERRUPTED:
             updates.append(
                 to_update(state.field_ref().consecutive_failures, NonNegativeInt(int(state.consecutive_failures) + 1))
@@ -821,6 +820,19 @@ def _close_books(state: RoutineState, last_run: LastRun, chat_id: str | None, fi
     if chat_id is not None:
         updates.append(to_update(state.field_ref().chat_id, chat_id))
     return state.model_copy_update(*updates)
+
+
+def _paused_run_of(current: CurrentRun | None, run_id: RunId) -> PausedRun:
+    """What a paused run leaves for the next run to take over: the run it took over itself, unchanged, while it had
+    not started its work (no command begun, no turn waited on); else itself, waiting on its own turn or the one it
+    took over."""
+    if current is None:
+        return PausedRun(run_id=run_id)
+    taken_over = current.resumes
+    if taken_over is not None and current.wake is None and not current.command_pgid:
+        return taken_over
+    wake = current.wake if current.wake is not None or taken_over is None else taken_over.wake
+    return PausedRun(run_id=run_id, wake=wake)
 
 
 def _recording_wake(run_id: RunId, waited_on: WakeInFlight) -> Callable[[RoutineState], RoutineState]:

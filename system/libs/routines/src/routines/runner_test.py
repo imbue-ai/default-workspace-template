@@ -982,6 +982,35 @@ def test_a_skill_run_taking_over_a_paused_one_waits_on_the_turn_it_left_instead_
     assert chat_app.calls == []
 
 
+def test_a_run_paused_before_it_started_its_work_hands_on_the_run_it_took_over(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, clock: FakeClock
+) -> None:
+    _skill_routine(definitions)
+    left = PausedRun(
+        run_id=RunId.generate(),
+        wake=WakeInFlight(routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:3"),
+    )
+    taking_over = RunId.generate()
+    _record_current_run(states, taking_over, _dead_pid(), clock.now())
+    states.update(
+        SYNC,
+        lambda state: state.model_copy_update(
+            to_update(
+                state.field_ref().current_run,
+                state.current_run.model_copy_update(to_update(state.current_run.field_ref().resumes, left))
+                if state.current_run is not None
+                else None,
+            )
+        ),
+    )
+    _start_update_run(runner.paths)
+
+    report = runner.pause_for_update()
+
+    assert [paused.run_id for paused in report.paused] == [taking_over]
+    assert states.read(SYNC).paused_run == left
+
+
 def test_a_skill_run_records_the_turn_it_waits_on_for_a_pause_to_hand_over(
     paths: RoutinesPaths,
     definitions: FileDefinitionStore,
