@@ -62,12 +62,18 @@ three things running:
    (`Sec-Fetch-Dest: document`; inside one of the workspace's windows they are
    there already) and the app that is down is not the shell itself. When it
    is the shell, the workspace's agents are out of reach too, so either page
-   says the workspace isn't responding: the owner is told to open it in the
-   Imbue Studio app, which restarts a workspace it finds down, and everyone
-   else that the owner may need to restart it (Studio restarts only a
-   workspace its account owns). The minute is counted per address across all
-   visitors and both pages, and starts over after 30 seconds with no such
-   request.
+   says the workspace isn't responding, and only the owner can restart it,
+   from Imbue Studio; everyone else is told that the owner may need to
+   restart it. The owner is told to open it in Imbue Studio, or in the Imbue
+   Studio desktop app for a workspace the web client cannot restart: one
+   whose services agent's `launch_mode` label names anything but
+   `IMBUE_CLOUD` (it runs on the owner's own computer or cloud account), or,
+   with no label, one whose `machine` row points at this container's
+   loopback. Where the web client can restart it, a page that fills the tab
+   also gets an "Open Imbue Studio" button to the web client
+   (`SHARE_CHROME_ORIGIN`), when the share names one. The minute is counted
+   per address across all visitors and both pages, and starts over after 30
+   seconds with no such request.
    Every response it sends, a service's or its own, carries the browser
    hardening headers (`Strict-Transport-Security`, `X-Content-Type-Options:
    nosniff`, `Referrer-Policy: same-origin`, and a `frame-ancestors` policy

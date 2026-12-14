@@ -49,7 +49,7 @@ from share_gateway.web_client import WEB_CLIENT_ALLOWED_METHODS
 from share_gateway.web_client import WEB_CLIENT_PREFLIGHT_MAX_AGE_SECONDS
 from share_gateway.web_client import WEB_CLIENT_ROUTE_PATH_PREFIX
 
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 class RegisteredApp:
@@ -145,7 +145,7 @@ def is_started_on_demand(app: RegisteredApp, apps: Sequence[RegisteredApp]) -> b
         return False
     if any(other.is_critical and other.program == app.program for other in apps):
         return False
-    return app.backend_host in _LOOPBACK_HOSTS
+    return app.backend_host in LOOPBACK_HOSTS
 
 
 def build_label_to_name(apps: Sequence[RegisteredApp]) -> dict[str, str]:

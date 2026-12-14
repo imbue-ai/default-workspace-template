@@ -42,6 +42,7 @@ from share_grants.grants import load_grants
 from share_grants.grants import upgrade_invites_in_file
 from werkzeug.datastructures import Headers
 
+from share_gateway.agent_workspace import is_restarted_only_from_the_desktop
 from share_gateway.caddyfile import RegisteredApp
 from share_gateway.caddyfile import build_grantable_service_names
 from share_gateway.caddyfile import build_internal_app_names
@@ -158,33 +159,24 @@ _UNRESPONSIVE_WAITING_PAGE = _render_page(
 
 class _GivenUpPage:
     """What a page that stopped waiting for an address says: a heading and a sentence for a member (someone who can
-    fix it: the workspace's owner, and unless ``is_owner_only``, anyone whose grant covers the whole workspace), and
-    another pair for anyone else."""
+    fix it), and another pair for anyone else."""
 
-    def __init__(
-        self,
-        member_heading: str,
-        member_sentence: str,
-        visitor_heading: str,
-        visitor_sentence: str,
-        is_owner_only: bool = False,
-    ) -> None:
+    def __init__(self, member_heading: str, member_sentence: str, visitor_heading: str, visitor_sentence: str) -> None:
         self.member_heading = member_heading
         self.member_sentence = member_sentence
         self.visitor_heading = visitor_heading
         self.visitor_sentence = visitor_sentence
-        self.is_owner_only = is_owner_only
 
-    def render(self, is_member: bool, workspace_url: str | None) -> str:
-        """The page; ``workspace_url`` adds a way to open the workspace itself beside "Try again"."""
+    def render(self, is_member: bool, way_out: tuple[str, str] | None) -> str:
+        """The page; ``way_out``, a button's label and address, goes beside "Try again"."""
         heading = self.member_heading if is_member else self.visitor_heading
         sentence = self.member_sentence if is_member else self.visitor_sentence
-        open_workspace = (
-            f'<a class="button secondary" href="{html.escape(workspace_url)}">Open the workspace</a>'
-            if workspace_url is not None
+        way_out_button = (
+            f'<a class="button secondary" href="{html.escape(way_out[1])}">{html.escape(way_out[0])}</a>'
+            if way_out is not None
             else ""
         )
-        return _render_page(heading, f"<h1>{heading}</h1>\n<p>{sentence}</p>\n{_TRY_AGAIN_BUTTON}{open_workspace}")
+        return _render_page(heading, f"<h1>{heading}</h1>\n<p>{sentence}</p>\n{_TRY_AGAIN_BUTTON}{way_out_button}")
 
 
 _UNRESPONSIVE = _GivenUpPage(
@@ -201,14 +193,21 @@ _UNRESPONSIVE_NOT_RESTARTED = _GivenUpPage(
     visitor_sentence="The workspace owner may need to restart it.",
 )
 
-# The shell is the workspace itself, so its agents are out of reach. Imbue Studio restarts a workspace it finds down,
-# but only one its account owns: a workspace shared with the account it only opens through this same address.
+# The shell is the workspace itself, so its agents are out of reach, and only its owner can restart it, from Imbue
+# Studio: a workspace shared with another account opens there only through this same address. The member is the owner.
 _WORKSPACE_UNRESPONSIVE = _GivenUpPage(
     member_heading="This workspace isn't responding",
-    member_sentence="Open it in the Imbue Studio app, which will try to restart it.",
+    member_sentence="Open it in Imbue Studio to restart it.",
     visitor_heading="This workspace isn't responding",
     visitor_sentence="The workspace owner may need to restart it.",
-    is_owner_only=True,
+)
+
+# The same, for a workspace on the user's own computer or cloud account, which the web client cannot restart.
+_WORKSPACE_UNRESPONSIVE_DESKTOP_ONLY = _GivenUpPage(
+    member_heading="This workspace isn't responding",
+    member_sentence="Open it in the Imbue Studio desktop app to restart it.",
+    visitor_heading="This workspace isn't responding",
+    visitor_sentence="The workspace owner may need to restart it.",
 )
 
 _STILL_NOT_AVAILABLE = _GivenUpPage(
@@ -401,6 +400,8 @@ def build_gateway_app(
     # The current relay credential and media candidates for the Screen service (share_gateway.connect_info),
     # read fresh on each call so an assignment re-poll or a credential refresh shows at once.
     get_connect_info: Callable[[], dict[str, object]],
+    # Where Imbue Studio created the workspace (agent_workspace.read_launch_mode), '' when it did not say.
+    launch_mode: str,
     # Resolves a bearer admission token to the visiting agent's identity when
     # its scope admits the named service; None answers 403. Absent (older
     # callers, tests of the human path), every bearer request is refused.
@@ -461,22 +462,37 @@ def build_gateway_app(
             return False
         return grants.allows(identity.user_id, identity.email, None, build_grantable_service_names(registered_apps))
 
+    def _is_page_filling_the_tab() -> bool:
+        return request.headers.get("Sec-Fetch-Dest", "") == "document"
+
     def _given_up(page: _GivenUpPage, service_name: str | None, registered_apps: Sequence[RegisteredApp]) -> Response:
         """``page`` for whoever is asking. The identity caddy verified for the request it could not serve is still on
-        it, so a member reads the member's sentence. Anyone who may open the whole workspace also gets a way there,
-        when the page fills the tab (inside one of the workspace's own windows they are there already) and the
-        address is not the workspace itself."""
+        it, so anyone who may open the whole workspace reads the member's sentence, and also gets a way there when the
+        page fills the tab (inside one of the workspace's own windows they are there already)."""
         identity = parse_requester_identity_header(request.headers.get(IDENTITY_HEADER, ""))
         may_open_workspace = identity is not None and _may_open_workspace(identity, registered_apps)
-        is_member = (identity is not None and identity.is_owner) if page.is_owner_only else may_open_workspace
-        workspace_url = (
-            _shell_url(registered_apps)
-            if may_open_workspace
-            and service_name not in (None, _SHELL_SERVICE_NAME)
-            and request.headers.get("Sec-Fetch-Dest", "") == "document"
+        shell_url = _shell_url(registered_apps)
+        way_out = (
+            ("Open the workspace", shell_url)
+            if may_open_workspace and service_name is not None and shell_url is not None and _is_page_filling_the_tab()
             else None
         )
-        return _html_page(page.render(is_member, workspace_url), status=503)
+        return _html_page(page.render(may_open_workspace, way_out), status=503)
+
+    def _workspace_given_up(registered_apps: Sequence[RegisteredApp]) -> Response:
+        """The page for the shell itself. Its owner is sent to Imbue Studio, and to the web client when the web
+        client can restart the workspace and the page fills the tab (inside the web client's own frame its recovery
+        is beside the page already)."""
+        identity = parse_requester_identity_header(request.headers.get(IDENTITY_HEADER, ""))
+        is_owner = identity is not None and identity.is_owner
+        is_desktop_only = is_restarted_only_from_the_desktop(launch_mode, registered_apps)
+        page = _WORKSPACE_UNRESPONSIVE_DESKTOP_ONLY if is_desktop_only else _WORKSPACE_UNRESPONSIVE
+        way_out = (
+            ("Open Imbue Studio", f"{chrome_origin}/")
+            if is_owner and not is_desktop_only and chrome_origin and _is_page_filling_the_tab()
+            else None
+        )
+        return _html_page(page.render(is_owner, way_out), status=503)
 
     def _unanswered_request() -> tuple[float, str | None, Sequence[RegisteredApp]]:
         """Record one more request caddy could not hand to the app at this request's address: how long the address
@@ -570,7 +586,7 @@ def build_gateway_app(
         if waited_seconds < _UNRESPONSIVE_GIVE_UP_SECONDS:
             return _html_page(_LOADING_PAGE, status=503)
         if service_name == _SHELL_SERVICE_NAME:
-            return _given_up(_WORKSPACE_UNRESPONSIVE, service_name, registered_apps)
+            return _workspace_given_up(registered_apps)
         return _given_up(_STILL_NOT_AVAILABLE, service_name, registered_apps)
 
     # A registered app whose backend caddy could not reach.
@@ -580,7 +596,7 @@ def build_gateway_app(
         if waited_seconds < _UNRESPONSIVE_GIVE_UP_SECONDS:
             return _html_page(_UNRESPONSIVE_WAITING_PAGE, status=503)
         if service_name == _SHELL_SERVICE_NAME:
-            return _given_up(_WORKSPACE_UNRESPONSIVE, service_name, registered_apps)
+            return _workspace_given_up(registered_apps)
         app_entry = next((entry for entry in registered_apps if entry.name == service_name), None)
         if app_entry is not None and not is_started_on_demand(app_entry, registered_apps):
             return _given_up(_UNRESPONSIVE_NOT_RESTARTED, service_name, registered_apps)

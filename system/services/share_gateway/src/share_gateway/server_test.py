@@ -148,6 +148,7 @@ def _make_harness(
     request_counter: RequestCounter | None = None,
     admit_agent: Callable[[str, str | None], AgentIdentity | None] | None = None,
     get_registered_apps: Callable[[], Sequence[RegisteredApp] | None] = lambda: _APPS,
+    launch_mode: str = "IMBUE_CLOUD",
 ) -> _GatewayHarness:
     grants_path = tmp_path / "share_grants.toml"
     grants_path.write_text(grants_text)
@@ -175,6 +176,7 @@ def _make_harness(
         auth_label=_AUTH_LABEL,
         get_registered_apps=get_registered_apps,
         get_connect_info=lambda: {"ice_servers": [], "candidates": []},
+        launch_mode=launch_mode,
         admit_agent=admit_agent,
         request_counter=request_counter,
     )
@@ -1391,6 +1393,7 @@ def test_connect_info_answers_what_the_stack_holds_without_caching(
         auth_label=_AUTH_LABEL,
         get_registered_apps=lambda: _APPS,
         get_connect_info=lambda: answers[0],
+        launch_mode="IMBUE_CLOUD",
     )
     client = app.test_client()
     first = client.get("/connect-info")
@@ -1681,28 +1684,84 @@ def test_the_still_unavailable_page_sends_whoever_may_open_the_workspace_to_its_
     assert _buttons(page) == buttons
 
 
+_APPS_WITH_A_LOCAL_DOORWAY = [
+    app if app.name != "machine" else RegisteredApp("machine", app.label, "127.0.0.1", 1990, is_grantable=False)
+    for app in _APPS
+]
+_APPS_WITHOUT_A_DOORWAY = [app for app in _APPS if app.name != "machine"]
+_RESTART_IN_STUDIO = "Open it in Imbue Studio to restart it."
+_RESTART_IN_THE_DESKTOP_APP = "Open it in the Imbue Studio desktop app to restart it."
+_OPEN_STUDIO = {"Try again": "", "Open Imbue Studio": f"{_CHROME_ORIGIN}/"}
+
+
 @pytest.mark.parametrize("path", ["/_auth/unresponsive", "/_auth/loading"], ids=["not-responding", "not-routed"])
 @pytest.mark.parametrize(
-    ("identity", "sentence"),
+    ("identity", "launch_mode", "apps", "fetch_destination", "chrome_origin", "sentence", "buttons"),
     [
+        (_OWNER_IDENTITY, "IMBUE_CLOUD", _APPS, "document", _CHROME_ORIGIN, _RESTART_IN_STUDIO, _OPEN_STUDIO),
+        (_OWNER_IDENTITY, "IMBUE_CLOUD", _APPS, "iframe", _CHROME_ORIGIN, _RESTART_IN_STUDIO, {"Try again": ""}),
+        (_OWNER_IDENTITY, "IMBUE_CLOUD", _APPS, "document", "", _RESTART_IN_STUDIO, {"Try again": ""}),
         (
             _OWNER_IDENTITY,
-            "Open it in the Imbue Studio app, which will try to restart it.",
+            "VULTR",
+            _APPS,
+            "document",
+            _CHROME_ORIGIN,
+            _RESTART_IN_THE_DESKTOP_APP,
+            {"Try again": ""},
         ),
-        (_WORKSPACE_VISITOR_IDENTITY, "The workspace owner may need to restart it."),
+        (
+            _OWNER_IDENTITY,
+            "",
+            _APPS_WITH_A_LOCAL_DOORWAY,
+            "document",
+            _CHROME_ORIGIN,
+            _RESTART_IN_THE_DESKTOP_APP,
+            {"Try again": ""},
+        ),
+        (_OWNER_IDENTITY, "", _APPS, "document", _CHROME_ORIGIN, _RESTART_IN_STUDIO, _OPEN_STUDIO),
+        (_OWNER_IDENTITY, "", _APPS_WITHOUT_A_DOORWAY, "document", _CHROME_ORIGIN, _RESTART_IN_STUDIO, _OPEN_STUDIO),
+        (
+            _WORKSPACE_VISITOR_IDENTITY,
+            "IMBUE_CLOUD",
+            _APPS,
+            "document",
+            _CHROME_ORIGIN,
+            "The workspace owner may need to restart it.",
+            {"Try again": ""},
+        ),
     ],
-    ids=["owner", "workspace-visitor"],
+    ids=[
+        "owner-imbue-cloud",
+        "owner-imbue-cloud-inside-the-web-client",
+        "owner-imbue-cloud-no-web-client",
+        "owner-own-cloud",
+        "owner-unlabelled-own-computer",
+        "owner-unlabelled-machine",
+        "owner-unlabelled-no-doorway",
+        "workspace-visitor",
+    ],
 )
-def test_a_workspace_whose_shell_is_down_sends_only_its_owner_to_imbue_studio(
-    tmp_path: Path, identity: str, sentence: str, path: str
+def test_a_workspace_whose_shell_is_down_sends_its_owner_to_whichever_imbue_studio_can_restart_it(
+    tmp_path: Path,
+    identity: str,
+    launch_mode: str,
+    apps: list[RegisteredApp],
+    fetch_destination: str,
+    chrome_origin: str,
+    sentence: str,
+    buttons: dict[str, str],
+    path: str,
 ) -> None:
-    harness = _make_harness(tmp_path)
+    harness = _make_harness(
+        tmp_path, chrome_origin=chrome_origin, get_registered_apps=lambda: apps, launch_mode=launch_mode
+    )
 
-    page = _given_up_page(harness, _SHELL_HOST, identity, "document", path=path)
+    page = _given_up_page(harness, _SHELL_HOST, identity, fetch_destination, path=path)
 
     assert _heading_and_sentence(page) == ("This workspace isn't responding", sentence)
     assert "Ask an agent in the workspace" not in page
-    assert _buttons(page) == {"Try again": ""}
+    assert _buttons(page) == buttons
 
 
 _WEB_CLIENT_MARK = "is_from_web_client"

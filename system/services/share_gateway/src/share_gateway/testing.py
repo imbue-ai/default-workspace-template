@@ -281,6 +281,7 @@ def build_agent_test_app(
         auth_label=auth_label,
         get_registered_apps=lambda: apps,
         get_connect_info=lambda: {"ice_servers": [], "candidates": []},
+        launch_mode="",
         admit_agent=build_agent_admitter(context, lambda: list(apps)),
     )
     register_agent_routes(

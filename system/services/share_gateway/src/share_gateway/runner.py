@@ -56,6 +56,7 @@ from share_gateway.agent_exec import RunningCommands
 from share_gateway.agent_orientation import SKILLS_INDEX_CACHE_PATH
 from share_gateway.agent_routes import AgentAccessContext
 from share_gateway.agent_routes import register_agent_routes
+from share_gateway.agent_workspace import read_launch_mode
 from share_gateway.agent_workspace import read_workspace_coordinates
 from share_gateway.assignment import RelayAssignment
 from share_gateway.assignment import changed_relay_ids
@@ -355,6 +356,7 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
         auth_label=auth_label,
         get_registered_apps=stack.registry.read,
         get_connect_info=stack.connect_info,
+        launch_mode=read_launch_mode(os.environ),
         admit_agent=build_agent_admitter(agent_access, stack.registry.apps),
         request_counter=request_counter,
     )
