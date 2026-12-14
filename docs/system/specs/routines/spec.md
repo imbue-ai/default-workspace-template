@@ -369,6 +369,8 @@ The runner, at the end of every run, applies three rules against the state:
    The flag moves only when the app took the post; a post that did not go out is noted in the run's log and tried again after the next run.
 3. **Blocked.** On `run_blocked`, post ("Morning inbox digest needs you.") once per run.
 
+A run the update's pause stopped (section 6.6) applies none of them: it is neither a failure nor a success.
+
 A notification is `POST /api/v1/agents/<MNGR_AGENT_ID>/notifications` through the latchkey gateway, as `notify_user.py` does (without `watched_by`: the sender is not a chat), from the services agent's environment the env wrapper restores, headed by the routine's title and with a `destination` naming the routine's page (section 14).
 The services agent is not a chat, so the desktop must not treat the entry as a chat's message; section 14 covers that.
 A gateway that is not there, or an app that refuses, is a warning in the run's log and nothing else; a notification never fails a run.
