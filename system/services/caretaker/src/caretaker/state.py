@@ -42,6 +42,10 @@ class FindingKind(UpperCaseStrEnum):
     MEMORY_STOPS = auto()
     # The chat app is up but could not say who is at work.
     AGENT_LISTING = auto()
+    # Processes still running after what started them is gone.
+    LEFTOVER_PROCESSES = auto()
+    # Finished processes their parent never collected.
+    ZOMBIE_PROCESSES = auto()
 
 
 class FindingStatus(UpperCaseStrEnum):

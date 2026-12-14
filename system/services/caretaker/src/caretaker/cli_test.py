@@ -28,6 +28,7 @@ from caretaker.check import WEEKLY_NOTE_EVERY
 from caretaker.check import WakeReason
 from caretaker.cli import CARETAKER_ROUTINE_ID
 from caretaker.cli import caretaker
+from caretaker.cli import clean_up_stopped_agents
 from caretaker.cli import find_next_pass
 from caretaker.cli import forget_unheard_wake
 from caretaker.cli import is_harden_time
@@ -99,6 +100,7 @@ def _perform_check(
         CARETAKER_ROUTINE_ID,
         read_findings,
         lambda: listing,
+        lambda: (),
         TEST_NOW + after,
         update,
     )
@@ -360,6 +362,7 @@ def test_a_wake_that_never_reached_the_chat_is_decided_again_at_the_next_check(c
         CARETAKER_ROUTINE_ID,
         read_findings,
         lambda: _NOBODY,
+        lambda: (),
         TEST_NOW,
         NO_UPDATE,
     )
@@ -378,6 +381,7 @@ def test_a_wake_that_never_reached_the_chat_is_decided_again_at_the_next_check(c
         CARETAKER_ROUTINE_ID,
         read_findings,
         lambda: _NOBODY,
+        lambda: (),
         TEST_NOW + timedelta(days=8),
         NO_UPDATE,
     )
@@ -412,6 +416,7 @@ def test_the_log_scan_moves_on_only_when_a_weekly_note_goes_out(caretaker_worksp
             CARETAKER_ROUTINE_ID,
             read_findings,
             lambda: _NOBODY,
+            lambda: (),
             TEST_NOW + after,
             NO_UPDATE,
         )
@@ -588,3 +593,28 @@ def test_a_night_whose_update_ran_past_quiet_hours_still_hands_out_its_passes(ca
     assert store.read().harden_until == night.harden_until
     assert is_harden_time(read_quiet_hours(), store.read().harden_until, TEST_NOW + after_quiet_hours)
     assert not is_harden_time(read_quiet_hours(), store.read().harden_until, TEST_NOW + timedelta(hours=6))
+
+
+def test_the_nightly_cleanup_stops_the_chats_whose_process_ended_and_says_how_many(
+    caretaker_workspace: Path, http_server: FakeHttpServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OOM_PRIORITY_RUNTIME_DIR", str(caretaker_workspace / "runtime"))
+    serve_chat_app(
+        caretaker_workspace,
+        http_server,
+        [
+            chat_app_agent("agent-shed", name="trip", state="DONE"),
+            chat_app_agent("agent-crashed", name="inbox", state="DONE"),
+            chat_app_agent("agent-idle", name="notes", state="WAITING"),
+        ],
+    )
+    http_server.answer("POST", "/api/chats/agent-shed/stop", (200, {"ok": True}))
+    http_server.answer("POST", "/api/chats/agent-crashed/stop", (409, {"detail": "This chat is converging"}))
+
+    summary = clean_up_stopped_agents(caretaker_workspace)
+
+    assert summary == "Cleaned up 1 stopped agent. 1 could not be."
+    assert [request.path for request in http_server.requests if request.method == "POST"] == [
+        "/api/chats/agent-shed/stop",
+        "/api/chats/agent-crashed/stop",
+    ]

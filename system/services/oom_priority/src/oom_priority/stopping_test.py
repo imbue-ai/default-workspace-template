@@ -1,8 +1,11 @@
 """Tests for the stop rule and for stopping each kind through its owner: one stand-in HTTP server answers as the
 chat app, the shell and the Screen service do, found the way a live stop finds them (the app registry under the
-repo root and the env overrides); a worker's stop is a real subprocess, and an agent's language servers a real
-process."""
+repo root and the env overrides); a worker's archive is a real subprocess, an agent's language servers a real
+process, and a chat or worker killed to free memory real processes, found through a fake ``/proc`` and the
+agent-pid registry as a live stop finds them."""
 
+import shutil
+import signal
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -10,15 +13,22 @@ from pathlib import Path
 
 import pytest
 
+from oom_priority import ledger, registry, stopping
 from oom_priority import owners as owner_facts
-from oom_priority import stopping
 from oom_priority.processes import Process, ProcessRole
-from oom_priority.stopping import StopKind, StopNeedsForceError, StopRefusedError
+from oom_priority.stopping import (
+    CleanupAction,
+    CleanupOutcome,
+    StopKind,
+    StopNeedsForceError,
+    StopRefusedError,
+)
 from oom_priority.testing import (
     FakeOwnerRoutes,
     chat_app_agent,
     fake_owner_routes,
     screen_state,
+    write_fake_process,
 )
 
 # Each path the stand-in refuses, with the status and reason it answers.
@@ -61,6 +71,7 @@ _IDLE_AGENTS = {
 def owners(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[FakeOwnerRoutes]:
+    monkeypatch.setenv("OOM_PRIORITY_RUNTIME_DIR", str(tmp_path / "runtime"))
     monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
     monkeypatch.delenv("MINDS_SCREEN_SERVICE_URL", raising=False)
     documents = {
@@ -73,21 +84,274 @@ def owners(
         yield routes
 
 
+class _AgentProcesses:
+    """A real process tree standing in for an agent: a main process registered for it in the agent-pid registry
+    and a child under it, both laid out in a fake ``/proc`` so the stop finds them as it finds a live agent's."""
+
+    def __init__(self, proc_dir: Path, agent_id: str, name: str) -> None:
+        self.proc_dir = proc_dir
+        self.main = subprocess.Popen(["sleep", "60"])
+        self.child = subprocess.Popen(["sleep", "60"])
+        write_fake_process(proc_dir, self.main.pid, start_ticks=self.main.pid)
+        write_fake_process(
+            proc_dir, self.child.pid, start_ticks=self.child.pid, comm="node"
+        )
+        children = (
+            proc_dir / str(self.main.pid) / "task" / str(self.main.pid) / "children"
+        )
+        children.parent.mkdir(parents=True, exist_ok=True)
+        children.write_text(f"{self.child.pid} ")
+        registry.record_agent_pid(self.main.pid, name, False, agent_id, proc_dir)
+
+    def exited(self) -> tuple[int | None, int | None]:
+        """Wait for both processes, drop them from the fake ``/proc`` as the kernel drops them from the real one,
+        and answer how each ended: minus the signal that ended it."""
+        ended = (self.main.wait(timeout=10), self.child.wait(timeout=10))
+        for process in (self.main, self.child):
+            shutil.rmtree(self.proc_dir / str(process.pid))
+        return ended
+
+
+@pytest.fixture
+def proc_dir(tmp_path: Path) -> Path:
+    return tmp_path / "proc"
+
+
 def test_each_kind_is_stopped_through_its_own_owner(
     tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:
-    stopping.stop(StopKind.CHAT, "chat-1", tmp_path)
     stopping.stop(StopKind.APP, "files", tmp_path)
     stopping.stop(StopKind.BROWSER, "browser-1", tmp_path)
-    # A name is one path segment however it is spelled.
-    stopping.stop(StopKind.CHAT, "odd/id?", tmp_path)
 
-    assert owners.asked == [
-        "/api/chats/chat-1/stop",
-        "/api/apps/files/quit",
-        "/browsers/browser-1/stop",
-        "/api/chats/odd%2Fid%3F/stop",
+    assert owners.asked == ["/api/apps/files/quit", "/browsers/browser-1/stop"]
+
+
+def test_a_chat_or_worker_is_killed_at_once_and_recorded_with_no_owner_asked(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent("agent-chat", name="trip", chat_id="chat-trip"),
+            chat_app_agent("agent-worker", name="fix-login", kind="worker"),
+        ]
+    }
+    chat = _AgentProcesses(proc_dir, "agent-chat", "trip")
+    worker = _AgentProcesses(proc_dir, "agent-worker", "fix-login")
+
+    stopping.stop(StopKind.CHAT, "chat-trip", tmp_path, proc_dir=proc_dir)
+    stopping.stop(StopKind.WORKER, "fix-login", tmp_path, proc_dir=proc_dir)
+
+    killed = -signal.SIGKILL
+    assert chat.exited() == (killed, killed)
+    assert worker.exited() == (killed, killed)
+    assert owners.asked == []
+    assert [
+        (stop.kind, stop.agent_id, stop.agent_name, stop.chat_id)
+        for stop in ledger.pending_memory_stops(ledger.read_records())
+    ] == [
+        ("chat", "agent-chat", "trip", "chat-trip"),
+        ("worker", "agent-worker", "fix-login", "agent-worker"),
     ]
+
+
+def test_a_chat_with_no_process_running_is_refused_and_nothing_recorded(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    with pytest.raises(StopRefusedError) as refused:
+        stopping.stop(StopKind.CHAT, "chat-1", tmp_path, proc_dir=proc_dir)
+
+    assert (refused.value.status, refused.value.detail) == (
+        404,
+        "That chat is not running",
+    )
+    assert ledger.read_records() == []
+
+
+def _clean_up(
+    tmp_path: Path, proc_dir: Path, exit_code: int = 0
+) -> list[CleanupOutcome]:
+    return stopping.clean_up(
+        tmp_path,
+        proc_dir=proc_dir,
+        worker_stop_argv=_fake_worker_stop(tmp_path, exit_code),
+    )
+
+
+def test_clean_up_finishes_each_stop_through_its_owner_and_only_once(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent("agent-chat", name="trip", chat_id="chat-trip"),
+            chat_app_agent("agent-worker", name="fix-login", kind="worker"),
+        ]
+    }
+    chat = _AgentProcesses(proc_dir, "agent-chat", "trip")
+    worker = _AgentProcesses(proc_dir, "agent-worker", "fix-login")
+    stopping.stop(StopKind.CHAT, "chat-trip", tmp_path, proc_dir=proc_dir)
+    stopping.stop(StopKind.WORKER, "fix-login", tmp_path, proc_dir=proc_dir)
+    chat.exited()
+    worker.exited()
+    # What the chat app reports once the killed processes are gone.
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent(
+                "agent-chat", name="trip", chat_id="chat-trip", state="DONE"
+            ),
+            chat_app_agent(
+                "agent-worker", name="fix-login", kind="worker", state="DONE"
+            ),
+        ]
+    }
+
+    first = _clean_up(tmp_path, proc_dir)
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent(
+                "agent-chat", name="trip", chat_id="chat-trip", state="STOPPED"
+            ),
+            chat_app_agent(
+                "agent-worker",
+                name="fix-login",
+                kind="worker",
+                state="STOPPED",
+                is_archived=True,
+            ),
+        ]
+    }
+    second = _clean_up(tmp_path, proc_dir)
+
+    assert first == [
+        CleanupOutcome("chat", "trip", CleanupAction.STOPPED, True, None),
+        CleanupOutcome("worker", "fix-login", CleanupAction.ARCHIVED, True, None),
+    ]
+    # The chat through the chat app's own stop, the worker archived by create_worker from the repo root.
+    assert owners.asked == ["/api/chats/chat-trip/stop"]
+    assert (tmp_path / "asked").read_text() == f"fix-login {tmp_path}\n"
+    # Each agent with a recorded stop is finished as that stop, not stopped a second time as one that ended.
+    assert second == []
+    assert ledger.pending_memory_stops(ledger.read_records()) == []
+
+
+def test_clean_up_leaves_alone_a_chat_running_again_and_finishes_one_gone(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent("agent-back", name="trip"),
+            chat_app_agent("agent-gone", name="old"),
+        ]
+    }
+    back = _AgentProcesses(proc_dir, "agent-back", "trip")
+    gone = _AgentProcesses(proc_dir, "agent-gone", "old")
+    stopping.stop(StopKind.CHAT, "agent-back", tmp_path, proc_dir=proc_dir)
+    stopping.stop(StopKind.CHAT, "agent-gone", tmp_path, proc_dir=proc_dir)
+    back.exited()
+    gone.exited()
+    # A message started the chat again, and the other was destroyed.
+    _AgentProcesses(proc_dir, "agent-back", "trip")
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [chat_app_agent("agent-back", name="trip", state="RUNNING")]
+    }
+
+    outcomes = _clean_up(tmp_path, proc_dir)
+
+    assert [(outcome.name, outcome.action) for outcome in outcomes] == [
+        ("trip", CleanupAction.RUNNING_AGAIN),
+        ("old", CleanupAction.GONE),
+    ]
+    assert owners.asked == []
+
+
+def test_clean_up_keeps_a_stop_its_owner_refused_for_the_next_run(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent("agent-1", name="trip", chat_id="switching"),
+            chat_app_agent("agent-worker", name="fix-login", kind="worker"),
+        ]
+    }
+    chat = _AgentProcesses(proc_dir, "agent-1", "trip")
+    worker = _AgentProcesses(proc_dir, "agent-worker", "fix-login")
+    stopping.stop(StopKind.CHAT, "switching", tmp_path, proc_dir=proc_dir)
+    stopping.stop(StopKind.WORKER, "fix-login", tmp_path, proc_dir=proc_dir)
+    chat.exited()
+    worker.exited()
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent("agent-1", name="trip", chat_id="switching", state="DONE"),
+            chat_app_agent(
+                "agent-worker", name="fix-login", kind="worker", state="DONE"
+            ),
+        ]
+    }
+
+    outcomes = _clean_up(tmp_path, proc_dir, exit_code=1)
+
+    assert outcomes == [
+        CleanupOutcome(
+            "chat",
+            "trip",
+            CleanupAction.FAILED,
+            True,
+            "This chat is switching to codex",
+        ),
+        CleanupOutcome(
+            "worker",
+            "fix-login",
+            CleanupAction.FAILED,
+            True,
+            "Could not stop the worker fix-login: create_worker: no agent named fix-login",
+        ),
+    ]
+    assert [
+        stop.agent_name for stop in ledger.pending_memory_stops(ledger.read_records())
+    ] == [
+        "trip",
+        "fix-login",
+    ]
+
+
+def test_clean_up_stops_a_chat_or_worker_whose_process_ended_by_itself_but_not_the_main_chat(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent(
+                "agent-shed", name="trip", chat_id="chat-trip", state="DONE"
+            ),
+            chat_app_agent(
+                "agent-crashed", name="fix-login", kind="worker", state="DONE"
+            ),
+            chat_app_agent("agent-main", is_main_chat=True, state="DONE"),
+            chat_app_agent("agent-stopped", state="STOPPED"),
+            chat_app_agent("agent-idle", state="WAITING"),
+            chat_app_agent("agent-room", kind="room", state="DONE"),
+        ]
+    }
+
+    outcomes = _clean_up(tmp_path, proc_dir)
+
+    assert outcomes == [
+        CleanupOutcome("chat", "trip", CleanupAction.STOPPED, False, None),
+        CleanupOutcome("worker", "fix-login", CleanupAction.STOPPED, False, None),
+    ]
+    # A plain stop, not an archive: a worker that crashed stays one its lead may restart.
+    assert owners.asked == [
+        "/api/chats/chat-trip/stop",
+        "/api/chats/agent-crashed/stop",
+    ]
+    assert not (tmp_path / "asked").exists()
+
+
+def test_clean_up_without_the_chat_app_finishes_nothing(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    del owners.documents[owner_facts.AGENTS_ROUTE]
+
+    with pytest.raises(owner_facts.OwnerUnreadableError):
+        _clean_up(tmp_path, proc_dir)
 
 
 def test_an_owners_refusal_is_relayed_with_its_reason_and_a_server_error_as_bad_gateway(
@@ -95,7 +359,6 @@ def test_an_owners_refusal_is_relayed_with_its_reason_and_a_server_error_as_bad_
 ) -> None:
     refusals = []
     for kind, target in (
-        (StopKind.CHAT, "switching"),
         (StopKind.APP, "style-guide"),
         (StopKind.BROWSER, "browser-2"),
     ):
@@ -104,7 +367,6 @@ def test_an_owners_refusal_is_relayed_with_its_reason_and_a_server_error_as_bad_
         refusals.append((refused.value.status, refused.value.detail))
 
     assert refusals == [
-        (409, "This chat is switching to codex"),
         (409, "Style guide is being updated"),
         (502, "Chromium did not exit"),
     ]
@@ -141,7 +403,7 @@ def test_a_program_no_app_may_be_quit_on_is_refused_before_the_shell_is_asked(
 
 
 def test_a_busy_chat_or_worker_stops_only_when_forced_and_the_main_chat_and_services_agent_never(
-    tmp_path: Path, owners: FakeOwnerRoutes
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
 ) -> None:
     owners.documents[owner_facts.AGENTS_ROUTE] = {
         "agents": [
@@ -164,13 +426,18 @@ def test_a_busy_chat_or_worker_stops_only_when_forced_and_the_main_chat_and_serv
         (StopKind.WORKER, "services"),
     ):
         with pytest.raises(StopRefusedError) as refused:
-            stopping.stop(kind, target, tmp_path)
+            stopping.stop(kind, target, tmp_path, proc_dir=proc_dir)
         refusals.append(
             (type(refused.value), refused.value.status, refused.value.detail)
         )
     with pytest.raises(StopRefusedError) as main_forced:
-        stopping.stop(StopKind.CHAT, "main", tmp_path, is_forced=True)
-    stopping.stop(StopKind.CHAT, "busy-chat", tmp_path, is_forced=True)
+        stopping.stop(
+            StopKind.CHAT, "main", tmp_path, is_forced=True, proc_dir=proc_dir
+        )
+    busy = _AgentProcesses(proc_dir, "agent-new", "busy-chat")
+    stopping.stop(
+        StopKind.CHAT, "busy-chat", tmp_path, is_forced=True, proc_dir=proc_dir
+    )
 
     in_use = "In use: mid-turn or waiting on a background task"
     assert refusals == [
@@ -188,7 +455,10 @@ def test_a_busy_chat_or_worker_stops_only_when_forced_and_the_main_chat_and_serv
         ),
     ]
     assert main_forced.value.status == 403
-    assert owners.asked == ["/api/chats/busy-chat/stop"]
+    assert busy.exited() == (-signal.SIGKILL, -signal.SIGKILL)
+    assert [
+        stop.agent_id for stop in ledger.pending_memory_stops(ledger.read_records())
+    ] == ["agent-new"]
 
 
 def test_while_an_agent_drives_the_screen_it_and_its_browser_stop_only_when_forced(

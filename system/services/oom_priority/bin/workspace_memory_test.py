@@ -16,7 +16,13 @@ import pytest
 import workspace_memory
 from oom_priority import owners
 from oom_priority.meminfo import HOST_MEMINFO_MAX_AGE_SECONDS
-from oom_priority.stopping import StopKind, StopNeedsForceError, StopRefusedError
+from oom_priority.stopping import (
+    CleanupAction,
+    CleanupOutcome,
+    StopKind,
+    StopNeedsForceError,
+    StopRefusedError,
+)
 from oom_priority.testing import (
     FAKE_BOOT_ID,
     chat_app_agent,
@@ -1372,10 +1378,16 @@ def test_stop_stops_only_a_row_the_list_offers_and_one_in_use_only_when_forced(
         (StopKind.CODE_HELPERS, "agent-trip", False),
         (StopKind.CHAT, "agent-budget", True),
     ]
+    finish = (
+        "Its processes are ended and their memory is free. Once you have stopped what the user approved, "
+        "run `cleanup` to finish its stop.\n"
+    )
     assert outcomes[(StopKind.CHAT, "Trip plan")] == (
-        "Stopped chat trip-plan (Trip plan).\n",
+        "Stopped chat trip-plan (Trip plan).\n" + finish,
         True,
     )
+    assert outcomes[(StopKind.APP, "notes-app")][0].startswith("Stopped app notes-app")
+    assert finish not in outcomes[(StopKind.APP, "notes-app")][0]
     assert outcomes[(StopKind.BROWSER, "browser-1")] == (
         "Not stopped: the browser is being driven\n",
         False,
@@ -1385,7 +1397,7 @@ def test_stop_stops_only_a_row_the_list_offers_and_one_in_use_only_when_forced(
         "interrupting it.\n",
         False,
     )
-    assert forced == ("Stopped chat budget.\n", True)
+    assert forced == ("Stopped chat budget.\n" + finish, True)
     # What the list does not offer is refused with its reason, and nothing is asked of its owner.
     assert outcomes[(StopKind.APP, "chat")][0].startswith(
         "Not stopped: chat cannot be stopped: a critical app"
@@ -1581,3 +1593,30 @@ def test_what_a_source_would_have_decided_is_unknown_while_its_memory_is_still_l
         ("browser", "browser-1", "unknown"),
     }
     assert sum(row.anonymous_kib or 0 for row in rows) == 1726 * 1024
+
+
+def test_cleanup_says_what_it_did_for_each_agent_and_fails_while_one_is_left() -> None:
+    outcomes = [
+        CleanupOutcome("chat", "trip", CleanupAction.STOPPED, True, None),
+        CleanupOutcome("worker", "fix-login", CleanupAction.ARCHIVED, True, None),
+        CleanupOutcome("chat", "budget", CleanupAction.RUNNING_AGAIN, True, None),
+        CleanupOutcome("chat", "news", CleanupAction.STOPPED, False, None),
+        CleanupOutcome(
+            "chat",
+            "notes",
+            CleanupAction.FAILED,
+            True,
+            "This chat is switching to codex",
+        ),
+    ]
+
+    assert workspace_memory.render_cleanup(outcomes) == (
+        "Stopped chat trip (stopped to free memory).\n"
+        "Archived worker fix-login (stopped to free memory), so its lead does not restart it.\n"
+        "Left chat budget alone: it is running again.\n"
+        "Stopped chat news (its process had ended).\n"
+        "Could not clean up chat notes (stopped to free memory): This chat is switching to codex\n",
+        False,
+    )
+    assert workspace_memory.render_cleanup(outcomes[:4])[1] is True
+    assert workspace_memory.render_cleanup([]) == ("Nothing to clean up.\n", True)

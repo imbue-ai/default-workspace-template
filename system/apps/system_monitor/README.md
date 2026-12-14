@@ -88,11 +88,12 @@ helpers, Tests and checks, Your apps) is left out until something runs there.
 the workspace may quit and browser in the breakdown ends in a Stop button (shown
 while the pointer is over the row, and always on a touch screen) that asks
 before it acts. Each is stopped through `oom_priority.stopping`, the same path
-and the same rule the workspace memory command's `stop` takes: a chat through
-the chat app's own stop route (the reversible `mngr stop`; the next message
-starts it again), a worker with `create_worker.py stop`, which archives it and
-the workers under it so their lead does not take them for a crash, a chat's
-code helpers or its tests by signal (the chat starts its code helpers again
+and the same rule the workspace memory command's `stop` takes: a chat or a
+worker by ending its processes at once, which frees their memory without
+costing any (the next message starts a chat again; the memory command's
+`cleanup`, which the Caretaker's nightly check also runs, later records each
+the way its owner does, a worker as stopped on purpose so its lead does not
+restart it), a chat's code helpers or its tests by signal (the chat starts its code helpers again
 when it needs them; a stopped test fails), an app by quitting every app on its
 program through the shell, which closes its windows (a window left open would
 start it again on its next request; opening the app starts it), and a browser

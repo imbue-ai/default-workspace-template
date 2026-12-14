@@ -32,9 +32,11 @@ from caretaker.check import give_consent
 from caretaker.check import select_passes
 from caretaker.errors import CaretakerError
 from caretaker.errors import UnknownRecordError
+from caretaker.findings import Finding
 from caretaker.findings import GatheredFindings
 from caretaker.findings import find_agent_listing_findings
 from caretaker.findings import gather_findings
+from caretaker.findings import read_process_findings
 from caretaker.old_switch import reset_old_weekly_switch
 from caretaker.quiet_hours import QuietHours
 from caretaker.quiet_hours import close_of_current
@@ -63,6 +65,9 @@ from imbue.imbue_common.logging import setup_logging
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
+from oom_priority.owners import OwnerUnreadableError
+from oom_priority.stopping import CleanupAction
+from oom_priority.stopping import clean_up
 from routines.cli import wake_routine_chat
 from routines.data_types import RoutineRow
 from routines.data_types import RunResult
@@ -171,6 +176,7 @@ def perform_check(
     routine_id: RoutineId,
     read_findings: Callable[[Sequence[RoutineRow], datetime, Sequence[LogPosition]], GatheredFindings],
     read_listing: Callable[[], AgentListing],
+    read_processes: Callable[[], tuple[Finding, ...]],
     now: datetime,
     update: UpdateNight,
 ) -> tuple[CheckDecision, CaretakerState]:
@@ -180,7 +186,7 @@ def perform_check(
     ``read_findings`` is given the routines as listed, the moment the weekly note counts from and where the
     last note's log scan stopped. A weekly note that goes out moves that point to where this scan stopped.
     ``read_listing`` says who is at work, for the stale tickets' holders and workers, and whether the chat app
-    could say it, which is a finding when it could not.
+    could say it, which is a finding when it could not. ``read_processes`` finds the processes left behind.
     Answers the decision with the state as it was before, which a wake that never reaches the chat is put
     back to. ``update`` is the night's update, once the check has waited for it: its problems are found with the
     rest, and a check that waited may start passes until ``harden_until`` even once quiet hours have closed.
@@ -196,7 +202,7 @@ def perform_check(
         # Only a user who said yes, or who turned the routine back on after a no, is owed harden passes.
         is_looking_after = state.consent is True or (state.consent is False and is_routine_enabled)
         hardening = read_hardening(repo_root) if is_looking_after else None
-        findings = (*gathered.findings, *find_agent_listing_findings(listing, gathered.findings))
+        findings = (*gathered.findings, *find_agent_listing_findings(listing, gathered.findings), *read_processes())
         decision = record_note_scan(
             decide(
                 state,
@@ -314,16 +320,20 @@ def check_command() -> None:
                 log_positions,
             ),
             lambda: read_agent_listing(repo_root, os.environ),
+            lambda: read_process_findings(repo_root),
             _now(),
             update,
         )
     except (CaretakerError, RoutinesError) as e:
         _fail(str(e))
-    click.echo(decision.summary)
+    # After the check, which reads the processes an agent left behind while it was still listed as ended.
+    cleaned = clean_up_stopped_agents(repo_root) if decision.state.consent is True else ""
+    summary = f"{decision.summary} {cleaned}".strip()
+    click.echo(summary)
     if not decision.is_waking:
         run_dir = os.environ.get(RUN_DIR_ENV, "")
         if run_dir:
-            result = RunResult(summary=decision.summary)
+            result = RunResult(summary=summary)
             (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
         return
     # The wake's outcome is the run's: it writes the run's result, and its failure is this command's.
@@ -339,6 +349,27 @@ def check_command() -> None:
         return
     _put_back_unheard_wake(store, decision, state_before)
     sys.exit(1)
+
+
+def clean_up_stopped_agents(repo_root: Path) -> str:
+    """Finish the chat and worker stops made to free memory, and stop the chats and workers whose process ended by
+    itself (``oom_priority.stopping.clean_up``); one sentence for the run's summary, empty when there was nothing
+    to do. What could not be finished stays for the next night, and its reason goes to the log."""
+    try:
+        outcomes = clean_up(repo_root)
+    except OwnerUnreadableError as e:
+        logger.warning("Could not clean up stopped agents: {}", e)
+        return ""
+    for outcome in outcomes:
+        if outcome.action is CleanupAction.FAILED:
+            logger.warning("Could not clean up {} {}: {}", outcome.kind, outcome.name, outcome.detail)
+    done = sum(1 for outcome in outcomes if outcome.action is not CleanupAction.FAILED)
+    failed = len(outcomes) - done
+    parts = [
+        f"Cleaned up {done} stopped {'agent' if done == 1 else 'agents'}." if done else "",
+        f"{failed} could not be." if failed else "",
+    ]
+    return " ".join(part for part in parts if part)
 
 
 def _put_back_unheard_wake(store: CaretakerStateStore, decision: CheckDecision, state_before: CaretakerState) -> None:

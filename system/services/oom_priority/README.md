@@ -430,7 +430,13 @@ again in a real workspace before a release reaches production
   report them). Read by the revival-notice hook
   (`system/services/oom_priority/bin/claude_shed_notice_hook.sh`, which starts
   `claude_shed_notice_hook.py` only when the ledger names the agent) and the
-  launch-task report poll.
+  launch-task report poll. A `memory_stop` line records a chat or worker a
+  `workspace_memory.py stop` (or a System Monitor Stop) killed to free memory, and
+  a `memory_stop_cleaned` line the `cleanup` that finished it.
+- **Processes left behind** (`oom_priority.leftovers`, read by the Caretaker's
+  nightly check): a process whose parent is pid 1 that is neither one of the
+  container's own nor a running agent's, and a zombie its parent never
+  collected. Nothing here stops either: the Caretaker reports them and asks.
 - **Agent-pid registry** (`data/.state/oom_priority/agent_pids/<pid>.json`): written
   by the launch wrapper (`system/services/oom_priority/bin/agent_oom_launch.py`), read by the kill hook,
   the chat app's prioritizer, System Monitor, the resource sampler and the workspace memory command.
@@ -447,8 +453,8 @@ every module here -- is stdlib-only, so the hooks (which run under a plain
 `system/services/oom_priority/bin/workspace_memory.py` says what holds the
 workspace's memory, measured the way the memory guard measures it, and what
 could be stopped to free some, and stops one of those when asked (the
-`free-workspace-memory` skill is the flow around it). Only `stop` changes anything,
-and nothing here kills or re-tags a process.
+`free-workspace-memory` skill is the flow around it). Only `stop` and `cleanup`
+change anything, and nothing re-tags a process.
 
 ```bash
 python3 system/services/oom_priority/bin/workspace_memory.py free               # only the free memory line
@@ -459,6 +465,7 @@ python3 system/services/oom_priority/bin/workspace_memory.py show <pid or name> 
 python3 system/services/oom_priority/bin/workspace_memory.py guard-order        # the order the guard stops processes in
 python3 system/services/oom_priority/bin/workspace_memory.py stop <KIND> <NAME> # stop one row the list offers
 python3 system/services/oom_priority/bin/workspace_memory.py stop --force <KIND> <NAME> # stop one that is in use
+python3 system/services/oom_priority/bin/workspace_memory.py cleanup            # finish the chat and worker stops
 ```
 
 `free` reads nothing but the meminfo files and earlyoom's program file (for its
@@ -602,22 +609,42 @@ which the System Monitor app's Stop buttons use too, and which asks the owner's
 facts again when it runs: something in use is refused unless `--force` is given
 (the System Monitor asks the user a second time, with what it would interrupt),
 and the main chat, the services agent and a room's reader are refused even then.
-Each kind is stopped the one way the rest of the workspace expects:
+Each kind is stopped the one way the rest of the workspace expects.
 
-- **A chat**: the chat app's `POST /api/chats/<chat id>/stop`, the reversible
-  `mngr stop` the chat's own stop runs. The chat app refuses the workspace's
-  services agent and a chat mid-change. The chat restarts on its next
-  message: mngr's send starts a `STOPPED` or `DONE` agent before it delivers
-  (`send_message_to_agents` with
-  `is_start_desired=True`, which the chat app passes from
-  `MngrMessenger.send_to_agent` in `system/apps/chat/imbue/chat/agent_discovery.py`),
-  and for codex, which reports "not ready" rather than stopped,
-  `_revive_and_retry_send` in `system/apps/chat/imbue/chat/server.py` starts the
-  agent and retries.
-- **A worker**: `create_worker.py stop --name <name>` (the `launch-task`
-  skill), which stops it and the workers under it. It archives them, so
-  dead-worker recovery does not take them for a crash and restart them, as it
-  would after a plain `mngr stop`.
+A chat or a worker is stopped in two parts. Its owner's own stop costs memory:
+the chat app's runs `mngr stop` and `mngr observe` (about 200 MiB), a worker's
+archive runs `uv`, Python, `mngr list` and `mngr stop` (about 230 MiB). Measured
+on a gVisor workspace with about 50 MiB left before the guard's line, a worker's
+archive pushed it over and the guard stopped seven other processes, the Screen's
+display among them. So `stop` ends the agent's processes at once (SIGKILL to its
+main processes from the agent-pid registry, and everything under them), which
+frees their memory and costs almost none, and writes a `memory_stop` line to
+the shed ledger. `cleanup` finishes each one later, one at a time, once the stops
+have freed memory: the `free-workspace-memory` skill runs it after the stops the
+user approved, and the Caretaker's nightly check runs it too.
+
+- **A chat**: killed, then the chat app's `POST /api/chats/<chat id>/stop`, the
+  reversible `mngr stop` the chat's own stop runs, which also ends its terminal
+  and the activity loop waiting on it. The chat app refuses the workspace's
+  services agent and a chat mid-change. The chat restarts on its next message,
+  killed or stopped: mngr's send starts a `STOPPED` or `DONE` agent before it
+  delivers (`send_message_to_agents` with `is_start_desired=True`, which the chat
+  app passes from `MngrMessenger.send_to_agent` in
+  `system/apps/chat/imbue/chat/agent_discovery.py`), and for codex, which
+  reports "not ready" rather than stopped, `_revive_and_retry_send` in
+  `system/apps/chat/imbue/chat/server.py` starts the agent and retries. A chat a
+  message started again before `cleanup` runs is left alone.
+- **A worker**: killed, then `create_worker.py stop --no-recursive --name <name>`
+  (the `launch-task` skill), which archives it, so dead-worker recovery does not
+  take it for a crash and restart it, as it would after a plain `mngr stop`.
+  Until then its `memory_stop` line says the same to its lead
+  (`.agents/shared/references/lead-proxy/dead-worker-recovery.md`). The workers
+  under it are rows of their own, stopped only when asked.
+
+`cleanup` also stops, through the chat app, each chat or worker whose process
+ended by itself (`DONE`: a crash, or the guard) and that nothing stopped since:
+its terminal and activity loop otherwise stay until something stops it. A worker
+gets a plain stop there, not an archive, so its lead may still restart it.
 - **A chat's code helpers, or its test runs and code checks**: `SIGTERM` to
   every process of them, found through the owner walk in `oom_priority.processes`.
   The agent starts its code helpers again when it needs them; a stopped test

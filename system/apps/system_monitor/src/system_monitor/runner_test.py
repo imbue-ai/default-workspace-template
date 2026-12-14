@@ -234,12 +234,14 @@ def test_the_stop_endpoint_stops_through_the_owner_and_relays_a_refusal(
     with fake_owner_routes(documents={AGENTS_ROUTE: listing}) as owners:
         registry = tmp_path / "apps.toml"
         registry.write_text(
-            f'[[apps]]\nname = "chat"\nprogram = "chat"\ncritical = true\nurl = "{owners.url}"\n'
+            f'[[apps]]\nname = "chat"\nprogram = "chat"\ncritical = true\nurl = "{owners.url}"\n\n'
+            '[[apps]]\nname = "files"\nprogram = "files"\npriority = "files"\n'
         )
         monkeypatch.setenv("MINDS_APPS_FILE", str(registry))
         monkeypatch.setenv("MINDS_WORKSPACE_SERVER_URL", owners.url)
+        monkeypatch.setenv("OOM_PRIORITY_RUNTIME_DIR", str(tmp_path / "runtime"))
 
-        stopped = client.post("/api/stop", json={"kind": "chat", "id": "chat-123"})
+        stopped = client.post("/api/stop", json={"kind": "app", "id": "files"})
         in_use = client.post("/api/stop", json={"kind": "chat", "id": "chat-busy"})
         forced = client.post(
             "/api/stop", json={"kind": "chat", "id": "chat-busy", "force": True}
@@ -257,7 +259,11 @@ def test_the_stop_endpoint_stops_through_the_owner_and_relays_a_refusal(
             "needs_force": True,
         },
     )
-    assert (forced.status_code, forced.get_json()) == (200, {"status": "ok"})
+    # Forced, a chat is stopped by ending its processes, and this one runs none.
+    assert (forced.status_code, forced.get_json()) == (
+        404,
+        {"detail": "That chat is not running"},
+    )
     assert (refused.status_code, refused.get_json()) == (
         403,
         {"detail": "chat cannot be quit to free memory"},
@@ -265,8 +271,8 @@ def test_the_stop_endpoint_stops_through_the_owner_and_relays_a_refusal(
     assert nonsense.status_code == 400
     assert "kind" in nonsense.get_json()["detail"]
     assert empty.status_code == 400
-    # Only the stops carried out reached an owner.
-    assert owners.asked == ["/api/chats/chat-123/stop", "/api/chats/chat-busy/stop"]
+    # Only the stop carried out reached an owner: a chat's own stop waits for the cleanup.
+    assert owners.asked == ["/api/apps/files/quit"]
 
 
 def test_a_page_of_another_origin_and_a_header_less_request_off_loopback_are_refused(

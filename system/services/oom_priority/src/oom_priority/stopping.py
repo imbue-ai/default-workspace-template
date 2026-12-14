@@ -12,13 +12,24 @@ Stop buttons), decided here from the facts its owner reports (``owners``):
 - never: the workspace's main chat (the chat app starts it again as soon as it stops), the services agent, and a
   room's reader.
 
-Each kind is stopped through its owner:
+A chat or a worker is stopped in two parts, because the stop its owner records costs memory of its own: the chat
+app's stop runs ``mngr stop`` and ``mngr observe`` (about 200 MiB), and a worker's archive runs ``uv``, Python,
+``mngr list`` and ``mngr stop`` (about 230 MiB). Run while memory is short, either can push the workspace past the
+memory guard's line and have it stop something else. So:
 
-- a chat: the chat app's ``POST /api/chats/<chat id>/stop``, the reversible ``mngr stop`` the chat's own Stop runs.
-  The chat's next message starts it again;
-- a worker: ``create_worker.py stop``, which stops it and every worker under it with ``mngr stop --archive``. The
-  archive label is what tells its lead the worker was stopped on purpose; a plain ``mngr stop`` reads as a crash,
-  and the lead restarts it;
+- ``stop`` kills the agent's process tree at once (its main processes from the agent-pid registry, and everything
+  under them), which frees its memory and costs almost none, and writes a ``memory_stop`` line to the shed ledger.
+  A killed chat starts again with its next message;
+- ``clean_up`` finishes each recorded stop later, once the memory is free, one at a time: a chat through the chat
+  app's ``POST /api/chats/<chat id>/stop``, the reversible ``mngr stop`` the chat's own Stop runs; a worker with
+  ``create_worker.py stop``, whose archive label tells its lead the worker was stopped on purpose (a plain ``mngr
+  stop`` reads as a crash, and the lead restarts it). Until then the ``memory_stop`` line says the same to a lead
+  (``dead-worker-recovery.md``). An agent that is running again by then (a message started the chat) is left
+  alone. ``clean_up`` also stops each chat or worker whose process ended by itself (a crash, or the memory guard)
+  and that nothing stopped since, so its terminal and the helper processes waiting on it go too.
+
+The other kinds are stopped through their owners at once:
+
 - an agent's code helpers, or its test runs and code checks: SIGTERM to every process of them
   (``processes.role_pids_of_agent``). A language server is started again when the agent needs it; a stopped test
   run fails, and the agent sees it fail;
@@ -47,7 +58,7 @@ from pathlib import Path
 from typing import Final, NamedTuple
 from urllib.parse import quote
 
-from oom_priority import app_registry, owners
+from oom_priority import app_registry, ledger, owners
 from oom_priority.owners import (
     AgentFacts,
     AgentKind,
@@ -58,10 +69,12 @@ from oom_priority.owners import (
 from oom_priority.processes import (
     Process,
     ProcessRole,
+    chat_agent_id,
     read_processes,
     role_pids_of_agent,
 )
-from oom_priority.registry import agent_ids_by_pid
+from oom_priority.proctree import list_descendant_pids
+from oom_priority.registry import agent_ids_by_pid, lookup_pids_by_agent_id
 
 # Run from the repo root, with the worker's name appended.
 # own-process: other-tier -- this module is stdlib-only so workspace_memory.py can import it under a plain python3, and the worker stop is launch_task_skill's, which runs in the root venv
@@ -71,9 +84,10 @@ WORKER_STOP_ARGV: Final[tuple[str, ...]] = (
     "--no-sync",
     ".agents/skills/launch-task/scripts/create_worker.py",
     "stop",
+    "--no-recursive",
     "--name",
 )
-# Stopping an agent runs mngr, which can take a while; the shell and the Screen answer at once.
+# Archiving a worker runs mngr, which can take a while; the shell and the Screen answer at once.
 _AGENT_STOP_TIMEOUT_SECONDS: Final[float] = 120.0
 # The chat app runs its mngr stop under a 120 s bound of its own; waiting past it relays the chat app's answer.
 _CHAT_STOP_TIMEOUT_SECONDS: Final[float] = 150.0
@@ -85,6 +99,12 @@ _BAD_GATEWAY: Final[int] = 502
 _SERVICE_UNAVAILABLE: Final[int] = 503
 # How much of a failed worker stop's output a refusal carries.
 _OUTPUT_TAIL_CHARACTERS: Final[int] = 2000
+_PROC_DIR: Final[Path] = Path("/proc")
+# An agent's main process found by its command line when the registry holds none for it.
+_CLAUDE_PROGRAM: Final[str] = "claude"
+# The lifecycle state of an agent whose process ended without a stop.
+_ENDED_STATE: Final[str] = "DONE"
+_STOPPED_STATE: Final[str] = "STOPPED"
 
 
 class StopKind(enum.Enum):
@@ -221,19 +241,29 @@ def _post(url: str, what: str, timeout_seconds: float = _HTTP_TIMEOUT_SECONDS) -
         ) from error
 
 
-def _agents_verdict(
+def _running_agents(
     repo_root: Path, fetch_json: FetchJson, matches: Callable[[AgentFacts], bool]
-) -> StopVerdict:
+) -> list[AgentFacts] | None:
+    """The agents ``matches`` picks that may hold memory; None when the chat app cannot be asked. A chat's earlier
+    agents, stopped when it handed off, run nothing and decide nothing."""
     try:
         agents = owners.read_agents(owners.resolve_chat_app_url(repo_root), fetch_json)
     except OwnerUnreadableError:
+        return None
+    return [agent for agent in agents if matches(agent) and agent.may_hold_memory]
+
+
+def _agents_verdict(agents: list[AgentFacts] | None) -> StopVerdict:
+    if agents is None:
         return UNREAD_AGENTS_VERDICT
-    # A chat's earlier agents, stopped when it handed off, run nothing and decide nothing.
-    return strictest(
-        agent_verdict(agent)
-        for agent in agents
-        if matches(agent) and agent.may_hold_memory
-    )
+    return strictest(agent_verdict(agent) for agent in agents)
+
+
+def _matcher(kind: StopKind, target: str) -> Callable[[AgentFacts], bool]:
+    """Which agents a stop of ``kind`` names: a chat's by its chat id, a worker by its name."""
+    if kind is StopKind.CHAT:
+        return lambda agent: agent.chat_id == target
+    return lambda agent: agent.name == target
 
 
 def _screen_verdict(repo_root: Path, fetch_json: FetchJson) -> StopVerdict:
@@ -357,6 +387,177 @@ def stop_browser(name: str, repo_root: Path) -> None:
     _post(f"{screen_url}/browsers/{quote(name, safe='')}/stop", "the Screen")
 
 
+def _claude_pids_of(agent_id: str, proc_dir: Path) -> list[int]:
+    """The claude processes whose command line names ``agent_id``'s state dir: an agent the registry has no live
+    entry for, as ``processes.agent_pids`` finds one. Reads only command lines."""
+    pids: list[int] = []
+    try:
+        entries = list(proc_dir.iterdir())
+    except OSError:
+        return pids
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            argv = [a for a in (entry / "cmdline").read_bytes().split(b"\0") if a]
+        except OSError:
+            continue
+        words = [a.decode(errors="replace") for a in argv]
+        if (
+            words
+            and Path(words[0]).name == _CLAUDE_PROGRAM
+            and chat_agent_id(" ".join(words)) == agent_id
+        ):
+            pids.append(int(entry.name))
+    return pids
+
+
+def agent_main_pids(agent_id: str, proc_dir: Path = _PROC_DIR) -> list[int]:
+    """``agent_id``'s live main processes: the registry's entries, else its claude found by command line."""
+    return lookup_pids_by_agent_id(agent_id, proc_dir) or _claude_pids_of(
+        agent_id, proc_dir
+    )
+
+
+def kill_agent_processes(agent_id: str, proc_dir: Path = _PROC_DIR) -> list[int]:
+    """SIGKILL ``agent_id``'s main processes and everything under them; the pids told to go, empty when it runs
+    none. A main process goes first, so it starts nothing new while its children are killed. Raises
+    StopRefusedError for a process that is not ours to kill."""
+    roots = agent_main_pids(agent_id, proc_dir)
+    pids = [
+        pid for root in roots for pid in (root, *list_descendant_pids(root, proc_dir))
+    ]
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            continue  # gone on its own between the walk and now
+        except PermissionError as error:
+            raise StopRefusedError(
+                _FORBIDDEN, f"Process {pid} is not ours to stop"
+            ) from error
+    return pids
+
+
+def _kill_agents(kind: StopKind, agents: list[AgentFacts], proc_dir: Path) -> None:
+    """Kill each agent's processes and record each kill in the shed ledger for ``clean_up`` to finish. Raises
+    StopRefusedError when none of them runs a process."""
+    is_any_killed = False
+    for agent in agents:
+        pids = kill_agent_processes(agent.agent_id, proc_dir)
+        if pids:
+            is_any_killed = True
+            ledger.append_memory_stop(
+                kind.value, agent.agent_id, agent.name, agent.chat_id, pids
+            )
+    if not is_any_killed:
+        raise StopRefusedError(_NOT_FOUND, f"That {kind.value} is not running")
+
+
+class CleanupAction(enum.Enum):
+    """What ``clean_up`` did about one agent."""
+
+    STOPPED = "stopped"
+    ARCHIVED = "archived"
+    RUNNING_AGAIN = "running again"
+    GONE = "gone"
+    FAILED = "failed"
+
+
+class CleanupOutcome(NamedTuple):
+    """One agent ``clean_up`` looked at: what it is, what was done, why, and the refusal when it failed."""
+
+    kind: str
+    name: str
+    action: CleanupAction
+    is_memory_stop: bool
+    detail: str | None
+
+
+def _finish_memory_stop(
+    stop: ledger.MemoryStop,
+    agent: AgentFacts | None,
+    repo_root: Path,
+    proc_dir: Path,
+    worker_stop_argv: Sequence[str],
+) -> CleanupAction:
+    """Finish one recorded stop; raises StopRefusedError when its owner will not."""
+    if agent is None:
+        return CleanupAction.GONE
+    if agent_main_pids(agent.agent_id, proc_dir):
+        return CleanupAction.RUNNING_AGAIN
+    if stop.kind == StopKind.WORKER.value:
+        if not agent.is_archived:
+            stop_worker(agent.name, repo_root, worker_stop_argv)
+        return CleanupAction.ARCHIVED
+    if agent.state != _STOPPED_STATE:
+        stop_chat(agent.chat_id, repo_root)
+    return CleanupAction.STOPPED
+
+
+def clean_up(
+    repo_root: Path,
+    fetch_json: FetchJson = owners.get_json,
+    proc_dir: Path = _PROC_DIR,
+    worker_stop_argv: Sequence[str] = WORKER_STOP_ARGV,
+) -> list[CleanupOutcome]:
+    """Finish every stop ``stop`` recorded and has not finished, then stop each chat or worker whose process ended
+    without a stop; one at a time, each a line of the answer. Raises OwnerUnreadableError when the chat app
+    cannot say which agents there are."""
+    agents = owners.read_agents(owners.resolve_chat_app_url(repo_root), fetch_json)
+    by_id = {agent.agent_id: agent for agent in agents}
+    outcomes: list[CleanupOutcome] = []
+    pending = ledger.pending_memory_stops(ledger.read_records())
+    for stop in pending:
+        agent = by_id.get(stop.agent_id)
+        try:
+            action = _finish_memory_stop(
+                stop, agent, repo_root, proc_dir, worker_stop_argv
+            )
+        except StopRefusedError as refused:
+            outcomes.append(
+                CleanupOutcome(
+                    stop.kind,
+                    stop.agent_name,
+                    CleanupAction.FAILED,
+                    True,
+                    refused.detail,
+                )
+            )
+            continue
+        ledger.append_memory_stop_cleaned(stop, action.value)
+        outcomes.append(CleanupOutcome(stop.kind, stop.agent_name, action, True, None))
+    recorded = {stop.agent_id for stop in pending}
+    for agent in agents:
+        if (
+            agent.state != _ENDED_STATE
+            or agent.agent_id in recorded
+            or agent.kind not in (AgentKind.CHAT, AgentKind.WORKER)
+            or agent.is_main_chat
+            or agent_main_pids(agent.agent_id, proc_dir)
+        ):
+            continue
+        try:
+            stop_chat(agent.chat_id, repo_root)
+        except StopRefusedError as refused:
+            outcomes.append(
+                CleanupOutcome(
+                    agent.kind.value,
+                    agent.name,
+                    CleanupAction.FAILED,
+                    False,
+                    refused.detail,
+                )
+            )
+            continue
+        outcomes.append(
+            CleanupOutcome(
+                agent.kind.value, agent.name, CleanupAction.STOPPED, False, None
+            )
+        )
+    return outcomes
+
+
 def verdict_for(
     kind: StopKind,
     target: str,
@@ -365,13 +566,9 @@ def verdict_for(
 ) -> StopVerdict:
     """Whether the thing of ``kind`` that ``target`` names may be stopped now, from its owner's facts."""
     match kind:
-        case StopKind.CHAT:
+        case StopKind.CHAT | StopKind.WORKER:
             return _agents_verdict(
-                repo_root, fetch_json, lambda agent: agent.chat_id == target
-            )
-        case StopKind.WORKER:
-            return _agents_verdict(
-                repo_root, fetch_json, lambda agent: agent.name == target
+                _running_agents(repo_root, fetch_json, _matcher(kind, target))
             )
         case StopKind.CODE_HELPERS:
             return STOPPABLE
@@ -393,20 +590,40 @@ def stop(
     repo_root: Path,
     is_forced: bool = False,
     fetch_json: FetchJson = owners.get_json,
+    proc_dir: Path = _PROC_DIR,
 ) -> None:
     """Stop one thing of ``kind``: a chat by its chat id, a worker by its agent name, an agent's code helpers or
     its test runs and code checks by its agent id, an app by its program, a browser by its name. ``repo_root`` is
-    the main checkout, whose app registry is the live one. Raises StopNeedsForceError for something in use unless
-    ``is_forced``, and StopRefusedError when it cannot be stopped."""
-    _enforce(verdict_for(kind, target, repo_root, fetch_json), is_forced)
+    the main checkout, whose app registry is the live one. A chat or worker is killed and recorded for
+    ``clean_up``. Raises StopNeedsForceError for something in use unless ``is_forced``, and StopRefusedError when
+    it cannot be stopped."""
     match kind:
-        case StopKind.CHAT:
-            stop_chat(target, repo_root)
-        case StopKind.WORKER:
-            stop_worker(target, repo_root)
+        case StopKind.CHAT | StopKind.WORKER:
+            _stop_agents(kind, target, repo_root, is_forced, fetch_json, proc_dir)
         case StopKind.CODE_HELPERS | StopKind.CHECKS:
+            _enforce(verdict_for(kind, target, repo_root, fetch_json), is_forced)
             stop_agent_role(target, ROLE_OF_KIND[kind])
         case StopKind.APP:
+            _enforce(verdict_for(kind, target, repo_root, fetch_json), is_forced)
             quit_program(target, repo_root)
         case StopKind.BROWSER:
+            _enforce(verdict_for(kind, target, repo_root, fetch_json), is_forced)
             stop_browser(target, repo_root)
+
+
+def _stop_agents(
+    kind: StopKind,
+    target: str,
+    repo_root: Path,
+    is_forced: bool,
+    fetch_json: FetchJson,
+    proc_dir: Path,
+) -> None:
+    agents = _running_agents(repo_root, fetch_json, _matcher(kind, target))
+    _enforce(_agents_verdict(agents), is_forced)
+    if agents is None:
+        raise StopRefusedError(
+            _SERVICE_UNAVAILABLE,
+            f"The chat app did not answer, so which processes are the {kind.value}'s is unknown",
+        )
+    _kill_agents(kind, agents, proc_dir)

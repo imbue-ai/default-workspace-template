@@ -1,7 +1,7 @@
-"""The shed ledger: an append-only JSON-lines record of earlyoom kills and the
-revival notices delivered for them.
+"""The shed ledger: an append-only JSON-lines record of earlyoom kills, the
+revival notices delivered for them, and the agents stopped on purpose to free memory.
 
-Two record types share the file:
+Four record types share the file:
 
 - ``process_shed`` -- one per earlyoom kill, written by the kill hook. Carries
   ``agent_name`` only when an agent's *own* main process was shed (looked up in
@@ -13,6 +13,12 @@ Two record types share the file:
 - ``notice_delivered`` -- written by the revival-notice hook when it has told a
   revived agent it was paused, recording the latest shed timestamp covered so
   the same notice is not injected twice.
+- ``memory_stop`` -- written by ``stopping`` when a chat or worker is stopped to
+  free memory: its process tree is killed at once, and the stop its owner
+  records (the chat app's, or a worker's archive) is left for later, when it
+  no longer competes for the memory just freed.
+- ``memory_stop_cleaned`` -- written when that later stop is done, naming the
+  ``memory_stop`` it finishes by its agent and timestamp.
 
 "Pending" for an agent means: a ``process_shed`` for that agent newer than the
 latest ``notice_delivered`` for it. The revival hook uses this to decide whether
@@ -26,12 +32,24 @@ launch-task script from the root venv.
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 
 from oom_priority.paths import shed_ledger_path
 
 RECORD_TYPE_PROCESS_SHED: Final[str] = "process_shed"
 RECORD_TYPE_NOTICE_DELIVERED: Final[str] = "notice_delivered"
+RECORD_TYPE_MEMORY_STOP: Final[str] = "memory_stop"
+RECORD_TYPE_MEMORY_STOP_CLEANED: Final[str] = "memory_stop_cleaned"
+
+
+class MemoryStop(NamedTuple):
+    """A chat or worker whose processes were killed to free memory, as its ``memory_stop`` record says."""
+
+    timestamp: str
+    kind: str
+    agent_id: str
+    agent_name: str
+    chat_id: str
 
 
 def now_timestamp() -> str:
@@ -90,6 +108,69 @@ def append_notice_delivered(agent_name: str, up_to_timestamp: str) -> None:
             "up_to_timestamp": up_to_timestamp,
         }
     )
+
+
+def append_memory_stop(
+    kind: str, agent_id: str, agent_name: str, chat_id: str, pids: list[int]
+) -> str:
+    """Record that ``agent_id``'s processes (``pids``) were killed to free memory; answers the record's
+    timestamp, which its ``memory_stop_cleaned`` names."""
+    timestamp = now_timestamp()
+    _append(
+        {
+            "timestamp": timestamp,
+            "type": RECORD_TYPE_MEMORY_STOP,
+            "kind": kind,
+            "agent_id": agent_id,
+            "agent_name": agent_name,
+            "chat_id": chat_id,
+            "pids": pids,
+        }
+    )
+    return timestamp
+
+
+def append_memory_stop_cleaned(stop: MemoryStop, outcome: str) -> None:
+    """Record that ``stop`` is finished, and how."""
+    _append(
+        {
+            "timestamp": now_timestamp(),
+            "type": RECORD_TYPE_MEMORY_STOP_CLEANED,
+            "agent_id": stop.agent_id,
+            "stop_timestamp": stop.timestamp,
+            "outcome": outcome,
+        }
+    )
+
+
+def pending_memory_stops(records: list[dict]) -> list[MemoryStop]:
+    """The ``memory_stop`` records no ``memory_stop_cleaned`` finishes, oldest first. A record missing a field
+    is left out: a reader never fails on a line it cannot use."""
+    cleaned = {
+        (record.get("agent_id"), record.get("stop_timestamp"))
+        for record in records
+        if record.get("type") == RECORD_TYPE_MEMORY_STOP_CLEANED
+    }
+    pending: list[MemoryStop] = []
+    for record in records:
+        if record.get("type") != RECORD_TYPE_MEMORY_STOP:
+            continue
+        timestamp, kind, agent_id, agent_name, chat_id = (
+            record.get(key)
+            for key in ("timestamp", "kind", "agent_id", "agent_name", "chat_id")
+        )
+        if not (
+            isinstance(timestamp, str)
+            and isinstance(kind, str)
+            and isinstance(agent_id, str)
+            and isinstance(agent_name, str)
+            and isinstance(chat_id, str)
+        ):
+            continue
+        stop = MemoryStop(timestamp, kind, agent_id, agent_name, chat_id)
+        if (stop.agent_id, stop.timestamp) not in cleaned:
+            pending.append(stop)
+    return pending
 
 
 def read_records(path: Path | None = None) -> list[dict]:

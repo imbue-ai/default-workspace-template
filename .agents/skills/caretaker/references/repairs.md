@@ -12,6 +12,8 @@ record the outcome before the next one. The `weekly_note` entries come last.
 - A service in a bad state
 - The chat app cannot list the agents
 - A nearly full disk
+- Processes left running
+- Finished processes nothing collected
 - The weekly note
 - What a repair may not do
 
@@ -176,6 +178,41 @@ keeps"). **Delete nothing**, however safe it looks. Record it as `failed`: it
 is the user's to decide, and the check tells you again when the disk gets
 fuller.
 
+## Processes left running
+
+Kind `LEFTOVER_PROCESSES`, key `processes:leftover`: processes still running
+after what started them is gone, handed to the container's first process.
+Before the check woke you, it already cleaned up the chats and workers that
+were stopped to free memory or whose process ended by itself, which ends what
+they left; what is listed is beyond that. Look at each with
+`python3 system/services/oom_priority/bin/workspace_memory.py show <pid>`, which
+says how much memory it holds, and its command line. One that names an agent
+that is stopped or gone outlived it; one that names none is something a
+command started in the background and nothing ended.
+
+Ending a process cannot be undone, so do not end any of these yourself. Say
+in the summary what each is, in the user's terms, and how much memory it
+holds, ask whether to end them, and record the problem `failed`. When they
+say yes, end each with `kill <pid>`, then `kill -9 <pid>` for one still there
+a few seconds later.
+
+## Finished processes nothing collected
+
+Kind `ZOMBIE_PROCESSES`, key `processes:zombies`: processes that exited but
+whose parent never collected them. Nothing can end one: only its parent can
+collect it, or the parent's own exit hands it to the container's first
+process, which does. They hold no memory, but the memory guard can keep
+picking one, freeing nothing each time. The summary names each zombie's
+parent; `python3 system/services/oom_priority/bin/workspace_memory.py show
+<parent pid>` says what it belongs to. Restarting the parent is the fix, an
+app or service as "A service in a bad state" says. A restart interrupts what
+the parent is doing, so ask in the
+summary first, record the problem `failed`, and restart it when the user says
+yes. A parent that is a built-in program is a defect in it: report it as a
+built-in defect is reported. A zombie whose parent is the container's first
+process is on its way out: leave it, and record the problem `resolved` if it
+is gone by the time you look.
+
 ## The weekly note
 
 The briefing's `weekly_note` holds what the check gathered over the week
@@ -188,8 +225,10 @@ memory guard had to stop. There is nothing to record for these.
   above. The rest goes in the note as one line per service that says what
   kept going wrong, in plain terms.
 - Processes stopped for memory: read the newest entries of
-  `data/.state/oom_priority/events/shed.jsonl` for what was stopped and when.
-  Say which of the user's things were stopped and how often. The
+  `data/.state/oom_priority/events/shed.jsonl` for what was stopped and when:
+  a `process_shed` line is the memory guard's, a `memory_stop` line a chat or
+  worker someone stopped on purpose to free memory. Say which of the user's
+  things the guard had to stop, and how often. The
   `free-workspace-memory` skill says what can be done about it; anything that
   stops something of the user's is theirs to decide.
 

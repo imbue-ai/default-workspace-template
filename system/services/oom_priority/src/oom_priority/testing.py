@@ -45,12 +45,16 @@ def write_fake_process(
     tgid: int | None = None,
     comm: str = "claude",
     environ: dict[str, str] | None = None,
+    ppid: int = 0,
+    state: str = "S",
+    argv: list[str] | None = None,
 ) -> None:
     """Lay out ``/proc/<pid>`` with the ``stat``, ``status`` and ``environ`` a process's identity is
     read from, and the boot id every ``/proc`` has, unless the test already wrote one.
 
     ``tgid`` names the process ``pid`` is a thread of (default: itself). ``comm`` sits in
     parentheses in ``stat``, the way the kernel writes it, so it may hold spaces or parentheses.
+    ``ppid`` and ``state`` go in ``stat`` too, and ``argv``, when given, is its ``cmdline``.
     """
     boot_id = fake_boot_id_path(proc_dir)
     if not boot_id.exists():
@@ -58,7 +62,7 @@ def write_fake_process(
         boot_id.write_text(f"{FAKE_BOOT_ID}\n")
     entry = proc_dir / str(pid)
     entry.mkdir(parents=True, exist_ok=True)
-    after_comm = ["S", *(["0"] * 18), str(start_ticks), "0", "0"]
+    after_comm = [state, str(ppid), *(["0"] * 17), str(start_ticks), "0", "0"]
     (entry / "stat").write_text(f"{pid} ({comm}) {' '.join(after_comm)}\n")
     (entry / "status").write_text(
         f"Name:\t{comm}\nTgid:\t{tgid if tgid is not None else pid}\nPid:\t{pid}\n"
@@ -66,6 +70,8 @@ def write_fake_process(
     (entry / "environ").write_bytes(
         b"".join(f"{key}={value}\0".encode() for key, value in (environ or {}).items())
     )
+    if argv is not None:
+        (entry / "cmdline").write_bytes(b"".join(f"{word}\0".encode() for word in argv))
 
 
 def chat_app_agent(

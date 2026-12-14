@@ -1,14 +1,17 @@
 """The check's probes: what is wrong in the workspace right now, each as a finding.
 
-Three kinds are problems the Caretaker acts on the night they are found: a routine that needs
+Five kinds are problems the Caretaker acts on the night they are found: a routine that needs
 attention, a service supervisord gave up on, keeps restarting or saw exit when it should not have,
-and a nearly full disk. Two are gathered into a weekly note instead: fresh errors in the services'
+a nearly full disk, processes left running after what started them is gone, and finished processes
+their parent never collected (``oom_priority.leftovers``). Two are gathered into a weekly note instead: fresh errors in the services'
 logs, and processes the memory guard had to stop. The services and their logs are read through
 ``app_error_scan``, the survey the ``check-app-errors`` skill reports from.
 """
 
 import math
+from collections.abc import Mapping
 from collections.abc import Sequence
+from collections.abc import Set
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
@@ -33,6 +36,13 @@ from disk_headroom.space import read_disk_space
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
+from oom_priority.leftovers import ProcessFacts
+from oom_priority.leftovers import find_leftovers
+from oom_priority.leftovers import find_zombies
+from oom_priority.leftovers import read_process_facts
+from oom_priority.owners import OwnerUnreadableError
+from oom_priority.owners import read_agents
+from oom_priority.owners import resolve_chat_app_url
 from routines.data_types import RoutineRow
 from routines.primitives import RoutineHealth
 from routines.primitives import RoutineId
@@ -55,6 +65,10 @@ _CHAT_PROGRAM: Final[str] = "chat"
 _QUOTED_ERROR_LINES: Final[int] = 5
 # A fuller disk within the same band is the same problem; one that crosses into the next is a worse one.
 _DISK_BAND_PERCENT: Final[int] = 5
+# How many processes a process finding names; the repair reads the rest with ``workspace_memory.py show``.
+_NAMED_PROCESSES: Final[int] = 10
+# The lifecycle state of an agent whose process ended without a stop, which the check cleans up itself.
+_ENDED_STATE: Final[str] = "DONE"
 
 
 class Finding(FrozenModel):
@@ -143,6 +157,60 @@ def find_agent_listing_findings(listing: AgentListing, findings: Sequence[Findin
             summary=NonEmptyStr(f"The chat app could not list the agents: {listing.chat_app_problem}"),
             fingerprint="UNREADABLE",
         ),
+    )
+
+
+@pure
+def find_process_findings(
+    facts: Mapping[int, ProcessFacts], running_agent_ids: Set[str] | None, ended_agent_ids: Set[str]
+) -> tuple[Finding, ...]:
+    """The processes left running after what started them is gone, and the finished ones nothing collected. The
+    pids are the fingerprint: a different set is a new problem."""
+    findings: list[Finding] = []
+    leftovers = find_leftovers(facts, running_agent_ids, ended_agent_ids)
+    if leftovers:
+        named = "; ".join(f"{leftover.pid} {leftover.command}" for leftover in leftovers[:_NAMED_PROCESSES])
+        findings.append(
+            Finding(
+                key=NonEmptyStr("processes:leftover"),
+                kind=FindingKind.LEFTOVER_PROCESSES,
+                summary=NonEmptyStr(
+                    f"{len(leftovers)} processes are still running after what started them is gone: {named}"
+                ),
+                fingerprint=" ".join(str(leftover.pid) for leftover in leftovers),
+            )
+        )
+    zombies = find_zombies(facts)
+    if zombies:
+        named = "; ".join(
+            f"{zombie.pid} {zombie.comm} (parent {zombie.parent_pid}: {zombie.parent_command})"
+            for zombie in zombies[:_NAMED_PROCESSES]
+        )
+        findings.append(
+            Finding(
+                key=NonEmptyStr("processes:zombies"),
+                kind=FindingKind.ZOMBIE_PROCESSES,
+                summary=NonEmptyStr(
+                    f"{len(zombies)} finished processes were never collected by their parent: {named}"
+                ),
+                fingerprint=" ".join(f"{zombie.parent_pid}:{zombie.pid}" for zombie in zombies),
+            )
+        )
+    return tuple(findings)
+
+
+def read_process_findings(repo_root: Path) -> tuple[Finding, ...]:
+    """``find_process_findings`` over the live processes, with which agents run as the chat app says. Without the
+    chat app, a process that names an agent is not judged."""
+    try:
+        agents = read_agents(resolve_chat_app_url(repo_root))
+    except OwnerUnreadableError as e:
+        logger.warning("Could not tell which agents run, so their processes are not judged: {}", e)
+        return find_process_findings(read_process_facts(), None, frozenset())
+    return find_process_findings(
+        read_process_facts(),
+        frozenset(agent.agent_id for agent in agents if agent.may_hold_memory),
+        frozenset(agent.agent_id for agent in agents if agent.state == _ENDED_STATE),
     )
 
 

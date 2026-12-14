@@ -10,6 +10,7 @@ stopped to free some, and stopping it.
     workspace_memory.py guard-order           the processes in the order the guard would stop them
     workspace_memory.py stop <kind> <name>    stop one row ``list`` says could be stopped
     workspace_memory.py stop --force ...      stop one that is in use, interrupting it
+    workspace_memory.py cleanup               finish the chat and worker stops, once memory is free
 
 The ``free-workspace-memory`` skill is the flow around it: a lead runs ``list --stoppable`` after one of
 its agents reports a shed, shows the user the list next to the free memory, and stops only what the
@@ -17,8 +18,9 @@ user approves (an update is the one flow that stops some of them on its own judg
 and a scheduled update goes furthest; see the ``update-self`` skill). Only ``stop`` changes anything,
 and only for a row the listing offers, through ``oom_priority.stopping``, whose rule decides what may
 be stopped as asked, what only with ``--force`` because stopping it interrupts work in progress, and
-what never; the System Monitor's Stop buttons go through the same rule. Nothing here kills or re-tags
-a process.
+what never; the System Monitor's Stop buttons go through the same rule. A chat or worker ``stop`` kills
+its processes and frees their memory at once; ``cleanup`` later runs the stop its owner records, which
+costs memory of its own, so it waits until the stops have freed some (``oom_priority.stopping``).
 
 Every figure is anonymous memory, what a process made for itself and roughly what stopping it
 frees, summed over the processes that belong to a chat, an app, a service or a browser. Which
@@ -123,12 +125,15 @@ from oom_priority.stopping import (
     CHECKS_VERDICT,
     STOPPABLE,
     UNREAD_SCREEN_VERDICT,
+    CleanupAction,
+    CleanupOutcome,
     StopAllowance,
     StopKind,
     StopNeedsForceError,
     StopRefusedError,
     StopVerdict,
     agent_verdict,
+    clean_up,
     screen_verdict,
 )
 from oom_priority.stopping import stop as stop_one
@@ -1978,7 +1983,42 @@ def run_stop(
     except StopRefusedError as refused:
         return f"Not stopped: {refused.detail}\n", False
     title = f" ({plan.row.title})" if plan.row.title else ""
-    return f"Stopped {kind.value} {plan.row.name}{title}.\n", True
+    stopped = f"Stopped {kind.value} {plan.row.name}{title}.\n"
+    if plan.kind in (StopKind.CHAT, StopKind.WORKER):
+        stopped += (
+            "Its processes are ended and their memory is free. Once you have stopped what the user approved, "
+            "run `cleanup` to finish its stop.\n"
+        )
+    return stopped, True
+
+
+def render_cleanup(outcomes: Sequence[CleanupOutcome]) -> tuple[str, bool]:
+    """What ``cleanup`` prints, one line per agent, and whether every one was finished."""
+    if not outcomes:
+        return "Nothing to clean up.\n", True
+    lines: list[str] = []
+    for outcome in outcomes:
+        what = f"{outcome.kind} {outcome.name}"
+        why = (
+            "stopped to free memory"
+            if outcome.is_memory_stop
+            else "its process had ended"
+        )
+        match outcome.action:
+            case CleanupAction.STOPPED:
+                lines.append(f"Stopped {what} ({why}).")
+            case CleanupAction.ARCHIVED:
+                lines.append(
+                    f"Archived {what} ({why}), so its lead does not restart it."
+                )
+            case CleanupAction.RUNNING_AGAIN:
+                lines.append(f"Left {what} alone: it is running again.")
+            case CleanupAction.GONE:
+                lines.append(f"Nothing left of {what} to stop.")
+            case CleanupAction.FAILED:
+                lines.append(f"Could not clean up {what} ({why}): {outcome.detail}")
+    is_done = all(outcome.action is not CleanupAction.FAILED for outcome in outcomes)
+    return "\n".join(lines) + "\n", is_done
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2024,8 +2064,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     stop_parser = commands.add_parser(
         "stop",
-        help="Stop one row `list` says could be stopped: a chat through the chat app, a worker and the "
-        "workers under it, an agent's code helpers or its test runs, an app by quitting it (which "
+        help="Stop one row `list` says could be stopped: a chat or a worker by ending its processes (`cleanup` "
+        "finishes the stop), an agent's code helpers or its test runs, an app by quitting it (which "
         "closes its windows), or a browser (which keeps its tabs). Only after the user has approved it.",
     )
     stop_parser.add_argument(
@@ -2041,6 +2081,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Stop it even while it is in use (a busy chat or worker, a test run, the Screen while an "
         "agent drives it), interrupting that work. Only once the user has approved interrupting it.",
+    )
+    commands.add_parser(
+        "cleanup",
+        help="Finish the stops `stop` started for chats and workers (the chat app's stop, a worker's archive), "
+        "and stop each chat or worker whose process ended by itself. Run it once the stops have freed memory.",
     )
     guard_parser = commands.add_parser(
         "guard-order",
@@ -2064,6 +2109,11 @@ def run(args: argparse.Namespace, now: datetime) -> tuple[str, bool]:
             read_shed_percent(EARLYOOM_PROGRAM_CONF),
         )
         return render_free_memory(free) + "\n", True
+    if args.command == "cleanup":
+        try:
+            return render_cleanup(clean_up(markers.main_checkout(_REPO_ROOT)))
+        except OwnerUnreadableError as error:
+            return f"Nothing cleaned up: {error}.\n", False
     report = _collect_live_report(now)
     if args.command == "stop":
         # A worker runs this from its own worktree, which has no app registry: the main checkout's is the live one.

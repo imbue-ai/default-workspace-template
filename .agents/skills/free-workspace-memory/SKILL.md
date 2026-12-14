@@ -61,17 +61,29 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    python3 system/services/oom_priority/bin/workspace_memory.py stop --force <KIND> <NAME>   # an "In use" row the user approved interrupting
    ```
 
-   It stops each kind the way the rest of the workspace expects (a worker with the workers under
-   it, marked as stopped on purpose so it is not restarted; an app by quitting it; the browser with
-   its tabs kept), and refuses, with the reason, anything the list does not offer. Something that
-   came into use since you listed it is refused too, with what it is doing now: ask the user again
-   before you force it. Then read what is free now, and tell them:
+   A chat or worker is stopped by ending its processes at once, which frees its memory without
+   costing any; an app is quit, and the browser stopped with its tabs kept. It refuses, with the
+   reason, anything the list does not offer. Something that came into use since you listed it is
+   refused too, with what it is doing now: ask the user again before you force it. Then read what is
+   free now, and tell them:
 
    ```bash
    python3 system/services/oom_priority/bin/workspace_memory.py free
    ```
 
-4. **Answer whoever reported the shed.** For a worker waiting on a `question` gate, reply that it
+4. **Finish the stops**, once you have stopped everything the user approved:
+
+   ```bash
+   python3 system/services/oom_priority/bin/workspace_memory.py cleanup
+   ```
+
+   It records each stopped chat and worker the way the rest of the workspace expects (a worker as
+   stopped on purpose, so its lead does not restart it), which takes some memory of its own, so it
+   runs after the stops have freed some. A line starting `Could not clean up` stays for the next
+   run, and the Caretaker's nightly check finishes it, once the user has let it look after the
+   workspace.
+
+5. **Answer whoever reported the shed.** For a worker waiting on a `question` gate, reply that it
    can rerun, or to wait if nothing was freed and memory is still falling. If the user declines to
    stop anything and memory stays low, tell them plainly that the checks are paused until memory
    frees up; do not tell the worker to skip them, since memory pressure is never a reason to skip a
