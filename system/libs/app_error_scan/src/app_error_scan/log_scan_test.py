@@ -65,6 +65,46 @@ def test_a_traceback_and_soft_failure_prose_are_found_and_told_apart(
     assert survey.unreadable == ()
 
 
+def test_a_homemade_scripts_lowercase_error_levels_are_hard_errors_but_fields_and_prose_naming_error_are_not(
+    log_dir: Path,
+) -> None:
+    write_log(
+        log_dir,
+        "receipts-sync-stdout.log",
+        [
+            "error: could not open the receipts folder",
+            "fatal: not a git repository",
+            "2026-12-05 10:00:00 [error] upload rejected",
+            'ts=2026-12-05T10:00:00Z level=error msg="quota exceeded"',
+            "2026-12-05 10:00:00 error could not reach the mail server",
+            "2026-12-05T10:00:00.000Z\terror\tupload rejected",
+            "run finished: errors=0 error_rate=0.0 on_error=retry",
+            "Response(status=200, error=None)",
+            "error=None retries=0",
+            '{"ok": true, "error": null}',
+            "sync complete, no error",
+            "registered exception handler",
+            "cache unreadable (permission denied)",
+            "gmail token expired, falling back to the cached inbox",
+            "synced 12 receipts",
+        ],
+        age_seconds=60,
+    )
+
+    (receipts,) = survey_live_logs(log_dir).errors
+
+    assert [(group.kind, group.first_line_number) for group in receipts.groups] == [
+        (LineKind.ERROR, 6),
+        (LineKind.ERROR, 5),
+        (LineKind.ERROR, 4),
+        (LineKind.ERROR, 3),
+        (LineKind.ERROR, 2),
+        (LineKind.ERROR, 1),
+        (LineKind.SOFT, 14),
+        (LineKind.SOFT, 13),
+    ]
+
+
 def test_ten_thousand_repeats_collapse_to_one_group_with_their_count_and_line_numbers(
     log_dir: Path,
 ) -> None:
@@ -88,6 +128,9 @@ def test_ten_thousand_repeats_collapse_to_one_group_with_their_count_and_line_nu
     ) == (10_000, 2, 10_001, 10_002)
     # The entry shows the newest occurrence, timestamp and all, so a stale repeat is told from a fresh one.
     assert group.text == repeats[-1]
+    assert (
+        group.first_written_at == datetime(2026, 11, 1, 10, 0, 0, 123000).astimezone()
+    )
     # A timestamp naming no offset is the machine's local time, as the program that wrote it saw it.
     assert (
         group.newest_written_at

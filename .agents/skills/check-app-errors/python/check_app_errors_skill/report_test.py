@@ -2,6 +2,7 @@
 
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 from app_error_scan.data_types import (
@@ -9,7 +10,9 @@ from app_error_scan.data_types import (
     LineKind,
     LogErrors,
     LogSurvey,
+    RoutineProblem,
     RoutineSurvey,
+    RunTally,
     Survey,
 )
 from app_error_scan.log_scan import MAX_GROUPS_PER_KIND
@@ -46,7 +49,7 @@ def test_an_unreachable_supervisord_is_reported_at_the_end_with_exit_3_and_the_r
     )
 
 
-def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses(
+def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses_and_a_repeat_says_when_it_began(
     log_dir: Path,
 ) -> None:
     log = log_dir / "news-stderr.log"
@@ -65,6 +68,7 @@ def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses(
                             count=12_000,
                             first_line_number=2,
                             last_line_number=24_001,
+                            first_written_at=datetime(2026, 11, 1, 9, 30, 5),
                             newest_written_at=None,
                         ),
                         ErrorLineGroup(
@@ -73,6 +77,7 @@ def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses(
                             count=1,
                             first_line_number=24_500,
                             last_line_number=24_500,
+                            first_written_at=datetime(2026, 11, 30, 8, 0, 0),
                             newest_written_at=None,
                         ),
                     ),
@@ -89,18 +94,37 @@ def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses(
     report = format_report(survey, log_dir, is_rotated_included=False)
 
     assert f"  {log} (25,000 lines)" in report
-    assert "    soft   x12,000  lines 2-24001  fetch failed" in report
+    assert (
+        "    soft   x12,000  lines 2-24001 (first 2026-11-01 09:30)  fetch failed"
+        in report
+    )
     assert "    error  x1  line 24500  Traceback" in report
 
 
 def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matching_line(
     log_dir: Path,
 ) -> None:
-    errors = [f"ERROR: job {index} aborted" for index in range(MAX_GROUPS_PER_KIND + 2)]
+    # Every form of the error word the scan counts, and lines merely naming it, which neither command lists.
+    forms = (
+        "ERROR: job {index} aborted",
+        "error: job {index} aborted",
+        "Error: job {index} aborted",
+        "2026-12-05T10:00:00.000Z\terror\tjob {index} aborted",
+    )
+    errors = [
+        forms[index % len(forms)].format(index=index)
+        for index in range(MAX_GROUPS_PER_KIND + 2)
+    ]
     write_log(
         log_dir,
         "importer-stdout.log",
-        ["item 7 skipped", "imported 3 items", *errors],
+        [
+            "item 7 skipped",
+            'imported 3 items, errors=0 {"error": null}',
+            "terror at the gates",
+            "error=None retries=0",
+            *errors,
+        ],
         age_seconds=60,
     )
     logs = survey_live_logs(log_dir)
@@ -126,5 +150,44 @@ def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matchin
     soft_lines = subprocess.run(
         ["sh", "-c", soft_command], capture_output=True, text=True, check=True
     ).stdout.splitlines()
-    assert error_lines == [f"{index + 3}:{line}" for index, line in enumerate(errors)]
+    assert error_lines == [f"{index + 5}:{line}" for index, line in enumerate(errors)]
     assert soft_lines == ["1:item 7 skipped"]
+
+
+def test_a_routine_whose_older_runs_were_pruned_counts_its_failures_out_of_the_runs_with_a_log(
+    log_dir: Path,
+) -> None:
+    problem = RoutineProblem(
+        routine_id="weekly-digest",
+        title="Weekly digest",
+        health_text="Working",
+        health_detail="",
+        last_run_text="2 days ago",
+        is_never_worked=False,
+        latest_run_id=None,
+        is_latest_run_finished=False,
+        latest_run_log_lines=(),
+        recent_runs=RunTally(
+            finished_count=25,
+            succeeded_count=25,
+            read_success_count=12,
+            succeeded_with_failures_count=12,
+        ),
+        latest_success_failures=None,
+    )
+
+    report = format_report(
+        Survey(
+            programs=None,
+            logs=None,
+            routines=RoutineSurvey(routine_count=1, problems=(problem,)),
+            failures=(),
+        ),
+        log_dir,
+        is_rotated_included=False,
+    )
+
+    assert (
+        "Recent finished runs: 25 of 25 succeeded; 12 of the 12 whose logs were read logged failures."
+        in report
+    )

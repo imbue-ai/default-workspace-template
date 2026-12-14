@@ -125,14 +125,16 @@ def write_workspace_program_files(repo_root: Path) -> Path:
     return repo_root
 
 
-def build_routines_service(paths: RoutinesPaths) -> RoutinesService:
+def build_routines_service(
+    paths: RoutinesPaths, chat_app: ScriptedChatApp
+) -> RoutinesService:
     """The service over the workspace's real definition, state and ledger files, which runs routines' commands
-    for real, at a fixed time."""
+    for real and their skills through ``chat_app``, at a fixed time."""
     return build_test_service(
         paths,
         RecordingRepository(repo_root=paths.repo_root),
         FileStateStore(paths=paths),
         FakeClock(current=TEST_NOW, zone=TEST_ZONE),
-        ScriptedChatApp(),
+        chat_app,
         RecordingNotifier(),
     )
