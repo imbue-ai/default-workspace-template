@@ -6,7 +6,7 @@
  * into `#index-data`.
  */
 
-import { readFailure, type RequestKind } from "@imbue/workspace-ui/src/models/failure";
+import { nonEmptyString, readFailure, type RequestKind } from "@imbue/workspace-ui/src/models/failure";
 import { HttpError, fetchOrNotAnswered, readResponseFailure } from "@imbue/workspace-ui/src/models/http";
 
 import { childPath, encodePath } from "./paths";
@@ -84,11 +84,25 @@ export class ServerError extends Error {
   }
 }
 
+/** What a refusal's body says: an ``ErrorResponse``'s sentence for people, else its ``detail``; the body itself when it
+ *  is not one. */
+function refusalTextOf(body: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return body;
+  }
+  if (typeof parsed !== "object" || parsed === null) return body;
+  const refusal = parsed as Record<string, unknown>;
+  return nonEmptyString(refusal.user_facing_message) ?? nonEmptyString(refusal.detail) ?? "";
+}
+
 /** What the server said in refusing, as an error that starts with `what`. */
 export async function failureOf(response: Response, what: string): Promise<ServerError> {
   let detail: string;
   try {
-    detail = (await response.text()).trim();
+    detail = refusalTextOf((await response.text()).trim());
   } catch {
     detail = "";
   }
