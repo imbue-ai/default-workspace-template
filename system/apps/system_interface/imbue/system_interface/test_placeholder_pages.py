@@ -42,6 +42,9 @@ _GREET_FRAMED_PAGE: str = (
     "(shellId) => document.getElementById('app').contentWindow.postMessage("
     "{ type: 'shell:handshake', windowId: 'w', shellId, canReportBug: true }, '*')"
 )
+# The parked page's primary (filled slate) and secondary (outlined, on white) buttons, as the browser computes them.
+_PRIMARY_BACKGROUND: str = "rgb(51, 65, 85)"
+_SECONDARY_BACKGROUND: str = "rgb(255, 255, 255)"
 # The stand-in shell's answer to an ask, called with the answer's fields.
 _ANSWER_FRAMED_PAGE: str = (
     "(answer) => document.getElementById('app').contentWindow.postMessage("
@@ -298,7 +301,10 @@ def test_a_could_not_start_page_asks_the_shell_that_frames_it_for_an_agent(close
     try:
         framed = _framed_by_a_stand_in_shell(page, closed_port)
         expect(framed.get_by_role("heading")).to_have_text("Docs couldn't start.")
-        expect(framed.get_by_role("button", name="Try again", exact=True)).to_be_visible()
+        try_again = framed.get_by_role("button", name="Try again", exact=True)
+        expect(try_again).to_be_visible()
+        # The first button is filled (primary) and the rest outlined (secondary), as on every failure surface.
+        expect(try_again).to_have_css("background-color", _PRIMARY_BACKGROUND)
         # With no error log to show, "See details" waits for something to hold.
         expect(framed.get_by_text("See details", exact=True)).to_be_hidden()
         # Only a shell can ask an agent, so the button waits for its greeting.
@@ -306,6 +312,7 @@ def test_a_could_not_start_page_asks_the_shell_that_frames_it_for_an_agent(close
         expect(ask).to_have_text("Ask an agent to look at it")
         expect(ask).to_be_hidden()
         page.evaluate(_GREET_FRAMED_PAGE, "shell-1")
+        expect(ask).to_have_css("background-color", _SECONDARY_BACKGROUND)
         ask.click()
         page.wait_for_function("window.received.length > 0")
         (asked,) = page.evaluate("window.received")
@@ -357,6 +364,8 @@ def test_a_page_whose_wake_budget_is_spent_offers_the_agent_and_no_try_again(clo
         ask = framed.get_by_role("button", name="Ask an agent to look at it")
         expect(ask).to_be_hidden()
         page.evaluate(_GREET_FRAMED_PAGE, "shell-1")
+        # With no Try again, the agent's button leads, filled.
+        expect(ask).to_have_css("background-color", _PRIMARY_BACKGROUND)
         ask.click()
         page.wait_for_function("window.received.length > 0")
         (asked,) = page.evaluate("window.received")

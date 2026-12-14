@@ -956,10 +956,11 @@ fails leaves the toast it was pressed in up and is told in a toast of its own, w
 failure owes help it offers "Draft it in a chat", which leaves the same request
 unsent in a chat's message box for the person to send, beside "Report a bug".
 
-A failed action (a dialog's Save, a change to the keyboard shortcuts, a press
-on the update notice, a launch) is that toast, made to stay, with its details
-and remedies; one raised while its dialog is still open offers no Try again,
-the dialog's own button being right there. A value out of range stays under
+A failed action (a dialog's Save, a wallpaper pick, a change to the keyboard
+shortcuts, a press on the update notice, a launch) is that toast, made to stay,
+with its details and remedies; one raised while its dialog is still open offers
+no Try again, the dialog's own button (or the wallpaper chooser's tiles) being
+right there. A value out of range stays under
 its field. A render that failed shows `workspace_ui`'s shared failure state in
 its place instead: a window whose app couldn't be found (with Close window),
 the keyboard shortcuts, the avatar designs, the wallpapers or the themes that
