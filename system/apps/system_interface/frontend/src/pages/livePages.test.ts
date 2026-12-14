@@ -1608,7 +1608,7 @@ describe("the contract", () => {
     expect(launches()[2]).toMatch(/^launch:home:chat:app-chat:/);
   });
 
-  it("answers a refused ask with the failure and toasts it, whatever the page asks", async () => {
+  it("answers a refused ask with the failure and toasts it", async () => {
     offerDocsAndAnAppThatTakesAsks();
     api.refusal = "chat refused the launch: no account is signed in";
     const failure = {
@@ -1617,8 +1617,7 @@ describe("the contract", () => {
       isHelpOwed: false,
     };
     const spy = spyOnFrame("win-1");
-    // An older page's "the page shows it" no longer keeps the toast away.
-    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-2", showsOutcome: true });
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-2" });
     await settle();
     expect(spy).toHaveBeenCalledWith(
       { type: SHELL_ASK_AGENT_RESULT, requestId: "req-2", isOpened: false, failure },
@@ -1663,7 +1662,7 @@ describe("the contract", () => {
     );
   });
 
-  it("toasts a refused start itself when the page does not show the outcome, as for Routines' add field", async () => {
+  it("toasts a page's refused start itself, as for Routines' add field", async () => {
     offerApps(api, socket, [
       appRecord("docs", {
         url: "http://127.0.0.1:7001",
@@ -1689,7 +1688,7 @@ describe("the contract", () => {
     ]);
   });
 
-  it("toasts a start it has no app for as a plain note when the page does not show the outcome", async () => {
+  it("toasts a page's start it has no app for as a plain note", async () => {
     offerApps(api, socket, [notes]);
     messageFromPage("win-1", { type: SHELL_START_WITH_TEXT, text: "Build me a page", requestId: "r-2" });
     await settle();

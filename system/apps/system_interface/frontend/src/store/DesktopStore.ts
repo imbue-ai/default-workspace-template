@@ -449,7 +449,7 @@ const PLACEMENT_EDIT_EVENTS: ReadonlySet<DesktopEvent["type"]> = new Set([
   "window_reattached",
 ]);
 
-/** Where a launch's failure goes instead of a toast: the caller shows it where the press was. */
+/** Where a launch's failure goes instead of a toast: the caller tells it itself. */
 type LaunchFailureSink = (failure: FailureMessage) => void;
 
 export interface StoreDependencies {
@@ -760,7 +760,7 @@ export class DesktopStore {
     return this.showFailure(failureSentence(describeRequestFailure(error), whatFailed), options);
   }
 
-  /** Toast a failed start of a page that does not show the outcome itself: lasting when there is more to it than the
+  /** Toast a page's failed start (no page draws one): lasting when there is more to it than the
    *  sentence (a launch's reason, a bug report to ask for), a plain note otherwise (no app takes text, a refusal). */
   showStartFailure(failure: FailureMessage): void {
     this.showFailure(failure, { isLasting: failure.details !== null || failure.isHelpOwed });
@@ -3144,7 +3144,7 @@ export class DesktopStore {
 
   /** A page's ``shell:start-with-text`` (launcher plan section 3.7), and where an ask goes that has no chat about
    *  an app to take it: the primary text action runs with the text (the main chat on a stock machine). Settles once
-   *  the window is on the desktop, or with the failure for the caller to show where the press was: nothing is
+   *  the window is on the desktop, or with the failure for the caller to tell: nothing is
    *  toasted. */
   async startWithText(text: string): Promise<StartOutcome> {
     const refusal = this.startRefusalWhileViewing();
@@ -3200,7 +3200,7 @@ export class DesktopStore {
     });
   }
 
-  /** The refusal a start gets while this client views somebody else's desktop, for the caller to show; null on a
+  /** The refusal a start gets while this client views somebody else's desktop, for the caller to tell; null on a
    *  desktop of its own. Read before anything launches, since a refused launch toasts. */
   private startRefusalWhileViewing(): StartOutcome | null {
     if (this.viewedDesktop() === null) return null;

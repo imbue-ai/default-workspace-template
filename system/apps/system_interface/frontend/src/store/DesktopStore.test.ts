@@ -935,7 +935,7 @@ describe("opening", () => {
     expect(launchCalls()).toEqual([primary, primary, aboutMonitor, aboutDocs, aboutDocs]);
   });
 
-  it("shell:ask-agent answers a failure for the page to show, and leaves no toast of its own", async () => {
+  it("shell:ask-agent answers a failure for its caller to tell, and leaves no toast of its own", async () => {
     const store = await startedStore();
     expect(await store.askAgent("Fix this.", null)).toEqual({
       isOpened: false,
@@ -5381,7 +5381,7 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     expect(notices()).toEqual([STOP_VIEWING_FIRST_NOTICE]);
   });
 
-  it("answers a page's Ask an agent while viewing with the refusal for the page to show, launching and toasting nothing", async () => {
+  it("answers a page's Ask an agent while viewing with the refusal for its caller to tell, launching and toasting nothing", async () => {
     api.apps = [
       chatLikeAppRecord("chat", {
         launch_paths: [...chatLikeAppRecord("chat").launch_paths, appChatLaunchPathRecord()],
