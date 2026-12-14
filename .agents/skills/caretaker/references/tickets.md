@@ -125,5 +125,6 @@ Then, for each issue it prints: on each of its tickets,
 `tk add-note <id> "Reported to Imbue on $(date +%F) in the Caretaker's report."`
 and `tk close <id> "Reported to Imbue."`, or for one you left out,
 `tk close <id> "Left out of the report: <what showed it is fixed>."`; remove
-each of its files. Tell the
-user the form is open for them to review and submit, and name what it covers.
+each of its files. When a report went, tell the user the form is open for them
+to review and submit, and name what it covers; when every issue was left out,
+tell them nothing needed sending, and why.
