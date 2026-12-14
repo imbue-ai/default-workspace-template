@@ -68,7 +68,7 @@ async function settle(): Promise<void> {
 
 function switchLink(): HTMLElement | null {
   const buttons = [...document.querySelectorAll<HTMLElement>("button")];
-  return buttons.find((b) => b.textContent?.trim() === "switch to another provider") ?? null;
+  return buttons.find((b) => b.textContent?.trim() === "Switch provider") ?? null;
 }
 
 beforeEach(() => {
