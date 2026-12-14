@@ -86,6 +86,7 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
+from imbue.chat.worker_labels import CHAT_ID_LABEL_KEY
 from imbue.concurrency_group.errors import ConcurrencyGroupError
 from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
@@ -638,7 +639,7 @@ class ReplacementSteps:
             return
         labels = {
             "display_name": _archived_display_name(chat_title, retiring.seq),
-            "chat_id": str(chat_id),
+            CHAT_ID_LABEL_KEY: str(chat_id),
             "chat_seq": str(retiring.seq),
             ARCHIVED_AT_LABEL_KEY: self._deps.now().isoformat(),
         }

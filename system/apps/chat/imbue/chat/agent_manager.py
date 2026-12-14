@@ -329,6 +329,7 @@ from imbue.chat.sign_in_notices import SignInFailureNotices
 from imbue.chat.suggestion_store import ChatSuggestionStore
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.worker_labels import AGENT_CREATED_LABEL_KEY
+from imbue.chat.worker_labels import CHAT_ID_LABEL_KEY
 from imbue.chat.worker_labels import LEAD_AGENT_LABEL
 from imbue.chat.worker_labels import WORKER_LAUNCH_LABEL_KEYS
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
@@ -380,7 +381,7 @@ APP_OWNED_LABEL_KEYS: Final[frozenset[str]] = frozenset(
         "display_name",
         ACCOUNT_LABEL_KEY,
         "project",
-        "chat_id",
+        CHAT_ID_LABEL_KEY,
         "chat_seq",
         "autocompact",
         RECURRENCE_ID_LABEL_KEY,
@@ -1176,7 +1177,7 @@ def _filed_permission_request_id(event: Mapping[str, Any]) -> str | None:
 def _is_person_agent_chat(agent: AgentStateItem) -> bool:
     """Whether a listed chat on ``agent`` is one a person talks to an agent in: no agent started it, and it is
     not a room."""
-    return agent.labels.get("agent_created") != "true" and agent.harness is not HarnessType.ROOM
+    return agent.labels.get(AGENT_CREATED_LABEL_KEY) != "true" and agent.harness is not HarnessType.ROOM
 
 
 @pure
@@ -1599,7 +1600,7 @@ def agent_kind(labels: Mapping[str, str], harness: HarnessType) -> AgentKind:
     """What an agent is, from its labels and harness: the services agent, a worker, a room's reader, or a chat's."""
     if labels.get("is_primary") == "true":
         return AgentKind.PRIMARY
-    if labels.get("agent_created") == "true":
+    if labels.get(AGENT_CREATED_LABEL_KEY) == "true":
         return AgentKind.WORKER
     if harness is HarnessType.ROOM:
         return AgentKind.ROOM
@@ -3199,7 +3200,7 @@ class AgentManager:
             return [
                 chat.chat_id
                 for agent, chat in self._listed_chats_locked()
-                if agent.labels.get("agent_created") != "true"
+                if agent.labels.get(AGENT_CREATED_LABEL_KEY) != "true"
             ]
 
     def restart_agents_on_account_in_background(self, account_id: str) -> None:
@@ -3734,7 +3735,7 @@ class AgentManager:
             chat_id_by_agent_name = {
                 agent.name: self._chat_id_of_agent_locked(agent.id)
                 for agent in self._agents.values()
-                if agent.labels.get("agent_created") != "true"
+                if agent.labels.get(AGENT_CREATED_LABEL_KEY) != "true"
                 and agent.labels.get("is_primary") != "true"
                 and not is_lifecycle_dead(agent.state)
                 and get_harness_spec(agent.harness).supports_compaction
@@ -9574,7 +9575,7 @@ class AgentManager:
         with self._lock:
             agent = self._agents.get(agent_id)
             record = self._record_naming_locked(agent_id)
-            chat_id = record.chat_id if record is not None else ChatId(labels.get("chat_id") or agent_id)
+            chat_id = record.chat_id if record is not None else ChatId(labels.get(CHAT_ID_LABEL_KEY) or agent_id)
             active_chat_id = self._chat_id_of_agent_if_active_locked(agent_id)
             tasks = () if active_chat_id is None else self._background_tasks_by_chat.get(active_chat_id, ())
         is_turn_running = agent is not None and (is_turn_in_flight(agent.activity_state) or agent.is_turn_closing)
